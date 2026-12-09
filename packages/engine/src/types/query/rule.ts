@@ -73,6 +73,7 @@ import type {
 	FoundOf,
 	MembershipStates,
 	EvidenceOf,
+	NegationStates,
 	InferredEvidence,
 	StatesOf,
 	Stating,
@@ -177,7 +178,7 @@ type FinishedHead<
 		HeadKeys<S, O, H, St>,
 		HeadValues<H, St>,
 		HeadOrigins<H, O>,
-		ProofsOf<ContainmentProof<S, Sole, H>, ReflexiveProof<O, Fl, H>>,
+		ProofsOf<ContainmentProof<S, Sole, H>, ReflexiveProof<O, Fl, H>, O, St>,
 		BindingsProved<PinnedOrSplit<S, HeadKeys<S, O, H, St>, H, O, St, Sp>, ProducedCard<S, H, O, St>>
 	>,
 	Simplify<Params & ParamsOfValues<H>>,
@@ -983,7 +984,8 @@ type RuleNot = <
 	Shaped<Negation> &
 	ReadsContexts<ShownSourceContexts<R, OrdinaryKind<K, BT>>> &
 	ReadsRelations<ShownSourceRelations<R, OrdinaryKind<K, BT>, RN>> &
-	Negating<true>
+	Negating<true> &
+	Stating<NegationStates<R, B>>
 
 /**
  * The rule builder a query arm receives. Every method threads its parameter map: a rule's parameters are the

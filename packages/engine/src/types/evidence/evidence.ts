@@ -11,6 +11,7 @@ import type {
 	IsInputValue,
 	Literal,
 	LiteralOrigin,
+	Negating,
 	Origin,
 	OriginOfTerm,
 	ParamOrigin,
@@ -331,7 +332,7 @@ type EqualitiesOf<St> = St extends Dep<string, string> ? St : never
  * every member states, since either may be the one that runs: a variable every member fixes, to the names they share or
  * to unknown, and an equality every member states.
  */
-type MustState<X> = MustFix<X> | MustEqual<X> | MustRestrict<X>
+type MustState<X> = MustFix<X> | MustEqual<X> | MustRestrict<X> | MustAbsent<X>
 type MustFix<X> = [FixedKeys<StatesOfEach<X>>] extends [infer All extends string]
 	? All extends unknown
 		? false extends (
@@ -385,6 +386,22 @@ type MustRestrict<X> = [RestrictedKeys<StatesOfEach<X>>] extends [infer All exte
 			: Restricted<All, X extends unknown ? RestrictedTo<StatesOfEach<X>, All> : never>
 		: never
 	: never
+/**
+ * The negations every member of a union of predicates X states (NegationStates): none of a predicate that is no
+ * negation (Negating), which every other filter is, read at once.
+ */
+type MustAbsent<X> = [X] extends [Negating<true>]
+	? [AbsencesOf<StatesOfEach<X>>] extends [infer All]
+		? All extends unknown
+			? false extends (
+					X extends unknown ? (All extends AbsencesOf<StatesOfEach<X>> ? true : false) : never
+				)
+				? never
+				: All
+			: never
+		: never
+	: never
+type AbsencesOf<St> = St extends Absent<string, unknown> ? St : never
 type MustEqual<X> = [EqualitiesOf<StatesOfEach<X>>] extends [infer All]
 	? All extends unknown
 		? false extends (
@@ -422,9 +439,20 @@ type ProducerFields<H> = {
  * What a child's clauses prove beyond its keys (Rule.find): whether a containment proves it, true or never
  * (ContainmentProof), and whether a reflexive self-match proves a nonempty group (ReflexiveProof).
  */
-export interface Proofs<out Contained extends true, out Reflexive extends boolean> {
+export interface Proofs<
+	out Contained extends true,
+	out Reflexive extends boolean,
+	out Os = readonly [],
+	out St = never
+> {
 	readonly contained: Contained
 	readonly reflexive: Reflexive
+	/**
+	 * What the rule reads its rows from at its parent's values, its matches and its statements (RowsPart), which its
+	 * evidence keeps where it is at most one per binding (`read`) and a union reads (ArmsExcluded).
+	 */
+	readonly matches: Os
+	readonly states: St
 }
 type NoProofs = Proofs<never, false>
 
@@ -439,7 +467,7 @@ export type EvidenceOf<
 	Keys,
 	V,
 	O = unknown,
-	Pr extends Proofs<true, boolean> = NoProofs,
+	Pr extends Proofs<true, boolean, unknown, unknown> = NoProofs,
 	B extends RuleBindings<boolean, Card> = RuleBindings<
 		IsPinned<Keys> extends true ? true : never,
 		H[ProducerFields<H>] extends { readonly produces: "intersection" | "range" } ? never : "many"
@@ -490,9 +518,11 @@ export type BindingsProved<Pinned extends boolean, Produced extends Card> = Rule
 >
 
 /** Proofs over what a rule's clauses prove alone, never the schema they were read off (BindingsProved). */
-export type ProofsOf<Contained extends true, Reflexive extends boolean> = Proofs<
+export type ProofsOf<Contained extends true, Reflexive extends boolean, Os, St> = Proofs<
 	Contained,
-	Reflexive
+	Reflexive,
+	Os,
+	St
 >
 
 /**
@@ -545,6 +575,149 @@ interface RegionHead<Os> {
 
 /** The values an evidence carries, as the part of the evidence that keeps them: absent where it carries none. */
 type ValuesPart<V> = [keyof V] extends [never] ? unknown : { readonly values: V }
+/**
+ * What an evidence's rule reads its rows from at its parent's values: its matches Os and its statements St, held by an
+ * evidence at most one per binding (`read`), which only a union reads (ArmsExcluded, RowsOf), so no other rule decides
+ * them. It holds no schema: a match's source is shown (Shown), and its keys the source's own.
+ */
+interface RowsPart<out Os, out St> {
+	readonly matches: Os
+	readonly states: St
+}
+
+/**
+ * What a negation states (types/query/rule.ts RuleNot): no row of the named source N, a relation or a derived
+ * relation, holds at each field of V the value V names there (ValueOf). No other source is named by the types: a
+ * query's type holds nothing of which query it is (Shown), so its negation states nothing.
+ */
+export interface Absent<out N extends string, out V> {
+	readonly absent: N
+	readonly at: V
+}
+export type NegationStates<R, B> = R extends AnyRelation | AnyDerived
+	? Absent<NameOf<R> & string, { readonly [F in keyof B]-?: ValueOf<B[F]> }>
+	: never
+
+/**
+ * A row of the named source N an arm reads at its parent's values (RowsOf): `drawn`, every row a match of it reads,
+ * at the fields of At, each a parent's field (ParentValue), fixing the fields of Fx to their literals; `keyed`, such a
+ * row of an ordinary relation whose fields At hold a declared key of it, so it is the relation's one row there; `none`,
+ * the rows a negation states it holds none of, at At, fixing Fx. The engine reads the same of the child's columns its
+ * parent correlates (logical/props.ts Provenance, ir/keys.ts AbsentSeparation and KeyedSeparation).
+ */
+interface ReadRow<out Kind extends "drawn" | "keyed" | "none", out N, out At, out Fx> {
+	readonly row: Kind
+	readonly source: N
+	readonly at: At
+	readonly fixed: Fx
+}
+/** Each binding's value (ValueOf), by field. */
+type ValuesAt<B> = { readonly [F in keyof B]-?: ValueOf<B[F]> }
+/** The fields of a value record V bound to a parent's field. */
+type ParentPart<V> = {
+	readonly [F in keyof V as [V[F]] extends [ParentValue<unknown>] ? F : never]: V[F]
+}
+/** The fields of a value record V fixed to one literal. */
+type LiteralPart<V> = {
+	readonly [
+		F in keyof V as unknown extends V[F] ? never : [V[F]] extends [Literal] ? F : never
+	]: V[F]
+}
+/** Whether every value of V is a parent's field or a literal: a negation an anti-join reads whole at its parent. */
+type ParentOrLiteral<V> = [Exclude<keyof V, keyof ParentPart<V> | keyof LiteralPart<V>>] extends [
+	never
+]
+	? true
+	: false
+
+/**
+ * The rows a rule reads at its parent's values (ReadRow): each match of a relation or a derived relation, read at
+ * the fields it binds to parent fields, and an ordinary relation's at each of its own keys those fields hold; and each
+ * negation the rule's filters state (St) of a named source, binding parent fields alone and literals. A match of any
+ * other source reads no row the types name: a query's type names no query, and its head's origins are deferred to its
+ * readers, which a match reading them here would pay at every match (test/types/query/budget/keys.ts).
+ */
+type RowsOf<Os, St> =
+	| MatchRows<Os extends ReadonlyArray<infer M> ? M : never>
+	| (St extends Absent<infer N, infer V>
+			? ParentOrLiteral<V> extends true
+				? [keyof ParentPart<V>] extends [never]
+					? never
+					: ReadRow<"none", N, ParentPart<V>, LiteralPart<V>>
+				: never
+			: never)
+type MatchRows<M> =
+	M extends SoleMatch<infer Sh, infer B>
+		? Sh extends Shown<infer Kind, infer N, infer Keys, unknown, unknown, unknown>
+			? Kind extends "relation" | "derived"
+				? [keyof ParentPart<ValuesAt<B>>] extends [never]
+					? never
+					: | ReadRow<"drawn", N, ParentPart<ValuesAt<B>>, LiteralPart<ValuesAt<B>>>
+						| (Kind extends "relation"
+								? KeyedRows<Keys, N, ParentPart<ValuesAt<B>>, LiteralPart<ValuesAt<B>>>
+								: never)
+				: never
+			: never
+		: never
+/** The rows of each key Keys of the relation N that the parent fields At hold, fixing Fx. */
+type KeyedRows<Keys, N, At, Fx> =
+	Keys extends ReadonlyArray<infer F>
+		? [F] extends [keyof At]
+			? ReadRow<"keyed", N, Pick<At, F & keyof At>, Fx>
+			: never
+		: never
+/** Whether two records hold the same fields, each the same value. */
+type SameRecord<A, B> =
+	SameValue<keyof A, keyof B> extends true
+		? false extends { [K in keyof A]-?: SameValue<A[K], B[K & keyof B]> }[keyof A]
+			? false
+			: true
+		: false
+/** Whether A's every field is one of B's, holding B's value there. */
+type Within<A, B> = [keyof A] extends [keyof B]
+	? false extends { [K in keyof A]-?: SameValue<A[K], B[K & keyof B]> }[keyof A]
+		? false
+		: true
+	: false
+
+/**
+ * Whether two arms' rows Rx and Ry exclude each other at one parent row, as the engine's separations read them: a
+ * keyed row of each, of one relation at one key and its values, fixing a field to literals that differ (ir/keys.ts
+ * KeyedSeparation); or a row one arm draws of a source and the other's negation of it there, the negation's fields and
+ * literals among the drawn row's (AbsentSeparation).
+ */
+type ArmsExclude<Rx, Ry> = true extends
+	| KeyedApart<Rx, Ry>
+	| AbsentApart<Rx, Ry>
+	| AbsentApart<Ry, Rx>
+	? true
+	: false
+type KeyedApart<Rx, Ry> =
+	Rx extends ReadRow<"keyed", infer N, infer A, infer Fx>
+		? Ry extends ReadRow<"keyed", infer N2, infer A2, infer Fy>
+			? SameValue<N, N2> extends true
+				? SameRecord<A, A2> extends true
+					? LiteralsApart<Fx, Fy>
+					: false
+				: false
+			: false
+		: false
+/** Whether two fixed records fix a field they share to different literals. */
+type LiteralsApart<Fx, Fy> = true extends {
+	[K in keyof Fx & keyof Fy]-?: SameValue<Fx[K], Fy[K]> extends true ? false : true
+}[keyof Fx & keyof Fy]
+	? true
+	: false
+type AbsentApart<Rx, Ry> =
+	Rx extends ReadRow<"none", infer N, infer A, infer Fx>
+		? Ry extends ReadRow<"drawn" | "keyed", infer N2, infer A2, infer Fy>
+			? SameValue<N, N2> extends true
+				? Within<A, A2> extends true
+					? Within<Fx, Fy>
+					: false
+				: false
+			: false
+		: false
 
 /**
  * The record a find over head H decodes to (types/query/terms.ts ResultOf) where its rule's filters state Stated: each
@@ -650,16 +823,24 @@ type KeyMembers<Ev> = Ev extends { readonly keys: infer K }
 			: never
 	: never
 
-/** One arm of a union, as the union reads every arm at once: the values it fixes its fields to, and its keys. */
-interface UnionArm<out V, out K> {
+/**
+ * One arm of a union, as the union reads every arm at once: the values it fixes its fields to, its keys, its card, and
+ * the rows it reads at its parent's values (RowsOf).
+ */
+interface UnionArm<out V, out K, out Ev> {
 	readonly values: V
 	readonly keys: K
+	/** The arm's evidence, whose card and rows only ArmsExcluded reads, where a reader reads the union's card. */
+	readonly evidence: Ev
 }
-type ArmOf<Ev> = ArmWith<ValuesOf<Ev>, KeyMembers<Ev>>
-type ArmWith<V, K> = UnionArm<V, K>
+type ArmOf<Ev> = UnionArm<ValuesOf<Ev>, KeyMembers<Ev>, Ev>
+type CardOf<Ev> = Ev extends { readonly card: infer C } ? C : "many"
+type RowsOfEvidence<Ev> = Ev extends { readonly read: RowsPart<infer Os, infer St> }
+	? RowsOf<Os, St>
+	: never
 
-/** Any arm of a union, whatever its values and keys. */
-type AnyArm = UnionArm<unknown, unknown>
+/** Any arm of a union, whatever its values, keys and evidence. */
+type AnyArm = UnionArm<unknown, unknown, unknown>
 /** The values an arm X of a union's arms fixes its fields to, and its keys, each read off the arm's own type. */
 type ArmValuesIn<X> = X extends AnyArm ? X["values"] : never
 type ArmKeysIn<X> = X extends AnyArm ? X["keys"] : never
@@ -675,11 +856,38 @@ type UnionEvidenceOf<First, V, F extends string, Arms> = {
 		KeyOver<Exclude<F, keyof Alike<First, V>>> | KeysBeside<Arms, Kept<Arms, V>>,
 		F
 	>
-	readonly card: [Exclude<F, keyof Alike<First, V>>] extends [never] ? "atMostOne" : "many"
+	readonly card: [Exclude<F, keyof Alike<First, V>>] extends [never]
+		? "atMostOne"
+		: ArmsExcluded<Arms> extends true
+			? "atMostOne"
+			: "many"
 	readonly arms: Arms
 	readonly first: First
 	readonly armValues: V
 }
+/**
+ * Whether a union is at most one row per binding by its arms (logical/props.ts unionProps, the empty key told apart):
+ * each arm at most one, and every two arms excluding each other (ArmsExclude), each pair met once.
+ */
+type ArmsExcluded<Arms> =
+	EveryArmAtMostOne<Arms> extends true
+		? false extends {
+				[I in PlacesOf<Arms>]: {
+					[J in Exclude<PlacesOf<Arms>, I>]: ArmsExclude<ArmRowsIn<Arms[I]>, ArmRowsIn<Arms[J]>>
+				}[Exclude<PlacesOf<Arms>, I>]
+			}[PlacesOf<Arms>]
+			? false
+			: true
+		: false
+/** Whether every arm is at most one row per binding, read in order and left at the first that is not. */
+type EveryArmAtMostOne<Arms> = Arms extends readonly [infer A, ...infer Rest]
+	? A extends UnionArm<unknown, unknown, infer Ev>
+		? CardOf<Ev> extends "atMostOne" | "one"
+			? EveryArmAtMostOne<Rest>
+			: false
+		: false
+	: true
+type ArmRowsIn<X> = X extends AnyArm ? RowsOfEvidence<X["evidence"]> : never
 type UnionKeys<Keys, F extends string> = [Keys] extends [never]
 	? readonly [KeyOver<F>]
 	: readonly [KeyOver<F>, ...ReadonlyArray<Keys>]
@@ -820,10 +1028,20 @@ type IsPinned<Keys> = [Extract<Keys, readonly [never]>] extends [never] ? false 
 
 /** A plain head: one where a containment proves it, an Option otherwise when pinned. */
 type PlainEvidence<Keys, Pinned extends boolean, O, Pr> = Pinned extends true
-	? Pr extends Proofs<infer C, boolean>
+	? Pr extends Proofs<infer C, boolean, infer Os, infer St>
 		? [C] extends [never]
-			? { readonly keys: Keys; readonly card: "atMostOne"; readonly origins: O }
-			: { readonly keys: Keys; readonly card: "one"; readonly origins: O }
+			? {
+					readonly keys: Keys
+					readonly card: "atMostOne"
+					readonly origins: O
+					readonly read: RowsPart<Os, St>
+				}
+			: {
+					readonly keys: Keys
+					readonly card: "one"
+					readonly origins: O
+					readonly read: RowsPart<Os, St>
+				}
 		: never
 	: { readonly keys: Keys; readonly card: "many"; readonly origins: O }
 
@@ -849,8 +1067,13 @@ type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr> = {
 	readonly keys: [Beside<Keys, G>] extends [never]
 		? readonly [KeyOver<G & string>]
 		: readonly [KeyOver<G & string>, ...ReadonlyArray<KeyOf<Beside<Keys, G>>>]
-	readonly card: Pr extends Proofs<true, true> ? "one" : Pinned extends true ? "atMostOne" : "many"
+	readonly card: Pr extends Proofs<true, true, unknown, unknown>
+		? "one"
+		: Pinned extends true
+			? "atMostOne"
+			: "many"
 	readonly origins: O
+	readonly read: Pr extends Proofs<true, boolean, infer Os, infer St> ? RowsPart<Os, St> : never
 }
 
 /** The keys other than exactly G. */

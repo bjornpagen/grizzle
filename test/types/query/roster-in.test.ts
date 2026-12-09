@@ -30,8 +30,8 @@ export const rosterIn = boxAgreement(finite(word(rosterInBox)), {
 		},
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
-			original: "type MustState<X> = MustFix<X> | MustEqual<X> | MustRestrict<X>\n",
-			replacement: "type MustState<X> = MustFix<X> | MustEqual<X>\n",
+			original: "type MustState<X> = MustFix<X> | MustEqual<X> | MustRestrict<X> | MustAbsent<X>\n",
+			replacement: "type MustState<X> = MustFix<X> | MustEqual<X> | MustAbsent<X>\n",
 			why: "where collects no membership test's restriction, which StatesOf reads through MustState: every found status is the whole roster."
 		},
 		{

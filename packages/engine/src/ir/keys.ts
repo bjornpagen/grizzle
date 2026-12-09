@@ -15,6 +15,7 @@ import {
 	premiseText,
 	strongest
 } from "#compiler/ir/evidence.ts"
+import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { DeclaredKey, HeadingColumn, KeySet } from "#compiler/ir/rel.ts"
 
 /**
@@ -234,10 +235,11 @@ export interface Implication {
 
 /**
  * Two union arms told apart, no row of one agreeing with a row of the other: on a column each fixes to a literal, the
- * two different (`LiteralSeparation`); or on columns one arm draws from a row of a relation that the other's rows
- * agree with no row of (`AbsentSeparation`).
+ * two different (`LiteralSeparation`); on columns one arm draws from a row of a source that the other's rows agree with
+ * no row of (`AbsentSeparation`); or on columns each arm draws a key of one stored relation from, its row fixing a
+ * field to a literal the other's does not (`KeyedSeparation`).
  */
-export type Separation = LiteralSeparation | AbsentSeparation
+export type Separation = LiteralSeparation | AbsentSeparation | KeyedSeparation
 
 /** Two union arms told apart on a column: each fixes it, to literals that differ. */
 export interface LiteralSeparation {
@@ -250,24 +252,60 @@ export interface LiteralSeparation {
 }
 
 /**
+ * The rows a column is read from (logical/props.ts Provenance): a stored relation's, those of its rows whose fields of
+ * `fixed` hold their literals (`stored`, a scan of the relation fixing those fields, or a read of each of its rows,
+ * fixing none); or a query's, the rows of one node of the DAG (`node`), which the DAG holds once wherever a rule reads
+ * it, so two reads of one query read one node.
+ */
+export type RowSource =
+	| {
+			readonly kind: "stored"
+			readonly relation: string
+			/** Each field the rows fix, and its literal, compared by PostgreSQL's equality (ir/expr.ts nativeEqualityKey). */
+			readonly fixed: ReadonlyArray<{ readonly field: string; readonly literal: TypedLiteral }>
+	  }
+	| { readonly kind: "node"; readonly node: NodeId }
+
+/**
  * Two union arms told apart at the columns of `at`: the arm `drawing` (an index of `arms`) reads each column from one
- * row of `relation`, the same row for every column, at each of the column's fields, and the other's rows are an
- * anti-join's of a complete read of `relation` at those fields (logical/absence.ts Absence), so every row of the one
- * agrees there with a row of the relation and every row of the other with none. Keyed by column, each column once with
- * every field it is absent at. qti-pie's TestTally: each pull's count of its tests, its pulls drawn from PullTest,
- * beside 0 at each pull PullTest holds no row of.
+ * row of `source`, the same row for every column, at each of the column's fields, and the other's rows are an
+ * anti-join's of a complete read of `source` at those fields (logical/absence.ts Absence), so every row of the one
+ * agrees there with a row of the source and every row of the other with none. A stored source's fixed fields are the
+ * anti-join's read's: the drawing arm's row fixes each of them to the same literal. Keyed by column, each column once
+ * with every field it is absent at. qti-pie's TestTally: each pull's count of its tests, its pulls drawn from
+ * PullTest, beside 0 at each pull PullTest holds no row of; ledger's endedBy: an end by time drawn from endedByTime,
+ * beside the writer's ends at each part endedByTime holds no row of.
  */
 export interface AbsentSeparation {
 	readonly kind: "absent"
 	/** The arms' indexes in the union's arm order, the first the lower. */
 	readonly arms: readonly [number, number]
-	/** Which of `arms` draws the columns from the relation: 0, the first, or 1, the second. */
+	/** Which of `arms` draws the columns from the source: 0, the first, or 1, the second. */
 	readonly drawing: 0 | 1
-	readonly relation: string
+	readonly source: RowSource
 	readonly at: NonEmptyReadonlyArray<{
 		readonly column: string
 		readonly fields: NonEmptyReadonlyArray<string>
 	}>
+}
+
+/**
+ * Two union arms told apart at the columns of `at`: each arm reads each column from one row of the stored relation
+ * `relation`, at the column's field, the fields of `at` holding its declared key `key`, and the two rows fix `field` to
+ * literals that differ. Two rows of the arms agreeing at `at` read one row of the relation, its one row at the key,
+ * whose `field` holds one value, never both. ledger's endedBy: the writer's end by its candidate and by its event,
+ * each PartEnd's one row at its part.
+ */
+export interface KeyedSeparation {
+	readonly kind: "keyed"
+	/** The arms' indexes in the union's arm order, the first the lower. */
+	readonly arms: readonly [number, number]
+	readonly relation: string
+	readonly key: NonEmptyReadonlyArray<string>
+	readonly at: NonEmptyReadonlyArray<{ readonly column: string; readonly field: string }>
+	readonly field: string
+	/** The key's constraint, which the separation rests on (logical/props.ts storedKeyPremise). */
+	readonly premise: Premise
 }
 
 /** Why the key's columns are a key of the node. */
@@ -1002,9 +1040,17 @@ const proved = (
 				g.proof(arm)
 			}
 			for (const s of basis.separations) {
-				if (s.kind === "literal") {
-					g.derived(groundingOf(s.fixed[0]))
-					g.derived(groundingOf(s.fixed[1]))
+				switch (s.kind) {
+					case "literal":
+						g.derived(groundingOf(s.fixed[0]))
+						g.derived(groundingOf(s.fixed[1]))
+						break
+					case "keyed":
+						g.premise(s.premise)
+						g.context("immediate")
+						break
+					case "absent":
+						break
 				}
 			}
 			break

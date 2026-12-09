@@ -68,7 +68,9 @@ import {
 	rowsKeep,
 	rowsKey,
 	type AbsentSeparation,
+	type KeyedSeparation,
 	type LiteralSeparation,
+	type RowSource,
 	type Separation,
 	separated,
 	soleFactor,
@@ -153,14 +155,32 @@ type Fixed =
 	| { readonly kind: "expr" }
 
 /**
- * A stored fact a column's value was read from: the scan (a region occurrence over a Base, or the Base's own
- * occurrence), the relation and the field.
+ * A row a column's value was read from: the scan (a region occurrence, or a Base's own occurrence), the rows it reads
+ * (ir/keys.ts RowSource), an ordinary relation's declared keys, its primary key first, none of any other rows', and
+ * the field.
  */
 interface Provenance {
 	readonly scan: OccurrenceId
-	readonly relation: string
+	readonly source: RowSource
+	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<string>>
 	readonly field: string
 }
+
+/** The declared keys an ordinary relation's Base is keyed by, its primary key first; none of a view's or a world's. */
+const declaredKeysOf = (base: {
+	readonly primaryKey: NonEmptyReadonlyArray<string>
+	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<string>>
+	readonly relationKind: string
+}): ReadonlyArray<NonEmptyReadonlyArray<string>> =>
+	base.relationKind === "relation" ? [base.primaryKey, ...base.keys] : []
+
+/** The literal constants of an occurrence, each field it fixes to a literal with that literal. */
+const literalConstants = (
+	constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+): ReadonlyArray<{ readonly field: string; readonly literal: TypedLiteral }> =>
+	constants.flatMap((c) =>
+		c.expr.kind === "literal" ? [{ field: c.column, literal: c.expr.value }] : []
+	)
 
 /**
  * The logical properties of one node: the dependencies it states over its heading and the keys they prove, relative to
@@ -2720,7 +2740,14 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 				baseText(reading, env),
 				reading.relationKind === "world"
 					? noneRead
-					: provenanceOver(all, (c) => [{ scan: occurrence, relation, field: c }]),
+					: provenanceOver(all, (c) => [
+							{
+								scan: occurrence,
+								source: { kind: "stored", relation, fixed: [] },
+								keys: declaredKeysOf(reading),
+								field: c
+							}
+						]),
 				() => {
 					const stated: Stated =
 						reading.relationKind === "relation"
@@ -3132,8 +3159,27 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			appendAll(
 				facts,
 				sourceNode.kind === "Base"
-					? [{ scan: o.id, relation: sourceNode.relation, field: b.column }]
-					: provenanceOf(src, b.column)
+					? [
+							{
+								scan: o.id,
+								source: {
+									kind: "stored",
+									relation: sourceNode.relation,
+									fixed: literalConstants(o.constants)
+								},
+								keys: declaredKeysOf(sourceNode),
+								field: b.column
+							}
+						]
+					: [
+							{
+								scan: o.id,
+								source: { kind: "node", node: sourceNode.id },
+								keys: [],
+								field: b.column
+							},
+							...provenanceOf(src, b.column)
+						]
 			)
 			bound.set(v, facts)
 			if (!heading.has(v)) {
@@ -3709,7 +3755,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 					({ column, field }) =>
 						new Set(
 							provenanceOf(drawer, column)
-								.filter((v) => v.relation === absent.relation && v.field === field)
+								.filter((v) => v.field === field && rowOf(v.source, absent.source))
 								.map((v) => v.scan)
 						)
 				)
@@ -3731,8 +3777,84 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 						kind: "absent",
 						arms: [i, j],
 						drawing,
-						relation: absent.relation,
+						source: absent.source,
 						at: [a0, ...as]
+					}
+				}
+			}
+		}
+		return undefined
+	}
+	/**
+	 * The separation of two arms on `cs` by a key: a scan of each, of one ordinary relation, read at the same columns of
+	 * `cs` at the fields of a declared key of it, the two fixing one field to literals that differ.
+	 */
+	const keyedSeparation = (
+		cs: ReadonlyArray<string>,
+		i: number,
+		j: number,
+		a: Props,
+		b: Props
+	): KeyedSeparation | undefined => {
+		const readOf = (p: Props) => {
+			const scans = new Map<
+				OccurrenceId,
+				{ readonly first: Provenance; readonly at: Array<[string, string]> }
+			>()
+			for (const column of cs) {
+				for (const v of provenanceOf(p, column)) {
+					scans.getOrInsertComputed(v.scan, () => ({ first: v, at: [] })).at.push([column, v.field])
+				}
+			}
+			return [...scans]
+		}
+		for (const [scan, ours] of readOf(a)) {
+			const src = ours.first.source
+			if (src.kind !== "stored") {
+				continue
+			}
+			for (const [k, key] of ours.first.keys.entries()) {
+				const at = key.map((f) => ours.at.find(([, g]) => g === f))
+				if (at.some((e) => e === undefined)) {
+					continue
+				}
+				const pairs = at.flatMap((e) => (e === undefined ? [] : [{ column: e[0], field: e[1] }]))
+				if (
+					pairs.some(
+						(e) =>
+							(fixedNames(a, e.column) ?? []).length > 0 ||
+							(fixedNames(b, e.column) ?? []).length > 0
+					)
+				) {
+					continue
+				}
+				for (const [other, theirs] of readOf(b)) {
+					const t = theirs.first.source
+					if (
+						other === scan ||
+						t.kind !== "stored" ||
+						t.relation !== src.relation ||
+						!pairs.every((e) => theirs.at.some(([c, f]) => c === e.column && f === e.field))
+					) {
+						continue
+					}
+					const differing = t.fixed.find((x) =>
+						src.fixed.some(
+							(y) =>
+								y.field === x.field && nativeEqualityKey(y.literal) !== nativeEqualityKey(x.literal)
+						)
+					)
+					const [p0, ...ps] = pairs
+					if (differing !== undefined && p0 !== undefined) {
+						return {
+							kind: "keyed",
+							arms: [i, j],
+							relation: src.relation,
+							key,
+							at: [p0, ...ps],
+							field: differing.field,
+							premise: storedKeyPremise(src.relation, key, k === 0)
+						}
 					}
 				}
 			}
@@ -3759,7 +3881,10 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const unionSeparationsOn = (cs: ReadonlyArray<string>): ReadonlyArray<Separation> | undefined => {
 		const out: Array<Separation> = []
 		for (const [i, j, a, b] of pairs) {
-			const s = separation(cs, i, j, a, b) ?? absentSeparation(cs, i, j, a, b)
+			const s =
+				separation(cs, i, j, a, b) ??
+				absentSeparation(cs, i, j, a, b) ??
+				keyedSeparation(cs, i, j, a, b)
 			if (s === undefined) {
 				return undefined
 			}
@@ -3891,6 +4016,22 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 }
 
 /**
+ * Whether a row of `read` is a row of `source`: one of the stored relation fixing, among its fields, every field the
+ * source fixes to its literal; or the one node's.
+ */
+const rowOf = (read: RowSource, source: RowSource): boolean =>
+	source.kind === "stored"
+		? read.kind === "stored" &&
+			read.relation === source.relation &&
+			source.fixed.every((f) =>
+				read.fixed.some(
+					(r) =>
+						r.field === f.field && nativeEqualityKey(r.literal) === nativeEqualityKey(f.literal)
+				)
+			)
+		: read.kind === "node" && read.node === source.node
+
+/**
  * The absences a node's rows hold, the reference's reading: for each anti-join on the spine of nodes keeping some of
  * their input's rows, in input order, the relation its right side reads whole, a region of one occurrence of a Base
  * that fixes, equates and correlates nothing, under projections that copy its columns, its condition column pairs alone
@@ -3900,21 +4041,21 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 const excludedAt = (
 	node: RelNode
 ): ReadonlyArray<{
-	readonly relation: string
+	readonly source: RowSource
 	readonly pairs: ReadonlyArray<{ readonly column: string; readonly field: string }>
 }> => {
-	/** The relation `n` reads every row of, and the field each of its columns is. */
+	/** The source `n` reads every row of, and the field each of its columns is. */
 	const whole = (
 		n: RelNode
 	):
-		| { readonly relation: string; readonly field: (column: string) => string | undefined }
+		| { readonly source: RowSource; readonly field: (column: string) => string | undefined }
 		| undefined => {
 		if (n.kind === "ProjectSet") {
 			const inner = whole(n.input)
 			return inner === undefined
 				? undefined
 				: {
-						relation: inner.relation,
+						source: inner.source,
 						field: (column) => {
 							const o = n.out.find((x) => x.name === column)
 							return o?.expr.kind === "column" && o.expr.column.node === n.input.id
@@ -3929,16 +4070,28 @@ const excludedAt = (
 		const occurrence = n.occurrences[0]
 		const source = occurrence?.source
 		const vars = occurrence?.bindings.map((b) => b.var.id) ?? []
-		return occurrence === undefined ||
-			source?.kind !== "Base" ||
-			source.relationKind === "world" ||
+		if (
+			occurrence === undefined ||
+			source === undefined ||
 			n.equalities.length > 0 ||
 			n.correlated.length > 0 ||
-			occurrence.constants.length > 0 ||
 			new Set(vars).size !== vars.length
+		) {
+			return undefined
+		}
+		const fixed = literalConstants(occurrence.constants)
+		const read: RowSource | undefined =
+			source.kind !== "Base"
+				? occurrence.constants.length === 0
+					? { kind: "node", node: source.id }
+					: undefined
+				: source.relationKind === "world" || fixed.length !== occurrence.constants.length
+					? undefined
+					: { kind: "stored", relation: source.relation, fixed }
+		return read === undefined
 			? undefined
 			: {
-					relation: source.relation,
+					source: read,
 					field: (column) => occurrence.bindings.find((b) => b.var.name === column)?.column
 				}
 	}
@@ -3952,7 +4105,7 @@ const excludedAt = (
 			})
 			const own =
 				right !== undefined && pairs.length > 0 && pairs.length === node.on.length
-					? [{ relation: right.relation, pairs }]
+					? [{ source: right.source, pairs }]
 					: []
 			return [...excludedAt(node.left), ...own]
 		}
@@ -3973,7 +4126,7 @@ const excludedAt = (
 					)
 					return out === undefined ? [] : [{ column: out.name, field: p.field }]
 				})
-				return renamed.length === a.pairs.length ? [{ relation: a.relation, pairs: renamed }] : []
+				return renamed.length === a.pairs.length ? [{ source: a.source, pairs: renamed }] : []
 			})
 		case "Base":
 		case "Closed":

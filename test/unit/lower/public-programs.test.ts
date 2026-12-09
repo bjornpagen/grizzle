@@ -171,6 +171,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"read 1, a union of two arms, each Rel0x0 at Bool = $p1_0 ($p1_2) matched again at its key field1 with field0 = $p1_1 ($p1_3), filtered at field0 = 0 (1), its result ordered by Bool, the key its arms' literals tell apart: the self-join removal holds field0 at $p1_1 in the region, and the filter's `field0 = 0` was read as `$p1_1 = 0`, so the union proved no key in Bool and the order broke the DAG's rule (N-SQL, rotating 0x12301692, case 111). A filter's conjunct keeps the column it fixes at a literal (lower/optimize/propagate readFilter, literalFixings)",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.2.1.0.0.1.0.1.2.1.0.0.0.1.0.1.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.1.3.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.5ma.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.0.0"
+				),
+				reason:
+					"a union of two counts of Rel2x0's rows grouped by Bool, keyed by Bool, and field0, Bool held at $p0_0 ($p0_1) and fixed0 at 0 (1), its result's order completed over the key the arms' scans of Rel2x0 at its key Bool told apart, fixed0 apart (ir/keys.ts KeyedSeparation): constant propagation reads each arm's Bool as its parameter, no column of the scan, so the optimized union proved no key the order covers (red at N-FX's first keyed separation, floor stream 0xc03843a6, case 24). A column an arm fixes per evaluation tells no rows apart by its scan (logical/props.ts unionProps keyedSeparation)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
@@ -179,6 +187,13 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				original: "\t\t\t\t\t\t\t\t\t...literalFixings(c, node.input),\n",
 				replacement: "",
 				why: "A filter's literal fixing reads its column as the value its input holds it at: the kept case's `field0 = 0`, over a region a self-join removal holds field0 at $p1_1 in, is read as `$p1_1 = 0`, so each arm holds Bool at a parameter of its own, the union proves no key in Bool, and its result's order by Bool is no total order (0x12301692, case 111)."
+			},
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					"\t\t\t\t\t\t(e) => fixedNames(a, e.column).length > 0 || fixedNames(b, e.column).length > 0\n",
+				replacement: "\t\t\t\t\t\t() => false\n",
+				why: "A keyed separation read through a column an arm fixes per evaluation: Rel2x0's counts at Bool = $p0_0 and $p0_1, fixed0 apart, keyed by Bool, whose order constant propagation leaves no total order of what the optimized DAG proves; the kept case fails."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",

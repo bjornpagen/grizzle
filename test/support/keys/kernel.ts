@@ -23,6 +23,8 @@ import {
 	type KeyProof,
 	type Rule,
 	type AbsentSeparation,
+	type KeyedSeparation,
+	type RowSource,
 	type Separation
 } from "#compiler/ir/keys.ts"
 import {
@@ -993,6 +995,14 @@ export class KeyKernel {
 					appendAll(faults, absentFaults(s, s.drawing === 0 ? [ai, aj] : [aj, ai], columns))
 					continue
 				}
+				if (s?.kind === "keyed") {
+					if (ai === undefined || aj === undefined) {
+						faults.push(`arms ${i} and ${j}: no such arms`)
+						continue
+					}
+					appendAll(faults, keyedFaults(s, [ai, aj], columns))
+					continue
+				}
 				if (s === undefined || !columns.includes(s.column)) {
 					faults.push(`arms ${i} and ${j} told apart on no column of its own`)
 					continue
@@ -1767,9 +1777,17 @@ export class KeyKernel {
 			case "union":
 				Arr.forEach(p.basis.arms, fromProof)
 				for (const s of p.basis.separations) {
-					if (s.kind === "literal") {
-						fromImplication(s.fixed[0])
-						fromImplication(s.fixed[1])
+					switch (s.kind) {
+						case "literal":
+							fromImplication(s.fixed[0])
+							fromImplication(s.fixed[1])
+							break
+						case "keyed":
+							addPremise(s.premise)
+							contexts.push("immediate")
+							break
+						case "absent":
+							break
 					}
 				}
 				break
@@ -1785,8 +1803,8 @@ export class KeyKernel {
 /**
  * The faults of an absent separation `s` of the arms `drawer` and `excluder` (ir/keys.ts AbsentSeparation) on a key of
  * `columns`, the kernel's own reading of the arms' nodes: its columns among them; the drawer's rows reading each column
- * from one row of the relation, at its field (`drawnAt`); and the excluder's rows those an anti-join kept of a read of
- * every row of the relation, at fields its columns name (`excludedAt`).
+ * from one row of the source, at its field (`drawnFrom`); and the excluder's rows those an anti-join kept of a read of
+ * every row of the source, at fields its columns name (`excludedAt`).
  */
 const absentFaults = (
 	s: AbsentSeparation,
@@ -1795,67 +1813,257 @@ const absentFaults = (
 ): ReadonlyArray<string> => {
 	const named = Arr.map(s.at, (e) => e.column)
 	const at = new Map(Arr.map(s.at, (e) => [e.column, e.fields] as const))
+	const named_ = Arr.join(named, ", ")
 	return [
 		...(Arr.every(named, (c) => columns.includes(c)) && at.size === named.length
 			? []
 			: [`arms ${s.arms[0]} and ${s.arms[1]} told apart on columns not all its own, each once`]),
-		...(drawnAt(drawer, s.relation, at)
+		...(drawnFrom(drawer, s.source, at)
+			? []
+			: [`arm ${s.arms[s.drawing]} draws [${named_}] from no one row of ${sourceText(s.source)}`]),
+		...(excludedAt(excluder, s.source, at)
 			? []
 			: [
-					`arm ${s.arms[s.drawing]} draws [${Arr.join(named, ", ")}] from no one row of ${s.relation}`
-				]),
-		...(excludedAt(excluder, s.relation, at)
-			? []
-			: [
-					`arm ${s.arms[1 - s.drawing]} is no anti-join's of all of ${s.relation} at [${Arr.join(named, ", ")}]`
+					`arm ${s.arms[1 - s.drawing]} is no anti-join's of all of ${sourceText(s.source)} at [${named_}]`
 				])
 	]
 }
 
 /**
- * Whether every row of `node` holds, at each column of `at`, the value one row of `relation` holds at each field `at`
- * maps it to, the same row for every column: a group's at its keys, a projection's at the columns it copies, each node keeping some of its input's
- * rows its input's, a region's where one occurrence of a Base of the relation binds each column's variable at its field,
- * and a Base of the relation's at the fields themselves.
+ * The faults of a keyed separation `s` of two arms (ir/keys.ts KeyedSeparation) on a key of `columns`, the kernel's own
+ * reading of the arms' nodes: its columns among them, its fields exactly a declared key of its ordinary relation; and
+ * each arm reading every column from one scan of the relation at its field (`drawnScans`), the two scans fixing its
+ * field to literals that differ.
  */
-const drawnAt = (
+const keyedFaults = (
+	s: KeyedSeparation,
+	[a, b]: readonly [RelNode, RelNode],
+	columns: ReadonlyArray<string>
+): ReadonlyArray<string> => {
+	const at = new Map(Arr.map(s.at, (e) => [e.column, [e.field]] as const))
+	const fields = Arr.map(s.at, (e) => e.field)
+	/** Whether the scan's relation declares the separation's fields its key, under the constraint its premise names. */
+	const keyed = (scan: DrawnScan): boolean =>
+		scan.base.relationKind === "relation" &&
+		Arr.some(
+			[scan.base.primaryKey, ...scan.base.keys],
+			(k, i) =>
+				k.length === fields.length &&
+				Arr.every(k, (f) => fields.includes(f)) &&
+				samePremise(s.premise, keyPremise(s.relation, k, i === 0))
+		)
+	const literalsOf = (n: RelNode): ReadonlyArray<string> =>
+		Arr.flatMap(drawnScans(n, at), (scan) => {
+			const l =
+				scan.base.relation === s.relation && keyed(scan) ? scan.fixed.get(s.field) : undefined
+			return l === undefined ? [] : [l]
+		})
+	const ours = literalsOf(a)
+	const theirs = literalsOf(b)
+	return [
+		...(Arr.every(
+			Arr.map(s.at, (e) => e.column),
+			(c) => columns.includes(c)
+		) && at.size === s.at.length
+			? []
+			: [`arms ${s.arms[0]} and ${s.arms[1]} told apart on columns not all its own, each once`]),
+		...(Arr.some(ours, (x) => Arr.some(theirs, (y) => x !== y))
+			? []
+			: [
+					`arms ${s.arms[0]} and ${s.arms[1]} read no row of ${s.relation} at its key [${Arr.join(fields, ", ")}] fixing ${s.field} to differing literals`
+				])
+	]
+}
+
+/** The constraint an ordinary relation's declared key is installed as: its primary key, or a unique constraint. */
+const keyPremise = (relation: string, fields: KeySet, primary: boolean): Premise =>
+	primary
+		? {
+				kind: "constraint",
+				constraint: identifierOf(identity.primaryKey(relation)),
+				constraintKind: "primaryKey"
+			}
+		: {
+				kind: "constraint",
+				constraint: identifierOf(identity.key(relation, fields)),
+				constraintKind: "unique"
+			}
+
+/** A source as a fault names it: a relation, or a node. */
+const sourceText = (source: RowSource): string =>
+	source.kind === "stored" ? source.relation : `node ${source.node}`
+
+/** A scan of an ordinary relation a node's rows read every column of an `at` from (`drawnScans`), its literal constants. */
+interface DrawnScan {
+	readonly base: NodeOf<"Base">
+	/** Each field the scan fixes to a literal, by its equality key. */
+	readonly fixed: ReadonlyMap<string, string>
+}
+
+/**
+ * Whether every row of `node` holds, at each column of `at`, the value one row of `source` holds at each field `at` maps
+ * it to, the same row for every column: a stored relation's row fixing every field the source fixes, to its literal
+ * (`drawnScans`); a node's, a region's occurrence of that very node binding each column's variable at its field.
+ */
+const drawnFrom = (
 	node: RelNode,
-	relation: string,
+	source: RowSource,
 	at: ReadonlyMap<string, ReadonlyArray<string>>
 ): boolean => {
+	switch (source.kind) {
+		case "stored":
+			return Arr.some(
+				drawnScans(node, at),
+				(scan) =>
+					scan.base.relation === source.relation &&
+					Arr.every(source.fixed, (f) => scan.fixed.get(f.field) === nativeEqualityKey(f.literal))
+			)
+		case "node":
+			return drawnOccurrence(node, at, (o) => o.source.id === source.node)
+	}
+}
+
+/**
+ * The scans of Bases every row of `node` reads each column of `at` from, the same scan for every column, at each field
+ * `at` maps it to: a region's occurrence of a Base binding each column's variable at its field, or of a node that
+ * itself reads them so at the columns bound; a Base read whole at the fields themselves; through the nodes keeping
+ * some of their input's rows, a projection's copies and a group's keys.
+ */
+const drawnScans = (
+	node: RelNode,
+	at: ReadonlyMap<string, ReadonlyArray<string>>
+): ReadonlyArray<DrawnScan> => {
 	switch (node.kind) {
 		case "Group":
-			return (
-				Arr.every([...at.keys()], (c) => node.keys.includes(c)) && drawnAt(node.input, relation, at)
-			)
+			return Arr.every([...at.keys()], (c) => node.keys.includes(c))
+				? drawnScans(node.input, at)
+				: []
 		case "ProjectSet": {
 			const inner = copiedThrough(node, at)
-			return inner !== undefined && drawnAt(node.input, relation, inner)
+			return inner === undefined ? [] : drawnScans(node.input, inner)
 		}
 		case "Filter":
 		case "Step":
 		case "Take":
-			return drawnAt(node.input, relation, at)
+			return drawnScans(node.input, at)
 		case "SemiJoin":
 		case "AntiJoin":
-			return drawnAt(node.left, relation, at)
+			return drawnScans(node.left, at)
 		case "MatchRegion":
-			return Arr.some(
-				node.occurrences,
-				(o) =>
-					o.source.kind === "Base" &&
-					o.source.relation === relation &&
-					Arr.every([...at], ([column, fields]) =>
-						Arr.every(fields, (field) =>
-							Arr.some(o.bindings, (b) => b.column === field && b.var.name === column)
-						)
-					)
-			)
+			return Arr.flatMap(node.occurrences, (o): ReadonlyArray<DrawnScan> => {
+				if (o.source.kind !== "Base") {
+					const bound = boundThrough(o, at)
+					return bound === undefined ? [] : drawnScans(o.source, bound)
+				}
+				return bindsAt(o, at)
+					? [
+							{
+								base: o.source,
+								fixed: new Map(
+									Arr.flatMap(o.constants, (c) =>
+										c.expr.kind === "literal"
+											? [[c.column, nativeEqualityKey(c.expr.value)] as const]
+											: []
+									)
+								)
+							}
+						]
+					: []
+			})
 		case "Base":
-			return (
-				node.relation === relation &&
-				Arr.every([...at], ([column, fields]) => Arr.every(fields, (field) => column === field))
+			return Arr.every([...at], ([column, fields]) =>
+				Arr.every(fields, (field) => column === field)
 			)
+				? [{ base: node, fixed: new Map() }]
+				: []
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "Union":
+		case "Intersect":
+		case "Difference":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "OrderedResult":
+		case "Attach":
+		case "Forbid":
+		case "Window":
+		case "OrderedSetAggregate":
+		case "Call":
+			return []
+	}
+}
+
+/**
+ * `at` read at the occurrence `o`'s source: each source column a variable of a column of `at` is bound at, with the
+ * fields that column is read at; none where a column is bound at no source column.
+ */
+const boundThrough = (
+	o: NodeOf<"MatchRegion">["occurrences"][number],
+	at: ReadonlyMap<string, ReadonlyArray<string>>
+): ReadonlyMap<string, ReadonlyArray<string>> | undefined => {
+	const inner = new Map<string, Array<string>>()
+	for (const [column, fields] of at) {
+		const sources = Arr.filter(o.bindings, (b) => b.var.name === column)
+		if (sources.length === 0) {
+			return undefined
+		}
+		for (const b of sources) {
+			const held = inner.getOrInsertComputed(b.column, () => [])
+			for (const f of fields) {
+				if (!held.includes(f)) {
+					held.push(f)
+				}
+			}
+		}
+	}
+	return inner
+}
+
+/** Whether `o` binds each column's variable of `at` at every field `at` maps the column to. */
+const bindsAt = (
+	o: NodeOf<"MatchRegion">["occurrences"][number],
+	at: ReadonlyMap<string, ReadonlyArray<string>>
+): boolean =>
+	Arr.every([...at], ([column, fields]) =>
+		Arr.every(fields, (field) =>
+			Arr.some(o.bindings, (b) => b.column === field && b.var.name === column)
+		)
+	)
+
+/**
+ * Whether every row of `node` reads each column of `at` from one occurrence `accepts` holds of, binding the column's
+ * variable at each field `at` maps it to, through the nodes keeping some of their input's rows, a projection's copies
+ * and a group's keys.
+ */
+const drawnOccurrence = (
+	node: RelNode,
+	at: ReadonlyMap<string, ReadonlyArray<string>>,
+	accepts: (o: NodeOf<"MatchRegion">["occurrences"][number]) => boolean
+): boolean => {
+	switch (node.kind) {
+		case "Group":
+			return (
+				Arr.every([...at.keys()], (c) => node.keys.includes(c)) &&
+				drawnOccurrence(node.input, at, accepts)
+			)
+		case "ProjectSet": {
+			const inner = copiedThrough(node, at)
+			return inner !== undefined && drawnOccurrence(node.input, inner, accepts)
+		}
+		case "Filter":
+		case "Step":
+		case "Take":
+			return drawnOccurrence(node.input, at, accepts)
+		case "SemiJoin":
+		case "AntiJoin":
+			return drawnOccurrence(node.left, at, accepts)
+		case "MatchRegion":
+			return Arr.some(node.occurrences, (o) => accepts(o) && bindsAt(o, at))
+		case "Base":
 		case "Closed":
 		case "Context":
 		case "InputSet":
@@ -1878,20 +2086,20 @@ const drawnAt = (
 }
 
 /**
- * Whether no row of `node` holds, at each column of `at`, the value a row of `relation` holds at every field `at` maps
+ * Whether no row of `node` holds, at each column of `at`, the value a row of `source` holds at every field `at` maps
  * the column to: some anti-join on the spine of nodes keeping some of their input's rows, its condition pairs alone
  * (logical/join-condition.ts onlyPairsOf), each a column of `at` against one of that column's fields, of a read of
- * every row of the relation (`wholeOf`), so a relation row agreeing with all of `at` meets its whole condition; a
+ * every row of the source (`wholeOf`), so a source row agreeing with all of `at` meets its whole condition; a
  * projection read at the columns it copies.
  */
 const excludedAt = (
 	node: RelNode,
-	relation: string,
+	source: RowSource,
 	at: ReadonlyMap<string, ReadonlyArray<string>>
 ): boolean => {
 	switch (node.kind) {
 		case "AntiJoin": {
-			const whole = wholeOf(node.right, relation)
+			const whole = wholeOf(node.right, source)
 			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id)
 			return (
 				(whole !== undefined &&
@@ -1901,19 +2109,19 @@ const excludedAt = (
 						const field = whole.get(p.right)
 						return field !== undefined && (at.get(p.left) ?? []).includes(field)
 					})) ||
-				excludedAt(node.left, relation, at)
+				excludedAt(node.left, source, at)
 			)
 		}
 		case "ProjectSet": {
 			const inner = copiedThrough(node, at)
-			return inner !== undefined && excludedAt(node.input, relation, inner)
+			return inner !== undefined && excludedAt(node.input, source, inner)
 		}
 		case "Filter":
 		case "Step":
 		case "Take":
-			return excludedAt(node.input, relation, at)
+			return excludedAt(node.input, source, at)
 		case "SemiJoin":
-			return excludedAt(node.left, relation, at)
+			return excludedAt(node.left, source, at)
 		case "Base":
 		case "Closed":
 		case "Context":
@@ -1938,11 +2146,14 @@ const excludedAt = (
 	}
 }
 
-/** The field of `relation` each column of `node` is, where `node` reads every row of it: one occurrence of a Base of
- * it, fixing, equating and correlating nothing, each variable bound once, under projections that copy its columns. */
-const wholeOf = (node: RelNode, relation: string): ReadonlyMap<string, string> | undefined => {
+/**
+ * The field of `source` each column of `node` is, where `node` reads every row of it: one occurrence of it, equating
+ * and correlating nothing, each variable bound once, under projections that copy its columns; a stored relation's a
+ * Base of it fixing exactly the fields the source fixes, each to its literal, a node's that node fixing nothing.
+ */
+const wholeOf = (node: RelNode, source: RowSource): ReadonlyMap<string, string> | undefined => {
 	if (node.kind === "ProjectSet") {
-		const inner = wholeOf(node.input, relation)
+		const inner = wholeOf(node.input, source)
 		return inner === undefined
 			? undefined
 			: new Map(
@@ -1959,13 +2170,33 @@ const wholeOf = (node: RelNode, relation: string): ReadonlyMap<string, string> |
 		return undefined
 	}
 	const [o] = node.occurrences
-	const vars = Arr.map(o?.bindings ?? [], (b) => b.var.id)
-	return o?.source.kind !== "Base" ||
-		o.source.relation !== relation ||
-		o.constants.length > 0 ||
-		node.equalities.length > 0 ||
-		node.correlated.length > 0 ||
-		new Set(vars).size !== vars.length
+	if (o === undefined || node.equalities.length > 0 || node.correlated.length > 0) {
+		return undefined
+	}
+	const vars = Arr.map(o.bindings, (b) => b.var.id)
+	const fixedAlike = (): boolean => {
+		if (source.kind !== "stored") {
+			return false
+		}
+		const keys = new Map(
+			Arr.flatMap(o.constants, (c) =>
+				c.expr.kind === "literal" ? [[c.column, nativeEqualityKey(c.expr.value)] as const] : []
+			)
+		)
+		return (
+			keys.size === o.constants.length &&
+			keys.size === source.fixed.length &&
+			Arr.every(source.fixed, (f) => keys.get(f.field) === nativeEqualityKey(f.literal))
+		)
+	}
+	const reads =
+		source.kind === "stored"
+			? o.source.kind === "Base" &&
+				o.source.relationKind !== "world" &&
+				o.source.relation === source.relation &&
+				fixedAlike()
+			: o.source.id === source.node && o.constants.length === 0
+	return !reads || new Set(vars).size !== vars.length
 		? undefined
 		: new Map(Arr.map(o.bindings, (b) => [b.var.name, b.column] as const))
 }

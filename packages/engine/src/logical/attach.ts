@@ -33,6 +33,7 @@ import {
 	type Provenance,
 	provenanceOf,
 	relativeProps,
+	storedRelationOf,
 	type ViewReading
 } from "#compiler/logical/props.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
@@ -74,7 +75,7 @@ const commonScan = (
 ): ReadonlyArray<OccurrenceId> => {
 	const [first, ...rest] = columns.map((c, i) =>
 		provenanceOf(parent, c)
-			.filter((p: Provenance) => p.relation === relation && p.field === fields[i])
+			.filter((p: Provenance) => storedRelationOf(p) === relation && p.field === fields[i])
 			.map((p) => p.scan)
 	)
 	return first === undefined
@@ -458,12 +459,13 @@ const reflexiveOne = (attach: NodeOf<"Attach">, parent: Props, child: RelNode): 
 	const candidates = new Set(
 		[...fromParent.values()].flatMap((pc) =>
 			provenanceOf(parent, pc)
-				.filter((p) => p.relation === source.relation)
+				.filter((p) => storedRelationOf(p) === source.relation)
 				.map((p) => p.scan)
 		)
 	)
 	const fieldOfParent = (pc: string, scan: OccurrenceId): string | undefined =>
-		provenanceOf(parent, pc).find((p) => p.scan === scan && p.relation === source.relation)?.field
+		provenanceOf(parent, pc).find((p) => p.scan === scan && storedRelationOf(p) === source.relation)
+			?.field
 	/** Each variable's parent field when `scan` is the parent fact, or none when the fact cannot be it. */
 	const symsOf = (scan: OccurrenceId): ReadonlyMap<string, Sym> | undefined => {
 		const sym = new Map<string, Sym>()

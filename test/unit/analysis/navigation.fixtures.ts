@@ -315,27 +315,23 @@ export const gateQueryOf = (c: GateCase): InferredQuery =>
 				const { k } = v(A, "a")
 				const { v: value } = v(B, "b")
 				const p = r.param("p", int4)
-				const negations = Arr.flatMap(
-					[
-						[N0, c[0]],
-						[N1, c[1]],
-						[N2, c[2]]
-					] as const,
-					([N, slot]) => {
-						switch (slot) {
-							case "none":
-								return []
-							case "gate by a parameter":
-								return [r.not(N, { k: p })]
-							case "gate by a literal":
-								return [r.not(N, { k: 1 })]
-							case "correlated":
-								return [r.not(N, { k })]
-							case "correlated over a split":
-								return [r.not(tokened(N), { k })]
-						}
+				/** A slot's negation of N, none for an empty slot: each negation states its own absence, so the slots'
+				 * negations are of no one type, and the gate's return type is their union. */
+				const gate = (N: typeof N0 | typeof N1 | typeof N2, slot: Slot) => {
+					switch (slot) {
+						case "none":
+							return []
+						case "gate by a parameter":
+							return [r.not(N, { k: p })]
+						case "gate by a literal":
+							return [r.not(N, { k: 1 })]
+						case "correlated":
+							return [r.not(N, { k })]
+						case "correlated over a split":
+							return [r.not(tokened(N), { k })]
 					}
-				)
+				}
+				const negations = [...gate(N0, c[0]), ...gate(N1, c[1]), ...gate(N2, c[2])]
 				const matched = r.match(A, { id: p, k }).match(B, { k, v: value })
 				const head = { k, v: value }
 				const [n0, n1, n2] = negations

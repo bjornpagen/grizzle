@@ -52,6 +52,7 @@ import {
 	type KeyProof,
 	type Rule,
 	type LiteralSeparation,
+	type RowSource,
 	type Separation,
 	type ViewKey
 } from "#compiler/ir/keys.ts"
@@ -2362,7 +2363,20 @@ const tellingShape: S.Shape<Telling> = S.tagged<Telling>()("kind", {
 	chosen: S.struct({ columns: S.uniqueStrings("telling columns", S.nonEmptyString) })
 })
 
-/** The shape of two union arms told apart (ir/keys.ts Separation): by a literal, or by an absence. */
+/** The shape of the rows a column is read from (ir/keys.ts RowSource): a stored relation's, fixing fields, or a node's. */
+const rowSourceShape: S.Shape<RowSource> = S.tagged<RowSource>()("kind", {
+	stored: S.struct({
+		relation: S.nonEmptyString,
+		fixed: S.refine(
+			S.array(S.struct({ field: S.nonEmptyString, literal: literalShape })),
+			(fixed) => new Set(Arr.map(fixed, (f) => f.field)).size === fixed.length,
+			"a stored source's fixed fields, each once"
+		)
+	}),
+	node: S.struct({ node: nodeIdShape })
+})
+
+/** The shape of two union arms told apart (ir/keys.ts Separation): by a literal, by an absence, or by a key. */
 const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 	literal: S.struct({
 		arms: S.pairShape(S.nonNegativeInteger),
@@ -2372,7 +2386,7 @@ const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 	absent: S.struct({
 		arms: S.pairShape(S.nonNegativeInteger),
 		drawing: S.literalsShape([0, 1] as const),
-		relation: S.nonEmptyString,
+		source: rowSourceShape,
 		at: S.refine(
 			S.nonEmptyArray(
 				S.struct({
@@ -2383,6 +2397,18 @@ const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 			(at) => new Set(Arr.map(at, (e) => e.column)).size === at.length,
 			"an absent separation's columns, each once"
 		)
+	}),
+	keyed: S.struct({
+		arms: S.pairShape(S.nonNegativeInteger),
+		relation: S.nonEmptyString,
+		key: S.nonEmptyUniqueStrings("a keyed separation's key"),
+		at: S.refine(
+			S.nonEmptyArray(S.struct({ column: S.nonEmptyString, field: S.nonEmptyString })),
+			(at) => new Set(Arr.map(at, (e) => e.field)).size === at.length,
+			"a keyed separation's fields, each once"
+		),
+		field: S.nonEmptyString,
+		premise: premiseShape
 	})
 })
 

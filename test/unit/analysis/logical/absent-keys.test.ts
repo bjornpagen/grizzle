@@ -1,14 +1,17 @@
 /**
- * A union whose one arm's rows an anti-join kept of a complete read of a relation, at columns the other arm draws from
- * one row of that relation, is keyed by those columns (logical/props.ts unionProps, ir/keys.ts AbsentSeparation;
- * logical/absence.ts): every row of the drawing arm agrees there with a row of the relation, every row of the other with
- * none, so no row of one agrees with a row of the other. qti-pie's TestTally is the shape: each pull's count of its
- * tests, beside 0 at each pull none of whose tests stands, keyed by the pull, so it is stored by its count's form
- * (analysis/theory/upkeep.ts countedOf).
+ * A union whose one arm's rows an anti-join kept of a complete read of a source, at columns the other arm draws from
+ * one row of that source, is keyed by those columns (logical/props.ts unionProps, ir/keys.ts AbsentSeparation;
+ * logical/absence.ts): every row of the drawing arm agrees there with a row of the source, every row of the other with
+ * none, so no row of one agrees with a row of the other. A source is a stored relation's rows fixing the fields its
+ * read fixes to literals, or one node's rows, a query. qti-pie's TestTally is the shape: each pull's count of its tests,
+ * beside 0 at each pull none of whose tests stands, keyed by the pull, so it is stored by its count's form
+ * (analysis/theory/upkeep.ts countedOf); and ledger's endedBy, an end by time drawn from the query endedByTime beside
+ * the writer's ends where it holds none.
  *
  * The box (absent-keys.fixtures.ts), exhausted, over the work model: a count of tasks by account, of every task, of the
- * tasks of one kind, or of AutomaticTask's tasks by their task; beside each account the anti-join of a whole read of
- * Task finds no task at, the same under a projection, of the tasks of one kind alone, or of AutomaticTask; either arm
+ * tasks of one kind by a filter or by a constant of the match, of AutomaticTask's tasks by their task, or of the rows of
+ * a query of Task's accounts; beside each account the anti-join of a whole read of Task finds no task at, the same under
+ * a projection, of the tasks of one kind alone, of AutomaticTask, of that query, or of its row at one account; either arm
  * first.
  *
  * Oracle: the rule restated (absent-keys.fixtures.ts keyedByAccount), a specification: keyed by the account exactly
@@ -48,10 +51,14 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 			"filtered right",
 			"other right",
 			"twice right",
+			"query right",
+			"one account right",
 			"tasks drawn",
 			"kind drawn",
 			"own drawn",
 			"automatic drawn",
+			"fixed drawn",
+			"query drawn",
 			"keyed by the account",
 			"keyed by its whole heading"
 		] satisfies ReadonlyArray<Reached<AbsentFeature>>,
@@ -97,7 +104,7 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 					}
 					if (keyed) {
 						for (const other of [
-							{ ...drawn, right: "filtered" },
+							{ ...drawn, right: drawn.right === "filtered" ? "whole" : "filtered" },
 							{ ...drawn, drawing: drawn.drawing === "automatic" ? "tasks" : "automatic" }
 						] satisfies ReadonlyArray<AbsentCase>) {
 							const there = elsewhere(other)
@@ -115,15 +122,15 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 			}),
 		oracle: {
 			kind: "specification",
-			name: "logical/props.ts unionProps: keyed by the columns an absence tells the arms apart at, where one arm's anti-join reads every row of the relation the other draws them from; the key kernel and the reference props agree"
+			name: "logical/props.ts unionProps: keyed by the columns an absence tells the arms apart at, where one arm's anti-join reads every row of the source the other draws them from; the key kernel and the reference props agree"
 		},
-		box: "a count of tasks by account (every task, one kind's, or AutomaticTask's) beside the accounts an anti-join of Task (whole, projected, one kind's, paired at two of its fields, or AutomaticTask) finds none at, either arm first",
+		box: "a count of tasks by account (every task, one kind's by a filter or a constant, AutomaticTask's, or a query of Task's accounts) beside the accounts an anti-join of Task (whole, projected, one kind's, paired at two of its fields), of AutomaticTask, of that query or of its row at one account finds none at, either arm first",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\tliteralSeparation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)\n",
-				replacement: "\t\t\t\tliteralSeparation(at, i, j, a, b)\n",
+				original: "\t\t\t\tabsentSeparation(at, i, j, a, b) ??\n",
+				replacement: "",
 				why: "A union told apart by literals alone: qti-pie's TestTally, each pull's count of its tests beside 0 at each pull with none, keyed by its whole heading, so its count is no key of its rows and it stays live, recounted at every close."
 			},
 			{
@@ -134,28 +141,35 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 				why: "An anti-join pairing one left column with two fields states the column twice, a separation of repeated columns no key proof's shape admits (test/unit/check/meaning's form-directed population, seeds 0xd0bea05c and 0x24eb1f1f: an absent separation's columns, \"Bool\" repeating)."
 			},
 			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					"\t\t\t\tread.relation === source.relation &&\n\t\t\t\tsource.fixed.every((f) =>\n",
+				replacement: "\t\t\t\tread.relation === source.relation &&\n\t\t\t\t[].every((f) =>\n",
+				why: "A read of some of a relation's rows taken as a read of all of them: an anti-join of the tasks of one kind tells the counts of every task apart, and an account with tasks of another kind alone stands in both arms, twice under its claimed key."
+			},
+			{
 				file: "packages/engine/src/logical/absence.ts",
 				original:
-					"\t\t\t\tnode.correlated.length > 0 ||\n\t\t\t\toccurrence.constants.length > 0 ||\n",
-				replacement: "\t\t\t\tnode.correlated.length > 0 ||\n",
-				why: "A read of some of a relation's rows taken as a read of all of them: an anti-join of the tasks of one kind tells the counts of every task apart, and an account with tasks of another kind alone stands in both arms, twice under its claimed key."
+					'\t\treturn constants.length === 0 ? { kind: "node", node: read.id } : undefined\n',
+				replacement: '\t\treturn { kind: "node", node: read.id }\n',
+				why: "Some of a query's rows taken as all of them: an anti-join of the query of Task's accounts at one account alone tells a count of its rows apart where it reads none of the rest."
 			},
 			{
 				file: "test/support/reference-props/props.ts",
 				original:
-					"\t\t\tconst s = separation(cs, i, j, a, b) ?? absentSeparation(cs, i, j, a, b)\n",
-				replacement: "\t\t\tconst s = separation(cs, i, j, a, b)\n",
+					"\t\t\t\tseparation(cs, i, j, a, b) ??\n\t\t\t\tabsentSeparation(cs, i, j, a, b) ??\n",
+				replacement: "\t\t\t\tseparation(cs, i, j, a, b) ??\n",
 				why: "The reference tells a union's arms apart by literals alone: it keys qti-pie's TestTally by its whole heading where the analysis keys it by the pull, and the two decide apart."
 			},
 			{
 				file: "test/support/keys/kernel.ts",
-				original: "\t\t...(excludedAt(excluder, s.relation, at)\n",
+				original: "\t\t...(excludedAt(excluder, s.source, at)\n",
 				replacement: "\t\t...(true\n",
 				why: "The kernel takes an absent separation's word for which arm's rows the relation holds none of: a separation naming the drawing arm as the excluding one passes."
 			},
 			{
 				file: "test/support/keys/kernel.ts",
-				original: "\t\t...(drawnAt(drawer, s.relation, at)\n",
+				original: "\t\t...(drawnFrom(drawer, s.source, at)\n",
 				replacement: "\t\t...(true\n",
 				why: "The kernel takes an absent separation's word for which arm draws its columns from the relation: a count of AutomaticTask's tasks beside the accounts no task stands at passes as told apart, though an automatic task's account may hold no task of Task."
 			}

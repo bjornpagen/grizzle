@@ -60,6 +60,7 @@ const DICTIONARY_MINTS = [
 	"test/types/evidence/agreement.dictionary.ts",
 	"test/types/evidence/call-keys.dictionary.ts",
 	"test/types/evidence/closed-keys.dictionary.ts",
+	"test/types/evidence/disjoint-arms.dictionary.ts",
 	"test/types/evidence/explicit.dictionary.ts",
 	"test/types/evidence/generated-keys.dictionary.ts",
 	"test/types/evidence/parameter.dictionary.ts",
