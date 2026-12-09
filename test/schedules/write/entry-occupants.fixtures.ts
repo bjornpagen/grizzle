@@ -20,7 +20,7 @@ export const Gate = relation("Gate", { n: int4 }, ["n"])
  * login `server`. */
 export const seats = (name: string) => {
 	const base = schema(name, [Seat, Gate], [unit("SeatAt", { id: int4 })])
-	const Session = context("Session", { sub: Subject })
+	const Session = context.claims("Session", { sub: Subject })
 	const mine = query(base).rule((r) => {
 		const { id, team, holder } = v(Seat, "seat")
 		return r.match(Seat, { id, team, holder }).match(Session, { sub: holder }).find({ id, team })

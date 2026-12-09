@@ -112,7 +112,17 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 							] as const
 					)
 				)
-				const options = c.claim ? { claim: "o" } : undefined
+				/** The case's context admitted, by context.claim's admission where it is read from a claim object. */
+				const admit = () =>
+					c.claim
+						? admitContext("context.claim", "Claims", fields, [], () => ({
+								kind: "token",
+								claim: "o"
+							}))
+						: admitContext("context.claims", "Claims", fields, [], () => ({
+								kind: "token",
+								claim: undefined
+							}))
 				const refusedAt = Arr.findFirstIndex(c.fields, (f) => !claimable(f.field))
 				for (const f of c.fields) {
 					if (f.field.kind === "drawn") {
@@ -123,16 +133,13 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 				}
 				if (Option.isNone(refusedAt)) {
 					k.note("admitted")
-					admitContext("Claims", fields, options, [])
+					admit()
 				} else {
 					k.note("refused")
 					if (refusedAt.value > 0) {
 						k.note("a later field refused")
 					}
-					const e = throwsRefused(
-						() => admitContext("Claims", fields, options, []),
-						"ContextRefused"
-					)
+					const e = throwsRefused(admit, "ContextRefused")
 					assert.deepEqual(e.reason.rule, {
 						kind: "claimType",
 						field: defined(c.fields[refusedAt.value]).name

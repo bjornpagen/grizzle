@@ -50,7 +50,7 @@ import { type SseEvent, sseHeaders, sseStream } from "#http/sse.ts"
 export type HttpHandler = (request: Request) => Promise<Response>
 
 /**
- * What the server attests of a request, for the contexts its served roles declare as attested (attested(...)): under
+ * What the server attests of a request, for the contexts its served roles declare as attested (context.attested(...)): under
  * each one's name its one fact, or none, read from the request as the server's own deployment trusts it (an edge's
  * header of the address a request reached it from), never from its token or its body, which the client states.
  */

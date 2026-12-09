@@ -30,7 +30,7 @@ const Org = relation("Org", { id: Id, plan: int4 }, ["id"])
 const Doc = relation("Doc", { doc: Id, org: Id, owner: Clerk }, ["doc"])
 
 /** The signed-in user. */
-const Session = context("Session", { sub: Clerk })
+const Session = context.claims("Session", { sub: Clerk })
 
 /** The plan whose organizations' documents every reader sees. */
 const open = 5

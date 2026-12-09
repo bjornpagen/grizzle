@@ -174,8 +174,8 @@ export const accountTasks = query(Reports).rule((r) => {
 	return r.match(AccountTasks, { id, account }).find({ id, account })
 })
 
-export const Org = context("Org", { id: Id }, { claim: "o" })
-export const Session = context("Session", { sub: str.regex("^[a-z]{1,32}$") })
+export const Org = context.claim("Org", "o", { id: Id })
+export const Session = context.claims("Session", { sub: str.regex("^[a-z]{1,32}$") })
 
 /** The accounts of the claimed organisation: a query a definition imports, reading Org through it. */
 const orgAccounts = query(Work).rule((r) => {

@@ -31,7 +31,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 /** A session's subject, which a note's author is. */
 const Sub = str.regex("^u_[a-z]{1,8}$")
 
-const Session = context("Session", { sub: Sub })
+const Session = context.claims("Session", { sub: Sub })
 
 /** A note, by its id, with its author and the mark it names. */
 const Note = relation("Note", { id: Id, author: Sub, mark: int4 }, ["id"])

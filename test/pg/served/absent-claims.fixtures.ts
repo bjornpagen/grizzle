@@ -18,7 +18,7 @@ const Seat = relation("Seat", { id: int4, holder: Subject }, ["id"])
 
 export const seatsAt = (name: string) => {
 	const base = schema(name, [Seat], [])
-	const Session = context("Session", { sub: Subject })
+	const Session = context.claims("Session", { sub: Subject })
 	const mine = query(base).rule((r) => {
 		const { id, holder } = v(Seat, "seat")
 		return r.match(Seat, { id, holder }).match(Session, { sub: holder }).find({ id })

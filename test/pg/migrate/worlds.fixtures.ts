@@ -36,13 +36,13 @@ const mines = ["owned", "shared", "authored"] as const satisfies ReadonlyArray<K
 
 const Sub = str.regex("^u_[a-z]{1,8}$")
 
-const Session = context("Session", { sub: Sub })
+const Session = context.claims("Session", { sub: Sub })
 
 const capKey = Symbol("Cap")
 /** The version `k` under the declared name `name`. */
 export const versionOf = (name: string, k: Knobs) => {
 	const Cap = domain(capKey, "Cap", int4, (x) => Logic.ge(x, k.capLeast))
-	const Quota = context("Quota", { cap: Cap }, { claim: "q" })
+	const Quota = context.claim("Quota", "q", { cap: Cap })
 	const Tier = closed.ordered("Tier", k.tiers)
 	const Org = relation("Org", { id: Id, tier: closedId(Tier) }, ["id"])
 	const Doc = relation(

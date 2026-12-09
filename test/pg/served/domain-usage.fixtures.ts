@@ -58,7 +58,7 @@ const builtOf = (name: string) => {
 		["k"]
 	)
 	const base = schema(name, [Tier, Note], [unit("Notes", { k: int4 }), mutable(Note)])
-	const Desk = context("Desk", { tier: closedId(Tier, undefined) })
+	const Desk = context.claims("Desk", { tier: closedId(Tier, undefined) })
 	const writer = role(
 		base,
 		"writer",

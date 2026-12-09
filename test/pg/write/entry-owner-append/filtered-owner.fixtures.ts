@@ -21,7 +21,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
 
 /** The session's subject, the token's claim. */
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /**
  * The schema under `name`, metis's blueprint level's shape (BP-LEVEL "grizzle findings" item 4): the immutable

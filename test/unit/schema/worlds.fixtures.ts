@@ -87,7 +87,7 @@ const Ranks = closed.relation(
 export const Other = schema("Other", [Kind, Post, Stray], [])
 
 /** The context a role may declare: a viewer's id, which a claimed entry matches against its relation's own. */
-const Viewer = context("Viewer", { id: Id })
+const Viewer = context.claims("Viewer", { id: Id })
 const contextValues = { Viewer } as const
 type ContextName = keyof typeof contextValues
 /** A declared context's description, as a role's Description holds it. */

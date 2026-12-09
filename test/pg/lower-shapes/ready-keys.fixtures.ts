@@ -51,7 +51,7 @@ const Learner = str.bytes(69, str.regex("^.+$", "su"))
 const Name = str.bytes(200, str.regex("^.+$", "su"))
 
 /** The signed-in Clerk user, as metis's Session. */
-const Session = context("Session", { sub: Clerk })
+const Session = context.claims("Session", { sub: Clerk })
 
 /**
  * How the ledger's views live: `stored`, each learner's sittings under the learner's unit (metis's `unit("Learner",

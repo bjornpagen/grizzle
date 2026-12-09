@@ -66,7 +66,7 @@ const Attempt = relation("Attempt", { child: Child, package: PackageNo, item: in
 const Grant = relation("Grant", { sub: Sub, package: PackageNo }, ["sub", "package"])
 
 /** The signed-in user. */
-const Session = context("Session", { sub: Sub })
+const Session = context.claims("Session", { sub: Sub })
 
 /** The schema under `name`, its stored relations, the role and its programs, and the login serving them. */
 export const builtOf = (name: string) => {

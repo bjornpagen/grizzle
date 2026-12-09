@@ -22,8 +22,8 @@ import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 
 const Clerk = str.regex("^u_[a-z]{1,8}$")
-const Session = context("Session", { sub: Clerk })
-const Tenant = context("Tenant", { org: int4 })
+const Session = context.claims("Session", { sub: Clerk })
+const Tenant = context.claims("Tenant", { org: int4 })
 
 /**
  * A tenant's documents and the notes its clerks write on them: Note under unit Nos by its key and under unit Docs by

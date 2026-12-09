@@ -55,7 +55,7 @@ const Holds = closed.relation(
 const Note = relation("Note", { sub: closedId(Who) }, ["sub"])
 
 /** The signed-in Clerk user: the `sub` of the verified token's top level. */
-const Session = context("Session", { sub: closedId(Who) })
+const Session = context.claims("Session", { sub: closedId(Who) })
 
 export const gatesAt = (name: string) => {
 	const base = schema(name, [Who, Power, Holds, Note], [])

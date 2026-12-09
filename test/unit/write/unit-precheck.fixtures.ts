@@ -37,7 +37,7 @@ const ItemSession = relation("ItemSession", { child: Name, stage: natural, item:
 	"item"
 ])
 
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /**
  * A coach's sessions, each a unit of the Learner its child names, its items nested under it, and the classes and their

@@ -223,7 +223,7 @@ stands in a query's filter, a row check and a rule alike, and the host's evaluat
 export const Network = g.relation("Network", { org: ClerkOrg, network: g.cidr }, ["org", "network"])
 export const Campus = g.schema("Campus", [Network], [])
 /** The address a request reached the server from, as its edge reports it: attested by the server, never the client's. */
-export const Origin = g.attested("Origin", { address: g.inet })
+export const Origin = g.context.attested("Origin", { address: g.inet })
 
 /** The organizations whose networks the request's address lies within. */
 export const orgsHere = g.query(Campus).rule((r) => {

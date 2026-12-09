@@ -290,7 +290,7 @@ const buddyValue = () => {
 const grantValue = () => {
 	const Clerk = str.regex("^user_[0-9A-Za-z]{1,64}$")
 	const Program = str.regex("^[a-z]{1,16}$")
-	const Session = context("Session", { sub: Clerk })
+	const Session = context.claims("Session", { sub: Clerk })
 	const Account = relation("Account", { clerk: Clerk, person: natural }, ["clerk"])
 	const Grant = relation("Grant", { person: natural, program: Program }, ["person", "program"])
 	const Item = relation("Item", { number: natural }, ["number"])

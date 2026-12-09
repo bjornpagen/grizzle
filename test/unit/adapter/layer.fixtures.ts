@@ -139,7 +139,7 @@ const Plain = login(Shelf, "plain", [
 	role(Shelf, "shelver", { Item }, { writes: {}, contexts: [], scope: {} })
 ])
 
-const Session = context("Session", { sub: Id })
+const Session = context.claims("Session", { sub: Id })
 
 const owned = query(Shelf).rule((r) => {
 	const { id, owner } = v(Item, "item")

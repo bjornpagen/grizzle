@@ -36,7 +36,12 @@ import {
 	treeBuilder,
 	unitBuilder
 } from "#compiler/schema/statements.ts"
-import { attestedBuilder, contextBuilder, roleBuilder } from "#compiler/schema/world.ts"
+import {
+	attestedBuilder,
+	contextClaimBuilder,
+	contextClaimsBuilder,
+	roleBuilder
+} from "#compiler/schema/world.ts"
 import type {
 	DeclaredName,
 	MembersTyped,
@@ -172,7 +177,6 @@ import type {
 	AnyContext,
 	Context,
 	ContextField,
-	ContextOptions,
 	DeclaredContexts,
 	EntriesCheck,
 	EntryValue,
@@ -186,7 +190,7 @@ import type {
 
 /**
  * The typed schema facade: relation, relation.generated, closed, closed.relation, schema, schema.extend, the statement
- * constructors, context and role under their precise public signatures (types/schema; login, which admits its
+ * constructors, context (context.claims, context.claim, context.attested) and role under their precise public signatures (types/schema; login, which admits its
  * workloads, is program/workload/login.ts), each a view over the one builder of its value in this package
  * (relation.ts, schema.ts, statements.ts, world.ts), and the one module that exports the public names. A builder checks
  * a JavaScript caller's arguments through its admission core, records the Description, and owns the literal of its
@@ -952,32 +956,57 @@ export const law = <
 export const Monoid: { readonly [M in MonoidName]: MonoidOf<M> } = monoids
 
 /**
- * The session's relation parameters: a source of at most one fact, matched by a rule of any query over any schema,
- * read from the claims the layer's verify returns for a Db's token. `claim` names the nested claim object the fields are
- * read from; without it they are the payload's own top-level claims.
+ * context.claims(name, fields): the session's relation parameters, a source of at most one fact, matched by a rule of
+ * any query over any schema, read from the claims the layer's verify returns for a Db's token, its fields the payload's
+ * own top-level claims.
  */
-export const context = <
+const contextClaims = <
 	const Name extends string,
 	const Fields extends Readonly<Record<string, ContextField>>
 >(
 	name: Name,
 	fields: Fields,
-	...options: ContextOptions
-): Context<Name, Fields> => contextBuilder<Name, Fields>(name, fields, ...options)
+	...extra: ReadonlyArray<never>
+): Context<Name, Fields> => contextClaimsBuilder<Name, Fields>(name, fields, ...extra)
 
 /**
- * A context its server attests: a source of at most one fact, matched as a context is, whose fact the server states
- * where it opens a Db (Db.open's `attested`, an HTTP handler's `attest` of its request), never a token's claim and
- * never a client's input: `attested("Origin", { address: inet })` for the address a request reached the server
- * from, as the server's edge reports it.
+ * context.claim(name, claim, fields): a context of a token's claims, matched as context.claims's is, its fields read
+ * from the nested claim object `claim` names, no fact where the token holds none.
  */
-export const attested = <
+const contextClaim = <
 	const Name extends string,
 	const Fields extends Readonly<Record<string, ContextField>>
 >(
 	name: Name,
-	fields: Fields
-): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields)
+	claim: string,
+	fields: Fields,
+	...extra: ReadonlyArray<never>
+): Context<Name, Fields> => contextClaimBuilder<Name, Fields>(name, claim, fields, ...extra)
+
+/**
+ * context.attested(name, fields): a context its server attests, a source of at most one fact, matched as a token's
+ * context is, whose fact the server states where it opens a Db (Db.open's `attested`, an HTTP handler's `attest` of its
+ * request), never a token's claim and never a client's input: `context.attested("Origin", { address: inet })` for the
+ * address a request reached the server from, as the server's edge reports it.
+ */
+const contextAttested = <
+	const Name extends string,
+	const Fields extends Readonly<Record<string, ContextField>>
+>(
+	name: Name,
+	fields: Fields,
+	...extra: ReadonlyArray<never>
+): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields, ...extra)
+
+/**
+ * The contexts, one builder per source of a context's one fact: a token's top-level claims (context.claims), the
+ * nested claim object a name chooses (context.claim), or the facts its server attests (context.attested).
+ */
+export const context: {
+	readonly claims: typeof contextClaims
+	readonly claim: typeof contextClaim
+	readonly attested: typeof contextAttested
+} = Object.freeze({ claims: contextClaims, claim: contextClaim, attested: contextAttested })
 
 /**
  * role(base, name, relations, { writes, contexts, scope }): relations defined over the base, a schema: whole relations

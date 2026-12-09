@@ -40,7 +40,7 @@ const Doc = relation("Doc", { doc: int4, org: int4, words: int4, owner: Subject 
 /** A tag, keyed by its id and in no unit, a relation every role only inserts into. */
 const Tag = relation("Tag", { tag: int4, n: int4, owner: Subject }, ["tag"])
 
-const Session = context("Session", { sub: Subject })
+const Session = context.claims("Session", { sub: Subject })
 
 /** The subject of the session the race's call runs as, and another subject, whose facts sit outside its entries. */
 const ann = "u_ann"

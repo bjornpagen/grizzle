@@ -18,7 +18,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 export const notesAt = (name: string) => {
 	const Note = relation("Note", { id: int4, author: int4, body: int4 }, ["id"])
 	const base = schema(name, [Note], [mutable(Note), unit("Noted", { id: int4 })])
-	const Session = context("Session", { sub: int4 })
+	const Session = context.claims("Session", { sub: int4 })
 	const mine = query(base).rule((r) => {
 		const { id, author, body } = v(Note, "note")
 		return r

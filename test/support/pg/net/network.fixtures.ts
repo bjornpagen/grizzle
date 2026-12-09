@@ -7,7 +7,6 @@ import { Net } from "#compiler/public/compute.ts"
 import { cidr, inet, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
-	attested,
 	context,
 	login,
 	relation,
@@ -41,10 +40,10 @@ export const Network = relation("Network", { id: int4, network: cidr }, ["id"])
 export const heldAddress = "10.1.2.3/32"
 
 /** The address a token claims, from its nested `net` object: a client's statement. */
-const Where = context("Where", { address: inet }, { claim: "net" })
+const Where = context.claim("Where", "net", { address: inet })
 
 /** The address the server attests a request reached it from: never a token's claim. */
-const Origin = attested("Origin", { address: inet })
+const Origin = context.attested("Origin", { address: inet })
 
 export const campusAt = (name: string) => {
 	const base = schema(name, [Host, Network], [])

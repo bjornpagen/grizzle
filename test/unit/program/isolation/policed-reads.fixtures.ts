@@ -81,7 +81,7 @@ export const viewReads: { readonly [F in Filter]: ReadonlyArray<string> } = {
 
 const Clerk = str.regex("^user_[0-9A-Za-z]{1,64}$")
 const Program = str.regex("^[a-z]{1,16}$")
-const Session = context("Session", { sub: Clerk })
+const Session = context.claims("Session", { sub: Clerk })
 
 /**
  * The login of a case, metis's ops `operator` in small: Account (clerk -> person) and Grant (person, program), which

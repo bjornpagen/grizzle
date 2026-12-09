@@ -49,7 +49,7 @@ const Attempt = relation("Attempt", { child: Child, package: PackageNo, item: in
 	"n"
 ])
 const Grant = relation("Grant", { sub: Sub, package: PackageNo }, ["sub", "package"])
-const Session = context("Session", { sub: Sub })
+const Session = context.claims("Session", { sub: Sub })
 const base = schema(
 	"UnionScope",
 	[Package, Item, Attempt, Grant],

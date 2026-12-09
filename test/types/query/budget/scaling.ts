@@ -177,7 +177,9 @@ const members = (shape: QueryShape): string =>
 			)
 
 /** Context j and the query entry of Ctx that reads it, over relation j, round the first five. */
-const contextBlock = (j: number): string => `export const C${j} = context("C${j}", { user: Id })
+const contextBlock = (
+	j: number
+): string => `export const C${j} = context.claims("C${j}", { user: Id })
 export const inC${j} = query(S).rule((r) => {
 	const { id } = v(R${j % relationPeriod}, "e")
 	return r.match(R${j % relationPeriod}, { id }).match(C${j}, { user: id }).find({ id })

@@ -15,7 +15,7 @@ import { firstCodes } from "#test/support/unit/live/openapi.fixtures.ts"
  */
 const Item = relation("Item", { id: Id, n: int4 }, ["id"])
 const Shop = schema("Shop", [Item], [])
-const Session = context("Session", { sub: Id })
+const Session = context.claims("Session", { sub: Id })
 const clerk = role(Shop, "clerk", wholeEntriesOf(Shop), { writes: {}, contexts: [], scope: {} })
 const owner = role(Shop, "owner", wholeEntriesOf(Shop), {
 	writes: {},

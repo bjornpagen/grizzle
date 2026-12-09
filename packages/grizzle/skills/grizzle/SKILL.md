@@ -1069,11 +1069,12 @@ and no fix line follows it.
   installation stay exactly those three: `rds_iam` holds nothing there, so it is no drift, and a membership handing the
   login any privilege or ownership is.
 - A role declares the contexts its `Db`'s facts hold, `role(S, "student", wholeEntriesOf(S), { writes,
-  contexts: [Session, Acting], scope: {} })`: its `Db` decodes exactly those, each from its one source, a `context(...)` from the token's
-  claims (one of `{ claim: "act" }` from the nested `act` object, no row where the token has none), an
-  `attested(...)` from what the server attests (`Db.open`'s `attested`, `httpHandler`'s `attest(request)`), never a
+  contexts: [Session, Acting], scope: {} })`: its `Db` decodes exactly those, each from its one source, a
+  `context.claims(...)` from the token's top-level claims, a `context.claim(...)` from a nested claim object
+  (`context.claim("Acting", "act", fields)` from the nested `act` object, no row where the token has none), a
+  `context.attested(...)` from what the server attests (`Db.open`'s `attested`, `httpHandler`'s `attest(request)`), never a
   token's claim: a fact a client must not choose, a request's address from the edge's header among them
-  (`attested("Origin", { address: inet })`, `Inet.parse(header)`), is attested, never claimed. Its query entries
+  (`context.attested("Origin", { address: inet })`, `Inet.parse(header)`), is attested, never claimed. Its query entries
   and the programs on it match only those. A program over the
   schema that matches `Session` runs on every full role declaring `Session`: write it once over the schema, never once
   per role, and never add a query entry only to make a context available. A query entry matching an undeclared context

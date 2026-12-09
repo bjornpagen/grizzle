@@ -64,7 +64,7 @@ const Stage = relation("Stage", { child: int4, key: int4 }, ["child", "key"])
 const Admin = relation("Admin", { user: int4 }, ["user"])
 
 /** The operator a token names. */
-const OperatorToken = context("OperatorToken", { sub: int4 })
+const OperatorToken = context.claims("OperatorToken", { sub: int4 })
 
 /**
  * Delivery, and Installed over it, of a case under `name`. Every relation but Admin is keyed by its child first, the

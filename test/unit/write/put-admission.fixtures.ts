@@ -55,7 +55,7 @@ const Shelf = relation("Shelf", { doc: int4, label: Name, items: drawn(natural) 
 const Item = relation("Item", { doc: int4, item: int4 }, ["doc", "item"])
 
 /** Who calls: the doc a claimed writer's claims bind where its visit is recorded (claimedOf). */
-const Session = context("Session", { doc: int4 })
+const Session = context.claims("Session", { doc: int4 })
 
 /** The form a case puts: a payload's pair, which displaces then inserts; a pure set's, which inserts alone; an owner's,
  * which updates in place then inserts. */

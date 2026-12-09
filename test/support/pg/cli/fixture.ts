@@ -269,7 +269,7 @@ const subject = str.regex("^u_[a-z]{1,8}$")
 export const worlds = (name: string) => {
 	const Doc = relation("Doc", { doc: Id, owner: subject, words: int4 }, ["doc"])
 	const Note = relation("Note", { doc: Id, id: Id, author: subject }, ["doc", "id"])
-	const Session = context("Session", { sub: subject })
+	const Session = context.claims("Session", { sub: subject })
 	const base = schema(
 		name,
 		[Doc, Note],

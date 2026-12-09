@@ -42,8 +42,8 @@ export const Post = g.relation(
 export const Blog = g.schema("Blog", [Status, Post], [])
 
 /** Who is calling: the verified claims of their session token (Clerk's, here). */
-export const Session = g.context("Session", { sub: UserId })
-export const Org = g.context("Org", { id: OrgId }, { claim: "o" })
+export const Session = g.context.claims("Session", { sub: UserId })
+export const Org = g.context.claim("Org", "o", { id: OrgId })
 
 /** A member reads their organization's posts... */
 const orgPosts = g.query(Blog).rule((r) => {

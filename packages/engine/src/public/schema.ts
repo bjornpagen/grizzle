@@ -37,7 +37,6 @@ import type { RelationName } from "#compiler/types/schema/relation.ts"
 
 export {
 	check,
-	attested,
 	closed,
 	contained,
 	context,
@@ -211,7 +210,7 @@ export type {
 /**
  * Public barrel: relation (and relation.generated), closed (and closed.relation), derived, derivedName (a library's
  * builders of relations and rosters whose names it derives, readable at any length, hashed where installed), schema, fragment, the
- * statement constructors, the worlds: context, role (with wholeEntriesOf, wholeWritesOf, writableNamesOf and writesUnder, a full
+ * statement constructors, the worlds: context (claims, claim, attested), role (with wholeEntriesOf, wholeWritesOf, writableNamesOf and writesUnder, a full
  * role's entries, its insert and write lists and the names they share out) and login, insertableNamesOf, the relations a ChangeSet over a schema inserts at its top level, and
  * schemaNameOf, the installed name of a schema's or a role's PostgreSQL schema, wholeSchemaNameOf, the installed name
  * of the schema of a schema's relations' whole views, and parseDeclaredName, the declared-name

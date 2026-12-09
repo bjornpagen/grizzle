@@ -47,10 +47,10 @@ export const Started = relation("Started", { number: int4 }, ["number"])
 export const ActedAs = relation("ActedAs", { number: int4, actor: Clerk }, ["number", "actor"])
 
 /** The signed-in Clerk user: the `sub` of the verified token's top level. */
-const Session = context("Session", { sub: Clerk })
+const Session = context.claims("Session", { sub: Clerk })
 
 /** The staff member acting as the signed-in user: the `sub` of the token's `act` claim, no row without one. */
-const Acting = context("Acting", { sub: Clerk }, { claim: "act" })
+const Acting = context.claim("Acting", "act", { sub: Clerk })
 
 /** The sitting the case's calls name. */
 export const sittingNumber = 1

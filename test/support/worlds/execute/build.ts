@@ -242,15 +242,15 @@ const relationOf = (spec: RelationSpec, kit: Kit): Effect.Effect<BuiltRelation, 
 		)
 	})
 
-/** A context of the spec, built by `context` handed its fields and its claim object's key, if any. */
+/** A context of the spec, built by context.claims from its fields, or context.claim from its claim object's key and fields. */
 const contextOf = (spec: ContextSpec, kit: Kit): Effect.Effect<AnyContext, RealizeRefused> =>
 	Effect.gen(function* () {
 		const fields = yield* recordOf(spec.fields, (domain) => contextFieldOf(domain, kit))
 		const claim = spec.claim
 		const value = yield* attempt<unknown>(`context ${spec.name}`, (): unknown =>
 			claim.kind === "top-level"
-				? Reflect.apply(context, undefined, [spec.name, fields])
-				: Reflect.apply(context, undefined, [spec.name, fields, { claim: claim.key }])
+				? Reflect.apply(context.claims, undefined, [spec.name, fields])
+				: Reflect.apply(context.claim, undefined, [spec.name, claim.key, fields])
 		)
 		return isContext(value)
 			? value

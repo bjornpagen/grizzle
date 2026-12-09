@@ -52,7 +52,7 @@ const base = schema(
 	[CoachOf, Link],
 	[unit("Learner", { child: Name }), key(on(Link, "at"))]
 )
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /** Linked, its head delivering or hiding the child. */
 const linkedOf = (head: Head) => {

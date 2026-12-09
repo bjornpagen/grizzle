@@ -69,8 +69,8 @@ mints surrogate IDs.
 
 ```ts
 /** Who is calling: the verified claims of their session token (Clerk's, here). */
-export const Session = g.context("Session", { sub: UserId })
-export const Org = g.context("Org", { id: OrgId }, { claim: "o" })
+export const Session = g.context.claims("Session", { sub: UserId })
+export const Org = g.context.claim("Org", "o", { id: OrgId })
 
 /** A member reads their organization's posts... */
 const orgPosts = g.query(Blog).rule((r) => {
@@ -353,8 +353,8 @@ export const client = (token: string) =>
   login's OpenAPI 3.2 document into a standalone Effect CLI (`<app> <role> <program> [--follow]`). ([docs/reads-and-writes.md "Reading"](docs/reads-and-writes.md#reading),
   [docs/access.md "CLIs for logins"](docs/access.md#clis-for-logins))
 - **Access control and direct SQL parity.** `g.role` exposes whole tables or security-barrier query views, binds
-  `g.context` token claims and server-only `g.attested` facts, and optionally scopes every unit-member read and write
-  through `scope`. Tables with partial write entries get PostgreSQL row-level security; `g.login` defines the PostgreSQL
+  `g.context.claims` and `g.context.claim` token claims and server-only `g.context.attested` facts, and optionally
+  scopes every unit-member read and write through `scope`. Tables with partial write entries get PostgreSQL row-level security; `g.login` defines the PostgreSQL
   trust boundary and connection pool. Direct SQL sessions (`psql`, scripts, other services) meet the exact same roles and
   laws. ([docs/access.md "Security model"](docs/access.md#security-model))
 

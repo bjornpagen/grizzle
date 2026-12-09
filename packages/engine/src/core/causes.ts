@@ -811,7 +811,7 @@ export type ScopeRule =
 	| { readonly kind: "unitType"; readonly unit: string; readonly field: string }
 
 /**
- * A rule of a context's claims a description breaks (schema/world.ts contextBuilder), the rule of a ContextRefused
+ * A rule of a context's claims a description breaks (schema/world.ts admitContext), the rule of a ContextRefused
  * CompileError: `claimType`, a field whose descriptor is no claim type: text, uuid, boolean, an integer type, a
  * domain over one, or a closed handle.
  */

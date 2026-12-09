@@ -25,7 +25,7 @@ const Clerk = str.regex("^u_[a-z]{1,8}$")
 const Visit = relation("Visit", { no: int4, owner: Clerk, v: int4 }, ["no"])
 
 /** The signed-in user, and a visit number the token bars it from. */
-const Session = context("Session", { sub: Clerk, barred: int4 })
+const Session = context.claims("Session", { sub: Clerk, barred: int4 })
 
 /** The schema under `name`, its visitor whose entry is Mine, the read of Mine at a number and the login serving it. */
 export const builtOf = (name: string) => {

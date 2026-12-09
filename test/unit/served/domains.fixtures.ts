@@ -118,7 +118,7 @@ const inheritedKey = Symbol("constructor")
 const Inherited = domain(inheritedKey, "constructor", int4)
 
 /** A context whose one field is of Inherited, which the role declares and no program reads. */
-const Seen = context("Seen", { rank: Inherited })
+const Seen = context.claims("Seen", { rank: Inherited })
 
 /**
  * The case's login: Item(item), the items a function is called at; Doc(doc, list), lists of tokens; Out(item, value),

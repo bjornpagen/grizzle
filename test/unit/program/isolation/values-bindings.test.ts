@@ -160,8 +160,8 @@ export const aValuesListsColumnCarriesWhatItsOneRowsItemCarries = property.exhau
 type Write = "put" | "delete"
 
 const Clerk = str.regex("^u_[a-z]{1,8}$")
-const Session = context("Session", { sub: Clerk })
-const Tenant = context("Tenant", { org: int4 })
+const Session = context.claims("Session", { sub: Clerk })
+const Tenant = context.claims("Tenant", { org: int4 })
 
 /**
  * Notes: Doc(id, org) and Note(no, doc, author) contained at doc, each mutable, units Docs over id and Nos over no; an

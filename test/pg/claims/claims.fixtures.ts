@@ -117,7 +117,7 @@ export const Presented = relation(
 	["child", "stage", "at"]
 )
 
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /** The schema under `name`, its roles, logins and programs, built once per call as a template builds it. */
 export const claimsAt = (name: string) => {

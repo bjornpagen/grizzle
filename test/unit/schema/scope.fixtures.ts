@@ -23,8 +23,8 @@ const CoachOf = relation("CoachOf", { coach: Name, child: Child }, ["coach", "ch
 const Alias = relation("Alias", { clerk: Name, child: int4 }, ["clerk"])
 const Assignment = relation("Assignment", { child: Child, number: Name }, ["child", "number"])
 const Pass = relation("Pass", { child: int4, number: Name }, ["child", "number"])
-const Session = context("Session", { sub: Name })
-const LearnerClaim = context("LearnerClaim", { child: Child })
+const Session = context.claims("Session", { sub: Name })
+const LearnerClaim = context.claims("LearnerClaim", { child: Child })
 
 const Base = schema(
 	"Scoped",

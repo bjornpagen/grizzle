@@ -49,7 +49,7 @@ const untagged = ["", "abcdefghi", "Abc", "a-b", "é", "a b"] as const
 
 /** The notebook under `name`: its schema, its writer's login and the direct writer's. */
 export const notebook = (name: string) => {
-	const Session = context("Session", { sub: int4 })
+	const Session = context.claims("Session", { sub: int4 })
 	const Note = relation("Note", { id: int4, author: int4, body: int4 }, ["id"])
 	const base = schema(name, [Note], [mutable(Note), unit("Noted", { id: int4 })])
 	const mine = query(base).rule((r) => {

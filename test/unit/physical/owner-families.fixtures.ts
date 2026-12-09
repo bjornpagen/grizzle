@@ -33,7 +33,7 @@ import { owning } from "#test/support/policy.ts"
 
 const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
 
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /** An owner, its count of Lefts, of Rights and of Marks drawn, each member carrying its owner's `by`, a Mark a copy of
  * its owner's `tag` too, `was`, which grizzle draws along its family's owner axis (ir/family.ts isCopy). */

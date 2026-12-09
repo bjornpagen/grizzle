@@ -45,7 +45,7 @@ const T = relation("T", { doc: int4, x: int4 }, ["doc", "x"])
  * fixed to the session's `field`, in one login of one role writing the entry.
  */
 export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyArray<string> => {
-	const Session = context("Session", { [field]: int4 })
+	const Session = context.claims("Session", { [field]: int4 })
 	const base: AnySchema = schema(
 		`EntryFillNames_${field}`,
 		[T],

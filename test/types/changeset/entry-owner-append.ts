@@ -114,7 +114,7 @@ export const entryOwnerAppendProgram = (
 					owner: batchOwned,
 					lines: [
 						'const Sub = str.regex("^[a-z]{1,8}$")',
-						'export const Session = context("Session", { sub: Sub })',
+						'export const Session = context.claims("Session", { sub: Sub })',
 						'export const Owner = relation("Owner", { o: Id, by: Sub, members: drawn(natural), lines: drawn(natural) }, ["o"])',
 						'export const Member = relation("Member", { id: Id, o: Id }, ["id"])',
 						'export const Sheet = relation("Sheet", { id: Id, count: drawn(natural) }, ["id"])',

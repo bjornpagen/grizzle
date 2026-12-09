@@ -19,7 +19,7 @@ import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 
 const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /**
  * Which field of the closed Owner the query entry MyOwner fixes to the session's sub, `by`, its counted family of

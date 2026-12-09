@@ -77,7 +77,8 @@ export type SourceOf<S extends ContextFactSourceKind> = Extract<
 /**
  * A context named Name over its fields, of source S: its heading is the fields, the carriers v mints variables over,
  * and `fact` decodes its one fact. Its fields are a phantom too, as a derived relation's are, so no reader takes it for
- * a source of unknown heading. context(...) makes one of a token's claims, attested(...) one its server attests.
+ * a source of unknown heading. context.claims(...) and context.claim(...) make one of a token's claims,
+ * context.attested(...) one its server attests.
  */
 export interface Context<Name extends string, Fields, S extends ContextFactSourceKind = "token">
 	extends AnyContext, Phantom<{ readonly fields: Fields }> {
@@ -88,12 +89,6 @@ export interface Context<Name extends string, Fields, S extends ContextFactSourc
 	readonly heading: Fields
 	readonly fact: RowDecoder<FactOfFields<Fields>>
 }
-
-/**
- * The arguments after a context's fields: none, or its options, `claim` naming the nested claim object its fields are
- * read from.
- */
-export type ContextOptions = readonly [] | readonly [options: { readonly claim: string }]
 
 /** Any world relation: the members every one has. */
 export interface AnyWorld extends Built, Headed<Carriers> {

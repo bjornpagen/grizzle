@@ -431,7 +431,7 @@ const isContext = (value: unknown): value is AnyContext => contextDescOf(value) 
 
 /** The context a role's query entry reads (EntryShape), built as a JavaScript caller builds one. */
 const contextOf = (drawn: DrawnSchema, entry: EntryShape, place: number): AnyContext => {
-	const value: unknown = Reflect.apply(context, undefined, [
+	const value: unknown = Reflect.apply(context.claims, undefined, [
 		`Claims${place}`,
 		{
 			key: descriptorOf(drawn, { relation: entry.target, field: entry.key }),

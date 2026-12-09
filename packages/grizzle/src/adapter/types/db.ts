@@ -39,7 +39,7 @@ export interface TokenOptions {
 }
 
 /**
- * Db.open's attested facts: under each context the role declares that its server attests (attested(...)), its one fact
+ * Db.open's attested facts: under each context the role declares that its server attests (context.attested(...)), its one fact
  * (AttestedFactsOf), stated by the server where it opens the Db, never read from a token, for a role that declares
  * such a context (ReadsAttested) or whose type does not say; Db.open refuses a declared context left out, or a fact of
  * any other (AttestationRefused). A role that declares none takes no attested facts (OpenOptions).

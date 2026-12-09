@@ -6,9 +6,10 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 Three declarations, all in the example:
 
-- **`context(name, fields, { claim? })`**: a claim of the session token, read by queries as a table of at most one
-  row. Its fields, read from the payload's top level or from the nested object `claim` names, are text, uuid,
-  bool, the integer types, domains over them, and closed ids, whose claim is a handle's name. An absent claim
+- **`context.claims(name, fields)`, `context.claim(name, claim, fields)`, `context.attested(name, fields)`**: a
+  context, read by queries as a table of at most one row, one builder per source of its row: the session token's
+  top-level claims, the token's nested object `claim` names, or the facts the server attests. Its fields are text,
+  uuid, bool, the integer types, domains over them, and closed ids, whose claim is a handle's name. An absent claim
   object is no row, and a verified payload that is not an object is refused at stage `token` (`PayloadRefused`),
   whatever contexts the role reads. No rule reads a context, and no ChangeSet writes one.
 - **`role(schema, name, entries, { writes, contexts, scope })`**: what one kind of user sees. An entry is a table of
@@ -111,9 +112,10 @@ type error, and another context, from a caller the types don't reach, is refused
 ### Contexts of a role
 
 A role states the contexts its `Db`'s facts hold: `contexts: [Session, Org]` on `member`. They are the role's boundary,
-read once where a `Db` opens, each from its context's one source: a `context(...)` from the token's claims, `Db.open`
-decoding exactly those from what `verify` returns, each from its own claim (`Org` from the nested object `o`, so a token
-without `o` has no `Org` row); an `attested(...)` from the facts the server itself attests where it opens the `Db`.
+read once where a `Db` opens, each from its context's one source: a `context.claims(...)` or `context.claim(...)` from
+the token's claims, `Db.open` decoding exactly those from what `verify` returns, each from its own claim (`Org` from the
+nested object `o`, so a token without `o` has no `Org` row); a `context.attested(...)` from the facts the server itself
+attests where it opens the `Db`.
 `Db.open` takes a token exactly when the role declares a context of a token's claims, and `attested` exactly when it
 declares an attested one, `{}` where the server attests no fact. Every query entry of the role, and every program on a `Db` of it, matches only the contexts it
 declares, and nothing else makes a context available:
@@ -128,7 +130,7 @@ declares, and nothing else makes a context available:
   compiles for the role, before any SQL: in `grizzle generate` for each role of a login whose workload holds it.
 - **Two contexts of one name that differ**, among the declared ones or between one and what a program matches, are
   `DuplicateIdentity`; a context of a token's claims and an attested one of one name differ.
-- **An attested context is the server's alone.** `attested("Origin", { address: inet })` is a fact the server states,
+- **An attested context is the server's alone.** `context.attested("Origin", { address: inet })` is a fact the server states,
   `Db.open(WebServed.roles.student, { token, attested: { Origin: { address } } })` with `address` read by
   `Inet.parse` from its edge's header of the address a request reached it from, and an HTTP handler's
   `httpHandler({ logins, heartbeatMs, attest: (request) => ({ Origin: … }) })` for each request it serves, which the

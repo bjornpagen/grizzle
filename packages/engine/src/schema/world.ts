@@ -70,7 +70,6 @@ import type {
 	Context,
 	AnyContext,
 	ContextField,
-	ContextOptions,
 	EntryValue,
 	KeptStatements,
 	Login,
@@ -179,24 +178,34 @@ export interface WorldDraft {
 }
 export const worldDraftOf = (value: unknown): WorldDraft | undefined => ownedDesc(value, "world")
 
+/** The builders of a context, one per source of its fact, each by the signature a JavaScript caller's arguments meet. */
+const contextBuilders = {
+	"context.claims": "context.claims(name, fields): two arguments",
+	"context.claim": "context.claim(name, claim, fields): three arguments",
+	"context.attested": "context.attested(name, fields): two arguments"
+} as const
+
+type ContextBuilderName = keyof typeof contextBuilders
+
 /**
- * A context's name and its fields' Descriptions, as context(...) and attested(...) read them alike: a declared name and
- * a record of field descriptors, each of a type a context admits (contextFieldAdmits), every other field ContextRefused
- * `claimType`.
+ * The admission core of the context builders: a JavaScript caller's arguments checked and described, a declared name
+ * and a record of field descriptors, each of a type a context admits (contextFieldAdmits), every other field
+ * ContextRefused `claimType`, no argument past the builder's own, and the source `source` reads, its label given.
  */
-const contextFields = (
-	builder: "context" | "attested",
+export const admitContext = <S extends ContextFactSourceKind>(
+	builder: ContextBuilderName,
 	name: unknown,
-	fields: unknown
-): {
-	readonly label: string
-	readonly name: string
-	readonly descs: Readonly<Record<string, FieldDesc>>
-} => {
+	fields: unknown,
+	extra: ReadonlyArray<unknown>,
+	source: (label: string) => SourceOf<S>
+): ContextDesc & { readonly source: SourceOf<S> } => {
 	const label = `${builder} ${typeof name === "string" ? name : "?"}`
 	const contextName = requireName(name, label, "a context name")
 	if (!isPlainRecord(fields)) {
 		throw malformed(label, "a record of field descriptors")
+	}
+	if (extra.length > 0) {
+		throw malformed(label, contextBuilders[builder])
 	}
 	/** A field no claim is: one a field builder made, which no value type is (valueTypeOf), or one of a type no claim's
 	 * is. */
@@ -216,77 +225,57 @@ const contextFields = (
 		}
 		descs[field] = desc
 	}
-	return { label, name: contextName, descs }
+	return orThrow(contextOver(contextName, descs, source(label)))
 }
 
-/** The admission core of context(...): a JavaScript caller's arguments checked and described, a token's context. */
-export const admitContext = (
-	name: unknown,
-	fields: unknown,
-	options: unknown,
-	extra: ReadonlyArray<unknown>
-): ContextDesc & { readonly source: SourceOf<"token"> } => {
-	const read = contextFields("context", name, fields)
-	if (extra.length > 0) {
-		throw malformed(read.label, "context(name, fields, options?): at most three arguments")
-	}
-	if (options === undefined) {
-		const top: SourceOf<"token"> = Object.freeze({ kind: "token", claim: undefined })
-		return orThrow(contextOver(read.name, read.descs, top))
-	}
-	if (!isPlainRecord(options) || Object.keys(options).some((k) => k !== "claim")) {
-		throw malformed(
-			read.label,
-			"options { claim }: the nested claim object the fields are read from"
-		)
-	}
-	const nested: SourceOf<"token"> = Object.freeze({
-		kind: "token",
-		claim: requireName(options["claim"], read.label, "a claim object name")
-	})
-	return orThrow(contextOver(read.name, read.descs, nested))
-}
+/** The source of a context whose fields are a token's top-level claims. */
+const topLevelClaims: SourceOf<"token"> = Object.freeze({ kind: "token", claim: undefined })
+
+/** The source of a context whose fact its server attests (ir/desc.ts ContextFactSource `attested`). */
+const attestedSource: SourceOf<"attested"> = Object.freeze({ kind: "attested" })
 
 /**
- * The admission core of attested(...): a JavaScript caller's arguments checked and described, a context whose fact
- * its server attests where it opens a Db (ir/desc.ts ContextFactSource `attested`).
+ * context.claims(name, fields): a context of a token's claims, its fields read from the verified payload's top level.
+ * The value holds a frozen copy of the fields, its heading, and `fact`, the decoder of its one fact.
  */
-const admitAttested = (
-	name: unknown,
-	fields: unknown,
-	extra: ReadonlyArray<unknown>
-): ContextDesc & { readonly source: SourceOf<"attested"> } => {
-	const read = contextFields("attested", name, fields)
-	if (extra.length > 0) {
-		throw malformed(read.label, "attested(name, fields): two arguments")
-	}
-	const source: SourceOf<"attested"> = Object.freeze({ kind: "attested" })
-	return orThrow(contextOver(read.name, read.descs, source))
-}
-
-/**
- * context(name, fields, options?). The value holds a frozen copy of the fields, its heading, and `fact`, the decoder of
- * its one fact. A JavaScript caller's arguments past the options are refused.
- */
-export const contextBuilder = <
+export const contextClaimsBuilder = <
 	const Name extends string,
 	const Fields extends Readonly<Record<string, ContextField>>
 >(
 	name: Name,
 	fields: Fields,
-	...rest: ContextOptions | readonly [unknown, ...ReadonlyArray<unknown>]
-): Context<Name, Fields> => {
-	const [options, ...extra] = rest
-	return contextValue<Name, Fields, "token">(
+	...extra: ReadonlyArray<unknown>
+): Context<Name, Fields> =>
+	contextValue<Name, Fields, "token">(
 		name,
 		fields,
-		admitContext(name, fields, options, extra)
+		admitContext("context.claims", name, fields, extra, () => topLevelClaims)
 	)
-}
 
 /**
- * attested(name, fields): a context whose one fact its server attests where it opens a Db, never a token's claim. The
- * value is a context's, as context(...) makes one. A JavaScript caller's arguments past the fields are refused.
+ * context.claim(name, claim, fields): a context of a token's claims, its fields read from the nested claim object
+ * `claim` names, no fact where the token holds none. The value is a context's, as context.claims makes one.
+ */
+export const contextClaimBuilder = <
+	const Name extends string,
+	const Fields extends Readonly<Record<string, ContextField>>
+>(
+	name: Name,
+	claim: string,
+	fields: Fields,
+	...extra: ReadonlyArray<unknown>
+): Context<Name, Fields> =>
+	contextValue<Name, Fields, "token">(
+		name,
+		fields,
+		admitContext("context.claim", name, fields, extra, (label): SourceOf<"token"> =>
+			Object.freeze({ kind: "token", claim: requireName(claim, label, "a claim object name") })
+		)
+	)
+
+/**
+ * context.attested(name, fields): a context whose one fact its server attests where it opens a Db, never a token's
+ * claim. The value is a context's, as context.claims makes one.
  */
 export const attestedBuilder = <
 	const Name extends string,
@@ -294,9 +283,13 @@ export const attestedBuilder = <
 >(
 	name: Name,
 	fields: Fields,
-	...extra: ReadonlyArray<never>
+	...extra: ReadonlyArray<unknown>
 ): Context<Name, Fields, "attested"> =>
-	contextValue<Name, Fields, "attested">(name, fields, admitAttested(name, fields, extra))
+	contextValue<Name, Fields, "attested">(
+		name,
+		fields,
+		admitContext("context.attested", name, fields, extra, () => attestedSource)
+	)
 
 /** A context's value over its admitted Description: a frozen copy of its fields, its heading, its source and `fact`. */
 const contextValue = <
@@ -388,18 +381,24 @@ const roleWriting = (value: unknown, label: string): RoleWriting => {
 }
 
 /**
- * The contexts a role declares, as its caller lists them: each a context context(...) built, in the list's order, a
+ * The contexts a role declares, as its caller lists them: each a context a context builder built, in the list's order, a
  * context listed twice one declaration, two of one name that differ DuplicateIdentity.
  */
 const declaredContexts = (value: unknown, label: string): ReadonlyArray<ContextDesc> => {
 	if (!isList(value)) {
-		throw malformed(label, "a list of contexts built by context(...)")
+		throw malformed(
+			label,
+			"a list of contexts built by context.claims, context.claim or context.attested"
+		)
 	}
 	const declared = new Map<string, ContextDesc>()
 	for (const [i, item] of value.entries()) {
 		const desc = contextDescOf(item)
 		if (desc === undefined) {
-			throw malformed(`${label} ${i}`, "a context built by context(...)")
+			throw malformed(
+				`${label} ${i}`,
+				"a context built by context.claims, context.claim or context.attested"
+			)
 		}
 		const prior = declared.get(desc.name)
 		if (prior === undefined) {
@@ -708,10 +707,11 @@ const isQueryEntry = (value: EntryValue): value is DefinitionQuery => ownedKind(
 /**
  * context, role and login: the world builders.
  *
- * - `context(name, fields, options?)`: the session's relation parameters, a source of at most one fact that a rule of
- *   a query over any schema matches, though a program on a Db of a role matches only the contexts the role declares,
- *   whose facts the Db's claims hold. Its fields are claims of scalar types (ir/desc.ts contextFieldAdmits);
- *   `claim` names the nested claim object they are read from.
+ * - `context.claims(name, fields)`, `context.claim(name, claim, fields)` and `context.attested(name, fields)`: the
+ *   session's relation parameters, a source of at most one fact that a rule of a query over any schema matches, though
+ *   a program on a Db of a role matches only the contexts the role declares, whose facts the Db's claims hold. Its
+ *   fields are of scalar types (ir/desc.ts contextFieldAdmits), read from the token's top-level claims, from the nested
+ *   claim object `claim` names, or from the facts its server attests.
  * - `role(base, name, relations, { writes, contexts, scope })`: relations defined over `base`. A whole entry is a
  *   relation of the base, itself, under its own name; a query entry is a query over the base, admitted as a
  *   definition: a Query built over the base or one of its levels, reading no parameter, attaching nothing,

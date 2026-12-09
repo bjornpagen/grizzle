@@ -93,7 +93,7 @@ const Name = str.bytes(200, str.regex("^.+$", "su"))
 const Email = str.bytes(320, str.regex("^.+@.+$", "su"))
 
 /** The signed-in Clerk user, as metis's Session. */
-const Session = context("Session", { sub: Clerk })
+const Session = context.claims("Session", { sub: Clerk })
 
 /**
  * A sitting ledger shaped as metis's assignment level: the people, each Clerk user's person and each person's email

@@ -38,7 +38,7 @@ const Name = str.regex("^[a-z]{1,8}$")
 const CoachOf = relation("CoachOf", { coach: Name, child: Name }, ["coach", "child"])
 const Tag = relation("Tag", { t: Name }, ["t"])
 const Note = relation("Note", { child: Name, n: int4, tag: Name }, ["child", "n"])
-const Session = context("Session", { sub: Name })
+const Session = context.claims("Session", { sub: Name })
 
 /** The coach the race's grant names, the session's subject. */
 const kim = "kim"

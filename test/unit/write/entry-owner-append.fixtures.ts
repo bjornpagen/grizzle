@@ -23,7 +23,7 @@ import type { AppendCase, Mutability } from "#test/support/families/entry-owner-
 import { Id } from "#test/support/ids.ts"
 
 const Sub = str.regex("^[a-z]{1,8}$")
-const Session = context("Session", { sub: Sub })
+const Session = context.claims("Session", { sub: Sub })
 
 /**
  * The box's schema: Owner(o, by) owns two counted families, of Member by `o` at `members` and of Line by `o` at
