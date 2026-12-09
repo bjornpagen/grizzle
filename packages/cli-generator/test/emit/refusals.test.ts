@@ -119,6 +119,18 @@ export const emitRefusals = property.explore(caseGen, {
 			original: "(operation) => !refusedByCheck(operation)",
 			replacement: "(operation) => refusedByCheck(operation)",
 			why: "Generation keeps only the operations an operation-scope refusal names and drops every other, so the package loses its commands and the refused one is emitted; the property fails (CATCH's evidence, mutant f7c533c2b1)."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "\t\t\treturn yield* refuseOperation(\n\t\t\t\tnew UnsupportedParameter(),\n",
+			replacement: "\t\t\treturn yield* refuseOperation(\n\t\t\t\tnew UnsupportedBody(),\n",
+			why: "An operation with a parameter the api layer does not build, a path parameter by content or form content in a query parameter, is refused as unsupported-body; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: 'Effect.catchTag("OperationRefusal",',
+			replacement: 'Effect.catchTag("CliEmitError",',
+			why: "An operation refusal is not caught at its operation, so a boolean path parameter or an event-stream body fails the whole generation where it refused one operation; the property fails."
 		}
 	]
 })

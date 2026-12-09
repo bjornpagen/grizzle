@@ -27,8 +27,7 @@ import {
 	NameClash,
 	UnknownScheme,
 	UnprintableName,
-	UnresolvedReference,
-	UnsupportedFlag
+	UnresolvedReference
 } from "#emit/reasons.ts"
 import type { failureLine } from "#main.ts"
 import { SchemaImportDefect } from "#normalize/schemas.ts"
@@ -200,7 +199,7 @@ export const failureSpace: Space<FailureCase> = oneOf([
 	(source) =>
 		withSubject(
 			new CliEmitError({
-				reason: source.draw(element([new NameClash(), new UnsupportedFlag()])),
+				reason: source.draw(element([new NameClash(), new UnprintableName()])),
 				subject: source.draw(subject)
 			})
 		),

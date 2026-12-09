@@ -449,20 +449,6 @@ const commandNames = (
 	)
 
 /**
- * `emitCli` refuses each command of an operation alone, and an operation's commands share its
- * flags, so its primary and alias commands are refused for one reason: keep the first of each.
- */
-const refusedOperations = (refusals: readonly CliRefusal[]): readonly CliRefusal[] =>
-	Arr.dedupeWith(
-		refusals,
-		(left, right) =>
-			left.operation.method === right.operation.method &&
-			left.operation.path === right.operation.path &&
-			left.reason === right.reason &&
-			left.subject === right.subject
-	)
-
-/**
  * Design 8.4 `EMT-1`: one operation-scope refusal per operation `emitCli` could not express,
  * naming every command of the operation that is not generated.
  */
@@ -652,7 +638,7 @@ const generation = (
 			refused: refusedKeys
 		})
 		const commands = commandOrder(plan)
-		const emitted = yield* Effect.forEach(refusedOperations(cli.refusals), (refusal) =>
+		const emitted = yield* Effect.forEach(cli.refusals, (refusal) =>
 			emitRefusal(api, refusal, commands)
 		)
 		const diagnostics = sortDiagnostics(order, distinctDiagnostics([...planned, ...emitted]))

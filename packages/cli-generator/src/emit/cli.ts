@@ -34,6 +34,7 @@ import {
 	fixedModuleSpecifier,
 	fn,
 	ident,
+	identifierMember,
 	isMemberName,
 	isModuleSpecifier,
 	member,
@@ -130,8 +131,15 @@ type PackageReason =
 	| UnresolvedSchema
 	| UnsafeCommandsModule
 
+/** The plan, model or author config holds something the `cli/` layer cannot express: no package. */
+export class CliEmitError extends Data.TaggedError("CliEmitError")<{
+	readonly reason: PackageReason
+	readonly subject: string
+}> {}
+
 /**
- * The plan, model or author config holds something the `cli/` layer cannot express. An SSE body is
+ * One operation the `cli/` layer cannot express: none of its commands is emitted, the rest of the
+ * package is, and it is refused once (`CliRefusal`); it never leaves `emitCli`. An SSE body is
  * UnsupportedBody, and so is a multipart body the runtime writer cannot send exactly
  * (`formParts` names why), alone or beside other media; an XML body is opaque `--body-file` bytes,
  * like a binary one, and a text or sequential body is the operator's `--body` text or
@@ -140,23 +148,17 @@ type PackageReason =
  * walk cannot settle, and a required boolean parameter (absent would send `false`).
  * UnsupportedParameter is a parameter the `api/` layer does not build (`buildsParameter`), a
  * boolean path parameter, or a path array before another positional (a repeated argument would take
- * the later ones). Those three refuse one operation (`CliRefusal`); every other reason fails
- * `emitCli`.
+ * the later ones).
  */
-export class CliEmitError extends Data.TaggedError("CliEmitError")<{
-	readonly reason: OperationReason | PackageReason
+class OperationRefusal extends Data.TaggedError("OperationRefusal")<{
+	readonly reason: OperationReason
 	readonly subject: string
 }> {}
 
-/** Whether a reason refuses its operation alone. */
-const isOperationReason = (reason: CliEmitError["reason"]): reason is OperationReason =>
-	reason._tag === "UnsupportedBody" ||
-	reason._tag === "UnsupportedFlag" ||
-	reason._tag === "UnsupportedParameter"
-
 /**
- * An operation-scope refusal: the operation's command is not emitted, the rest of the package
- * is. `reason` is its reason's EMT-1 rule and `subject` names the parameter, flag or media type.
+ * An operation-scope refusal, one per refused operation: its commands are not emitted, the rest
+ * of the package is. `reason` is its reason's EMT-1 rule and `subject` names the parameter, flag
+ * or media type.
  */
 export interface CliRefusal {
 	readonly operation: Operation["key"]
@@ -173,8 +175,9 @@ export interface CliRefusal {
 export type RootShape = "lazy" | "whole"
 
 /**
- * The emitted `cli/` files, sorted by path, the operations refused in operation order, and the
- * shape of the root `cli/root.ts` exports.
+ * The emitted `cli/` files, sorted by path, the refused operations, each once, in the order of
+ * their first commands (the groups' in plan order, then the root's), and the shape of the root
+ * `cli/root.ts` exports.
  */
 interface CliEmitOutput {
 	readonly files: readonly EmittedFile[]
@@ -184,8 +187,10 @@ interface CliEmitOutput {
 
 type Entry = readonly [string, Expr]
 
-const refuse = (reason: CliEmitError["reason"], subject: string) =>
-	new CliEmitError({ reason, subject })
+const refuse = (reason: PackageReason, subject: string) => new CliEmitError({ reason, subject })
+
+const refuseOperation = (reason: OperationReason, subject: string) =>
+	new OperationRefusal({ reason, subject })
 
 const identifier = (name: string): Effect.Effect<Identifier, CliEmitError> =>
 	isIdentifier(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
@@ -195,7 +200,7 @@ const memberName = (name: string): Effect.Effect<MemberName, CliEmitError> =>
 
 const specifier = (
 	value: string,
-	reason: CliEmitError["reason"]
+	reason: PackageReason
 ): Effect.Effect<ModuleSpecifier, CliEmitError> =>
 	isModuleSpecifier(value) ? Effect.succeed(value) : Effect.fail(refuse(reason, value))
 
@@ -347,12 +352,12 @@ const positionalEntry = (positional: PlannedPositional, last: boolean) =>
 		const subject = `path:${parameter.wireName}`
 		const typed = argumentHead(input, positional.name)
 		if (Option.isNone(typed)) {
-			return yield* refuse(new UnsupportedParameter(), subject)
+			return yield* refuseOperation(new UnsupportedParameter(), subject)
 		}
 
 		const repeated = inputRepeats(input)
 		if (repeated && !last) {
-			return yield* refuse(new UnsupportedParameter(), subject)
+			return yield* refuseOperation(new UnsupportedParameter(), subject)
 		}
 
 		const value = piped(typed.value.head, [
@@ -400,7 +405,7 @@ const bodyFlagHead = (
 	flag: PlannedFlag,
 	kind: FieldKind,
 	integer: IntegerWidth
-): Effect.Effect<Head, CliEmitError> => {
+): Effect.Effect<Head, OperationRefusal> => {
 	switch (kind) {
 		case "boolean": {
 			return Effect.succeed({ head: fn("Flag.Boolean", str(flag.name)), steps: [] })
@@ -418,7 +423,7 @@ const bodyFlagHead = (
 					return Effect.succeed(numericHead(flag, "integer"))
 				}
 				case "unsettled": {
-					return Effect.fail(refuse(new UnsupportedFlag(), flag.name))
+					return Effect.fail(refuseOperation(new UnsupportedFlag(), flag.name))
 				}
 			}
 		}
@@ -625,7 +630,7 @@ type ParameterSource = Extract<PlannedFlag["source"], { readonly _tag: "Paramete
 const parameterEntry = (flag: PlannedFlag, source: ParameterSource) => {
 	const { input, parameter } = source
 	if (parameter.required && input._tag === "Boolean") {
-		return Effect.fail(refuse(new UnsupportedFlag(), flag.name))
+		return Effect.fail(refuseOperation(new UnsupportedFlag(), flag.name))
 	}
 
 	const { head, steps: carried } = inputFlagHead(flag, input)
@@ -1169,7 +1174,7 @@ const formBody = (
 	Effect.gen(function* form() {
 		const parts = formParts(command, alternative, context.defs)
 		if (Result.isFailure(parts)) {
-			return yield* refuse(new UnsupportedBody(), parts.failure)
+			return yield* refuseOperation(new UnsupportedBody(), parts.failure)
 		}
 
 		const entries: Entry[] = []
@@ -1227,7 +1232,7 @@ const positionalBody = (
 	Effect.gen(function* positional() {
 		const mixed = mixedParts(alternative, context.defs)
 		if (Result.isFailure(mixed)) {
-			return yield* refuse(new UnsupportedBody(), mixed.failure)
+			return yield* refuseOperation(new UnsupportedBody(), mixed.failure)
 		}
 
 		const flag = Arr.findFirst(
@@ -1235,7 +1240,10 @@ const positionalBody = (
 			(candidate) => isPartFlag(candidate) && sourceMedia(candidate).includes(alternative.mediaType)
 		)
 		if (Option.isNone(flag)) {
-			return yield* refuse(new UnsupportedBody(), `a --part flag for ${alternative.mediaType}`)
+			return yield* refuseOperation(
+				new UnsupportedBody(),
+				`a --part flag for ${alternative.mediaType}`
+			)
 		}
 
 		const source = path("source")
@@ -1298,7 +1306,7 @@ const alternativePlan = (
 	alternative: MediaAlternative,
 	required: boolean,
 	context: CommandContext
-): Effect.Effect<AlternativePlan, CliEmitError> => {
+): Effect.Effect<AlternativePlan, CliEmitError | OperationRefusal> => {
 	switch (alternative.codec) {
 		case "binary": {
 			return loadedBody(command, "Input.binaryBody", byteBound(command, alternative), required)
@@ -1324,7 +1332,7 @@ const alternativePlan = (
 		}
 		case "sse": {
 			return Effect.fail(
-				refuse(new UnsupportedBody(), `${alternative.codec}:${alternative.mediaType}`)
+				refuseOperation(new UnsupportedBody(), `${alternative.codec}:${alternative.mediaType}`)
 			)
 		}
 	}
@@ -1387,7 +1395,7 @@ const bodyPlan = (
 	meta: Expr,
 	selection: BodySelection,
 	context: CommandContext
-): Effect.Effect<Option.Option<BodyPlan>, CliEmitError> => {
+): Effect.Effect<Option.Option<BodyPlan>, CliEmitError | OperationRefusal> => {
 	switch (selection._tag) {
 		case "None": {
 			return Effect.succeedNone
@@ -1839,36 +1847,46 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 	]
 }
 
-const commandStatement = (
+/**
+ * What every command of one operation shares, since each has the operation's flags, positionals
+ * and constants (`makeFlagPlans`): its `Command.make` config and handler, and the steps piped after
+ * it (the run record, then the describe binding and help).
+ */
+interface OperationParts {
+	readonly config: readonly Entry[]
+	readonly handler: Expr
+	readonly steps: readonly Expr[]
+}
+
+/** An operation's commands: each emitted from the operation's parts, or none, refused once. */
+type OperationOutcome =
+	| { readonly _tag: "Emitted"; readonly parts: OperationParts }
+	| { readonly _tag: "Refused"; readonly refusal: CliRefusal }
+
+/**
+ * An operation's parts, from a command of it: every command of an operation, alias or not, calls
+ * its primary's builder and meta, so each sends the same bytes and binds the same operation.
+ */
+const operationParts = (
 	command: PlannedCommand,
+	target: Target,
 	context: CommandContext
-): Effect.Effect<Statement, CliEmitError> =>
-	Effect.gen(function* statement() {
+): Effect.Effect<OperationParts, CliEmitError | OperationRefusal> =>
+	Effect.gen(function* parts() {
 		/** The `api/` layer emits no builder for an operation with a parameter it does not build. */
 		const unbuilt = Arr.findFirst(
 			command.operation.parameters,
 			(parameter) => !buildsParameter(parameter)
 		)
 		if (Option.isSome(unbuilt)) {
-			return yield* refuse(
+			return yield* refuseOperation(
 				new UnsupportedParameter(),
 				`${unbuilt.value.location}:${unbuilt.value.wireName}`
 			)
 		}
 
-		/**
-		 * Every command of an operation, alias or not, calls the primary's builder and meta, so each
-		 * sends the same bytes and binds the same operation.
-		 */
-		const target = context.targets.get(command.operation)
-		if (target === undefined) {
-			return yield* refuse(new UnknownPrimary(), command.name)
-		}
-
 		const namespace = ident(target.api.name)
-		const name = command.identifier
-		const metaName = yield* memberName(target.names.meta)
-		const meta = member(namespace, metaName)
+		const meta = member(namespace, identifierMember(target.names.meta))
 		const choices = choicesOf(command.operation)
 		const selection = bodySelection(command.operation)
 		const config = yield* configOf(command, choices, selection)
@@ -1877,8 +1895,7 @@ const commandStatement = (
 			...Option.match(body, { onNone: () => [], onSome: (plan) => plan.args }),
 			...(yield* parameterInputs(command))
 		]
-		const builderName = yield* memberName(target.names.builder)
-		const builder = member(namespace, builderName)
+		const builder = member(namespace, identifierMember(target.names.builder))
 		/** A builder with no input is the request itself (`api.ts`), so it is read, not called. */
 		const built = inputs.length === 0 ? builder : call(builder, [obj(inputs)])
 		const send = fn(
@@ -1898,8 +1915,6 @@ const commandStatement = (
 					...stopPoint
 				])
 		})
-		const handler = arrow(config.length === 0 ? [] : [{ name: fixedIdentifier("flags") }], handled)
-		const make = fn("Command.make", str(command.name), obj(config), handler)
 		/**
 		 * The run's error format is recorded after parsing and before the handler's first fallible
 		 * step, so an error raised before `send` renders in it (design 7.4 revision 31b).
@@ -1910,12 +1925,49 @@ const commandStatement = (
 		)
 
 		return {
-			_tag: "Const",
-			exported: true,
-			name,
-			value: piped(make, [recording, ...annotationsOf(command, meta, context)])
+			config,
+			handler: arrow(config.length === 0 ? [] : [{ name: fixedIdentifier("flags") }], handled),
+			steps: [recording, ...annotationsOf(command, meta, context)]
 		}
 	})
+
+/**
+ * An operation's outcome, from a command of it: refused when an `OperationRefusal` stops its parts,
+ * which no other failure does.
+ */
+const operationOutcome = (
+	command: PlannedCommand,
+	context: CommandContext
+): Effect.Effect<OperationOutcome, CliEmitError> => {
+	const { operation } = command
+	const target = context.targets.get(operation)
+	if (target === undefined) {
+		return Effect.fail(refuse(new UnknownPrimary(), command.name))
+	}
+
+	return operationParts(command, target, context).pipe(
+		Effect.map((parts): OperationOutcome => ({ _tag: "Emitted", parts })),
+		Effect.catchTag("OperationRefusal", ({ reason, subject }): Effect.Effect<OperationOutcome> =>
+			Effect.succeed({
+				_tag: "Refused",
+				refusal: {
+					operation: operation.key,
+					reason: operationRules[reason._tag],
+					scope: "operation",
+					subject
+				}
+			})
+		)
+	)
+}
+
+/** A command of an emitted operation: its `Command.make` under its own name, from the operation's parts. */
+const commandStatement = (command: PlannedCommand, parts: OperationParts): Statement => ({
+	_tag: "Const",
+	exported: true,
+	name: command.identifier,
+	value: piped(fn("Command.make", str(command.name), obj(parts.config), parts.handler), parts.steps)
+})
 
 /**
  * Every name an expression reads free: an identifier at the head of a reference that no enclosing
@@ -2135,41 +2187,34 @@ const checkDistinct = (names: readonly string[]) => {
 
 interface Commands {
 	readonly emitted: readonly PlannedCommand[]
-	readonly refusals: readonly CliRefusal[]
 	readonly statements: readonly Statement[]
 }
 
-/** The commands a module emits; an operation-scope refusal drops its command and is recorded. */
+type OutcomeOf = (command: PlannedCommand) => Effect.Effect<OperationOutcome, CliEmitError>
+
+/** The commands a module emits: each of an emitted operation, none of a refused one. */
 const commandsOf = (
 	commands: readonly PlannedCommand[],
-	context: CommandContext
+	outcomeOf: OutcomeOf
 ): Effect.Effect<Commands, CliEmitError> =>
 	Effect.gen(function* emit() {
 		const statements: Statement[] = []
 		const emitted: PlannedCommand[] = []
-		const refusals: CliRefusal[] = []
 		for (const command of commands) {
-			const built = yield* Effect.result(commandStatement(command, context))
-			if (Result.isSuccess(built)) {
-				statements.push(built.success)
-				emitted.push(command)
-				continue
+			const outcome = yield* outcomeOf(command)
+			switch (outcome._tag) {
+				case "Emitted": {
+					statements.push(commandStatement(command, outcome.parts))
+					emitted.push(command)
+					break
+				}
+				case "Refused": {
+					break
+				}
 			}
-
-			const { reason, subject } = built.failure
-			if (!isOperationReason(reason)) {
-				return yield* built.failure
-			}
-
-			refusals.push({
-				operation: command.operation.key,
-				reason: operationRules[reason._tag],
-				scope: "operation",
-				subject
-			})
 		}
 
-		return { emitted, refusals, statements }
+		return { emitted, statements }
 	})
 
 /**
@@ -2512,10 +2557,28 @@ export const emitCli = (
 			refusedDefaults: refusedDefaultsOf(input.validationEdits),
 			targets
 		}
+		/**
+		 * Each operation's outcome, built once, at its first command: every command of it has its
+		 * flags, positionals and constants (`makeFlagPlans`), so the outcome is each one's, and a
+		 * refused operation is refused once however many commands it has.
+		 */
+		const outcomes = new Map<Operation, OperationOutcome>()
+		const outcomeOf: OutcomeOf = (command) =>
+			Effect.gen(function* outcome() {
+				const known = outcomes.get(command.operation)
+				if (known !== undefined) {
+					return known
+				}
+
+				const made = yield* operationOutcome(command, context)
+				outcomes.set(command.operation, made)
+
+				return made
+			})
 		const built = yield* Effect.forEach(plan.groups, (group) =>
-			Effect.map(commandsOf(group.commands, context), (commands) => ({ commands, group }))
+			Effect.map(commandsOf(group.commands, outcomeOf), (commands) => ({ commands, group }))
 		)
-		const rootCommands = yield* commandsOf(plan.root, context)
+		const rootCommands = yield* commandsOf(plan.root, outcomeOf)
 		/** A group is emitted when it keeps a command or has an emitted child group. */
 		const emitted = new Set<string>()
 		let grew = true
@@ -2553,10 +2616,9 @@ export const emitCli = (
 
 		return {
 			files: Arr.sort(Arr.append(groupFiles, rootModule.file), byPath),
-			refusals: [
-				...Arr.flatMap(built, ({ commands }) => commands.refusals),
-				...rootCommands.refusals
-			],
+			refusals: Arr.flatMap([...outcomes.values()], (outcome) =>
+				outcome._tag === "Refused" ? [outcome.refusal] : []
+			),
 			root: rootModule.shape
 		}
 	})

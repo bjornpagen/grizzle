@@ -170,8 +170,8 @@ export const emittedPackage = property.explore(packageSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
-			original: "value: piped(make, [recording, ...annotationsOf(command, meta, context)])",
-			replacement: "value: piped(make, [...annotationsOf(command, meta, context)])",
+			original: "steps: [recording, ...annotationsOf(command, meta, context)]",
+			replacement: "steps: [...annotationsOf(command, meta, context)]",
 			why: "An operation command no longer records the run, so an error raised before its request is sent renders in the default format, not the run's; the property fails (global-settings' claim, m3-wi1a, whose CATCH evidence, a reference-hop cap, went with the caps in ca6d3cd)."
 		},
 		{

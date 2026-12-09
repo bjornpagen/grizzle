@@ -35,6 +35,12 @@ export const isMemberName = (value: string): value is MemberName => identifierPa
 /** A property name the emitter writes as a literal of its own source. Unchecked, as `fixedIdentifier` is. */
 export const fixedMemberName: (text: string) => MemberName = Brand.nominal<MemberName>()
 
+/**
+ * A binding name read as a property name: an `Identifier` is identifier-shaped ASCII and further no reserved word, so
+ * every one is a `MemberName`.
+ */
+export const identifierMember = (name: Identifier): MemberName => fixedMemberName(name)
+
 /** A module specifier in an import statement. Minted as `Identifier` is. */
 export type ModuleSpecifier = string & Brand.Brand<"ModuleSpecifier">
 
