@@ -320,14 +320,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   statement, its UPDATE and insert half touching disjoint keys. A read-back keyed by its delta's columns certifies
   only once the borrow rules bind a read through a RETURNING column, a carrier's column and a semi-join to its own
   rows; until then such a member's reads at a unit's rows fault for want of the unit's key.
-- **MEMBER-OWN-CLOCK.** An insert into a counted family's member that holds a clock of its own dies an internal
-  invariant as it compiles, "the column at of r2" (`write/family/written.ts` `columnAt`, from
-  `write/family/additions.ts`'s probe of the repeated rows): a member's insert stamps only the fields the call computes
-  (`write/frontend/compile.ts`, the managed member's `computedStamps`), never its relation's own clock, so its family
-  statement reads a stamped column its rows never carry. Repro: Top(u, n drawn natural) counting C(u, at instant, x)
-  keyed (u, at), `mutable(Top)` in unit U at u, then `insert(C, [])`; or Top immutable, then `insert(Top, []).insert(C,
-  [])`. Fix: the member's family statement stamps the member's own clock as a nesting's stamps its root, or the
-  schema refuses a clock on a counted family's member.
 - **ONE-STRATUM-FAMILY-EDITS.** A ChangeSet writes a family's members in one stratum, refused by its type
   (`types/changeset/changeset.ts`, its vocabulary `core/refusals.ts`) and when it compiles
   (`write/frontend/compile.ts` `editingStrata`), and refills only in the first stratum beside every edit

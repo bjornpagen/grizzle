@@ -261,7 +261,8 @@ export type RowSource =
 				readonly as: "inserts" | "puts"
 				readonly slot: MemberSlot
 				/** The fields its facts leave out that this statement stamps: a stamped nesting's root's (write/family/
-				 * nesting.ts Nesting `stamps`), none for any other slot. */
+				 * nesting.ts Nesting `stamps`), and a member's insert's, the fields the call computes and every instant and
+				 * place its rows leave out (write/frontend/instants.ts stampsOf); none for any other slot. */
 				readonly stamps: ReadonlyArray<Stamped>
 			}>
 	  }

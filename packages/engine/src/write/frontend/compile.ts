@@ -56,7 +56,14 @@ import {
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence, isTreeOf, type TreeShape } from "#compiler/ir/family.ts"
 import { familyDrawn, layoutKey } from "#compiler/ir/fill.ts"
-import { type Computed, type Stamp, type Stamped, stampText } from "#compiler/ir/instant.ts"
+import {
+	type Computed,
+	headStamped,
+	type Stamp,
+	type Stamped,
+	sameStamp,
+	stampText
+} from "#compiler/ir/instant.ts"
 import {
 	type ColumnKey,
 	columnKey,
@@ -317,7 +324,8 @@ const claimedLater: FilledLater = Object.freeze({ kind: "claimed" })
 
 /** A slot of a stratum's edit of one member relation, by the operation its facts take, with the fields its facts leave
  * out that its family statement fills (ir/instant.ts Stamped): a stamped nesting's root's, and an insert's computed
- * fields; none for any other slot. */
+ * fields and every instant and place its rows leave out (write/frontend/instants.ts stampsOf); none for any other
+ * slot. */
 export interface EditSlot {
 	readonly as: "inserts" | "puts" | "deletes"
 	readonly slot: ParamId
@@ -1655,6 +1663,36 @@ const compile = (
 	 * owner of counted families alone is inserted on the plain path, its counts at 0 and its ends at their starts. */
 	const nests = (name: string): boolean =>
 		families.some((f) => f.owner.name === name && isSequence(f))
+	/** A write of `op` to `relation`, written whole or through a query entry (`target`), as what it stamps reads it
+	 * (write/frontend/instants.ts StampedWrite): an insert's rows written by the statement that writes them, its relation's
+	 * family statement where it is a family's member or nests one, its own otherwise, and an entry's precheck through a
+	 * query entry, with `computed`, the fields the call computes; a put; or a delete, removing `removes` of its place's
+	 * groups. Every writer's stamps are read through this one reading. */
+	const stampedWriteOf = (
+		op: ActionOp["op"],
+		target: Pick<DraftEntry, "kind">,
+		relation: StoredRelationName,
+		computed: ReadonlyArray<Stamped>,
+		removes: Removal
+	): StampedWrite => {
+		switch (op) {
+			case "insert":
+				return {
+					op,
+					writer:
+						target.kind === "whole"
+							? managed(relation) || nests(relation)
+								? { kind: "family" }
+								: { kind: "own" }
+							: { kind: "entry" },
+					computed
+				}
+			case "put":
+				return { op }
+			case "delete":
+				return { op, removes }
+		}
+	}
 	/** An insert into `name` writes rows of every sequence member its nesting reaches, which a role holds nothing of
 	 * unless its write list names it (physical/ddl/roles.ts grants a member's writer a hold on its owner, never an owner's
 	 * writer one on its members): each is OutsideRole where the role's write list leaves it out. `name` itself is the
@@ -2253,6 +2291,9 @@ const compile = (
 			  }
 			| { readonly op: "nested" }
 	}> = []
+	/** What each of `edits`' inserts, puts and deletes stamps, by the family statement that writes its slot's rows, which
+	 * the ChangeSet's stamps are checked beside every other writer's (`stamping`). */
+	const familyStamping: Array<StampingAction> = []
 	/** Each stratum's prechecks of the slots of `edits` a claims-held write writes. */
 	const memberChecks: Array<{ readonly stratum: StratumAt; readonly check: MemberCheck }> = []
 	/** Records the precheck of `source`'s facts of `relation`, which a family statement of `stratum` writes, where they are
@@ -2493,17 +2534,33 @@ const compile = (
 					 * as an owner's own slot does: the stratum's appends to a group with no member yet draw them (write/program/
 					 * bind.ts freshOwners), which an inserted row holds; a put's row, which may be a stored one the stratum
 					 * moves, holds them as its groups' members do, and these only where a group holds none
-					 * (write/family/additions.ts appendedOf). */
+					 * (write/family/additions.ts appendedOf). Its family statement stamps what its write stamps as any
+					 * writer's are read (write/frontend/instants.ts stampsOf): an insert's computed fields, and every instant
+					 * and place its rows leave out, its own clock among them. */
 					const computed = op === "insert" ? computedStamps(s, relation.name) : []
 					const stated = facts.filter((c) => !computed.some((st) => st.field.name === c.name))
 					const act: SingleAct = op === "delete" ? { op, names: "rows" } : { op }
 					const slot = singleInput(act, stated, op === "delete" ? [] : owned, stated)
 					if (slot !== undefined) {
+						const stamps = stampsOf(
+							laws.theory.instants,
+							relation,
+							stampedWriteOf(op, target, relation.name, computed, removes),
+							stated,
+							loc
+						)
+						familyStamping.push({
+							stratum,
+							relation,
+							stamps,
+							statement: { kind: "family" },
+							loc
+						})
 						edits.push(
 							Object.freeze({
 								stratum,
 								relation: relation.name,
-								write: { op, slot: slot.slot, stamps: computed }
+								write: { op, slot: slot.slot, stamps }
 							})
 						)
 						precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
@@ -2746,25 +2803,7 @@ const compile = (
 					stamps: stampsOf(
 						laws.theory.instants,
 						relation,
-						((): StampedWrite => {
-							switch (act.op) {
-								case "insert":
-									return {
-										op: act.op,
-										writer:
-											entry.kind === "whole"
-												? managed(relation.name) || nests(relation.name)
-													? { kind: "family" }
-													: { kind: "own" }
-												: { kind: "entry" },
-										computed
-									}
-								case "put":
-									return { op: act.op }
-								case "delete":
-									return { op: act.op, removes }
-							}
-						})(),
+						stampedWriteOf(act.op, entry, relation.name, computed, removes),
 						read.heading,
 						loc
 					),
@@ -2798,12 +2837,13 @@ const compile = (
 								stratum,
 								relation,
 								stamps,
-								statement: { kind: "family", root: nesting.relation.name } as const,
+								statement: { kind: "family" } as const,
 								loc: relation.loc
 							}
 						]
 			})
-		)
+		),
+		...familyStamping
 	]
 	refuseStampsApart(stamping)
 	/** Each stratum's unit deletes, each its relation's units from its one source, built after every action's. */
@@ -3045,9 +3085,10 @@ const compile = (
 	 * counted family the stratum appends members to (runtime/write/bind.ts freshOwners) from the rows it sends of its
 	 * owners and its members (`rowsOf`), which hold no stamped field. A member's key or group field is held by every
 	 * source of its rows, or stamped by every one with one value of the call, the same term of its parameters (ir/instant.ts
-	 * Stamp `call`, lower/shapes/catalog/exprs.ts sameExpr), which every row of the call holds, so the host's rows of a call
-	 * are keyed by the rest (write/family/nesting.ts keyedOf), and the statement fills it, the host's members with the
-	 * member's own stamps (FreshFill `stamps`). A group field is held on both sides, which the host matches a member to its
+	 * Stamp `call`, lower/shapes/catalog/exprs.ts sameExpr), which every row of the call holds, or with one head's stamp
+	 * at a child its key holds (ir/instant.ts sameStamp), its own clock's, which every row of the call agreeing at the
+	 * child holds, so the host's rows of a call are keyed by the rest (write/family/nesting.ts keyedOf), and the statement
+	 * fills it, the host's members with the member's own stamps (FreshFill `stamps`). A group field is held on both sides, which the host matches a member to its
 	 * owner by, or stamped on both by one value, a unit the call's rows share, which it matches by no longer, never
 	 * fixed to a claim by the query entry its owner is written through, which no row the host holds; and every column
 	 * the host draws reads no stamped or claimed one, the columns it leaves to the statement being the stamps', the
@@ -3070,18 +3111,29 @@ const compile = (
 			b.stamp.kind === "call" &&
 			((a.stamp.computed === b.stamp.computed && a.stamp.from === b.stamp.from) ||
 				sameExpr(valueOf(a.stamp), valueOf(b.stamp)))
-		/** The stamp every one of `sources` fills `field` with, one value of the call, none where every one holds it;
-		 * refused where one leaves it to a claim, some hold it and others stamp it, or they stamp it apart. */
+		/** Whether every row of the call that agrees at the rest of `relation`'s key carries one stamp of `a`: a call's
+		 * value, or a head's at a child the key holds. */
+		const keyedBeside = (relation: RelationInfo, a: Stamped): boolean =>
+			a.stamp.kind === "call" ||
+			a.stamp.child.every((c) => relation.primary.fields.some((k) => k.name === c.name))
+		/** Whether two of a relation's sources fill a field by one stamp: one value of the call, or one head's stamp. */
+		const oneStamp = (a: Stamped, b: Stamped): boolean =>
+			a.stamp.kind === "call" || b.stamp.kind === "call"
+				? oneValue(a, b)
+				: sameStamp(a.stamp, b.stamp)
+		/** The stamp every one of `sources` of `relation`'s rows fills `field` with (`oneStamp`, `keyedBeside`), none where
+		 * every one holds it; refused where one leaves it to a claim, some hold it and others stamp it, or they stamp it
+		 * apart. */
 		const agreed = (
 			sources: ReadonlyArray<SentSource>,
-			relation: StoredRelationName,
+			relation: RelationInfo,
 			field: string
 		): Stamped | undefined => {
 			if (sources.some((r) => r.claimed.some((c) => c.name === field))) {
 				return refuse(
 					"UnsupportedOperation",
 					at,
-					`the rows of ${relation} that stratum ${stratum} inserts beside a counted family's members through a query entry that fixes ${field} to a claim: the host draws each fresh group from rows that hold its group's fields, so state ${field} in the entry's head, or insert ${relation} whole`
+					`the rows of ${relation.name} that stratum ${stratum} inserts beside a counted family's members through a query entry that fixes ${field} to a claim: the host draws each fresh group from rows that hold its group's fields, so state ${field} in the entry's head, or insert ${relation.name} whole`
 				)
 			}
 			const [first, ...rest] = sources.map((r) => r.stamps.find((st) => st.field.name === field))
@@ -3089,15 +3141,16 @@ const compile = (
 				return undefined
 			}
 			if (
-				first?.stamp.kind === "call" &&
-				rest.every((st) => st !== undefined && oneValue(first, st))
+				first !== undefined &&
+				keyedBeside(relation, first) &&
+				rest.every((st) => st !== undefined && oneStamp(first, st))
 			) {
 				return first
 			}
 			return refuse(
 				"UnsupportedOperation",
 				at,
-				`the rows of ${relation} that stratum ${stratum} inserts beside a counted family's members, some of which state ${field} while others leave it to a stamp or stamp it apart: the host draws each fresh group from rows that hold or share it, so state ${field} in every insert of ${relation}, or compute it in each by one term of the call's parameters`
+				`the rows of ${relation.name} that stratum ${stratum} inserts beside a counted family's members, some of which state ${field} while others leave it to a stamp or stamp it apart: the host draws each fresh group from rows that hold or share it, so state ${field} in every insert of ${relation.name}, or compute it in each by one term of the call's parameters`
 			)
 		}
 		const stamps = new Map<StoredRelationName, Array<Stamped>>()
@@ -3109,7 +3162,7 @@ const compile = (
 				...new Set([...f.member.primary.fields, ...f.group.map((g) => g.member)].map((x) => x.name))
 			]
 			for (const field of fields) {
-				const st = agreed(members, f.member.name, field)
+				const st = agreed(members, f.member, field)
 				if (st !== undefined && !memberStamps.some((m) => m.field.name === field)) {
 					memberStamps.push(st)
 				}
@@ -3118,8 +3171,8 @@ const compile = (
 				continue
 			}
 			for (const g of f.group) {
-				const member = agreed(members, f.member.name, g.member.name)
-				const owner = agreed(owners, f.owner.name, g.owner.name)
+				const member = agreed(members, f.member, g.member.name)
+				const owner = agreed(owners, f.owner, g.owner.name)
 				if (
 					(member === undefined) !== (owner === undefined) ||
 					(member !== undefined && owner !== undefined && !oneValue(member, owner))
@@ -3419,21 +3472,27 @@ const compile = (
 			)
 		/**
 		 * The member relations the stratum appends, each statement's: one apiece, but the relations whose appended rows a
-		 * nesting stamps from one head or fills from one computed record, which one statement writes so the head is stamped
-		 * once and the record evaluated once (write/family/nesting.ts Nesting `stamps`), each set in the order `appended`
-		 * names its first.
+		 * nesting stamps from one head or fills from one computed record, or an edit's slot stamps from one head, which one
+		 * statement writes so the head is stamped once and the record evaluated once (write/family/nesting.ts Nesting
+		 * `stamps`), each set in the order `appended` names its first. So each head a stratum's family writes stamp is one
+		 * family statement's (write/frontend/instants.ts StampingStatement `family`).
 		 */
 		const stampedTogether = (
 			appended: ReadonlyArray<StoredRelationName>
 		): ReadonlyArray<NonEmptyReadonlyArray<StoredRelationName>> => {
 			const headsOf = (member: StoredRelationName): ReadonlySet<string> =>
-				new Set(
-					nestedWrites.flatMap((n) =>
+				new Set([
+					...nestedWrites.flatMap((n) =>
 						n.stratum === stratum
 							? (n.nesting.stamps.get(member) ?? []).map((st) => stampText(st.stamp))
 							: []
+					),
+					...edits.flatMap((e) =>
+						e.stratum === stratum && e.relation === member && e.write.op !== "nested"
+							? headStamped(e.write.stamps).map((st) => stampText(st.stamp))
+							: []
 					)
-				)
+				])
 			const sets: Array<{ members: Array<StoredRelationName>; heads: Set<string> }> = []
 			for (const member of appended) {
 				const heads = headsOf(member)

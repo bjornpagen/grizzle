@@ -27,7 +27,6 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import type { InstantRule, PlaceRule } from "#compiler/core/causes.ts"
-import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type HeadStamped,
@@ -239,28 +238,16 @@ export const refuseStampedStatements = (
 
 /**
  * The statement that stamps an action's rows (StampingWriter): its stratum's `own`, one statement or several, which the
- * plan holds to one where they stamp a head (refuseStampedStatements), or the `family` statement of the nesting rooted
- * at `root`, which writes the nesting's every row, one statement for every head it stamps (write/family/nesting.ts
- * Nesting `stamps`).
+ * plan holds to one where they stamp a head (refuseStampedStatements), or its stratum's `family` statement that stamps
+ * the head, which writes every member relation whose rows a nesting or an edit's slot stamps from it, a stamped
+ * nesting's root among them, one statement for every head they stamp (write/frontend/compile.ts stampedTogether).
  */
-export type StampingStatement =
-	| { readonly kind: "own" }
-	| { readonly kind: "family"; readonly root: StoredRelationName }
-
-/** Whether two stamping statements are one: the stratum's own, or one nesting's family statement. */
-const sameStatement = (a: StampingStatement, b: StampingStatement): boolean => {
-	switch (a.kind) {
-		case "own":
-			return b.kind === "own"
-		case "family":
-			return b.kind === "family" && a.root === b.root
-	}
-}
+export type StampingStatement = { readonly kind: "own" } | { readonly kind: "family" }
 
 /**
  * One writer's stamps as the ChangeSet's check reads them: its stratum's position, its relation, its stamps, and the
- * statement that stamps them (StampingStatement), an action's own or a stamped nesting's family statement
- * (write/frontend/compile.ts familyWorkOf).
+ * statement that stamps them (StampingStatement), an action's own, or the family statement of a stamped nesting or of
+ * a family member's edit (write/frontend/compile.ts familyWorkOf).
  */
 export interface StampingAction {
 	readonly stratum: number
@@ -288,7 +275,7 @@ export const refuseStampsApart = (actions: ReadonlyArray<StampingAction>): void 
 			const known = statements.get(key)
 			if (known === undefined) {
 				statements.set(key, a.statement)
-			} else if (!sameStatement(known, a.statement)) {
+			} else if (known.kind !== a.statement.kind) {
 				return refusedApart(a.loc, a.relation.name, s, "statements")
 			}
 		}
