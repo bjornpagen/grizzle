@@ -37,7 +37,7 @@ import {
 	type RelNode
 } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
-import { onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
+import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
 /**
@@ -544,6 +544,7 @@ export class KeyKernel {
 			case "atMostOne":
 			case "distinct":
 			case "ranked":
+			case "marked":
 			case "numbered":
 				return []
 		}
@@ -953,6 +954,12 @@ export class KeyKernel {
 					within(heading, d.to)
 					? []
 					: ["not a row number with its partition determining the row"]
+			case "marked":
+				return n.kind === "MarkJoin" &&
+					sameSet(d.from, conditionColumns(n.on, n.left.id)) &&
+					sameSet(d.to, [n.mark])
+					? []
+					: ["not a mark join's tested left columns determining its mark"]
 			case "ranked": {
 				if (n.kind !== "Window") {
 					return ["a window value outside a window"]
@@ -1427,6 +1434,7 @@ export class KeyKernel {
 			case "distinct":
 			case "produced":
 			case "ranked":
+			case "marked":
 			case "numbered":
 			case "agreed":
 			case "unionKey":
@@ -1697,6 +1705,7 @@ export class KeyKernel {
 			case "distinct":
 			case "produced":
 			case "ranked":
+			case "marked":
 			case "numbered":
 			case "unionKey":
 			case "separated":
@@ -1840,6 +1849,7 @@ export class KeyKernel {
 					case "correlated":
 					case "group":
 					case "ranked":
+					case "marked":
 					case "numbered":
 						break
 				}

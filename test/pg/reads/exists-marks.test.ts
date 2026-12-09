@@ -225,12 +225,6 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 				why: "A mark join's mark is true of every row: a sitting no Extended row stretches reads as stretched."
 			},
 			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\tif (Object.values(r.head).some(marksExistence)) {\n",
-				replacement: "\tif (Object.values(r.head).some(() => false)) {\n",
-				why: "A derived relation whose head marks an existence is admitted at its unit for storage, whose upkeep states no mark: its installation is refused, where it is read live."
-			},
-			{
 				file: "packages/engine/src/scalar/compute/term.ts",
 				original: '\t\t\t: { kind: "absent", source: expr.source, bindings: expr.bindings }\n',
 				replacement: "\t\t\t: booleanHolds(expr, value)\n",

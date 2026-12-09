@@ -1016,21 +1016,26 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 			m.source.kind === "query" ? [{ query: m.source.query, bindings: m.bindings }] : []
 		)
 	})
-	const lacks = walkedExprs(r.where, unit, at, imports, w)
+	const lacks =
+		walkedExprs(r.where, unit, at, imports, w) ??
+		walkedExprs(scalarHeads(r), unit, marking(at), imports, w)
 	return lacks ?? { bound, hidden, imports }
 }
 
-/**
- * Whether a head term reads an existence at any depth of it, a mark of each row (r.exists, ir/rel.ts MarkJoin): a write
- * of the existence's source turns a stored row's mark at the keys its bindings correlate, which no upkeep of a stored
- * relation states yet, so a definition that marks one is read live, never stored stale.
- */
-const marksExistence = (h: InferredHead): boolean =>
-	h.kind !== "aggregate" && h.kind !== "producer" && readsExistence(h)
+/** A rule's head terms that are values of its row, each a scalar expression: every one but an aggregate and a producer. */
+const scalarHeads = (r: InferredRule): ReadonlyArray<InferredExpr> =>
+	Object.values(r.head).flatMap((h) => (h.kind === "aggregate" || h.kind === "producer" ? [] : [h]))
 
-/** Whether an expression is an existence or holds one at any depth of it. */
-const readsExistence = (e: InferredExpr): boolean =>
-	e.kind === "exists" || exprChildren(e).some((c) => readsExistence(c.term))
+/**
+ * Where a rule's head terms stand (`ruleBody`): a head existence (r.exists, ir/rel.ts MarkJoin) is each fact's mark, so a
+ * row of its source gained turns a fact's mark true and one lost turns it false, each a fact withdrawn and one derived
+ * at once, read at both polarities; and no fact needs it to hold, its derivations holding no row of it.
+ */
+const marking = (at: At): At => ({
+	polarity: "both",
+	rooted:
+		at.rooted === undefined || at.rooted === "root" ? at.rooted : { ...at.rooted, required: false }
+})
 
 /**
  * A rule walked (`ruleBody`). An aggregating rule's matches are read at both polarities and its head delivers its unit,
@@ -1043,12 +1048,6 @@ const readsExistence = (e: InferredExpr): boolean =>
 const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal => {
 	if (r.interiors.length > 0 || r.attach.length > 0) {
 		return lacking("shape", "a rule nests or attaches a query")
-	}
-	if (Object.values(r.head).some(marksExistence)) {
-		return lacking(
-			"shape",
-			"a rule's head marks an existence (r.exists), whose rows a write of its source changes at a key no upkeep states"
-		)
 	}
 	const aggregates = Object.values(r.head).some((h) => h.kind === "aggregate")
 	const rooted = ruleRooted(r, outer, aggregates, w)
@@ -1460,7 +1459,7 @@ const restrictedRule = (r: DecidedRule, mode: Restriction, cx: Restricting): Inf
 		: restrictedBody(r, mode, cx)
 
 /**
- * A decided rule's text with each query it reads, by a match or a relational filter at any depth, restricted as `mode`
+ * A decided rule's text with each query it reads, by a match, a relational filter or a head existence at any depth, restricted as `mode`
  * says, its import passing the channels it reads (`passedChannels`); the rule itself where nothing in it changes.
  */
 const restrictedBody = (r: DecidedRule, mode: Restriction, cx: Restricting): InferredRule => {
@@ -1494,9 +1493,15 @@ const restrictedBody = (r: DecidedRule, mode: Restriction, cx: Restricting): Inf
 		return source === m.source ? m : { ...m, source }
 	})
 	const where = text.where.map(expr)
-	return sameOrder(matches, text.matches) && sameOrder(where, text.where)
+	const head = Object.entries(text.head).map(([field, h]): readonly [string, InferredHead] => [
+		field,
+		h.kind === "aggregate" || h.kind === "producer" ? h : expr(h)
+	])
+	return sameOrder(matches, text.matches) &&
+		sameOrder(where, text.where) &&
+		head.every(([field, h]) => h === text.head[field])
 		? text
-		: { ...text, matches, where }
+		: { ...text, matches, where, head: Object.fromEntries(head) }
 }
 
 /**
@@ -4337,7 +4342,8 @@ export const admittedUnit = (
 	return Object.freeze({ kind: "admitted", definition, stored, relations, found, read })
 }
 
-/** The ordinary and stored derived relations a query matches or filters by, at any depth, sorted by name, each once
+/** The ordinary and stored derived relations a query matches, filters by or marks the existence of (`scalarHeads`), at
+ * any depth, sorted by name, each once
  * (HolderRelation), but those of `references`, which it reads by reference (ir/unit.ts StoredUnit `references`). */
 const storedReads = (
 	query: InferredQuery,
@@ -4365,8 +4371,8 @@ const storedReads = (
 		for (const m of r.matches) {
 			inSource(m.source)
 		}
-		for (const w of r.where) {
-			inExpr(w)
+		for (const e of [...r.where, ...scalarHeads(r)]) {
+			inExpr(e)
 		}
 	}
 	const inStage = (st: InferredStage): void => {

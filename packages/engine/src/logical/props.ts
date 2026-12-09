@@ -33,7 +33,7 @@ import {
 import { drive } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
 import type { ContainmentFact } from "#compiler/logical/attach.ts"
-import { pairsOf } from "#compiler/logical/join-condition.ts"
+import { conditionColumns, pairsOf } from "#compiler/logical/join-condition.ts"
 
 import {
 	containedDependency,
@@ -84,7 +84,8 @@ import {
 	numberedRow,
 	pairedKeeps,
 	viewAlternative,
-	windowValue
+	windowValue,
+	markedBy
 } from "#compiler/ir/keys.ts"
 
 import {
@@ -1341,6 +1342,7 @@ const stepSource = (
 		case "distinct":
 		case "produced":
 		case "ranked":
+		case "marked":
 		case "numbered":
 		case "unionKey":
 		case "separated":
@@ -3269,12 +3271,17 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		case "MarkJoin": {
 			/**
 			 * Every left row once, as it is, beside its mark: the left's dependencies, and none of the right's, whose rows
-			 * meet only the rows marked true. The mark is no column of the left, so no provenance names it.
+			 * meet only the rows marked true, and the left columns the condition reads determining the mark (markedBy), so a
+			 * key of the left is one of the mark join, and a projection keeping those columns keeps the mark's. The mark is
+			 * no column of the left, so no provenance names it.
 			 */
 			const left = reading.left
 			return finish(
 				subject,
-				carried(left, sameName, rowsKeep),
+				[
+					...carried(left, sameName, rowsKeep),
+					markedBy(conditionColumns(reading.on, left.node.id), reading.mark)
+				],
 				keptRest(reading, left, strongest([left.context, reading.right.context]))
 			)
 		}

@@ -1481,7 +1481,8 @@ definition is unit-local, as a rule judged whole is ([Rules over queries](#rules
   ([Units](#units)) whose key leads them, so every write of its rows, a mutable relation's updates and deletes among
   them, holds that unit, and grizzle writes the stored rows under the same borrow;
 - every match binds them to the rule's variables;
-- every negation is correlated at them, and every aggregate groups by them;
+- every negation, and every existence its head marks (`r.exists`), whose source's writes turn a stored row's flag, is
+  correlated at them, and every aggregate groups by them;
 - its head delivers them;
 - every declared function it calls, and every function that function's body calls, is `immutable`;
 - it reads no field grizzle rewrites in place, a fold's running value;

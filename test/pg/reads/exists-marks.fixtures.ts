@@ -29,7 +29,7 @@ export const marksAt = (name: string) => {
 	const content = schema(name, [Sitting, Extended, Note], [unit("Child", { child: int4 })])
 	/**
 	 * Each sitting and whether it is stretched, a derived relation in the child's unit (metis's SittingStretch, one rule
-	 * where it held two): read live, since no upkeep of a stored table turns its mark at a write of Extended.
+	 * where it held two), stored and kept at each sitting a write of Sitting or Extended touches.
 	 */
 	const Stretch = derived(
 		"Stretch",

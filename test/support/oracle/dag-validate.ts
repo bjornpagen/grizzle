@@ -2653,6 +2653,7 @@ const ruleShape: S.Shape<Rule> = S.tagged<Rule>()("rule", {
 	distinct: S.struct({}),
 	produced: S.struct({ input: keyProofShape }),
 	ranked: S.struct({}),
+	marked: S.struct({}),
 	numbered: S.struct({}),
 	agreed: S.struct({ arms: S.nonEmptyArray(implicationShape) }),
 	unionKey: S.struct({ proof: keyProofShape }),

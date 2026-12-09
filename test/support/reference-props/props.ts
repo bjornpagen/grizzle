@@ -1287,6 +1287,7 @@ const stepSource = (
 		case "distinct":
 		case "produced":
 		case "ranked":
+		case "marked":
 		case "numbered":
 		case "unionKey":
 		case "separated":

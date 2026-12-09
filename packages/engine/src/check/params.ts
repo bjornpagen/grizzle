@@ -1,5 +1,5 @@
 import type { CheckSession } from "#compiler/check/session.ts"
-import { refuse } from "#compiler/core/canonical.ts"
+import { canonicalTag, refuse, type TaggedValue } from "#compiler/core/canonical.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -73,6 +73,15 @@ export class ParamCell {
 		this.name = name
 		this.id = ParamId(name)
 		this.#entry = entry
+	}
+
+	/**
+	 * Its identity in a resolved Description's canonical text (core/canonical.ts): its name, the one parameter of that name
+	 * its namespace declares, as an import's term reads it (check/checker.ts boundTerm), so two existences of one
+	 * Description are one mark wherever they bind a parameter (checker.ts #marks), a unit step's channel among them.
+	 */
+	[canonicalTag](): TaggedValue {
+		return { tag: "param", payload: this.name }
 	}
 
 	/**

@@ -161,6 +161,7 @@ export type Rule =
 	| { readonly rule: "distinct" }
 	| { readonly rule: "produced"; readonly input: KeyProof }
 	| { readonly rule: "ranked" }
+	| { readonly rule: "marked" }
 	| { readonly rule: "numbered" }
 	| { readonly rule: "agreed"; readonly arms: NonEmptyReadonlyArray<Implication> }
 	| { readonly rule: "unionKey"; readonly proof: KeyProof }
@@ -745,6 +746,13 @@ export const producedFact = (from: KeySet, heading: KeySet, input: KeyProof): De
 export const windowValue = (inputHeading: KeySet, out: FieldName): Dependency =>
 	dependency(inputHeading, [out], { rule: "ranked" })
 
+/**
+ * A mark join's left columns its condition reads determine its mark (rel.ts MarkJoin): whether some row of its right
+ * side meets the condition is a function of them, the right side's rows one set for the whole query.
+ */
+export const markedBy = (tested: KeySet, mark: FieldName): Dependency =>
+	dependency(tested, [mark], { rule: "marked" })
+
 /** A row number within its partition, with the partition, determines the row it numbers. */
 export const numberedRow = (partition: KeySet, out: FieldName, heading: KeySet): Dependency =>
 	dependency([...partition, out], heading, { rule: "numbered" })
@@ -824,6 +832,7 @@ const ruleContext = (rule: Rule): EvidenceContext | undefined => {
 		case "paired":
 		case "produced":
 		case "ranked":
+		case "marked":
 		case "numbered":
 		case "agreed":
 		case "unionKey":
@@ -896,6 +905,7 @@ const carriedBy = (rule: Rule): Carried => {
 		case "atMostOne":
 		case "distinct":
 		case "ranked":
+		case "marked":
 		case "numbered":
 			return carriesNothing
 	}
@@ -941,6 +951,7 @@ const statedPremises = (rule: Rule): ReadonlyArray<Premise> => {
 		case "distinct":
 		case "produced":
 		case "ranked":
+		case "marked":
 		case "numbered":
 		case "agreed":
 		case "unionKey":

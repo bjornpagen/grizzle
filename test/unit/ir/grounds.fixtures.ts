@@ -354,6 +354,7 @@ export const walkedGrounds = (proof: KeyProof): OracleGrounds => {
 			case "atMostOne":
 			case "distinct":
 			case "ranked":
+			case "marked":
 			case "numbered":
 				throw new Error(`a rule the space builds, not ${rule.rule}`)
 		}
@@ -439,6 +440,7 @@ export const derivationHoldsPremise = (at: Implication): boolean => {
 				case "atMostOne":
 				case "distinct":
 				case "ranked":
+				case "marked":
 				case "numbered":
 					break
 			}
