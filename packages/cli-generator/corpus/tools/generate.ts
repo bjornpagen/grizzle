@@ -10,6 +10,10 @@ import type { DocumentUri } from "#model/brands.ts"
 import { isDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
+import { isRowId } from "#model/entities.ts"
+import type { RowId } from "#model/entities.ts"
+import { nonStandardChoices } from "#model/non-standard.ts"
+import type { NonStandardChoice } from "#model/non-standard.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import { commandNameSources } from "#names/plan.ts"
@@ -19,7 +23,6 @@ import type { InvalidJsonText } from "#runtime/json.ts"
 import {
 	anything,
 	array,
-	boolean,
 	literal,
 	member,
 	members,
@@ -58,17 +61,19 @@ type NamedCommand = {
 }
 
 /** A non-standard element of the report as the verdict lists it. */
-type NonStandardChoice = {
-	readonly choice: string
+type NonStandardEntry = {
+	readonly choice: NonStandardChoice
 	readonly pointer: JsonPointer
-	readonly row: string
+	readonly row: RowId
 }
 
-/** Whether the YAML twin was generated, and the files where its package differs from the JSON's. */
-type TwinComparison = {
-	readonly checked: boolean
-	readonly differing: readonly string[]
-}
+/**
+ * The YAML twin: not generated when the entry pins none, else generated, with the files where its package differs
+ * from the JSON's.
+ */
+export type TwinComparison =
+	| { readonly checked: false }
+	| { readonly checked: true; readonly differing: readonly string[] }
 
 /**
  * What generation leaves for the verdict: the diagnostics, what the verdict reads of the report's
@@ -80,7 +85,7 @@ export type Generation =
 			readonly _tag: "Generated"
 			readonly commandNames: readonly NamedCommand[]
 			readonly diagnostics: readonly Diagnostic[]
-			readonly nonStandard: readonly NonStandardChoice[]
+			readonly nonStandard: readonly NonStandardEntry[]
 			readonly twin: TwinComparison
 	  }
 	| {
@@ -157,30 +162,36 @@ const namedCommandReader: Reader<NamedCommand> = (value) =>
 		)
 	)
 
-const nonStandardReader: Reader<NonStandardChoice> = (value) =>
+const nonStandardReader: Reader<NonStandardEntry> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		struct(
 			object,
 			{
-				choice: member(object, "choice", string),
+				choice: member(object, "choice", union(Arr.map(nonStandardChoices, literal))),
 				pointer: member(object, "pointer", refine(string, isJsonPointer, "a JSON Pointer")),
-				row: member(object, "row", string)
+				row: member(object, "row", refine(string, isRowId, "a row id"))
 			},
 			false
 		)
 	)
 
-const twinReader: Reader<TwinComparison> = (value) =>
-	Result.flatMap(members(value), (object) =>
-		struct(
-			object,
-			{
-				checked: member(object, "checked", boolean),
-				differing: member(object, "differing", array(string))
-			},
-			false
+const twinReader: Reader<TwinComparison> = union([
+	(value) =>
+		Result.flatMap(members(value), (object) =>
+			struct(object, { checked: member(object, "checked", literal(false)) }, false)
+		),
+	(value) =>
+		Result.flatMap(members(value), (object) =>
+			struct(
+				object,
+				{
+					checked: member(object, "checked", literal(true)),
+					differing: member(object, "differing", array(string))
+				},
+				false
+			)
 		)
-	)
+])
 
 const generatedReader: Reader<Generation> = (value) =>
 	Result.flatMap(members(value), (object) =>
@@ -271,10 +282,10 @@ const generateBoth = (request: GenerationRequest) =>
 						Arr.union(generated.files, yaml.files)
 					)
 				),
-				Effect.map((differing) => ({ checked: true, differing }))
+				Effect.map((differing): TwinComparison => ({ checked: true, differing }))
 			)
-		const twin =
-			request.twin === undefined ? { checked: false, differing: [] } : yield* twinOf(request.twin)
+		const twin: TwinComparison =
+			request.twin === undefined ? { checked: false } : yield* twinOf(request.twin)
 		const result: Generation = {
 			_tag: "Generated",
 			commandNames: Arr.map(generated.report.commandNames, ({ command }) => ({ command })),

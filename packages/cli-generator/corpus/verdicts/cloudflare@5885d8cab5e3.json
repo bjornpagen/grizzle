@@ -220,7 +220,6 @@
         "pointer": "/paths/~1zones~1{zone_id}~1web3~1hostnames~1{identifier}~1ipfs_universal_path~1content_list~1entries~1{content_list_entry_identifier}/delete/requestBody/content/application~1json"
       }
     ],
-    "checked": true,
     "invented": [],
     "missing": []
   },

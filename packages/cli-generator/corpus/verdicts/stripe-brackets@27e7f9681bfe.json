@@ -1855,7 +1855,6 @@
         "pointer": "/paths/~1v1~1webhook_endpoints~1{webhook_endpoint}/get/requestBody/content/application~1x-www-form-urlencoded"
       }
     ],
-    "checked": true,
     "invented": [],
     "missing": []
   },

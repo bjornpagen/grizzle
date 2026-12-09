@@ -5,7 +5,10 @@ import type { Origin, Serialization } from "#model/entities.ts"
  * A switch of the author config's `nonStandard` (design 6.1, D-OQ1): the bracket convention or the
  * scalar `name=value` form.
  */
-export type NonStandardChoice = "deepObjectBrackets" | "deepObjectScalars"
+export const nonStandardChoices = ["deepObjectBrackets", "deepObjectScalars"] as const
+
+/** One of the {@link nonStandardChoices}. */
+export type NonStandardChoice = (typeof nonStandardChoices)[number]
 
 /**
  * One element the author config marked non-standard, with the switch that marked it.

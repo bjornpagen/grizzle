@@ -1,12 +1,14 @@
 import type { DocumentUri } from "#model/brands.ts"
 import type { DiagnosticScope } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
+import type { RowId } from "#model/entities.ts"
+import type { NonStandardChoice } from "#model/non-standard.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 
 /** An object type with its members spelled out, so an intersection of members is one plain object type. */
 type Spelled<T> = { readonly [K in keyof T]: T[K] }
 
-type Entry = Readonly<{ code: string; pointer: JsonPointer; row: string }>
+type Entry = Readonly<{ code: string; pointer: JsonPointer; row: RowId }>
 
 /** A walk element's use site (design 8.3). */
 type Site = Readonly<{ document: DocumentUri; pointer: JsonPointer }>
@@ -16,6 +18,10 @@ type Claim = Readonly<{ path: ReadonlyArray<string> }>
 
 type OperationKind = Readonly<{ kind: "operation" }>
 
+/**
+ * A parameter by its `in` and name as the document spells them: the walk reads the source, so an `in` no location
+ * names (a 2.0 `body`) is still an element coverage accounts for.
+ */
 type ParameterKind = Readonly<{ in: string; kind: "parameter"; name: string }>
 
 type CommandKind = Readonly<{ kind: "command" }>
@@ -69,10 +75,17 @@ type Invented = Spelled<
  */
 export type VerdictCoverage = Readonly<{
 	byNotice: ReadonlyArray<Element>
-	checked: boolean
 	invented: ReadonlyArray<Invented>
 	missing: ReadonlyArray<Element>
 }>
+
+/**
+ * Whether the YAML twin's package equals the JSON's, file for file: `checked: false` when the entry pins no twin, so
+ * there is no equality to state.
+ */
+export type TwinEquality =
+	| Readonly<{ checked: false }>
+	| Readonly<{ checked: true; equal: boolean }>
 
 /**
  * The corpus verdict file for one pinned specification (design 8.2). Each count is the length of what it counts, so no
@@ -92,10 +105,12 @@ export type Verdict = Readonly<{
 	coverage: VerdictCoverage
 	generator: Readonly<{ config: string; configSha256: Sha256Hex; version: string }>
 	/** The report's non-standard entries; they never change `verdict`. */
-	nonStandard: ReadonlyArray<Readonly<{ choice: string; pointer: JsonPointer; row: string }>>
+	nonStandard: ReadonlyArray<
+		Readonly<{ choice: NonStandardChoice; pointer: JsonPointer; row: RowId }>
+	>
 	notices: ReadonlyArray<Entry>
 	refusals: ReadonlyArray<Spelled<Entry & Readonly<{ scope: DiagnosticScope }>>>
 	spec: Readonly<{ id: string; openapi: string; sha256: Sha256Hex }>
-	twinEquality: Readonly<{ checked: boolean; equal: boolean }>
+	twinEquality: TwinEquality
 	verdict: "accepted" | "partly-refused" | "refused"
 }>

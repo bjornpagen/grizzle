@@ -28,7 +28,7 @@ import type { Coverage, Invented, Missing } from "#corpus/tools/coverage.ts"
 import { fetchPinned, githubSource, locate, readCorpus } from "#corpus/tools/fetch.ts"
 import type { CorpusEntry } from "#corpus/tools/fetch.ts"
 import { readGeneration, reportFile } from "#corpus/tools/generate.ts"
-import type { GenerationRequest } from "#corpus/tools/generate.ts"
+import type { GenerationRequest, TwinComparison } from "#corpus/tools/generate.ts"
 import { walk } from "#corpus/tools/walk.ts"
 import { catalogWorkspace, workspaceRoot } from "#corpus/tools/workspace.ts"
 import { GenerateRefused } from "#generate.ts"
@@ -36,7 +36,7 @@ import { loadBytes } from "#load/index.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { declaredOpenapi } from "#model/spec-section.ts"
-import type { Verdict, VerdictCoverage } from "#model/verdict.ts"
+import type { TwinEquality, Verdict, VerdictCoverage } from "#model/verdict.ts"
 import { collectInformational } from "#normalize/informational.ts"
 import generatorPackage from "#package.json" with { type: "json" }
 import { makeVerdict, printVerdict } from "#report/verdict.ts"
@@ -307,7 +307,6 @@ const inventedEntry = (invented: Invented): VerdictCoverage["invented"][number] 
 /** The verdict's coverage (design 8.2): each list typed, none of them text. */
 const coverageEntries = (coverage: Coverage): VerdictCoverage => ({
 	byNotice: Arr.map(coverage.byNotice, elementEntry),
-	checked: true,
 	invented: Arr.map(coverage.invented, inventedEntry),
 	missing: Arr.map(coverage.missing, elementEntry)
 })
@@ -322,18 +321,17 @@ export const coverageFindings = (id: string, coverage: Coverage): readonly strin
 	...Arr.map(coverage.invented, (invented) => `${id}: ${describeInvented(invented)}`)
 ]
 
-interface Twin {
-	readonly checked: boolean
-	readonly differing: readonly string[]
-}
-
-const twinState = (twin: Twin): string => {
+const twinState = (twin: TwinComparison): string => {
 	if (!twin.checked) {
 		return "unchecked"
 	}
 
 	return twin.differing.length === 0 ? "equal" : "unequal"
 }
+
+/** The verdict's twin equality: unchecked when no twin was generated, else whether no file differs. */
+const twinEquality = (twin: TwinComparison): TwinEquality =>
+	twin.checked ? { checked: true, equal: twin.differing.length === 0 } : { checked: false }
 
 /**
  * The URI an entry's diagnostics name a document by: its source URL, or a repository path's
@@ -513,7 +511,7 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 			nonStandard,
 			operations,
 			spec: { id: entry.id, openapi, sha256: entry.sha256 },
-			twinEquality: { checked: twin.checked, equal: twin.checked && twin.differing.length === 0 }
+			twinEquality: twinEquality(twin)
 		})
 
 		const exercised = yield* context.exercise({
@@ -527,7 +525,10 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 			coverage: coverageFindings(entry.id, coverage),
 			other: [
 				...(verdict.verdict === "refused" ? [`${entry.id}: verdict is refused`] : []),
-				...Arr.map(twin.differing, (file) => `${entry.id}: YAML twin differs at ${file}`),
+				...Arr.map(
+					twin.checked ? twin.differing : [],
+					(file) => `${entry.id}: YAML twin differs at ${file}`
+				),
 				...exercised
 			]
 		}

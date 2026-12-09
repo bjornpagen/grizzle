@@ -24,7 +24,6 @@
   },
   "coverage": {
     "byNotice": [],
-    "checked": true,
     "invented": [],
     "missing": []
   },
@@ -63105,8 +63104,7 @@
     "sha256": "84bcc6fe11602d88d744ab9eb77ecf767d5f002065f1af7627395504c59164d2"
   },
   "twinEquality": {
-    "checked": false,
-    "equal": false
+    "checked": false
   },
   "verdict": "partly-refused"
 }

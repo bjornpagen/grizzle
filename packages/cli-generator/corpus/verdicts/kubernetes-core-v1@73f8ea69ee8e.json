@@ -199,7 +199,6 @@
         "pointer": "/paths/~1api~1v1~1persistentvolumes~1{name}/delete/requestBody/content/*~1*"
       }
     ],
-    "checked": true,
     "invented": [],
     "missing": []
   },
@@ -2253,8 +2252,7 @@
     "sha256": "73f8ea69ee8e4c9140d4a5f042873cfd3b3a4db22a26b94a3802605d15cde673"
   },
   "twinEquality": {
-    "checked": false,
-    "equal": false
+    "checked": false
   },
   "verdict": "accepted"
 }
