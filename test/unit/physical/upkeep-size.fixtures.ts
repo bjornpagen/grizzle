@@ -48,7 +48,7 @@ import {
 } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { judgedStatementsOf, upkeepReadsOf } from "#test/support/judge.ts"
+import { judgeDispatchesOf, judgedStatementsOf, upkeepReadsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -286,6 +286,8 @@ interface Sizes {
 	 * upkeep reads beside T. */
 	readonly fillReads: ReadonlyArray<string>
 	readonly upkeepReads: ReadonlyArray<string>
+	/** The judge's loops over its walked tags and over its due parts (judge.ts judgeDispatchesOf). */
+	readonly dispatches: { readonly tags: number; readonly parts: number }
 }
 
 /**
@@ -349,6 +351,7 @@ export const sizesOf = (stack: Stack): Sizes => {
 		upkeepReads: Arr.sort(
 			Arr.map(["T", ...top], (relation) => printObjectName(installation.names.relation(relation))),
 			Order.String
-		)
+		),
+		dispatches: judgeDispatchesOf(installation)
 	}
 }

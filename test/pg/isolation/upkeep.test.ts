@@ -93,10 +93,8 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'\t\t...judgeBorrow,\n\t\t...passes.strata.flatMap((pass) => [\n\t\t\t...passRun(pass),\n\t\t\t...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])\n\t\t]),\n',
-				replacement:
-					'\t\t...passes.strata.flatMap((pass) => [\n\t\t\t...passRun(pass),\n\t\t\t...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])\n\t\t]),\n\t\t...judgeBorrow,\n',
+				original: "\t\t...judgeBorrow,\n\t\t...passesRun(),\n",
+				replacement: "\t\t...passesRun(),\n\t\t...judgeBorrow,\n",
 				why: "The borrow is taken after phase A, once every upkeep has read its definition: the lock orders the commits but not the reads, so an upkeep still keeps its unit at a snapshot that missed the other writer's rows."
 			},
 			{

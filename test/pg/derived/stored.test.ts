@@ -159,7 +159,8 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t...passRun(pass),\n",
+				original:
+					"\t\t\t...passes.strata.map((pass) => ({ ...pass, again: writesJudged(pass.stratum) })),\n",
 				replacement: "",
 				why: "No upkeep runs at COMMIT: a stored relation keeps the rows its migration filled it with, empty, whatever is written after."
 			}
@@ -329,7 +330,7 @@ export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThe
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])\n',
+				original: "\t\t\t\t\t...(runs.some((r) => r.again) ? [walkedAgain] : [])\n",
 				replacement: "",
 				why: "Phase B judges by the log as the judge first claimed it, before phase A wrote the stored relations, so a place taken leaves Placed's removed rows unjudged and a link at it commits."
 			},

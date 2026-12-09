@@ -794,9 +794,9 @@ export const selectionsMade = (
 				statement: select(
 					provedCore(
 						"oneRow",
-						emptied.map((_, at) => ({
+						emptied.map((_, k) => ({
 							expr: lit.text("{}", deltaArrayType(schema, delta)),
-							alias: `c${at + 1}`
+							alias: `c${k + 1}`
 						})),
 						[],
 						undefined

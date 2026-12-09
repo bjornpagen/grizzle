@@ -27,6 +27,11 @@
  * derivation of the stack is stored and upkept; D's fill, its record and its refills hold the nodes they hold over one
  * named derivation, and its fill reads the tables its upkeep reads, T's and the top's.
  *
+ * And the judge's text holds its dispatch over its tags and over its parts as many times at every depth as over one
+ * derivation (test/support/judge.ts judgeDispatchesOf): its passes, a stratum's upkeeps each, are one loop over their
+ * bounds (physical/ddl/rules.ts passesRun), where a copy of the walk and the dispatch for each stratum made qti-pie's
+ * judge 1.1 MB of PL/pgSQL, its thirteen strata thirteen copies of its tag dispatch.
+ *
  * Features: each depth, each fan, each naming, and a top that computes a declared function's value or nothing.
  */
 
@@ -104,6 +109,11 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					at.whole,
 					one.whole,
 					`D's fill, its record and its re-check's refills over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} hold ${wholeText(at.whole)} nodes, over one ${wholeText(one.whole)}: each states D's own definition, the top read as its table`
+				)
+				assert.deepEqual(
+					at.dispatches,
+					one.dispatches,
+					`the judge over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} holds ${at.dispatches.tags} loops over its tags and ${at.dispatches.parts} over its parts, over one ${one.dispatches.tags} and ${one.dispatches.parts}: its passes are one loop over their bounds, so each stratum adds none`
 				)
 				assert.deepEqual(
 					[at.calls.upkeep, at.calls.judge],

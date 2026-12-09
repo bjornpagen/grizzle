@@ -3185,21 +3185,98 @@ export const addRules = (
 		return { strata, rules: { lo: at, hi: parts.length } }
 	})()
 	/**
-	 * The parts of `pass` the transaction's walked tags made due, each once, in ordinal order, each called with the
-	 * walked rows and the netted rows (`judgeNames`), by a binary search over the pass's ordinals (`dispatched`):
+	 * Every pass of the judge's run in its order, each stratum's upkeep parts then the rules' (`passes`), as one loop over
+	 * the passes' bounds, so its dispatch over the parts and its walk after a pass stand in the judge's text once, however
+	 * many strata the installation has: each part due in the pass's run of ordinals called, by a binary search over every
+	 * part's ordinal (`dispatched`), each with the walked rows and the netted rows (`judgeNames`), then, after a pass whose
+	 * upkeeps write a judged table (`writesJudged`), the walk of what they logged (`walked` `again`):
 	 *
-	 *   FOR __part IN SELECT DISTINCT r1.c1 FROM unnest(__due) AS r1 (c1) WHERE r1.c1 >= <lo> AND r1.c1 < <hi>
-	 *       ORDER BY r1.c1 LOOP
-	 *     IF __part < <mid> THEN ... ELSE ... END IF;
+	 *   FOR __lo, __hi, __again IN SELECT (<los>)[r1.c1], (<his>)[r1.c1], (<agains>)[r1.c1]
+	 *       FROM unnest(<1 to the passes' count>) AS r1 (c1) ORDER BY r1.c1 LOOP
+	 *     FOR __part IN SELECT DISTINCT r1.c1 FROM unnest(__due) AS r1 (c1) WHERE r1.c1 >= __lo AND r1.c1 < __hi
+	 *         ORDER BY r1.c1 LOOP
+	 *       IF __part < <mid> THEN ... ELSE ... END IF;
+	 *     END LOOP;
+	 *     IF __again THEN <walk again> END IF;
 	 *   END LOOP;
+	 *
+	 * A copy of the walk and of the dispatch for each pass was one expression for each comparison of each copy, each planned
+	 * at a session's first COMMIT, and a judge of 1.1 MB that PostgreSQL compiled whole at it: qti-pie's thirteen strata
+	 * held thirteen copies of its tag dispatch, 311 plans of its comparisons at a publish's first COMMIT in a session.
 	 */
-	const passRun = (pass: {
-		readonly lo: number
-		readonly hi: number
-	}): ReadonlyArray<PlStatement> =>
-		pass.lo === pass.hi
-			? []
-			: [
+	const passesRun = (): ReadonlyArray<PlStatement> => {
+		if (!isNonEmpty(parts)) {
+			return []
+		}
+		const runs = [
+			...passes.strata.map((pass) => ({ ...pass, again: writesJudged(pass.stratum) })),
+			{ ...passes.rules, again: false }
+		]
+		const bounds = (values: ReadonlyArray<number | boolean>, type: OrdinalType | "boolean"): Expr =>
+			lit.text(`{${values.map(String).join(",")}}`, arrayOf(type))
+		/** The value of `values`, of `type`, at the pass `r1.c1` numbers from 1. */
+		const at = (values: ReadonlyArray<number | boolean>, type: OrdinalType | "boolean"): Expr => ({
+			kind: "subscript",
+			array: bounds(values, type),
+			index: col("r1", "c1")
+		})
+		const walkedAgain: PlStatement = {
+			kind: "if",
+			branches: [{ condition: variable(judgeNames.again), body: walked(log, "again", markedDue) }],
+			else: []
+		}
+		return [
+			{
+				kind: "forQuery",
+				variables: [judgeNames.lo, judgeNames.hi, judgeNames.again],
+				query: {
+					...select(
+						provedCore(
+							"keyed",
+							[
+								targetAs(
+									at(
+										runs.map((r) => r.lo),
+										partType
+									),
+									"c2"
+								),
+								targetAs(
+									at(
+										runs.map((r) => r.hi),
+										partType
+									),
+									"c3"
+								),
+								targetAs(
+									at(
+										runs.map((r) => r.again),
+										"boolean"
+									),
+									"c4"
+								)
+							],
+							[
+								{
+									kind: "function",
+									call: call("unnest", [
+										bounds(
+											runs.map((_, k) => k + 1),
+											"integer"
+										)
+									]),
+									alias: "r1",
+									columns: { kind: "named", names: ["c1"], ordinality: false },
+									lateral: false,
+									rows: "operand"
+								}
+							],
+							undefined
+						)
+					),
+					orderBy: [asc(col("r1", "c1"))]
+				},
+				body: [
 					{
 						kind: "forQuery",
 						variables: [judgeNames.part],
@@ -3218,14 +3295,14 @@ export const addRules = (
 										}
 									],
 									and([
-										ge(col("r1", "c1"), lit.int(pass.lo, types[partType])),
-										lt(col("r1", "c1"), lit.int(pass.hi, types[partType]))
+										ge(col("r1", "c1"), variable(judgeNames.lo)),
+										lt(col("r1", "c1"), variable(judgeNames.hi))
 									])
 								)
 							),
 							orderBy: [asc(col("r1", "c1"))]
 						},
-						body: dispatched(judgeNames.part, partType, pass.lo, pass.hi, (ordinal) => [
+						body: dispatched(judgeNames.part, partType, 0, parts.length, (ordinal) => [
 							performed(defined(parts[ordinal], "a due part").fn, [
 								variable(judgeNames.tids),
 								variable(judgeNames.tags),
@@ -3233,8 +3310,12 @@ export const addRules = (
 								variable(judgeNames.nettedTags)
 							])
 						])
-					}
+					},
+					...(runs.some((r) => r.again) ? [walkedAgain] : [])
 				]
+			}
+		]
+	}
 	/**
 	 * The judge's borrow statement, the first of phase A, after its first walk, where any stored relation has a captured
 	 * holder: every lock its captures logged (`logged`, JudgeBorrow), each the lock id of a unit a stored relation is
@@ -3327,7 +3408,7 @@ export const addRules = (
 	/**
 	 * The judge's run (`addJudge`): its walk of the transaction's log (`walked`), each walked row's table's parts marked
 	 * due; the judge's borrow (`judgeBorrow`); phase A, stratum by stratum (`stratumOf`), each upkeep part the walked tags
-	 * made due run (`passRun`), whose writes of a stored relation's table log that table's rows where a rule or an upkeep
+	 * made due run (`passesRun`), whose writes of a stored relation's table log that table's rows where a rule or an upkeep
 	 * a stratum up reads it, walked after the stratum, so the next stratum's parts run where the stored relations below
 	 * them changed, the first capture's row moved out of the slot before the first walk where an upkeep writes a judged
 	 * table (`walked` `first, freed`); phase B, each rule part due run likewise; and every walked row and the slot
@@ -3346,11 +3427,7 @@ export const addRules = (
 			markedDue
 		),
 		...judgeBorrow,
-		...passes.strata.flatMap((pass) => [
-			...passRun(pass),
-			...(writesJudged(pass.stratum) ? walked(log, "again", markedDue) : [])
-		]),
-		...passRun(passes.rules),
+		...passesRun(),
 		claimDeleted(log)
 	]
 	const judgeNode = addJudge(
@@ -3453,8 +3530,8 @@ const ordinalType = (count: number): OrdinalType =>
 /** An integer type an ordinal is held in (`ordinalType`). */
 type OrdinalType = "smallint" | "integer" | "bigint"
 
-/** An array of the builtin type `name`'s values: of ordinals, tuple ids or lock ids. */
-const arrayOf = (name: OrdinalType | "tid"): TypeRef => ({
+/** An array of the builtin type `name`'s values: of ordinals, tuple ids, lock ids or the judge's passes' flags. */
+const arrayOf = (name: OrdinalType | "tid" | "boolean"): TypeRef => ({
 	kind: "builtin",
 	name,
 	precision: undefined,
@@ -3486,6 +3563,9 @@ export const judgeNames = {
 	tag: "__tag",
 	due: "__due",
 	part: "__part",
+	lo: "__lo",
+	hi: "__hi",
+	again: "__again",
 	nettedTids: "__netted_tids",
 	nettedTags: "__netted_tags",
 	netted: "__netted"
@@ -3503,6 +3583,9 @@ const judgeDeclarations = (tag: OrdinalType, part: OrdinalType): ReadonlyArray<P
 	{ name: judgeNames.tag, type: types[tag] },
 	{ name: judgeNames.due, type: arrayOf(part) },
 	{ name: judgeNames.part, type: types[part] },
+	{ name: judgeNames.lo, type: types[part] },
+	{ name: judgeNames.hi, type: types[part] },
+	{ name: judgeNames.again, type: types.boolean },
 	{ name: judgeNames.nettedTids, type: tidArray },
 	{ name: judgeNames.nettedTags, type: arrayOf(tag) },
 	{ name: judgeNames.netted, type: types.tid }

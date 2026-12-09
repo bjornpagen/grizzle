@@ -141,6 +141,22 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 const statementsIn = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
 	Arr.flatMap(body, (s) => [s, ...statementsIn(childStatementsOf(s))])
 
+/**
+ * The judge's loops over its tags and over its parts (physical/ddl/rules.ts judgeNames `tag`, `part`), at any depth of
+ * its body: each a dispatch PL/pgSQL compiles with the judge and plans a comparison of at a session's first COMMIT.
+ */
+export const judgeDispatchesOf = (
+	installation: Installation
+): { readonly tags: number; readonly parts: number } => {
+	const loops = Arr.flatMap(statementsIn(judgeOf(installation).created.body.body), (s) =>
+		s.kind === "forQuery" ? [s.variables[0]] : []
+	)
+	return {
+		tags: Arr.filter(loops, (v) => v === "__tag").length,
+		parts: Arr.filter(loops, (v) => v === "__part").length
+	}
+}
+
 /** The variables `s` itself sets: an assignment's target, an INTO's or a FOR's variables. */
 const setBy = (s: PlStatement): ReadonlyArray<string> => {
 	switch (s.kind) {
