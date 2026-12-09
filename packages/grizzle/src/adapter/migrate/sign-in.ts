@@ -2,6 +2,7 @@ import {
 	Array as Arr,
 	Cause,
 	Effect,
+	Option,
 	pipe,
 	Predicate,
 	Redacted,
@@ -13,16 +14,18 @@ import { Base64 } from "effect/encoding"
 import { roleTooLong } from "#adapter/admission/drift.ts"
 import { readHost } from "#adapter/engine.ts"
 import {
+	type LoginRight,
 	type MigrateError,
 	SignInFailed,
 	type SignInFault,
 	SignInRefused,
 	SignInTracked,
+	SignInUnalterable,
 	SignInUnconnected,
 	SignInUnread,
 	stopped
 } from "#adapter/migrate/errors.ts"
-import { apartRow, type MigrationSession } from "#adapter/migrate/session.ts"
+import { apartRow, apartRows, type MigrationSession } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, SignIn } from "#adapter/types/config.ts"
 import type { ApartAnswer } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
@@ -207,11 +210,12 @@ export const snapshotLogins = (
 		return logins
 	})
 
-/** What the server holds that a sign-in reads (signInFactsRead). */
+/** What the server holds that a sign-in reads (signInFactsRead), and the logins it may not alter (unalterableRead). */
 export interface SignInFacts {
 	readonly iterations: number
 	readonly rdsIam: boolean
 	readonly tracksNested: boolean
+	readonly unalterable: ReadonlyArray<UnalterableLogin>
 }
 
 /** A setting of pg_stat_statements as the session reads it, NULL where the library is not loaded. */
@@ -225,7 +229,7 @@ const rdsIamRole = C.from("pg_roles", "r")
  * Amazon RDS's rds_iam; and whether its pg_stat_statements records nested utility statements' texts (track = all with
  * track_utility on), false where the session loads no pg_stat_statements.
  */
-export const signInFactsRead: CatalogQuery<SignInFacts> = {
+export const signInFactsRead: CatalogQuery<Omit<SignInFacts, "unalterable">> = {
 	sql: emitCatalog(
 		C.query(
 			[
@@ -267,6 +271,72 @@ export const signInFactsRead: CatalogQuery<SignInFacts> = {
 	}
 }
 
+/** A standing login the migration identity may not alter, and the right it lacks (unalterableRead). */
+export interface UnalterableLogin {
+	readonly role: string
+	readonly right: LoginRight
+}
+
+/** Every right a login may lack (LoginRight). */
+const loginRights: ReadonlyArray<LoginRight> = ["superuser", "admin"]
+
+const standing = C.from("pg_roles", "r")
+const migrator = C.from("pg_roles", "m")
+
+/** Whether the migration identity is a superuser, which alters every role. */
+const migratorSuper: C.CatalogExpr = C.exists(
+	C.query(
+		[C.bool(true)],
+		[migrator.item],
+		C.and([C.eq(migrator.col("rolname"), C.currentUser), migrator.col("rolsuper")])
+	)
+)
+
+/**
+ * The logins among $1, the logins the targets' snapshots create (snapshotLogins), that stand and that the migration
+ * identity may not alter, as PostgreSQL 19's ALTER ROLE ... PASSWORD requires of it (src/backend/commands/user.c
+ * AlterRole): one holding SUPERUSER where the identity is no superuser, and one the identity holds no ADMIN OPTION on
+ * (pg_has_role's `USAGE WITH ADMIN OPTION`, is_admin_of_role, true for a superuser), each with that right. A login
+ * that does not stand yet is one a pending folder creates, which the identity then holds ADMIN on.
+ */
+export const unalterableRead: CatalogQuery<UnalterableLogin> = {
+	sql: emitCatalog(
+		C.query(
+			[
+				C.asText(standing.col("rolname")),
+				C.caseWhen(
+					[
+						{
+							when: C.and([standing.col("rolsuper"), C.not(migratorSuper)]),
+							result: C.text("superuser")
+						}
+					],
+					C.text("admin")
+				)
+			],
+			[standing.item],
+			C.and([
+				C.any(C.asText(standing.col("rolname")), C.arrayParam(1, "text")),
+				C.or([
+					C.and([standing.col("rolsuper"), C.not(migratorSuper)]),
+					C.not(
+						C.catalogCall("pg_has_role", [
+							C.currentUser,
+							standing.col("oid"),
+							C.text("USAGE WITH ADMIN OPTION")
+						])
+					)
+				])
+			])
+		)
+	),
+	what: "a role name and a right",
+	row: ([role, right]) => {
+		const held = Arr.findFirst(loginRights, (r) => r === right)
+		return role === undefined || Option.isNone(held) ? undefined : { role, right: held.value }
+	}
+}
+
 /** A login's sign-in, resolved before any file runs: its role, and how it signs in, a password by its verifier. */
 type Resolved =
 	| { readonly role: string; readonly by: "password"; readonly verifier: Redacted.Redacted }
@@ -296,11 +366,18 @@ const signInOf = (signIn: LoginSignIn, role: string): Effect.Effect<ParsedSignIn
 		Effect.mapError((fault) => stopped(new SignInRefused({ role, fault })))
 	)
 
-/** What the server holds that a sign-in reads, from its read's answer in the survey (signInFactsRead). */
-export const signInFactsOf = (answer: ApartAnswer): Result.Result<SignInFacts, MigrateError> =>
-	apartRow(signInFactsRead, answer).pipe(
-		Result.mapError((failure) => stopped(new SignInUnread({ failure })))
-	)
+/**
+ * What the server holds that a sign-in reads, from its reads' answers in the survey (signInFactsRead, unalterableRead).
+ */
+export const signInFactsOf = (
+	facts: ApartAnswer,
+	unalterable: ApartAnswer
+): Result.Result<SignInFacts, MigrateError> =>
+	Result.gen(function* () {
+		const server = yield* apartRow(signInFactsRead, facts)
+		const logins = yield* apartRows(unalterableRead, unalterable)
+		return { ...server, unalterable: logins }
+	}).pipe(Result.mapError((failure) => stopped(new SignInUnread({ failure }))))
 
 /**
  * Every login of `logins`, each once, given its sign-in by the session's `signIn` and resolved against what the server
@@ -315,6 +392,10 @@ export const resolveSignIns = Effect.fn("resolveSignIns")(function* (
 ): Effect.fn.Return<ResolvedSignIns, MigrateError> {
 	if (facts.tracksNested) {
 		return yield* stopped(new SignInTracked())
+	}
+	const [unalterable] = facts.unalterable
+	if (unalterable !== undefined) {
+		return yield* stopped(new SignInUnalterable(unalterable))
 	}
 	const resolved = yield* Effect.forEach(Arr.dedupe(logins), (role) =>
 		Effect.flatMap(

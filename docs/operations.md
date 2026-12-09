@@ -36,6 +36,11 @@ statement statistic:
   never logged or sent, and `log_min_error_statement` logs the DO's own text, which holds no verifier.
 - pg_stat_statements at `track = all` with `track_utility` on records nested statements' texts: migrate reads both
   settings in its survey and refuses the apply before anything runs (`SignInTracked`, stage `credentials`).
+- Every standing login it signs in must be one the migration identity may alter, as PostgreSQL's ALTER ROLE requires:
+  not a superuser (unless the identity is one), and held by the identity WITH ADMIN OPTION, which it holds on every role
+  its migrations create. migrate reads both in its survey and refuses the apply before anything runs
+  (`SignInUnalterable`, stage `credentials`), naming the login and the right: a hand change no installation makes,
+  which a superuser undoes.
 - The carrier is the transaction's: dropped at COMMIT, and rolled back with a failed transaction, its CREATE included.
   A refused sign-in (`SignInFailed`, stage `signIn`) leaves every login signing in as it did; run migrate again once
   the server's refusal is fixed.

@@ -190,6 +190,7 @@ export type MigrateFix =
 	| "connection"
 	| "answer"
 	| "credentials"
+	| "unalterable"
 	| "tracked"
 	| "signIn"
 	| "replication"
@@ -851,6 +852,32 @@ const signInFaultText = (fault: SignInFault): string => {
 	}
 }
 
+/**
+ * The right the migration identity lacks to alter a login, as PostgreSQL 19 requires it of ALTER ROLE ... PASSWORD
+ * (src/backend/commands/user.c AlterRole): `superuser`, the login holds SUPERUSER, which only a superuser alters, and
+ * the identity is none; `admin`, the identity holds no ADMIN OPTION on it.
+ */
+export type LoginRight = "superuser" | "admin"
+
+/**
+ * The login `role`, standing, is one the migration identity may not alter (LoginRight), so its sign-in would be
+ * refused after every file committed: refused by the survey's read of it instead, before anything runs. No
+ * installation gives a login SUPERUSER or takes the identity's ADMIN on it, so a superuser undoes the hand change.
+ */
+export class SignInUnalterable extends Data.TaggedError("SignInUnalterable")<{
+	readonly role: string
+	readonly right: LoginRight
+}> {
+	override get message(): string {
+		switch (this.right) {
+			case "superuser":
+				return `the login ${this.role} cannot be signed in: it holds SUPERUSER, which only a superuser may alter, and the migration identity is none`
+			case "admin":
+				return `the login ${this.role} cannot be signed in: the migration identity holds no ADMIN OPTION on it, which PostgreSQL requires of a role that alters another`
+		}
+	}
+}
+
 /** The login `role`'s sign-in could not be given (SignInFault); nothing ran. */
 export class SignInRefused extends Data.TaggedError("SignInRefused")<{
 	readonly role: string
@@ -1415,6 +1442,7 @@ export type MigrateReason =
 	| ApplyBusy
 	| WalLevelMinimal
 	| SignInRefused
+	| SignInUnalterable
 	| SignInTracked
 	| SignInUnplanned
 	| SignInUnread
@@ -1466,6 +1494,7 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	ApplyBusy: "busy",
 	WalLevelMinimal: "wal",
 	SignInRefused: "credentials",
+	SignInUnalterable: "credentials",
 	SignInTracked: "credentials",
 	SignInUnplanned: "input",
 	SignInUnread: "credentials",
@@ -1584,6 +1613,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return "commit"
 		case "SignInRefused":
 			return "credentials"
+		case "SignInUnalterable":
+			return "unalterable"
 		case "SignInTracked":
 			return "tracked"
 		case "SignInUnplanned":
@@ -1652,6 +1683,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "OrphansRefused":
 			case "DatabaseUnfit":
 			case "SignInRefused":
+			case "SignInUnalterable":
 			case "SignInTracked":
 			case "SignInUnread":
 			case "SignInUnconnected":
@@ -1755,6 +1787,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "OrphansRefused":
 			case "DatabaseUnfit":
 			case "SignInRefused":
+			case "SignInUnalterable":
 			case "SignInTracked":
 			case "SignInUnplanned":
 			case "SignInUnread":
@@ -1822,6 +1855,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "FileCommitLost":
 			case "Drifted":
 			case "SignInRefused":
+			case "SignInUnalterable":
 			case "SignInTracked":
 			case "SignInUnplanned":
 			case "DatabaseUnfit":

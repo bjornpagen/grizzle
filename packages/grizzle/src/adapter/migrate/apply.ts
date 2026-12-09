@@ -125,6 +125,7 @@ import {
 	type SignInFacts,
 	signInFactsOf,
 	signInFactsRead,
+	unalterableRead,
 	snapshotLogins
 } from "#adapter/migrate/sign-in.ts"
 import {
@@ -551,12 +552,18 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 /**
  * The survey step's reads of the session, apart, before every schema's: its role, the server's settings and its loaded
  * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery), then what the
- * logins' sign-in reads of the server (sign-in.ts signInFactsRead).
+ * logins' sign-in reads of the server (sign-in.ts signInFactsRead), then which of the targets' logins standing the
+ * migration identity may not alter (unalterableRead).
  */
-const sessionReads: Arr.NonEmptyReadonlyArray<BatchStatement> = [
+const sessionReads = (
+	checked: ReadonlyArray<Checked>
+): Arr.NonEmptyReadonlyArray<BatchStatement> => [
 	oneShotStatement(sessionRead.sql, []),
 	oneShotStatement(ownSettingsQuery.sql, []),
-	oneShotStatement(signInFactsRead.sql, [])
+	oneShotStatement(signInFactsRead.sql, []),
+	oneShotStatement(unalterableRead.sql, [
+		textArrayParam(Arr.dedupe(Arr.flatMap(checked, (c) => c.logins)))
+	])
 ]
 
 /**
@@ -575,7 +582,7 @@ const sessionPreloads = "session_preload_libraries"
 const placed = (checked: ReadonlyArray<Checked>): ReadonlyArray<readonly [Checked, number]> =>
 	Arr.zip(
 		checked,
-		Arr.scan(checked, sessionReads.length, (at, c) => at + schemaReads(c).length)
+		Arr.scan(checked, sessionReads(checked).length, (at, c) => at + schemaReads(c).length)
 	)
 
 /** The answer of a schema's read `read`, its answers starting at `at`. */
@@ -683,7 +690,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const step = yield* lockedStep(
 		session,
 		Arr.map(checked, (c) => c.schema),
-		Arr.appendAll(sessionReads, Arr.flatMap(checked, schemaReads))
+		Arr.appendAll(sessionReads(checked), Arr.flatMap(checked, schemaReads))
 	)
 	const answers = step.answers
 	/** The session's role and the server's setting concern no schema. */
@@ -725,7 +732,9 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	if (Option.isSome(refused)) {
 		return yield* stopped(refused.value)
 	}
-	const signIn = yield* sentAnswer(answers, 2).pipe(signInFactsOf, Effect.fromResult)
+	const signIn = yield* Effect.fromResult(
+		signInFactsOf(sentAnswer(answers, 2), sentAnswer(answers, 3))
+	)
 	const surveyed: Array<readonly [Checked, Standing]> = []
 	for (const [[c, at], lock] of Arr.zip(schemas, step.locks)) {
 		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, lock, answers, at, user))])

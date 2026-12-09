@@ -90,6 +90,7 @@ const refusals: ReadonlySet<string> = new Set([
 	"order",
 	"marker",
 	"decision",
+	"credentials",
 	"drift"
 ])
 
@@ -190,6 +191,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "WalLevelMinimal":
 		case "DecoderUnreplicated":
 		case "SignInRefused":
+		case "SignInUnalterable":
 		case "SignInTracked":
 		case "SignInUnplanned":
 		case "SignInUnread":

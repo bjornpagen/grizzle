@@ -15,16 +15,18 @@
  *   any other message either way, any NoticeResponse (every logged statement, its parameters and its duration), or any
  *   entry of pg_stat_statements;
  * - by peer: the login holds no password, and the one it had no longer signs it in;
- * - by IAM on a cluster with no rds_iam, by a password not printable ASCII, or on a server whose pg_stat_statements
- *   records nested utility statements (track = all): refused at stage `credentials` before any statement of the sign-in;
- * - refused by the server, the login made a superuser, which only a superuser alters: the apply fails at stage `signIn`
+ * - by IAM on a cluster with no rds_iam, by a password not printable ASCII, on a server whose pg_stat_statements
+ *   records nested utility statements (track = all), or for a login the migration identity may not alter, made a
+ *   superuser or its ADMIN OPTION on it revoked by hand (SignInUnalterable): refused at stage `credentials` before any
+ *   statement of the sign-in;
+ * - refused by the server, the login renamed by hand, which no folder pending creates again: the apply fails at stage `signIn`
  *   (SignInFailed), and neither the ErrorResponse nor any notice holds the verifier (the concealed block's error is raised
  *   again with its code and message alone, sql/catalog.ts DoStatement `concealing`); the login still signs in with its
  *   old password, the transaction rolled back whole, and no temporary carrier stands.
  *
  * Oracle: the specification, read off PostgreSQL (pg_authid, a sign-in, pg_stat_statements) and off the wire.
  *
- * Box, exhausted: the six sign-ins (sign-in.dictionary.ts). Features: each.
+ * Box, exhausted: the eight sign-ins (sign-in.dictionary.ts). Features: each.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -75,6 +77,8 @@ const signInOf = (c: SignInCase, fresh: Redacted.Redacted): SignIn => {
 	switch (c) {
 		case "by its password":
 		case "under pg_stat_statements tracking nested statements":
+		case "a login made a superuser by hand":
+		case "the migration identity's ADMIN on a login revoked by hand":
 		case "refused by the server":
 			return { kind: "password", password: fresh }
 		case "by peer":
@@ -155,9 +159,42 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 					for (const setting of [...logged, `pg_stat_statements.track = '${tracked}'`]) {
 						yield* s.superuser(`ALTER DATABASE ${database} SET ${setting}`)
 					}
-					const unadmitted = signInCase === "refused by the server"
-					if (unadmitted) {
-						yield* s.superuser(`ALTER ROLE ${quoteIdent(desk.role)} SUPERUSER`)
+					const deskRole = quoteIdent(desk.role)
+					/** Each ADMIN OPTION on desk, by its holder and its grantor, each a role's name as regrole prints it. */
+					const admins = yield* s.superuserRead((rows) =>
+						rows(
+							`SELECT m.member::regrole::text, m.grantor::regrole::text FROM pg_catalog.pg_auth_members AS m WHERE m.roleid = ${quoteString(desk.role)}::regrole AND m.admin_option`
+						)
+					)
+					/**
+					 * A hand change to desk as the case makes it, and its undoing after the migrate: an ADMIN OPTION revoked
+					 * CASCADE, the grants its holder made by it with it, and given back alone, which the case's end needs to
+					 * drop desk.
+					 */
+					const handChange = (undo: boolean): ReadonlyArray<string> => {
+						switch (signInCase) {
+							case "a login made a superuser by hand":
+								return [`ALTER ROLE ${deskRole} ${undo ? "NOSUPERUSER" : "SUPERUSER"}`]
+							case "the migration identity's ADMIN on a login revoked by hand":
+								return Arr.map(admins, ([member, grantor]) =>
+									undo
+										? `GRANT ${deskRole} TO ${String(member)} WITH ADMIN OPTION GRANTED BY ${String(grantor)}`
+										: `REVOKE ADMIN OPTION FOR ${deskRole} FROM ${String(member)} GRANTED BY ${String(grantor)} CASCADE`
+								)
+							case "refused by the server":
+								return undo
+									? [`ALTER ROLE ${quoteIdent(`${desk.role}_gone`)} RENAME TO ${deskRole}`]
+									: [`ALTER ROLE ${deskRole} RENAME TO ${quoteIdent(`${desk.role}_gone`)}`]
+							case "by its password":
+							case "by peer":
+							case "by IAM where no rds_iam stands":
+							case "by a password not printable ASCII":
+							case "under pg_stat_statements tracking nested statements":
+								return []
+						}
+					}
+					for (const statement of handChange(false)) {
+						yield* s.superuser(statement)
 					}
 					const tapped = yield* Effect.orDie(
 						tappedSession({
@@ -248,8 +285,19 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 						}
 						case "by IAM where no rds_iam stands":
 						case "by a password not printable ASCII":
-						case "under pg_stat_statements tracking nested statements": {
+						case "under pg_stat_statements tracking nested statements":
+						case "a login made a superuser by hand":
+						case "the migration identity's ADMIN on a login revoked by hand": {
 							const refused = yield* refusal(applied)
+							for (const statement of handChange(true)) {
+								yield* s.superuser(statement)
+							}
+							assert.equal(
+								refused.reason._tag === "SignInUnalterable",
+								signInCase === "a login made a superuser by hand" ||
+									signInCase === "the migration identity's ADMIN on a login revoked by hand",
+								refused.message
+							)
 							assert.equal(refused.stage, "credentials", refused.message)
 							assert.equal(refused.outcome, "nothingRan", refused.message)
 							assert.deepEqual(
@@ -263,7 +311,9 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 						}
 						case "refused by the server": {
 							const refused = yield* refusal(applied)
-							yield* s.superuser(`ALTER ROLE ${quoteIdent(desk.role)} NOSUPERUSER`)
+							for (const statement of handChange(true)) {
+								yield* s.superuser(statement)
+							}
 							assert.equal(refused.reason._tag, "SignInFailed", refused.message)
 							assert.equal(refused.stage, "signIn", refused.message)
 							const sessions = tapped.sessions()
@@ -306,7 +356,7 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 			kind: "specification",
 			name: "PostgreSQL's pg_authid, a sign-in, pg_stat_statements and the wire: each login signs in as stated, and no credential reaches any text"
 		},
-		box: "the six sign-ins: by password, by peer, refused before anything runs three ways, refused by the server",
+		box: "the eight sign-ins: by password, by peer, refused before anything runs five ways, refused by the server",
 		kept: [],
 		kills: [
 			{
@@ -346,6 +396,20 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 				original: "\t\t\t\t\treturn facts.rdsIam\n",
 				replacement: "\t\t\t\t\treturn !facts.rdsIam || facts.rdsIam\n",
 				why: "An IAM login is signed in on a cluster with no rds_iam, which fails after every file committed."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/sign-in.ts",
+				original:
+					'\t\t\t\t\tC.and([standing.col("rolsuper"), C.not(migratorSuper)]),\n\t\t\t\t\tC.not(\n',
+				replacement: "\t\t\t\t\tC.bool(false),\n\t\t\t\t\tC.not(\n",
+				why: "A login made a superuser by hand is signed in after every file committed, which the server refuses: only a superuser alters one."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/sign-in.ts",
+				original: '\t\t\t\t\tC.not(\n\t\t\t\t\t\tC.catalogCall("pg_has_role", [\n',
+				replacement:
+					'\t\t\t\t\tC.bool(false) ?? C.not(\n\t\t\t\t\t\tC.catalogCall("pg_has_role", [\n',
+				why: "A login the migration identity holds no ADMIN OPTION on is signed in after every file committed, which the server refuses."
 			}
 		]
 	})

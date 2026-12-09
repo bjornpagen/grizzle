@@ -811,7 +811,14 @@ export type TokenRefuser = "malformed" | "verify" | "payload" | "claims"
 export type ModelOpenStage = "role" | "schema" | `token:${TokenRefuser}`
 
 /** Why a migration was refused before it changed anything: a hand-edited file, a ledger out of step, or drift after it. */
-export type MigrationRefusal = "edited" | "ledger" | "order" | "marker" | "decision" | "drift"
+export type MigrationRefusal =
+	| "edited"
+	| "ledger"
+	| "order"
+	| "marker"
+	| "decision"
+	| "credentials"
+	| "drift"
 
 /** Why a Db's call met a catalog its snapshot does not describe: a migration in progress, or one completed past it. */
 export type ModelStaleReason = "migrating" | "migrated"

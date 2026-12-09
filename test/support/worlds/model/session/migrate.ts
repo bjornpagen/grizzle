@@ -11,7 +11,8 @@ import {
 	forcedRead,
 	healedBy,
 	revokesAnew,
-	sameNames
+	sameNames,
+	unalterableLogin
 } from "#test/support/worlds/model/session/catalog.ts"
 import {
 	createdIndexes,
@@ -711,6 +712,9 @@ export const migrateBranches = (
 	}
 	if (how === "hand-edited") {
 		return [stay({ kind: "migration-refused", stage: "edited" })]
+	}
+	if (Arr.some(state.tampered, (t) => unalterableLogin(state.install, to, t.perturbation))) {
+		return [stay({ kind: "migration-refused", stage: "credentials" })]
 	}
 	const run = resume({ kind: "named", state }, pendingFolders(state))
 	if (run.kind === "stopped") {

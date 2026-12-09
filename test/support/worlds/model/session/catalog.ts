@@ -804,6 +804,22 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, t: Tampered): boole
 	}
 }
 
+/**
+ * Whether a perturbation of `from` leaves a login the migration to `to` signs in that the migration identity may not
+ * alter: one made a superuser by hand, a login of both installations, which migrate's survey refuses at stage
+ * `credentials` before anything runs (adapter/migrate/sign-in.ts unalterableRead), as PostgreSQL lets only a superuser
+ * alter a role that holds SUPERUSER.
+ */
+export const unalterableLogin = (
+	from: InstallSpec,
+	to: InstallSpec,
+	p: CatalogPerturbation
+): boolean =>
+	p.kind === "role-attribute" &&
+	p.attribute === "SUPERUSER" &&
+	isLogin(from, p.role) &&
+	isLogin(to, p.role)
+
 /** A perturbation made in `install`, standing with the world object it changed there (Tampered). */
 export const tamperedIn = (install: InstallSpec, perturbation: CatalogPerturbation): Tampered => ({
 	perturbation,

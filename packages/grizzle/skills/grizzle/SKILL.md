@@ -722,8 +722,9 @@ by what it found: a read the server refused and a lost connection stop at one st
 | connection | the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed |
 | answer | grizzle could not read what the server or its driver answered: run the command again, and report it with this output if it is refused the same way |
 | credentials | fix the connection's signIn for the login it names: a password of printable ASCII from a secret it can read, iam on Amazon RDS, or peer; then run grizzle migrate again |
+| unalterable | have a superuser undo the hand change to the login it names, which no installation makes: revoke its SUPERUSER (ALTER ROLE <login> NOSUPERUSER), or give the migration identity its ADMIN OPTION back (GRANT <login> TO <migration identity> WITH ADMIN OPTION); then run grizzle migrate again |
 | tracked | have a superuser set pg_stat_statements.track to top or none, or pg_stat_statements.track_utility off, so no server record keeps a login's verifier, then run grizzle migrate again |
-| signIn | every file committed; the server refused the logins' sign-in, as its message says (a privilege the migration identity lacks on the login it names): fix it, then run grizzle migrate again, which signs every login in again |
+| signIn | every file committed; the server refused the logins' sign-in, as its message says (a login it names dropped by hand, which a migration creates again only from its own folder): fix it, then run grizzle migrate again, which signs every login in again |
 | replication | have a superuser give the decoder login the REPLICATION attribute, or on Amazon RDS a membership in rds_replication, then run grizzle migrate again |
 | drift | undo the change made outside a migration, or reach the snapshot with a new migration (grizzle generate <config> --custom --name <name>) |
 | unchecked | the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way |
