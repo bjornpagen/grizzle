@@ -183,8 +183,8 @@ export const aLevelsOwnStatementsAreAPrefixOfTheStatementsOfEverySchemaOverIt = 
 					`${shapeText(shape)}: Up states Lo's statements first, each at its index in Lo`
 				)
 				assert.deepEqual<ReadonlyArray<number>>(
-					up.value.statementLevels.slice(0, below.length),
-					lo.value.statementLevels,
+					Arr.map(up.value.statements.slice(0, below.length), (s) => s.level),
+					Arr.map(lo.value.statements, (s) => s.level),
 					`${shapeText(shape)}: each of Lo's statements at Lo's level`
 				)
 				/** Each law of an owned schema's theory with its source; none where the theory refuses it (Up's drawn count is
@@ -218,9 +218,9 @@ export const aLevelsOwnStatementsAreAPrefixOfTheStatementsOfEverySchemaOverIt = 
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original:
-					"\t\tconst ordered = statements.toSorted(\n\t\t\t(a, b) => a.level - b.level || compareStrings(a.identity, b.identity)\n",
+					"\t\tconst ordered = checked.toSorted(\n\t\t\t(a, b) => a.stated.level - b.stated.level || compareStrings(a.identity, b.identity)\n",
 				replacement:
-					"\t\tconst ordered = statements.toSorted(\n\t\t\t(a, b) => compareStrings(a.identity, b.identity)\n",
+					"\t\tconst ordered = checked.toSorted(\n\t\t\t(a, b) => compareStrings(a.identity, b.identity)\n",
 				why: "Statements in identity order across levels: an upper statement whose identity sorts first moves every index of Lo's."
 			},
 			{

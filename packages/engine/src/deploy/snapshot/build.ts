@@ -560,7 +560,7 @@ interface TargetInput {
  * lawStatement), so a level's schema states exactly the installation's laws stated by what that schema holds: a
  * statement of it, the primary key of a relation of it, a domain a relation of it uses. Each law is so first stated
  * at the lowest level of what states it: what declares it (ir/law.ts LawSource), its primary key's relation's, its
- * domain's (OwnedDeclaredDomain level) or its statement's (Owned statementLevels), and every statement merged into it, read
+ * domain's (OwnedDeclaredDomain level) or its statement's (Owned statements, StatedStatement level), and every statement merged into it, read
  * off the installation's theory, so no lower level's schema is owned, checked or given a theory again.
  */
 const levelsOf = (installation: Installation): NonEmptyReadonlyArray<SnapshotLevel> => {
@@ -574,7 +574,7 @@ const levelsOf = (installation: Installation): NonEmptyReadonlyArray<SnapshotLev
 		)
 	])
 	const statementLevel = (statement: number): number =>
-		defined(owned.statementLevels[statement], "a law's statement is a statement of its schema")
+		defined(owned.statements[statement], "a law's statement is a statement of its schema").level
 	/** The level of what declares `law` (ir/law.ts LawSource): its relation, its domain or its statement. */
 	const declaredAt = (law: (typeof theory.laws)[number]): number => {
 		switch (law.source.kind) {

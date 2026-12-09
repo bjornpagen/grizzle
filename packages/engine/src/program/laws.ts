@@ -106,7 +106,7 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 	).map((g): IdentifiedLaw<OwnLaw> => Object.freeze({ law: namedGenerated(g.law), id: g.id }))
 	/** Each unit statement's index, by its unit's name: a unit is stated by one statement (schema/own.ts ownUnits). */
 	const unitStatements = new Map(
-		model.owned.statements.flatMap((statement, at) =>
+		model.owned.statements.flatMap(({ statement }, at) =>
 			statement.kind === "unit" ? [[statement.name, at] as const] : []
 		)
 	)

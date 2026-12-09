@@ -177,7 +177,7 @@ import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import type { OwnedStatement } from "#compiler/schema/own.ts"
+import type { StatedStatement } from "#compiler/schema/own.ts"
 
 /**
  * Which unit a relation's rows sit under: the unit, and each field of its key in the key's order (UnitField).
@@ -4097,7 +4097,7 @@ export const installationOrder = (
 		}
 		readonly owned: {
 			readonly units: ReadonlyMap<string, unknown>
-			readonly statements: ReadonlyArray<OwnedStatement>
+			readonly statements: ReadonlyArray<StatedStatement>
 		}
 	},
 	members: ReadonlyArray<BorrowsAt>,
@@ -4115,7 +4115,7 @@ export const installationOrder = (
 			const placed = new Set(order.map(lockName))
 			const declared = [
 				...[...model.owned.units.keys()].map((unit): BorrowLock => ({ kind: "unit", unit })),
-				...model.owned.statements.flatMap((s): ReadonlyArray<BorrowLock> =>
+				...model.owned.statements.flatMap(({ statement: s }): ReadonlyArray<BorrowLock> =>
 					s.kind === "series" ? [{ kind: "series", relation: s.relation }] : []
 				)
 			]

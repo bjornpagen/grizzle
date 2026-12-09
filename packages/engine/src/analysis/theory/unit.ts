@@ -118,7 +118,7 @@ import {
 import { rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
-import type { OwnedStatement } from "#compiler/schema/own.ts"
+import type { OwnedStatement, StatedStatement } from "#compiler/schema/own.ts"
 
 /** The name the region delivers position `j` of the unit key under. */
 const unitColumn = (j: number): string => `u${j}`
@@ -1554,7 +1554,7 @@ const pairedKey = (c: FieldContainment): string =>
  * `keys`).
  */
 export const regionFactsOf = (
-	statements: ReadonlyArray<OwnedStatement>,
+	statements: ReadonlyArray<StatedStatement>,
 	relations: ReadonlyMap<string, TheoryRelation>,
 	definitions: ReadonlyMap<string, QueryDesc>,
 	members: ReadonlyMap<string, DeclaredMember>
@@ -1565,7 +1565,7 @@ export const regionFactsOf = (
 	}
 	const known = (name: string): boolean => stored(name) !== undefined || definitions.has(name)
 	const stated = [
-		...statements.flatMap((s) => statedOf(s, stored, known)),
+		...statements.flatMap(({ statement }) => statedOf(statement, stored, known)),
 		...[...definitions].flatMap(([name, query]) => definedOf(name, query, known))
 	]
 	const containments: Array<FieldContainment> = []
@@ -1604,14 +1604,14 @@ export const regionFactsOf = (
 		}
 	}
 	const roots = new Map(
-		statements.flatMap((s) =>
+		statements.flatMap(({ statement: s }) =>
 			s.kind === "tree" && stored(s.member.relation) !== undefined
 				? [[s.member.relation, s.root] as const]
 				: []
 		)
 	)
 	const candidates = Map.groupBy(
-		statements.flatMap((s) =>
+		statements.flatMap(({ statement: s }) =>
 			s.kind === "key" && s.key.kind === "candidate"
 				? [[s.side.relation, s.key.key.fields] as const]
 				: []

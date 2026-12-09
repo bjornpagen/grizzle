@@ -387,7 +387,7 @@ export const provesKey = (read: ViewRead, fields: ReadonlyArray<string>): boolea
  * none. Narrowest first.
  */
 export const storedRead = (owned: Owned, relation: string, read: ViewRead): ViewRead => {
-	const declared = owned.statements.flatMap((s) => {
+	const declared = owned.statements.flatMap(({ statement: s }) => {
 		const fields =
 			s.kind === "key" && s.key.kind === "projected" && s.side.relation === relation
 				? candidateKeyFields(s.side)

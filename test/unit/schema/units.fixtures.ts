@@ -21,8 +21,12 @@ export const leads = ["leads", "reordered", "otherType", "otherName"] as const
  */
 export const pairs = ["nested", "sameHeading", "sameName", "apart"] as const
 
-/** Where U is stated beside R: at R's level, or at a level above it. */
-export const levels = ["same", "above"] as const
+/**
+ * Where U is stated beside R: at R's level, at a level above it, or, holding no relation, below the schema's highest
+ * level, which states no statement of its own and adds R keyed by no field of U's: no level's statements name the
+ * schema's highest level, its last.
+ */
+export const levels = ["same", "above", "below a level of no statements"] as const
 
 /**
  * How a series' relation S is keyed: by one natural; by one domain over an integer, an int4 number bounded as an int4
@@ -212,6 +216,19 @@ export const schemaOf = (
 		case "level": {
 			const R = relation("R", { k: Id, n: int4 }, ["k", "n"])
 			const T = relation("T", { t: int4 }, ["t"])
+			if (c.at === "below a level of no statements") {
+				const base = schema("Units", [T], [unit("U", { k: Id })])
+				return {
+					schema: schema.extend(
+						[base],
+						"Above",
+						[relation("R", { other: Id, n: int4 }, ["other", "n"])],
+						[]
+					),
+					series: undefined,
+					sealed: undefined
+				}
+			}
 			if (c.at === "same") {
 				const base = schema("Units", [R], [unit("U", { k: Id })])
 				return {
@@ -300,7 +317,7 @@ export const owns = (c: UnitCase): boolean => {
 		case "pair":
 			return c.pair === "apart"
 		case "level":
-			return c.at === "same"
+			return c.at !== "above"
 		case "series":
 			return drawnKey(c.key) && !c.mutable
 		case "sealed":
@@ -318,8 +335,9 @@ export const unitOfR = (
 				? { unit: "U", fields: ["k", "n"] }
 				: undefined
 		case "pair":
-		case "level":
 			return { unit: "U", fields: ["k"] }
+		case "level":
+			return c.at === "below a level of no statements" ? undefined : { unit: "U", fields: ["k"] }
 		case "series":
 		case "sealed":
 			return undefined

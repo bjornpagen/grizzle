@@ -392,7 +392,9 @@ export const installedBorrows = (
 		units,
 		new Map(kept.map((r) => [r.name, r.withdrawing] as const)),
 		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
-		new Set(owned.statements.flatMap((s) => (s.kind === "series" ? [s.relation] : []))),
+		new Set(
+			owned.statements.flatMap(({ statement: s }) => (s.kind === "series" ? [s.relation] : []))
+		),
 		new Map(writes.map((w) => [w.relation, w.by] as const)),
 		new Map(kept.map((r) => [r.name, r.lineage] as const))
 	)

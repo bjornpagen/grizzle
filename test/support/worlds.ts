@@ -117,14 +117,16 @@ export const programWrites = (
 ): Writes => {
 	const owned = owning(base)
 	/** Each non-tree family's owner and member; a tree's relation only owns its own family. */
-	const families = Arr.flatMap(owned.statements, (s) =>
+	const families = Arr.flatMap(owned.statements, ({ statement: s }) =>
 		s.kind === "family"
 			? [{ owner: s.slots.owner, member: s.member.relation, ordered: s.order === "ordered" }]
 			: []
 	)
 	const owners = new Set([
 		...Arr.map(families, (f) => f.owner),
-		...Arr.flatMap(owned.statements, (s) => (s.kind === "tree" ? [s.member.relation] : []))
+		...Arr.flatMap(owned.statements, ({ statement: s }) =>
+			s.kind === "tree" ? [s.member.relation] : []
+		)
 	])
 	const members = new Set(Arr.map(families, (f) => f.member))
 	/** `from` and every member of a family `follows` admits owned by one reached, transitively. */
@@ -149,7 +151,7 @@ export const programWrites = (
 	})
 	/** The open owners of the families `member` is a member of, whose rows a write of it updates at its group. */
 	const open = new Set(
-		Arr.flatMap(owned.statements, (s) => (s.kind === "mutable" ? [s.relation] : []))
+		Arr.flatMap(owned.statements, ({ statement: s }) => (s.kind === "mutable" ? [s.relation] : []))
 	)
 	const updatedOwners = (member: string): ReadonlyArray<string> =>
 		Arr.flatMap(families, (f) => (f.member === member && open.has(f.owner) ? [f.owner] : []))

@@ -226,7 +226,7 @@ const checksOver = (
 	relation: string,
 	heading: ReadonlyArray<HeadingColumn>
 ): ReadonlyArray<RowCheck> =>
-	checked.owned.statements.flatMap((statement): ReadonlyArray<RowCheck> =>
+	checked.owned.statements.flatMap(({ statement }): ReadonlyArray<RowCheck> =>
 		statement.kind === "check" && statement.relation === relation
 			? [
 					{

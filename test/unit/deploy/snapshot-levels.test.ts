@@ -194,8 +194,8 @@ export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNot
 		kills: [
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "\t\t\tstatementLevels: ordered.map((s) => s.level),",
-				replacement: "\t\t\tstatementLevels: ordered.map(() => 0),",
+				original: "stated: { statement, level: s.level, entry: s.entry }",
+				replacement: "stated: { statement, level: 0, entry: s.entry }",
 				why: "Every statement is the root's: the level's containment and key are recorded among the root's laws."
 			},
 			{

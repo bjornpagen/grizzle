@@ -57,7 +57,7 @@ export const schemaContainments = (owned: Owned): SchemaContainments => {
  */
 const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
 	const out = new Map<string, Array<FieldContainment>>()
-	for (const s of owned.statements) {
+	for (const { statement: s } of owned.statements) {
 		if (s.kind !== "contained" || s.left.selection.conjuncts.length > 0) {
 			continue
 		}

@@ -157,7 +157,18 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 						owned: {
 							units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)),
 							statements: drawn.series
-								? [{ kind: "series", relation: "R", field: "n", loc: SourceLoc("R", []) }]
+								? [
+										{
+											statement: {
+												kind: "series",
+												relation: "R",
+												field: "n",
+												loc: SourceLoc("R", [])
+											},
+											level: 0,
+											entry: { kind: "derived" }
+										}
+									]
 								: []
 						}
 					},

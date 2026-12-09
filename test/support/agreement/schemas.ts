@@ -2894,7 +2894,7 @@ const additionType = (h: Heading, without: ReadonlyArray<string>): string =>
 const keysOf = (artifacts: SchemaArtifacts, name: string): ReadonlyArray<ReadonlyArray<string>> => {
 	const owned = artifacts.owned.relations[name]
 	return [
-		...(owned === undefined ? [] : Arr.map(owned.keys, (k) => k.fields)),
+		...(owned?.kind === "relation" ? Arr.map(owned.keys, (k) => k.fields) : []),
 		...Arr.flatMap(artifacts.laws.families, (f) => {
 			if (f.member.name !== name) {
 				return []

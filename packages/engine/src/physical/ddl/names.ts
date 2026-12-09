@@ -805,11 +805,11 @@ export const installNames = (input: NamesInput): InstallNames => {
 			return { schema: headSchema(named.relation), name: identifierOf(named.stamp) }
 		},
 		primaryKey: (relation) => {
-			const key = relationOf(owned, relation).keys.find((k) => k.primary)
-			if (key === undefined) {
+			const r = relationOf(owned, relation)
+			if (r.kind !== "relation") {
 				missing(`physical: ${relation} has no primary key`)
 			}
-			return key.constraint
+			return r.keys[0].constraint
 		},
 		relationNamed: (relation) => installedOf(owned, input.canonical, relation).named,
 		canonicalWholeView,

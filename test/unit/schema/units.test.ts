@@ -7,7 +7,7 @@
  * integer (scalar/natural.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
  * groups: R keyed leading with the unit's two fields, in its heading's order or the other, with a field of its name and
  * another type, or with a field of another name, a unit no relation sits under refused at its declaration; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
- * its member's level or above it; a series over a relation keyed by one natural, by one domain over int4 bounded
+ * its member's level or above it, or holding no relation below the schema's highest level, which states nothing; a series over a relation keyed by one natural, by one domain over int4 bounded
  * as an int4 serial is, by a natural beside another field, by a bare bigint, or by a domain over a uuid, mutable or
  * not; and a sealed unit over three closed relations, with one of them mutable, over two relations keyed by its key
  * alone, or stated both sealed and not. The oracle restates the rules per case: which schemas own, R's unit and the
@@ -149,7 +149,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			kind: "specification",
 			name: "docs/schema.md \"Units\" restated per case: membership by a key leading with the heading's fields, by name and type in any order, no empty unit, no nesting, one name one heading, a unit at or below its members, a sealed unit over closed relations stated one way and stating its seal, a series over an immutable relation keyed by one natural or domain over an integer, stating each number's predecessor"
 		},
-		box: "R keyed leading with a unit's two fields in either order, with a field of its name at another type, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above; a series keyed by one natural, by an int4 domain, wide, by a bigint or by a uuid domain, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
+		box: "R keyed leading with a unit's two fields in either order, with a field of its name at another type, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above, or empty below a highest level of no statements; a series keyed by one natural, by an int4 domain, wide, by a bigint or by a uuid domain, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
 		kept: [],
 		kills: [
 			{
@@ -186,14 +186,21 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
+				original: "ownUnits(statements, this.#levels.length - 1, relations, (level) =>",
+				replacement:
+					"ownUnits(statements, Math.max(0, ...statements.map((s) => s.level)), relations, (level) =>",
+				why: "The schema's highest level read off its statements' levels, where it is its last level: a level that states nothing of its own leaves a unit below it, which a relation of that level could still sit under, refused as holding no relation."
+			},
+			{
+				file: "packages/engine/src/schema/own.ts",
 				original: "if (r.level < level) {",
 				replacement: "if (r.level < 0) {",
 				why: "A unit stated above a level whose relation leads with its heading admitted (schema/own.ts ownUnits), whose writes a process over that level compiles without the unit."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: 'if (st.kind === "series" && relations[st.relation]?.mutable === true) {',
-				replacement: 'if (st.kind === "series" && relations[st.relation]?.mutable === undefined) {',
+				original: 'if (st.kind === "series" && isMutableRelation(relations[st.relation])) {',
+				replacement: 'if (st.kind === "series" && !isMutableRelation(relations[st.relation])) {',
 				why: "A series over a mutable relation admitted (schema/own.ts ownUnits)."
 			},
 			{

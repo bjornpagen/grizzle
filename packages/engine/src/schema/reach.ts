@@ -24,7 +24,7 @@ const writtenBy = (write: OwnedWrite): string => {
 const coupled = (owned: Owned): ReadonlyMap<string, ReadonlyArray<string>> => {
 	const ordinary = (name: string): boolean => owned.relations[name]?.kind === "relation"
 	const out = new Map<string, Array<string>>()
-	for (const s of owned.statements) {
+	for (const { statement: s } of owned.statements) {
 		if (
 			(s.kind === "family" || s.kind === "tree") &&
 			ordinary(s.member.relation) &&

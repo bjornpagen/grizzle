@@ -581,7 +581,7 @@ class Builder {
 			}
 		}
 		normalizer.families(this.owned.statements)
-		for (const [index, statement] of this.owned.statements.entries()) {
+		for (const [index, { statement }] of this.owned.statements.entries()) {
 			normalizer.statement(statement, index)
 		}
 		const domains = Object.entries(this.owned.domains).toSorted(
@@ -755,7 +755,7 @@ class Builder {
 		for (const s of statements) {
 			const merged = mergedEntry(
 				entry,
-				defined(this.owned.statementEntries[s], "a law's statement is a statement of its schema")
+				defined(this.owned.statements[s], "a law's statement is a statement of its schema").entry
 			)
 			if (merged === undefined) {
 				throw new Refusal(

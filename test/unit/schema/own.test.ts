@@ -28,7 +28,7 @@ import { catchCompileError } from "#compiler/core/canonical.ts"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { own } from "#compiler/schema/own.ts"
+import { type Owned, own, ownedIdentities } from "#compiler/schema/own.ts"
 import {
 	closedBuilder as closed,
 	closedRelation,
@@ -126,7 +126,12 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 			relationOrder: source.draw(
 				shuffled(relationPlaces, { min: relationPlaces.length, max: relationPlaces.length })
 			),
-			statements: source.draw(shuffled([0, 1, 2], { min: 0, max: [0, 1, 2].length })),
+			statements: source.draw(
+				shuffled(
+					Arr.map(optional, (_, i) => i),
+					{ min: 0, max: optional.length }
+				)
+			),
 			rows: source.draw(shuffled(gradeOrder, { min: gradeOrder.length, max: gradeOrder.length })),
 			rewriteOrder: source.draw(int(0, 4)),
 			repeats: source.draw(boolean),
@@ -249,6 +254,23 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 					assert.equal(rewritten.statements.length, written.statements.length)
 					assert.equal(Object.isFrozen(written.desc), true)
 					assert.equal(succeeded(own(written.desc)).fingerprint, written.fingerprint)
+					/** What ownership made of the statements, in its order: every identity it minted (each relation's keys and
+					 * checks among them), the units and each statement's level. */
+					const product = (o: Owned) => ({
+						identities: ownedIdentities(o),
+						units: Arr.fromIterable(o.units.keys()),
+						levels: Arr.map(o.statements, (st) => st.level)
+					})
+					assert.deepEqual(
+						product(rewritten),
+						product(written),
+						"the owned product of the rewritten form"
+					)
+					assert.deepEqual(
+						product(succeeded(own(written.desc))),
+						product(written),
+						"the owned product of the canonical description"
+					)
 					if (s.change === "none") {
 						return
 					}
@@ -266,6 +288,12 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 					original: "\t\t\t\t.toSorted((a, b) => compareStrings(a.identity, b.identity))\n",
 					replacement: "",
 					why: "Statements kept in the order written (schema/own.ts canonicalDesc), so reordering moves the fingerprint; the fingerprint property fails."
+				},
+				{
+					file: "packages/engine/src/schema/own.ts",
+					original: "\t\tconst relations = this.#ownRelations(statements)\n",
+					replacement: "\t\tconst relations = this.#ownRelations(checked.map((s) => s.stated))\n",
+					why: "A relation's keys and checks owned in the order their statements are written, where the fingerprint is of canonical order: a schema and its rewritten form, or its canonical description owned again, share one fingerprint and hold their candidate keys in two orders, so the owned product property fails."
 				}
 			]
 		}

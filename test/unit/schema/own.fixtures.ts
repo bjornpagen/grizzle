@@ -276,10 +276,14 @@ export const Limits = relation(
 	[]
 )
 
+/** The statements a fingerprint case may state, any of them in any order: two of them candidate keys of one relation,
+ * whose owned keys are in canonical order however they are written. */
 export const optional: Arr.NonEmptyReadonlyArray<Statement> = [
 	containedBuilder(onBuilder(Task, ["account"]), onBuilder(Account, ["id"])),
 	keyBuilder(onBuilder(Account, ["name"])),
-	mutableBuilder(Account)
+	mutableBuilder(Account),
+	keyBuilder(onBuilder(Limits, ["limit"])),
+	keyBuilder(onBuilder(Limits, ["maximum"]))
 ]
 
 export type FingerprintFeature =

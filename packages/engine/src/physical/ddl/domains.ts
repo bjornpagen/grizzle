@@ -723,16 +723,22 @@ export interface TextDomainPlan {
 	readonly regex: RegexRef
 }
 
-/** The installed relation a theory relation's columns are of: a closed relation's conversion, a stored one's table. */
-const theoryTable = (o: OwnedRelation): string => {
+/** The installed relation a theory relation's columns are of, a closed relation's conversion or a stored one's table, and
+ * the owned relation whose fields they are: never a derived one, which no theory relation is. */
+const theoryTable = (
+	o: OwnedRelation
+): {
+	readonly table: string
+	readonly owned: Exclude<OwnedRelation, { readonly kind: "derived" }>
+} => {
 	switch (o.kind) {
 		case "closedRelation":
-			return conversionOf(o.name)
+			return { table: conversionOf(o.name), owned: o }
 		case "derived":
 			return missing(`physical: the derived relation ${o.name} is no relation of the theory`)
 		case "relation":
 		case "closed":
-			return o.ident
+			return { table: o.ident, owned: o }
 	}
 }
 
@@ -781,8 +787,9 @@ export const planTextDomains = (
 		if (r.kind === "stored") {
 			continue
 		}
-		const o = defined(owned.relations[name], "ownership holds every relation of the theory")
-		const table = theoryTable(o)
+		const { table, owned: o } = theoryTable(
+			defined(owned.relations[name], "ownership holds every relation of the theory")
+		)
 		for (const c of r.fields) {
 			const regex = structuralRegex(c.type)
 			if (regex === undefined) {

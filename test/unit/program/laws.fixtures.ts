@@ -905,7 +905,7 @@ export const statedBy = (
 	installation: Installation
 ): ((statement: Statement) => Option.Option<ReadonlyArray<OwnLaw>>) => {
 	const { owned, theory } = installation.laws
-	const texts = Arr.map(owned.statements, identityText)
+	const texts = Arr.map(owned.statements, (s) => identityText(s.statement))
 	const indexOf = (desc: StatementDesc): Option.Option<number> => {
 		const text = ownedStatementText(owned.desc, desc)
 		return text.ok ? Arr.findFirstIndex(texts, (t) => t === text.value) : Option.none()

@@ -156,18 +156,9 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItALiteralBoundAnywh
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original:
-					'\t...Object.values(owned.relations).flatMap((r): ReadonlyArray<Identity<IdentityKind>> => [\n\t\t...installedIdentity(r),\n\t\t...Object.values(r.fields).map((f) => f.named),\n\t\t...r.keys.map((k) => k.named),\n\t\t...(r.kind === "relation" ? r.checks.map((c) => c.named) : [])\n\t])',
-				replacement:
-					'\t...Object.values(owned.relations).flatMap((r): ReadonlyArray<Identity<IdentityKind>> => [...Object.values(r.fields).map((f) => f.named), ...r.keys.map((k) => k.named), ...(r.kind === "relation" ? r.checks.map((c) => c.named) : [])])',
-				why: "Operator mutant (element) at packages/engine/src/schema/own.ts:349 in ownedIdentities: `[\n\t\t...installedIdentity(r),\n\t\t...Object.values(r.fields).map((f) => f.named)` becomes `[...Object.values(r.fields).map((f) => f.named)`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			},
-			{
-				file: "packages/engine/src/schema/own.ts",
-				original:
-					'\t...Object.values(owned.relations).flatMap((r): ReadonlyArray<Identity<IdentityKind>> => [\n\t\t...installedIdentity(r),\n\t\t...Object.values(r.fields).map((f) => f.named),\n\t\t...r.keys.map((k) => k.named),\n\t\t...(r.kind === "relation" ? r.checks.map((c) => c.named) : [])\n\t])',
-				replacement:
-					'\t...Object.values(owned.relations).flatMap((r): ReadonlyArray<Identity<IdentityKind>> => [...Object.values(r.fields).map((f) => f.named), ...r.keys.map((k) => k.named), ...(r.kind === "relation" ? r.checks.map((c) => c.named) : [])])',
-				why: "Operator mutant (element) at packages/engine/src/schema/own.ts:349 in ownedIdentities: `[\n\t\t...installedIdentity(r),\n\t\t...Object.values(r.fields).map((f) => f.named)` becomes `[...Object.values(r.fields).map((f) => f.named)`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					"\t\t\treturn [\n\t\t\t\tr.named,\n\t\t\t\t...Object.values(r.fields).map((f) => f.named),",
+				replacement: "\t\t\treturn [\n\t\t\t\t...Object.values(r.fields).map((f) => f.named),",
+				why: "Operator mutant (element) in ownedIdentities' relationIdentities: an ordinary relation's table identity is dropped from what ownership minted, so its table's name no longer meets the names of the constraints and triggers on it; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

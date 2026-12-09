@@ -874,8 +874,9 @@ export const lawNames = (plan: RealInstallPlan): WriteLawNames => {
 		relation: string,
 		key: { readonly primary: true } | { readonly fields: ReadonlyArray<string> }
 	) => {
+		const owned = plan.installation.owned.relations[relation]
 		const k = Option.getOrUndefined(
-			Arr.findFirst(plan.installation.owned.relations[relation]?.keys ?? [], (x) =>
+			Arr.findFirst(owned?.kind === "relation" ? owned.keys : [], (x) =>
 				"primary" in key ? x.primary : !x.primary && sameColumns(x.fields, key.fields)
 			)
 		)

@@ -388,7 +388,7 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
 					}
 					const keys = Option.match(Rec.get(owned.relations, r.name), {
 						onNone: () => [],
-						onSome: (o) => o.keys
+						onSome: (o) => (o.kind === "relation" ? o.keys : [])
 					})
 					c.note(keys.length > 1 ? "a candidate key" : "a primary key alone")
 					const evidenced = Arr.map(

@@ -663,15 +663,15 @@ export const ownedStatementText = (
 ): Result.Result<string, CompileError> =>
 	Result.map(ownedAtItsLevel(unitsAlone(base), desc), (owned) => {
 		const statements = isUnitStatement(desc)
-			? Arr.filter(owned.statements, (s) => identityText(s) === identityText(desc))
-			: Arr.filter(owned.statements, (s) => s.kind !== "unit")
+			? Arr.filter(owned.statements, (s) => identityText(s.statement) === identityText(desc))
+			: Arr.filter(owned.statements, (s) => s.statement.kind !== "unit")
 		const [statement, ...more] = statements
 		if (statement === undefined || more.length > 0) {
 			throw new Error(
 				`ownership owns the statement ${identityText(desc)} as ${statements.length} statements`
 			)
 		}
-		return identityText(statement)
+		return identityText(statement.statement)
 	})
 
 /**
@@ -680,7 +680,7 @@ export const ownedStatementText = (
  * levels. The owned statements' identity texts are computed once.
  */
 const holdingOf = (model: LawModel): Holding => {
-	const texts = Arr.map(model.owned.statements, identityText)
+	const texts = Arr.map(model.owned.statements, (s) => identityText(s.statement))
 	const ownedText = (desc: unknown): string => {
 		const text = ownedStatementText(model.owned.desc, desc)
 		if (!text.ok) {

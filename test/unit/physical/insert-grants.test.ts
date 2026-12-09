@@ -383,7 +383,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: '\t\tif (mode === "write" && base.relations[relation]?.mutable !== true) {',
+				original: '\t\tif (mode === "write" && !isMutableRelation(base.relations[relation])) {',
 				replacement: "\t\tif (false) {",
 				why: "Ownership admits a closed relation under the write list: the declaration the rule refuses is owned."
 			}

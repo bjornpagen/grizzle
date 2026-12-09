@@ -1556,8 +1556,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					 * order: what the schema's own level states, each refused where the schema is read. */
 					const top = owned.levels.length - 1
 					const checked = new Set(
-						owned.statements.flatMap((s, at) =>
-							s.kind === "check" && owned.statementLevels[at] === top ? [s.relation] : []
+						owned.statements.flatMap(({ statement: s, level }) =>
+							s.kind === "check" && level === top ? [s.relation] : []
 						)
 					)
 					admitDerived(

@@ -225,18 +225,11 @@ export type OwnedRelation =
 				readonly roster: Roster
 				/** Its one field, its handle under `id`. */
 				readonly fields: Readonly<Record<string, OwnedField>>
-				readonly keys: readonly []
-				readonly mutable: false
 			})
 	| (Owning<"closedRelation"> & {
 			readonly fields: Readonly<Record<string, OwnedField>>
-			readonly keys: readonly []
-			readonly mutable: false
 	  })
 	| (Owning<"derived"> & {
-			readonly fields: Readonly<Record<string, never>>
-			readonly keys: readonly []
-			readonly mutable: false
 			readonly reads: ReadonlyArray<string>
 	  })
 
@@ -324,27 +317,17 @@ export interface Owned extends OwnedSchema {
 	readonly levels: NonEmptyReadonlyArray<OwnedLevel>
 	readonly relations: Readonly<Record<string, OwnedRelation>>
 	/**
-	 * Every statement of every level, deduplicated, each at its location in the decoded description, in canonical order:
-	 * level by level (`statementLevels`), by identity within one, so a level's own schema, owned alone, states a prefix of
-	 * them, each at the index it has here, and every index into them (a law's source and statements) is the same in a
-	 * level as in every level above it.
+	 * Every statement of every level, deduplicated, each at its location in the decoded description, with its level and
+	 * its catalog entry (StatedStatement), in canonical order: level by level, by identity within one, so a level's own
+	 * schema, owned alone, states a prefix of them, each at the index it has here, and every index into them (a law's
+	 * source and statements) is the same in a level as in every level above it.
 	 */
-	readonly statements: ReadonlyArray<OwnedStatement>
+	readonly statements: ReadonlyArray<StatedStatement>
 	/**
 	 * Each statement's index in `statements` by its canonical text (CanonicalStatement text): the owned statement a declared
 	 * statement of any level is, which a law's `statements` name.
 	 */
 	readonly statementAt: ReadonlyMap<string, number>
-	/**
-	 * Each statement's level, by its index in `statements`: the lowest level that states it, whose schema, owned alone,
-	 * states it and so every law it states (deploy/snapshot/build.ts levelsOf).
-	 */
-	readonly statementLevels: ReadonlyArray<number>
-	/**
-	 * Each statement's catalog entry, by its index in `statements`: the entry its author declares for the laws it states
-	 * (law(...)), or none, so each law's is derived (types/changeset StatedEntry).
-	 */
-	readonly statementEntries: ReadonlyArray<StatedEntry>
 	/** Every unit the schema's levels declare, by its name, each with the stored relations under it (OwnedUnit). */
 	readonly units: ReadonlyMap<string, OwnedUnit>
 	/** The unit each stored relation under one sits under, by the relation's name: one unit at most a relation. */
@@ -371,6 +354,18 @@ export interface Owned extends OwnedSchema {
 	 * KeyLedger), each stage's ledger starting from these.
 	 */
 	readonly unrepresentable: ReadonlyArray<KeyRefusal>
+}
+
+/**
+ * A statement of an owned schema (Owned.statements): what ownership admitted (OwnedStatement); its level, the lowest
+ * level that states it, whose schema, owned alone, states it and so every law it states (deploy/snapshot/build.ts
+ * levelsOf); and its catalog entry, the entry its author declares for the laws it states (law(...)), or none, so each
+ * law's is derived (types/changeset StatedEntry).
+ */
+export interface StatedStatement {
+	readonly statement: OwnedStatement
+	readonly level: number
+	readonly entry: StatedEntry
 }
 
 /** One level of an owned schema (Owned.levels). */
@@ -426,29 +421,42 @@ export type OwnedStatement =
  * fields', sequences', keys' and checks'. A declared domain is the installation's to name. The installation's census
  * and its comments read them (physical/install/comments.ts).
  */
-/** The identity of the relation PostgreSQL installs for `r` (Installed): none for a closed relation, and none for a
- * derived relation, whose table, where one holds it, is its canonical relation's, named by its canonical form
- * (analysis/derived/canonical.ts). */
-const installedIdentity = (r: OwnedRelation): ReadonlyArray<Identity<IdentityKind>> => {
+export const ownedIdentities = (owned: Owned): ReadonlyArray<Identity<IdentityKind>> => [
+	...owned.levels.map((l) => l.installation),
+	...Object.values(owned.relations).flatMap(relationIdentities)
+]
+
+/**
+ * The identities ownership minted for `r`: the relation PostgreSQL installs for it (Installed), then its fields', then
+ * its keys' and checks'. A closed relation installs no relation of its own and a derived relation none and no field,
+ * since its table, where one holds it, is its canonical relation's, named by its canonical form
+ * (analysis/derived/canonical.ts).
+ */
+const relationIdentities = (r: OwnedRelation): ReadonlyArray<Identity<IdentityKind>> => {
 	switch (r.kind) {
+		case "relation":
+			return [
+				r.named,
+				...Object.values(r.fields).map((f) => f.named),
+				...r.keys.map((k) => k.named),
+				...r.checks.map((c) => c.named)
+			]
+		case "closed":
+			return [r.named, ...Object.values(r.fields).map((f) => f.named)]
 		case "closedRelation":
+			return Object.values(r.fields).map((f) => f.named)
 		case "derived":
 			return []
-		case "relation":
-		case "closed":
-			return [r.named]
 	}
 }
 
-export const ownedIdentities = (owned: Owned): ReadonlyArray<Identity<IdentityKind>> => [
-	...owned.levels.map((l) => l.installation),
-	...Object.values(owned.relations).flatMap((r): ReadonlyArray<Identity<IdentityKind>> => [
-		...installedIdentity(r),
-		...Object.values(r.fields).map((f) => f.named),
-		...r.keys.map((k) => k.named),
-		...(r.kind === "relation" ? r.checks.map((c) => c.named) : [])
-	])
-]
+/** The fields of `r`'s heading ownership minted: a derived relation's are its definition's, which it mints none of. */
+const ownedFields = (r: OwnedRelation): ReadonlyArray<OwnedField> =>
+	r.kind === "derived" ? [] : Object.values(r.fields)
+
+/** Whether `r` is an ordinary relation declared mutable: no other relation's rows change in place. */
+const isMutableRelation = (r: OwnedRelation | undefined): boolean =>
+	r?.kind === "relation" && r.mutable
 
 /**
  * The rosters a schema declares, in name order, each its declared name and its live handles in declared order: what
@@ -564,8 +572,8 @@ const nests = (
 }
 
 /**
- * The units a schema's unit statements declare, each with the stored relations under it (OwnedUnit), and the rules they
- * keep, so that a unit is a partition of rows into locks, each row under one lock at most, which every process that
+ * The units a schema's unit statements declare, each with the stored relations under it (OwnedUnit), `top` the
+ * schema's highest level (its last, whatever its levels state), and the rules they keep, so that a unit is a partition of rows into locks, each row under one lock at most, which every process that
  * writes or reads the row takes alike:
  *
  * - one name is one unit: two unit statements of one name and two headings are refused, where one statement stated twice
@@ -581,9 +589,8 @@ const nests = (
  * And the rule every series statement keeps: its relation is immutable, so its numbers only grow by appends.
  */
 const ownUnits = (
-	statements: ReadonlyArray<OwnedStatement>,
-	levels: ReadonlyArray<number>,
-	entries: ReadonlyArray<StatedEntry>,
+	statements: ReadonlyArray<StatedStatement>,
+	top: number,
 	relations: Readonly<Record<string, OwnedRelation>>,
 	levelName: (level: number) => string
 ): {
@@ -591,23 +598,15 @@ const ownUnits = (
 	readonly unitOf: ReadonlyMap<string, UnitMember>
 } => {
 	const declared = statements.flatMap(
-		(
-			st,
-			at
-		): ReadonlyArray<{
+		({
+			statement: st,
+			level,
+			entry
+		}): ReadonlyArray<{
 			readonly st: UnitDesc
 			readonly level: number
 			readonly entry: StatedEntry
-		}> =>
-			st.kind === "unit"
-				? [
-						{
-							st,
-							level: defined(levels[at], "a statement's level"),
-							entry: defined(entries[at], "a statement's entry")
-						}
-					]
-				: []
+		}> => (st.kind === "unit" ? [{ st, level, entry }] : [])
 	)
 	for (const [i, a] of declared.entries()) {
 		for (const b of declared.slice(i + 1)) {
@@ -631,8 +630,6 @@ const ownUnits = (
 	}
 	const unitOf = new Map<string, UnitMember>()
 	const units = new Map<string, OwnedUnit>()
-	/** The highest level the schema holds: a unit stated there holds no member above it. */
-	const top = levels.reduce((most, l) => Math.max(most, l), 0)
 	for (const { st, level, entry } of declared) {
 		const members: Array<UnitMember> = []
 		for (const name of Object.keys(relations).toSorted(compareStrings)) {
@@ -671,7 +668,7 @@ const ownUnits = (
 			Object.freeze(st.sealed ? { ...parts, sealed: true, entry } : { ...parts, sealed: false })
 		)
 	}
-	for (const st of statements) {
+	for (const { statement: st } of statements) {
 		if (st.kind === "mutable" && !unitOf.has(st.relation)) {
 			refuseWith({
 				_tag: "Refused",
@@ -689,7 +686,7 @@ const ownUnits = (
 					"mutable over a relation under a sealed unit, whose every row is inserted by the transaction that founds its unit: a sealed unit's relations are closed, so keep it closed and record each change as an inserted fact, or declare its unit unsealed"
 			})
 		}
-		if (st.kind === "series" && relations[st.relation]?.mutable === true) {
+		if (st.kind === "series" && isMutableRelation(relations[st.relation])) {
 			refuse(
 				"MalformedDescription",
 				st.loc,
@@ -1467,19 +1464,26 @@ class Owner {
 		this.#checkDerived()
 		this.#collectFields()
 		this.#collectStatements()
-		const statements = this.#statements.map((s) => {
+		/** Each statement checked in the order its levels write them, so the first fault met is the first written, then in
+		 * canonical order (level, then identity), which every product of the statements follows: a relation's keys and
+		 * checks, the units, and `statements`, so a schema built and its description owned again agree. */
+		const checked = this.#statements.map((s) => {
 			const statement = this.#checkStatement(s)
 			this.#checkLevels(s)
-			return { text: s.text, identity: s.identity, level: s.level, entry: s.entry, statement }
+			return {
+				text: s.text,
+				identity: s.identity,
+				stated: { statement, level: s.level, entry: s.entry }
+			}
 		})
-		this.#checkRaces(statements.map((s) => s.statement))
-		const relations = this.#ownRelations(statements.map((s) => s.statement))
-		const { units, unitOf } = ownUnits(
-			statements.map((s) => s.statement),
-			statements.map((s) => s.level),
-			statements.map((s) => s.entry),
-			relations,
-			(level) => this.#levelName(level)
+		const ordered = checked.toSorted(
+			(a, b) => a.stated.level - b.stated.level || compareStrings(a.identity, b.identity)
+		)
+		const statements = ordered.map((s): StatedStatement => s.stated)
+		this.#checkRaces(statements)
+		const relations = this.#ownRelations(statements)
+		const { units, unitOf } = ownUnits(statements, this.#levels.length - 1, relations, (level) =>
+			this.#levelName(level)
 		)
 		const domains = this.#ownDomains()
 		const variants = this.#ownVariants()
@@ -1488,21 +1492,16 @@ class Owner {
 		const levels = ownedLevels(canonical, fingerprinted)
 		const fingerprint = lastNonEmpty(levels).fingerprint
 		const fieldIds = Object.values(relations)
-			.flatMap((r) => Object.values(r.fields).map((f) => f.id))
+			.flatMap((r) => ownedFields(r).map((f) => f.id))
 			.toSorted()
-		const ordered = statements.toSorted(
-			(a, b) => a.level - b.level || compareStrings(a.identity, b.identity)
-		)
 		return {
 			desc: canonical,
 			fingerprint,
 			name: this.#schemaName,
 			levels,
 			relations,
-			statements: ordered.map((s) => s.statement),
+			statements,
 			statementAt: new Map(ordered.map((s, i) => [s.text, i] as const)),
-			statementLevels: ordered.map((s) => s.level),
-			statementEntries: ordered.map((s) => s.entry),
 			units,
 			unitOf,
 			declared: this.#lawEntries,
@@ -2477,9 +2476,9 @@ class Owner {
 	 * change after, and never a family's member or owner, whose members grizzle writes under the owner the insertion
 	 * states.
 	 */
-	#checkRaces(statements: ReadonlyArray<OwnedStatement>): void {
+	#checkRaces(statements: ReadonlyArray<StatedStatement>): void {
 		const families = new Set(
-			statements.flatMap((s) =>
+			statements.flatMap(({ statement: s }) =>
 				s.kind === "family" || s.kind === "tree" ? [s.member.relation, s.slots.owner] : []
 			)
 		)
@@ -2512,14 +2511,14 @@ class Owner {
 
 	/** The relations, each owning the keys and checks `statements` state over it, read off them once by relation. */
 	#ownRelations(
-		statements: ReadonlyArray<OwnedStatement>
+		statements: ReadonlyArray<StatedStatement>
 	): Readonly<Record<string, OwnedRelation>> {
 		const keys = new Map<string, Array<OwnedKeyOf<false, "key">>>()
 		const checks = new Map<string, Array<OwnedCheck>>()
 		const add = <A>(by: Map<string, Array<A>>, relation: string, item: A): void => {
 			by.getOrInsertComputed(relation, () => []).push(item)
 		}
-		for (const s of statements) {
+		for (const { statement: s } of statements) {
 			if (s.kind === "key" && s.key.kind === "candidate") {
 				add(keys, s.side.relation, s.key.key)
 			} else if (s.kind === "check") {
@@ -2564,9 +2563,7 @@ class Owner {
 					named,
 					ident: identifierOf(named),
 					whole,
-					fields: this.#closedFields(name, entry, rosterHeading(r)),
-					keys: [],
-					mutable: false
+					fields: this.#closedFields(name, entry, rosterHeading(r))
 				}
 			}
 			case "closedRelation": {
@@ -2575,9 +2572,7 @@ class Owner {
 					...owning,
 					kind: r.kind,
 					desc: r,
-					fields: this.#closedFields(owning.name, entry, r.fields),
-					keys: [],
-					mutable: false
+					fields: this.#closedFields(owning.name, entry, r.fields)
 				}
 			}
 			case "derived": {
@@ -2587,9 +2582,6 @@ class Owner {
 					...owning,
 					kind: r.kind,
 					desc: r,
-					fields: {},
-					keys: [],
-					mutable: false,
 					reads
 				}
 			}
@@ -3101,7 +3093,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		if (prior !== undefined) {
 			broken(desc.loc, { kind: "writeTwice", relation, entries: [prior, entry] })
 		}
-		if (mode === "write" && base.relations[relation]?.mutable !== true) {
+		if (mode === "write" && !isMutableRelation(base.relations[relation])) {
 			broken(desc.loc, { kind: "writeClosed", entry, relation })
 		}
 		targets.set(relation, entry)

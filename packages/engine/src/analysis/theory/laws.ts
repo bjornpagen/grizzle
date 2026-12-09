@@ -143,6 +143,7 @@ import type {
 	OwnedDeclaredDomain,
 	OwnedKey,
 	OwnedStatement,
+	StatedStatement,
 	SidePair,
 	SideScope
 } from "#compiler/schema/own.ts"
@@ -1283,11 +1284,11 @@ export class Normalizer {
 	 * sequence (an ordered family or a tree) and of any number of counted families, each with its own axes and law
 	 * columns, and each family names its drawn fields.
 	 */
-	families(statements: ReadonlyArray<OwnedStatement>): void {
+	families(statements: ReadonlyArray<StatedStatement>): void {
 		/** Each member relation's sequence, an ordered family or a tree: the caller nests a sequence's members, so one
 		 * relation's rows are nested under at most one. */
 		const sequences = new Map<string, FamilyShape>()
-		for (const s of statements) {
+		for (const { statement: s } of statements) {
 			if (s.kind !== "family" && s.kind !== "tree") {
 				continue
 			}
@@ -2153,7 +2154,7 @@ export const lawViolation = (
 	b: ViolationBuilder,
 	sides: LawSides,
 	families: ReadonlyArray<Family>,
-	statements: ReadonlyArray<OwnedStatement>,
+	statements: ReadonlyArray<StatedStatement>,
 	law: TheoryLaw,
 	d: Exclude<LawDetail, { readonly kind: "rule" }>
 ): RelNode => {
@@ -2192,7 +2193,7 @@ export const lawViolation = (
 		}
 		case "fold": {
 			const f = familyOf(families, d.family)
-			const s = statements[law.source.statement]
+			const s = statements[law.source.statement]?.statement
 			if (s?.kind !== "fold") {
 				defect("a fold law's source is its fold statement")
 			}
