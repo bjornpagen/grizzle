@@ -235,7 +235,7 @@ export const rule: RuleDesc = {
 		},
 		probe: {
 			kind: "literal",
-			value: succeeded(VectorText.of(Float32Array.of(0.5, 1, 0.25)))
+			value: defined(VectorText.of(Float32Array.of(0.5, 1, 0.25)))
 		},
 		ranges: {
 			kind: "producer",
@@ -1317,7 +1317,7 @@ const literalArms = {
 		defined(MoneyText.parse(String(minorUnits)))
 	),
 	vector: map(array(float(-floatMax, floatMax), { min: 1, max: 4 }), (xs) =>
-		succeeded(VectorText.of(Float32Array.from(xs)))
+		defined(VectorText.of(Float32Array.from(xs)))
 	)
 } as const satisfies Readonly<Record<string, Gen<LiteralDesc>>>
 

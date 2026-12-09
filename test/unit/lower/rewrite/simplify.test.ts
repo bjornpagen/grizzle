@@ -25,7 +25,7 @@
  * each kind of branch removed; every conjunct an equality, and a conjunct left.
  */
 
-import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -33,7 +33,6 @@ import { Array as Arr, Effect } from "effect"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import {
 	Account,
@@ -177,7 +176,7 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 						}
 						const vector = (...xs: ReadonlyArray<number>) =>
 							q.lit(
-								{ kind: "vector", value: succeeded(VectorText.of(Float32Array.from(xs))) },
+								{ kind: "vector", value: defined(VectorText.of(Float32Array.from(xs))) },
 								T.vector3
 							)
 						return q.op(

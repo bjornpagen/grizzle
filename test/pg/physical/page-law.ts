@@ -213,9 +213,9 @@ const literalOfText = (
 			const made = VectorText.of(
 				Float32Array.from(Arr.map(Str.split(Str.slice(1, -1)(text), ","), Number))
 			)
-			return made.ok
-				? { kind: "vector", value: made.value }
-				: assert.fail(`a stored vector ${text}: ${made.error.message}`)
+			return made !== undefined
+				? { kind: "vector", value: made }
+				: assert.fail(`a stored vector ${text}, of 1 to the most components finite`)
 		}
 	}
 }

@@ -249,7 +249,8 @@ const canonical = (vector: Float32Array): Result.Result<VectorText, ValueFault> 
 	if (fault !== undefined) {
 		return Result.err(fault)
 	}
-	return Result.mapError(VectorText.of(vector), (): ValueFault => "vectorDimensions")
+	const text = VectorText.of(vector)
+	return text === undefined ? Result.err("vectorDimensions") : Result.ok(text)
 }
 
 /** A fresh Float32Array of an IR vector value's components (ir/carriers.ts VectorText). */

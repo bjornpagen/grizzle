@@ -27,7 +27,6 @@ import {
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { pairConjunct } from "#compiler/logical/join-condition.ts"
 import { castOf } from "#compiler/scalar/compute/registry.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
 import { foldInputOf } from "#test/support/fixtures/ir/fold.ts"
@@ -818,7 +817,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			{
 				name: "vec",
 				expr: x.lit(
-					{ kind: "vector", value: succeeded(VectorText.of(Float32Array.of(0.5, 0.25, 1))) },
+					{ kind: "vector", value: defined(VectorText.of(Float32Array.of(0.5, 0.25, 1))) },
 					scalarTypes.vector3
 				)
 			},

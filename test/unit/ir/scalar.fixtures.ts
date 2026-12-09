@@ -347,7 +347,7 @@ export const literalArms: { readonly [K in DrawnKind]: Gen<TypedLiteral> } = {
 		]),
 		(xs): TypedLiteral => ({
 			kind: "vector",
-			value: succeeded(VectorText.of(Float32Array.from(xs)))
+			value: defined(VectorText.of(Float32Array.from(xs)))
 		})
 	),
 	inet: map(
@@ -459,7 +459,7 @@ const admittedCases: { readonly [K in RequiredKind]: Gen<LiteralCase> } = {
 	vector: literalAt(
 		map(array(float(0.5, 4), { min: 3, max: 3 }), (xs): TypedLiteral => ({
 			kind: "vector",
-			value: succeeded(VectorText.of(Float32Array.from(xs)))
+			value: defined(VectorText.of(Float32Array.from(xs)))
 		})),
 		[scalarTypes.vector3]
 	)

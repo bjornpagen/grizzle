@@ -400,7 +400,7 @@ const carrierValue = (type: ScalarType, host: unknown): Result.Result<Value, str
 				return wrong()
 			}
 			const read = VectorText.of(host)
-			return read.ok ? Result.succeed({ vector: read.value }) : wrong()
+			return read !== undefined ? Result.succeed({ vector: read }) : wrong()
 		}
 	}
 }

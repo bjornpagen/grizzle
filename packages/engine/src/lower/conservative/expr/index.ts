@@ -4,7 +4,7 @@ import type { ProseTag } from "#compiler/core/errors.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { moneyMinorUnits, vectorPayload } from "#compiler/ir/carriers.ts"
+import { moneyMinorUnits } from "#compiler/ir/carriers.ts"
 import { codecOf, codeOf, handlesHex, type RosterCodec } from "#compiler/ir/codes.ts"
 import { datePartSlices } from "#compiler/ir/date.ts"
 import {
@@ -135,7 +135,7 @@ export const lowerLiteral = (
 		case "range":
 			return lit.text(rangeLiteralText(literal, type), sqlType)
 		case "vector":
-			return lit.text(vectorPayload(literal.value), sqlType)
+			return lit.text(literal.value.toString(), sqlType)
 		case "pattern":
 			defect("a pattern literal is lowered where its match reads it, as its ARE (patternAre)")
 	}

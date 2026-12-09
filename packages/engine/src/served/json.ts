@@ -151,8 +151,8 @@ const notServed = (what: string): ServedObject => ({ kind: "unserved", what })
  */
 const servedVector = (components: Float32Array): ServedObject => {
 	const text = VectorText.of(components)
-	return text.ok
-		? servedTagged(tags.vector, text.value.toString())
+	return text !== undefined
+		? servedTagged(tags.vector, text.toString())
 		: notServed(`a vector of 1 to ${vectorMaxDimensions} finite components`)
 }
 

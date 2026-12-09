@@ -535,9 +535,9 @@ export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
 				assert.equal(isVectorPayload(payload), true, payload)
 				assert.equal(payload, Vector.componentText(vector))
 				assert.equal(defined(VectorText.parse(payload))[canonicalTag]().payload, payload)
-				assert.equal(succeeded(VectorText.of(vector))[canonicalTag]().payload, payload)
+				assert.equal(defined(VectorText.of(vector))[canonicalTag]().payload, payload)
 				assert.equal<string>(
-					succeeded(encode({ v: succeeded(VectorText.of(vector)) }, everyProperty)),
+					succeeded(encode({ v: defined(VectorText.of(vector)) }, everyProperty)),
 					`{"v":"~v:${payload}"}`
 				)
 			}),

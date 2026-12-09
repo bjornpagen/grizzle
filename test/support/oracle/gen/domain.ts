@@ -520,10 +520,10 @@ const uuid = (value: string): TypedLiteral => ({ kind: "uuid", value })
 const range = (start: bigint, end: bigint): TypedLiteral => ({ kind: "range", start, end })
 const vector = (...components: ReadonlyArray<number>): TypedLiteral => {
 	const value = VectorText.of(Float32Array.from(components))
-	if (!value.ok) {
-		throw new Error(`a generated vector: ${value.error.message}`)
+	if (value === undefined) {
+		throw new Error(`a generated vector of ${components.length} components, none a vector`)
 	}
-	return { kind: "vector", value: value.value }
+	return { kind: "vector", value }
 }
 
 /** The values of one carrier's classes, each one value in its one form. */

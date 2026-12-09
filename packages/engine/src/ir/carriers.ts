@@ -1,4 +1,3 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { type FloatSpecialName, floatSpecialNameOf, int4Max } from "#compiler/core/canonical.ts"
@@ -8,8 +7,6 @@ import {
 	type TaggedValue,
 	vectorTag
 } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import type { NumericTypmod } from "#compiler/ir/scalar.ts"
 
 /**
@@ -329,12 +326,6 @@ const vectorComponents = (list: string): ReadonlyArray<number> | undefined => {
 
 export const isVectorPayload = (text: string): boolean => vectorComponents(text) !== undefined
 
-const malformedVector = (): CompileError =>
-	malformedDescription(
-		SourceLoc("vector literal", []),
-		"the canonical text of a Vector: [c1,...,cn] with shortest binary32 components"
-	)
-
 /**
  * A vector parsed: 1..vectorMaxDimensions finite binary32 components, -0 held as 0. The IR holds a vector literal as one
  * (ir/expr.ts TypedLiteral); it spells its canonical text from its components.
@@ -353,14 +344,17 @@ export class VectorText implements Canonicalizable {
 		return components === undefined ? undefined : new VectorText(components)
 	}
 
-	/** A vector from its binary32 components, -0 held as 0. */
-	static of(components: Float32Array): Result.Result<VectorText, CompileError> {
+	/**
+	 * The vector of `components` when they are 1..vectorMaxDimensions finite binary32 values, -0 held as 0, else
+	 * undefined; each caller states its own fault.
+	 */
+	static of(components: Float32Array): VectorText | undefined {
 		const held = Array.from(components, (c) => (c === 0 ? 0 : c))
 		return held.length >= 1 &&
 			held.length <= vectorMaxDimensions &&
 			held.every((c) => Number.isFinite(c))
-			? Result.ok(new VectorText(held))
-			: Result.err(malformedVector())
+			? new VectorText(held)
+			: undefined
 	}
 
 	[canonicalTag](): TaggedValue {
@@ -374,12 +368,6 @@ export class VectorText implements Canonicalizable {
 }
 
 export const moneyMinorUnits = (value: MoneyValue): bigint => value.minorUnits
-
-/**
- * The canonical payload of a vector-tagged value, "[c1,...,cn]": pgvector's input text of the components, -0 never
- * written.
- */
-export const vectorPayload = (value: Canonicalizable): string => value[canonicalTag]().payload
 
 /**
  * Whether a numeric typmod's values are integers held as bigints: numeric(p, 0), whose column holds no NaN, which no
