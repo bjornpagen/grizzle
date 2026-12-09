@@ -329,70 +329,83 @@ const readsOf = (relation: LawRelation, predicate: ScalarExpr): ReadonlyArray<La
 }
 
 /**
- * The unique object a named native of a relation at `loc` is (Placed): an ordinary relation's UNIQUE, a declared
- * candidate key's own where its set is one, and a range key's WITHOUT OVERLAPS, a declared one a key of its relation;
- * none for a primary key, a stored relation's UNIQUE or any other kind.
+ * What a named native is among its relation's unique objects (`uniqueOf`): a unique object (`placed`); a UNIQUE or a
+ * WITHOUT OVERLAPS that forms none, over a drawn law column, whose conflicts no compared field names, so its relation's
+ * unique objects are not all its unique natives (RelationLaws `named`); or none at all, a primary key, which its
+ * relation's laws hold (`RelationLaws`), a stored relation's UNIQUE or any other kind.
  */
-const uniqueOf = (
-	n: NamedNative,
-	loc: SourceLoc,
-	lawColumns: LawColumns
-): ReadonlyArray<Placed> => {
+type UniqueClass =
+	| { readonly kind: "placed"; readonly placed: Placed }
+	| { readonly kind: "unnamed" }
+	| { readonly kind: "none" }
+
+const noUnique: UniqueClass = Object.freeze({ kind: "none" })
+
+const unnamedUnique: UniqueClass = Object.freeze({ kind: "unnamed" })
+
+/** A unique object as its relation places it (UniqueClass `placed`). */
+const placedUnique = (placed: Placed): UniqueClass => ({ kind: "placed", placed })
+
+/**
+ * What a named native of a relation at `loc` is among its unique objects (UniqueClass): an ordinary relation's UNIQUE, a
+ * declared candidate key's own where its set is one, and a range key's WITHOUT OVERLAPS, a declared one a key of its
+ * relation, each placed, or unnamed where it forms no unique object; none for a primary key, a stored relation's UNIQUE
+ * or any other kind.
+ */
+const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): UniqueClass => {
 	if (n.namespace !== "constraint") {
-		return []
+		return noUnique
 	}
 	const o = n.object
 	const named = { name: identifierOf(n.named), law: o.lawIds[0], described: n.described }
 	switch (o.kind) {
 		case "PrimaryKey":
-			return []
+			return noUnique
 		case "Unique": {
 			if (o.relation.kind === "stored") {
-				return []
+				return noUnique
 			}
 			const fields = plainFields(o.columns)
 			if (fields === undefined) {
 				const object = projected(o.relation, o.columns, lawColumns, named)
-				return object === undefined ? [] : [{ relation: o.relation, role: "other", object }]
+				return object === undefined
+					? unnamedUnique
+					: placedUnique({ relation: o.relation, role: "other", object })
 			}
 			/** A UNIQUE over a declared candidate key's set is that key's (model.ts nativeIdentity); any other is
 			 * generated. */
 			const declared = declaredKeyOf(o.relation, scalarKeySet(o.relation.name, o.columns))
 			return declared === undefined || declared === o.relation.primary
-				? [
-						{
-							relation: o.relation,
-							role: "other",
-							object: { ...named, kind: "key", equal: fields }
-						}
-					]
-				: [
-						{
-							relation: o.relation,
-							role: "key",
-							object: { ...named, kind: "key", equal: declared.fields }
-						}
-					]
+				? placedUnique({
+						relation: o.relation,
+						role: "other",
+						object: { ...named, kind: "key", equal: fields }
+					})
+				: placedUnique({
+						relation: o.relation,
+						role: "key",
+						object: { ...named, kind: "key", equal: declared.fields }
+					})
 		}
 		case "WithoutOverlaps": {
 			if (o.key.kind === "primary") {
-				return []
+				return noUnique
 			}
 			const object = rangeObject(o.relation, loc, o.key.scalars, o.key.range, lawColumns, named)
 			if (object === undefined) {
-				return []
+				return unnamedUnique
 			}
 			/** A declared range key is a key of its relation; one over a projected side holds apart only its side's rows. */
 			const declared = relationKeys(o.relation).some((k) => k.named === o.key.named)
 			return declared && overEveryFact(object)
-				? [{ relation: o.relation, role: "key", object }]
-				: [{ relation: o.relation, role: "other", object }]
+				? placedUnique({ relation: o.relation, role: "key", object })
+				: placedUnique({ relation: o.relation, role: "other", object })
 		}
 		case "TableCheck":
 		case "ClosedCheck":
 		case "ForeignKey":
 		case "PeriodForeignKey":
-			return []
+			return noUnique
 	}
 }
 
@@ -500,24 +513,15 @@ export const relationLaws = (
 		lawColumns.set(n.object.relation.name, own)
 	}
 	const keyedByName = new Map(keyed.map((k) => [k.relation.name, k.relation]))
-	const unnamed = new Set<string>()
+	const classes = natives.flatMap((n) => {
+		const relation = keyedByName.get(n.object.relation.name)
+		return relation === undefined ? [] : [{ relation, own: uniqueOf(n, relation.loc, lawColumns) }]
+	})
+	const unnamed = new Set(
+		classes.flatMap((c) => (c.own.kind === "unnamed" ? [c.relation.name] : []))
+	)
 	const placed = Map.groupBy(
-		natives.flatMap((n) => {
-			const relation =
-				n.namespace === "constraint" ? keyedByName.get(n.object.relation.name) : undefined
-			if (n.namespace !== "constraint" || relation === undefined) {
-				return []
-			}
-			const own = uniqueOf(n, relation.loc, lawColumns)
-			const o = n.object
-			if (
-				own.length === 0 &&
-				(o.kind === "Unique" || (o.kind === "WithoutOverlaps" && o.key.kind !== "primary"))
-			) {
-				unnamed.add(o.relation.name)
-			}
-			return own
-		}),
+		classes.flatMap((c) => (c.own.kind === "placed" ? [c.own.placed] : [])),
 		(p) => p.relation
 	)
 	return new Map(

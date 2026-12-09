@@ -41,7 +41,11 @@ import {
 	theoryEvidence,
 	typingEnv
 } from "#compiler/analysis/theory/theory.ts"
-import { ruleDeclaredUnit, type StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
+import {
+	type DeclaredMember,
+	ruleDeclaredUnit,
+	type StoredUpkeep
+} from "#compiler/analysis/theory/unit.ts"
 import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import {
@@ -114,7 +118,10 @@ import {
 	type RowGuard,
 	scalarKeySet,
 	type TheoryRelation,
-	type TheoryTable
+	type TheoryTable,
+	type KeyTuple,
+	sameNativeColumn,
+	type StoredDerivedRelation
 } from "#compiler/ir/law.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
@@ -420,6 +427,8 @@ export interface RuleTrigger {
 	/** The laws it discharges beside its own law's part (plan.ts ImpliedBy `rule`): containments riding its axis, every
 	 * pair of which it states, so a state breaking one is refused under it. */
 	readonly implied: ReadonlyArray<LawId>
+	/** Its law as the borrow rules read it (`triggerLawsOver`): its witnesses and what holds its occurrences, made once. */
+	readonly trigger: TriggerLaw
 	readonly rule: QueryRule
 	readonly holder: RuleHolder
 	/** The part of its law it judges (plan.ts PlannedRule `part`), which `named` is minted from with the law. */
@@ -1179,6 +1188,9 @@ class Specializer {
 	readonly #laws: ReadonlyMap<LawId, TheoryLaw>
 	/** What the probes of the rules over queries prove covers by: the theory's containments and keys, indexed once. */
 	readonly #proofs: Proofs
+	/** The declared unit membership a rule's holding reads (`lawHolding`): the owned schema's, and each stored relation's
+	 * declared unit (ir/unit.ts StoredUnit `declared`), indexed once. */
+	readonly #memberOf: (relation: string) => DeclaredMember | undefined
 
 	constructor(
 		theory: Theory,
@@ -1212,6 +1224,8 @@ class Specializer {
 			...theory.primaryKeys.map((pk) => [pk.law.id, pk.law] as const)
 		])
 		this.#proofs = lawProofs(theory)
+		const declared = new Map(theory.upkeeps.map((u) => [u.relation, u.stored.declared] as const))
+		this.#memberOf = (relation) => checked.owned.unitOf.get(relation) ?? declared.get(relation)
 	}
 
 	/** The identifier of a law column, its identity kept to name its native. */
@@ -1351,7 +1365,7 @@ class Specializer {
 			...placed.filter((p) => isKeyLaw(p.plan.law)),
 			...placed.filter((p) => !isKeyLaw(p.plan.law))
 		]
-		const ordered = uniqueOrders(keysFirst)
+		const ordered = uniqueOrders(keysFirst, (c) => this.#column(c))
 		/** Each key law's own object, the UNIQUE or primary key its plan places, which an implied key's law joins. */
 		const keyObjects = new Map<LawId, Merged>()
 		for (const { plan, natives: placedNatives } of keysFirst) {
@@ -1627,7 +1641,12 @@ class Specializer {
 			const sides = probedSides[`${reads("added")}`][`${reads("removed")}`]
 			return c === undefined ? [] : [{ relation: name, covers: [c, ...cs], sides }]
 		})
-		return { law, implied, rule, holder, part, named, tables: [first, ...rest], covered }
+		const trigger: TriggerLaw = {
+			law: law.id,
+			witnesses: witnesses(rule),
+			held: lawHolding(rule, this.#memberOf)
+		}
+		return { law, implied, trigger, rule, holder, part, named, tables: [first, ...rest], covered }
 	}
 
 	/** The law `id` names, which the theory states. */
@@ -2102,33 +2121,29 @@ const refusedLaws = (
 const isKeyLaw = (law: TheoryLaw): boolean =>
 	law.detail.kind === "key" || law.detail.kind === "projectedKey" || law.detail.kind === "storedKey"
 
-/** A planned column's identity: a field by its name, a law column by its identity at the naming door. */
-const plannedColumnText = (c: PlannedColumn): string =>
-	c.kind === "field" ? `f\u0000${c.field.name}` : `l\u0000${lawColumnIdentity(c.column).canonical}`
-
-const samePlannedColumn = (a: PlannedColumn, b: PlannedColumn): boolean =>
-	plannedColumnText(a) === plannedColumnText(b)
-
-/** A column set of a relation as one text: the relation, and its columns' identities in code-unit order. */
-const columnSetText = (relation: string, columns: ReadonlyArray<PlannedColumn>): string =>
-	[relation, ...columns.map(plannedColumnText).toSorted(compareStrings)].join("\u0001")
-
 /**
  * Each UNIQUE as the law model installs it, read over the placed plans in the order they are merged (key laws first):
  * a column set a key law plans keeps the order its first plan gives it, a declared key its declared order; any other,
  * which only references land on, takes of the orders its plans name the one that leads the most of its relation's
  * reverse probes (plan.ts uniqueOrder), the first plan's at a tie, so a probe a UNIQUE can lead takes no B-tree of its
  * own, as the reference choice counts it (plan.ts takingShared). A UNIQUE over a primary key's set merges into the
- * primary key, seeded first, whatever its order.
+ * primary key, seeded first, whatever its order. A column set is its KeyColumnSet over the columns as `resolve` names
+ * them (ir/law.ts keyTuple), the one identity of a key the law model merges objects by (`nativeIdentity`), and two
+ * columns are one where their native columns are (ir/law.ts sameNativeColumn).
  */
 const uniqueOrders = (
-	placed: ReadonlyArray<{ readonly plan: LawPlan; readonly natives: ReadonlyArray<PlacedNative> }>
+	placed: ReadonlyArray<{ readonly plan: LawPlan; readonly natives: ReadonlyArray<PlacedNative> }>,
+	resolve: (c: PlannedColumn) => NativeColumn
 ): ((
 	unique: Extract<PlacedNative, { readonly kind: "Unique" }>
 ) => Extract<PlacedNative, { readonly kind: "Unique" }>) => {
+	const setOf = (
+		relation: RelationInfo | StoredDerivedRelation,
+		columns: NonEmptyReadonlyArray<PlannedColumn>
+	): KeyTuple => keyTuple(scalarKeySet(relation.name, mapNonEmpty(columns, resolve)))
 	/** Each column set's orders in plan order, and whether a key law planned it first. */
-	const sets = new Map<
-		string,
+	const sets = new TupleMap<
+		KeyTuple,
 		{
 			readonly relation: string
 			readonly keyed: boolean
@@ -2136,11 +2151,11 @@ const uniqueOrders = (
 		}
 	>()
 	/** Each relation's B-tree reverse probes, each column set once. */
-	const probes = new Map<string, Map<string, NonEmptyReadonlyArray<PlannedColumn>>>()
+	const probes = new Map<string, TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>>()
 	for (const { plan, natives } of placed) {
 		for (const n of natives) {
 			if (n.kind === "Unique") {
-				const at = columnSetText(n.relation.name, n.columns)
+				const at = setOf(n.relation, n.columns)
 				const known = sets.get(at)
 				if (known === undefined) {
 					sets.set(at, {
@@ -2153,15 +2168,19 @@ const uniqueOrders = (
 				}
 			}
 			if (n.kind === "ReverseIndex" && n.method === "btree") {
-				const of =
-					probes.get(n.relation.name) ?? new Map<string, NonEmptyReadonlyArray<PlannedColumn>>()
-				probes.set(n.relation.name, of)
-				of.set(columnSetText(n.relation.name, n.columns), n.columns)
+				probes
+					.getOrInsertComputed(
+						n.relation.name,
+						() => new TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>()
+					)
+					.set(setOf(n.relation, n.columns), n.columns)
 			}
 		}
 	}
-	const choose = uniqueOrder(samePlannedColumn)
-	const chosen = new Map<string, NonEmptyReadonlyArray<PlannedColumn>>()
+	const choose = uniqueOrder((a: PlannedColumn, b: PlannedColumn) =>
+		sameNativeColumn(resolve(a), resolve(b))
+	)
+	const chosen = new TupleMap<KeyTuple, NonEmptyReadonlyArray<PlannedColumn>>()
 	for (const [at, set] of sets) {
 		const [first, ...rest] = set.orders
 		if (first !== undefined && !set.keyed) {
@@ -2169,7 +2188,7 @@ const uniqueOrders = (
 		}
 	}
 	return (unique) => {
-		const columns = chosen.get(columnSetText(unique.relation.name, unique.columns))
+		const columns = chosen.get(setOf(unique.relation, unique.columns))
 		return columns === undefined ? unique : { ...unique, columns }
 	}
 }
@@ -2369,11 +2388,7 @@ const dischargedLaws = (
  * (analysis/isolation/borrows.ts).
  */
 export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArray<TriggerLaw> =>
-	model.rules.flatMap((r) =>
-		r.law.reads.has(relation) || r.tables.some((t) => t.relation.name === relation)
-			? [{ law: r.law.id, witnesses: witnesses(r.rule), held: lawHolding(model, r.rule) }]
-			: []
-	)
+	model.rules.flatMap((r) => (r.law.reads.has(relation) ? [r.trigger] : []))
 
 /**
  * What holds a rule's occurrences at a write's key (analysis/isolation/facts.ts LawHolding): the declared unit every
@@ -2382,16 +2397,14 @@ export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArra
  * rules read (program/isolation/borrows.ts borrowInstallationOf); a probed rule, or a whole rule no declared unit holds,
  * is probed.
  */
-const lawHolding = (model: LawModel, rule: QueryRule): LawHolding => {
+const lawHolding = (
+	rule: QueryRule,
+	memberOf: (relation: string) => DeclaredMember | undefined
+): LawHolding => {
 	if (rule.kind !== "whole") {
 		return probedLaw
 	}
-	const unit = ruleDeclaredUnit(
-		rule.unit,
-		(relation) =>
-			model.owned.unitOf.get(relation) ??
-			model.theory.upkeeps.find((u) => u.relation === relation)?.stored.declared
-	)
+	const unit = ruleDeclaredUnit(rule.unit, memberOf)
 	return unit === undefined ? probedLaw : { kind: "unit", unit }
 }
 
