@@ -234,16 +234,15 @@ export const aKeyGenerationReadsAnInstantItsCallerStatesAndNeverItsClock = prope
 		kills: [
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: '\t\tcase "caller":\n\t\tcase "generated":\n\t\t\treturn undefined',
-				replacement:
-					'\t\tcase "caller":\n\t\t\treturn isInstantDesc(f.desc) ? "instant" : undefined\n\t\tcase "generated":\n\t\t\treturn undefined',
-				why: "Every instant-typed caller field refused as the clock's, the rule before FIELDS-B: a key generation over an instant its caller states would not compile."
+				original: '\t\tcase "caller":\n\t\t\treturn undefined',
+				replacement: '\t\tcase "caller":\n\t\t\treturn "instant"',
+				why: "Every caller field refused as the clock's instant, a stored instant among them, past the rule before FIELDS-B: a key generation over an instant its caller states would not compile."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: '\t\tcase "place":\n\t\tcase "instant":\n\t\t\treturn f.writing.kind',
+				original: '\t\tcase "place":\n\t\tcase "instant":\n\t\t\treturn writing.kind',
 				replacement:
-					'\t\tcase "place":\n\t\t\treturn f.writing.kind\n\t\tcase "instant":\n\t\t\treturn undefined',
+					'\t\tcase "place":\n\t\t\treturn writing.kind\n\t\tcase "instant":\n\t\t\treturn undefined',
 				why: "The clock's instant read as its caller's: a key generation over it would key each row by a value the database stamps after the key is compared."
 			}
 		]

@@ -1325,7 +1325,7 @@ export class Checker {
 	/** Each node's text digests, by the node, once read (`digestColumns`). */
 	readonly #digests = new Map<RelNode, ReadonlyMap<string, string>>()
 	/** The domains and contexts the query declares itself, each once (DuplicateIdentity). */
-	readonly #declarations = new DeclarationTable()
+	readonly #declarations: DeclarationTable
 	/**
 	 * The query's closed imports, each built once by its key (`importedKey`): every import of one query whose bind map
 	 * binds each of its parameters to a parameter or a constant reads the same rows wherever it stands, so it is one node,
@@ -1372,6 +1372,7 @@ export class Checker {
 
 	constructor(schema: SchemaReading, options: CheckOptions, params: ParamTable) {
 		this.schema = schema
+		this.#declarations = new DeclarationTable(schema.domainDeclarations())
 		this.options = options
 		this.patterns = options.session.patterns
 		this.b = new DagBuilder(options.session.ids)

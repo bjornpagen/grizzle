@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { checkedRoleOver, type CheckedSchema, type RoleWorld } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -377,7 +377,7 @@ interface WorkloadReader {
  * the base whole, so a check on its reader admits the query the base's check admits; with its writes erased
  * (reads.ts readerRole), checked over `schema`, the checked schema its served compile builds that reader's artifacts
  * over (reads.ts ReadCompiles readerOf), and so the one checked schema of that role (analysis/schema.ts
- * checkedRoleOver). None where no such role runs it, or its reader is refused: the plan checks its reads over the base.
+ * CheckedSchema roleOver). None where no such role runs it, or its reader is refused: the plan checks its reads over the base.
  */
 const workloadReader = (
 	input: unknown,
@@ -393,7 +393,7 @@ const workloadReader = (
 		if (!running.ok || running.value.length === 0) {
 			continue
 		}
-		const world = checkedRoleOver(readerRole(reader.owned), schema)
+		const world = schema.roleOver(readerRole(reader.owned))
 		return world.ok ? { role: reader.owned.name, world: world.value } : undefined
 	}
 	return undefined
@@ -427,7 +427,7 @@ const workloadReads = (
 	schema.kind === "role"
 		? Result.flatMap(ownBuiltRole(schema.desc, artifacts.owned), (role) =>
 				Result.flatMap(namedRole(role, artifacts.names.levels), () =>
-					Result.map(checkedRoleOver(role, artifacts.derived.schema), (checked): WorkloadReads => ({
+					Result.map(artifacts.derived.schema.roleOver(role), (checked): WorkloadReads => ({
 						world: { kind: "role", role, checked },
 						artifacts
 					}))
@@ -1063,7 +1063,7 @@ const loginViewTypes = (
 ): Result.Result<ReadonlyArray<ServedTypes>, WorkloadPlanRefused> => {
 	const types: Array<ServedTypes> = []
 	for (const role of login.roles) {
-		const checked = checkedRoleOver(role, artifacts.derived.schema)
+		const checked = artifacts.derived.schema.roleOver(role)
 		if (!checked.ok) {
 			return Result.err({ kind: "role", login: login.name, role: role.name, error: checked.error })
 		}

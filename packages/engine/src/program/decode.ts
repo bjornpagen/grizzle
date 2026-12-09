@@ -31,7 +31,6 @@
 
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import type { RelationNormalizer, RowRefusal } from "#compiler/codec/recordset.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -183,7 +182,7 @@ export const factsDecoderOver = <S extends AnySchema>(
 	Result.map(
 		Result.flatMap(parseBuiltSchema(schema, captureLoc("factsDecoder", [])), compiledSchema),
 		(state) => {
-			const judge = judgeOf(closedTableOf(state.model.checked), state.model.checked.patterns)
+			const judge = judgeOf(state.model.checked.closedTable(), state.model.checked.patterns)
 			const inserts = familyInsertsOf(schema, state)
 			/** The decoder of `relation`'s rows (RowsDecoder), from its member's input in its families' insert, or the
 			 * CompileError that insert refuses by. */

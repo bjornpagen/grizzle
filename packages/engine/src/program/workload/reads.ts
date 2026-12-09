@@ -165,7 +165,7 @@ const readerContent = (role: ServableRole): ReaderContent => {
  * `role` with its writes erased, as its reads read it (RoleReader), the one such role of each role: what a reader's
  * artifacts are built over (RoleReaders readerOf), and the world a workload's plan checks a read on before it hands the
  * check to the read's served compile (program/workload/compile.ts plannedRead), so the two read one checked schema
- * (analysis/schema.ts checkedRoleOver), which that compile holds a handed check to (program/compile.ts compileQuery).
+ * (analysis/schema.ts CheckedSchema roleOver), which that compile holds a handed check to (program/compile.ts compileQuery).
  */
 export const readerRole = (role: OwnedRole): OwnedRole => {
 	const known = readerRoles.get(role)

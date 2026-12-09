@@ -44,5 +44,5 @@ export const analysesOf = (
 		order.push(analyzed.value)
 		named.push([r.name, analyzed.value])
 	}
-	return Result.ok({ schema: checked, relations: Rec.fromEntries(named), order })
+	return Result.ok({ schema: checked, relations: new Map(named), order })
 }

@@ -11,7 +11,6 @@ import {
 	type CheckedEntry,
 	type CheckedSchema,
 	type ClaimsMembership,
-	closedTableOf,
 	entryRows,
 	everyRowHeld,
 	type HeldRows
@@ -1441,7 +1440,7 @@ const compile = (
 
 	/** The host's evaluation of the generated fields a nesting's copies, steps and selections read, over the schema's
 	 * closed relations, as PostgreSQL generates them, by the law model's compiled patterns. */
-	const evaluate = hostEvaluator(closedLeaf(closedIndexOf(closedTableOf(checked))), laws.patterns)
+	const evaluate = hostEvaluator(closedLeaf(closedIndexOf(checked.closedTable())), laws.patterns)
 	const nestings = new Map<string, Nesting>()
 	/** The nesting of an insert into `relation` in the `s`-th stratum, built once for each record of computed fields it
 	 * takes: its rows leave out every instant and place, as a nested fact states none, which its stamps fill or which are

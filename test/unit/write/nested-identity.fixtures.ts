@@ -15,7 +15,6 @@ import {
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { drawn as drawnField, natural } from "#compiler/public/fields.ts"
 import { fin, mutable, on, ordered, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -179,7 +178,7 @@ export const keyedAt = (
 	const prepared = prepareBinding(
 		program.binding,
 		program.frontend.codes,
-		closedTableOf(program.frontend.schema),
+		program.frontend.schema.closedTable(),
 		new CompilePatterns()
 	)
 	succeeded(

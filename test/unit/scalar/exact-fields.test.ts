@@ -269,7 +269,7 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 								const head = defined(
 									Option.getOrUndefined(
 										Arr.findFirst(
-											defined(analysis.relations["Summed"], `${shown}: Summed`).heading,
+											defined(analysis.relations.get("Summed"), `${shown}: Summed`).heading,
 											(column) => column.name === "x"
 										)
 									),

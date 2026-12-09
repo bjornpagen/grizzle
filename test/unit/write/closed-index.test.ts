@@ -74,7 +74,7 @@ export const aClosedRelationsIndexIsMadeOnceForItsRowsEveryFrontEndAndRoleOverIt
 					original: "\tnew Map(Array.from(checked.closed, ([name, c]) => [name, c.host] as const))",
 					replacement:
 						"\tnew Map(Array.from(checked.closed, ([name, c]) => [name, Object.freeze({ ...c.host })] as const))",
-					why: "The table is built of fresh rows each time it is read, as closedTableOf built it, so every reader indexes the rows afresh: no index is shared and the front ends' TupleMaps grow with them."
+					why: "The table is built of fresh rows each time it is read, as the schema builds it once (closedTableOf), so every reader indexes the rows afresh: no index is shared and the front ends' TupleMaps grow with them."
 				},
 				{
 					file: "packages/engine/src/runtime/write/fill.ts",

@@ -11,7 +11,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis } from "#compiler/analysis/derived/analyze.ts"
 import type { WorldAnalysis } from "#compiler/analysis/derived/world.ts"
 import {
-	checkedRoleOver,
 	type CheckedSchema,
 	type CheckedEntry,
 	type FilteredEntry,
@@ -251,7 +250,7 @@ export const checkedRole = (
 	base: CheckedSchema,
 	role: NamedRole
 ): Result.Result<CheckedRole, CompileError> =>
-	Result.map(checkedRoleOver(role.owned, base), (checked) => ({
+	Result.map(base.roleOver(role.owned), (checked) => ({
 		theory: role.theory,
 		views: role.views,
 		checked

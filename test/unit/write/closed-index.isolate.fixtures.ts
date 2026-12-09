@@ -1,7 +1,7 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
-import { type CheckedSchema, checkedRoleOver, closedTableOf } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
@@ -63,7 +63,7 @@ const rolesOver = (shape: Shape, base: CheckedSchema): ReadonlyArray<CheckedSche
 		throw new Error("the reader is a role")
 	}
 	const role = succeeded(ownRole(input.desc), "the reader owns")
-	return [succeeded(checkedRoleOver(role, base), "the reader checks over the base")]
+	return [succeeded(base.roleOver(role), "the reader checks over the base")]
 }
 
 /** A write over Work compiled `count` times over one checked schema, its front ends held. */
@@ -103,10 +103,10 @@ export const indexedOnce = closedIndex.entry(
 	({ shape, frontends }) => {
 		const base = checking(shape === "Work" ? Work : Plans)
 		const roles = rolesOver(shape, base)
-		const first = closedIndexOf(closedTableOf(base))
+		const first = closedIndexOf(base.closedTable())
 		const indexedAgain: Array<string> = []
 		for (const schema of [base, ...roles]) {
-			const again = closedIndexOf(closedTableOf(schema))
+			const again = closedIndexOf(schema.closedTable())
 			for (const [name, index] of first) {
 				if (again.get(name) !== index) {
 					indexedAgain.push(name)

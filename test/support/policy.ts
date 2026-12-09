@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CheckedSchema, checkedRoleOver, checkedSchema } from "#compiler/analysis/schema.ts"
+import { type CheckedSchema, checkedSchema } from "#compiler/analysis/schema.ts"
 import {
 	type AdmittedQuery,
 	checkMember,
@@ -58,7 +58,7 @@ export const schemaDescIn = (schema: FixtureSchema): Result.Result<SchemaDesc, C
 const checkedInput = (input: SchemaInput): Result.Result<CheckedSchema, CompileError> =>
 	input.kind === "role"
 		? Result.flatMap(ownRole(input.desc), (role) =>
-				Result.flatMap(checkedSchema(role.base), (base) => checkedRoleOver(role, base))
+				Result.flatMap(checkedSchema(role.base), (base) => base.roleOver(role))
 			)
 		: Result.flatMap(own(input.desc), (owned) => checkedSchema(owned))
 

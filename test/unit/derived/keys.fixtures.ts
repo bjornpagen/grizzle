@@ -1813,7 +1813,7 @@ export const judgeUnitLocal = (sketch: CaseSketch, c: Case<KeyFeature>): Effect.
 				keys
 			)
 			const below = Arr.flatMap(r.reads, (read) => {
-				const lower = analysis.relations[read]
+				const lower = analysis.relations.get(read)
 				return lower === undefined ? [] : [lower.level]
 			})
 			if (below.length > 0) {
@@ -1843,7 +1843,7 @@ export const judgeJoin = (sketch: JoinSketch, c: Case<JoinFeature>): Effect.Effe
 						),
 						analysesOf
 					)
-				).relations["D"]
+				).relations.get("D")
 			)
 			keyRules(d)
 			const minimal = Arr.map(expected, (k) => Arr.map(k, headName))
@@ -1897,9 +1897,9 @@ export const judgeProduct = (sketch: ProductSketch, c: Case<ProductFeature>): Ef
 					analysesOf
 				)
 			)
-			productLaws(defined(analysis.relations["D"]), minimal)
+			productLaws(defined(analysis.relations.get("D")), minimal)
 			if (above !== undefined) {
-				productLaws(defined(analysis.relations["E"]), above.minimal)
+				productLaws(defined(analysis.relations.get("E")), above.minimal)
 			}
 			const reached = productFeatures(p, minimal)
 			c.noteAll(reached)
@@ -1951,7 +1951,7 @@ export const judgeStorable = (c: StorableCase, k: Case<StorableFeature>): Effect
 			return
 		}
 		k.note("admitted")
-		const d = defined(succeeded(analyzed).relations["D"])
+		const d = defined(succeeded(analyzed).relations.get("D"))
 		keyRules(d)
 		assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
 			Arr.map(d.keys, (key) => key.fields),

@@ -81,7 +81,7 @@ import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
 import { addRangeStorage } from "#compiler/physical/range/storage.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
-import { type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
+import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
@@ -339,12 +339,7 @@ export const admittedSettings = (
 	}
 	const roles = DeclaredNamespace.of(`the installation ${owned.name}'s login and role`)
 	for (const login of settings.logins) {
-		const level = owned.levels[login.base.levels.length - 1]
-		if (
-			level === undefined ||
-			level.fingerprint !== login.base.fingerprint ||
-			level.name !== login.base.name
-		) {
+		if (!isOwnedLevelOf(login.base, owned)) {
 			return Result.err(
 				malformedDescription(
 					login.loc,

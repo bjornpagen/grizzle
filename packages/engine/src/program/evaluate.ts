@@ -36,7 +36,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Result as Public } from "effect"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { typingEnv } from "#compiler/analysis/theory/theory.ts"
 import { rowNode } from "#compiler/check/generated.ts"
 import { checkDefinition } from "#compiler/check/index.ts"
@@ -607,7 +606,7 @@ export const rowEvaluatorOver = <S extends AnySchema>(
 ): Result.Result<RowEvaluator<S>, CompileError> =>
 	Result.map(lawModel(schema, "rowEvaluator"), (model): RowEvaluator<S> => {
 		const codes = firstCodebook(rostersOf(model.owned))
-		const judge = judgeOf(closedTableOf(model.checked), model.checked.patterns)
+		const judge = judgeOf(model.checked.closedTable(), model.checked.patterns)
 		const answers = answersOf(answer)
 		const readings = new Map<string, RelationReading>()
 		const readingOf = (relation: string): RelationReading => {

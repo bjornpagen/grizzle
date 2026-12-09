@@ -20,7 +20,6 @@ import {
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
@@ -518,7 +517,7 @@ const generatedExpr = (model: LawModel, relation: string): ScalarExpr => {
 
 /** The model's closed rows as the host's fill reads them. */
 const closedRowsOf = (model: LawModel): EvalLeaves["closed"] =>
-	closedLeaf(closedIndexOf(closedTableOf(model.checked)))
+	closedLeaf(closedIndexOf(model.checked.closedTable()))
 
 /** The laws an outcome names, by its relation and kind: a check by its name, a generated field as "g". */
 const lawName = (law: Law): string => {

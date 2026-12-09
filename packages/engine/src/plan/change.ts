@@ -104,7 +104,6 @@ export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write
 export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows } from "#compiler/ir/rel.ts"
 export { closedNamed, type ClosedTable } from "#compiler/runtime/write/fill.ts"
-export { closedTableOf } from "#compiler/analysis/schema.ts"
 export {
 	type FlightStatement,
 	type FlightWrite,

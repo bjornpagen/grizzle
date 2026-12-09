@@ -5,7 +5,6 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -282,7 +281,7 @@ export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advic
 	loadWrite(
 		projectWrite(compiled, advice),
 		codes,
-		closedTableOf(compiled.frontend.schema),
+		compiled.frontend.schema.closedTable(),
 		compiled.frontend.schema.patterns
 	)
 

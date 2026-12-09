@@ -5,7 +5,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 type DeclarationKind = "domain" | "context"
 
 /** A name's declaration: its descriptor's canonical text, and where it stands. */
-interface Declaration {
+export interface Declaration {
 	readonly text: string
 	readonly loc: SourceLoc
 }
@@ -24,15 +24,21 @@ export interface Declared {
  * as a generated field's typing declares its domains in one of its own.
  */
 export class DeclarationTable {
-	readonly #declared: Readonly<Record<DeclarationKind, Map<string, Declaration>>> = {
-		domain: new Map(),
-		context: new Map()
-	}
+	readonly #declared: Readonly<Record<DeclarationKind, Map<string, Declaration>>>
 	/**
 	 * The journals open on the table (`journaled`), innermost last: the innermost takes every declaration made while it
 	 * is open, and every closed import's declarations read inside it (`entered`), each once, in the order of its first.
 	 */
 	readonly #journals: Array<Set<Declared>> = []
+
+	/**
+	 * The table of a query checked against a schema whose domains are `domains` (analysis/schema.ts CheckedSchema
+	 * `domainDeclarations`): each held before the query declares any, so a domain the query names by a schema domain's
+	 * name is that domain, an equal descriptor nothing and another DuplicateIdentity naming the schema's.
+	 */
+	constructor(domains: ReadonlyMap<string, Declaration>) {
+		this.#declared = { domain: new Map(domains), context: new Map() }
+	}
 
 	/** Declares `name` (`#held`), journaled for the innermost journal open, if any. */
 	declare(kind: DeclarationKind, name: string, declaration: Declaration): void {

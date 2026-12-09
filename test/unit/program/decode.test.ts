@@ -281,7 +281,7 @@ export const aDecoderPlansEachHeadingParsesEachPatternAndSplitsEachNestingOnceWh
 				file: "packages/engine/src/program/decode.ts",
 				original: "\t\t\t\t\t\t\t\t\t\tconst field = domainOf(judge, at, read)",
 				replacement:
-					"\t\t\t\t\t\t\t\t\t\tconst field = domainOf(judgeOf(closedTableOf(state.model.checked), state.model.checked.patterns), at, read)",
+					"\t\t\t\t\t\t\t\t\t\tconst field = domainOf(judgeOf(state.model.checked.closedTable(), state.model.checked.patterns), at, read)",
 				why: "Each row's domains are judged by a judge of its own, the closed relations indexed again: twice the rows make twice the judges."
 			}
 		]

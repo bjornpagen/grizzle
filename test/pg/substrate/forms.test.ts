@@ -68,10 +68,10 @@ export const freshInstalled = property.exhaust(finite(int(1, 4)), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/physical/install/compile.ts",
-			original: "\t\tconst level = owned.levels[login.base.levels.length - 1]",
-			replacement: "\t\tconst level = owned.levels[login.base.levels.length - 2]",
-			why: "Operator mutant (bound) at packages/engine/src/physical/install/compile.ts:341 in admittedSettings: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			file: "packages/engine/src/schema/own.ts",
+			original: "\tconst at = schema.levels[level.levels.length - 1]",
+			replacement: "\tconst at = schema.levels[level.levels.length - 2]",
+			why: "Operator mutant (bound) in isOwnedLevelOf, which admittedSettings (packages/engine/src/physical/install/compile.ts) checks a login's level by: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6; moved from admittedSettings by lane N-CHECKED-SCHEMA)."
 		}
 	]
 })
@@ -318,10 +318,10 @@ export const rolledBack = property.exhaust(finite(int(1, 4)), {
 			why: "A case's transaction is named by its transaction id, read as it begins, as before: every rolled-back case holds one for its whole length, and a logical slot's making waits for it (EVALCOMPILE2's decoder-derivation: the slot's making held up behind rolled-back cases); this property fails."
 		},
 		{
-			file: "packages/engine/src/physical/install/compile.ts",
-			original: "\t\tconst level = owned.levels[login.base.levels.length - 1]",
-			replacement: "\t\tconst level = owned.levels[login.base.levels.length - 2]",
-			why: "Operator mutant (bound) at packages/engine/src/physical/install/compile.ts:341 in admittedSettings: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			file: "packages/engine/src/schema/own.ts",
+			original: "\tconst at = schema.levels[level.levels.length - 1]",
+			replacement: "\tconst at = schema.levels[level.levels.length - 2]",
+			why: "Operator mutant (bound) in isOwnedLevelOf, which admittedSettings (packages/engine/src/physical/install/compile.ts) checks a login's level by: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6; moved from admittedSettings by lane N-CHECKED-SCHEMA)."
 		}
 	]
 })
@@ -433,10 +433,10 @@ export const oneOfTemplates = property.exhaust(finite(oneOfCase), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/physical/install/compile.ts",
-			original: "\t\tconst level = owned.levels[login.base.levels.length - 1]",
-			replacement: "\t\tconst level = owned.levels[login.base.levels.length - 2]",
-			why: "Operator mutant (bound) at packages/engine/src/physical/install/compile.ts:341 in admittedSettings: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			file: "packages/engine/src/schema/own.ts",
+			original: "\tconst at = schema.levels[level.levels.length - 1]",
+			replacement: "\tconst at = schema.levels[level.levels.length - 2]",
+			why: "Operator mutant (bound) in isOwnedLevelOf, which admittedSettings (packages/engine/src/physical/install/compile.ts) checks a login's level by: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6; moved from admittedSettings by lane N-CHECKED-SCHEMA)."
 		}
 	]
 })

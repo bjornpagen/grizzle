@@ -27,7 +27,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
@@ -403,7 +402,7 @@ const familyInsertsMade = (schema: AnySchema, model: LawModel): FamilyInserts =>
 		schema,
 		model,
 		codes: firstCodebook(rostersOf(model.owned)),
-		closed: once(() => closedTableOf(model.checked)),
+		closed: model.checked.closedTable,
 		patterns: model.checked.patterns
 	}
 	/** The insert of each set of families a call wrote, by the top-level relations it inserts, in the schema's order. */

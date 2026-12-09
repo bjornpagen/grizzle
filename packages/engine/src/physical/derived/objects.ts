@@ -85,7 +85,7 @@ const proofLaws = (theory: Theory, analysis: DerivedAnalysis): ProofLaws => {
 		}
 	}
 	const lowerKeys = new Map<ConstraintName, ReadonlyArray<Premise>>()
-	for (const r of Object.values(analysis.relations)) {
+	for (const r of analysis.relations.values()) {
 		for (const k of r.keys) {
 			if (!lowerKeys.has(k.index)) {
 				lowerKeys.set(k.index, k.proof.premises)

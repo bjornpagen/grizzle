@@ -9,7 +9,6 @@ import {
 	closedNamed,
 	type ClosedRows,
 	type ClosedTable,
-	closedTableOf,
 	guardedRelations,
 	projectWrite,
 	type ReadCalled,
@@ -298,7 +297,7 @@ const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ClosedTable => {
 						...write.binding.witness.evaluation.closed
 					]
 					const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
-					for (const [name, rows] of closedNamed(missing, closedTableOf(write.frontend.schema))) {
+					for (const [name, rows] of closedNamed(missing, write.frontend.schema.closedTable())) {
 						table.set(name, rows)
 					}
 				}

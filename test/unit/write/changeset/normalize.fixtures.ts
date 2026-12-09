@@ -9,7 +9,6 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
@@ -246,7 +245,7 @@ export const normalizedOf = (changes: ChangeSetValue) =>
 		const prepared = prepareBinding(
 			binding,
 			frontend.codes,
-			closedTableOf(frontend.schema),
+			frontend.schema.closedTable(),
 			new CompilePatterns()
 		)
 		const facts = collectInputs(binding.groups, parsedOf(changes).inputs)

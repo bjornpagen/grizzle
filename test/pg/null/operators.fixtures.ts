@@ -6,7 +6,6 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { agree, exact } from "@bjornpagen/testing/oracle"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { compareOps } from "#compiler/ir/desc.ts"
 import { builtExpr, predicateTable } from "#compiler/ir/expr.ts"
@@ -464,7 +463,7 @@ const tracing = (c: Case<Feature>): Trace => ({
 })
 
 const closedRows = (model: ReturnType<typeof modelOf>) =>
-	closedLeaf(closedIndexOf(closedTableOf(model.checked)))
+	closedLeaf(closedIndexOf(model.checked.closedTable()))
 
 const closed = Object.freeze(closedOf(world))
 

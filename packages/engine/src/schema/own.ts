@@ -243,6 +243,8 @@ export type OwnedRelation =
 export interface OwnedDeclaredDomain {
 	readonly name: DeclaredName
 	readonly desc: DomainFieldDesc
+	/** The descriptor's canonical text (ir/desc.ts descText), read once where ownership met it. */
+	readonly text: string
 	readonly loc: SourceLoc
 	readonly level: number
 }
@@ -2692,7 +2694,7 @@ class Owner {
 		const names = DeclaredNamespace.of("domain")
 		for (const [declared, c] of byName(this.#domains)) {
 			const name = declareName(names, declared, "domain", c.loc)
-			out[name] = { name, desc: c.desc, loc: c.loc, level: c.level }
+			out[name] = { name, desc: c.desc, text: c.text, loc: c.loc, level: c.level }
 		}
 		return out
 	}
@@ -2747,6 +2749,16 @@ class Owner {
 		}
 		return top
 	}
+}
+
+/**
+ * Whether the owned schema `level` is a level of the owned schema `schema`: the schema's level at the count of the
+ * level's own is the level's top, by its fingerprint and name, as two ownings of one schema agree (ownLogin). A login and
+ * its roles may be over any level of the schema an installation installs (physical/install/compile.ts admittedSettings).
+ */
+export const isOwnedLevelOf = (level: Owned, schema: Owned): boolean => {
+	const at = schema.levels[level.levels.length - 1]
+	return at !== undefined && at.fingerprint === level.fingerprint && at.name === level.name
 }
 
 /** Every Owned that own() returned. An Owned is what own() built, never a value that merely has its keys. */
@@ -3228,7 +3240,7 @@ export const roleSeesWhole = (role: OwnedRole): ((relation: string) => boolean) 
  * one under the write list writes an open relation (writeClosed); and each context a query entry matches is one the role declares (entryContext), by the
  * declared descriptor (DuplicateIdentity). The relations' names are declared names of one namespace, the role's schema of views
  * (core/identity.ts DeclaredNamespace: MalformedDescription, or IdentifierCollision for two that convert alike). A
- * query entry's heading and types are the checker's, against the base (analysis/schema.ts checkedRoleOver), and its heading's
+ * query entry's heading and types are the checker's, against the base (analysis/schema.ts CheckedSchema roleOver), and its heading's
  * names are its view's columns (analysis/derived/world.ts). ownLogin owns each role and checks they share the login's
  * base (LoginRefused), under names that convert apart from each other's and the login's (IdentifierCollision), the login's
  * name kept to the declared-name rule (MalformedDescription), as each role's own is.

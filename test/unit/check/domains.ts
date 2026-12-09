@@ -37,8 +37,9 @@ import { qtyDesc } from "#test/unit/check/drawn.ts"
  * query and its schema (DuplicateIdentity).
  */
 
-/** The names a query's domains take: the schema's own, and one only a query declares. */
-const domainNames = ["Qty", "Fresh"] as const
+/** The names a query's domains take: the schema's own, one only a query declares, and one that names a member every
+ * object inherits, which no schema of the case declares. */
+const domainNames = ["Qty", "Fresh", "constructor"] as const
 export type DomainName = (typeof domainNames)[number]
 
 /** A domain a query declares: its name, its base, and whether its predicate states its values are at least 0. */
@@ -118,12 +119,14 @@ const domainCaseGen: Gen<DomainCase> = (source) => ({
 	declared: [source.draw(declaredGen), ...source.draw(array(declaredGen, { min: 0, max: 2 }))]
 })
 
-/** What a case reached: a refusal or an admission, and whether the schema's own descriptor was declared again. */
+/** What a case reached: a refusal or an admission, whether the schema's own descriptor was declared again, and whether
+ * a declaration's name is one every object inherits. */
 export type DomainFeature =
 	| "one name declared with two descriptors"
 	| "the schema's domain declared otherwise"
 	| "the schema's own descriptor declared again"
 	| "one descriptor declared twice"
+	| "a name every object inherits declared"
 	| "admitted"
 
 export const domainFeatures = (c: DomainCase): ReadonlyArray<DomainFeature> => {
@@ -140,7 +143,10 @@ export const domainFeatures = (c: DomainCase): ReadonlyArray<DomainFeature> => {
 		...(declaredAgain && clash.length === 0
 			? ["the schema's own descriptor declared again" as const]
 			: []),
-		...(twice && clash.length === 0 ? ["one descriptor declared twice" as const] : [])
+		...(twice && clash.length === 0 ? ["one descriptor declared twice" as const] : []),
+		...(Arr.some(c.declared, (d) => d.name === "constructor")
+			? ["a name every object inherits declared" as const]
+			: [])
 	]
 }
 
@@ -150,6 +156,7 @@ const domainSituations = [
 	"the schema's domain declared otherwise",
 	"the schema's own descriptor declared again",
 	"one descriptor declared twice",
+	"a name every object inherits declared",
 	"admitted"
 ] as const satisfies ReadonlyArray<DomainFeature>
 
@@ -163,7 +170,8 @@ const fresh = (base: DeclaredDomain["base"], nonnegative: boolean): DeclaredDoma
 /**
  * The case each situation is reached by on every draw, read off conflicting and domainFeatures: Fresh over integer
  * and over bigint; the schema's Qty declared over bigint; the schema's Qty declared as it is; Fresh declared twice as
- * one descriptor; Fresh alone. Keyed by every situation, so one with no case does not compile.
+ * one descriptor; constructor beside the schema's Qty; Fresh alone. Keyed by every situation, so one with no case does
+ * not compile.
  */
 const situationCase: { readonly [F in (typeof domainSituations)[number]]: DomainCase } = {
 	"one name declared with two descriptors": {
@@ -178,6 +186,10 @@ const situationCase: { readonly [F in (typeof domainSituations)[number]]: Domain
 	"one descriptor declared twice": {
 		schemaQty: false,
 		declared: [fresh("int4", false), fresh("int4", false)]
+	},
+	"a name every object inherits declared": {
+		schemaQty: true,
+		declared: [{ name: "constructor", base: "int4", nonnegative: false }]
 	},
 	admitted: { schemaQty: false, declared: [fresh("int4", false)] }
 }
@@ -194,5 +206,8 @@ export const domainCaseSpace: Aimed<DomainCase, DomainFeature> = aimed(domainCas
 		situationCase["the schema's own descriptor declared again"]
 	),
 	"one descriptor declared twice": constant(situationCase["one descriptor declared twice"]),
+	"a name every object inherits declared": constant(
+		situationCase["a name every object inherits declared"]
+	),
 	admitted: constant(situationCase["admitted"])
 })

@@ -279,7 +279,7 @@ export const derivedRelationKeysStateEachNameAViewsHeadGivesItsKeysVariableAsAKe
 						)
 					)
 					for (const name of ["D", "E"]) {
-						const r = defined(analysis.relations[name], name)
+						const r = defined(analysis.relations.get(name), name)
 						keyRules(r)
 						assertThat(
 							viewStated(r.read.keys),
@@ -332,7 +332,7 @@ export const aStoredRelationOverACallsRowsIsKeyedByThePlaceThatNumbersThemAtItsA
 					assertVariant(reason, "_tag", "DerivedRefused")
 					assert.equal(reason.cause.kind, "wholeHeading", `${label}: refused for its whole heading`)
 				} else {
-					const d = defined(succeeded(analyzed, label).relations["D"])
+					const d = defined(succeeded(analyzed, label).relations.get("D"))
 					keyRules(d)
 					assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
 						Arr.map(d.keys, (key) => Arr.sort(key.fields, Order.String)),

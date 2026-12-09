@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, Data, Effect, Order, Record as Rec, type Scope } from "effect"
+import { Array as Arr, Data, Effect, Order, type Scope } from "effect"
 import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -166,7 +166,7 @@ export const openedOver = (
 		}
 		/** A relation name the fixture does not declare is a defect of the test that names it. */
 		const heading = (relation: string) => {
-			const r = analysis.relations[relation]
+			const r = analysis.relations.get(relation)
 			if (r === undefined) {
 				throw new OracleFixtureFailed({ message: `no derived relation ${relation}` })
 			}
@@ -175,7 +175,7 @@ export const openedOver = (
 		/** Every definition is lowered here, so a lowering failure fails the installation in the error channel rather
 		 * than as a defect in the middle of a snapshot. */
 		const definitions = new Map<string, Definition>()
-		for (const [relation, r] of Rec.toEntries(analysis.relations)) {
+		for (const [relation, r] of analysis.relations) {
 			/** The definition over the base relations alone, every derived relation it reads through its own definition
 			 * (CheckedSchema expanded), whatever the installation stores: the oracle a stored table is held against. */
 			const program = lowerConservative(

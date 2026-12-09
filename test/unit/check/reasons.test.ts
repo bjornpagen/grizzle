@@ -139,6 +139,12 @@ export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANam
 				original: 'if (typeof piece !== "string") {\n\t\t\treturn piece\n\t\t}',
 				replacement: "{}",
 				why: 'Operator mutant b363c73c35 at packages/text/src/regex/ir.ts:403 in settle: `if (typeof piece !== "string") {    return piece   }` becomes `{}`; the property fails (the census, lane TESTPOLICY2).'
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\tthis.#declarations = new DeclarationTable(schema.domainDeclarations())",
+				replacement: "\t\tthis.#declarations = new DeclarationTable(new Map())",
+				why: "A query's declarations start without the schema's domains: the schema's Qty declared over bigint is admitted as a domain of the query's own, where its two descriptors under one name are DuplicateIdentity, so the property fails."
 			}
 		]
 	})

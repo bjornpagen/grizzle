@@ -40,7 +40,7 @@ import {
 } from "#compiler/analysis/theory/unit.ts"
 import { deltaBoundOf } from "#compiler/analysis/theory/upkeep.ts"
 import { closedReads, closedReadsAmong } from "#compiler/check/closed.ts"
-import { DeclarationTable } from "#compiler/check/declarations.ts"
+import { type Declaration, DeclarationTable } from "#compiler/check/declarations.ts"
 import {
 	closedReadNames,
 	generatedRule,
@@ -83,6 +83,7 @@ import {
 	type KeySlotDesc,
 	type LiteralDesc,
 	nestedFields,
+	type Writing,
 	type WriteMode
 } from "#compiler/ir/desc.ts"
 import { type ExprTable, fieldReads, type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
@@ -132,6 +133,7 @@ import {
 } from "#compiler/scalar/registry.ts"
 import type { WritableEntry } from "#compiler/schema/entry.ts"
 import {
+	isOwnedLevelOf,
 	type Owned,
 	type OwnedEntry,
 	type OwnedKey,
@@ -489,23 +491,49 @@ const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, R
 	return new Map([...role.writes].map(([name, w]) => [name, checkedWrite(w)] as const))
 }
 
+/** How a field PostgreSQL does not generate is written (ir/desc.ts Writing): every writing but `generated`. */
+type WrittenWriting = Exclude<Writing, { readonly kind: "generated" }>
+
 /**
- * What a key generation may not read of the field `f` (check/generated.ts keyGeneratedRule): its writing where grizzle
- * or the database writes it, drawn, accumulated, place or the clock's instant; none for one its caller
- * writes, an instant it states as it read it (instant.stored) among them, whose value the caller holds as a key head,
- * or a generated one, which generatedRule refuses first.
+ * What a key generation may not read of a field written as `writing` (check/generated.ts keyGeneratedRule): its writing
+ * where grizzle or the database writes it, drawn, accumulated, place or the clock's instant; none for one its caller
+ * writes, an instant it states as it read it (instant.stored) among them, whose value the caller holds as a key head. A
+ * generated field is no field this rule reads (generatedRule refuses a generation reading one).
  */
-const unwrittenRead = (f: OwnedField): UnwrittenRead | undefined => {
-	switch (f.writing.kind) {
+const unwrittenRead = (writing: WrittenWriting): UnwrittenRead | undefined => {
+	switch (writing.kind) {
 		case "drawn":
 		case "accumulated":
 		case "place":
 		case "instant":
-			return f.writing.kind
+			return writing.kind
 		case "caller":
-		case "generated":
 			return undefined
 	}
+}
+
+/**
+ * The fields of an ordinary relation partitioned once by how they are written: each generated field's expression, and
+ * each other field's writing, by name.
+ */
+interface WritingPartition {
+	readonly generated: ReadonlyMap<string, ExprDesc>
+	readonly written: ReadonlyMap<string, WrittenWriting>
+}
+
+/** The fields `fields` partitioned by their writings (WritingPartition). */
+const partitionWritings = (fields: Readonly<Record<string, OwnedField>>): WritingPartition => {
+	const generated = new Map<string, ExprDesc>()
+	const written = new Map<string, WrittenWriting>()
+	for (const f of Object.values(fields)) {
+		const w = f.writing
+		if (w.kind === "generated") {
+			generated.set(f.name, w.expr)
+		} else {
+			written.set(f.name, w)
+		}
+	}
+	return { generated, written }
 }
 
 /** Where a generated field's refusal is: the field of its relation. */
@@ -546,13 +574,22 @@ const drawnWriting: FieldWriting = Object.freeze({ kind: "drawn" })
 const instantWriting: FieldWriting = Object.freeze({ kind: "instant" })
 
 /**
- * What a generated field's expression reads: each written field's type (undefined for a generated field or no field),
- * the closed relations it applies, and whether a closed relation it names is declared above its own relation's level.
+ * What a generated field's expression reads: each field it may read, every field of its row PostgreSQL does not
+ * generate, with its type, by name; the closed relations it applies, those of its relation's level or below; and the
+ * closed relations declared above that level, which it may not name.
  */
 interface GenerationRow {
-	readonly written: (field: string) => ScalarType | undefined
+	readonly written: ReadonlyMap<string, ScalarType>
 	readonly closed: ClosedRelations
-	readonly above: (relation: string) => boolean
+	readonly above: ReadonlySet<string>
+}
+
+/** A stored relation's field typed, at its declared position and its location. */
+interface TypedField {
+	readonly f: OwnedField
+	readonly position: number
+	readonly at: SourceLoc
+	readonly type: ScalarType
 }
 
 /** Fields in canonical order, by name in code units: a heading's order. */
@@ -599,13 +636,9 @@ const leafText = (leaf: LeafDesc): string => {
 	}
 }
 
-/**
- * The closed relations of a checked schema as its evaluators read them (runtime/write/fill.ts ClosedTable), by name,
- * each its relation's own (check/schema.ts ClosedRelation `host`): its heading's names, its key's width and its rows in
- * heading order: the table a write compiled in process prepares its binding against, a served file's closed relations
- * are drawn from, and an installation indexes for its host's reads (ir/physical.ts PhysicalNames closedIndex).
- */
-export const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTable =>
+/** The closed relations of a checked schema as its evaluators read them (CheckedSchema `closedTable`), each its relation's
+ * own (check/schema.ts ClosedRelation `host`). */
+const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTable =>
 	new Map(Array.from(checked.closed, ([name, c]) => [name, c.host] as const))
 
 /**
@@ -742,6 +775,29 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * each distinct pattern and conjunction once. A role's is its base's, whose types it resolves against.
 	 */
 	readonly patterns: AnalyzedPatterns
+	/**
+	 * The closed relations as its evaluators read them (runtime/write/fill.ts ClosedTable), by name, each its relation's
+	 * own (check/schema.ts ClosedRelation `host`): its heading's names, its key's width and its rows in heading order: the
+	 * table a write compiled in process prepares its binding against, a served file's closed relations are drawn from,
+	 * and an installation indexes for its host's reads (ir/physical.ts PhysicalNames closedIndex), built once a schema.
+	 */
+	readonly closedTable = once(() => closedTableOf(this))
+	/**
+	 * Each schema domain as a query's declarations read it (check/declarations.ts DeclarationTable): its descriptor's
+	 * canonical text, which ownership read once (schema/own.ts OwnedDeclaredDomain `text`), and where it is declared, so
+	 * a query naming a domain of the schema's name declares it again, an equal descriptor nothing and another
+	 * DuplicateIdentity.
+	 */
+	readonly domainDeclarations = once(
+		(): ReadonlyMap<string, Declaration> =>
+			new Map(
+				Object.values(this.owned.domains).map(
+					(d) => [d.name, { text: d.text, loc: d.loc }] as const
+				)
+			)
+	)
+	/** Each role's reading over this schema (`roleOver`), read once whatever reads it over this base. */
+	readonly #roles = new WeakMap<OwnedRole, Result.Result<CheckedSchema<RoleWorld>, CompileError>>()
 
 	/**
 	 * Reality holds its stored relations: its rosters and closed relations first, which a generated field's expression
@@ -1336,6 +1392,37 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
+	 * The checker's reading of the owned role `role` over this schema, the reading of the schema its base is a level of
+	 * (schema/own.ts isOwnedLevelOf): its own schema's, or an installation's whose lower level it is over
+	 * (physical/install/plan.ts planInstallation), once per role whatever reads it over this schema: generate's workload
+	 * plan reads its world views' types (program/workload/compile.ts planWorkload), its change compile the role itself
+	 * (program/schema.ts roleArtifacts). A role over no level of this schema is a defect of its caller, which admitted
+	 * the role's login over a level of it (physical/install/compile.ts admittedSettings).
+	 */
+	roleOver(role: OwnedRole): Result.Result<CheckedSchema<RoleWorld>, CompileError> {
+		if (!isOwnedLevelOf(role.base, this.owned)) {
+			defect(
+				`the role ${role.name} is over ${role.base.name}, no level of ${this.owned.name}, read over its reading`
+			)
+		}
+		const known = this.#roles.get(role)
+		if (known !== undefined) {
+			return known
+		}
+		const read = catchRefusal(
+			() =>
+				new CheckedSchema(role.base, {
+					kind: "role",
+					role,
+					base: this,
+					writes: roleWrites(role, this)
+				})
+		)
+		this.#roles.set(role, read)
+		return read
+	}
+
+	/**
 	 * The definition of the derived relation `relation` as this schema reads it, checked: reality's, checked once when
 	 * the schema was built (analyze.ts derivedDefinition), a named relation's and an anonymous canonical relation's alike,
 	 * each by its name, since a statement read over the rows a COMMIT leaves reads either's table by that name and a
@@ -1496,21 +1583,25 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		return read.kind === "role" ? read.base : this
 	}
 
+	/** A stored relation's fields typed, in declared order (TypedField), so the first refusal is of the first it refuses. */
+	#typedFields(r: OwnedStored, patterns: PatternAutomata): ReadonlyArray<TypedField> {
+		return Object.values(r.fields).map((f, position) => {
+			const at = childLoc(r.loc, "fields", f.name)
+			return { f, position, at, type: this.#typeOf(f.desc, at, patterns) }
+		})
+	}
+
 	/**
-	 * A stored relation's fields as LawFields, in declared order: each typed, then written as `writing` says, called in
+	 * A stored relation's typed fields `typed` as LawFields, in declared order: each written as `writing` says, called in
 	 * field-name order (code units), so the first refusal it makes is of the least field it refuses. A generation's reads
 	 * resolve to the handles of the fields no generation writes, which are built first (law.ts GenerationWriting
 	 * `reads`): the generated-field rule holds every read to one of them (#generated's leaf).
 	 */
 	#lawFields(
 		r: OwnedStored,
-		writing: (field: OwnedField, type: ScalarType, loc: SourceLoc) => PendingWriting,
-		patterns: PatternAutomata
+		typed: ReadonlyArray<TypedField>,
+		writing: (field: OwnedField, type: ScalarType, loc: SourceLoc) => PendingWriting
 	): NonEmptyReadonlyArray<LawField> {
-		const typed = Object.values(r.fields).map((f, position) => {
-			const at = childLoc(r.loc, "fields", f.name)
-			return { f, position, at, type: this.#typeOf(f.desc, at, patterns) }
-		})
 		const written = typed
 			.toSorted(mapInput(compareStrings, (t) => t.f.name))
 			.map(({ f, position, at, type }) => ({ f, position, type, writing: writing(f, type, at) }))
@@ -1563,46 +1654,40 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): RelationInfo {
 		const name = StoredRelationName(r.name)
 		const loc = r.loc
-		const generated = new Set<string>(
-			Object.values(r.fields).flatMap((f) => (f.writing.kind === "generated" ? [f.name] : []))
-		)
+		const { generated, written } = partitionWritings(r.fields)
 		const isGenerated = (f: string): boolean => generated.has(f)
 		const keyed = new Set<string>(r.desc.primaryKey)
 		/** Each field of r a key generation may not read, by name, with its writing (unwrittenRead); a read of any other
 		 * name is no field this rule judges. */
-		const unwritten = new Map<string, UnwrittenRead>(
-			Object.values(r.fields).flatMap((f) => {
-				const writing = unwrittenRead(f)
-				return writing === undefined ? [] : [[f.name, writing] as const]
-			})
-		)
-		for (const f of Object.values(r.fields).toSorted(mapInput(compareStrings, (x) => x.name))) {
-			const broken =
-				f.writing.kind === "generated"
-					? (generatedRule(f.writing.expr, isGenerated) ??
-						(keyed.has(f.name)
-							? keyGeneratedRule(f.writing.expr, (read) => unwritten.get(read))
-							: undefined))
-					: undefined
-			if (broken !== undefined) {
-				generatedRefused(r, f.name, broken)
+		const unwritten = new Map<string, UnwrittenRead>()
+		for (const [f, w] of written) {
+			const read = unwrittenRead(w)
+			if (read !== undefined) {
+				unwritten.set(f, read)
 			}
 		}
-		const below = readable.filter((c) => c.relation.level <= r.level)
-		const row: GenerationRow = {
-			written: (f) => {
-				const field = r.fields[f]
-				return field === undefined || isGenerated(f)
-					? undefined
-					: this.#typeOf(field.desc, childLoc(loc, "fields", f), patterns)
-			},
-			closed: closedReadsAmong(this.closedReads, below),
-			above: (c) => readable.some((x) => x.name === c) && !below.some((x) => x.name === c)
+		for (const [f, expr] of [...generated].toSorted(mapInput(compareStrings, ([x]) => x))) {
+			const broken =
+				generatedRule(expr, isGenerated) ??
+				(keyed.has(f) ? keyGeneratedRule(expr, (read) => unwritten.get(read)) : undefined)
+			if (broken !== undefined) {
+				generatedRefused(r, f, broken)
+			}
 		}
-		const declared = this.#lawFields(
-			r,
-			(f, type, at) => this.#writing(r, f, type, at, row, patterns),
-			patterns
+		const typed = this.#typedFields(r, patterns)
+		/** What the relation's generated fields read, gathered where the first of them is written. */
+		const row = once((): GenerationRow => {
+			const below = readable.filter((c) => c.relation.level <= r.level)
+			return {
+				written: new Map(
+					typed.flatMap((t) => (isGenerated(t.f.name) ? [] : [[t.f.name, t.type] as const]))
+				),
+				closed: closedReadsAmong(this.closedReads, below),
+				above: new Set(readable.flatMap((c) => (c.relation.level > r.level ? [c.name] : [])))
+			}
+		})
+		const declared = this.#lawFields(r, typed, (f, type, at) =>
+			this.#writing(r, f, type, at, row, patterns)
 		)
 		const keyedFields = keyedBy(name, loc, declared)
 		/**
@@ -1652,7 +1737,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		f: OwnedField,
 		type: ScalarType,
 		at: SourceLoc,
-		row: GenerationRow,
+		row: () => GenerationRow,
 		patterns: PatternAutomata
 	): PendingWriting {
 		const w = f.writing
@@ -1708,7 +1793,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					start: this.literal(w.start, type, childLoc(at, "writing", "start"), patterns, "stored")
 				}
 			case "generated":
-				return this.#generated(r, f.name, w.expr, type, row, patterns)
+				return this.#generated(r, f.name, w.expr, type, row(), patterns)
 		}
 	}
 
@@ -1737,7 +1822,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				`storage: generated field ${r.name}.${field} of ${typeLabel(declared)}, which is stored only, written by its caller and never by PostgreSQL from its row`
 			)
 		}
-		const above = closedReadNames(expr).find(row.above)
+		const above = closedReadNames(expr).find((c) => row.above.has(c))
 		if (above !== undefined) {
 			return refuse(
 				"MalformedDescription",
@@ -1745,7 +1830,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				`a closed read of a closed relation of this level or below; ${above} is declared above`
 			)
 		}
-		const declarations = new DeclarationTable()
+		const declarations = new DeclarationTable(this.domainDeclarations())
 		const lowered = (desc: ExprDesc) => {
 			const emit = exprEmitter(`generated ${r.name}.${field}`)
 			const term = unwrap(
@@ -1754,7 +1839,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					loc,
 					emit,
 					leaf: (d, l) => {
-						const type = d.kind === "field" ? row.written(d.field) : undefined
+						const type = d.kind === "field" ? row.written.get(d.field) : undefined
 						if (d.kind !== "field" || type === undefined) {
 							return Result.err(
 								malformedDescription(l, `a written field of ${r.name}, not ${leafText(d)}`)
@@ -1825,7 +1910,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	#closedInfo(r: Exclude<OwnedStored, OwnedOrdinary>, patterns: PatternAutomata): ClosedRelation {
 		const name = r.name
 		const loc = r.loc
-		const declared = this.#lawFields(r, () => callerWriting, patterns)
+		const declared = this.#lawFields(r, this.#typedFields(r, patterns), () => callerWriting)
 		const keyed = keyedBy(name, loc, declared)
 		const desc = r.desc
 		const primaryFields = desc.kind === "closed" ? keyed(["id"]) : keyed(desc.key)
@@ -1838,13 +1923,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			read: this.#cells(f.type, patterns, (row) => childLoc(loc, "rows", row, f.name))
 		}))
 		const rows = literals.map((row, i) =>
-			readers.map(({ field, read }) => {
-				const value = row[field]
-				if (value === undefined) {
-					return refuse("MalformedDescription", loc, `row ${i} of ${name} with a value of ${field}`)
-				}
-				return read(value, i)
-			})
+			readers.map(({ field, read }) =>
+				read(defined(row[field], "an admitted closed row holds a value of each of its fields"), i)
+			)
 		)
 		const relation: ClosedTheoryRelation = {
 			kind: "closed",
@@ -1909,7 +1990,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			own: defined(key[i], "an owner's key pairs with the relation's first key fields")
 		}))
 		const countType = defined(
-			this.#lawFields(declared, () => callerWriting, patterns).find(
+			this.#lawFields(declared, this.#typedFields(declared, patterns), () => callerWriting).find(
 				(f) => f.name === slot.fin.count
 			),
 			"a slot's count is a field of its owner"
@@ -2079,19 +2160,15 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			if (d.kind !== "domain") {
 				return
 			}
-			const text = unwrap(descText(d))
-			const declared = this.owned.domains[d.name]
-			if (declared !== undefined) {
-				if (unwrap(descText(declared.desc)) !== text) {
-					refuseWith({
-						_tag: "DuplicateIdentity",
-						at: loc,
-						duplicate: { kind: "domain", name: d.name, earlier: declared.loc }
-					})
-				}
-				return
+			const text = descText(d)
+			if (!text.ok) {
+				return refuse(
+					"MalformedDescription",
+					loc,
+					`a domain ${d.name} whose descriptor has a canonical text`
+				)
 			}
-			declarations.declare("domain", d.name, { text, loc })
+			declarations.declare("domain", d.name, { text: text.value, loc })
 		})
 		return this.#typeOf(desc, loc, patterns)
 	}
@@ -2102,14 +2179,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
  * by name and in creation order's levels, level then name. */
 export interface DerivedAnalysis {
 	readonly schema: CheckedSchema
-	readonly relations: Readonly<Record<string, DerivedRelationAnalysis>>
+	readonly relations: ReadonlyMap<string, DerivedRelationAnalysis>
 	readonly order: ReadonlyArray<DerivedRelationAnalysis>
 }
 
 /** The derived analysis of a checked schema: the analyses it holds, by name and in creation order. */
 export const derivedAnalysis = (schema: CheckedSchema): DerivedAnalysis => ({
 	schema,
-	relations: Object.fromEntries(schema.derived.map((a) => [a.name, a] as const)),
+	relations: new Map(schema.derived.map((a) => [a.name, a] as const)),
 	order: schema.derived
 })
 
@@ -2151,30 +2228,3 @@ export const checkedReality = (
 	reading: RealityReading
 ): Result.Result<CheckedSchema, CompileError> =>
 	catchRefusal(() => new CheckedSchema(owned, { kind: "reality", served, reading }))
-
-/** Each role's reading over each base reading, read once whatever reads it over that base: generate's workload plan
- * reads its world views' types (program/workload/compile.ts planWorkload), its change compile the role itself
- * (program/schema.ts roleArtifacts), over the one base reading of their artifacts. */
-const roleReadings = new WeakMap<
-	CheckedSchema,
-	WeakMap<OwnedRole, Result.Result<CheckedSchema<RoleWorld>, CompileError>>
->()
-
-/** The checker's reading of an owned role, over its base's reading `base` (checkedSchema of role.base), once per role
- * and base (`roleReadings`). */
-export const checkedRoleOver = (
-	role: OwnedRole,
-	base: CheckedSchema
-): Result.Result<CheckedSchema<RoleWorld>, CompileError> => {
-	const over = roleReadings.get(base) ?? new WeakMap()
-	roleReadings.set(base, over)
-	const known = over.get(role)
-	if (known !== undefined) {
-		return known
-	}
-	const read = catchRefusal(
-		() => new CheckedSchema(role.base, { kind: "role", role, base, writes: roleWrites(role, base) })
-	)
-	over.set(role, read)
-	return read
-}

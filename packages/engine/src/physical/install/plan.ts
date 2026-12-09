@@ -6,7 +6,7 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { closedTableOf, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { CheckedSchema, RealityReading } from "#compiler/analysis/schema.ts"
 import { domainLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
@@ -793,7 +793,7 @@ export const planInstallation = (
 			spellings: installedSpellings(codes.spellings, [owned.relations, owned.statements]),
 			closed: qualifiedClosed(identifierOf(headNonEmpty(settings.levels)), closed),
 			closedRelations: new Map(closedRelationsOf(model).map((r) => [r.name, r] as const)),
-			closedTable: closedTableOf(checked),
+			closedTable: checked.closedTable(),
 			selectionKeys: selectionKeysOf(model.natives),
 			library
 		})

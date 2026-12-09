@@ -1,4 +1,4 @@
-import type { DeclarationTable } from "#compiler/check/declarations.ts"
+import type { Declaration, DeclarationTable } from "#compiler/check/declarations.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { FieldDesc, LiteralDesc, SchemaRelationDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -101,6 +101,8 @@ export interface SchemaReading {
 	 * among them (check/session.ts CheckSession).
 	 */
 	readonly patterns: PatternAutomata
+	/** Each schema domain as a query's declarations hold it before the query declares any (check/declarations.ts). */
+	domainDeclarations(): ReadonlyMap<string, Declaration>
 	/** A relation by name, refused when the schema or role holds none of that name. */
 	relation(name: string, loc: SourceLoc): ReadRelation
 	/**
