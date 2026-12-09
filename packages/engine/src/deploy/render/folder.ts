@@ -12,6 +12,7 @@ import {
 	unsupported
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
@@ -799,16 +800,21 @@ const fileOrdinal = (name: string): number | undefined => {
 }
 
 /**
- * The seal of a meta.json: the digest of every property of its meta, over the value JSON gave. It is total over any
- * value, so a read meta.json is checked by it before anything reads its meta (the shell's boundary/meta.ts).
+ * The seal of a meta.json: the digest of every property of its meta, in the domain `meta-` and its format, the meta's
+ * shape among it (core/format.ts formatOf), over the value JSON gave: so a seal holds only over a meta written under
+ * this grizzle's shape, and one relabelled with this format is refused as a hand edit is. It is total over any value,
+ * so a read meta.json is checked by it before anything reads its meta (the shell's boundary/meta.ts).
  */
 export const metaSeal = (meta: unknown): Result.Result<string, CompileError> =>
-	digest("meta", meta, everyProperty)
+	digest(`meta-${formatOf.meta}`, meta, everyProperty)
 
-/** The text of meta.json: `{ meta, seal }`, the meta sealed by its seal (metaSeal), so a meta.json edited or corrupted
- * outside grizzle is refused before its meta is read. */
+/** The text of meta.json: `{ format, meta, seal }`, its format (core/format.ts formatOf) and the meta sealed under it
+ * (metaSeal), so a meta.json of another format is refused before its seal is read, and one edited or corrupted outside
+ * grizzle before its meta is. */
 export const writeMeta = (meta: MigrationMeta): Result.Result<TextChunks, CompileError> =>
-	Result.flatMap(metaSeal(meta), (seal) => writeJsonText({ meta, seal }))
+	Result.flatMap(metaSeal(meta), (seal) =>
+		writeJsonText({ [formatKey]: formatOf.meta, meta, seal })
+	)
 
 /** Reads a folder's meta: what its form alone does not say. The shell trusts meta.json's meta once its seal holds
  * (boundary/meta.ts), and hands the meta here. A custom migration's one snapshot is its own field; a drafted

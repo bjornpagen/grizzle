@@ -9,8 +9,8 @@ import { check } from "#cli/check.ts"
  *
  * - **The faults:** snapshot.json unreadable; a folder's meta.json unreadable, or off the chain (its source no previous
  *   target); a statement that controls the transaction; a no-transaction marker below a file's first line; a file of no
- *   `NN-<words>.sql` name; a folder of no `<YYYYMMDDHHMMSS>_<name>` name, whose meta.json is no meta; a placeholder
- *   marker left; a stray entry beside the folders.
+ *   `NN-<words>.sql` name; a folder of no `<YYYYMMDDHHMMSS>_<name>` name, whose meta.json, `{}`, records no format; a
+ *   placeholder marker left; a stray entry beside the folders.
  * - **The model:** each fault is its own finding at its own entry, but for what the documented chain walk implies: the
  *   walk stops at the first folder whose meta.json is not the schema's link, so a later folder off the chain is no
  *   finding of its own; and a stray entry leaves the directory unread, its one finding. check exits 1 exactly when

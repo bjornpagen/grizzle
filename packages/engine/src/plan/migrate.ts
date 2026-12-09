@@ -13,12 +13,19 @@ export { rowText } from "#compiler/core/decoder.ts"
 export {
 	CompileError,
 	compileReasonText,
+	formatRefused,
 	isCompileError,
 	malformedArtifact,
 	namedSpelling,
 	refusalSite
 } from "#compiler/core/errors.ts"
-export { formatRefusal, recordedFormatText, servedFileFix } from "#compiler/core/format.ts"
+export {
+	formatKey,
+	formatRefusal,
+	isFormatOf,
+	recordedFormatText,
+	servedFileFix
+} from "#compiler/core/format.ts"
 export { readCaller } from "#compiler/core/host.ts"
 export {
 	admittedIdentifier,

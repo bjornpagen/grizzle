@@ -9,6 +9,7 @@ import {
 	ChainRefused,
 	type CliError,
 	cliError,
+	MetaFormat,
 	MigrationsUnread,
 	TreeRefused,
 	SnapshotForeign,
@@ -16,7 +17,7 @@ import {
 	SnapshotUnreadable
 } from "#cli/errors.ts"
 import { readSchemaTree, type SchemaTree, visibleEntries } from "#cli/files.ts"
-import type { CompileError } from "#compiler/plan/common.ts"
+import type { CompileError, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	emptyFingerprint,
 	emptySnapshot,
@@ -122,10 +123,13 @@ interface CommittedFolder {
 }
 
 /**
- * What a folder's meta.json says to the chain: it does not read (`unreadable`), it is another schema's (`foreign`), it
- * is a placed folder's link that breaks the chain where the walk reaches it (`unlinked`), or none of these (`sound`).
+ * What a folder's meta.json says to the chain: it records another format than this grizzle's, or none (`format`,
+ * boundary/meta.ts decodeMeta), refused at its format before the chain is judged; it does not read (`unreadable`), it
+ * is another schema's (`foreign`), it is a placed folder's link that breaks the chain where the walk reaches it
+ * (`unlinked`), or none of these (`sound`).
  */
 type FolderMeta =
+	| { readonly kind: "format"; readonly recorded: RecordedFormat; readonly expected: string }
 	| { readonly kind: "unreadable"; readonly failure: CompileError }
 	| { readonly kind: "foreign" | "unlinked" | "sound"; readonly meta: ReadMeta }
 
@@ -207,10 +211,15 @@ const placeBreak = (folder: ReadFolder): ChainBreak | undefined => {
 	}
 }
 
-/** The fault a folder's meta.json is to the chain, when it is one. */
+/**
+ * The fault a folder's meta.json is to the chain, when it is one: a meta.json of another format is none, since it is
+ * refused at its format before the chain is judged (wholeChain).
+ */
 const folderFault = (folder: ReadFolder): ChainFault | undefined => {
 	const m = folder.meta
 	switch (m.kind) {
+		case "format":
+			return undefined
 		case "unreadable":
 			return { kind: "unreadableMeta", folder: folder.name, failure: m.failure }
 		case "foreign":
@@ -237,6 +246,14 @@ interface MetaFolder<F extends FileText> {
 /** A folder as it is read, before the walk judges its meta.json. */
 interface ReadFolderInput<F extends FileText> extends MetaFolder<F> {
 	readonly place: ReadFolder["place"]
+}
+
+/** What a folder's meta.json that does not read says to the chain: of another format, or unreadable (FolderMeta). */
+const unreadMeta = (failure: CompileError): FolderMeta => {
+	const reason = failure.reason
+	return reason._tag === "ArtifactFormat"
+		? { kind: "format", recorded: reason.recorded, expected: reason.expected }
+		: { kind: "unreadable", failure }
 }
 
 /** The one walk of a schema's committed chain, which `grizzle check` reports and `grizzle generate` continues, over its
@@ -272,7 +289,7 @@ export const committedChain = <F extends FileText>(
 			place: f.place,
 			files: f.files,
 			meta: Result.isFailure(f.meta)
-				? { kind: "unreadable", failure: f.meta.failure }
+				? unreadMeta(f.meta.failure)
 				: {
 						kind:
 							f.meta.success.schema !== schema.ident
@@ -296,8 +313,9 @@ interface WholeChain {
 
 /**
  * A schema's committed chain read whole, and the fingerprint its links reach, or the refusal of its first break: a
- * folder's name, misnamed or a fork's, before any other fault. It reads each folder's meta.json alone; a draft holds the
- * fingerprint it reaches to snapshot.json's (continuedChain).
+ * meta.json of another format before anything else (MetaFormat, at the stage format), then a folder's name, misnamed or
+ * a fork's, before any other fault. It reads each folder's meta.json alone; a draft holds the fingerprint it reaches to
+ * snapshot.json's (continuedChain).
  */
 const wholeChain = Effect.fn("wholeChain")(function* (
 	schema: Installation,
@@ -316,6 +334,22 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 		schema,
 		Arr.map(tree.folders, (f) => ({ name: f.name, meta: readMeta(f.metaText), files: f.files }))
 	)
+	const format = Arr.findFirst(chain.folders, (f) =>
+		f.meta.kind === "format"
+			? Option.some(
+					new MetaFormat({
+						schema: schema.declared,
+						directory: tree.directory,
+						folder: f.name,
+						recorded: f.meta.recorded,
+						expected: f.meta.expected
+					})
+				)
+			: Option.none()
+	)
+	if (Option.isSome(format)) {
+		return yield* cliError(format.value)
+	}
 	const named = Arr.findFirst(chain.folders, (f) => Option.fromUndefinedOr(placeBreak(f)))
 	if (Option.isSome(named)) {
 		return yield* breaks(named.value)
@@ -325,7 +359,9 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 		return yield* breaks(fault.value)
 	}
 	const folders = Arr.flatMap(chain.folders, (f): ReadonlyArray<CommittedFolder> =>
-		f.meta.kind === "unreadable" ? [] : [{ name: f.name, meta: f.meta.meta, files: f.files }]
+		f.meta.kind === "format" || f.meta.kind === "unreadable"
+			? []
+			: [{ name: f.name, meta: f.meta.meta, files: f.files }]
 	)
 	return {
 		timestamps: Arr.flatMap(chain.folders, (f) =>

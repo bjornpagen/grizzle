@@ -1,7 +1,8 @@
 /**
  * The shape each file grizzle reads back is stated by (core/format.ts recordShapes) is the shape of the type this
  * grizzle writes it from: what a committed snapshot's files hold (deploy/snapshot/types.ts SnapshotFile), its record and
- * the derived runtime facts snapshot.json records beside it, and a served file (served/forms.ts ServedFile), each
+ * the derived runtime facts snapshot.json records beside it, a meta.json's meta (deploy/render/folder.ts
+ * MigrationMeta), and a served file (served/forms.ts ServedFile), each
  * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapeOf). So a change
  * of what a file holds fails this test until the constant states the new shape in the same change, and every file of
  * the old shape is refused by its format.
@@ -37,7 +38,7 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 				kind: "second-implementation",
 				name: "the TypeScript checker's resolution of each file's type over the engine's project (test/support/record-shape.ts)"
 			},
-			box: "what a committed snapshot's files hold and a served file, over the engine's project as it stands",
+			box: "what a committed snapshot's files hold, a meta.json's meta and a served file, over the engine's project as it stands",
 			kept: [],
 			kills: [
 				{

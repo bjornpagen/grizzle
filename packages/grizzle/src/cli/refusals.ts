@@ -125,6 +125,7 @@ export const refusalText = {
 		fix: "restore them from git"
 	},
 	snapshotFormat: formatRefusal.snapshot,
+	metaFormat: formatRefusal.meta,
 	unreadableMeta: {
 		problem: "meta.json does not decode as a migration's meta.json, or names another schema",
 		fix: "restore it from git"

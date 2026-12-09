@@ -25,6 +25,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { type LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
@@ -659,12 +660,16 @@ const faultGen = (meta: MigrationMeta): Gen<Fault> => {
 }
 
 /**
- * A meta.json edited by hand: the faulted value in place of the meta, under the seal grizzle wrote for the original,
- * null among its faults.
+ * A meta.json edited by hand: the faulted value in place of the meta, under this grizzle's format and the seal grizzle
+ * wrote for the original, null among its faults.
  */
 export const handEdited = (meta: MigrationMeta, value: unknown): string =>
 	jsonText(
-		trusted<Json>({ meta: value, seal: succeeded(metaSeal(meta), "the original meta's seal") })
+		trusted<Json>({
+			[formatKey]: formatOf.meta,
+			meta: value,
+			seal: succeeded(metaSeal(meta), "the original meta's seal")
+		})
 	)
 
 export const faultedMeta = (meta: MigrationMeta, fault: Fault): unknown => {

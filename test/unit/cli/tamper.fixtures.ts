@@ -20,7 +20,9 @@ import { committedInstallations } from "#cli/committed.ts"
 import { type ChainBreak, CliError, type CliStage, type TreeRefused } from "#cli/errors.ts"
 import { checkFiles } from "#cli/files-check.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import type { Json } from "#compiler/core/canonical.ts"
+import { everyProperty, type Json } from "#compiler/core/canonical.ts"
+import { digest } from "#compiler/core/fingerprint.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
@@ -58,6 +60,8 @@ export type Kind =
 	| "meta.json malformed"
 	| "meta.json of another schema"
 	| "meta.json source edited"
+	| "meta.json of the format before"
+	| "meta.json relabelled with this format"
 	| "a fork, a custom folder first"
 	| "a fork, a draft second"
 	| "stray file"
@@ -75,6 +79,8 @@ export const kinds: Arr.NonEmptyReadonlyArray<Kind> = [
 	"meta.json malformed",
 	"meta.json of another schema",
 	"meta.json source edited",
+	"meta.json of the format before",
+	"meta.json relabelled with this format",
 	"a fork, a custom folder first",
 	"a fork, a draft second",
 	"stray file",
@@ -156,6 +162,7 @@ type TreeKind = TreeRefused["fault"]["kind"]
  */
 type Named =
 	| { readonly tag: "SnapshotForeign"; readonly schemaName: string }
+	| { readonly tag: "MetaFormat"; readonly folder: string }
 	| {
 			readonly tag: "ChainRefused"
 			readonly fault: Extract<BreakKind, "misnamed" | "unreadableMeta" | "brokenChain" | "diverged">
@@ -262,6 +269,8 @@ const namedOf = (reason: CliError["reason"]): Named => {
 	switch (reason._tag) {
 		case "SnapshotForeign":
 			return { tag: reason._tag, schemaName: reason.found.schemaName }
+		case "MetaFormat":
+			return { tag: reason._tag, folder: reason.folder }
 		case "ChainRefused":
 			return brokenAt(reason.fault)
 		case "TreeRefused":
@@ -492,6 +501,34 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 					named: { tag: "ChainRefused", fault: "brokenChain", folder: newest },
 					finding: { kind: "brokenChain", where: newestMeta }
 				}
+				return tampered
+			}
+			case "meta.json of the format before":
+			case "meta.json relabelled with this format": {
+				const text = yield* fs.readFileString(meta)
+				const read = succeeded(decodeMeta(chunked(text)))
+				/** The seal the format before wrote, under the domain `meta`, which names no format. */
+				const seal = succeeded(digest("meta", read, everyProperty), "the earlier seal")
+				const relabelled = c.kind === "meta.json relabelled with this format"
+				yield* fs.writeFileString(
+					meta,
+					jsonText(
+						trusted<Json>(
+							relabelled ? { [formatKey]: formatOf.meta, meta: read, seal } : { meta: read, seal }
+						)
+					)
+				)
+				const tampered: Tampered = relabelled
+					? {
+							stage: "snapshot",
+							named: { tag: "ChainRefused", fault: "unreadableMeta", folder: newest },
+							finding: { kind: "unreadableMeta", where: newestMeta }
+						}
+					: {
+							stage: "format",
+							named: { tag: "MetaFormat", folder: newest },
+							finding: { kind: "metaFormat", where: newestMeta }
+						}
 				return tampered
 			}
 			case "a fork, a custom folder first": {
@@ -748,7 +785,9 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			const seal = succeeded(metaSeal(original), "the drafted meta's seal")
 			yield* fs.writeFileString(
 				meta,
-				jsonText(trusted<Json>({ meta: editedMeta(original, edit, e), seal }))
+				jsonText(
+					trusted<Json>({ [formatKey]: formatOf.meta, meta: editedMeta(original, edit, e), seal })
+				)
 			)
 			const spec = yield* Effect.orDie(specConfig(ws))
 			const read = yield* resolvedConfig(defineConfig(spec), `${ws}/${configName}`)

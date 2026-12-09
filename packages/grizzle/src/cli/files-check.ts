@@ -34,21 +34,25 @@ import type {
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**
- * A refusal a finding is of: any of the refusal table's but an edited literal pack's and a snapshot of another format's,
- * which carry their own facts.
+ * A refusal a finding is of: any of the refusal table's but an edited literal pack's and a snapshot's or a meta.json's
+ * of another format, which carry their own facts.
  */
-export type PlainKind = Exclude<keyof typeof refusalText, "literalPack" | "snapshotFormat">
+export type PlainKind = Exclude<
+	keyof typeof refusalText,
+	"literalPack" | "snapshotFormat" | "metaFormat"
+>
 
 /**
  * What a finding is: a refusal of the table; an edited literal pack, with the statement of its file that states it,
- * counted from 1, and its fault (physical/ddl/literal.ts PackFault); or a snapshot.json of another format than this
- * grizzle's, with what it records and the format this grizzle reads (errors.ts SnapshotFormat).
+ * counted from 1, and its fault (physical/ddl/literal.ts PackFault); or a snapshot.json or a meta.json of another
+ * format than this grizzle's, with what it records and the format this grizzle reads (errors.ts SnapshotFormat,
+ * MetaFormat).
  */
 type FindingOf =
 	| { readonly kind: PlainKind }
 	| { readonly kind: "literalPack"; readonly statement: number; readonly fault: PackFault }
 	| {
-			readonly kind: "snapshotFormat"
+			readonly kind: "snapshotFormat" | "metaFormat"
 			readonly recorded: RecordedFormat
 			readonly expected: string
 	  }
@@ -79,7 +83,7 @@ export type CheckFinding = FindingOf & {
  *   file not named `NN-<words>.sql` or two files of one ordinal, a statement that controls the transaction, or a
  *   `-- grizzle: no-transaction` marker below a file's first line, where it means nothing;
  * - an unreadable snapshot.json or meta.json: a snapshot that does not decode, or of another schema, and a meta.json
- *   that does not read or names another schema;
+ *   that does not read or names another schema; and either of another format than this grizzle's, or of none;
  * - a broken chain: a folder whose source is not the previous folder's target (the empty snapshot's for the first), or
  *   a newest target that is not snapshot.json's;
  * - an unresolved placeholder, in any folder: `migrate` refused it before the folder ran and refuses an applied file
@@ -241,6 +245,17 @@ const checkTree = Effect.fn("checkTree")(function* (
 		}
 		const m = folder.meta
 		switch (m.kind) {
+			case "format":
+				findings.push({
+					schema: schema.declared,
+					kind: "metaFormat",
+					recorded: m.recorded,
+					expected: m.expected,
+					where: path(folder.name, "meta.json"),
+					problem: `${refusalText.metaFormat.problem}: ${recordedFormatText(m.recorded, m.expected)}`,
+					fix: refusalText.metaFormat.fix
+				})
+				break
 			case "unreadable":
 			case "foreign":
 				at("unreadableMeta", path(folder.name, "meta.json"), refusalText.unreadableMeta.problem)
@@ -251,7 +266,7 @@ const checkTree = Effect.fn("checkTree")(function* (
 			case "sound":
 				break
 		}
-		if (m.kind !== "unreadable" && m.meta.kind === "drafted") {
+		if (m.kind !== "format" && m.kind !== "unreadable" && m.meta.kind === "drafted") {
 			for (const d of lossDecisions(m.meta.record, folder.files)) {
 				if (d.kind === "unresolved") {
 					at(

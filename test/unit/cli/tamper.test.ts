@@ -6,7 +6,8 @@
  * oldest folder where the tampering applies to either: the snapshot's files replaced by another schema's or removed,
  * or manifest.json removed from beside snapshot.json; a folder renamed out of `<YYYYMMDDHHMMSS>_<name>`, removed, or
  * holding a directory; a meta.json removed, malformed, naming another schema, or breaking the chain (a source that is
- * no previous target); a fork, a second folder at a folder's second as two lines of work on one chain draft it, a custom
+ * no previous target), one as the format before this grizzle's wrote it (no format, sealed under the domain `meta`),
+ * or that one relabelled with this grizzle's format under its seal; a fork, a second folder at a folder's second as two lines of work on one chain draft it, a custom
  * migration of the chain before the folder sorting first, whose source is its target, so its links alone would pass it,
  * or a copy of the folder under a name sorting after it; a stray file beside the folders; two parts of manifest.json beside the whole file, or a
  * migration file renamed as a lone part of itself, neither a layout generate writes (deploy/render/parts.ts laidOutFiles). Every
@@ -14,7 +15,9 @@
  *
  * - **generate refuses by the entry's reason:** `grizzle generate` is refused, its CliError's reason the one the
  *   directory's reading gives the tampering, by its tag and the fields that name the entry (cli/files.ts TreeRefused,
- *   cli/committed.ts SnapshotForeign and ChainRefused), and the directory is byte for byte as it was.
+ *   cli/committed.ts SnapshotForeign, MetaFormat and ChainRefused), and the directory is byte for byte as it was: a
+ *   meta.json of another format at the stage format, its fix the installation drafted afresh, and one relabelled with
+ *   this format under another format's seal as a hand edit is, at the stage snapshot.
  * - **check reports the entry:** `grizzle check` exits 1, and its findings (cli/check.ts check) hold the one the
  *   tampering is, by its kind and where it lies.
  *
@@ -85,7 +88,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:7fff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:7fff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
 					"under the fork check dropped (its kill), shrunk in 17 candidates: two folders at one second, the first a custom migration of the empty chain, 19700101000000_a beside 19700101000000_init, whose source is its target, so the chain links and generate drafted on the forked chain",
@@ -130,6 +133,24 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 					"\t\tif (whole.has(name) || ordered.length < 2 || ordered.some((p, i) => p.number !== i + 1)) {",
 				replacement: "\t\tif (whole.has(name) || ordered.some((p, i) => p.number !== i + 1)) {",
 				why: "A lone part is read as its file whole, so a migration file renamed as one is read as the file and nothing is refused."
+			},
+			{
+				file: "packages/grizzle/src/adapter/boundary/meta.ts",
+				original: '\tif (!isFormatOf("meta", file[formatKey])) {',
+				replacement: "\tif (false) {",
+				why: "A meta.json of another format is read as far as its seal, which refuses the one the format before wrote as a hand edit: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git, where it is a format this grizzle drafts afresh."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: `\tdigest(\`meta-\${formatOf.meta}\`, meta, everyProperty)`,
+				replacement: '\tdigest("meta", meta, everyProperty)',
+				why: "The seal is digested under a domain that names no format, as the format before sealed it: that meta.json relabelled with this grizzle's format reads as this format's meta, and generate drafts from it."
+			},
+			{
+				file: "packages/grizzle/src/cli/committed.ts",
+				original: '\treturn reason._tag === "ArtifactFormat"',
+				replacement: "\treturn false",
+				why: "A meta.json of another format is folded back into an unreadable one: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git."
 			}
 		]
 	})

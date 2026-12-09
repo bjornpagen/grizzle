@@ -1,8 +1,9 @@
 /**
  * The format of every file grizzle writes and reads back: a committed snapshot's two files (snapshot.json records it,
- * and the seal manifest.json carries digests under it) and a served file. What each file holds is its shape, the digest
- * of its type (recordShapes), and the format each file records is this number and that shape (formatOf), so a change of
- * what any of the files holds is a change of this format, made in the same change as its shape's.
+ * and the seal manifest.json carries digests under it), a migration folder's meta.json (which records it, and its seal
+ * digests the meta under it) and a served file. What each file holds is its shape, the digest of its type
+ * (recordShapes), and the format each file records is this number and that shape (formatOf), so a change of what any
+ * of the files holds is a change of this format, made in the same change as its shape's.
  *
  * grizzle reads exactly this format. A file of any other format, or of none, is refused before anything of it is read,
  * never read in part or converted, and nothing of another format is carried forward: no command reads another format's
@@ -11,15 +12,18 @@
  * (`grizzle uninstall`), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
  * init migration `grizzle migrate` installs; a served file is written again by `grizzle generate`.
  *
- * @formatConstant grizzle's artifact format: 10
+ * @formatConstant grizzle's artifact format: 11
  */
-export const artifactFormat = 10
+export const artifactFormat = 11
 
-/** The member of a snapshot.json or a served file that records its format (artifactFormat). */
+/** The member of a snapshot.json, a meta.json or a served file that records its format (artifactFormat). */
 export const formatKey = "format"
 
-/** The files that record their format: a committed snapshot, by its snapshot.json, and a login's served file. */
-export const formattedFiles = ["snapshot", "served"] as const
+/**
+ * The files that record their format: a committed snapshot, by its snapshot.json, a migration folder, by its
+ * meta.json, and a login's served file.
+ */
+export const formattedFiles = ["snapshot", "meta", "served"] as const
 
 /** A file that records its format (formattedFiles). */
 export type FormattedFile = (typeof formattedFiles)[number]
@@ -27,7 +31,8 @@ export type FormattedFile = (typeof formattedFiles)[number]
 /**
  * The shape of what each file grizzle reads back holds: the SHA-256 digest of the structure of its type, a committed
  * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record its seal holds and the derived
- * runtime facts snapshot.json records beside it, a served file's served/forms.ts ServedFile, every object, member and
+ * runtime facts snapshot.json records beside it, a meta.json's the meta it seals (deploy/render/folder.ts
+ * MigrationMeta), a served file's served/forms.ts ServedFile, every object, member and
  * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
  * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
@@ -39,21 +44,26 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * TypeError: Cannot read properties of undefined (reading 'map')). A snapshot's shape at 07be658d was its record's
  * alone (DeploySnapshot), which reaches none of the derived facts, so a change of one changed no format, and a served
  * compile read a snapshot.json written before it as holding the new fact (the shell's adapter/served/compile.ts reads
- * `derived.borrows`).
+ * `derived.borrows`). A meta.json recorded no format before format 11, so one of any grizzle was read as this one's
+ * whenever its seal held: a loss recorded with the `kind` its losses carried before 823e7e2d (render/folder.ts
+ * MetaLosses) was read as this grizzle's loss.
  *
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "e00c18b8fd000e77b51108cb6e6eb1b4e210e082371daf50e6ba68b4842789db",
+	meta: "673110c2f92dbe62c8160235f990423684e02c807c33c0396cea77539461997f",
 	served: "0d0ca0e50bd0a15595a3c60dfa0c3f3c7bc4c2d79e86c4b9cc52f759fc48ce5a"
 }
 
 /**
  * The format each formatted file records: this grizzle's format and its shape (recordShapes), `<format>:<shape>`. A
- * committed snapshot's seal digests its record under it (build.ts snapshotSeal).
+ * committed snapshot's seal digests its record under it (deploy/snapshot/read.ts snapshotSeal), and a meta.json's its
+ * meta (deploy/render/folder.ts metaSeal).
  */
 export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,
+	meta: `${artifactFormat}:${recordShapes.meta}`,
 	served: `${artifactFormat}:${recordShapes.served}`
 }
 
@@ -76,19 +86,27 @@ export const recordedFormat = (value: unknown): RecordedFormat =>
 /** How a served file of another format is put right, which a served file out of date shares: write it again. */
 export const servedFileFix = "run grizzle generate, which writes the served file again"
 
+/** How an installation of another format is put right, a committed snapshot's or a meta.json's: purge and regenerate. */
+const purgeAndRegenerate =
+	"purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
+
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text the engine's readers
- * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, served/json.ts
- * servedFile for a served file) and the command line prints (the shell's cli/refusals.ts): purge and regenerate. No
- * grizzle converts a committed snapshot of another format: its installation is dropped and drafted afresh by this
- * grizzle; a served file is written again.
+ * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, the shell's
+ * boundary/meta.ts decodeMeta for a meta.json, served/json.ts servedFile for a served file) and the command line prints
+ * (the shell's cli/refusals.ts): purge and regenerate. No grizzle converts a committed snapshot or a meta.json of
+ * another format: its installation is dropped and drafted afresh by this grizzle; a served file is written again.
  */
 export const formatRefusal: {
 	readonly [F in FormattedFile]: Readonly<{ problem: string; fix: string }>
 } = {
 	snapshot: {
 		problem: "snapshot.json records another format than this grizzle's",
-		fix: "purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
+		fix: purgeAndRegenerate
+	},
+	meta: {
+		problem: "meta.json records another format than this grizzle's",
+		fix: purgeAndRegenerate
 	},
 	served: {
 		problem: "the served file records another format than this grizzle's",

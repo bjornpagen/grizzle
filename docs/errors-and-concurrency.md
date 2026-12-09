@@ -460,7 +460,7 @@ that refusal's.
 | `Refused`                                       | the `refusal`, a rule the type errors name too, in their words                                           |
 | `MalformedDescription`                          | the rule `what` your schema or program breaks                                                            |
 | `MalformedArtifact`                             | what grizzle reads back (the snapshot, a migration folder or its meta.json, the ledger's rows) malformed at the path `at` |
-| `ArtifactFormat`                                | a committed snapshot or a served file, `artifact`, of another format than this grizzle's, `expected`: `recorded`, what its `format` member holds, `{ kind: "none" }` or `{ kind: "recorded", text }` |
+| `ArtifactFormat`                                | a committed snapshot, a migration's `meta.json` or a served file, `artifact`, of another format than this grizzle's, `expected`: `recorded`, what its `format` member holds, `{ kind: "none" }` or `{ kind: "recorded", text }` |
 | `UnsupportedOperation`, `UnsupportedLawFamily`  | a `capability` grizzle lacks, such as a parameter's value of a pattern no stored field declares, naming the parameter and the pattern ([Limits](limits.md#limits)) |
 | `ResourceBound`                                 | its `bound`                                                                                              |
 | `OutsideRole`                                   | the `role` and the `access` it doesn't hold                                                              |

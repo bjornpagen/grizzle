@@ -66,6 +66,7 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "DraftInputUnread":
 		case "SnapshotUnreadable":
 		case "SnapshotFormat":
+		case "MetaFormat":
 		case "SnapshotForeign":
 		case "ChainRefused":
 		case "RosterReordered":

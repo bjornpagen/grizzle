@@ -485,9 +485,10 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  * - `MalformedDescription`: the user's schema or program value is malformed: `what` is the rule it breaks, with the
  *   facts it names (core/causes.ts Malformation).
  * - `MalformedArtifact`: what grizzle reads back (Artifact) is malformed at `at`: `what` is the rule it breaks.
- * - `ArtifactFormat`: a file grizzle reads back, a committed snapshot or a served file (core/format.ts FormattedFile),
- *   records another format than this grizzle's, `expected`, or none: `recorded`, what it records, refused at its
- *   format member before anything else of it is read, its fix the file's own (core/format.ts formatRefusal).
+ * - `ArtifactFormat`: a file grizzle reads back, a committed snapshot, a migration's meta.json or a served file
+ *   (core/format.ts FormattedFile), records another format than this grizzle's, `expected`, or none: `recorded`, what
+ *   it records, refused at its format member before anything else of it is read, its fix the file's own
+ *   (core/format.ts formatRefusal).
  * - `UnsupportedOperation`: a capability the compiler does not have, `capability`. A new diagnostic for a missing
  *   capability is one; no variant is added for it.
  * - `UnsupportedLawFamily`: a law of a family the compiler does not lower, `capability`.

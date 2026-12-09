@@ -183,7 +183,7 @@ export const findingsOf = (p: Planted, layout: Layout): ReadonlyArray<Finding> =
 		...(p.folderName
 			? ([
 					{ kind: "folderName", entry: `${schemaDir}/draft` },
-					{ kind: "unreadableMeta", entry: `${schemaDir}/draft/${metaFileName}` }
+					{ kind: "metaFormat", entry: `${schemaDir}/draft/${metaFileName}` }
 				] as const)
 			: [])
 	]

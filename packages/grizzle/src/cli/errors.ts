@@ -45,6 +45,8 @@ import type { LiveGap } from "#compiler/plan/serve.ts"
  * - `filesystem`: the migrations directory could not be read or written, or holds what no generator wrote;
  * - `snapshot`: a schema's committed snapshot.json is not the generator's (edited, or of another schema), or it and the
  *   schema's folders disagree, so neither a draft nor an apply could continue the chain;
+ * - `format`: a schema's committed snapshot.json, or a folder's meta.json, records another format than this grizzle's,
+ *   or none (core/format.ts formatOf), which no grizzle converts: the installation is purged and drafted afresh;
  * - `codes`: a roster declares its handles out of the order of the codes the committed snapshot records for them, so
  *   no draft could keep every stored code's meaning;
  * - `generate`: the compiler refused the schema, its logins' workloads or the draft, or a login's served workload.
@@ -734,6 +736,23 @@ export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
 }
 
 /**
+ * The meta.json of the folder `folder` of `schema` in `directory` records another format than this grizzle's,
+ * `expected`, or none: `recorded`, what it records (boundary/meta.ts decodeMeta, ArtifactFormat). Nothing else of it
+ * is read, and no grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
+ */
+export class MetaFormat extends Data.TaggedError("MetaFormat")<{
+	readonly schema: string
+	readonly directory: string
+	readonly folder: string
+	readonly recorded: RecordedFormat
+	readonly expected: string
+}> {
+	override get message(): string {
+		return `${this.directory}/${this.folder}: ${formatRefusal.meta.problem}: ${recordedFormatText(this.recorded, this.expected)}`
+	}
+}
+
+/**
  * The snapshot.json in `directory` is the snapshot of another schema: of the declared schema `found.schemaName` in the
  * PostgreSQL schema `found.schema`, not of `schema` in `ident`.
  */
@@ -936,6 +955,7 @@ type CliReason =
 	| DraftInputUnread
 	| SnapshotUnreadable
 	| SnapshotFormat
+	| MetaFormat
 	| SnapshotForeign
 	| ChainRefused
 	| RosterReordered
@@ -971,6 +991,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	DraftInputUnread: "filesystem",
 	SnapshotUnreadable: "snapshot",
 	SnapshotFormat: "format",
+	MetaFormat: "format",
 	SnapshotForeign: "snapshot",
 	ChainRefused: "snapshot",
 	RosterReordered: "codes",
