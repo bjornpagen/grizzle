@@ -53,7 +53,7 @@ import {
 	type InputFeature,
 	lossFiles,
 	marked,
-	type PartialFolder,
+	type PartialCase,
 	partialOf,
 	planCases,
 	planSituations,
@@ -358,7 +358,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				const notes: Array<PlanFeature> = []
 				/** Whether a redraft fails to record a completed file of the partial folder as it ran: one ran with a
 				 * statement no draft records, or holds a loss its reviewer left commented. */
-				const unrecorded = (p: PartialFolder): boolean => {
+				const unrecorded = (p: PartialCase): boolean => {
 					const drafted = defined(chain[p.index], "the partial folder").folder
 					const losses = lossFiles(drafted)
 					return (

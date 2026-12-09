@@ -1073,7 +1073,7 @@ export interface LedgerFileRow {
 }
 
 /** A recorded file: the SQL file of its ordinal that completed, and the digest of the text that ran. */
-export interface RecordedFile {
+interface RecordedFile {
 	readonly ordinal: number
 	readonly file: string
 	readonly digest: string

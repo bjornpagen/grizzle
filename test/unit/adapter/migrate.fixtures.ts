@@ -1234,7 +1234,7 @@ export const recordedOf = (
  * A case's partial folder, resolved: its index, how many of its files completed, the draft its rows record, its
  * recorded file count, and the completed file that ran with a statement no draft records, by index.
  */
-export interface PartialFolder {
+export interface PartialCase {
 	readonly index: number
 	readonly recorded: number
 	readonly draft: PartialDraft
@@ -1242,7 +1242,7 @@ export interface PartialFolder {
 	readonly extra: Option.Option<number>
 }
 
-export const partialOf = (c: PlanCase): PartialFolder | undefined => {
+export const partialOf = (c: PlanCase): PartialCase | undefined => {
 	const p = c.partial
 	if (p.kind === "none") {
 		return undefined
@@ -1258,7 +1258,7 @@ export const partialOf = (c: PlanCase): PartialFolder | undefined => {
 
 /** The partial folder's rows as its draft records them, from the record `rows` of the draft that started it, a folder
  * of `holds` files. */
-export const underDraft = (p: PartialFolder, rows: FolderRecord, holds: number): PartialRecord => {
+export const underDraft = (p: PartialCase, rows: FolderRecord, holds: number): PartialRecord => {
 	const files = p.files === "one more" ? holds + 1 : holds
 	const draft = p.draft
 	return draft.kind === "its own"

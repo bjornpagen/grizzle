@@ -27,7 +27,7 @@ export const ledgerFilesId = 5
 export const ledger = ["__ledger", "__ledger_files"] as const
 
 /** Whether the relation `relation` is a table of the ledger. */
-export const isLedger = (relation: number): boolean =>
+const isLedger = (relation: number): boolean =>
 	relation === ledgerFoldersId || relation === ledgerFilesId
 
 /** Every relation's columns: its key `id`, and `g`, the routed table's routed column. */
