@@ -125,9 +125,15 @@ export {
 export type { Installation } from "#compiler/physical/install/compile.ts"
 export { noAdvice } from "#compiler/sql/advice.ts"
 export {
+	type InstallationMap,
+	installationMapOf,
 	type InstalledIdentifier,
 	installationOver,
-	installedIdentifiersOf
+	installedIdentifiersOf,
+	type MappedConstraint,
+	type MappedFunction,
+	type MappedIdentity,
+	type MappedTable
 } from "#compiler/program/install.ts"
 export {
 	accessDrift,

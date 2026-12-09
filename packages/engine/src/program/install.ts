@@ -9,8 +9,10 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { KeyLedger, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { compareIdentities, type Identity } from "#compiler/core/identity.ts"
-import type { IdentityKind } from "#compiler/core/ids.ts"
+import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, silentPhases } from "#compiler/core/phase.ts"
+import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
 import { undischargedLaws } from "#compiler/laws/model/model.ts"
 import {
 	admittedSettings,
@@ -28,6 +30,7 @@ import {
 } from "#compiler/physical/install/plan.ts"
 import { lawModel } from "#compiler/program/laws.ts"
 import { type Owned, type OwnedRelation, wholeViewOf } from "#compiler/schema/own.ts"
+import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
 /**
@@ -153,4 +156,160 @@ export const installedIdentifiersOf = (schema: AnySchema): ReadonlyArray<Install
 	return [...distinct.values()]
 		.toSorted(compareIdentities)
 		.map((i) => Object.freeze({ identifier: i.identifier, display: i.display }))
+}
+
+/**
+ * What an installed object is, by the identity it is named for (core/identity.ts): its kind, as the naming door mints
+ * it (core/ids.ts IdentityKind: `table` for a relation's table, `head` and `unitHead` for a clock's or a unit's head,
+ * `ruleLog` for the rule judge's log, `ruleJudge`, `ruleCapture`, `storedUpkeep`, `clockGuard` and so on), and what it
+ * spells out (`display`: "relation Graded", "head table of unit Learner").
+ */
+export interface MappedIdentity {
+	readonly kind: IdentityKind
+	readonly display: string
+}
+
+/**
+ * A constraint of an installed table, by its name, and each law a violation of it reports: `native`, an object
+ * PostgreSQL holds on the table and checks itself (a key, a CHECK, a foreign key, a unique index, a seal trigger); or
+ * `judged`, a rule's name on a table it reads, which the rule judge decides at COMMIT and no object of PostgreSQL's
+ * holds (laws/model/model.ts TableConstraintLaw `trigger`).
+ */
+export interface MappedConstraint {
+	readonly kind: "native" | "judged"
+	readonly constraint: string
+	readonly laws: ReadonlyArray<LawId>
+}
+
+/**
+ * An installed table, a stored derived relation's and the rule judge's log among them: its PostgreSQL schema and name,
+ * which a measure and a plan name it by, what it is (MappedIdentity), and every constraint and constraint trigger the
+ * law model and the installer give it, by name in code-unit order, with the laws each discharges.
+ */
+export interface MappedTable extends MappedIdentity {
+	readonly schema: string
+	readonly table: string
+	readonly constraints: ReadonlyArray<MappedConstraint>
+}
+
+/**
+ * An installed function or constant: its PostgreSQL schema and name, what it is (MappedIdentity), and the advice it
+ * plans its statements under, a PL/pgSQL function's (sql/advice.ts), none for one PostgreSQL inlines or an
+ * application declares.
+ */
+export interface MappedFunction extends MappedIdentity {
+	readonly schema: string
+	readonly function: string
+	readonly advice: { readonly kind: "advised"; readonly advice: string } | { readonly kind: "none" }
+}
+
+/**
+ * An installation as data (installationMapOf): its tables and its functions, each by schema then name in code-unit
+ * order.
+ */
+export interface InstallationMap {
+	readonly tables: ReadonlyArray<MappedTable>
+	readonly functions: ReadonlyArray<MappedFunction>
+}
+
+/** The name an object of `name` takes in an InstallationMap's order: its schema, then its name. */
+const mapKey = (name: ObjectName): string => `${name.schema}\u0000${name.name}`
+
+/**
+ * installationMapOf(schema): the fresh installation of a schema built by schema(...) or schema.extend as data, compiled
+ * as installedIdentifiersOf compiles it: each table its statements create (a relation's, a stored derived relation's,
+ * a head's, the rule judge's log, the live source's secret) and each of the deployment's bookkeeping tables in its root
+ * schema (deploy/ledger/ledger.ts bookkeepingTables: the migrations ledger, its files and head, the drift proofs), with
+ * what it is and the laws each of its constraints and constraint
+ * triggers discharges (physical/install/plan.ts constraintLaws); and each function and constant, with what it is and its
+ * advice. A test or a budget names what a measure or a plan touched by it (adapter/served/measure.ts names a table by
+ * its schema and name), never by an object's COMMENT or a pattern of its name. It throws CompileError for a value
+ * lawsOf refuses and for a schema whose installation does not compile.
+ */
+export const installationMapOf = (schema: AnySchema): InstallationMap => {
+	const installation = orThrow(
+		Result.flatMap(lawModel(schema, "installationMapOf"), (model) => {
+			const options = installOptions(model.owned)
+			return Result.flatMap(basisOf(model, options.codes), (basis) =>
+				installationOver(basis, options, silentPhases)
+			)
+		})
+	)
+	const identities = new Map<string, Identity<IdentityKind>>([
+		...installation.identities.map((i) => [i.identifier, i] as const),
+		...bookkeepingTables.map((b) => [b.name, b.identity] as const)
+	])
+	const what = (name: ObjectName): MappedIdentity => {
+		const named = identities.get(name.name)
+		if (named === undefined) {
+			return defect(`an identity the installation names ${name.schema}.${name.name} for`)
+		}
+		return { kind: named.kind, display: named.display }
+	}
+	const constraints = new Map<string, Array<MappedConstraint>>()
+	for (const entry of installation.constraintLaws) {
+		switch (entry.kind) {
+			case "constraint":
+			case "trigger": {
+				const of = constraints.get(entry.owner) ?? []
+				of.push({
+					kind: entry.kind === "constraint" ? "native" : "judged",
+					constraint: entry.name,
+					laws: entry.laws.map((l) => l.law)
+				})
+				constraints.set(entry.owner, of)
+				break
+			}
+			case "domainConstraint":
+			case "unstoredDomainConstraint":
+				break
+		}
+	}
+	const tables: Array<MappedTable> = []
+	const functions: Array<MappedFunction> = []
+	const table = (name: ObjectName): void => {
+		tables.push({
+			...what(name),
+			schema: name.schema,
+			table: name.name,
+			constraints: (constraints.get(name.name) ?? []).toSorted((a, b) =>
+				compareStrings(a.constraint, b.constraint)
+			)
+		})
+	}
+	const fn = (name: ObjectName, advice: MappedFunction["advice"]): void => {
+		functions.push({ ...what(name), schema: name.schema, function: name.name, advice })
+	}
+	for (const statement of installation.statements) {
+		if (statement.kind === "createTable" || statement.kind === "createJudgeLog") {
+			table(statement.table)
+		} else if (statement.kind === "createStoredTable") {
+			table(statement.name)
+		} else if (statement.kind === "createLiveSecret") {
+			table(statement.table)
+		} else if (statement.kind === "createFunction") {
+			fn(
+				statement.name,
+				statement.language === "plpgsql"
+					? { kind: "advised", advice: statement.advice }
+					: { kind: "none" }
+			)
+		} else if (statement.kind === "createConstant" || statement.kind === "createDeclaredFunction") {
+			fn(statement.name, { kind: "none" })
+		}
+	}
+	for (const bookkeeping of bookkeepingTables) {
+		table({ schema: installation.names.schema, name: bookkeeping.name })
+	}
+	const byName =
+		<T extends { readonly schema: string }>(of: (t: T) => string) =>
+		(a: T, b: T) =>
+			compareStrings(
+				mapKey({ schema: a.schema, name: of(a) }),
+				mapKey({ schema: b.schema, name: of(b) })
+			)
+	return Object.freeze({
+		tables: Object.freeze(tables.toSorted(byName((t) => t.table))),
+		functions: Object.freeze(functions.toSorted(byName((f) => f.function)))
+	})
 }

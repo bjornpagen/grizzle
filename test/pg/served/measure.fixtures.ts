@@ -21,7 +21,7 @@ const Graded = relation("Graded", { child: int4, n: int4, score: int4 }, ["child
  * Graded an Attempt's: a containment in a mutable relation, which grizzle judges at COMMIT by a probe of the contained
  * key per written row, no native foreign key's check at its statement.
  */
-const schemaOf = (name: string) =>
+export const schemaOf = (name: string) =>
 	schema(
 		name,
 		[Attempt, Graded],

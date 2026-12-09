@@ -7,7 +7,8 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import {
@@ -558,19 +559,21 @@ export const headTable = (schema: string): CreateTable => ({
  * snapshot manifest in a schema (its CREATE TABLE with its key, its foreign keys and its PUBLIC revoke).
  */
 export interface BookkeepingTable {
+	readonly identity: Identity<IdentityKind>
 	readonly name: string
 	readonly object: (schema: string) => PhysicalObject<ManifestStatement>
 }
 
-/** The bookkeeping table named `name`, `created` in a schema with its foreign keys `references` there, its object
+/** The bookkeeping table named for `named`, `created` in a schema with its foreign keys `references` there, its object
  * theirs (bookkeepingObject), the enforcement of `of`. */
 const bookkeepingTable = (
-	name: string,
+	named: Identity<IdentityKind>,
 	created: (schema: string) => CreateTable,
 	references: (schema: string) => ReadonlyArray<ManifestAlterTable>,
 	of: string
 ): BookkeepingTable => ({
-	name,
+	identity: named,
+	name: identifierOf(named),
 	object: (schema) => bookkeepingObject(created(schema), references(schema), of)
 })
 
@@ -583,9 +586,9 @@ const bookkeepingTable = (
  * the live source publishes its folders and files) is the ledger's.
  */
 export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
-	bookkeepingTable(ledgerTableName, ledgerTable, () => [], "the migrations ledger"),
+	bookkeepingTable(identity.ledger(), ledgerTable, () => [], "the migrations ledger"),
 	bookkeepingTable(
-		ledgerFilesTableName,
+		identity.ledgerFiles(),
 		filesTable,
 		(schema) => [
 			folderReference(schema, filesName(schema), identifierOf(identity.ledgerFilesFolder()))
@@ -593,14 +596,14 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 		"the migrations ledger's files"
 	),
 	bookkeepingTable(
-		ledgerHeadTableName,
+		identity.ledgerHead(),
 		headTable,
 		(schema) => [
 			folderReference(schema, headName(schema), identifierOf(identity.ledgerHeadFolder()))
 		],
 		"the migrations ledger's head"
 	),
-	bookkeepingTable(proofsTableName, proofsTable, () => [], "the drift check's proofs")
+	bookkeepingTable(identity.proofs(), proofsTable, () => [], "the drift check's proofs")
 ]
 
 /** SELECT on the ledger for every login's role, in Publish, the grantees in the order given (login name order); none

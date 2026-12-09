@@ -8,8 +8,9 @@
  * realizedQueriesOf counts them for one call as it ran; indexesOf
  * reads each index a plan names, its key columns and why the installation holds it, from the snapshot. The host's
  * readings of a schema, each compiling it, are here too: lawsOf, lawsByStatement, lawIdOf and constraintNamesOf, which
- * read its laws, their identities and their installed names, installedIdentifiersOf, every PostgreSQL identifier its installation names an object
- * by, and insertPreview, factsDecoder, rowEvaluator, codecText and rowText (adapter/public/host.ts), which read its
+ * read its laws, their identities and their installed names, installedIdentifiersOf, every PostgreSQL identifier its
+ * installation names an object by, installationMapOf, its installation's tables and functions as data, each with what
+ * it is and its constraints' laws or its advice, and insertPreview, factsDecoder, rowEvaluator, codecText and rowText (adapter/public/host.ts), which read its
  * rows and its values as PostgreSQL would, sending no SQL. And assembled, the runtime's own assembly of a single
  * statement's units (runtime/write/parted.ts), the one function a served file's parted statement becomes the text and
  * placeholders a call sends by: a test or a budget that measures a served statement reads it through this export, never
@@ -67,4 +68,13 @@ export {
 	type Unevaluated,
 	type ValueRefused
 } from "#compiler/plan/common.ts"
-export { type InstalledIdentifier, installedIdentifiersOf } from "#compiler/plan/migration.ts"
+export {
+	type InstallationMap,
+	installationMapOf,
+	type InstalledIdentifier,
+	installedIdentifiersOf,
+	type MappedConstraint,
+	type MappedFunction,
+	type MappedIdentity,
+	type MappedTable
+} from "#compiler/plan/migration.ts"
