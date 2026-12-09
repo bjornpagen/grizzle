@@ -363,30 +363,38 @@ export interface RelationLaws {
 	readonly named: boolean
 }
 
+/** The guards a unique object's two facts must both meet: none for a key over every fact. */
+export const guardsOf = (u: UniqueObject | PrimaryKeyObject): ReadonlyArray<UniqueGuard> =>
+	u.kind === "key" ? [] : u.within
+
 /**
  * Whether the object `w` holds apart every two facts `u` holds apart: neither is a range object, `u` compares every
  * field `w` compares, and holds every fact `w` holds, its guards among `u`'s (`sameGuard`).
- * Two facts `u` holds equal are then equal where `w` compares, and both meet `w`'s guards, so `u` holds no two facts
- * apart that `w` does not.
+ * Two facts `u` holds apart are then equal where `w` compares, and both meet `w`'s guards, so `u` holds no two facts
+ * apart that `w` does not. The one decision between two objects: the objects beyond a primary key (`beyondPrimary`),
+ * which an insert probes, and those a query entry probes and those an insert names an unseen occupant at
+ * (write/insert/unique.ts probeOrder, unseenAt).
  */
-const subsumes = (w: UniqueObject | PrimaryKeyObject, u: UniqueObject): boolean =>
+export const objectSubsumes = (w: UniqueObject | PrimaryKeyObject, u: UniqueObject): boolean =>
 	w.kind !== "range" &&
 	u.kind !== "range" &&
 	w.equal.every((f) => u.equal.includes(f)) &&
-	(w.kind === "key" ||
-		w.within.every((g) => (u.kind === "guarded" ? u.within.some((h) => sameGuard(h, g)) : false)))
+	guardsOf(w).every((g) => guardsOf(u).some((h) => sameGuard(h, g)))
 
 /**
  * The unique objects of a relation an addition meets beyond its primary key: every other object, but one another
- * object subsumes (`subsumes`), the primary key or one before it, which holds no two facts apart that the other does
- * not: a family's superkeys on its owner, which compare its primary key, and the targets of its predecessor and last
- * axes on its members, which compare its family key. The law model decides it once per relation (RelationLaws.beyond).
+ * object subsumes (`objectSubsumes`), the primary key or one before it, which holds no two facts apart that the other
+ * does not: a family's superkeys on its owner, which compare its primary key, and the targets of its predecessor and
+ * last axes on its members, which compare its family key. The law model decides it once per relation
+ * (RelationLaws.beyond).
  */
 const beyondPrimary = (uniques: UniqueObjects): ReadonlyArray<UniqueObject> =>
 	uniques.others.filter(
 		(u, i) =>
-			!subsumes(uniques.primary, u) &&
-			!uniques.others.some((w, j) => j !== i && subsumes(w, u) && (j < i || !subsumes(u, w)))
+			!objectSubsumes(uniques.primary, u) &&
+			!uniques.others.some(
+				(w, j) => j !== i && objectSubsumes(w, u) && (j < i || !objectSubsumes(u, w))
+			)
 	)
 
 /** A primary key as a unique object: a PRIMARY KEY's fields, or a primary key WITHOUT OVERLAPS's scalar fields and

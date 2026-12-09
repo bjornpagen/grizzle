@@ -103,15 +103,15 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
 				original:
-					"\t\t\t!uniques.others.some((w, j) => j !== i && subsumes(w, u) && (j < i || !subsumes(u, w)))\n",
-				replacement: "\t\t\ttrue\n",
+					"\t\t\t\t(w, j) => j !== i && objectSubsumes(w, u) && (j < i || !objectSubsumes(u, w))\n",
+				replacement: "\t\t\t\t() => false\n",
 				why: "laws/model/uniques.ts beyondPrimary keeps a guarded key another of its relation's unique objects subsumes, the UNIQUE a reference into an implied key places, so a write probes an object its key already holds."
 			},
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
 				original: "\ta.relation === b.relation && a.predicate.id === b.predicate.id",
 				replacement: "\ta.relation === b.relation",
-				why: "laws/model/uniques.ts subsumes finds any two guards of one relation one guard (sameGuard compares no predicate)."
+				why: "laws/model/uniques.ts objectSubsumes finds any two guards of one relation one guard (sameGuard compares no predicate)."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",

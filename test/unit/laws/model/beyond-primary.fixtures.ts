@@ -227,11 +227,11 @@ const containedIn = (to: ContainmentDraw["to"]): Gen<BeyondCase> =>
 
 /**
  * A case that reaches `feature` on every draw: a key by `a` beside one by `a` over the facts of kind 0, which it holds
- * (laws/model/uniques.ts subsumes, a key over every fact holding any selection's), with an S contained in the second,
- * whose reference places that key's UNIQUE where the first implies it and plans none of its own (laws/model/plan.ts
- * impliedKeysOf, #targetUnique); one selection keyed by (a, b) and by (b, a), one object, with an S contained in the
- * second, whose reference places its UNIQUE, guarded at the selection's first term as the first's is (plan.ts
- * guardTerm); a key by `a`; or an S contained in K, which holds its key alone and references nothing (an
+ * (laws/model/uniques.ts objectSubsumes, a key over every fact holding any selection's), with an S contained in the
+ * second, whose reference places that key's UNIQUE where the first implies it and plans none of its own
+ * (laws/model/plan.ts impliedKeysOf, #targetUnique); one selection keyed by (a, b) and by (b, a), one object, with an
+ * S contained in the second, whose reference places its UNIQUE, guarded at the selection's first term as the first's
+ * is (plan.ts guardTerm); a key by `a`; or an S contained in K, which holds its key alone and references nothing (an
  * immediate containment), or in T (a deferred one).
  */
 const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {

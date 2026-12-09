@@ -10,7 +10,9 @@ import type { ConstraintName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import {
+	guardsOf,
 	keyWitness,
+	objectSubsumes,
 	type PrimaryKeyObject,
 	readFields,
 	type RelationLaws,
@@ -63,9 +65,11 @@ import { type ArmRefusal, type RefusalArm, refusalRank } from "#compiler/write/r
 
 /** The unique objects of a relation an insert meets: its arbiter, the primary key; every object
  * besides it, in law order, probed or not, on which a 23505 or 23P01 aborts the apply; the objects an insert of
- * complete facts probes, those besides the arbiter; and the probes of a query entry over it (`OutsideProbe`), which the
- * role installs and the entry's precheck calls. A generated addition's insert probes the objects that read none of the
- * fields it draws (`generatedChecks`). Each probed list holds fewer fields and no predicate first. `keys` are its
+ * complete facts probes, those beyond the arbiter; and the probes of a query entry over it (`OutsideProbe`), which the
+ * role installs and the entry's precheck calls. Each probed list holds fewer fields and no guard first (`probing`).
+ * Which object holds every conflict another does is the law model's one decision (laws/model/uniques.ts
+ * objectSubsumes): the objects beyond the arbiter are those neither it nor another of them subsumes (beyondPrimary),
+ * so an insert probes each, and a query entry drops an object a key or one it probes before subsumes. `keys` are its
  * declared keys' objects, the arbiter first. */
 export interface RelationUniques {
 	readonly arbiter: PrimaryKeyObject
@@ -183,40 +187,25 @@ export const hostHeld = (field: Pick<LawField, "writing">): boolean => {
 export const arbiterPairs = (arbiter: PrimaryKeyObject): Probed["pairs"] =>
 	readFields(arbiter).every(hostHeld) ? "host" : "statement"
 
-/** Whether a unique object's guards select the rows it holds apart. */
-const predicated = (u: UniqueObject): boolean => u.kind === "guarded"
-
 /** The fields an object compares, its range counted. */
 const width = (u: UniqueObject): number => witnessFields(u).length
 
-/** Whether every conflict of `b` is a conflict of `a`: `a` has no predicate, compares a subset of `b`'s fields for
- * equality, and compares its range, if any, by overlap where `b` does, or for equality. */
-const subsumes = (a: UniqueObject, b: UniqueObject): boolean => {
-	const compared: ReadonlyArray<LawField> = b.equal
-	return (
-		!predicated(a) &&
-		a.equal.every((f) => compared.includes(f)) &&
-		(a.kind !== "range" ||
-			(b.kind === "range" && a.range === b.range) ||
-			compared.includes(a.range))
-	)
-}
+/** Unique objects as a statement probes them: fewer fields first, an object with guards last. */
+const probing: Order.Comparator<UniqueObject> = Order.thenBy(
+	Order.mapInput(Order.compareBooleans, (u: UniqueObject) => guardsOf(u).length > 0),
+	Order.mapInput(Order.compareNumbers, width)
+)
 
-/** `candidates` as a statement probes them: fewer fields first, a predicate last, each kept unless `settled` or an
- * object kept before it subsumes it, so every conflict at an object dropped is one at an object probed or settled. */
+/** `candidates` as a statement probes them (`probing`), each kept unless `settled` or an object kept before it subsumes
+ * it (laws/model/uniques.ts objectSubsumes), so every conflict at an object dropped is one at an object probed or
+ * settled. */
 const probeOrder = (
 	candidates: ReadonlyArray<UniqueObject>,
 	settled: ReadonlyArray<UniqueObject>
 ): ReadonlyArray<UniqueObject> => {
-	const ordered = candidates.toSorted(
-		Order.thenBy(
-			Order.mapInput(Order.compareBooleans, predicated),
-			Order.mapInput(Order.compareNumbers, width)
-		)
-	)
 	const kept: Array<UniqueObject> = []
-	for (const o of ordered) {
-		if (!settled.some((c) => subsumes(c, o)) && !kept.some((c) => subsumes(c, o))) {
+	for (const o of candidates.toSorted(probing)) {
+		if (!settled.some((c) => objectSubsumes(c, o)) && !kept.some((c) => objectSubsumes(c, o))) {
 			kept.push(o)
 		}
 	}
@@ -238,21 +227,16 @@ const beyondKeys = ({ primary, others, keys }: UniqueObjects): ReadonlyArray<Uni
 	)
 }
 
-/** `objects` as a statement probes them, each with who refuses a pair of it within one input: the host at a key, and at
- * a range a complete insert probes (`complete`, normalize.ts hostChecks), whose every field it holds (`hostHeld`); the
- * statement anywhere else. */
-const probedAt = (
-	objects: ReadonlyArray<UniqueObject>,
-	complete: ReadonlyArray<UniqueObject>
-): ReadonlyArray<Probed> =>
+/** The objects a complete insert probes, each with who refuses a pair of it within one input: the host at a key or a
+ * range (normalize.ts hostChecks) whose every field it holds (`hostHeld`), the statement anywhere else. */
+const probedAt = (objects: ReadonlyArray<UniqueObject>): ReadonlyArray<Probed> =>
 	Object.freeze(
 		objects.map((object): Probed =>
 			Object.freeze({
 				object,
 				witness: "every",
 				pairs:
-					(object.kind === "key" || (object.kind === "range" && complete.includes(object))) &&
-					readFields(object).every(hostHeld)
+					(object.kind === "key" || object.kind === "range") && readFields(object).every(hostHeld)
 						? "host"
 						: "statement"
 			})
@@ -261,11 +245,10 @@ const probedAt = (
 
 /** The unique objects an insert into `relation` meets (see `buildProbe`), which the write front end resolves once for each
  * relation a ChangeSet writes (`WrittenRelation`). An insert's arbiter settles its own conflicts, so it probes the
- * objects besides it. */
+ * objects beyond it (RelationLaws.beyond), none of which it or another of them subsumes. */
 export const relationUniques = (laws: RelationLaws): RelationUniques => {
 	const { primary, keys } = laws.uniques
 	const others = laws.beyond
-	const complete = probeOrder(others, [primary])
 	return Object.freeze({
 		arbiter: primary,
 		keys,
@@ -273,7 +256,7 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 		every: laws.named
 			? Object.freeze({ kind: "named" as const, arbiter: primary, others })
 			: Object.freeze({ kind: "unnamed" as const }),
-		checks: probedAt(complete, complete),
+		checks: probedAt(others.toSorted(probing)),
 		beside: laws.uniques.others,
 		probes: Object.freeze([
 			...keys.map((object): OutsideProbe => Object.freeze({ kind: "key", object })),
@@ -292,11 +275,11 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
  * They are the arbiter, its occupants met by its DO SELECT or by its probe of the stored rows it withholds a request
  * from (protocol.ts `withholds`), and a range one's pairs refused by the host or by the probe (`arbiterPairs`); the
  * probed `checks`, each pair of them the host's or the probe's (`Probed`); and each object of `beside` one of them
- * subsumes (`subsumes`), whose every conflict is a conflict at a gated object. The exhaustion holds of an INSERT that is
- * its statement's only write of the relation (write/schedule/plan.ts realizationOf): every write of one statement reads
- * one snapshot, so a row a sibling write of the relation adds is in no snapshot of the statement, and the INSERT
- * meeting it would read as a concurrent commit. No object beside them, a family's slot over a drawn law column, is
- * named: a violation there is the object's law.
+ * subsumes (`objectSubsumes`), whose every conflict is a conflict at a gated object. The exhaustion holds of an INSERT
+ * that is its statement's only write of the relation (write/schedule/plan.ts realizationOf): every write of one
+ * statement reads one snapshot, so a row a sibling write of the relation adds is in no snapshot of the statement, and
+ * the INSERT meeting it would read as a concurrent commit. No object beside them, a family's slot over a drawn law
+ * column, is named: a violation there is the object's law.
  */
 export const unseenAt = (
 	uniques: Pick<RelationUniques, "arbiter" | "checks" | "beside">
@@ -306,7 +289,7 @@ export const unseenAt = (
 		...uniques.checks.map((c) => c.object)
 	]
 	const covered = uniques.beside.filter((o) =>
-		gated.some((g) => g.name === o.name || subsumes(g, o))
+		gated.some((g) => g.name === o.name || objectSubsumes(g, o))
 	)
 	return Object.freeze([...new Set([...gated, ...covered].map((o) => o.name))])
 }
