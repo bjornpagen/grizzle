@@ -75,8 +75,8 @@ export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = prope
 		kills: [
 			{
 				file: "packages/engine/src/write/program/decide.ts",
-				original: "\t\t\t\t\tbefore.get(from)?.add(to)\n",
-				replacement: "\t\t\t\t\tvoid to\n",
+				original: "\t\t\t\t\tbefore.getOrInsertComputed(f, () => new Set()).add(t)\n",
+				replacement: "\t\t\t\t\tvoid t\n",
 				why: "A call is drawn in shares in its members' canonical order: the first share sends every ask before any label, and PostgreSQL refuses its statement on the immediate containment of asks in labels."
 			},
 			{

@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
-import type { FamilyKey, LawField } from "#compiler/ir/law.ts"
+import type { ColumnKey, FamilyKey, LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitMember, unitRelations } from "#compiler/write/delete/unit.ts"
 
@@ -281,15 +281,22 @@ interface Scheduled {
 }
 
 /**
- * An immediate reference: facts of `from` name facts of `to` at every statement, by the columns `fromColumns` and
- * `toColumns`, each by key (ir/law.ts ColumnKey).
+ * An immediate reference: facts of `from` name facts of `to` at every statement, each of its pairs a column of `from`
+ * holding the value of a column of `to`, each by key (ir/law.ts ColumnKey), in the foreign key's order; and the fields
+ * it equates on every row it references from, each pair whose columns hold fields' values by those fields' names: a
+ * field its own, and a law column of a selected field term its term's field, null outside its selection, where the
+ * row references nothing (frontend/compile.ts `references`).
  */
 export interface ImmediateReference {
-	readonly from: string
-	readonly to: string
-	readonly fromColumns: ReadonlyArray<string>
-	readonly toColumns: ReadonlyArray<string>
+	readonly from: StoredRelationName
+	readonly to: StoredRelationName
+	readonly pairs: NonEmptyReadonlyArray<{ readonly from: ColumnKey; readonly to: ColumnKey }>
+	readonly equates: ReadonlyArray<{ readonly from: string; readonly to: string }>
 }
+
+/** The columns of a reference's relation `side` its pairs name, in their order. */
+const referenced = (r: ImmediateReference, side: "from" | "to"): ReadonlyArray<ColumnKey> =>
+	r.pairs.map((p) => p[side])
 
 /** The phase of an action on its own relation. */
 const phaseOf = (a: ActionCore): 0 | 1 | 2 => (a.op === "delete" ? 0 : a.op === "put" ? 1 : 2)
@@ -542,11 +549,11 @@ const orderFamilyWrite = <V extends { readonly follows: Set<V> }>(
 		if (r.from === r.to) {
 			continue
 		}
-		const asSource = r.to === a ? effectAt(r.from, r.fromColumns) : undefined
+		const asSource = r.to === a ? effectAt(r.from, referenced(r, "from")) : undefined
 		if (asSource !== undefined) {
 			order(x, actionEffect(action), y, asSource)
 		}
-		const asTarget = r.from === a ? effectAt(r.to, r.toColumns) : undefined
+		const asTarget = r.from === a ? effectAt(r.to, referenced(r, "to")) : undefined
 		if (asTarget !== undefined) {
 			order(y, asTarget, x, actionEffect(action))
 		}
@@ -574,7 +581,10 @@ const orderFamilyWrites = <V extends { readonly follows: Set<V> }>(
 	}
 	if (
 		!references.some(
-			(r) => r.from !== r.to && writesAt(m, r.from, r.fromColumns) && writesAt(n, r.to, r.toColumns)
+			(r) =>
+				r.from !== r.to &&
+				writesAt(m, r.from, referenced(r, "from")) &&
+				writesAt(n, r.to, referenced(r, "to"))
 		)
 	) {
 		return

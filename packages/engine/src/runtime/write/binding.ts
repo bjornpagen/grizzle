@@ -208,23 +208,32 @@ export interface NestedAt {
 }
 
 /**
- * How a call drawn in shares (adapter/apply/shares.ts drawShares) draws its member slots: units in order, each unit's
- * slots in order, so every fact a share sends finds each fact it references by an immediate foreign key in its own share
- * or an earlier one (write/program/decide.ts shareDrawOf). A unit `whole` is drawn in one share, every fact of every
- * slot of it, since its slots' facts reference one another in a cycle no order of them provably keeps; any other unit
- * is one slot's facts in its order, or the counted families' grouped slots, each group whole, numbered in the order
- * the unit lists them.
+ * A unit of a call drawn in shares (`ShareDraw`), its slots in the members' order: `facts`, one slot's facts, each fact
+ * as it comes; `groups`, the slots that hold the rows of counted families one another's facts link (FamilyShares), a
+ * group at a time, every fact of a group in one share, the groups in the order their first facts are met, each group
+ * holding every fact any of its facts references within the unit; `whole`, slots whose facts reference one another in a
+ * cycle no order of them provably keeps, every fact of every slot in one share.
  */
-export type ShareDraw = ReadonlyArray<{
-	readonly slots: NonEmptyReadonlyArray<string>
-	readonly whole: boolean
-}>
+export type ShareUnit =
+	| { readonly kind: "facts"; readonly slot: string }
+	| { readonly kind: "groups"; readonly slots: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "whole"; readonly slots: NonEmptyReadonlyArray<string> }
+
+/**
+ * How a call is drawn in shares (adapter/apply/shares.ts drawShares): `unshared`, a write of no drawable shape
+ * (`drawableShape`), bound whole; `shared`, its units in order, each after every unit any of its facts references, so
+ * every fact a share sends finds each fact it references by an immediate foreign key in its own share or an earlier one
+ * (write/program/decide.ts shareDrawOf). Every member slot is in one unit.
+ */
+export type ShareDraw =
+	| { readonly kind: "unshared" }
+	| { readonly kind: "shared"; readonly units: NonEmptyReadonlyArray<ShareUnit> }
 
 /** A compiled write's binding (see the module's header). */
 export interface Binding {
 	/** Each array member of the ChangeSet, in its strata's order. */
 	readonly members: ReadonlyArray<ArrayMemberAt>
-	/** The units a call drawn in shares draws its member slots in (`ShareDraw`). */
+	/** How a call is drawn in shares (`ShareDraw`). */
 	readonly draw: ShareDraw
 	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */
 	readonly groups: ReadonlyArray<GroupData>

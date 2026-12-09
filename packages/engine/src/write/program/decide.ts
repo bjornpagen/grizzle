@@ -1,5 +1,13 @@
+import { stronglyConnected } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	appendNonEmpty,
+	flatMapNonEmpty,
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { domainLaw } from "#compiler/analysis/theory/description.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -43,7 +51,8 @@ import {
 	type NestedAt,
 	type NestedOwner,
 	type OwnedColumn,
-	type ShareDraw
+	type ShareDraw,
+	type ShareUnit
 } from "#compiler/runtime/write/binding.ts"
 import type {
 	Evaluation,
@@ -82,6 +91,7 @@ import {
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
+import type { ImmediateReference } from "#compiler/write/frontend/schedule.ts"
 import { type Proposal, proposalOf, factHeading } from "#compiler/write/insert/statement.ts"
 
 /** Whether a stratum writes its family members' rows, by its additions and removals (write/family/additions.ts,
@@ -720,157 +730,207 @@ export const sharedChecksBacked = (
 	}
 }
 
+/** A family's group as a share draw reads it (`withinGroup`): its owner and member relations and its group's pairs,
+ * each a member's field and the owner's key field it names, by name. */
+interface GroupPairs {
+	readonly owner: StoredRelationName
+	readonly member: StoredRelationName
+	readonly group: NonEmptyReadonlyArray<{
+		readonly member: { readonly name: string }
+		readonly owner: { readonly name: string }
+	}>
+}
+
+/** A family's group as a share draw reads it (GroupPairs). */
+const groupPairsOf = (family: Family): GroupPairs => ({
+	owner: family.owner.name,
+	member: family.member.name,
+	group: family.group
+})
+
+/**
+ * Whether `reference` relates two rows of one group of `family` only: it equates each field of the family's group on
+ * the row it names from with the same pair's field on the row it names (frontend/schedule.ts ImmediateReference
+ * `equates`), each row's field by the part its relation plays in the family, a member's group field or an owner's key
+ * field, so both rows name one owner. A tree's relation, its own family's owner and member, plays either part. A
+ * family's axes are such references (ir/family.ts), and so is a containment that rides one; any other reference
+ * between the family's relations, a second reference from a member to an owner or a member's into another member, may
+ * name a row of another group.
+ */
+const withinGroup = (reference: ImmediateReference, family: GroupPairs): boolean => {
+	const parts = (relation: StoredRelationName): ReadonlyArray<"owner" | "member"> =>
+		(["owner", "member"] as const).filter((part) => family[part] === relation)
+	return parts(reference.from).some((from) =>
+		parts(reference.to).some((to) =>
+			family.group.every((g) =>
+				reference.equates.some((e) => e.from === g[from].name && e.to === g[to].name)
+			)
+		)
+	)
+}
+
+/**
+ * A node of a share draw (`shareDrawOf`): the unit it is drawn as where no cycle of references closes through it, a
+ * member slot's facts or the slots that hold the rows of counted families one another's facts link (binding.ts
+ * FamilyShares); its place in the members' order of its first slot; the relations its facts write, their own and
+ * those their nested rows reach; and the families whose groups each of its facts or groups holds whole, so a reference
+ * within one of them (`withinGroup`) is kept within one share: the counted families its groups hold, and the families
+ * its slots' nestings reach, a tree's at its root among them, whose rows of one group one fact holds.
+ */
+interface DrawNode {
+	readonly unit: Exclude<ShareUnit, { readonly kind: "whole" }>
+	readonly at: number
+	readonly writes: ReadonlySet<StoredRelationName>
+	readonly keeps: ReadonlyArray<GroupPairs>
+}
+
+/** A unit's member slots, in the members' order. */
+const unitSlots = (unit: ShareUnit): NonEmptyReadonlyArray<string> => {
+	switch (unit.kind) {
+		case "facts":
+			return [unit.slot]
+		case "groups":
+		case "whole":
+			return unit.slots
+	}
+}
+
+/** The unit a strongly connected component of a share draw's nodes is drawn as: its one node's own unit, where no
+ * reference within it is unkept, else every slot of its nodes, drawn whole. */
+const drawUnit = (
+	component: NonEmptyReadonlyArray<DrawNode>,
+	looped: ReadonlySet<DrawNode>
+): ShareUnit => {
+	const [node, ...rest] = component
+	return rest.length === 0 && !looped.has(node)
+		? node.unit
+		: {
+				kind: "whole",
+				slots: flatMapNonEmpty(
+					sortNonEmpty(component, (a, b) => a.at - b.at),
+					(n) => unitSlots(n.unit)
+				)
+			}
+}
+
 /**
  * The draw of a write whose facts may be drawn in shares (binding.ts drawableShape, ShareDraw): its member slots in the
  * units its shares draw them in, in order. Each share is a call of its own facts, sent whole before the next is drawn,
  * and PostgreSQL checks an immediate foreign key at the end of each of its statements, so a fact a share sends must
- * find every fact it references immediately among the facts sent before it or in its own share. A slot stands for the
- * relations its facts write, its own and those its nested rows reach; an immediate reference (frontend/compile.ts
- * `references`) from a relation one slot writes into a relation another writes orders the referenced slot's unit
- * first. The slots that hold the counted families' rows (FamilyShares) stand as one, its groups drawn whole in the
- * order the unit lists those slots, each group numbered where its first fact is met, so a reference between two of
- * them is kept by the order, and one within one family's owner and member by the group that holds both; a nested
- * slot's reference within one family, a tree's node into its parent, is kept within each fact, whose nested rows copy
- * the family's group down to them. Where the references close any other cycle, a slot's facts referencing facts of
- * their own slot, or two slots that reference each other, no order of their facts is provably kept, so the cycle's
- * slots are one unit drawn
- * whole, every fact of it in one share, as a group past a share's bytes is a share of its own: never a refusal, never
- * an order that a call's facts could break. The units are the strongly connected components of the references
- * between the slots, in topological order, ties in the members' order. Every other write's draw is each member alone,
- * in order, which no share reads.
+ * find every fact it references immediately among the facts sent before it or in its own share.
+ *
+ * The draw's nodes (DrawNode) are each member slot, but the slots that hold the counted families' rows, one node for
+ * each set of them their families link. An immediate reference (frontend/compile.ts `references`) from a relation one
+ * node writes into a relation another writes orders the referenced node first. One within a node is kept by the node
+ * only where it relates two rows of one group of a family the node keeps (`withinGroup`), never one between two
+ * families' rows, though both families' owner is one relation: their groups join only where the owner's own fact is
+ * among the call's. Where the references close any other cycle, a node's facts referencing facts of another of its
+ * groups or facts, or two nodes that reference each other, no order of their facts is provably kept, so the cycle's
+ * slots are one unit drawn whole, every fact of it in one share, as a group past a share's bytes is a share of its own:
+ * never a refusal, never an order that a call's facts could break. The units are the strongly connected components of
+ * the references between the nodes, in the order a walk from each node in the members' order closes them (base/graph.ts
+ * stronglyConnected): each after every one it references. A write of any other shape is bound whole.
  */
 const shareDrawOf = (
 	frontend: WriteFrontend,
 	members: ReadonlyArray<ArrayMemberAt>,
 	fresh: ReadonlyArray<FreshStratum>
 ): ShareDraw => {
-	const alone: ShareDraw = members.map((m) => ({ slots: [m.slot], whole: false }))
 	if (!drawableShape(members, frontend.params)) {
-		return alone
+		return { kind: "unshared" }
 	}
-	const grouped = new Set(
-		fresh.flatMap((f) =>
-			[...f.shares.values()].flatMap((h) => [...h.owners, ...h.members].map((g) => g.slot))
-		)
-	)
-	/** The relations each member slot's facts write, and the slots whose facts nest rows. */
-	const writes = new Map<string, ReadonlySet<string>>()
-	const nesting = new Set<string>()
+	/** The relations each member slot's facts write, and the families its nested inputs reach. */
+	const writes = new Map<string, Set<StoredRelationName>>()
+	const nests = new Map<string, Array<GroupPairs>>()
 	for (const group of frontend.slots) {
 		for (const input of group.inputs) {
-			const relations: ReadonlyArray<string> =
-				input.kind === "nested"
-					? [group.relation.name, ...input.reached.keys()]
-					: [group.relation.name]
 			for (const member of input.members) {
-				writes.set(member, new Set([...(writes.get(member) ?? []), ...relations]))
-				if (input.kind === "nested") {
-					nesting.add(member)
+				const written = writes.getOrInsertComputed(member, () => new Set())
+				written.add(group.relation.name)
+				if (input.kind !== "nested") {
+					continue
+				}
+				for (const relation of input.reached.keys()) {
+					written.add(relation)
+				}
+				const nested = nests.getOrInsertComputed(member, () => [])
+				for (const reached of input.nesting.reached) {
+					nested.push(groupPairsOf(reached.family))
 				}
 			}
 		}
 	}
-	const writing = (relation: string): ReadonlyArray<ArrayMemberAt> =>
-		members.filter((m) => writes.get(m.slot)?.has(relation) === true)
-	/** One family's owner and member, both: what one group holds together. */
-	const inFamily = (from: string, to: string): boolean =>
-		frontend.laws.families.some((f) => {
-			const own: ReadonlyArray<string> = [f.owner.name, f.member.name]
-			return own.includes(from) && own.includes(to)
-		})
-	/** The grouped slots stand as one node, the empty name, which no member slot's name is. */
-	const node = (m: ArrayMemberAt): string => (grouped.has(m.slot) ? "" : m.slot)
-	const nodes = [...new Set(members.map(node))]
-	/** Each node's nodes drawn before it; and the nodes whose facts reference facts of their own node that no group
-	 * keeps. */
-	const before = new Map(nodes.map((n) => [n, new Set<string>()] as const))
-	const looped = new Set<string>()
-	/** Among the grouped slots, each slot's grouped slots drawn before it. */
-	const groupedBefore = new Map([...grouped].map((g) => [g, new Set<string>()] as const))
+	/** The grouped slots, each set the counted families they hold link, with those families. */
+	let linked: ReadonlyArray<{
+		readonly slots: ReadonlySet<string>
+		readonly families: NonEmptyReadonlyArray<GroupPairs>
+	}> = []
+	for (const stratum of fresh) {
+		for (const family of stratum.counted) {
+			const shares = defined(stratum.shares.get(familyKey(family.id)), "a counted family's shares")
+			const holders = [...shares.owners, ...shares.members].map((h) => h.slot)
+			const meets = linked.filter((l) => holders.some((h) => l.slots.has(h)))
+			linked = [
+				...linked.filter((l) => !meets.includes(l)),
+				{
+					slots: new Set([...holders, ...meets.flatMap((l) => [...l.slots])]),
+					families: appendNonEmpty(
+						meets.flatMap((l) => l.families),
+						family
+					)
+				}
+			]
+		}
+	}
+	/** The draw's nodes, in the members' order of their first slots, and each member slot's node. */
+	const nodeOf = new Map<string, DrawNode>()
+	const nodes: Array<DrawNode> = []
+	for (const { slot } of members) {
+		if (nodeOf.has(slot)) {
+			continue
+		}
+		const link = linked.find((l) => l.slots.has(slot))
+		const slots: NonEmptyReadonlyArray<string> = [
+			slot,
+			...members.flatMap((m) =>
+				m.slot !== slot && link?.slots.has(m.slot) === true ? [m.slot] : []
+			)
+		]
+		const node: DrawNode = {
+			unit: link === undefined ? { kind: "facts", slot } : { kind: "groups", slots },
+			at: nodes.length,
+			writes: new Set(slots.flatMap((s) => [...(writes.get(s) ?? [])])),
+			keeps: [...(link?.families ?? []), ...slots.flatMap((s) => nests.get(s) ?? [])]
+		}
+		nodes.push(node)
+		for (const s of slots) {
+			nodeOf.set(s, node)
+		}
+	}
+	/** Each node's nodes drawn before it; and the nodes whose facts reference facts of their own node it does not keep. */
+	const before = new Map<DrawNode, Set<DrawNode>>()
+	const looped = new Set<DrawNode>()
 	for (const r of frontend.references) {
-		for (const f of writing(r.from)) {
-			for (const t of writing(r.to)) {
-				const from = node(f)
-				const to = node(t)
-				if (from !== to) {
-					before.get(from)?.add(to)
-				} else if (from !== "") {
-					if (!(nesting.has(from) && inFamily(r.from, r.to))) {
-						looped.add(from)
-					}
-				} else if (f.slot !== t.slot) {
-					groupedBefore.get(f.slot)?.add(t.slot)
-				} else if (!inFamily(r.from, r.to)) {
-					looped.add(from)
+		for (const f of nodes.filter((n) => n.writes.has(r.from))) {
+			for (const t of nodes.filter((n) => n.writes.has(r.to))) {
+				if (f !== t) {
+					before.getOrInsertComputed(f, () => new Set()).add(t)
+				} else if (!f.keeps.some((family) => withinGroup(r, family))) {
+					looped.add(f)
 				}
 			}
 		}
 	}
-	const units = stronglyConnected(nodes, (n) => [...(before.get(n) ?? [])])
-	const groupedOrder = stronglyConnected(
-		members.flatMap((m) => (grouped.has(m.slot) ? [m.slot] : [])),
-		(g) => [...(groupedBefore.get(g) ?? [])]
+	const [first, ...rest] = stronglyConnected(nodes, (node) =>
+		[...(before.get(node) ?? [])].toSorted((a, b) => a.at - b.at)
 	)
-	const groupedWhole = groupedOrder.some((c) => c.length > 1)
-	return units.map((unit) => {
-		const slots = unit.flatMap((n) => (n === "" ? groupedOrder.flat() : [n]))
-		return {
-			slots: isNonEmpty(slots) ? slots : defect("a unit of a share draw holds a slot"),
-			whole:
-				unit.length > 1 || unit.some((n) => looped.has(n)) || (unit.includes("") && groupedWhole)
-		}
-	})
-}
-
-/**
- * The strongly connected components of the graph whose nodes are `nodes` and whose edges run from each node to the
- * nodes `before` names (Tarjan), in an order that puts every component after the components its nodes' `before`
- * reach, ties in the order of `nodes`; each component's nodes in the order of `nodes`.
- */
-const stronglyConnected = (
-	nodes: ReadonlyArray<string>,
-	before: (n: string) => ReadonlyArray<string>
-): ReadonlyArray<ReadonlyArray<string>> => {
-	const place = new Map(nodes.map((n, i) => [n, i] as const))
-	const index = new Map<string, number>()
-	const low = new Map<string, number>()
-	const stack: Array<string> = []
-	const onStack = new Set<string>()
-	const components: Array<ReadonlyArray<string>> = []
-	const visit = (n: string): void => {
-		index.set(n, index.size)
-		low.set(n, index.get(n) ?? 0)
-		stack.push(n)
-		onStack.add(n)
-		for (const d of before(n)) {
-			if (!place.has(d)) {
-				continue
-			}
-			if (!index.has(d)) {
-				visit(d)
-				low.set(n, Math.min(low.get(n) ?? 0, low.get(d) ?? 0))
-			} else if (onStack.has(d)) {
-				low.set(n, Math.min(low.get(n) ?? 0, index.get(d) ?? 0))
-			}
-		}
-		if (low.get(n) === index.get(n)) {
-			const component: Array<string> = []
-			for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
-				onStack.delete(top)
-				component.push(top)
-				if (top === n) {
-					break
-				}
-			}
-			components.push(component.toSorted((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0)))
-		}
+	return {
+		kind: "shared",
+		units: mapNonEmpty(
+			[defined(first, "a unit of a drawable write's members, of which it has one"), ...rest],
+			(component) => drawUnit(component, looped)
+		)
 	}
-	for (const n of nodes) {
-		if (!index.has(n)) {
-			visit(n)
-		}
-	}
-	return components
 }
 
 /** Each stratum's nested layouts (binding.ts NestedAt), in the order its nested writes are first met: each relation as
