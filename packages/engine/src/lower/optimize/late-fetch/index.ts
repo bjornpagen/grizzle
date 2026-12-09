@@ -3,7 +3,7 @@ import type { JustifiedKey } from "#compiler/analysis/physical/fds.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type {
 	Cell,
 	EditNode,
@@ -40,6 +40,16 @@ type Take = KindOver<"Take", EditRefs>
 type Base = KindOver<"Base", EditRefs>
 type Occurrence = OccurrenceOver<Cell, ScalarExpr, VarDecl>
 
+/**
+ * A column a constant of B's occurrence reads of a row of the take's region, another occurrence's or B's own, and the
+ * narrow stage column that carries it: the fetch reads it of the narrow take's row, the stage row's own, so the
+ * constant holds of the fetched row the value it held of the stage row.
+ */
+interface Carrier {
+	readonly read: ColumnRef
+	readonly carrier: string
+}
+
 interface Plan {
 	/** The take's cell, and the take it holds. */
 	readonly take: Cell
@@ -51,6 +61,8 @@ interface Plan {
 	 */
 	readonly occurrence: Occurrence
 	readonly baseNode: Base
+	/** Each column the occurrence's constants read, with the narrow stage column the fetch reads it at (Carrier). */
+	readonly carriers: ReadonlyArray<Carrier>
 	readonly key: JustifiedKey
 	/** B's key columns, to the stage columns that carry them. */
 	readonly keyColumns: ReadonlyArray<readonly [HeadingColumn, string]>
@@ -93,8 +105,34 @@ const lateFetchChain = (cx: RewriteCx, takeCell: Cell, take: Take): RegionChain 
 }
 
 /**
+ * Each column the constants of `o`, an occurrence of the take's region, read (Carrier): an occurrence's source's, read
+ * at the narrow stage column `carrierOf` gives of the variable that occurrence binds it to. None where a column one
+ * reads is bound to no variable the narrow take carries: the fetch reads no row that holds it, and B read again without
+ * the constant could lose a key of the take's rows the constant gave, one an order over the take may be completed over.
+ */
+const carriersOver = (
+	region: KindOver<"MatchRegion", EditRefs>,
+	o: Occurrence,
+	carrierOf: (v: VarDecl) => string | undefined
+): ReadonlyArray<Carrier> | undefined => {
+	const carriers: Array<Carrier> = []
+	for (const read of columnReads(o.constants.map((k) => k.expr))) {
+		const bound = region.occurrences
+			.find((x) => x.source.id === read.node)
+			?.bindings.find((b) => b.column === read.name)
+		const carrier = bound === undefined ? undefined : carrierOf(bound.var)
+		if (carrier === undefined) {
+			return undefined
+		}
+		carriers.push({ read, carrier })
+	}
+	return carriers
+}
+
+/**
  * Every way to fetch payload late from one scanned relation of a take's chain (lateFetchChain), one plan per stored
- * occurrence with a key the stage carries, under `physical`.
+ * occurrence with a key the stage carries and constants whose reads the narrow take carries (carriersOver), under
+ * `physical`.
  */
 const lateFetchPlans = (
 	physical: CellPhysical,
@@ -172,6 +210,12 @@ const lateFetchPlans = (
 			continue
 		}
 		const fetched = new Set(payload.map(([c]) => c))
+		const carriers = carriersOver(region, o, (v) =>
+			columnsOf.get(v.id)?.find((c) => !fetched.has(c))
+		)
+		if (carriers === undefined) {
+			continue
+		}
 		const alsoCarried = [...carried].flatMap(([name, [c, col]]) =>
 			used.has(name) ||
 			fetched.has(col) ||
@@ -184,6 +228,7 @@ const lateFetchPlans = (
 			takeNode: take,
 			occurrence: o,
 			baseNode: base,
+			carriers,
 			key,
 			keyColumns,
 			payload,
@@ -218,6 +263,23 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 		loc: undefined
 	})
 	const rescan = ed.rescan(base)
+	/** A constant of the occurrence restated: each column it reads read of the narrow take's row (Carrier). */
+	const restated = (expr: ScalarExpr): ScalarExpr =>
+		ed.copyExpr(expr, (ref, e) =>
+			ed.expr({
+				kind: "column",
+				column: {
+					node: selected.id,
+					name: defined(
+						plan.carriers.find((c) => c.read.node === ref.node && c.read.name === ref.name),
+						"every column the occurrence's constants read has its carrier"
+					).carrier
+				},
+				args: [],
+				type: e.type,
+				nonNull: e.nonNull
+			})
+		)
 	const vars = new Map<string, VarDecl>(
 		take.heading.map((c: HeadingColumn) => [
 			c.name,
@@ -240,7 +302,7 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 			...plan.payload.map(([col, source]) => ({ column: source, var: varOf(col) })),
 			...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))
 		],
-		constants: plan.occurrence.constants
+		constants: plan.occurrence.constants.map((k) => ({ column: k.column, expr: restated(k.expr) }))
 	}
 	const region: EditNode = {
 		kind: "MatchRegion",
@@ -334,7 +396,9 @@ const lateFetchPotential: Potential = (cx) => {
  *   the order reads only N, so it orders both alike;
  * - no missing row from an evidence or visibility gap: the B fact a row of P came from is read again in the same
  *   statement, so in the same snapshot, never by a second network round trip, and the constants it met it meets
- *   again, so every key of P's that a constant gave, which an order over the take may cover, is a key of the fetch;
+ *   again, so every key of P's that a constant gave, which an order over the take may cover, is a key of the fetch: a
+ *   constant reading another occurrence's row reads the narrow take's column that carries the same value, and an
+ *   occurrence with a constant reading a column the narrow take leaves out is fetched from by no plan;
  * - nothing moves across the limit but plain stored columns: the payload is fetched, not computed.
  *
  * "Wide" is structural, fixed by the policy, never measured per query: a vector, or text with no proved byte bound

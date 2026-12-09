@@ -175,7 +175,8 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			},
 			{
 				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
-				original: "\t\tconstants: plan.occurrence.constants\n",
+				original:
+					"\t\tconstants: plan.occurrence.constants.map((k) => ({ column: k.column, expr: restated(k.expr) }))\n",
 				replacement: "\t\tconstants: []\n",
 				why: "A late fetch reads its relation again under no constant: the kept case's rescan of Rel1x0 through field1 leaves the stored Bool free, which $p0_0 fixes in the occurrence it re-reads, so the fetched rows are keyed by column0 alone and the outer order on Bool is no total order of what the DAG proves."
 			},

@@ -11,6 +11,7 @@ import {
 	Account,
 	asc,
 	keyed,
+	type OccurrenceSpec,
 	plainRegion,
 	Posting,
 	Q,
@@ -63,6 +64,18 @@ export const accountKey = keyConstraintName(ledgerCatalog, "Account", ["id"])
  */
 type Stage = "carries Account's key" | "carries no Account key"
 
+/**
+ * What Account's occurrence states its id at: nothing, a literal, or the account of a posting an earlier occurrence
+ * reads, a constant reading that occurrence's row, the posting's account bound to the variable Account's id is bound
+ * to, which the stage carries, or to one of its own, which the stage leaves out. Where the stage carries no Account key
+ * the posting it reads is the stage's own.
+ */
+type Constant =
+	| "nothing"
+	| "a literal"
+	| "a posting's account the stage carries"
+	| "a posting's account the stage leaves out"
+
 /** The take's order: by the stage's key alone, or reading the payload first. */
 type Order = "by the key" | "reading the payload"
 
@@ -80,40 +93,57 @@ type Reader =
 /** The evidence context a case runs the pass in. */
 export type Evidence = "snapshot" | "transaction"
 
-/** A case of the box: the stage, its order, its reader, the bound and the evidence context. */
+/** A case of the box: the stage, Account's constant, its order, its reader, the bound and the evidence context. */
 interface Shape {
 	readonly stage: Stage
+	readonly constant: Constant
 	readonly order: Order
 	readonly reader: Reader
 	readonly k: 1 | 2
 	readonly evidence: Evidence
 }
 
+/** The stage's region's occurrences: Account's, under the shape's constant, after the posting's it reads, if any. */
+const stageOccurrences = (q: Q, shape: Shape): ReadonlyArray<OccurrenceSpec> => {
+	const posting = q.base(Posting, conservativeMeta)
+	const account = (bind: Readonly<Record<string, string>>): OccurrenceSpec => ({
+		source: q.base(Account, conservativeMeta),
+		bind,
+		constants:
+			shape.constant === "nothing"
+				? {}
+				: {
+						id: shape.constant === "a literal" ? q.lit(u(1), T.uuid) : q.col(posting, "account")
+					}
+	})
+	if (shape.stage === "carries no Account key") {
+		return [
+			{ source: posting, bind: { id: "pid", account: "acct" }, constants: {} },
+			account({ id: "acct", name: "name" })
+		]
+	}
+	switch (shape.constant) {
+		case "nothing":
+		case "a literal":
+			return [account({ id: "id", name: "name" })]
+		case "a posting's account the stage carries":
+			return [
+				{ source: posting, bind: { account: "id" }, constants: {} },
+				account({ id: "id", name: "name" })
+			]
+		case "a posting's account the stage leaves out":
+			return [
+				{ source: posting, bind: { account: "acct" }, constants: {} },
+				account({ id: "id", name: "name" })
+			]
+	}
+}
+
 /** The take(k) over the stage, under the order, read by the reader. */
 export const bounded = (shape: Shape): { readonly dag: RelDag } => {
 	const q = new Q()
 	const keyColumn = shape.stage === "carries Account's key" ? "id" : "pid"
-	const region =
-		shape.stage === "carries Account's key"
-			? q.region([
-					{
-						source: q.base(Account, conservativeMeta),
-						bind: { id: "id", name: "name" },
-						constants: {}
-					}
-				])
-			: q.region([
-					{
-						source: q.base(Posting, conservativeMeta),
-						bind: { id: "pid", account: "acct" },
-						constants: {}
-					},
-					{
-						source: q.base(Account, conservativeMeta),
-						bind: { id: "acct", name: "name" },
-						constants: {}
-					}
-				])
+	const region = q.region(stageOccurrences(q, shape))
 	const stage = q.project(
 		region,
 		[
@@ -197,6 +227,14 @@ export const fetchedUnder = (dag: RelDag, evidence: Evidence): Ran => {
 /** Every case of the box. */
 export const shapes: Gen<Shape> = (source) => ({
 	stage: source.draw(element<Stage>(["carries Account's key", "carries no Account key"])),
+	constant: source.draw(
+		element<Constant>([
+			"nothing",
+			"a literal",
+			"a posting's account the stage carries",
+			"a posting's account the stage leaves out"
+		])
+	),
 	order: source.draw(element<Order>(["by the key", "reading the payload"])),
 	reader: source.draw(
 		element<Reader>([
@@ -210,9 +248,14 @@ export const shapes: Gen<Shape> = (source) => ({
 	evidence: source.draw(element<Evidence>(["snapshot", "transaction"]))
 })
 
-/** What the takes reach: the fetch on each evidence, and each guard holding it back. */
+/**
+ * What the takes reach: the fetch on each evidence, the fetch restating a constant reading another occurrence's row
+ * over the narrow take, and each guard holding it back.
+ */
 export type LateFetchFeature =
 	| `fetched on ${Evidence} evidence`
+	| "fetched, a constant reading another occurrence's row restated over the narrow take"
 	| "held back: the order reads the payload"
 	| "held back: no key of the payload's relation"
 	| "held back: a lateral reader"
+	| "held back: a constant reading a row the stage leaves out"
