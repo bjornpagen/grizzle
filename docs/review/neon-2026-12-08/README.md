@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 83ed0483: 285 fixed, 40 wrong, 61 open.
+the tables below read the last such line of each finding at main ee670f4e: 285 fixed, 40 wrong, 61 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -352,7 +352,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | fixed 6ded7d6b |
 | [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a37d2e6b |
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
-| [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | fixed |
+| [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | fixed 6c55b766 |
 | [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
 | [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | fixed 765df733 |
 | [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | N-ORACLE-RUNNER | large | 3 | fixed be6dfb85 |
