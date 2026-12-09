@@ -515,8 +515,9 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 				},
 				{
 					file: "packages/engine/src/lower/conservative/dispatch.ts",
-					original: "\t\t\t\t\tframeSharing(outer, c) === undefined\n",
-					replacement: "\t\t\t\t\ttrue\n",
+					original:
+						"\t\tif (node !== all[0] || counted === undefined || all.some((c) => readOutside(c))) {\n",
+					replacement: "\t\tif (node !== all[0] || counted === undefined) {\n",
 					why: "A frame holds again a class of copies a frame around it holds: the probe of the union reading B in each arm at the left row's k1 holds B's one CTE as a WITH inside the NOT EXISTS, which PostgreSQL rescans at each left row (public-programs.test.ts at rotating seed 0x6580172d, case 65; public.test.ts at floor seed 0x39a851bd, case 30), the plan check refuses it, and the property fails."
 				}
 			]

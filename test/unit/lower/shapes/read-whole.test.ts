@@ -163,8 +163,10 @@ export const aNodeEveryReadComputesWholeIsPrintedOnceForEveryCopyAndAnEmptyRowsA
 			},
 			{
 				file: "packages/engine/src/lower/conservative/dispatch.ts",
-				original: "\t\t\tall.length > 1 &&\n",
-				replacement: "\t\t\tall.length > 9 &&\n",
+				original:
+					'\t\tconst shares = counted === "many" && all.every((c) => c !== root && holdable(c))\n',
+				replacement:
+					'\t\tconst shares = counted === "many" && all.length === 1 && all.every((c) => c !== root && holdable(c))\n',
 				why: "The conservative lowering's copies of one closed relation, each lowered once, printed once per rule."
 			},
 			{

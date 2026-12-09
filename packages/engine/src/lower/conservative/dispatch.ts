@@ -122,20 +122,28 @@ type Lowerings = "once" | "many"
  * The nodes a frame rooted at `root`, inside `outer`, shares: those its lowering would lower more than once that its
  * root's WITH can hold.
  *
- * Its lowering is counted in one pass, consumers first: the root is lowered once, and each node as many times as its
- * consumers lower it, once per reference, counted as once or many (Lowerings). A node a frame around it shares is
- * read from that frame's CTE, so its inputs are not lowered here. A node lowered at least twice is shared here, and
- * lowered once, when the root's WITH can hold it: it reads no column of a node inside the root, whose row is not in
- * scope at the root's WITH, and no feedback of a recursion around it, which only its recursive term may scan.
+ * Its lowering is counted in one pass, consumers first, by class of copies (cte-policy copyClassesOf): copies of one
+ * sub-query are one node lowered as often as all of them are, and where the frame shares them, one CTE of the class
+ * (sharedRead), its first copy's lowering its body, so one copy's inputs are lowered for all, whose classes are its
+ * copies' inputs' classes. The root is lowered once, and each class as many times as its copies' consumers lower
+ * them, once per reference, counted as once or many (Lowerings). A node a frame around this one shares is read from
+ * that frame's CTE, so the walk stops at it: nothing under it is lowered here, and its class, which a copy read from
+ * the outer CTE holds, is shared nowhere here. A class lowered at least twice is shared here, and lowered once, when
+ * the root's WITH can hold each copy: it reads no column of a node inside the root, whose row is not in scope at the
+ * root's WITH, and no feedback of a recursion around it, which only its recursive term may scan.
  */
 const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<RelNode> => {
-	const order = postorder([root], loweredInputs)
+	/** Whether a frame around this one shares `node`, which this one reads from that frame's CTE. */
+	const readOutside = (node: RelNode): boolean =>
+		node !== root && frameSharing(outer, node) !== undefined
+	const order = postorder([root], (n) => (readOutside(n) ? [] : loweredInputs(n)))
 	const inside = new Set(order.map((n) => n.id))
-	/** The recursions each node scans the feedback of and does not enclose, inputs first. */
+	/** The recursions each node scans the feedback of and does not enclose, inputs first; none of an outer CTE's. */
 	const open = new Map<RelNode, ReadonlySet<NodeId>>()
 	for (const node of order) {
-		const scanned =
-			node.kind === "SelfRef"
+		const scanned = readOutside(node)
+			? []
+			: node.kind === "SelfRef"
 				? [node.recursive]
 				: loweredInputs(node).flatMap((input) => [
 						...defined(
@@ -153,48 +161,29 @@ const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<R
 	const holdable = (n: RelNode): boolean =>
 		defined(open.get(n), "the open recursions of a node in the postorder").size === 0 &&
 		[...cx.scopeOf(n).outer.keys()].every((id) => !inside.has(id))
-	const lowered = new Map<RelNode, Lowerings>([[root, "once"]])
-	const shared = new Set<RelNode>()
-	for (const node of order.toReversed()) {
-		const counted = lowered.get(node)
-		if (counted === undefined || (node !== root && frameSharing(outer, node) !== undefined)) {
-			continue
-		}
-		const shares = node !== root && counted === "many" && holdable(node)
-		if (shares) {
-			shared.add(node)
-		}
-		const times = shares ? "once" : counted
-		for (const input of loweredInputs(node)) {
-			lowered.set(input, lowered.has(input) ? "many" : times)
-		}
-	}
-	/**
-	 * Copies of one sub-query (cte-policy copyClassesOf), each lowered once, are one node lowered as often as all of them
-	 * are: shared here where every copy may be and no frame around this one shares it, one CTE of the class (sharedRead),
-	 * the first copy's lowering its body. A copy a frame around this one shares is read from that frame's CTE, as any node
-	 * is: held again here, the frame of an existence test's right side read at its left row held the one CTE of a stored
-	 * relation a union reads in each arm as a WITH inside the test, a subplan PostgreSQL rescans per left row.
-	 */
-	const firstOf = copyClassesOf(cx.dag, cx.narrowing)
+	const classOf = copyClassesOf(cx.dag, cx.narrowing)
+	/** Each class's copies the walk meets, and the copy it meets last, consumers first, past every copy's consumers. */
 	const copies = new Map<RelNode, Array<RelNode>>()
 	for (const node of order) {
-		copies.getOrInsertComputed(firstOf(node), () => []).push(node)
+		copies.getOrInsertComputed(classOf(node), () => []).push(node)
 	}
-	for (const all of copies.values()) {
-		if (
-			all.length > 1 &&
-			all.every(
-				(c) =>
-					c !== root &&
-					lowered.get(c) !== undefined &&
-					holdable(c) &&
-					frameSharing(outer, c) === undefined
-			)
-		) {
+	const lowered = new Map<RelNode, Lowerings>([[classOf(root), "once"]])
+	const shared = new Set<RelNode>()
+	for (const node of order.toReversed()) {
+		const all = defined(copies.get(classOf(node)), "a node's class among the walk's")
+		const counted = lowered.get(classOf(node))
+		if (node !== all[0] || counted === undefined || all.some((c) => readOutside(c))) {
+			continue
+		}
+		const shares = counted === "many" && all.every((c) => c !== root && holdable(c))
+		if (shares) {
 			for (const c of all) {
 				shared.add(c)
 			}
+		}
+		const times = shares ? "once" : counted
+		for (const input of loweredInputs(node)) {
+			lowered.set(classOf(input), lowered.has(classOf(input)) ? "many" : times)
 		}
 	}
 	return shared
