@@ -11,6 +11,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	ServedSnapshot,
 	SnapshotDerived,
+	SnapshotJson,
 	SnapshotLevel,
 	SnapshotIndex,
 	SnapshotTables
@@ -46,15 +47,15 @@ interface LevelJson {
 	readonly laws: unknown
 }
 
-/** The members of snapshot.json the layer reads (ServedSnapshot), as `grizzle generate` writes them: each roster's
- * codes by its declared name among them, and the derived runtime facts, which a snapshot.json generate did not write
- * may not hold whole (servedDerived). */
-interface ServedJson {
-	readonly fingerprint: SchemaFingerprint
+/** The members of snapshot.json the layer reads (ServedSnapshot), by their names in the file's layout (SnapshotJson),
+ * as read, before any tag of them is revived: each roster's codes by its declared name among them, and the derived
+ * runtime facts, which a snapshot.json generate did not write may not hold whole (servedDerived). */
+type ServedJson = Pick<
+	{ readonly [K in keyof SnapshotJson]: unknown },
+	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters"
+> & {
 	readonly levels: ReadonlyArray<LevelJson>
-	readonly constraintToLaw: unknown
 	readonly rosters: Readonly<Record<string, unknown>>
-	readonly derived: unknown
 }
 
 /** A snapshot.json without the derived runtime facts the layer reads, whole: one grizzle generate did not write, which it

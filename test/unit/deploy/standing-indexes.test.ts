@@ -79,7 +79,8 @@ export const anIndexStandsExactlyWhileItsTableDoesSoADroppedTablesRenamedAsideOr
 								{
 									kind: "table" as const,
 									ident: "t and u",
-									ddl: [keyed(t, "t_pk"), keyed(u, "u_pk")]
+									ddl: [keyed(t, "t_pk"), keyed(u, "u_pk")],
+									after: []
 								}
 							]
 						}

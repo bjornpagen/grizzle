@@ -13,7 +13,11 @@ import {
 	renameQualified,
 	renameRecorded
 } from "#compiler/deploy/snapshot/objects.ts"
-import type { RecordedObject, RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import {
+	type RecordedObject,
+	type RecordedStatement,
+	renamedAfter
+} from "#compiler/deploy/snapshot/recorded.ts"
 import type { InstallationState } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
@@ -345,14 +349,14 @@ export const withNames = (previous: InstallationState, names: Renamed): Installa
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),
-		ddl: maps.reduce<ReadonlyArray<RecordedStatement>>((acc, m) => renameRecorded(acc, m), o.ddl)
+		ddl: maps.reduce<ReadonlyArray<RecordedStatement>>((acc, m) => renameRecorded(acc, m), o.ddl),
+		after: renamedAfter(o, ident)
 	})
 	return {
 		...previous,
 		manifest: {
 			...previous.manifest,
 			objects: previous.manifest.objects.map((o) => object(o)),
-			edges: previous.manifest.edges.map((e) => ({ from: ident(e.from), to: ident(e.to) })),
 			roleDefaults: previous.manifest.roleDefaults.map((g) => ({
 				...g,
 				setup: statements(g.setup)

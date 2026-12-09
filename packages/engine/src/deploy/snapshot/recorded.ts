@@ -1,5 +1,7 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type { InstallationManifest, PhysicalKind, PhysicalObject } from "#compiler/ir/products.ts"
@@ -125,21 +127,27 @@ export type WholeStatement = Exclude<
 	PlFunction | CreateDeclaredFunction | CreateConstant | PackConstant | StubConstant
 >
 
-/** An installed object as a committed snapshot records it, its statements recorded (RecordedStatement). */
+/**
+ * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
+ * (RecordedStatement), and what it is created after (`after`), each object's identity once, in code point order: the
+ * record's one statement of the manifest's dependencies, each the `from` of an edge of the compile's manifest whose
+ * `to` it is (recordedManifest), as manifest.json lays it out.
+ */
 export interface RecordedObject {
 	readonly kind: PhysicalKind
 	readonly ident: string
 	readonly ddl: ReadonlyArray<RecordedStatement>
+	readonly after: ReadonlyArray<string>
 }
 
 /**
- * An installation's manifest as a committed snapshot records it: each object by its kind, its identity and its recorded
- * statements, in install order, and the dependencies, the logins' defaults, the PUBLIC revokes and the comments whole.
- * What the compile's manifest holds besides (each object's reasons, its state and its phase) only the compile reads.
+ * An installation's manifest as a committed snapshot records it: each object by its kind, its identity, its recorded
+ * statements and what it is created after, in install order, and the logins' defaults, the PUBLIC revokes and the
+ * comments whole. What the compile's manifest holds besides (each object's reasons, its state and its phase) only the
+ * compile reads.
  */
 export interface RecordedManifest {
 	readonly objects: ReadonlyArray<RecordedObject>
-	readonly edges: InstallationManifest<SqlStatement>["edges"]
 	readonly roleDefaults: InstallationManifest<SqlStatement>["roleDefaults"]
 	readonly publicRevokes: ReadonlyArray<SqlStatement>
 	readonly comments: ReadonlyArray<SqlStatement>
@@ -251,19 +259,19 @@ const recordedStatement = (s: SqlStatement): RecordedStatement => {
 	}
 }
 
-/** Each compiled object's record, made once: a PL/pgSQL function's digests its whole source, which a draft compares
- * many times over. */
-const records = new WeakMap<PhysicalObject<SqlStatement>, RecordedObject>()
+/** Each compiled object's statements recorded, made once: a PL/pgSQL function's digests its whole source, which a
+ * draft compares many times over. */
+const records = new WeakMap<PhysicalObject<SqlStatement>, ReadonlyArray<RecordedStatement>>()
 
-/** An installed object as its snapshot records it, each statement recorded (recordedStatement), each object once. */
-export const recordedObject = (o: PhysicalObject<SqlStatement>): RecordedObject => {
+/** An installed object's statements as its snapshot records them (recordedStatement), each object's once. */
+export const recordedDdl = (o: PhysicalObject<SqlStatement>): ReadonlyArray<RecordedStatement> => {
 	const known = records.get(o)
 	if (known !== undefined) {
 		return known
 	}
-	const record: RecordedObject = { kind: o.kind, ident: o.ident, ddl: o.ddl.map(recordedStatement) }
-	records.set(o, record)
-	return record
+	const ddl = o.ddl.map(recordedStatement)
+	records.set(o, ddl)
+	return ddl
 }
 
 /**
@@ -271,8 +279,10 @@ export const recordedObject = (o: PhysicalObject<SqlStatement>): RecordedObject 
  * what `now`'s record holds, a function's header and its source's digest, every other statement whole. It is how a
  * draft asks whether an installed object changed.
  */
-export const sameRecord = (was: RecordedObject, now: PhysicalObject<SqlStatement>): boolean =>
-	canonicalEquals(was.ddl, recordedObject(now).ddl)
+export const sameRecord = (
+	was: Pick<RecordedObject, "ddl">,
+	now: PhysicalObject<SqlStatement>
+): boolean => canonicalEquals(was.ddl, recordedDdl(now))
 
 /**
  * What PostgreSQL holds of a recorded statement: a statement recorded whole as it prints, so the proof a select core
@@ -292,8 +302,11 @@ const heldOf = (s: RecordedStatement): RecordedStatement | string =>
  * whose compile proves its rows unique by a key it gained, and so states its proof where it stated none, prints the
  * same statement and is the same object.
  */
-export const samePrinted = (was: RecordedObject, now: PhysicalObject<SqlStatement>): boolean => {
-	const after = recordedObject(now).ddl
+export const samePrinted = (
+	was: Pick<RecordedObject, "ddl">,
+	now: PhysicalObject<SqlStatement>
+): boolean => {
+	const after = recordedDdl(now)
 	return (
 		canonicalEquals(was.ddl, after) ||
 		(was.ddl.length === after.length &&
@@ -305,13 +318,42 @@ export const samePrinted = (was: RecordedObject, now: PhysicalObject<SqlStatemen
 }
 
 /** An installation's manifest as its snapshot records it. */
-export const recordedManifest = (m: InstallationManifest<SqlStatement>): RecordedManifest => ({
-	objects: m.objects.map(recordedObject),
-	edges: m.edges,
-	roleDefaults: m.roleDefaults,
-	publicRevokes: m.publicRevokes,
-	comments: m.comments
-})
+export const recordedManifest = (m: InstallationManifest<SqlStatement>): RecordedManifest => {
+	const after = new Map(m.objects.map((o) => [o.ident, new Array<string>()] as const))
+	for (const e of m.edges) {
+		defined(after.get(e.to), "an edge's dependent among its manifest's objects").push(e.from)
+	}
+	return {
+		objects: m.objects.map((o): RecordedObject => ({
+			kind: o.kind,
+			ident: o.ident,
+			ddl: recordedDdl(o),
+			after: defined(after.get(o.ident), "an object's dependencies").toSorted(compareStrings)
+		})),
+		roleDefaults: m.roleDefaults,
+		publicRevokes: m.publicRevokes,
+		comments: m.comments
+	}
+}
+
+/**
+ * A recorded manifest's dependencies as edges, each object's in install order, each the `from` of what the object is
+ * created after with the object as its `to`: the edge view of a record, which its objects state (RecordedObject
+ * `after`).
+ */
+export const recordedEdges = (
+	m: Pick<RecordedManifest, "objects">
+): ReadonlyArray<{ readonly from: string; readonly to: string }> =>
+	m.objects.flatMap((o) => o.after.map((from) => ({ from, to: o.ident })))
+
+/**
+ * An object's dependencies read under a renaming of identities (`ident`): what it is created after, each renamed, again
+ * in code point order (RecordedObject `after`).
+ */
+export const renamedAfter = (
+	o: RecordedObject,
+	ident: (ident: string) => string
+): ReadonlyArray<string> => o.after.map(ident).toSorted(compareStrings)
 
 /**
  * The stub body a recorded declared function is replayed with, by its language: PL/pgSQL's one RAISE, as a PL/pgSQL

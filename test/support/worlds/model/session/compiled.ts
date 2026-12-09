@@ -15,7 +15,7 @@ import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
 import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import { recordedObject, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
+import { recordedDdl, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import {
 	type NamedRole,
@@ -329,7 +329,7 @@ export const keepsRecordOnlyChange = (from: InstallSpec, to: InstallSpec): boole
 		if (Option.isNone(was)) {
 			return false
 		}
-		const recorded = recordedObject(was.value)
+		const recorded = { ddl: recordedDdl(was.value) }
 		return samePrinted(recorded, now) && !sameRecord(recorded, now)
 	})
 }

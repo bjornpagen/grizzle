@@ -54,10 +54,12 @@ import {
 	recordedManifest
 } from "#compiler/deploy/snapshot/recorded.ts"
 import type {
+	CommittedSnapshot,
 	CompileFacts,
 	DeploySnapshot,
 	IndexedColumn,
 	InstallationState,
+	ManifestJson,
 	SnapshotIndexKey,
 	LawColumnHolds,
 	OrderedSnapshotIndexKey,
@@ -70,6 +72,7 @@ import type {
 	SnapshotReport,
 	SnapshotFiles,
 	SnapshotField,
+	SnapshotJson,
 	SnapshotIndex,
 	SnapshotLaw,
 	SnapshotLevel,
@@ -1257,12 +1260,11 @@ type RecordOf<S> = { readonly [key: string]: FormOf<S> }
  * A record of the snapshot's form that writes each member of its source `T`, and no other, whose compact units are `S`:
  * mapped over `T`'s keys, so a member `T` gains is a type error until its form writes it, an optional member stays
  * optional, and a member `T` lacks is an excess property; a brand, a symbol key, is no member. Every projection of a
- * record of the snapshot's types is one (derivedForm, reportForm, contentForm, recordForm, sealedForm and the forms of
+ * record of the snapshot's types is one (derivedForm, reportForm, contentForm, recordForm, runtimeForm, laidOutForm and the forms of
  * their members), so neither file and neither digest drops a member silently (ir/meaning-form.ts `nothing` holds a
  * meaning's forms alike).
  */
 type FormRecord<T, S> = { readonly [K in keyof T as K extends string ? K : never]: FormOf<S> }
-
 /** How a form holds its compact units: an installed statement, whole or recorded, a level's law, the form of a
  * login's default, and the form of an entry of the planned queries. */
 interface Units<S> {
@@ -1374,7 +1376,7 @@ const laidOutRelationForm = (r: SnapshotRelation): SnapshotForm =>
 const theoryForm = (
 	t: SnapshotTheory,
 	relation: (r: SnapshotRelation) => SnapshotForm
-): SnapshotForm => ({
+): FormRecord<SnapshotTheory, never> => ({
 	relations: valuesForm(t.relations, relation),
 	laws: valuesForm(t.laws, lawForm),
 	spellings: t.spellings
@@ -1415,14 +1417,16 @@ const objectForm = <S>(
 	phase: o.phase
 })
 
-/** An object as manifest.json records it: its kind, its identity and its recorded statements. */
+/** An object as its record holds it and manifest.json writes it: its kind, its identity, its recorded statements and
+ * what it is created after (RecordedObject). */
 const recordedObjectForm = <S>(
 	o: RecordedObject,
 	units: Units<S>
 ): FormRecord<RecordedObject, S> => ({
 	kind: o.kind,
 	ident: o.ident,
-	ddl: o.ddl.map(units.statement)
+	ddl: o.ddl.map(units.statement),
+	after: o.after
 })
 
 /** The members a manifest holds besides its objects and its dependencies: the logins' defaults, the PUBLIC revokes and
@@ -1449,53 +1453,15 @@ const manifestForm = <S>(
 	...manifestRest(m, units)
 })
 
-/**
- * What each object of a recorded manifest is created after, by its identity: the `from` of each edge whose `to` it is,
- * in code point order, none for an object no edge leads to. Every edge leads to an object of its manifest (the
- * obligation graph's own, physical/obligations/graph.ts, and build.ts targetState's), so the lists hold every edge once.
- */
-const dependenciesOf = (m: RecordedManifest): ReadonlyMap<string, ReadonlyArray<string>> => {
-	const after = new Map(m.objects.map((o) => [o.ident, new Array<string>()] as const))
-	for (const e of m.edges) {
-		defined(after.get(e.to), "an edge's dependent among its manifest's objects").push(e.from)
-	}
-	return new Map([...after].map(([ident, from]) => [ident, from.toSorted(compareStrings)] as const))
-}
-
-/** What an object is created after (dependenciesOf). */
-const dependencies = (
-	after: ReadonlyMap<string, ReadonlyArray<string>>,
-	o: RecordedObject
-): ReadonlyArray<string> => defined(after.get(o.ident), "an object's dependencies")
-
-/** A manifest as its record holds it, the one value the seal digests of it: its edges by their dependents, each
- * object's in install order, an object's dependencies in code point order (dependenciesOf), whatever order the compile
- * listed them in, so manifest.json's layout of them (laidOutManifestForm) gives them back alike. */
+/** A manifest as its record holds it and manifest.json writes it: each object in install order with what it is created
+ * after (recordedObjectForm), and the rest (manifestRest). */
 const recordedManifestForm = <S>(
 	m: RecordedManifest,
 	units: Units<S>
-): FormRecord<RecordedManifest, S> => {
-	const after = dependenciesOf(m)
-	return {
-		objects: m.objects.map((o) => recordedObjectForm(o, units)),
-		edges: m.objects.flatMap((o) => dependencies(after, o).map((from) => ({ from, to: o.ident }))),
-		...manifestRest(m, units)
-	}
-}
-
-/** A manifest as manifest.json writes it: each object with what it is created after (`after`, dependenciesOf), its
- * identity stated once where the record (recordedManifestForm) states it in every edge leading to it, and no list of
- * edges, which joinedSnapshot gives back from the objects' lists. */
-const laidOutManifestForm = <S>(m: RecordedManifest, units: Units<S>): RecordOf<S> => {
-	const after = dependenciesOf(m)
-	return {
-		objects: m.objects.map((o) => ({
-			...recordedObjectForm(o, units),
-			after: dependencies(after, o)
-		})),
-		...manifestRest(m, units)
-	}
-}
+): FormRecord<RecordedManifest, S> => ({
+	objects: m.objects.map((o) => recordedObjectForm(o, units)),
+	...manifestRest(m, units)
+})
 
 /** A stored request key's JSON form, its class where it names one. */
 const requestKeyForm = (k: StoredRequestKey): SnapshotForm =>
@@ -1866,41 +1832,27 @@ type RuntimeMember = "kind" | "fingerprint" | "levels" | "constraintToLaw" | "li
 
 /** The members manifest.json holds besides the manifest (RuntimeMember). */
 type Member = Exclude<keyof SnapshotContent, RuntimeMember | "manifest">
-
 /** The members manifest.json holds besides the manifest, the theory's relations written by `relation`. */
 const membersForm = (
 	c: Pick<SnapshotContent, Member>,
 	relation: (r: SnapshotRelation) => SnapshotForm
-): FormRecord<Pick<SnapshotContent, Member>, never> => ({
+): FormRecord<Pick<ManifestJson, Member>, never> => ({
 	theory: theoryForm(c.theory, relation),
 	logins: c.logins,
 	workload: valuesForm(c.workload, (programs) => valuesForm(programs, accessForm)),
 	accessPaths: c.accessPaths.map(requestForm)
 })
 
-/** How a committed snapshot's members are written: each relation's record and the manifest, as the record holds them
- * (`recordedMembers`) or as manifest.json lays them out (`laidOutMembers`). */
-interface MemberForms {
-	readonly relation: (r: SnapshotRelation) => SnapshotForm
-	readonly manifest: <S>(m: RecordedManifest, units: Units<S>) => RecordOf<S>
-}
-
-/** The members as the record holds them, which the seal digests (recordForm). */
-const recordedMembers: MemberForms = { relation: relationForm, manifest: recordedManifestForm }
-
-/** The members as manifest.json writes them: a roster without its codes, which snapshot.json holds, and each object with
- * what it is created after, the manifest's edges no list of their own (joinedSnapshot undoes both). */
-const laidOutMembers: MemberForms = { relation: laidOutRelationForm, manifest: laidOutManifestForm }
-
-/** The members of a committed snapshot manifest.json holds, written by `forms`: every member but the ones snapshot.json
- * holds (runtimeForm). */
+/** The members of a committed snapshot manifest.json holds, each relation's record written by `relation`, as the record
+ * holds it (relationForm) or as manifest.json lays it out (laidOutRelationForm, a roster without its codes, which
+ * snapshot.json holds): every member but the ones snapshot.json holds (runtimeForm). */
 const migrationForm = <S>(
 	s: DeploySnapshot,
 	units: Units<S>,
-	forms: MemberForms
-): FormRecord<Pick<DeploySnapshot, Member | "manifest">, S> => ({
-	...membersForm(s, forms.relation),
-	manifest: forms.manifest(s.manifest, units)
+	relation: (r: SnapshotRelation) => SnapshotForm
+): FormRecord<Pick<ManifestJson, Member | "manifest">, S> => ({
+	...membersForm(s, relation),
+	manifest: recordedManifestForm(s.manifest, units)
 })
 
 /** The JSON form of a snapshot's content: every field of the snapshot but its fingerprint, its manifest the compile's
@@ -1922,7 +1874,7 @@ const recordForm = <S>(
 	s: DeploySnapshot,
 	units: Units<S>
 ): FormRecord<Omit<DeploySnapshot, "kind">, S> => ({
-	...migrationForm(s, units, recordedMembers),
+	...migrationForm(s, units, relationForm),
 	levels: levelsForm(s.levels, units),
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
@@ -1930,16 +1882,15 @@ const recordForm = <S>(
 })
 
 /**
- * The JSON form of what a committed snapshot's two files hold, whole (SnapshotFile): the record (recordForm), with the
- * derived runtime facts (`derived`) and the report (`report`) beside it, the one value the seal digests (snapshotSeal),
- * as joinedSnapshot puts the files back together. No member of either file is outside it.
+ * manifest.json's form, of a committed snapshot's files (SnapshotFile), its seal aside: every member of the record
+ * snapshot.json does not hold, as it lays them out (migrationForm, laidOutRelationForm), and the installation's report
+ * (reportForm).
  */
-const sealedForm = <S>(
+const laidOutForm = <S>(
 	file: SnapshotFile,
 	units: Units<S>
-): FormRecord<Omit<DeploySnapshot, "kind"> & Omit<SnapshotFile, "snapshot">, S> => ({
-	...recordForm(file.snapshot, units),
-	derived: derivedForm(file.derived, units),
+): FormRecord<Omit<ManifestJson, "seal">, S> => ({
+	...migrationForm(file.snapshot, units, laidOutRelationForm),
 	report: reportForm(file.report)
 })
 
@@ -1962,7 +1913,7 @@ const liveForm = (plan: LivePlan): SnapshotForm =>
 const runtimeForm = <S>(
 	{ snapshot: s, derived }: Pick<SnapshotFile, "snapshot" | "derived">,
 	units: Units<S>
-): RecordOf<S> => ({
+): FormRecord<SnapshotJson, S> => ({
 	[formatKey]: formatOf.snapshot,
 	fingerprint: s.fingerprint,
 	levels: levelsForm(s.levels, units),
@@ -2014,19 +1965,17 @@ const fileText = (form: RecordOf<CompactLine>): TextChunks =>
 
 /** The texts of a snapshot's two files in `migrations/<schema>/`, of what they hold (SnapshotFile): snapshot.json, what
  * an application imports (runtimeForm), and manifest.json, every other member of the snapshot as it lays them out
- * (migrationForm, laidOutMembers), the installation's report (reportForm), each member in one of them, and the seal of
- * the whole (snapshotSeal, sealedForm). Together they
- * are the committed snapshot's canonical JSON form laid out for review, so a changed statement or dependency is one
- * changed line and the same snapshot is the same bytes on every machine. The layout is the
- * writer's: the seal digests the record's canonical text (recordForm) and the fingerprint the content's (contentForm),
- * which no layout changes, and joinedSnapshot puts the two files back together. */
+ * (laidOutForm: migrationForm, laidOutRelationForm, and the installation's report), each member in one of them, as
+ * SnapshotLayout states them, and the seal of both files as they lie (snapshotSeal). Together they are the committed
+ * snapshot's canonical JSON form laid out for review, so a changed statement or dependency is one changed line and the
+ * same snapshot is the same bytes on every machine. The fingerprint digests the content's canonical text
+ * (contentForm), which no layout changes, and read.ts openSnapshot puts the two files back together. */
 export const writeSnapshot = (file: SnapshotFile): Result.Result<SnapshotFiles, CompileError> =>
 	catchRefusal(() => ({
 		snapshot: fileText(runtimeForm(file, asLines)),
 		manifest: fileText({
-			...migrationForm(file.snapshot, asLines, laidOutMembers),
-			report: reportForm(file.report),
-			seal: unwrap(snapshotSeal(sealedForm(file, asValues)))
+			...laidOutForm(file, asLines),
+			seal: unwrap(snapshotSeal(runtimeForm(file, asValues), laidOutForm(file, asValues)))
 		})
 	}))
 
@@ -2047,7 +1996,7 @@ export const writeRuntimeSnapshot = (
  * fingerprinted content.
  */
 export const derivedHolds = (
-	recorded: { readonly derived: unknown; readonly report: unknown },
+	recorded: Pick<CommittedSnapshot, "derived" | "report">,
 	computed: Pick<SnapshotFile, "derived" | "report">
 ): boolean =>
 	canonicalEquals(recorded.derived, derivedForm(computed.derived, asValues)) &&

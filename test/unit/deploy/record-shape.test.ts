@@ -1,7 +1,7 @@
 /**
  * The shape each file grizzle reads back is stated by (core/format.ts recordShapes) is the shape of the type this
- * grizzle writes it from: what a committed snapshot's files hold (deploy/snapshot/types.ts SnapshotFile), its record and
- * the derived runtime facts snapshot.json records beside it, a meta.json's meta (deploy/render/folder.ts
+ * grizzle writes it from: a committed snapshot's two files as they lie (deploy/snapshot/types.ts SnapshotLayout), each
+ * file's members, its record's and the derived runtime facts snapshot.json records beside it, a meta.json's meta (deploy/render/folder.ts
  * MigrationMeta), and a served file (served/forms.ts ServedFile), each
  * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapeOf). So a change
  * of what a file holds fails this test until the constant states the new shape in the same change, and every file of
@@ -49,9 +49,15 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 				},
 				{
 					file: "test/support/record-shape.ts",
-					original: 'name: "SnapshotFile"',
+					original: 'name: "SnapshotLayout"',
 					replacement: 'name: "DeploySnapshot"',
 					why: "A snapshot's shape rooted at its record alone (DeploySnapshot), as it was at 07be658d: the record reaches none of the derived runtime facts snapshot.json records beside it (SnapshotDerived), so a member added under them, or one whose type changed there, changed no digest and no format, and a served compile read a snapshot.json written before the change as holding it (the shell's adapter/served/compile.ts reads `derived.borrows`). Rooted at what the files hold (SnapshotFile), every member under the derived facts is part of the shape, and a field added to SnapshotDerived moves the digest (at b38b7bee, from f94e07bd to 958cbb37 for an added string); the record's root resolves to another digest than the one the constant states."
+				},
+				{
+					file: "test/support/record-shape.ts",
+					original: 'name: "SnapshotLayout"',
+					replacement: 'name: "SnapshotFile"',
+					why: "A snapshot's shape rooted at the value its files are written from (SnapshotFile), as it was before neon-r2 bnd-artifacts#2: the value reaches the record and the facts beside it but not their layout, so a member renamed in a file (snapshot.json's `rosters`), moved from one file to the other, or an object's `after` changed, moved no digest and no format, and a file written before it met a reader's member checks instead of its format's refusal; the value's root resolves to another digest than the one the constant states."
 				}
 			]
 		}

@@ -35,8 +35,9 @@ export type FormattedFile = (typeof formattedFiles)[number]
 
 /**
  * The shape of what each file grizzle reads back holds: the SHA-256 digest of the structure of its type, a committed
- * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record, the derived runtime facts
- * snapshot.json records beside it and the report manifest.json records, all three under its seal, a meta.json's the
+ * snapshot's its two files as they lie (deploy/snapshot/types.ts SnapshotLayout), each member in the file that holds it,
+ * the record's, the derived runtime facts snapshot.json records beside it and the report manifest.json records, all
+ * under its seal, a meta.json's the
  * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, an OpenAPI
  * document's the wire its root carries for a client (live/document.ts DocumentWire), every object, member and
  * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
@@ -57,7 +58,7 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "1a22f69cda1690d58e0eb5577d40c8d47f060aa0ff8ad99bf9f83852a0895515",
+	snapshot: "439492ef0dc07efb2f2de076e9c24aa45e2a9b9e4a058f34b0c0cb28a5ad0ab3",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
 	served: "9154675643de74f920271307f734d995d32392990636dd66c20454c491be822c",
 	openapi: "173f2f4d9f69d0e59023c19e7be49c9a44a5ec353b954ed68b05869a2ff8bb37"

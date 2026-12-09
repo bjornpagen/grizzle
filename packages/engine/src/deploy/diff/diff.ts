@@ -102,6 +102,7 @@ import {
 	type RecordedManifest,
 	type RecordedObject,
 	type RecordedStatement,
+	recordedEdges,
 	samePrinted,
 	sameRecord
 } from "#compiler/deploy/snapshot/recorded.ts"
@@ -1114,7 +1115,7 @@ class Differ {
 		this.prevParts = partsByTable(this.prev.values(), this.prev)
 		this.nextParts = partsByTable(this.next.values(), this.next)
 		this.prevDomains = domainsOf(
-			input.previous.manifest,
+			{ objects: previousObjects, edges: recordedEdges(input.previous.manifest) },
 			rosterConstantsOf(this.schema, input.rosters)
 		)
 		this.nextDomains = domainsOf(
@@ -2497,10 +2498,9 @@ class Differ {
 		if (previous.kind !== "head") {
 			defect(`the head ${before.ident} was recorded as a head`)
 		}
-		const stamps = this.input.previous.manifest.edges.flatMap((e) => {
-			const stamp = e.from === before.ident ? this.prev.get(e.to) : undefined
-			const v = stamp === undefined ? undefined : installed(stamp)
-			return v?.kind === "headStamp" ? [{ ident: e.to, stamp: v.stamp }] : []
+		const stamps = this.input.previous.manifest.objects.flatMap((o) => {
+			const v = o.after.includes(before.ident) ? installed(o) : undefined
+			return v?.kind === "headStamp" ? [{ ident: o.ident, stamp: v.stamp }] : []
 		})
 		for (const s of stamps) {
 			this.headsDropped.add(s.ident)
@@ -2597,10 +2597,10 @@ class Differ {
 		if (head.kind === "place") {
 			return false
 		}
-		const into = (edges: RecordedManifest["edges"], ident: string): ReadonlySet<string> =>
-			new Set(edges.flatMap((e) => (e.to === ident ? [e.from] : [])))
-		const was = into(this.input.previous.manifest.edges, before.ident)
-		const is = into(this.input.target.manifest.edges, now.ident)
+		const was = new Set(before.after)
+		const is = new Set(
+			this.input.target.manifest.edges.flatMap((e) => (e.to === now.ident ? [e.from] : []))
+		)
 		const { names } = this.input.installation
 		return headSources(this.input.installation.laws.theory.instants, head).some((s) => {
 			const relation = names.relation(s.relation)
@@ -4383,7 +4383,7 @@ const rosterConstantsOf = (
 const domainsOf = (
 	manifest: {
 		readonly objects: ReadonlyArray<AnyObject>
-		readonly edges: RecordedManifest["edges"]
+		readonly edges: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	},
 	constants: ReadonlyMap<string, RosterFate>
 ): ReadonlyMap<NameKey, DomainReading> => {
@@ -4971,7 +4971,7 @@ const installedReads = (
 	const storedTables = new Set(
 		previous.manifest.objects.flatMap((o) => (o.kind === "storedTable" ? [o.ident] : []))
 	)
-	for (const e of previous.manifest.edges) {
+	for (const e of recordedEdges(previous.manifest)) {
 		const from = parseIdent(e.from)
 		const to = parseIdent(e.to)
 		if (storedTables.has(e.to) && to.kind === "table" && from.kind === "table") {

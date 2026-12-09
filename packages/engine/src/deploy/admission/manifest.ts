@@ -165,12 +165,13 @@ const manifestStatement = (s: SqlStatement): ManifestStatement => {
 	}
 }
 
-/** An installed object as the drift check replays it: its graph identity and its recorded DDL as manifest statements,
+/** An installed object as the drift check replays it: its graph identity, its recorded DDL as manifest statements,
  * a PL/pgSQL function with its header and a stub body and a constant as its stub, returning NULL of its type
- * (snapshot/recorded.ts replayedStatement). */
+ * (snapshot/recorded.ts replayedStatement), and what it is created after, as its record states it. */
 export interface ReplayedObject {
 	readonly ident: string
 	readonly statements: ReadonlyArray<ManifestStatement>
+	readonly after: ReadonlyArray<string>
 }
 
 /** The statements that install a snapshot as the drift check replays them, each a manifest statement, parsed once:
@@ -193,7 +194,8 @@ export const manifestStatements = (
 	catchRefusal(() => {
 		const objects = snapshot.manifest.objects.map((o): ReplayedObject => ({
 			ident: o.ident,
-			statements: o.ddl.map((s) => manifestStatement(replayedStatement(s)))
+			statements: o.ddl.map((s) => manifestStatement(replayedStatement(s))),
+			after: o.after
 		}))
 		return {
 			objects,

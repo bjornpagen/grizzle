@@ -287,7 +287,9 @@ const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<s
 		...empty,
 		manifest: {
 			...empty.manifest,
-			objects: [{ kind: "table" as const, ident: "composite objects", ddl: installedOf(schema) }]
+			objects: [
+				{ kind: "table" as const, ident: "composite objects", ddl: installedOf(schema), after: [] }
+			]
 		}
 	}
 	const file: DraftFile = {

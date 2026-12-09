@@ -22,12 +22,7 @@ export {
 	rosterFates,
 	spellingsOf
 } from "#compiler/deploy/snapshot/build.ts"
-export {
-	emptyFingerprint,
-	emptySnapshot,
-	joinedSnapshot,
-	snapshotSeal
-} from "#compiler/deploy/snapshot/read.ts"
+export { emptyFingerprint, emptySnapshot, openSnapshot } from "#compiler/deploy/snapshot/read.ts"
 export {
 	type DecodedSnapshot,
 	decodedSnapshot,
@@ -42,6 +37,7 @@ export {
 export type { RealityReading } from "#compiler/analysis/schema.ts"
 export { rosterCodebook, servedCodebook } from "#compiler/ir/codes.ts"
 export {
+	type CommittedSnapshot,
 	type CompileFacts,
 	type DeploySnapshot,
 	type EmptySnapshot,

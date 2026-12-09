@@ -53,7 +53,8 @@ import {
 import {
 	type RecordedObject,
 	type RecordedStatement,
-	recordedObject,
+	recordedDdl,
+	renamedAfter,
 	transformRecorded,
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
@@ -1122,7 +1123,14 @@ const pairedConstants = (
 	const renamedTo = new Map([...found].map(([target, prior]) => [prior, target] as const))
 	const objectOf = new Map(
 		targets.flatMap(({ object, create }) =>
-			found.has(create.name.name) ? [[create.name.name, recordedObject(object)] as const] : []
+			found.has(create.name.name)
+				? [
+						[
+							create.name.name,
+							{ kind: object.kind, ident: object.ident, ddl: recordedDdl(object) }
+						] as const
+					]
+				: []
 		)
 	)
 	const identOf = new Map(
@@ -1155,12 +1163,11 @@ const pairedConstants = (
 					const v = installed(o)
 					const to = v.kind === "constant" ? renamedTo.get(v.create.name.name) : undefined
 					const now = to === undefined ? undefined : objectOf.get(to)
-					return now ?? { ...o, ddl: transformRecorded(o.ddl, calls) }
+					const after = renamedAfter(o, (ident) => identOf.get(ident) ?? ident)
+					return now === undefined
+						? { ...o, ddl: transformRecorded(o.ddl, calls), after }
+						: { ...now, after }
 				}),
-				edges: previous.manifest.edges.map((e) => ({
-					from: identOf.get(e.from) ?? e.from,
-					to: identOf.get(e.to) ?? e.to
-				})),
 				roleDefaults: previous.manifest.roleDefaults.map((g) => ({
 					...g,
 					setup: g.setup.map((st) => transformStatement(st, calls))
@@ -1347,9 +1354,9 @@ const lawColumnRenames = (
 				objects: previous.manifest.objects.map((o): RecordedObject => ({
 					...o,
 					ident: ident(o.ident),
-					ddl: o.ddl.map((statement) => withColumns(statement, renamedOn))
-				})),
-				edges: previous.manifest.edges.map((e) => ({ from: ident(e.from), to: ident(e.to) }))
+					ddl: o.ddl.map((statement) => withColumns(statement, renamedOn)),
+					after: renamedAfter(o, ident)
+				}))
 			}
 		}
 	}
@@ -2211,9 +2218,9 @@ const manifestUnderRoles = (
 				s.kind === "recordedConstant"
 					? s
 					: withRoles(s, roles)
-			)
+			),
+			after: renamedAfter(o, ident)
 		})),
-		edges: manifest.edges.map((e) => ({ from: ident(e.from), to: ident(e.to) })),
 		roleDefaults: manifest.roleDefaults.map((g) => ({
 			setup: renamedIn(g.setup),
 			defaults: mapNonEmpty(g.defaults, (d) => ({ ...d, role: roles.get(d.role) ?? d.role }))

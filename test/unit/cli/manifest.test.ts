@@ -14,7 +14,8 @@ import { formatOf } from "#compiler/core/format.ts"
  * its fix the installation drafted afresh, and generate and names refuse it at the stage format, writing nothing
  * (cli/committed.ts SnapshotFormat, the one refusal every command reads); a manifest.json sealed under a domain that
  * names no format, one edited by hand under its seal, a snapshot.json whose derived runtime facts or a manifest.json
- * whose report is edited by hand under it, and a record of another shape relabelled with this grizzle's format, sealed
+ * whose report is edited by hand under it, manifest.json holding a member snapshot.json holds or one moved into it
+ * from snapshot.json under it, and a record of another shape relabelled with this grizzle's format, sealed
  * under this format's number, read as no snapshot, check's unreadableSnapshot finding alone, which generate refuses at
  * the stage snapshot; a sealed record that is not the one the schemas compile to is check's manifestRecord
  * finding, which generate writes back as the record, drafting no folder and leaving snapshot.json as it was.
@@ -50,13 +51,15 @@ import {
 	formatCommits,
 	formatThree,
 	formatted,
-	laterTagged
+	laterTagged,
+	movedLevels,
+	plantedDerived
 } from "#test/unit/cli/manifest.fixtures.ts"
 
 /** A snapshot.json of another format is check's format finding, carrying the formats, which generate and names refuse at the stage format writing nothing; a seal naming no format and a hand edit read as no snapshot; and a record not the compile's is check's finding, which generate writes back drafting no folder. */
 export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEditReadsAsNoSnapshotAndARecordNotTheCompilesIsWrittenBack =
 	property.exhaust(commitSpace, {
-		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, one of them holding a later format's tag, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
+		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, one of them holding a later format's tag, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, manifest.json holding snapshot.json's derived facts and snapshot.json's levels moved into manifest.json under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
 		needs: { baseNeed },
 		situations: [
 			"format none",
@@ -69,6 +72,8 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			"a hand edit",
 			"a hand edit of the derived facts",
 			"a hand edit of the report",
+			"a member planted beside snapshot.json's",
+			"a member moved between the files",
 			"a d76a61066 draft",
 			"a d76a61066 record under this format"
 		] satisfies ReadonlyArray<Reached<Commit>>,
@@ -104,6 +109,10 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 								return { snapshot: editedDerived(snapshot), manifest }
 							case "a hand edit of the report":
 								return { snapshot, manifest: editedReport(manifest) }
+							case "a member planted beside snapshot.json's":
+								return { snapshot, manifest: plantedDerived(snapshot, manifest) }
+							case "a member moved between the files":
+								return movedLevels(snapshot, manifest)
 							case "a d76a61066 draft":
 								return d76a61066Draft(snapshot, manifest, false)
 							case "a d76a61066 record under this format":
@@ -200,6 +209,13 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 				why: "A snapshot.json that records no format, as an earlier grizzle wrote it, or another, is joined as this grizzle's, so check passes it and generate drafts from it."
 			},
 			{
+				file: "packages/engine/src/deploy/snapshot/read.ts",
+				original: '\tdigest("snapshot-seal", { snapshot, manifest }, everyProperty)',
+				replacement:
+					'\tdigest("snapshot-seal", Object.assign({}, snapshot, manifest), everyProperty)',
+				why: "The seal over both files merged into one record, as it was before neon-r2 bnd-artifacts#1: a member manifest.json holds under a name snapshot.json holds, or one moved from snapshot.json into manifest.json, leaves the seal standing, so the edited pair reads as the snapshot."
+			},
+			{
 				file: "packages/engine/src/ir/format-codec.ts",
 				original:
 					"\tResult.flatMap(parsedJson(text), (json) =>\n\t\tResult.flatMap(formattedValue(file, json), (envelope) =>",
@@ -233,9 +249,9 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 				why: "A committed record is never held to the compile's, so a resealed record no draft reads stands."
 			},
 			{
-				file: "packages/grizzle/src/adapter/boundary/snapshot.ts",
-				original: "\t\tcomputed === joined.seal",
-				replacement: "\t\ttrue",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
+				original: "\t\t\t\tcomputed === seal",
+				replacement: "\t\t\t\ttrue",
 				why: "manifest.json's seal is never held to the digest of both files, so a hand edit under the draft's seal reads as a snapshot."
 			}
 		]

@@ -12,7 +12,7 @@
  * - **Box, exhausted:** each later version of the shop's three over each earlier, the empty snapshot among them.
  * - **Features:** a first version, a changed version, an unchanged one, and the environment's change.
  *
- * And the replay's order (replayedOver over the manifest's edges, physical/obligations/graph.ts namedEdges among them):
+ * And the replay's order (replayedOver over each object's recorded `after`, physical/obligations/graph.ts namedEdges among them):
  * a replay over any one unproven object
  * creates every object its statements name before them, so PostgreSQL resolves every name the replay sends.
  *
@@ -94,13 +94,7 @@ const chain: ReadonlyArray<DeploySnapshot> = Arr.map(
 const digestsOf = (snapshot: DeploySnapshot, environment: string): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.map(
-			succeeded(
-				proofDigests(
-					succeeded(manifestStatements(snapshot)).objects,
-					snapshot.manifest.edges,
-					environment
-				)
-			),
+			proofDigests(succeeded(manifestStatements(snapshot)).objects, environment),
 			(p) => [p.object.ident, p.digest] as const
 		)
 	)
@@ -158,7 +152,7 @@ export const proofDigestsChangeExactlyWhereAProofNoLongerCoversAnObject = proper
 					)
 				)
 				assert.deepEqual<ReadonlyArray<string>>(
-					Arr.map(replayedOver(objects, now.manifest.edges, unproven), (o) => o.ident),
+					Arr.map(replayedOver(objects, unproven), (o) => o.ident),
 					specifiedReplay(proven, now),
 					"the replay is every unproven object and every object one is created after"
 				)
@@ -178,19 +172,19 @@ export const proofDigestsChangeExactlyWhereAProofNoLongerCoversAnObject = proper
 		kills: [
 			{
 				file: "packages/engine/src/deploy/admission/proof.ts",
-				original: "\t\t\t\t\t\tafter: before.toSorted()",
-				replacement: "\t\t\t\t\t\tafter: []",
+				original: "\t\t\t\t\tafter: before.toSorted()",
+				replacement: "\t\t\t\t\tafter: []",
 				why: "An object's digest is blind to what it is created after, so a changed table's indexes and views keep their proofs."
 			},
 			{
 				file: "packages/engine/src/deploy/admission/proof.ts",
-				original: "\t\t\t\t\t\tstatements: o.statements,\n",
+				original: "\t\t\t\t\tstatements: o.statements,\n",
 				replacement: "",
 				why: "An object's digest is blind to its own statements, so a changed object keeps its proof."
 			},
 			{
 				file: "packages/engine/src/deploy/admission/proof.ts",
-				original: "\t\t\t\t\t\tenvironment,\n",
+				original: "\t\t\t\t\tenvironment,\n",
 				replacement: "",
 				why: "A digest is blind to the environment, so a proof another server's or another extension's description made stands."
 			}
@@ -244,11 +238,7 @@ export const theReplayCreatesEveryObjectAStatementNamesBeforeIt = property.exhau
 				const record = defined(records[x.record], "a record")
 				const ident = defined(record.manifest.objects[x.object], "an object").ident
 				const replayed = Arr.map(
-					replayedOver(
-						succeeded(manifestStatements(record)).objects,
-						record.manifest.edges,
-						new Set([ident])
-					),
+					replayedOver(succeeded(manifestStatements(record)).objects, new Set([ident])),
 					(o) => o.ident
 				)
 				c.note("a replay of one object")

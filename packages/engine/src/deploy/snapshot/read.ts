@@ -1,10 +1,9 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { catchRefusal, everyProperty, type Json, toJson } from "#compiler/core/canonical.ts"
 import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
 import { digest, ownedDigest } from "#compiler/core/fingerprint.ts"
-import { formatKey } from "#compiler/core/format.ts"
-import type { Formatted } from "#compiler/core/formatted.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -12,13 +11,17 @@ import {
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
-import {
-	type EmptySnapshot,
-	type InstallationState,
-	manifestFileName,
-	type PriorSnapshot,
-	snapshotFileName
+import { trusted } from "#compiler/core/trusted.ts"
+import type {
+	CommittedSnapshot,
+	EmptySnapshot,
+	InstallationState,
+	PriorSnapshot,
+	SnapshotFiles,
+	SnapshotLayout,
+	SnapshotRelation
 } from "#compiler/deploy/snapshot/types.ts"
+import { decodeFormat, decodeFormatted } from "#compiler/ir/format-codec.ts"
 import { noLive } from "#compiler/live/notify.ts"
 
 /** The fingerprint of a schema's empty snapshot, which a database holds before its first migration: the source of that
@@ -54,7 +57,7 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 				fingerprint: prior.fingerprint,
 				levels: [],
 				theory: { relations: {}, laws: {}, spellings: {} },
-				manifest: { objects: [], edges: [], roleDefaults: [], publicRevokes: [], comments: [] },
+				manifest: { objects: [], roleDefaults: [], publicRevokes: [], comments: [] },
 				constraintToLaw: { tables: {}, domains: {} },
 				logins: {},
 				workload: {},
@@ -65,18 +68,22 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 }
 
 /**
- * The seal of a committed snapshot's JSON value, both its files joined whole (joinedSnapshot): its record with the
- * derived runtime facts and the report beside it (build.ts sealedForm), so no member of either file stands outside it;
- * the digest of every property of it, in the domain `manifest-` and its format, its files' shape among it (core/format.ts formatOf), its
- * fingerprint included, over the value JSON gave: so a seal holds only over a record written under this grizzle's
- * shape, and one relabelled with this format is refused as a hand edit is. manifest.json carries it, since
- * no reader can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body
- * by its digest; it is total over any value, so a read pair is checked by it before anything reads it as a snapshot
- * (the shell's boundary/snapshot.ts), and a file edited, corrupted or merged, or one of another snapshot than the other,
- * is refused.
+/**
+ * The seal of a committed snapshot's two files as they lie on disk, `{ snapshot, manifest }`, each file's JSON value
+ * whole under its name, manifest.json's seal aside (SnapshotLayout), so no member of either file
+ * stands outside it and none moved from one to the other leaves it standing; the digest of every property of it, in
+ * the domain of the snapshot's seal, its format, its files' shape among it (core/fingerprint.ts digestDomains,
+ * core/format.ts formatOf), over the value JSON gave: so a seal holds only over files written under this grizzle's
+ * shape, and a pair relabelled with this format is refused as a hand edit is. manifest.json carries it, since no reader
+ * can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body by its digest;
+ * it is total over any value, so a read pair is checked by it before anything reads it as a snapshot (openSnapshot),
+ * and a file edited, corrupted or merged, or one of another snapshot than the other, is refused.
  */
-export const snapshotSeal = (value: unknown): Result.Result<string, CompileError> =>
-	digest("snapshot-seal", value, everyProperty)
+export const snapshotSeal = (
+	snapshot: unknown,
+	manifest: unknown
+): Result.Result<string, CompileError> =>
+	digest("snapshot-seal", { snapshot, manifest }, everyProperty)
 
 /**
  * A JSON form's list or record written with tabs, `head` before its first line and `tail` after its last: one item or
@@ -132,133 +139,61 @@ export const writeJsonText = (value: unknown): Result.Result<TextChunks, Compile
 		)
 	)
 
-/**
- * A snapshot's two files joined (joinedSnapshot): the record, the JSON form of the committed snapshot whole, its
- * fingerprint included; snapshot.json's derived runtime facts and manifest.json's report as recorded, kept out of the
- * content, absent from a file that holds none; and the seal manifest.json carries over the three (sealedValue).
- */
-export interface JoinedSnapshot {
-	readonly content: Readonly<Record<string, unknown>>
-	readonly derived: unknown
-	readonly report: unknown
-	readonly seal: unknown
-}
-
-/** The value a joined snapshot's seal digests (snapshotSeal): its content with its derived facts and report beside it,
- * as build.ts sealedForm writes it. */
-export const sealedValue = (joined: JoinedSnapshot): Readonly<Record<string, unknown>> => ({
-	...joined.content,
-	derived: joined.derived,
-	report: joined.report
-})
-
-/** A member a snapshot file must hold that it does not: no pair grizzle wrote. */
-const unjoined = (file: string, at: ReadonlyArray<string>, what: string): CompileError =>
-	malformedArtifact("snapshot", at, `${file} ${what}`)
+/** The refusal of a pair of files whose seal is not the digest of both: no pair grizzle wrote as it stands. */
+const unsealed = (): CompileError =>
+	malformedArtifact(
+		"snapshot",
+		[],
+		"a snapshot whose manifest.json's seal is the digest of both its files: this one was edited by hand"
+	)
 
 /**
- * The JSON form of a whole snapshot from the JSON values of its two files, the layout writeSnapshot writes undone:
- * manifest.json's members and snapshot.json's, which share none, each roster's codes put back into the record of the
- * theory manifest.json holds for it, manifest.json's seal and report and snapshot.json's derived runtime facts set apart
- * from the snapshot. snapshot.json is read of this grizzle's format alone (ir/format-codec.ts decodeFormatted). A pair
- * that does not join so is refused as MalformedArtifact; what joins is trusted only once its seal holds over the whole
- * (the shell's boundary/snapshot.ts).
+ * The committed snapshot of a pair of files' texts: snapshot.json refused by its format before any tag of it is revived
+ * (ir/format-codec.ts decodeFormatted), manifest.json parsed and revived (decodeFormat), then the seal manifest.json
+ * carries checked over both files as read, each whole under its file's name, manifest.json's seal aside
+ * (snapshotSeal): so no member of either file stands outside it, and none moved from one file to
+ * the other leaves it standing. Only a pair whose seal holds is trusted, as the files `grizzle generate` wrote
+ * (SnapshotLayout), and joined (`joined`); a pair whose seal does not (either file hand-edited, corrupted or merged, or
+ * one from another snapshot than the other) is refused before anything reads it as a snapshot. The seal is digested
+ * under this grizzle's format, whose shape is the files' (core/format.ts recordShapes), so a pair that seals holds
+ * exactly the members, and the forms, this grizzle writes. The empty snapshot is no file: a schema without them starts
+ * from emptySnapshot.
  */
-export const joinedSnapshot = (
-	runtime: Formatted<"snapshot">,
-	migration: unknown
-): Result.Result<JoinedSnapshot, CompileError> => {
-	if (!isRecord(migration)) {
-		return Result.err(unjoined(manifestFileName, [], "holding an object"))
-	}
-	const { [formatKey]: _format, rosters, derived, ...served } = runtime
-	const theory = migration["theory"]
-	const relations = isRecord(theory) ? theory["relations"] : undefined
-	if (!isRecord(rosters)) {
-		return Result.err(unjoined(snapshotFileName, ["rosters"], "recording each roster's codes"))
-	}
-	if (!isRecord(theory) || !isRecord(relations)) {
-		return Result.err(
-			unjoined(manifestFileName, ["theory", "relations"], "recording the theory's relations")
-		)
-	}
-	const shared = Object.keys(served).find((key) => Object.hasOwn(migration, key))
-	if (shared !== undefined) {
-		return Result.err(unjoined(manifestFileName, [shared], "holding no member snapshot.json holds"))
-	}
-	const joined: Record<string, unknown> = { ...relations }
-	for (const [name, codes] of Object.entries(rosters)) {
-		const relation = relations[name]
-		if (!isRecord(relation) || relation["kind"] !== "closed" || Object.hasOwn(relation, "codes")) {
-			return Result.err(
-				unjoined(
-					manifestFileName,
-					["theory", "relations", name],
-					"recording the roster whose codes snapshot.json holds"
-				)
-			)
-		}
-		joined[name] = { ...relation, codes }
-	}
-	if (!Object.hasOwn(migration, "seal")) {
-		return Result.err(unjoined(manifestFileName, ["seal"], "carrying the seal of both files"))
-	}
-	const { seal, report, ...members } = migration
-	return Result.map(joinedManifest(migration["manifest"]), (manifest) => ({
-		content: { ...members, ...served, theory: { ...theory, relations: joined }, manifest },
-		derived,
-		report,
-		seal
-	}))
-}
-
-/**
- * The record of a manifest from manifest.json's layout of it (laidOutManifestForm): each object without what it is
- * created after (`after`), and the manifest's edges, each object's list in install order, each a list's `from` and the
- * object's identity as its `to`, as the record holds them (recordedManifestForm). A manifest whose objects do not each
- * state their identity and such a list of identities, or that lists its edges itself, is no layout grizzle wrote.
- */
-const joinedManifest = (
-	manifest: unknown
-): Result.Result<Record<string, unknown>, CompileError> => {
-	const objects = isRecord(manifest) ? manifest["objects"] : undefined
-	if (!isRecord(manifest) || !isList(objects) || Object.hasOwn(manifest, "edges")) {
-		return Result.err(
-			unjoined(
-				manifestFileName,
-				["manifest"],
-				"laying out the manifest's objects, each with its dependencies"
-			)
-		)
-	}
-	const recordedObjects: Array<Record<string, unknown>> = []
-	const edges: Array<{ readonly from: string; readonly to: string }> = []
-	for (const [at, o] of objects.entries()) {
-		const ident = isRecord(o) ? o["ident"] : undefined
-		const after = isRecord(o) ? o["after"] : undefined
-		if (!isRecord(o) || typeof ident !== "string" || !isList(after)) {
-			return Result.err(
-				unjoined(
-					manifestFileName,
-					["manifest", "objects", String(at)],
-					"recording each object's identity and what it is created after"
-				)
-			)
-		}
-		for (const from of after) {
-			if (typeof from !== "string") {
-				return Result.err(
-					unjoined(
-						manifestFileName,
-						["manifest", "objects", String(at), "after"],
-						"naming each dependency by its identity"
-					)
-				)
+export const openSnapshot = (
+	files: SnapshotFiles
+): Result.Result<CommittedSnapshot, CompileError> =>
+	Result.flatMap(decodeFormatted("snapshot", files.snapshot), (runtime) =>
+		Result.flatMap(decodeFormat(files.manifest), (migration) => {
+			if (!isRecord(migration)) {
+				return Result.err(unsealed())
 			}
-			edges.push({ from, to: ident })
-		}
-		const { after: _after, ...object } = o
-		recordedObjects.push(object)
+			const { seal, ...manifest } = migration
+			return Result.flatMap(snapshotSeal(runtime, manifest), (computed) =>
+				computed === seal
+					? Result.ok(joined(trusted<SnapshotLayout>({ snapshot: runtime, manifest: migration })))
+					: Result.err(unsealed())
+			)
+		})
+	)
+
+/**
+ * The committed snapshot two sealed files lay out (SnapshotLayout), the layout build.ts writeSnapshot writes undone:
+ * manifest.json's members and snapshot.json's, which share none, each roster's codes put back into its record in the
+ * theory; the derived runtime facts and the report set apart from the snapshot, and the format and the seal left out.
+ */
+const joined = ({ snapshot, manifest }: SnapshotLayout): CommittedSnapshot => {
+	const { format: _format, rosters, derived, ...runtime } = snapshot
+	const { seal: _seal, report, theory, ...members } = manifest
+	const relations = Object.fromEntries(
+		Object.entries(theory.relations).map(([name, r]): readonly [string, SnapshotRelation] =>
+			r.kind === "closed"
+				? [name, { ...r, codes: defined(rosters[name], "a roster's codes in snapshot.json") }]
+				: [name, r]
+		)
+	)
+	return {
+		snapshot: { kind: "installed", ...members, ...runtime, theory: { ...theory, relations } },
+		derived,
+		report
 	}
-	return Result.ok({ ...manifest, objects: recordedObjects, edges })
 }

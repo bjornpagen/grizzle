@@ -5,7 +5,7 @@ import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
-import { recordedObject, type WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { recordedDdl, type WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
@@ -400,14 +400,19 @@ const statedOf = (
 		manifest: {
 			...empty.manifest,
 			objects: [
-				recordedObject({
-					kind: "table",
+				{
+					kind: "table" as const,
 					ident: `${situation} objects`,
-					ddl: installedOf(situation, schema),
-					reasons: [],
-					state: "created",
-					phase: "structure"
-				})
+					ddl: recordedDdl({
+						kind: "table",
+						ident: `${situation} objects`,
+						ddl: installedOf(situation, schema),
+						reasons: [],
+						state: "created",
+						phase: "structure"
+					}),
+					after: []
+				}
 			]
 		}
 	}

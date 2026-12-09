@@ -279,7 +279,7 @@ export type SnapshotContent = SnapshotMembers<InstallationManifest<SqlStatement>
  * which no reader of a committed snapshot reads. The record is what a draft reads of the installation it migrates from,
  * where only the record can say what is installed, since the schema has changed since, and what the drift check judges
  * a database by; manifest.json carries the seal of both files whole, the record with its fingerprint and what the files
- * record beside it (SnapshotFile, build.ts snapshotSeal), and `grizzle check` holds the record to the one the schemas
+ * record beside it (SnapshotLayout, read.ts snapshotSeal), and `grizzle check` holds the record to the one the schemas
  * compile to.
  */
 export interface DeploySnapshot extends SnapshotMembers<RecordedManifest> {
@@ -335,19 +335,92 @@ export type InstallationState = Omit<DeploySnapshot, "kind" | "levels"> & {
 }
 
 /**
- * What a committed snapshot's two files hold, whose texts are SnapshotFiles, every member of it under manifest.json's
- * one seal (build.ts snapshotSeal): the committed snapshot (DeploySnapshot), under its fingerprint; the installation's
- * derived runtime facts snapshot.json records beside it (SnapshotDerived); and the installation's report manifest.json
- * records (SnapshotReport). The derived facts and the report are outside the fingerprint, so neither moves a database's
- * ledger, and inside the seal, so a hand edit of either is refused as one of the record is. It is the one type `grizzle
- * generate` writes the files from (build.ts writeSnapshot) and the type whose shape core/format.ts recordShapes states
- * for the files: so a fact added to the derived facts or the report, as a member added to the record, is a change of
- * their format, and a file written before it is refused, never read as holding it.
+ * What a committed snapshot's two files hold, whose texts are SnapshotFiles: the committed snapshot (DeploySnapshot),
+ * under its fingerprint; the installation's derived runtime facts snapshot.json records beside it (SnapshotDerived);
+ * and the installation's report manifest.json records (SnapshotReport). The derived facts and the report are outside
+ * the fingerprint, so neither moves a database's ledger, and inside the seal, so a hand edit of either is refused as one
+ * of the record is. It is the one value `grizzle generate` writes the files from (build.ts writeSnapshot), laid out over
+ * the two as SnapshotLayout states.
  */
 export interface SnapshotFile {
 	readonly snapshot: DeploySnapshot
 	readonly derived: SnapshotDerived
 	readonly report: SnapshotReport
+}
+
+declare const fileFormBrand: unique symbol
+
+/**
+ * A member of a snapshot file as the file holds it: the JSON form build.ts writes of a `T` (derivedForm, reportForm),
+ * whose own shape is `T`'s, held whole and compared by its canonical text (build.ts derivedHolds), never read as a `T`
+ * where it is read with its file.
+ */
+export interface FileForm<T> {
+	readonly [fileFormBrand]: T
+}
+
+/**
+ * snapshot.json as `grizzle generate` writes it (build.ts runtimeForm), its canonical tags revived: the format it is
+ * written under (core/format.ts formatOf), the members an application reads (ServedSnapshot) and the snapshot's
+ * fingerprint, every level, the constraint-to-law map, the live plan, each roster's codes (`rosters`), which
+ * manifest.json's theory records without, by the roster's declared name, and the installation's derived runtime facts
+ * (`derived`).
+ */
+export interface SnapshotJson {
+	readonly format: string
+	readonly fingerprint: SchemaFingerprint
+	readonly levels: DeploySnapshot["levels"]
+	readonly constraintToLaw: ConstraintLaws
+	readonly live: LivePlan
+	readonly rosters: Readonly<Record<string, RosterCodes>>
+	readonly derived: FileForm<SnapshotDerived>
+}
+
+/** A roster's record without its codes, as manifest.json lays it out (snapshot.json holds its codes). */
+export type LaidOutRoster = Omit<Extract<SnapshotRelation, { readonly kind: "closed" }>, "codes">
+
+/** A relation's record as manifest.json lays it out: a roster's without its codes (LaidOutRoster), any other's whole. */
+export type LaidOutRelation = Exclude<SnapshotRelation, { readonly kind: "closed" }> | LaidOutRoster
+
+/** The theory as manifest.json lays it out, each roster's record without its codes. */
+export interface LaidOutTheory extends Omit<SnapshotTheory, "relations"> {
+	readonly relations: Readonly<Record<string, LaidOutRelation>>
+}
+
+/**
+ * manifest.json as `grizzle generate` writes it (build.ts laidOutForm), its canonical tags revived: every member of the
+ * record snapshot.json does not hold, the theory laid out (LaidOutTheory), the manifest as the record holds it, the
+ * installation's report (`report`) and the seal of both files (`seal`, read.ts snapshotSeal).
+ */
+export interface ManifestJson extends Pick<DeploySnapshot, "logins" | "workload" | "accessPaths"> {
+	readonly theory: LaidOutTheory
+	readonly manifest: RecordedManifest
+	readonly report: FileForm<SnapshotReport>
+	readonly seal: string
+}
+
+/**
+ * A committed snapshot's two files as they lie on disk (SnapshotJson, ManifestJson), the partition of a snapshot's
+ * members between them and every member's form: what the seal digests (read.ts snapshotSeal), every member of both but
+ * the seal, each in the file that holds it, and the type whose shape core/format.ts recordShapes states for the files.
+ * So a member moved, renamed or added, in either file or in what either records (the derived facts, the report, an
+ * object's dependencies), is a change of their format, and a file written before it is refused by its format, never read
+ * as holding it.
+ */
+export interface SnapshotLayout {
+	readonly snapshot: SnapshotJson
+	readonly manifest: ManifestJson
+}
+
+/**
+ * A committed snapshot as its two files are read (read.ts openSnapshot): the record its seal holds, with the derived
+ * runtime facts snapshot.json records and the report manifest.json records, as written, under the seal and outside the
+ * fingerprint, which `grizzle check` and generate hold to the compile's (build.ts derivedHolds) and never read otherwise.
+ */
+export interface CommittedSnapshot {
+	readonly snapshot: DeploySnapshot
+	readonly derived: FileForm<SnapshotDerived>
+	readonly report: FileForm<SnapshotReport>
 }
 
 /**
@@ -491,7 +564,7 @@ export type SnapshotTables = Readonly<Record<string, Readonly<Record<string, Sna
  * The facts snapshot.json records beside the snapshot's content for DbLayer.make, derived from the installation's
  * compile and no part of the content its fingerprint digests, so they change no fingerprint and no database's ledger,
  * though they are under the seal manifest.json carries, so a hand edit of one is refused as one of the record is, and a
- * change of what they hold is one of the files' format (SnapshotFile):
+ * change of what they hold is one of the files' format (SnapshotLayout):
  * `grizzle generate` writes them from the compile it drafts from (build.ts derivedOf), and the served compile reads them
  * instead of compiling them again: the facts a level's artifacts compile under (CompileFacts), and every table and
  * stored table the installation installs with its indexes (`tables`), which a login's served file cuts to its

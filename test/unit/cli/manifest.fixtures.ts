@@ -5,9 +5,9 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
-import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
-import { joinedSnapshot, sealedValue, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
-import { decodeFormat, decodeFormatted } from "#compiler/ir/format-codec.ts"
+import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
+import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { digestUnder } from "#test/unit/core/fingerprint.fixtures.ts"
@@ -19,7 +19,9 @@ import { digestUnder } from "#test/unit/core/fingerprint.fixtures.ts"
  * manifest.json sealed under a domain that names no format (`manifest`); a record sealed again over an edit no draft
  * reads, so it reads but is not the record the schemas compile to; that edit under the draft's seal, a hand edit;
  * snapshot.json's derived runtime facts or manifest.json's report edited under the draft's seal, each a hand edit of
- * what the record leaves out, which the seal covers as it does the record; both files as d76a61066
+ * what the record leaves out, which the seal covers as it does the record; manifest.json holding the derived facts
+ * snapshot.json holds, or snapshot.json's levels moved into manifest.json, under the draft's seal, hand edits of the
+ * files' partition, which the seal covers as it does each member; both files as d76a61066
  * drafted them, qti-pie's pantry among them, its format the number alone, sealed under that format
  * (`a d76a61066 draft`); or that record relabelled with this grizzle's format,
  * sealed as d76a61066 sealed it (`a d76a61066 record under this format`).
@@ -35,6 +37,8 @@ const commits = [
 	"a hand edit",
 	"a hand edit of the derived facts",
 	"a hand edit of the report",
+	"a member planted beside snapshot.json's",
+	"a member moved between the files",
 	"a d76a61066 draft",
 	"a d76a61066 record under this format"
 ] as const
@@ -79,24 +83,32 @@ export const laterTagged = (snapshot: string): string =>
 		later: "~later:1"
 	})
 
-/** The pair joined: what both files hold whole, the record with the derived facts and the report beside it, which a
- * seal digests (read.ts sealedValue). */
-const joinedValue = (snapshot: string, manifest: string): Readonly<Record<string, unknown>> =>
-	sealedValue(
-		succeeded(
-			joinedSnapshot(
-				succeeded(decodeFormatted("snapshot", chunked(snapshot)), "snapshot.json decodes"),
-				succeeded(decodeFormat(chunked(manifest)), "manifest.json decodes")
-			),
-			"the pair joins"
-		)
+/** The pair as it lies on disk, each file's value whole under its name, manifest.json's seal aside: what a seal
+ * digests (read.ts snapshotSeal, types.ts SnapshotLayout). */
+const joinedValue = (
+	snapshot: string,
+	manifest: string
+): { readonly snapshot: unknown; readonly manifest: unknown } => ({
+	snapshot: succeeded(decodeFormat(chunked(snapshot)), "snapshot.json decodes"),
+	manifest: Rec.remove(
+		trusted<Readonly<Record<string, unknown>>>(
+			succeeded(decodeFormat(chunked(manifest)), "manifest.json decodes")
+		),
+		"seal"
 	)
+})
+
+/** The seal of the pair as it lies on disk (read.ts snapshotSeal). */
+const pairSeal = (snapshot: string, manifest: string): string => {
+	const pair = joinedValue(snapshot, manifest)
+	return succeeded(snapshotSeal(pair.snapshot, pair.manifest), "the pair's seal")
+}
 
 /** manifest.json sealed again over the pair, as a generate that wrote both files seals them (read.ts snapshotSeal). */
 export const resealed = (snapshot: string, manifest: string): string =>
 	jsonText({
 		...recordOf(manifest),
-		seal: succeeded(snapshotSeal(joinedValue(snapshot, manifest)), "the pair's seal")
+		seal: pairSeal(snapshot, manifest)
 	})
 
 /** snapshot.json with a fact of a relation the schema does not declare planted among its closed facts, under the seal
@@ -117,6 +129,35 @@ export const editedReport = (manifest: string): string => {
 	const members = recordOf(manifest)
 	const report = recordOf(jsonText(defined(members["report"], "manifest.json's report")))
 	return jsonText({ ...members, report: Rec.remove(report, "liveDerived") })
+}
+
+/**
+ * manifest.json holding a member named as one snapshot.json holds, the derived runtime facts, under the seal it
+ * carries: a hand edit of what the record's own reading of the files would replace by snapshot.json's.
+ */
+export const plantedDerived = (snapshot: string, manifest: string): string =>
+	jsonText({
+		...recordOf(manifest),
+		derived: defined(recordOf(snapshot)["derived"], "snapshot.json's derived facts")
+	})
+
+/**
+ * A member of snapshot.json, its levels, moved into manifest.json under the seal manifest.json carries: both files hold
+ * every member they held, in another partition than the one grizzle writes, which no application reading snapshot.json
+ * alone reads.
+ */
+export const movedLevels = (
+	snapshot: string,
+	manifest: string
+): { readonly snapshot: string; readonly manifest: string } => {
+	const members = recordOf(snapshot)
+	return {
+		snapshot: jsonText(Rec.remove(members, "levels")),
+		manifest: jsonText({
+			...recordOf(manifest),
+			levels: defined(members["levels"], "snapshot.json's levels")
+		})
+	}
 }
 
 /** manifest.json sealed under a domain that names no format: the digest of both files under the domain `manifest`. */
@@ -152,7 +193,7 @@ export const editedManifest = (snapshot: string, record: string, sealed: boolean
 	}
 	return jsonText({
 		...recordOf(edited),
-		seal: succeeded(snapshotSeal(joinedValue(snapshot, edited)), "the edited record's seal")
+		seal: pairSeal(snapshot, edited)
 	})
 }
 

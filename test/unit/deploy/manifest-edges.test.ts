@@ -69,13 +69,15 @@ export const everyObjectAStatementNamesIsOneItsEdgesCreateItAfter = property.exp
 			)
 			const snapshot = defined(drafted, "a draft").snapshot
 			const place = new Map(Arr.map(snapshot.manifest.objects, (o, at) => [o.ident, at] as const))
-			const after = new Map<string, Array<string>>()
-			for (const e of snapshot.manifest.edges) {
-				assert.ok(
-					defined(place.get(e.from), e.from) < defined(place.get(e.to), e.to),
-					`${e.from} before ${e.to} in the install order`
-				)
-				after.set(e.to, [...(after.get(e.to) ?? []), e.from])
+			const after = new Map<string, ReadonlyArray<string>>()
+			for (const o of snapshot.manifest.objects) {
+				for (const from of o.after) {
+					assert.ok(
+						defined(place.get(from), from) < defined(place.get(o.ident), o.ident),
+						`${from} before ${o.ident} in the install order`
+					)
+				}
+				after.set(o.ident, o.after)
 			}
 			/** Every object `ident` is created after, through the edges. */
 			const closure = (ident: string): ReadonlySet<string> => {

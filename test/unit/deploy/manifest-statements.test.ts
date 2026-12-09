@@ -80,7 +80,8 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 				const admitted = succeeded(manifestStatements(snapshot))
 				const objects = Arr.map(manifest.objects, (o) => ({
 					ident: o.ident,
-					statements: Arr.map(o.ddl, replayedStatement)
+					statements: Arr.map(o.ddl, replayedStatement),
+					after: o.after
 				}))
 				assert.equal(
 					canonicalTextOf(admitted.objects),

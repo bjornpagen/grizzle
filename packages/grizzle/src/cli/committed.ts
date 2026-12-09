@@ -1,7 +1,7 @@
 import { lastNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
-import { type CommittedSnapshot, readSnapshot } from "#adapter/boundary/snapshot.ts"
+import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { MetaFault } from "#adapter/migrate/errors.ts"
 import { ownMeta } from "#adapter/migrate/input.ts"
 import {
@@ -28,7 +28,12 @@ import {
 	parseFolderName
 } from "#compiler/plan/migrate.ts"
 import type { FolderTimestamp, ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
-import type { EmptySnapshot, PriorSnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
+import type {
+	CommittedSnapshot,
+	EmptySnapshot,
+	PriorSnapshot,
+	SnapshotFiles
+} from "#compiler/plan/serve.ts"
 
 /**
  * An installation as its migrations directory names it, nothing compiled: its top level's declared name, which a refusal

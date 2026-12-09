@@ -1,7 +1,7 @@
 /**
  * The shape of each file grizzle reads back, as core/format.ts recordShapes states it: the SHA-256 digest of the
- * structure of the type the file holds (a committed snapshot's, deploy/snapshot/types.ts SnapshotFile, the record its
- * seal holds and the derived runtime facts snapshot.json records beside it; a meta.json's, the meta it seals,
+ * structure of the type the file holds (a committed snapshot's, deploy/snapshot/types.ts SnapshotLayout, its two files
+ * as they lie, each member in the file that holds it; a meta.json's, the meta it seals,
  * deploy/render/folder.ts MigrationMeta; a served file's, served/forms.ts ServedFile), resolved by the TypeScript
  * compiler's checker (typescript/sync) over the engine's project.
  *
@@ -75,7 +75,7 @@ export interface TypeGraph {
 const rootOf: {
 	readonly [F in FormattedFile]: { readonly module: string; readonly name: string }
 } = {
-	snapshot: { module: "deploy/snapshot/types.ts", name: "SnapshotFile" },
+	snapshot: { module: "deploy/snapshot/types.ts", name: "SnapshotLayout" },
 	meta: { module: "deploy/render/folder.ts", name: "MigrationMeta" },
 	served: { module: "served/forms.ts", name: "ServedFile" },
 	openapi: { module: "live/document.ts", name: "DocumentWire" }

@@ -278,7 +278,14 @@ const statedOf = (
 		...empty,
 		manifest: {
 			...empty.manifest,
-			objects: [{ kind: "table" as const, ident: `${kind} objects`, ddl: createsOf(kind, schema) }]
+			objects: [
+				{
+					kind: "table" as const,
+					ident: `${kind} objects`,
+					ddl: createsOf(kind, schema),
+					after: []
+				}
+			]
 		}
 	}
 	const file: DraftFile = {

@@ -12,7 +12,7 @@ import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { filed } from "#compiler/deploy/render/filed.ts"
 import type { DraftedFile } from "#compiler/deploy/render/folder.ts"
-import { recordedObject, type SourceDigest } from "#compiler/deploy/snapshot/recorded.ts"
+import { recordedDdl, type SourceDigest } from "#compiler/deploy/snapshot/recorded.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { PlFunction, PlStatement } from "#compiler/sql/ast.ts"
 import {
@@ -167,16 +167,16 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 	}
 ])
 
-/** `fn`'s record's source digest, as a committed snapshot records it (snapshot/recorded.ts recordedObject). */
+/** `fn`'s record's source digest, as a committed snapshot records it (snapshot/recorded.ts recordedDdl). */
 export const recordedSourceOf = (fn: PlFunction): SourceDigest => {
-	const [statement] = recordedObject({
+	const [statement] = recordedDdl({
 		kind: "lawFunction",
 		ident: `function:${fn.name.schema}.${fn.name.name}`,
 		ddl: [fn],
 		reasons: [],
 		state: "created",
 		phase: "validate"
-	}).ddl
+	})
 	assert.ok(
 		statement?.kind === "recordedFunction",
 		"a PL/pgSQL function is recorded by its source's digest"
