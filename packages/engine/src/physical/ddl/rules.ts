@@ -283,9 +283,15 @@ const conditionOfLaw = (law: RuleLaw<LawSide>): string => {
 	}
 }
 
-/** The column identifiers of `relation`'s fields named `fields`. */
-const columnsOf = (relation: TheoryTable, fields: ReadonlyArray<string>): ReadonlyArray<string> =>
-	fields.flatMap((name) => relation.fields.flatMap((f) => (f.name === name ? [f.column] : [])))
+/**
+ * The column identifiers of `relation`'s fields named among `fields`, each once, in its heading's order: the columns of
+ * a set of fields, whatever order its names arrived in, so a side's image (deltas.ts JudgedSide `read`) is its
+ * relation's and its rules' meaning alone, never the order the rules that read it sort in by their identifiers.
+ */
+const columnsOf = (relation: TheoryTable, fields: Iterable<string>): ReadonlyArray<string> => {
+	const named = new Set(fields)
+	return relation.heading.flatMap((f) => (named.has(f.name) ? [f.column] : []))
+}
 
 /**
  * The fields of each stored relation's primary key the model holds, by its name (analysis/theory/query.ts KeysOf), which
@@ -831,7 +837,6 @@ const judgedTables = (
 	return [...byRelation.values()].flatMap((held): ReadonlyArray<JudgedTable> => {
 		const relation = held.relation
 		const sides = (["added", "removed"] as const).flatMap((side): ReadonlyArray<JudgedSide> => {
-			const read = [...held.read[side]]
 			const touched =
 				held.upkept.has(side) ||
 				held.rules.some(({ table }) => touchedOn(table.touches, side) !== undefined)
@@ -840,7 +845,7 @@ const judgedTables = (
 						{
 							side,
 							delta: deltaOf(b, relation, side),
-							read: [...new Set(columnsOf(relation, read))]
+							read: columnsOf(relation, held.read[side])
 						}
 					]
 				: []

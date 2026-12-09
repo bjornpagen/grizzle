@@ -109,8 +109,9 @@ export const countColumn = "__count"
 
 /**
  * One side of a table the judge holds: its delta, and the columns a statement's UPDATE of a row must change for the
- * row to stand in it, the key and every column a rule reads on that side (analysis/theory/query.ts Touches), none
- * where no rule's facts on that side read a column the UPDATE can change. A row's image is its value in those columns.
+ * row to stand in it, the key and every column a rule reads on that side (analysis/theory/query.ts Touches), in its
+ * relation's heading order (rules.ts columnsOf), none where no rule's facts on that side read a column the UPDATE can
+ * change. A row's image is its value in those columns.
  */
 export interface JudgedSide {
 	readonly side: ProbeSide
@@ -264,7 +265,11 @@ const rowsInto = (
 const attributesAt = (delta: RuleDelta, alias: string): NonEmptyReadonlyArray<Expr> =>
 	mapNonEmpty(delta.row, (c) => col(alias, c.name))
 
-/** A row's image on a side (`JudgedSide`): its primary key's columns, then every other column the side reads. */
+/**
+ * A row's image on a side (`JudgedSide`): its primary key's columns, then every other column the side reads, in its
+ * relation's heading order, so a capture's and a netting's image of one table is the same text however its rules are
+ * named.
+ */
 const imageOf = (relation: TheoryTable, side: JudgedSide): NonEmptyReadonlyArray<string> => {
 	const [first, ...rest] = mapNonEmpty(relation.primary.fields, (f): string => f.column)
 	return [first, ...rest, ...side.read.filter((c) => c !== first && !rest.includes(c))]
