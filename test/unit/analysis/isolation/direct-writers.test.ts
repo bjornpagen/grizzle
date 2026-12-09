@@ -228,7 +228,11 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 					? borrowRefused(
 							[
 								{
-									member: { login: "seen", role: "member", member: { kind: "workload", name: "act" } },
+									member: {
+										login: "seen",
+										role: "member",
+										member: { kind: "workload", name: "act" }
+									},
 									faults
 								}
 							],

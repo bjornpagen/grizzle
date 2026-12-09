@@ -2330,7 +2330,12 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		locks: proof
 	} = optimizedArtifact(restated.frontend, plan, lowering, options)
 	const ownOrder = lockOrder(
-		[{ at: { login: "", role: "", member: "" }, borrows: proof.borrows }],
+		[
+			{
+				at: { login: "", role: "", member: { kind: "workload", name: "" } },
+				borrows: proof.borrows
+			}
+		],
 		[]
 	)
 	if (!ownOrder.ok) {

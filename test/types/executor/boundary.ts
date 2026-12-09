@@ -141,7 +141,7 @@ const boundaryHeader: ReadonlyArray<string> = [
 	"export declare const runArgs: Parameters<typeof runWrite<unknown>>",
 	"export declare const parts: WriteEntryParts",
 	"export declare const value: <A>(result: { readonly ok: true; readonly value: A } | { readonly ok: false }) => A",
-	"export declare const success: <A>(result: { readonly _tag: \"Success\"; readonly success: A } | { readonly _tag: \"Failure\" }) => A",
+	'export declare const success: <A>(result: { readonly _tag: "Success"; readonly success: A } | { readonly _tag: "Failure" }) => A',
 	""
 ]
 

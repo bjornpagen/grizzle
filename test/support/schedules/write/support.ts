@@ -314,11 +314,9 @@ export const servedChanges = (
 		)
 		const entry = yield* servedEntryOf(compiled)
 		const loaded = yield* Effect.fromResult(
-			loadServed(
-				succeeded(servedFile(jsonOf(entry.text)), "the served file"),
-				entry.login,
-				{ kind: "stems" }
-			)
+			loadServed(succeeded(servedFile(jsonOf(entry.text)), "the served file"), entry.login, {
+				kind: "stems"
+			})
 		)
 		return {
 			changes: changesOf(roleNamed(loaded.roles, (r) => r.name, role).members),

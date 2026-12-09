@@ -57,9 +57,9 @@ import {
 	servedCodebook,
 	snapshotResolver,
 	type UncoveredRead,
-	type UninstalledRole
+	type UninstalledRole,
 	type RefusedProgram,
-	type UnsourcedLogin,
+	type UnsourcedLogin
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -231,7 +231,9 @@ export interface ServedEntry {
 }
 
 /** A refusal of the projection: a refused program's at its program (RefusedProgram), any other at the login. */
-const projectionRefusal = (refused: CompileError | RefusedProgram | UnsourcedLogin): ServedRefusal =>
+const projectionRefusal = (
+	refused: CompileError | RefusedProgram | UnsourcedLogin
+): ServedRefusal =>
 	refused._tag === "RefusedProgram"
 		? {
 				place: { kind: "program", role: refused.role, program: refused.program },

@@ -10,6 +10,7 @@ import type {
 	MemberAt,
 	OrderEdge
 } from "#compiler/core/certificate.ts"
+import { memberNameText } from "#compiler/core/errors.ts"
 
 /** The box's locks: three units, one relation's series lock and one relation's derived unit, ranked as any other. */
 const LOCKS: Arr.NonEmptyReadonlyArray<BorrowLock> = [
@@ -131,7 +132,11 @@ export const expectedOf = (d: Drawn): Expected => {
 					continue
 				}
 				features.add("a flight lock before a judge lock")
-				const e = { from: lockName(first.lock), to: lockName(then.lock), by: memberNameText(at.member) }
+				const e = {
+					from: lockName(first.lock),
+					to: lockName(then.lock),
+					by: memberNameText(at.member)
+				}
 				edges.getOrInsert(`${e.from}|${e.to}`, e)
 			}
 		}

@@ -8,6 +8,7 @@ import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import type { MemberAt } from "#compiler/core/certificate.ts"
+import { memberNameText } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -130,7 +131,7 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 		for (const { member, faults } of error.refused) {
 			assert.ok(
 				Arr.some(faults, (f) => f.kind === "law" && f.relation === "T"),
-				`${member.login}.${member.member} is refused at T's law`
+				`${member.login}.${memberNameText(member.member)} is refused at T's law`
 			)
 		}
 	})

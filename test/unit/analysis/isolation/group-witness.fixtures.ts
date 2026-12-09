@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
+import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -248,7 +249,7 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 						Arr.some(
 							error.refused,
 							({ member, faults }) =>
-								member.member === "addT" &&
+								canonicalEquals(member.member, { kind: "workload", name: "addT" }) &&
 								Arr.some(faults, (f) => f.kind === "law" && f.relation === "T")
 						),
 					`${Formatter.format(drawn)}: a writer of rows a whole check reads as a group is refused at T's law, where ${Result.isFailure(draft) ? draft.failure.message : "it is served"}`

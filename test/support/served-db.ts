@@ -120,9 +120,11 @@ export const conservativeServed = <L extends AnyLogin>(
 				return { ...form, members }
 			})
 		const [first, ...rest] = file.roles
-		const roles: Arr.NonEmptyArray<ServedRoleForm> = [yield* conservativeRole(first)]
+		const head = yield* conservativeRole(first)
+		const roles: Arr.NonEmptyArray<ServedRoleForm> = [head]
 		for (const form of rest) {
-			roles.push(yield* conservativeRole(form))
+			const next = yield* conservativeRole(form)
+			roles.push(next)
 		}
 		const text = yield* fromEngine(servedText({ ...file, roles }))
 		return served<L>(jsonOf(text), login.name)
@@ -421,7 +423,9 @@ const servedOn = (snapshot: unknown, role: AnyLoginRole, ctx: ServedDbContext): 
 			const compiled = yield* Effect.suspend(() =>
 				compileServed(login, snapshot, [workload(role.role, answeredPrograms(programs))])
 			)
-			const loaded = yield* Effect.fromResult(loadServed(compiled.file, login.name, { kind: "stems" }))
+			const loaded = yield* Effect.fromResult(
+				loadServed(compiled.file, login.name, { kind: "stems" })
+			)
 			return {
 				members: new Map(
 					Arr.map(

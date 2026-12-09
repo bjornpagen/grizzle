@@ -7,7 +7,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
 import type { UnitRemedy } from "#compiler/core/causes.ts"
-import type { BorrowFault } from "#compiler/core/certificate.ts"
+import type { BorrowFault, MemberName } from "#compiler/core/certificate.ts"
 import { natural, bool, int4, numeric } from "#compiler/public/fields.ts"
 import type { AnyDerived, AnySchema, Relation, Statement } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -1693,7 +1693,7 @@ const certifiedWithinUnits = (
 		const { reason } = refusal
 		assertVariant(reason, "_tag", "BorrowRefused", why)
 		const faults = Arr.flatMap(reason.refused, (m) => {
-			assert.equal(m.member.member, "write", why)
+			assert.deepEqual<MemberName>(m.member.member, { kind: "workload", name: "write" }, why)
 			return m.faults
 		})
 		for (const fault of faults) {

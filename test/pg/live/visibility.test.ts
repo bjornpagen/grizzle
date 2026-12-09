@@ -75,9 +75,6 @@ export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapsh
 								kind: "source",
 								tables: {}
 							})
-							if (served.kind === "none") {
-								return yield* Effect.die("a live source serves its texts")
-							}
 							const writers = yield* Effect.forEach(indices(c.writers), (writer) =>
 								substrate.session({ ...ownerSession(), label: `writer ${writer}` })
 							)

@@ -483,7 +483,7 @@ const component = oneOf<number>([
 
 /** The value the first change member of `file`'s first role binds under `name`, as the file holds it. */
 const boundOf = (file: ServedFile, name: string): unknown => {
-	const member = file.roles[0]?.members[0]
+	const member = file.roles[0].members[0]
 	return member?.kind === "change" && member.variants.kind === "change"
 		? member.variants.change.bound.get(name)
 		: undefined

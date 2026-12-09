@@ -72,8 +72,8 @@ import {
 	type ServedLive,
 	type UnsourcedLogin,
 	type RefusedProgram,
-	refusedProgram
-	readableOver,
+	refusedProgram,
+	readableOver
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -389,12 +389,9 @@ const roleOf = (
 		const wire = roleWire({ refusals })
 		const members = yield* Result.all(
 			Arr.map(forms, (form) =>
-				Result.mapError(
-					Result.map(toResult(memberWire(form, name, wire)), (own): ServedMember => ({
-						...form,
-						wire: own
-					})),
-					refusedProgram(name, form.name)
+				toResult(memberWire(form, name, wire)).pipe(
+					Result.map((own): ServedMember => ({ ...form, wire: own })),
+					Result.mapError(refusedProgram(name, form.name))
 				)
 			)
 		)
@@ -486,7 +483,10 @@ const loginLive = (
 		return Result.succeed({ kind: "none" })
 	}
 	if (source.kind === "none") {
-		return Result.fail({ _tag: "UnsourcedLogin", read: { role: first.role, program: first.program } })
+		return Result.fail({
+			_tag: "UnsourcedLogin",
+			read: { role: first.role, program: first.program }
+		})
 	}
 	for (const read of reads) {
 		const [gap, ...gaps] = read.live.kind === "routed" ? readGaps(source, read.live.footprint) : []

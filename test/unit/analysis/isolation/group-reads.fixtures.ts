@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
+import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -145,7 +146,7 @@ export const runDrafted = (drawn: Drawn, c: Case<GroupReadFeature>) =>
 				Arr.some(
 					error.refused,
 					({ member, faults }) =>
-						member.member === "copy" &&
+						canonicalEquals(member.member, { kind: "workload", name: "copy" }) &&
 						Arr.some(
 							faults,
 							(f) =>

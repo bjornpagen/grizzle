@@ -189,7 +189,11 @@ export const aKeyOfOneClassIsReadAtTheSiteUnderTheFewestHeldLookups = property.e
 			Effect.sync(() => {
 				const proof = memberBorrows(memberOf(drawn), installation)
 				const order = `${drawn.needFirst ? "Need.person first" : "Account.person first"}, Need at ${drawn.needAt === "assignment" ? "Assignment's child" : "Event's person"}`
-				const at = { login: "login", role: "role", member: { kind: "workload", name: "stamp" } } as const
+				const at = {
+					login: "login",
+					role: "role",
+					member: { kind: "workload", name: "stamp" }
+				} as const
 				assert.ok(
 					lockOrder([{ at, borrows: proof.borrows }], []).ok,
 					`${order}: the member's borrows have a lock order`

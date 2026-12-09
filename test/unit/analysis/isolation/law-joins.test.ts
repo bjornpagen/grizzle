@@ -212,7 +212,11 @@ export const aLawFaultNamesTheFieldsItsWitnessJoinsTheWrittenRowAtAndTheUnitThat
 								at: SourceLoc("law-joins", []),
 								refused: [
 									{
-										member: { login: "proctoring", role: "writer", member: `admit${c.judged}` },
+										member: {
+											login: "proctoring",
+											role: "writer",
+											member: { kind: "workload", name: `admit${c.judged}` }
+										},
 										faults: [fault]
 									}
 								]

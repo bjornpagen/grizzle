@@ -189,13 +189,20 @@ const proofOf = (member: MemberFacts, at: ReturnType<typeof installationOf>) => 
 /** What the lister is refused by, each fault by its kind, its relation, its unit and what it names; none if proved. */
 const refusalOf = (c: Case): ReadonlyArray<string> | undefined => {
 	const at = installationOf(c)
-	const members = [
-		{ at: { login: "app", role: "lister", member: { kind: "workload", name: "list" } }, facts: proofOf(lister, at) },
+	const members: Parameters<typeof refusedMembers>[0] = [
+		{
+			at: { login: "app", role: "lister", member: { kind: "workload", name: "list" } },
+			facts: proofOf(lister, at)
+		},
 		...(c.founder === "direct"
 			? []
 			: [
 					{
-						at: { login: "app", role: "publisher", member: { kind: "workload", name: "publish" } },
+						at: {
+							login: "app",
+							role: "publisher",
+							member: { kind: "workload" as const, name: "publish" }
+						},
 						facts: proofOf(publisherOf(c.founder === "reading"), at)
 					}
 				])

@@ -32,6 +32,7 @@ import {
 	servableRoles,
 	type ServableVariants,
 	variantsEntries,
+	type MemberAt,
 	type WorkloadPlace,
 	workloadPlaceText,
 	type WorkloadProgram,
@@ -596,10 +597,10 @@ export const loginChangesOver = <S extends ParamSource>(
 					noneKept
 				),
 				(changes) =>
-					Engine.mapError(
-						proved(login.desc.name, changes),
-						(error): ChangeRefused => ({ place: { kind: "login" }, error })
-					)
+					Engine.mapError(proved(login.desc.name, changes), (error): ChangeRefused => ({
+						place: { kind: "login" },
+						error
+					}))
 			)
 		),
 		changeRefused
@@ -617,7 +618,7 @@ const proved = <S extends ParamSource>(
 		Arr.flatMap([...changes], ([role, compiled]) =>
 			Arr.flatMap([...compiled.members], ([member, variants]) =>
 				Arr.map(variantsEntries(variants), (entry) => ({
-					at: { login, role, member },
+					at: { login, role, member: { kind: "workload", name: member } } satisfies MemberAt,
 					facts: entry.compiled.locks
 				}))
 			)
@@ -724,8 +725,7 @@ export const loginRoles = (
 			},
 			new RoleViews(artifacts)
 		)
-		const atLogin = (error: CompileError) =>
-			changeRefused({ place: { kind: "login" }, error })
+		const atLogin = (error: CompileError) => changeRefused({ place: { kind: "login" }, error })
 		const writes = yield* Effect.mapError(
 			fromEngine(installationWrites(artifacts, [changeLogin])),
 			atLogin

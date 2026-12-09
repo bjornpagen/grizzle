@@ -1156,6 +1156,20 @@ const fieldsText = (
 	pick: (j: JoinedField) => string
 ): string => joined.map(pick).join(", ")
 
+/** A member's words, as an error names it. */
+export const memberNameText = (member: MemberName): string => {
+	switch (member.kind) {
+		case "workload":
+			return `change member ${member.name}`
+		case "compiledNow":
+			return "a ChangeSet compiled now"
+	}
+}
+
+/** A member's place in words, as an error names it: what it is, of its login and role. */
+const memberAtText = (at: MemberAt): string =>
+	`${memberNameText(at.member)} of login ${at.login}, role ${at.role}`
+
 /** A refused change member (core/certificate.ts RefusedMember): where it is, then every site of it no borrow proves. */
 const refusedMemberText = ({ member, faults }: RefusedMember): string =>
 	`${memberAtText(member)} runs READ COMMITTED with sites no borrow proves: ${faults.map(borrowFaultText).join("; ")}`

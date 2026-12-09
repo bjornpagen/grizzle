@@ -206,8 +206,10 @@ export const aMovedLookupClassifiesAsAConcurrentChangeAtTheRelationItReads = pro
 			},
 			{
 				file: "packages/grizzle/src/adapter/served/refusals.ts",
-				original: 'r.kind === "closed" ? [] : [r.name]',
-				replacement: 'r.kind === "relation" ? [r.name] : []',
+				original:
+					'\t\t\t\t\tcase "relation":\n\t\t\t\t\tcase "stored":\n\t\t\t\t\t\treturn [r.name]\n',
+				replacement:
+					'\t\t\t\t\tcase "relation":\n\t\t\t\t\t\treturn [r.name]\n\t\t\t\t\tcase "stored":\n',
 				why: "An installation's refusals naming its ordinary relations alone as those a guard reads: a moved lookup of Counted, stored derived, goes unclassified by the installation's classifier."
 			}
 		]
