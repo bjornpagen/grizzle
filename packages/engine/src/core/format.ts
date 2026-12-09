@@ -10,7 +10,8 @@
  * never read in part or converted, and nothing of another format is carried forward: no command reads another format's
  * snapshot, manifest, meta.json or ledger, converts it or rebases an installation drafted from it. An artifact or an
  * installation of another format has one remedy, to purge it and regenerate (formatRefusal): its installation dropped
- * (`grizzle uninstall`), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
+ * by the grizzle that wrote it (`grizzle uninstall` at the pin before, since this grizzle's uninstall reads the committed
+ * snapshot, and so refuses one of another format, as every command does), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
  * init migration `grizzle migrate` installs; a served file and an OpenAPI document are written again by `grizzle
  * generate`.
  *
@@ -97,7 +98,7 @@ const openApiFix =
 
 /** How an installation of another format is put right, a committed snapshot's or a meta.json's: purge and regenerate. */
 const purgeAndRegenerate =
-	"purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
+	"purge and regenerate: drop the installation with the grizzle that wrote it (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records, uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
 
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text every formatted

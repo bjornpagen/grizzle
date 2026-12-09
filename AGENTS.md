@@ -53,8 +53,9 @@ reopen)" are closed questions. Do not propose, prototype or reintroduce a settle
 - **Migration bankruptcy: no installation crosses a format; purge and regenerate (2026-11-26).** grizzle reads exactly
   its own format (core/format.ts) and carries nothing of another forward: no command reads, converts or rebases another
   format's snapshot, manifest, meta.json or ledger, and no code cleans up what an older format left in a database.
-  An artifact or installation of another format is refused, with one remedy: drop the installation (`grizzle
-  uninstall`), empty its migrations directory, and regenerate, `grizzle generate` drafting the schema afresh as one
+  An artifact or installation of another format is refused, with one remedy: drop the installation by the grizzle
+  that wrote it (`grizzle uninstall` at its pin, since no grizzle reads another format's snapshot), empty its
+  migrations directory, and regenerate, `grizzle generate` drafting the schema afresh as one
   init migration that `grizzle migrate` installs. A format change ships no converter, no rebase and no tolerance of the
   format before it. `grizzle generate` and `grizzle migrate` between versions of a consumer's own schema (the diff, data
   steps, renames, drift, the ledger of applied folders) are the product and stay. This replaces the 2026-11-21 ruling

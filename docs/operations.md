@@ -232,11 +232,13 @@ deploy.
   `manifest.json`'s seal digests both snapshot files under it, and a `meta.json`'s seal its meta. The shape is the structure of the file's type, a snapshot's record and the
   facts derived beside it alike, so a grizzle that changes what a file can hold reads and writes a new format. A pair whose `snapshot.json` records another
   format, or none, is read no further: `check` reports it with the format it records and the one this grizzle reads
-  and writes, and `generate`, `migrate`, `drift` and `names` refuse it at stage `format`, writing nothing; so is a
-  `meta.json` of another format, or none, which `check` reports with the format it records, and every reader of
+  and writes, and `generate`, `migrate`, `drift`, `names`, `roles` and `uninstall` refuse it at stage `format`,
+  writing nothing; so is a `meta.json` of another format, or none, which `check` reports with the format it records, and every reader of
   `meta.json` refuses, `generate` at stage `format`. No grizzle
   reads, converts or carries forward another format's records, and no installation crosses a format: purge and
-  regenerate. Drop the installation (`grizzle uninstall`), empty its migrations directory, run `grizzle generate`,
+  regenerate. Drop the installation with the grizzle that wrote it, `grizzle uninstall` at the pin before the repin,
+  since this grizzle's `uninstall` reads the committed snapshot and refuses one of another format as every command
+  does; then empty its migrations directory, run `grizzle generate`,
   which drafts the schema afresh as one init migration in this format, and `grizzle migrate`. A served file is written
   again by `grizzle generate`, and an application refuses one, or a `snapshot.json`, of another format where it loads
   it, `ArtifactFormat`.

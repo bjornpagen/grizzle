@@ -91,7 +91,7 @@ export type Committed =
  * A schema's committed migration state as the command line reads it: its snapshot's two files and its folders.
  *
  * The snapshot is read by the generator's own reader, which refuses a pair of another format than this grizzle's
- * (SnapshotFormat, the one refusal check, generate, migrate, drift and names read of it) and trusts the record once its
+ * (SnapshotFormat, the one refusal check, generate, migrate, drift, names, roles and uninstall read of it) and trusts the record once its
  * seal holds (boundary/snapshot.ts readSnapshot). A schema without them is at
  * its empty snapshot, whose fingerprint depends on the installed schema identifier alone (snapshot/build.ts
  * emptySnapshot): the empty snapshot is never a file. The snapshot must be the configured schema's: its PostgreSQL
