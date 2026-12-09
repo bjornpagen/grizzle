@@ -357,12 +357,11 @@ export type IndexedColumn =
 	  }
 
 /**
- * One key column of an index, in the index's key order: a column it holds (IndexedColumn), the suffix key of a text
- * field, which a law's probe seeks a suffix through (sql/suffix.ts), or a computed key, by its expression as printed and
- * the columns it reads (sql/requests.ts ComputedKey); with its direction, a B-tree's ascending or descending, or none for
- * an index that orders nothing (GiST, HNSW, hash).
+ * What one key of an index holds, in the index's key order: a column (IndexedColumn), the suffix key of a text field,
+ * which a law's probe seeks a suffix through (sql/suffix.ts), or a computed key, by its expression as printed and the
+ * columns it reads (sql/requests.ts ComputedKey).
  */
-export type IndexKeyColumn = { readonly direction: "asc" | "desc" | "none" } & (
+export type SnapshotIndexKey =
 	| IndexedColumn
 	| { readonly kind: "suffix"; readonly of: IndexedColumn }
 	| {
@@ -370,16 +369,27 @@ export type IndexKeyColumn = { readonly direction: "asc" | "desc" | "none" } & (
 			readonly text: string
 			readonly reads: NonEmptyReadonlyArray<IndexedColumn>
 	  }
-)
+
+/** A key of an ordered index (a B-tree) with the direction it orders it in. */
+export type OrderedSnapshotIndexKey = SnapshotIndexKey & { readonly direction: "asc" | "desc" }
 
 /**
- * An index the installation holds: its key columns in order (IndexKeyColumn), and the reasons its manifest records for it
- * (ir/products.ts PhysicalReason).
+ * An index the installation holds, by whether it orders its keys: an ordered one (a B-tree), each key with its
+ * direction (OrderedSnapshotIndexKey); or an unordered one (GiST, HNSW, hash: a range key's, an exclusion constraint's), its
+ * keys alone. Order is the index's, never a key's, so no index mixes ordered and unordered keys. Each with the reasons
+ * its manifest records for it (ir/products.ts PhysicalReason).
  */
-export interface SnapshotIndex {
-	readonly columns: NonEmptyReadonlyArray<IndexKeyColumn>
-	readonly reasons: ReadonlyArray<PhysicalReason>
-}
+export type SnapshotIndex =
+	| {
+			readonly kind: "ordered"
+			readonly keys: NonEmptyReadonlyArray<OrderedSnapshotIndexKey>
+			readonly reasons: ReadonlyArray<PhysicalReason>
+	  }
+	| {
+			readonly kind: "unordered"
+			readonly keys: NonEmptyReadonlyArray<SnapshotIndexKey>
+			readonly reasons: ReadonlyArray<PhysicalReason>
+	  }
 
 /**
  * An installed table as a plan names it: the declared name of the relation it stores, a stored

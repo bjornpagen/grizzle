@@ -104,10 +104,10 @@ export const schemaOf = (c: Case): AnySchema => {
 		: mid
 }
 
-/** A key column as the oracle reads it off the manifest: the column it names and its direction. */
+/** A key column as the oracle reads it off the manifest: the column it names and its direction, an ordered index's. */
 interface KeyColumn {
 	readonly column: string
-	readonly direction: "asc" | "desc" | "none"
+	readonly direction: "asc" | "desc" | "unordered"
 }
 
 /** An index the manifest records: the table it is on, its name, its key columns in order, and its reasons. */
@@ -119,16 +119,16 @@ interface ManifestIndex {
 	readonly reasons: ReadonlyArray<PhysicalReason>
 }
 
-/** A constraint's key columns: a primary key's or a unique key's, ascending, or a range key's, under GiST, none. */
+/** A constraint's key columns: a primary key's or a unique key's, ascending, or a range key's, under GiST, unordered. */
 const constraintKeys = (constraint: TableConstraint): ReadonlyArray<KeyColumn> => {
 	switch (constraint.kind) {
 		case "primaryKey":
 		case "unique": {
-			const direction = Arr.some(constraint.columns, (c) => c.withoutOverlaps) ? "none" : "asc"
+			const direction = Arr.some(constraint.columns, (c) => c.withoutOverlaps) ? "unordered" : "asc"
 			return Arr.map(constraint.columns, (c) => ({ column: c.column, direction }))
 		}
 		case "exclude":
-			return Arr.map(constraint.elements, (e) => ({ column: e.column, direction: "none" }))
+			return Arr.map(constraint.elements, (e) => ({ column: e.column, direction: "unordered" }))
 		case "check":
 		case "foreignKey":
 			return assert.fail(`the constraint ${constraint.name}, a key`)
@@ -209,7 +209,7 @@ export const manifestIndexes = (content: SnapshotContent): ReadonlyArray<Manifes
 							keys: Arr.map(create.keys, (k) => ({
 								column: k.key.kind === "column" ? k.key.column : assert.fail("a column key"),
 								direction:
-									create.method !== "btree" ? "none" : k.direction === "ASC" ? "asc" : "desc"
+									create.method !== "btree" ? "unordered" : k.direction === "ASC" ? "asc" : "desc"
 							})),
 							reasons: o.reasons
 						}
@@ -286,7 +286,8 @@ export const lawColumnLaws = (
 		})
 	)
 
-/** An index column as the comparison reads it: a field by name, or a law column by its laws, with its direction. */
+/** An index column as the comparison reads it: a field by name, or a law column by its laws, with its direction, an
+ * ordered index's, or `unordered`. */
 export type Projected =
 	| { readonly kind: "field"; readonly field: string; readonly direction: string }
 	| { readonly kind: "law"; readonly laws: ReadonlyArray<string>; readonly direction: string }

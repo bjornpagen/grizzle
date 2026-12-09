@@ -14,7 +14,7 @@
  * reader of an identity), with the reasons it records, under the relation the snapshot's theory records for that table
  * (an ordinary one at its level's schema, a stored derived one by its table's identifier); each key column a field where the theory records one at that column, the fixture's derived
  * relation's table columns being its fields' own names, and otherwise a law column with the laws its manifest object
- * records; each with a B-tree's direction, or none for a range key's GiST.
+ * records; each with a B-tree's direction, or unordered for a range key's GiST, an index whose kind is unordered.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -24,7 +24,7 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
-import { indexesOf } from "#adapter/public/compile.ts"
+import { type SnapshotIndexKey, indexesOf } from "#adapter/public/compile.ts"
 import {
 	derivedOf,
 	finishSnapshot,
@@ -118,25 +118,34 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 				})
 				const indexes = succeeded(indexesOf(snapshotJson(files.snapshot)))
 				const actual = Arr.flatMap([...indexes], ([relationName, named]) =>
-					Arr.map([...named], ([name, index]): Compared => ({
-						relation: relationName,
-						name,
-						columns: Arr.map(index.columns, (column): Projected => {
-							switch (column.kind) {
+					Arr.map([...named], ([name, index]): Compared => {
+						const projected = (
+							key: SnapshotIndexKey,
+							direction: Projected["direction"]
+						): Projected => {
+							switch (key.kind) {
 								case "field":
-									return { kind: "field", field: column.field, direction: column.direction }
+									return { kind: "field", field: key.field, direction }
 								case "law":
-									return { kind: "law", laws: column.laws, direction: column.direction }
+									return { kind: "law", laws: key.laws, direction }
 								case "suffix":
-									return { kind: column.kind, direction: column.direction }
+									return { kind: key.kind, direction }
 								case "computed":
 									return assert.fail(
-										`the computed key ${column.text}, which no drawn schema's read asks`
+										`the computed key ${key.text}, which no drawn schema's read asks`
 									)
 							}
-						}),
-						reasons: index.reasons
-					}))
+						}
+						return {
+							relation: relationName,
+							name,
+							columns:
+								index.kind === "ordered"
+									? Arr.map(index.keys, (key) => projected(key, key.direction))
+									: Arr.map(index.keys, (key) => projected(key, "unordered")),
+							reasons: index.reasons
+						}
+					})
 				)
 				assertThat(actual, setOf(expected), "each index's columns and reasons")
 				if (c.placement === "level") {
@@ -164,15 +173,19 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 		kills: [
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
-				original: "\t\ton.indexes.set(name, { columns, reasons })",
-				replacement: "\t\ton.indexes.set(name, { columns, reasons: reasons.slice(0, 1) })",
-				why: "The derived facts record each index with its first reason alone."
+				original:
+					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n\t\t\t\t\t\treasons\n",
+				replacement:
+					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n\t\t\t\t\t\treasons: reasons.slice(0, 1)\n",
+				why: "The derived facts record each ordered index with its first reason alone."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
-				original: "\t\ton.indexes.set(name, { columns, reasons })",
-				replacement: "\t\ton.indexes.set(name, { columns: columns.toReversed(), reasons })",
-				why: "An index's key columns are recorded in reverse order."
+				original:
+					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n",
+				replacement:
+					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })).toReversed(),\n",
+				why: "An ordered index's keys are recorded in reverse order."
 			}
 		]
 	})

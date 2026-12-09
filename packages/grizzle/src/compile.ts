@@ -18,11 +18,12 @@
 export {
 	compileServed,
 	compileServedMoved,
-	type IndexKeyColumn,
+	type SnapshotIndexKey,
 	type IndexReason,
 	indexesOf,
 	type InstalledIndexes,
 	type LawColumnHolds,
+	type OrderedSnapshotIndexKey,
 	type PlannedLogin,
 	type PlannedQueries,
 	plannedQueriesOf,

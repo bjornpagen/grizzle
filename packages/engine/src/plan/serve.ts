@@ -43,9 +43,10 @@ export { rosterCodebook } from "#compiler/ir/codes.ts"
 export {
 	type CompileFacts,
 	type DeploySnapshot,
-	type IndexKeyColumn,
+	type SnapshotIndexKey,
 	type LawColumnHolds,
 	manifestFileName,
+	type OrderedSnapshotIndexKey,
 	type ServedSnapshot,
 	type SnapshotContent,
 	type SnapshotDerived,
