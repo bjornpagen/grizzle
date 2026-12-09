@@ -3,7 +3,6 @@ import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type DomainFieldDesc,
-	levelChain,
 	type RelationDesc,
 	type SchemaDesc,
 	type VariantFieldDesc
@@ -295,18 +294,4 @@ export const isLevelOf = (lower: SchemaContent, higher: SchemaContent): boolean 
 		}
 	}
 	return sameLevel(emptyLevel, lower)
-}
-
-/**
- * Every relation of every level of a schema, by declared name; the highest level's declaration wins, though a name is
- * declared once across the levels (ownership refuses a conflicting redeclaration).
- */
-export const levelRelations = (desc: SchemaDesc): ReadonlyMap<string, RelationDesc> => {
-	const out = new Map<string, RelationDesc>()
-	for (const at of levelChain(desc).toReversed()) {
-		for (const r of at.relations) {
-			out.getOrInsert(r.name, r)
-		}
-	}
-	return out
 }

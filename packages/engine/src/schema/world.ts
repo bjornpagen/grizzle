@@ -12,6 +12,7 @@ import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import { recordStem } from "#compiler/core/stems.ts"
 import {
+	levelRelations,
 	admitLoginRoles,
 	type ContextDesc,
 	contextFieldAdmits,
@@ -33,13 +34,7 @@ import {
 	writtenNames
 } from "#compiler/ir/desc.ts"
 import { writableEntry } from "#compiler/schema/entry.ts"
-import {
-	emptyLevel,
-	isLevelOf,
-	levelRelations,
-	type SchemaContent,
-	sameLevel
-} from "#compiler/schema/levels.ts"
+import { emptyLevel, isLevelOf, type SchemaContent, sameLevel } from "#compiler/schema/levels.ts"
 import { entryContextBreak, type OwnedRole, ownBuiltRole } from "#compiler/schema/own.ts"
 import {
 	builderLoc,
@@ -161,7 +156,7 @@ const wholeNames = (desc: RoleDesc): ReadonlySet<string> =>
 
 /**
  * The level of the role `desc` describes (BuiltRoleLevel), over its base of content `base`, `relations` every relation of
- * every level of that base by name (levels.ts levelRelations), and the role owned by `owned` once, where it is first
+ * every level of that base by name (ir/desc.ts levelRelations), and the role owned by `owned` once, where it is first
  * read: what role(...) reads of the role it builds, over its base value's content, and what a role read from its
  * Description reads, over its base's content read from its description (program/input.ts roleOfDesc).
  */

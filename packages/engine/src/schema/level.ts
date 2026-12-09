@@ -1,9 +1,13 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { heldRelation, type RelationDesc, type SchemaDesc } from "#compiler/ir/desc.ts"
+import {
+	heldRelation,
+	levelRelations,
+	type RelationDesc,
+	type SchemaDesc
+} from "#compiler/ir/desc.ts"
 import {
 	type BuiltSchemaContent,
 	isLevelOf,
-	levelRelations,
 	type SchemaContent,
 	sameRoleLevel
 } from "#compiler/schema/levels.ts"
@@ -45,7 +49,7 @@ export const unheldOf = (fragment: SchemaContent, role: RoleLevel): string | und
 	return undefined
 }
 
-/** Every relation a level declares or reads by name: a schema's of every level of it (levels.ts levelRelations), a
+/** Every relation a level declares or reads by name: a schema's of every level of it (ir/desc.ts levelRelations), a
  * fragment's own, a role's of every level of its base (RoleLevel relations). */
 export const relationsOfLevel = (level: Level): ReadonlyMap<string, RelationDesc> => {
 	switch (level.kind) {

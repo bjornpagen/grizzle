@@ -8,6 +8,7 @@ import {
 	type ExprDesc,
 	type FieldDesc,
 	levelChain,
+	levelRelations,
 	type MatchDesc,
 	type QueryDesc,
 	readsRelation,
@@ -38,43 +39,35 @@ export interface UnitOwner {
 	readonly fields: NonEmptyReadonlyArray<string>
 }
 
-/** The relations of a schema through every level it extends, by name, a level's own first. */
-const relationsOf = (schema: SchemaDesc): ReadonlyMap<string, RelationDesc> => {
-	const out = new Map<string, RelationDesc>()
-	for (const level of levelChain(schema).toReversed()) {
-		for (const relation of level.relations) {
-			if (!out.has(relation.name)) {
-				out.set(relation.name, relation)
-			}
-		}
-	}
-	return out
-}
-
 /** Whether two lists of fields hold the same fields, each once. */
 const sameFields = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	a.length === b.length && a.every((f) => b.includes(f))
 
 /**
  * The keys of an ordinary relation of `schema`, each in its own order: its primary key, then every candidate key a key
- * statement of any level declares over it, each once; none for any other relation.
+ * statement of any level declares over it; none for any other relation. Ownership holds every key of a relation over
+ * a set of fields no other key of it holds, so each is listed once.
  */
-const keysOf = (schema: SchemaDesc, relation: string): ReadonlyArray<ReadonlyArray<string>> => {
-	const desc = relationsOf(schema).get(relation)
-	if (desc?.kind !== "relation") {
-		return []
-	}
-	const keys: Array<ReadonlyArray<string>> = [desc.primaryKey]
-	for (const level of levelChain(schema)) {
-		for (const s of level.statements) {
-			const fields =
-				s.kind === "key" && s.side.relation === relation ? candidateKeyFields(s.side) : undefined
-			if (fields !== undefined && !keys.some((k) => sameFields(k, fields))) {
-				keys.push(fields)
-			}
-		}
-	}
-	return keys
+const keysOf = (
+	schema: SchemaDesc,
+	relations: ReadonlyMap<string, RelationDesc>,
+	relation: string
+): ReadonlyArray<ReadonlyArray<string>> => {
+	const desc = relations.get(relation)
+	return desc?.kind === "relation"
+		? [
+				desc.primaryKey,
+				...levelChain(schema).flatMap((level) =>
+					level.statements.flatMap((s) => {
+						const fields =
+							s.kind === "key" && s.side.relation === relation
+								? candidateKeyFields(s.side)
+								: undefined
+						return fields === undefined ? [] : [fields]
+					})
+				)
+			]
+		: []
 }
 
 /**
@@ -84,6 +77,7 @@ const keysOf = (schema: SchemaDesc, relation: string): ReadonlyArray<ReadonlyArr
  */
 const keyedFromContexts = (
 	schema: SchemaDesc,
+	relations: ReadonlyMap<string, RelationDesc>,
 	matches: ReadonlyArray<MatchDesc>
 ): ReadonlySet<string> | undefined => {
 	const bound = new Set<string>()
@@ -102,7 +96,9 @@ const keyedFromContexts = (
 		}
 	}
 	let pending = matches.flatMap((m) =>
-		m.source.kind === "relation" ? [{ match: m, keys: keysOf(schema, m.source.name) }] : []
+		m.source.kind === "relation"
+			? [{ match: m, keys: keysOf(schema, relations, m.source.name) }]
+			: []
 	)
 	const led = (p: (typeof pending)[number]): boolean =>
 		p.keys.some((k) => {
@@ -179,7 +175,7 @@ const ownerOf = (schema: SchemaDesc, query: QueryDesc): Result.Result<UnitOwner,
 	) {
 		return broken("heading")
 	}
-	const relations = relationsOf(schema)
+	const relations = levelRelations(schema)
 	/** A match an owner may read: a context, or an ordinary relation bound to variables and literals. */
 	const readable = (m: MatchDesc): boolean =>
 		Object.values(m.bindings).every((e) => e.kind === "var" || e.kind === "literal") &&
@@ -197,7 +193,7 @@ const ownerOf = (schema: SchemaDesc, query: QueryDesc): Result.Result<UnitOwner,
 		if (!arm.matches.some((m) => m.source.kind === "context")) {
 			return broken("noContext")
 		}
-		const bound = keyedFromContexts(schema, arm.matches)
+		const bound = keyedFromContexts(schema, relations, arm.matches)
 		const headBound = headFields.every((f) => {
 			const head = arm.head[f]
 			return head?.kind === "var" && bound?.has(head.var) === true
@@ -229,7 +225,7 @@ export const headTypes = (
 	field: string
 ): ReadonlyArray<FieldDesc | undefined> => {
 	const stage = unnamed(owner.query.stage)
-	const relations = relationsOf(schema)
+	const relations = levelRelations(schema)
 	return stage.kind === "rules"
 		? stage.arms.map((arm) => {
 				const head = arm.head[field]

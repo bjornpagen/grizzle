@@ -1,6 +1,5 @@
-import type { RelationDesc } from "#compiler/ir/desc.ts"
+import { levelRelations, type RelationDesc } from "#compiler/ir/desc.ts"
 import { type Level, levelOf } from "#compiler/schema/level.ts"
-import { levelRelations } from "#compiler/schema/levels.ts"
 
 /** What a ChangeSet is built over: a level (schema/level.ts Level), with every relation of every level of its schema,
  * or of its role's base, by name (`levelRelations`), or every relation of its fragment, read once when the ChangeSet is

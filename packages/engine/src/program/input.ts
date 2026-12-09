@@ -2,7 +2,13 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { CompileError, malformedDescription, type RoleAccess } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import { decodeDesc, type QueryDesc, type RoleDesc, type SchemaDesc } from "#compiler/ir/desc.ts"
+import {
+	decodeDesc,
+	levelRelations,
+	type QueryDesc,
+	type RoleDesc,
+	type SchemaDesc
+} from "#compiler/ir/desc.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import { publicDesc, queryState } from "#compiler/query/build/state.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
@@ -11,7 +17,6 @@ import {
 	type BuiltSchemaContent,
 	contentOfDesc,
 	isLevelOf,
-	levelRelations,
 	type SchemaContent,
 	sameRoleLevel
 } from "#compiler/schema/levels.ts"

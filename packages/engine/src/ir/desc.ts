@@ -2080,6 +2080,20 @@ export const levelChain = <D extends { readonly bases: SchemaBases<D> }>(
 }
 
 /**
+ * Every relation of every level of a schema, by declared name; the highest level's declaration wins, though a name is
+ * declared once across the levels (ownership refuses a conflicting redeclaration).
+ */
+export const levelRelations = (desc: SchemaDesc): ReadonlyMap<string, RelationDesc> => {
+	const out = new Map<string, RelationDesc>()
+	for (const at of levelChain(desc).toReversed()) {
+		for (const r of at.relations) {
+			out.getOrInsert(r.name, r)
+		}
+	}
+	return out
+}
+
+/**
  * A relation of a decoded schema: every closed relation in one is admitted (AdmittedClosedRelation), its rows proved
  * values of its fields' types once, so nothing that reads a schema proves them again. An authored description's
  * relations are written as they are, and admitted where it is decoded (schema/admit.ts).
