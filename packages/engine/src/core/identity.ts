@@ -2239,12 +2239,13 @@ export const identity = Object.freeze({
 	/**
 	 * The immutability guard of the immutable relation `relation` (physical/ddl/immutable.ts): the function its table's
 	 * guard trigger runs on every row an UPDATE finds, which refuses one that changes a field the relation's rows never
-	 * change in place.
+	 * change in place. Named by its relation's conversion, its table's name, so an alike spelling of the relation names
+	 * the same guard and a rename another.
 	 */
 	immutableGuard: (relation: string): Identity<"immutableGuard"> =>
 		mint(
 			"immutableGuard",
-			[relation],
+			[conversionOf(relation)],
 			["immutable", ...nameSegments(relation)],
 			`immutability guard of ${relation}`,
 			hashed
@@ -2419,12 +2420,13 @@ export const identity = Object.freeze({
 	/**
 	 * The function a table's rule captures run (physical/ddl/rules.ts addCapture), which appends the rows each statement
 	 * wrote of `relation` to the transaction's log of the judge and arms it: its body names the table's columns and the
-	 * deltas in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names another.
+	 * deltas in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names another,
+	 * an alike spelling of it none: it is named by the relation's conversion, its table's name.
 	 */
 	ruleCapture: (relation: string): Identity<"ruleCapture"> =>
 		mint(
 			"ruleCapture",
-			[relation],
+			[conversionOf(relation)],
 			["capture", ...nameSegments(relation)],
 			`rule capture of ${relation}`,
 			hashed
@@ -2435,7 +2437,8 @@ export const identity = Object.freeze({
 	 * selection it reads holds a row, so a session compiles and plans the parts its writes touch alone. It is named by
 	 * the selections it takes, `selections`, each an argument, so a part whose arguments change is another function,
 	 * never one CREATE OR REPLACE would have to rename an argument of (42P13). A unit form's one part keeps the name of
-	 * the relation alone beside them.
+	 * the relation alone beside them, by its conversion, its table's name, as every part does, so an alike spelling of
+	 * the relation names the same parts.
 	 */
 	storedUpkeep: (
 		relation: string,
@@ -2444,7 +2447,9 @@ export const identity = Object.freeze({
 	): Identity<"storedUpkeep"> =>
 		mint(
 			"storedUpkeep",
-			part === "units" ? [relation, ...selections] : [relation, part, ...selections],
+			part === "units"
+				? [conversionOf(relation), ...selections]
+				: [conversionOf(relation), part, ...selections],
 			["upkeep", ...nameSegments(relation)],
 			`the rule judge's upkeep of stored relation ${relation}${upkeepPartDisplay[part]}`,
 			hashed
@@ -2457,12 +2462,12 @@ export const identity = Object.freeze({
 	 * The function a table's row probes run (physical/ddl/rules.ts addRowProbes), each rule its own row triggers hold
 	 * over `relation` probed in it at COMMIT for the one row its event wrote: its body names the table's columns and the
 	 * rules' reads in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names
-	 * another.
+	 * another, an alike spelling of it none: it is named by the relation's conversion, its table's name.
 	 */
 	rowProbe: (relation: string): Identity<"rowProbe"> =>
 		mint(
 			"rowProbe",
-			[relation],
+			[conversionOf(relation)],
 			["probe", ...nameSegments(relation)],
 			`row probe of ${relation}`,
 			hashed
@@ -2470,7 +2475,8 @@ export const identity = Object.freeze({
 	/**
 	 * The function of one rule's probes of one side of `relation` its row probe calls (physical/ddl/rules.ts
 	 * addRowProbes), named by the selections it takes, `selections`, each an argument, as a judge's block is
-	 * (ruleJudgeBlock), so a block whose arguments change is another function.
+	 * (ruleJudgeBlock), so a block whose arguments change is another function, and by `relation`'s conversion, as a
+	 * judge's block is.
 	 */
 	rowProbeBlock: (
 		rule: Identity<"lawTrigger">,
@@ -2481,7 +2487,7 @@ export const identity = Object.freeze({
 	): Identity<"rowProbeBlock"> =>
 		mint(
 			"rowProbeBlock",
-			[rule, relation, side, ...selections],
+			[rule, conversionOf(relation), side, ...selections],
 			["probe", ...law.segments],
 			`the row probe of rule ${law.display} over the rows ${side === "added" ? "a write adds to" : "a write removes from"} ${relation}`,
 			hashed
@@ -2571,7 +2577,8 @@ export const identity = Object.freeze({
 	 * deltas the region reads holds a row, so a session compiles and plans the statements of the rules its writes can
 	 * break alone. It is named by its rule's trigger, `rule`, its region and the selections it takes, `selections`, each
 	 * an argument, so a block whose arguments change is another function, never one CREATE OR REPLACE would have to
-	 * rename or retype an argument of (42P13); its stem by the rule's law, `law`.
+	 * rename or retype an argument of (42P13); its stem by the rule's law, `law`. A probe's region is named by its
+	 * relation's conversion, its table's name, so an alike spelling of the relation names the same region.
 	 */
 	ruleJudgeBlock: (
 		rule: Identity<"lawTrigger">,
@@ -2584,7 +2591,7 @@ export const identity = Object.freeze({
 		mint(
 			"ruleJudgeBlock",
 			region.kind === "probe"
-				? [rule, region.relation, region.side, ...selections]
+				? [rule, conversionOf(region.relation), region.side, ...selections]
 				: [rule, ...selections],
 			["judge", ...law.segments],
 			region.kind === "probe"
@@ -2595,8 +2602,9 @@ export const identity = Object.freeze({
 	/**
 	 * A delta of `relation`'s writes on one side of the rules that read it (physical/ddl/deltas.ts Delta): its row type,
 	 * its column of the judge's log and the variable that holds its rows, by its installation, the identity of its root
-	 * schema, and by its declaration's canonical text, its attributes and their types, so a migration that changes it
-	 * names another, whose log's column no capture of the old declaration writes.
+	 * schema, by its relation's conversion, its table's name, and by its declaration's canonical text, its attributes and
+	 * their types, so a migration that changes it names another, whose log's column no capture of the old declaration
+	 * writes, and an alike spelling of the relation, which changes none of them, the same.
 	 */
 	ruleDelta: (
 		installation: Identity<"schema">,
@@ -2606,7 +2614,7 @@ export const identity = Object.freeze({
 	): Identity<"ruleDelta"> =>
 		mint(
 			"ruleDelta",
-			[installation, relation, side, declaration],
+			[installation, conversionOf(relation), side, declaration],
 			["delta", side, ...nameSegments(relation)],
 			`delta of ${side} of ${relation}`,
 			hashed

@@ -21,7 +21,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ProbeSide } from "#compiler/analysis/theory/query.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import { type Identity, identity } from "#compiler/core/identity.ts"
+import { conversionOf, type Identity, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { weightOf } from "#compiler/core/zset.ts"
@@ -90,10 +90,11 @@ export interface RuleDelta {
 	readonly ident: Identity<"ruleDelta">
 	readonly name: string
 	/**
-	 * Where the delta sorts among the judge's deltas: its relation's declared name, then its side's stem, the same under
-	 * any installation's name, where its name's digest is the installation's, so every list of deltas the judge prints,
-	 * its log's columns, its claims, its nettings and its parts' arguments, stands in one order whatever schema it is
-	 * installed in.
+	 * Where the delta sorts among the judge's deltas: its relation's conversion (core/identity.ts conversionOf), its
+	 * table's name, then its side's stem, the same under any installation's name, where its name's digest is the
+	 * installation's, and under any alike spelling of the relation, so every list of deltas the judge prints, its log's
+	 * columns, its claims, its nettings and its parts' arguments, stands in one order whatever schema it is installed in
+	 * and however its relation is spelled.
 	 */
 	readonly order: string
 	readonly columns: NonEmptyReadonlyArray<ColumnDefinition>
@@ -151,7 +152,7 @@ export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSid
 	return {
 		ident,
 		name: b.name(ident),
-		order: `${relation.name}\u0000${deltaStem[side]}`,
+		order: `${conversionOf(relation.name)}\u0000${deltaStem[side]}`,
 		columns,
 		row: attributes
 	}

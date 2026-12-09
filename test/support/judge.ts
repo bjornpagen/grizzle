@@ -11,6 +11,7 @@ import {
 } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import {
+	conversionOf,
 	type Identity,
 	identifierOf,
 	identity,
@@ -464,8 +465,9 @@ const upkeepPartOf = (named: Identity<IdentityKind>): UpkeepPart =>
 	)
 
 /**
- * The functions of stored relation `relation`'s upkeep, in their parts' order (upkeepParts): each named by its part
- * and the selections it takes (identity.storedUpkeep), found among the identities the installation minted.
+ * The functions of stored relation `relation`'s upkeep, in their parts' order (upkeepParts): each named by its
+ * relation's conversion, its part and the selections it takes (identity.storedUpkeep), found among the identities the
+ * installation minted.
  */
 export const upkeepFunctionsOf = (
 	installation: Installation,
@@ -474,7 +476,10 @@ export const upkeepFunctionsOf = (
 	Arr.flatMap(upkeepParts, (part) =>
 		functionsNamedBy(
 			installation,
-			(i) => i.kind === "storedUpkeep" && i.parts[0] === relation && upkeepPartOf(i) === part
+			(i) =>
+				i.kind === "storedUpkeep" &&
+				i.parts[0] === conversionOf(relation) &&
+				upkeepPartOf(i) === part
 		)
 	)
 

@@ -121,7 +121,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 		}
 	)
 
-/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a set over the roster, a law column that reads it and a law over it: drafted with no declaration, nothing dropped or converted, no domain's check added again and no row checked again. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
+/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a set over the roster, a law column that reads it and a law over it, and every trigger, row type and log of the rule judge's, the row probes' and the immutability guards' over it: drafted with no declaration, nothing dropped or converted, no domain's check added again, no row checked again and no trigger, row type or log created anew. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
 	property.explore(respellingSpace, {
 		needs: {},
@@ -154,8 +154,9 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				if (Result.isFailure(drafted)) {
 					return assert.fail(`the respelled names draft: ${drafted.failure.message}`)
 				}
+				const statements = statementsOf(drafted.success.plan.steps)
 				const drops = Arr.filter(
-					statementsOf(drafted.success.plan.steps),
+					statements,
 					(st) =>
 						st.kind === "drop" ||
 						st.kind === "alterDomain" ||
@@ -163,6 +164,20 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 							Arr.some(st.actions, (a) => a.kind === "dropColumn" || a.kind === "alterColumnType"))
 				)
 				assert.deepEqual(drops, [], "a respelling drops, converts and checks again nothing")
+				assert.deepEqual(
+					Arr.filter(
+						statements,
+						(st) =>
+							st.kind === "dropTrigger" ||
+							st.kind === "createConstraintTrigger" ||
+							st.kind === "createTransitionTrigger" ||
+							st.kind === "createImmutableGuardTrigger" ||
+							st.kind === "createRowType" ||
+							st.kind === "createJudgeLog"
+					),
+					[],
+					"a respelling creates no trigger, row type or log of the rule judge's, the row probes' or the immutability guards' anew"
+				)
 				assert.deepEqual(
 					rowStepsOf(drafted.success.plan.steps),
 					[],
@@ -188,6 +203,36 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				replacement:
 					'\t\t\treturn from !== undefined && renamed.has(from) && before[from]?.kind === "closed"\n',
 				why: "A roster respelled with no declaration is no roster held under another name, so its names and live-codes constants are created anew and its domain's check added again over them, and its set's bits domain too, every column of it converted to the new one."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: "\t\t\t[installation, conversionOf(relation), side, declaration],\n",
+				replacement: "\t\t\t[installation, relation, side, declaration],\n",
+				why: "A delta is named by its relation's spelling, so a respelled relation's news is another row type, created anew with the judge's log whose column is of it, and the old ones dropped."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/deltas.ts",
+				original: `\t\torder: \`\${conversionOf(relation.name)}\\u0000\${deltaStem[side]}\`,\n`,
+				replacement: `\t\torder: \`\${relation.name}\\u0000\${deltaStem[side]}\`,\n`,
+				why: "The judge's deltas sort by their relations' spellings, so a relation respelled across the witness in code-unit order, HTTPRoute to http_route, reorders the judge's log's columns: the log is created anew, its trigger too, and the old one dropped."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: '\t\t\t"ruleCapture",\n\t\t\t[conversionOf(relation)],\n',
+				replacement: '\t\t\t"ruleCapture",\n\t\t\t[relation],\n',
+				why: "A rule capture is named by its relation's spelling, so a respelled relation's capture is another function, and its table's three capture triggers are dropped and created anew to run it."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: '\t\t\t"immutableGuard",\n\t\t\t[conversionOf(relation)],\n',
+				replacement: '\t\t\t"immutableGuard",\n\t\t\t[relation],\n',
+				why: "An immutability guard is named by its relation's spelling, so a respelled relation's guard is another function, and its table's guard triggers are dropped and created anew to run it."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: '\t\t\t"rowProbe",\n\t\t\t[conversionOf(relation)],\n',
+				replacement: '\t\t\t"rowProbe",\n\t\t\t[relation],\n',
+				why: "A row probe is named by its relation's spelling, so a respelled relation's probe is another function, and its table's row-probe trigger is dropped and created anew to run it."
 			}
 		]
 	})
