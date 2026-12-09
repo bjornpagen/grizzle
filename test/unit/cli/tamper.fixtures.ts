@@ -232,7 +232,12 @@ const brokenAt = (fault: ChainBreak): Named => {
 				previous: fault.previous
 			}
 		case "foreignMeta":
-			return { tag: "ChainRefused", fault: fault.kind, folder: fault.folder, schema: fault.schema }
+			return {
+				tag: "ChainRefused",
+				fault: fault.kind,
+				folder: fault.folder,
+				schema: fault.found.schema
+			}
 		case "unreached":
 			return { tag: "ChainRefused", fault: fault.kind }
 	}

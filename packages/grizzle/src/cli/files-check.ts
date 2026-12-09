@@ -253,28 +253,34 @@ const checkTree = Effect.fn("checkTree")(function* (
 		}
 		const m = folder.meta
 		switch (m.kind) {
-			case "format":
-				findings.push({
-					schema: schema.declared,
-					kind: "metaFormat",
-					recorded: m.recorded,
-					expected: m.expected,
-					where: path(folder.name, "meta.json"),
-					problem: `${refusalText.metaFormat.problem}: ${recordedFormatText(m.recorded, m.expected)}`,
-					fix: refusalText.metaFormat.fix
-				})
+			case "fault": {
+				const fault = m.fault
+				switch (fault.kind) {
+					case "metaFormat":
+						findings.push({
+							schema: schema.declared,
+							kind: "metaFormat",
+							recorded: fault.recorded,
+							expected: fault.expected,
+							where: path(folder.name, "meta.json"),
+							problem: `${refusalText.metaFormat.problem}: ${recordedFormatText(fault.recorded, fault.expected)}`,
+							fix: refusalText.metaFormat.fix
+						})
+						break
+					case "unreadableMeta":
+					case "foreignMeta":
+						at("unreadableMeta", path(folder.name, "meta.json"), refusalText.unreadableMeta.problem)
+						break
+				}
 				break
-			case "unreadable":
-			case "foreign":
-				at("unreadableMeta", path(folder.name, "meta.json"), refusalText.unreadableMeta.problem)
-				break
+			}
 			case "unlinked":
 				at("brokenChain", path(folder.name, "meta.json"), refusalText.brokenChain.problem)
 				break
 			case "sound":
 				break
 		}
-		if (m.kind !== "format" && m.kind !== "unreadable" && m.meta.kind === "drafted") {
+		if (m.kind !== "fault" && m.meta.kind === "drafted") {
 			for (const d of lossDecisions(m.meta.record, folder.files)) {
 				if (d.kind === "unresolved") {
 					at(

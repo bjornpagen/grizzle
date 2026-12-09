@@ -5,6 +5,7 @@ import { readMeta } from "#adapter/boundary/meta.ts"
 import {
 	type InputFault,
 	InputRefused,
+	type MetaFault,
 	type MigrateError,
 	stopped
 } from "#adapter/migrate/errors.ts"
@@ -219,13 +220,48 @@ export const transactionControl = (statement: string): string | undefined => {
 	return verb === undefined ? undefined : transactionControls.get(verb)?.(second, third)
 }
 
+/** The schema a folder's meta.json must be the meta of: its declared root's name and its PostgreSQL schema. */
+export interface MetaOwner {
+	readonly schemaName: string
+	readonly schema: string
+}
+
+/**
+ * A folder's meta.json as readMeta read it, judged for the schema `owner` it is read under: its meta, or the fault it is
+ * (MetaFault), a refusal at its format kept apart from one that does not read. It is the one judge of a meta.json,
+ * which `grizzle check` and generate's chain (cli/committed.ts committedChain) and migrate's input (parseTarget) apply
+ * alike, so a meta.json is the same fault to each.
+ */
+export const ownMeta = (
+	meta: Result.Result<ReadMeta, CompileError>,
+	owner: MetaOwner
+): Result.Result<ReadMeta, MetaFault> => {
+	if (Result.isFailure(meta)) {
+		const reason = meta.failure.reason
+		return Result.fail(
+			reason._tag === "ArtifactFormat"
+				? { kind: "metaFormat", recorded: reason.recorded, expected: reason.expected }
+				: { kind: "unreadableMeta", error: meta.failure }
+		)
+	}
+	const read = meta.success
+	return read.schema === owner.schema && read.schemaName === owner.schemaName
+		? Result.succeed(read)
+		: Result.fail({
+				kind: "foreignMeta",
+				found: { schemaName: read.schemaName, schema: read.schema }
+			})
+}
+
 /** Checks one schema's snapshot and folders, without a connection, each statement filled under `installation`. */
 export const parseTarget = (
 	target: MigrationTarget,
 	installation: InstallationNames
 ): Result.Result<ParsedTarget, MigrateError> => {
 	const snapshot = target.snapshot
-	const schema = levelsRoot(snapshot.levels).schema
+	const root = levelsRoot(snapshot.levels)
+	const schema = root.schema
+	const owner: MetaOwner = { schemaName: root.name, schema }
 	const refuse = (fault: InputFault) => Result.fail(stopped(new InputRefused({ schema, fault })))
 	const names = new Set<string>()
 	const folders: Array<ParsedFolder> = []
@@ -239,20 +275,9 @@ export const parseTarget = (
 			return refuse({ kind: "repeatedFolder", folder })
 		}
 		names.add(folder)
-		const meta = source.meta
+		const meta = ownMeta(source.meta, owner)
 		if (Result.isFailure(meta)) {
-			return refuse({ kind: "malformedMeta", folder, error: meta.failure })
-		}
-		if (
-			meta.success.schema !== schema ||
-			meta.success.schemaName !== levelsRoot(snapshot.levels).name
-		) {
-			return refuse({
-				kind: "foreignMeta",
-				folder,
-				belongs: { schemaName: meta.success.schemaName, schema: meta.success.schema },
-				schemaName: levelsRoot(snapshot.levels).name
-			})
+			return refuse({ ...meta.failure, folder, schemaName: owner.schemaName })
 		}
 		const fileNames = new Set(Arr.map(source.files, (f) => f.name))
 		if (fileNames.size !== source.files.length) {

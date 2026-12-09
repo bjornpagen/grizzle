@@ -147,9 +147,9 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 				why: "The seal is digested under a domain that names no format, as the format before sealed it: that meta.json relabelled with this grizzle's format reads as this format's meta, and generate drafts from it."
 			},
 			{
-				file: "packages/grizzle/src/cli/committed.ts",
-				original: '\treturn reason._tag === "ArtifactFormat"',
-				replacement: "\treturn false",
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original: '\t\t\treason._tag === "ArtifactFormat"\n\t\t\t\t? { kind: "metaFormat"',
+				replacement: '\t\t\tfalse\n\t\t\t\t? { kind: "metaFormat"',
 				why: "A meta.json of another format is folded back into an unreadable one: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git."
 			}
 		]

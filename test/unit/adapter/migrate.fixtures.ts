@@ -432,13 +432,14 @@ export type ControlFeature =
  * folders in a drawn order, each reviewed or not, is parsed into its folders in name order, each file at its ordinal
  * with the transaction mode its draft wrote. One fault planted at a
  * drawn folder is refused at stage input with exactly that fault, at that folder: a name that is no folder name, a
- * folder given twice, a meta.json grizzle did not write or of another schema, a file given twice, meta.json among the
+ * folder given twice, a meta.json of another format than this grizzle's, one grizzle did not write, or one of another schema, a file given twice, meta.json among the
  * files, a file that is not `NN-<phase>.sql` or a second of one ordinal, and a statement controlling its transaction.
  */
 type InputFaultKind =
 	| "folderName"
 	| "repeatedFolder"
-	| "malformedMeta"
+	| "metaFormat"
+	| "unreadableMeta"
 	| "foreignMeta"
 	| "repeatedFile"
 	| "metaAmongFiles"
@@ -449,7 +450,8 @@ type InputFault =
 	| { readonly kind: "none" }
 	| { readonly kind: "folderName"; readonly at: number; readonly name: string }
 	| { readonly kind: "repeatedFolder"; readonly at: number }
-	| { readonly kind: "malformedMeta"; readonly at: number; readonly text: string }
+	| { readonly kind: "metaFormat"; readonly at: number; readonly text: string }
+	| { readonly kind: "unreadableMeta"; readonly at: number; readonly text: string }
 	| { readonly kind: "foreignMeta"; readonly at: number }
 	| { readonly kind: "repeatedFile"; readonly at: number; readonly file: number }
 	| { readonly kind: "metaAmongFiles"; readonly at: number }
@@ -483,8 +485,12 @@ const faultArms = (at: number): { readonly [K in InputFaultKind]: Gen<InputFault
 		})
 	),
 	repeatedFolder: constant({ kind: "repeatedFolder", at }),
-	malformedMeta: map(element(["", "{", "{}", "[]", "null"]), (text) => ({
-		kind: "malformedMeta",
+	metaFormat: map(
+		element(["{}", "[]", '{"format":"grizzle-0:meta","meta":{},"seal":""}']),
+		(text) => ({ kind: "metaFormat", at, text })
+	),
+	unreadableMeta: map(element(["", "{", '{"format":"x"', '{"format":null}']), (text) => ({
+		kind: "unreadableMeta",
 		at,
 		text
 	})),
@@ -508,7 +514,8 @@ const faultArms = (at: number): { readonly [K in InputFaultKind]: Gen<InputFault
 const inputFaultKinds: Arr.NonEmptyReadonlyArray<InputFaultKind> = [
 	"folderName",
 	"repeatedFolder",
-	"malformedMeta",
+	"metaFormat",
+	"unreadableMeta",
 	"foreignMeta",
 	"repeatedFile",
 	"metaAmongFiles",
@@ -582,10 +589,15 @@ export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["repeatedFolder"])
 	),
-	"refused malformedMeta": inputCaseOf(
+	"refused metaFormat": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["malformedMeta"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["metaFormat"])
+	),
+	"refused unreadableMeta": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["unreadableMeta"])
 	),
 	"refused foreignMeta": inputCaseOf(
 		int(1, shopChain.length),
@@ -645,10 +657,11 @@ export const plantedFolders = (
 				folders: replaced([folder, folder]),
 				refusal: refused("repeatedFolder", folder.name)
 			}
-		case "malformedMeta":
+		case "metaFormat":
+		case "unreadableMeta":
 			return {
 				folders: replaced([{ ...folder, metaText: chunked(fault.text) }]),
-				refusal: refused("malformedMeta", folder.name)
+				refusal: refused(fault.kind, folder.name)
 			}
 		case "foreignMeta": {
 			const meta = succeeded(

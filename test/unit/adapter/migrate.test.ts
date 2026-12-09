@@ -211,6 +211,12 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 		kept: [],
 		kills: [
 			{
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original: '\t\t\treason._tag === "ArtifactFormat"\n\t\t\t\t? { kind: "metaFormat"',
+				replacement: '\t\t\tfalse\n\t\t\t\t? { kind: "metaFormat"',
+				why: "A meta.json of another format is judged unreadable, so migrate refuses it as malformed where check and generate refuse it at its format (neon-r2 repr-errors#5)."
+			},
+			{
 				file: "packages/engine/src/deploy/snapshot/read.ts",
 				original: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "" : ",")`,
 				replacement: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "," : "")`,

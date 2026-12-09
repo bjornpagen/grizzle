@@ -25,11 +25,13 @@ import type {
 	UnixSocketTransport,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
-import type { CompileError, LawId } from "#compiler/plan/common.ts"
+import type { CompileError, LawId, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
 	compileReasonText,
+	formatRefusal,
 	quoteIdent,
+	recordedFormatText,
 	sqlstates
 } from "#compiler/plan/migrate.ts"
 import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/migration.ts"
@@ -517,21 +519,45 @@ export class OwnedByAnother extends Data.TaggedError("OwnedByAnother")<{
 }
 
 /**
+ * What a folder's meta.json is to the schema it is read under, when it is no meta of that schema's, as the one judge of
+ * it says (input.ts ownMeta), which `grizzle check`, generate's chain and migrate's input all apply: it records another
+ * format than this grizzle's, or none (`metaFormat`, core/format.ts formatOf), it does not read as a meta.json grizzle
+ * wrote (`unreadableMeta`), or it is the meta of another schema, its declared root `found.schemaName` in the PostgreSQL
+ * schema `found.schema` (`foreignMeta`).
+ */
+export type MetaFault =
+	| { readonly kind: "metaFormat"; readonly recorded: RecordedFormat; readonly expected: string }
+	| { readonly kind: "unreadableMeta"; readonly error: CompileError }
+	| {
+			readonly kind: "foreignMeta"
+			readonly found: { readonly schemaName: string; readonly schema: string }
+	  }
+
+/** A meta.json's fault as a refusal states it after its folder's path and a `/` (MetaFault). */
+export const metaFaultText = (
+	fault: MetaFault,
+	owner: { readonly schemaName: string; readonly schema: string }
+): string => {
+	switch (fault.kind) {
+		case "metaFormat":
+			return `${formatRefusal.meta.problem}: ${recordedFormatText(fault.recorded, fault.expected)}`
+		case "unreadableMeta":
+			return `meta.json is malformed: ${compileReasonText(fault.error.reason)}`
+		case "foreignMeta":
+			return `meta.json belongs to schema ${fault.found.schemaName} (${fault.found.schema}), not ${owner.schemaName} (${owner.schema})`
+	}
+}
+
+/**
  * What a schema's input refuses, before anything is read (input.ts): its schema given twice, a folder's name, a folder
- * given twice, its meta.json malformed or another schema's, a file named twice or meta.json among its SQL files, its
- * files' names (`error`, render/folder.ts orderFolderFiles), or a statement that controls the transaction itself.
+ * given twice, its meta.json no meta of this schema's (MetaFault), a file named twice or meta.json among its SQL files,
+ * its files' names (`error`, render/folder.ts orderFolderFiles), or a statement that controls the transaction itself.
  */
 export type InputFault =
 	| { readonly kind: "repeatedSchema" }
 	| { readonly kind: "folderName"; readonly folder: string }
 	| { readonly kind: "repeatedFolder"; readonly folder: string }
-	| { readonly kind: "malformedMeta"; readonly folder: string; readonly error: CompileError }
-	| {
-			readonly kind: "foreignMeta"
-			readonly folder: string
-			readonly belongs: { readonly schemaName: string; readonly schema: string }
-			readonly schemaName: string
-	  }
+	| ({ readonly folder: string; readonly schemaName: string } & MetaFault)
 	| { readonly kind: "repeatedFile"; readonly folder: string }
 	| { readonly kind: "metaAmongFiles"; readonly folder: string }
 	| { readonly kind: "fileNames"; readonly folder: string; readonly error: CompileError }
@@ -577,7 +603,8 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 			case "metaAmongFiles":
 			case "fileNames":
 				return { kind: "folder", folder: fault.folder }
-			case "malformedMeta":
+			case "metaFormat":
+			case "unreadableMeta":
 			case "foreignMeta":
 				return { kind: "file", folder: fault.folder, file: "meta.json" }
 			case "transactionControl":
@@ -600,10 +627,10 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 				return `migration folder ${Formatter.format(fault.folder)} is not named <YYYYMMDDHHMMSS>_<name>`
 			case "repeatedFolder":
 				return `migration folder ${fault.folder} is given twice`
-			case "malformedMeta":
-				return `${fault.folder}/meta.json is malformed: ${compileReasonText(fault.error.reason)}`
+			case "metaFormat":
+			case "unreadableMeta":
 			case "foreignMeta":
-				return `${fault.folder}/meta.json belongs to schema ${fault.belongs.schemaName} (${fault.belongs.schema}), not ${fault.schemaName} (${this.schema})`
+				return `${fault.folder}/${metaFaultText(fault, { schemaName: fault.schemaName, schema: this.schema })}`
 			case "repeatedFile":
 				return `migration ${fault.folder} names a file twice`
 			case "metaAmongFiles":

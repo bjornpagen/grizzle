@@ -5,6 +5,7 @@ import {
 	type SettingFault as ConnectionSettingFault,
 	settingFaultText
 } from "#adapter/errors/failures.ts"
+import { type MetaFault, metaFaultText } from "#adapter/migrate/errors.ts"
 import type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
 import type { LoginFileKind } from "#cli/files.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
@@ -834,13 +835,13 @@ export class SnapshotForeign extends Data.TaggedError("SnapshotForeign")<{
 
 /**
  * What breaks a schema's committed chain besides a folder's name (cli/committed.ts committedChain): a folder whose
- * meta.json does not read (`unreadableMeta`), one whose meta.json is a migration of another PostgreSQL schema
- * (`foreignMeta`), and the first folder named `<YYYYMMDDHHMMSS>_<name>` whose source is not its predecessor's target,
- * the empty snapshot's for the first (`brokenChain`).
+ * meta.json does not read or is another schema's, as the one judge of a meta.json says (adapter/migrate/input.ts
+ * ownMeta; one of another format is MetaFormat, refused at its own stage first), and the first folder named
+ * `<YYYYMMDDHHMMSS>_<name>` whose source is not its predecessor's target, the empty snapshot's for the first
+ * (`brokenChain`).
  */
 export type ChainFault =
-	| { readonly kind: "unreadableMeta"; readonly folder: string; readonly failure: CompileError }
-	| { readonly kind: "foreignMeta"; readonly folder: string; readonly schema: string }
+	| ({ readonly folder: string } & Exclude<MetaFault, { readonly kind: "metaFormat" }>)
 	| { readonly kind: "brokenChain"; readonly folder: string }
 
 /**
@@ -861,9 +862,10 @@ export type ChainBreak =
 			readonly snapshot: string
 	  }
 
-/** The committed chain of `schema`, installed in `ident`, in `directory`, breaks at `fault`. */
+/** The committed chain of `schema`, its root `root` installed in `ident`, in `directory`, breaks at `fault`. */
 export class ChainRefused extends Data.TaggedError("ChainRefused")<{
 	readonly schema: string
+	readonly root: string
 	readonly ident: string
 	readonly directory: string
 	readonly fault: ChainBreak
@@ -877,9 +879,8 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
 			case "forked":
 				return `${directory}/${fault.folder} has the timestamp of ${fault.previous}: two migrations drafted on one chain, a fork; keep one, and draft the other's change again after it`
 			case "unreadableMeta":
-				return `${directory}/${fault.folder}/meta.json is malformed: ${compileReasonText(fault.failure.reason)}`
 			case "foreignMeta":
-				return `${directory}/${fault.folder} is a migration of PostgreSQL schema ${fault.schema}, not ${this.ident}`
+				return `${directory}/${fault.folder}/${metaFaultText(fault, { schemaName: this.root, schema: this.ident })}`
 			case "brokenChain":
 				return `${directory}/${fault.folder}/meta.json does not continue the committed chain: its source is not the previous folder's target; restore it from version control`
 			case "unreached":
