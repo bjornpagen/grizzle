@@ -22,7 +22,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { identifierOf, identity, parseDeclaredName } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import { relationKeys } from "#compiler/ir/law.ts"
 import {
@@ -319,11 +319,7 @@ const lawCatalogOf = (
 			if (baseOf(f.type).carrier !== "code") {
 				continue
 			}
-			const field = parseDeclaredName(f.name)
-			if (!field.ok) {
-				return defect(`the closed id field ${f.name} of ${relation}, a declared name`)
-			}
-			viewed.set(identifierOf(identity.decodedColumn(field.value)), installed)
+			viewed.set(identifierOf(identity.decodedColumn(f.name)), installed)
 		}
 		const keys = relationKeys(r).flatMap((k) =>
 			k.kind === "scalar" ? [k.fields.map((f) => names.column(relation, f.name))] : []

@@ -10,7 +10,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { admitClosedIdField, handleMaxBytes, type HeldName } from "#compiler/core/identity.ts"
+import { handleMaxBytes, type HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
@@ -19,7 +19,6 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import {
 	isDrawnType,
 	builtNode,
-	closedIdBase,
 	type ClosedRow,
 	closedRelationOver,
 	closedRowKey,
@@ -543,15 +542,9 @@ const ordinaryDesc = (
 	primaryKey: unknown
 ): OrdinaryRelationDesc => {
 	keyListedOnce(primaryKey, label)
-	const desc = orThrow(
+	return orThrow(
 		relationOver(relationName, naming, fields, primaryKey, builderLoc(label, [relationName]))
 	)
-	for (const [field, decl] of Object.entries(desc.fields)) {
-		if (closedIdBase(decl.type) !== undefined) {
-			orThrow(admitClosedIdField(relationName, field, builderLoc(label, [relationName, field])))
-		}
-	}
-	return desc
 }
 
 /**

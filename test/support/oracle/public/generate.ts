@@ -1417,7 +1417,7 @@ class Names {
 
 	/**
 	 * A closed-id field's name: one whose conversion fits closedIdFieldBytes, so its decoded column `<field>_name` fits an
-	 * identifier, as a relation's builder requires of every closed-id field (core/identity.ts admitClosedIdField), so the
+	 * identifier, as its columns' namespace requires of every closed-id field (core/identity.ts DeclaredNamespace declareClosedId), so the
 	 * dictionary's longest names fall back.
 	 */
 	drawClosedId(pick: number, fallback: string): string {

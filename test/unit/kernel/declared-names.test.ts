@@ -16,9 +16,9 @@
  * Features: a conversion under the limit, at it, one byte past and far past, and two names at the limit apart; each
  * builder building a name and refusing one, and a name within the limit whose conversion passes it.
  *
- * A closed-id field is admitted where its relation is built exactly when its conversion fits closedIdFieldBytes,
+ * A closed-id field is admitted where its schema declares its relation's columns exactly when its conversion fits closedIdFieldBytes,
  * PostgreSQL's identifier less `_name`, so the decoded column `<field>_name` each role view shows beside its code fits;
- * past it, DecodedColumnTooLong where the relation is built, naming the relation, the field, its conversion, its bytes and
+ * past it, DecodedColumnTooLong where its columns are declared, naming the relation, the field, its conversion, its bytes and
  * the budget, never a refusal of a later stage. Any other field takes the identifier whole. The box: a closed id and a
  * plain field at every conversion from one under the budget to one past the identifier. Oracle: the budget, and the
  * conversion the box spells.
@@ -40,7 +40,7 @@ import { lawsOf } from "#compiler/program/laws.ts"
 import { relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
-import { succeeded, throwsRefused } from "#test/support/assert.ts"
+import { throwsRefused } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	type BuilderFeature,
@@ -243,10 +243,11 @@ const Shade = closed.unordered("Shade", ["Light", "Dark"])
 type DecodedFeature = "a closed id built" | "a closed id refused" | "a plain field built"
 
 /**
- * A closed-id field is admitted where its relation is built exactly when its decoded column fits PostgreSQL's
- * identifier; past it, DecodedColumnTooLong there, naming the relation, the field, its conversion and the budget.
+ * A closed-id field is admitted where its schema declares its relation's columns exactly when its decoded column fits
+ * PostgreSQL's identifier (core/identity.ts DeclaredNamespace declareClosedId); past it, DecodedColumnTooLong there,
+ * naming the relation, the field, its conversion and the budget.
  */
-export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWhereItsRelationIsBuilt =
+export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWhereItsColumnsAreDeclared =
 	property.exhaust(
 		finite((source) => ({
 			closedField: source.draw(element([true, false] as const)),
@@ -265,14 +266,14 @@ export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWh
 					Effect.sync(() => {
 						const field = `f${Str.repeat(bytes - 1)("x")}`
 						assert.equal(Buffer.byteLength(conversionOf(field)), bytes, field)
-						const build = () =>
-							dynamicRelation(
-								"Swatch",
-								{ id: int4, [field]: closedField ? closedId(Shade) : int4 },
-								["id"]
-							)
+						const built = dynamicRelation(
+							"Swatch",
+							{ id: int4, [field]: closedField ? closedId(Shade) : int4 },
+							["id"]
+						)
+						const owned = () => lawsOf(schema("Swatches", [Shade, built], []))
 						if (closedField && bytes > closedIdFieldBytes) {
-							const { reason } = throwsRefused(build, "DecodedColumnTooLong", field)
+							const { reason } = throwsRefused(owned, "DecodedColumnTooLong", field)
 							assert.deepEqual(
 								[reason.relation, reason.field, reason.conversion, reason.bytes, reason.limit],
 								["Swatch", field, field, bytes, closedIdFieldBytes],
@@ -281,13 +282,10 @@ export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWh
 							c.note("a closed id refused")
 							return
 						}
-						const built = build()
-						lawsOf(schema("Swatches", [Shade, built], []))
+						owned()
 						if (closedField) {
-							const declared = succeeded(parseDeclaredName(field), field)
 							assert.ok(
-								Buffer.byteLength(identity.decodedColumn(declared).identifier) <=
-									maxIdentifierBytes,
+								Buffer.byteLength(identity.decodedColumn(field).identifier) <= maxIdentifierBytes,
 								`${field}'s decoded column fits`
 							)
 						}
@@ -302,8 +300,8 @@ export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWh
 			kills: [
 				{
 					file: "packages/engine/src/core/identity.ts",
-					original: "\treturn bytes > closedIdFieldBytes\n\t\t? Result.err(",
-					replacement: "\treturn bytes > maxIdentifierBytes\n\t\t? Result.err(",
+					original: "\t\t\tif (bytes > closedIdFieldBytes) {",
+					replacement: "\t\t\tif (bytes > maxIdentifierBytes) {",
 					why: "A closed-id field is held to the identifier's whole bytes, not its decoded column's: a field of 59 to 63 bytes builds, and its decoded column passes PostgreSQL's identifier."
 				}
 			]

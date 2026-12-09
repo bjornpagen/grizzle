@@ -31,7 +31,6 @@ import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { type IdentityDigest, schemaFingerprint } from "#compiler/core/fingerprint.ts"
 import {
 	admitSchemaName,
-	conversionOf,
 	type DeclaredName,
 	DeclaredNamespace,
 	type Identity,
@@ -700,6 +699,24 @@ const ownUnits = (
 	}
 	return { units, unitOf }
 }
+
+/**
+ * A field `name` of the relation `relation` declared at `loc` into its columns' namespace (core/identity.ts
+ * DeclaredNamespace), a closed id's with its decoded column (declareClosedId), whose fit and uniqueness the namespace
+ * refuses: the name, parsed, or its refusal.
+ */
+const declareField = (
+	columns: DeclaredNamespace,
+	name: string,
+	desc: FieldDesc,
+	relation: string,
+	loc: SourceLoc
+): DeclaredName =>
+	unwrap(
+		closedIdBase(desc) === undefined
+			? columns.declare(name, "field", loc)
+			: columns.declareClosedId(name, relation, loc)
+	)
 
 /** `name` declared, a `kind` at `loc`, into `namespace` (core/identity.ts DeclaredNamespace): the name, parsed, or its
  * refusal. */
@@ -1696,7 +1713,6 @@ class Owner {
 			})
 			switch (entry.desc.kind) {
 				case "relation":
-					this.#checkDecodedColumns(entry, entry.desc)
 					break
 				case "closed":
 					this.#checkRoster(entry, entry.desc)
@@ -1808,44 +1824,6 @@ class Owner {
 				)
 			}
 		}
-	}
-
-	/**
-	 * A role view shows each closed-id field `f` beside its name, the column decodedColumn(f): no other field of the
-	 * relation converts to it. Its identifier fits a name, which the relation's builder admitted (admitClosedIdField).
-	 */
-	#checkDecodedColumns(entry: RelationEntry, r: OrdinaryRelationOf): void {
-		const fields = Object.entries(r.fields).map(([field, decl]) => ({
-			field,
-			decl,
-			declared: unwrap(this.#fieldName(field, entry))
-		}))
-		const columns = new Map(
-			fields.map(({ field, declared }) => [conversionOf(declared), field] as const)
-		)
-		for (const { field, decl, declared } of fields) {
-			if (closedIdBase(decl.type) === undefined) {
-				continue
-			}
-			const loc = labeledChildLoc(entry.desc.loc, field, `field ${r.name}.${field}`)
-			const other = columns.get(identifierOf(identity.decodedColumn(declared)))
-			if (other !== undefined) {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`a closed-id field whose decoded column ${field}_name is no field of ${r.name}; ${other} is`
-				)
-			}
-		}
-	}
-
-	/** A field's name parsed by the naming door, as its relation's ownership declares it. */
-	#fieldName(field: string, entry: RelationEntry): Result.Result<DeclaredName, CompileError> {
-		return DeclaredNamespace.columns(`relation ${entry.desc.name}'s field`).declare(
-			field,
-			"field",
-			labeledChildLoc(entry.desc.loc, field, `field ${entry.desc.name}.${field}`)
-		)
 	}
 
 	/**
@@ -2641,10 +2619,11 @@ class Owner {
 		const columns = DeclaredNamespace.columns(`relation ${name}'s field`)
 		const fields = nameRecord(
 			Object.entries(r.fields).map(([declaredField, decl]) => {
-				const field = declareName(
+				const field = declareField(
 					columns,
 					declaredField,
-					"field",
+					decl.type,
+					name,
 					labeledChildLoc(entry.desc.loc, declaredField, `field ${name}.${declaredField}`)
 				)
 				const named = identity.column(field)
@@ -2695,10 +2674,11 @@ class Owner {
 		const columns = DeclaredNamespace.columns(`closed relation ${name}'s field`)
 		return nameRecord(
 			Object.entries(heading).map(([declared, desc]) => {
-				const field = declareName(
+				const field = declareField(
 					columns,
 					declared,
-					"field",
+					desc,
+					name,
 					labeledChildLoc(entry.desc.loc, declared, `field ${name}.${declared}`)
 				)
 				const named = identity.column(field)

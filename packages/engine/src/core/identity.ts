@@ -853,6 +853,16 @@ const systemColumns: ReadonlySet<string> = new Set([
 /** No name PostgreSQL holds: a namespace of declared names other than a relation's columns. */
 const noneHeld: ReadonlySet<string> = new Set()
 
+/** The suffix of a decoded column's name after its field's conversion. */
+const decodedSuffix = "_name"
+
+/**
+ * The bytes a closed-id field's conversion may take: maxIdentifierBytes less its decoded column's suffix, `_name`, so
+ * the decoded column `<field>_name` each role view shows beside the code fits PostgreSQL's identifier. No limit of its
+ * own: PostgreSQL's identifier read against the decoded column's form.
+ */
+export const closedIdFieldBytes: number = maxIdentifierBytes - decodedSuffix.length
+
 /**
  * One PostgreSQL namespace of declared names: the schema's relations, rosters and domains; a table's, closed
  * relation's, derived relation's or role view's columns; a table's row checks; a role's views. It holds each conversion
@@ -890,11 +900,60 @@ export class DeclaredNamespace {
 	 * declared twice included.
 	 */
 	declare(name: string, kind: string, loc: SourceLoc): Result.Result<DeclaredName, CompileError> {
+		return Result.flatMap(this.#parsed(name, kind, loc), (parsed) =>
+			Result.map(this.#take(name, parsed.conversion, kind, loc), () => parsed.name)
+		)
+	}
+
+	/** `name`, a `kind` at `loc`, parsed by the declared-name rule, or its refusal (`faultRefusal`): the one parse of a
+	 * name the namespace declares. */
+	#parsed(name: string, kind: string, loc: SourceLoc): Result.Result<ParsedName, CompileError> {
 		const parsed = parsedName(name)
-		if (!parsed.ok) {
-			return Result.err(faultRefusal(parsed.error, `${kind} name ${JSON.stringify(name)}`, loc))
-		}
-		return Result.map(this.#take(name, parsed.value.conversion, kind, loc), () => parsed.value.name)
+		return parsed.ok
+			? Result.ok(parsed.value)
+			: Result.err(faultRefusal(parsed.error, `${kind} name ${JSON.stringify(name)}`, loc))
+	}
+
+	/**
+	 * Declares `name`, a closed-id column of the relation `relation`, at `loc`, with its decoded column `<field>_name`
+	 * (identity.decodedColumn), which the namespace takes beside it: the name, parsed as `declare` parses it, or its
+	 * refusal as `declare`'s, DecodedColumnTooLong where its conversion passes closedIdFieldBytes, so its decoded column
+	 * would pass PostgreSQL's identifier, and IdentifierCollision where another column's conversion is its decoded
+	 * column's, in either order. The one door of a decoded column's fit and its uniqueness, a relation's, a closed
+	 * relation's, a derived relation's and a role query entry's columns alike.
+	 */
+	declareClosedId(
+		name: string,
+		relation: string,
+		loc: SourceLoc
+	): Result.Result<DeclaredName, CompileError> {
+		return Result.flatMap(this.#parsed(name, "field", loc), ({ name: declared, conversion }) => {
+			const bytes = utf8Length(conversion)
+			if (bytes > closedIdFieldBytes) {
+				return Result.err(
+					CompileError.make({
+						_tag: "DecodedColumnTooLong",
+						at: loc,
+						relation,
+						field: name,
+						conversion,
+						bytes,
+						limit: closedIdFieldBytes
+					})
+				)
+			}
+			return Result.flatMap(this.#take(name, conversion, "field", loc), () =>
+				Result.map(
+					this.#take(
+						`${name}${decodedSuffix}`,
+						`${conversion}${decodedSuffix}`,
+						"decoded column of field",
+						loc
+					),
+					() => declared
+				)
+			)
+		})
 	}
 
 	/**
@@ -1401,43 +1460,6 @@ const drawnWords = {
 	predecessor: "the predecessor of the index"
 } as const
 
-/** The suffix of a decoded column's name after its field's conversion. */
-const decodedSuffix = "_name"
-
-/**
- * The bytes a closed-id field's conversion may take: maxIdentifierBytes less its decoded column's suffix, `_name`, so
- * the decoded column `<field>_name` each role view shows beside the code fits PostgreSQL's identifier. No limit of its
- * own: PostgreSQL's identifier read against the decoded column's form.
- */
-export const closedIdFieldBytes: number = maxIdentifierBytes - decodedSuffix.length
-
-/**
- * A closed-id field's name admitted where its relation is built, `relation` its relation's: the name, or
- * DecodedColumnTooLong where its conversion passes closedIdFieldBytes, so its decoded column would pass PostgreSQL's
- * identifier.
- */
-export const admitClosedIdField = (
-	relation: string,
-	field: string,
-	loc: SourceLoc
-): Result.Result<string, CompileError> => {
-	const conversion = conversionOf(field)
-	const bytes = utf8Length(conversion)
-	return bytes > closedIdFieldBytes
-		? Result.err(
-				CompileError.make({
-					_tag: "DecodedColumnTooLong",
-					at: loc,
-					relation,
-					field,
-					conversion,
-					bytes,
-					limit: closedIdFieldBytes
-				})
-			)
-		: Result.ok(field)
-}
-
 /**
  * An identity of a kind readable as one declared name's conversion, stemmed from that name: the name split once, its
  * segments the stem and joined the identifier.
@@ -1630,11 +1652,12 @@ export const identity = Object.freeze({
 	column: (field: DeclaredName): Identity<"column"> =>
 		readableAs("column", field, `field ${field}`),
 	/**
-	 * A role view's decoded column beside a closed-id field's, `<field>_name`, the handle its code names. It is readable
-	 * in its view's column namespace exactly when no other field of the relation converts to it, which ownership
-	 * refuses, and fits maxIdentifierBytes exactly when the field's conversion leaves room for its suffix.
+	 * A role view's decoded column beside a closed-id column's, `<field>_name`, the handle its code names, by the column's
+	 * name. It is readable, and one-to-one and within maxIdentifierBytes in its view's column namespace by the namespace's
+	 * door, where every closed-id column took it with its field (DeclaredNamespace declareClosedId): a field of its name
+	 * is refused there as one name declared twice, a field too long for it as DecodedColumnTooLong.
 	 */
-	decodedColumn: (field: DeclaredName): Identity<"decodedColumn"> => {
+	decodedColumn: (field: string): Identity<"decodedColumn"> => {
 		const segments = nameSegments(field)
 		return mint(
 			"decodedColumn",

@@ -28,15 +28,23 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
+import { int, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { closedIdFieldBytes, identity, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
-import { type Feature, pairSpace, pairs, spell } from "#test/unit/derived/install.fixtures.ts"
+import {
+	type Feature,
+	pairSpace,
+	pairs,
+	spell,
+	tintedUnder
+} from "#test/unit/derived/install.fixtures.ts"
 
 /**
  * Derived relation view columns keep live a relation of two head names converting to one column identifier, and
@@ -101,9 +109,73 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 		kills: [
 			{
 				file: "packages/engine/src/analysis/derived/analyze.ts",
-				original: `\t\tconst columns = DeclaredNamespace.columns(\`relation \${relation}'s field\`)\n\t\treturn mapNonEmpty(heading, (c): DeclaredColumn => {\n\t\t\tconst name = unwrap(\n`,
-				replacement: `\t\treturn mapNonEmpty(heading, (c): DeclaredColumn => {\n\t\t\tconst columns = DeclaredNamespace.columns(\`relation \${relation}'s field\`)\n\t\t\tconst name = unwrap(\n`,
+				original: `\t\tconst columns = DeclaredNamespace.columns(\`relation \${relation}'s field\`)\n\t\treturn mapNonEmpty(heading, (c): DeclaredColumn => {\n\t\t\tconst at =`,
+				replacement: `\t\treturn mapNonEmpty(heading, (c): DeclaredColumn => {\n\t\t\tconst columns = DeclaredNamespace.columns(\`relation \${relation}'s field\`)\n\t\t\tconst at =`,
 				why: "analysis/derived/analyze.ts declaredHeading declares each head column in a namespace of its own, so no two ever collide; a collision installs as two columns."
+			}
+		]
+	})
+
+/**
+ * A derived relation's closed-id head column is held to its decoded column's bound, as a relation's closed-id field is
+ * (core/identity.ts DeclaredNamespace declareClosedId): a name whose conversion passes closedIdFieldBytes, so that its
+ * role view's `<name>_name` would pass PostgreSQL's identifier, keeps the relation live, its table unable to hold its rows
+ * (DecodedColumnTooLong naming the relation, the column and the bound); a name within it is stored, its decoded column
+ * within the identifier. The box: every head name from two bytes under the bound to the identifier's whole.
+ */
+export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelationsFieldIs =
+	property.exhaust(finite(int(closedIdFieldBytes - 2, maxIdentifierBytes)), {
+		needs: {},
+		situations: ["a head within the bound", "a head past the bound"] satisfies ReadonlyArray<
+			"a head within the bound" | "a head past the bound"
+		>,
+		check: (_, c: Case<"a head within the bound" | "a head past the bound">) => (bytes) =>
+			Effect.sync(() => {
+				const name = `t${Str.repeat(bytes - 1)("x")}`
+				const installed = succeeded(
+					Result.flatMap(own(decodedSchema(tintedUnder(name))), (owned) =>
+						compileInstallation(owned, installOptions(owned))
+					)
+				)
+				const holding = installed.checked.holdings.get("Tints")
+				if (bytes > closedIdFieldBytes) {
+					if (holding?.kind !== "live" || holding.why.kind !== "unrepresentable") {
+						return assert.fail(`Tints kept live, its head ${name} past its decoded column's bound`)
+					}
+					const reason = holding.why.refusal.reason
+					if (reason._tag !== "DecodedColumnTooLong") {
+						return assert.fail(`a DecodedColumnTooLong, not ${reason._tag}`)
+					}
+					assert.deepEqual(
+						[reason.relation, reason.field, reason.bytes, reason.limit],
+						["Tints", name, bytes, closedIdFieldBytes],
+						name
+					)
+					c.note("a head past the bound")
+					return
+				}
+				assert.ok(
+					holding?.kind !== "live" || holding.why.kind !== "unrepresentable",
+					`${name} is representable`
+				)
+				assert.ok(
+					Buffer.byteLength(identity.decodedColumn(name).identifier) <= maxIdentifierBytes,
+					`${name}'s decoded column fits`
+				)
+				c.note("a head within the bound")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the bound, PostgreSQL's identifier less _name, and the head name the box spells"
+		},
+		box: "a derived relation's closed-id head named at every byte count from two under the bound to the identifier's whole",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/derived/analyze.ts",
+				original: '\t\t\t\tbaseOf(c.type).carrier === "code"\n',
+				replacement: '\t\t\t\tbaseOf(c.type).carrier === "never"\n',
+				why: "A derived relation's closed-id head is declared as any column, so its decoded column is held to no bound: a head of 58 to 63 bytes is stored, its role view's `<name>_name` past PostgreSQL's identifier."
 			}
 		]
 	})

@@ -17,13 +17,7 @@ import {
 import type { WorldAnalysis } from "#compiler/analysis/derived/world.ts"
 import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
-import {
-	type Identity,
-	identifierOf,
-	identity,
-	nameFaultText,
-	parseDeclaredName
-} from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
@@ -68,19 +62,13 @@ export const viewColumns = <C extends HeadingColumn>(
 		if (base.carrier !== "code") {
 			return [own]
 		}
-		const field = parseDeclaredName(c.name)
-		if (!field.ok) {
-			return missing(
-				`physical: the closed id field ${JSON.stringify(c.name)}, a name ${nameFaultText(field.error)}`
-			)
-		}
 		const constant: ObjectName = {
 			schema: names.schema,
 			name: identifierOf(names.rosterConstants(base.roster.closed).names)
 		}
 		return [
 			own,
-			{ name: named(identity.decodedColumn(field.value)), value: nameOf(constant, own.value) }
+			{ name: named(identity.decodedColumn(c.name)), value: nameOf(constant, own.value) }
 		]
 	})
 	return extendNonEmpty(columns[0], columns.slice(1).flat())

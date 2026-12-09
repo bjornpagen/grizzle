@@ -46,6 +46,7 @@ import {
 	type RelNode,
 	type Rooted
 } from "#compiler/ir/rel.ts"
+import { baseOf } from "#compiler/ir/scalar.ts"
 import { unitColumns } from "#compiler/ir/unit-bound.ts"
 import {
 	analyzeLogical,
@@ -197,7 +198,9 @@ export type DerivedColumn = DeclaredColumn & { readonly desc: FieldDesc }
 /**
  * A view's heading declared into its namespace of columns (core/identity.ts DeclaredNamespace): a derived relation's or
  * a role query entry's fields are declared names, each its view column's identifier, so a name the rule refuses
- * (MalformedDescription) and two that convert alike (IdentifierCollision) are refused, each at its field of `relation`.
+ * (MalformedDescription) and two that convert alike (IdentifierCollision) are refused, each at its field of `relation`;
+ * a closed-id column takes its decoded column beside it (DeclaredNamespace declareClosedId), refused past
+ * PostgreSQL's identifier (DecodedColumnTooLong) or where another column is named as it.
  */
 const declaredHeading = (
 	relation: string,
@@ -207,12 +210,11 @@ const declaredHeading = (
 	catchRefusal(() => {
 		const columns = DeclaredNamespace.columns(`relation ${relation}'s field`)
 		return mapNonEmpty(heading, (c): DeclaredColumn => {
+			const at = labeledChildLoc(loc, c.name, `field ${relation}.${c.name}`)
 			const name = unwrap(
-				columns.declare(
-					c.name,
-					"field",
-					labeledChildLoc(loc, c.name, `field ${relation}.${c.name}`)
-				)
+				baseOf(c.type).carrier === "code"
+					? columns.declareClosedId(c.name, relation, at)
+					: columns.declare(c.name, "field", at)
 			)
 			return { ...c, name: declaredFieldName(name) }
 		})

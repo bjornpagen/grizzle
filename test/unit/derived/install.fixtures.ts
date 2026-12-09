@@ -14,7 +14,14 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { decodedQuery, f, relation, type SchemaDesc, unit } from "#test/support/fixtures/ir/desc.ts"
+import {
+	closed,
+	decodedQuery,
+	f,
+	relation,
+	type SchemaDesc,
+	unit
+} from "#test/support/fixtures/ir/desc.ts"
 
 const Org = relation("Org", { id: f.id, n: f.integer }, ["id"])
 
@@ -201,4 +208,67 @@ export const pairSpace: Aimed<NamePair, Feature> = aimed(pairGen, {
 	"names apart by a changed word": aimOf("names apart by a changed word"),
 	"names apart by an appended word": aimOf("names apart by an appended word"),
 	"names apart in one spelling": aimOf("names apart in one spelling")
+})
+
+/** A roster of shades, and Org beside it with a closed id of it: what a derived relation's closed-id head reads. */
+const Shade = closed.ordered("Shade", ["red", "blue"])
+const Tinted = relation("Tinted", { id: f.id, n: f.integer, shade: f.closedId("Shade") }, ["id"])
+
+/** Base with the shades and the tinted rows, in a unit of its id, as Base is. */
+const TintedBase: SchemaDesc = {
+	name: "Base",
+	relations: [Shade, Tinted],
+	statements: [unit("Organization", { id: f.id })],
+	bases: []
+}
+
+/**
+ * A level over TintedBase holding a stored derived relation over the Tinted rows of n at least 0, a selection and so no
+ * copy of them, under the head names `id` and `name`, the second its closed id: a role view shows it beside its decoded
+ * column, `<name>_name`.
+ */
+export const tintedUnder = (name: string): SchemaDesc => ({
+	name: "Upper",
+	bases: [TintedBase],
+	relations: [
+		{
+			kind: "derived",
+			name: "Tints",
+			level: 1,
+			query: decodedQuery({
+				kind: "rules",
+				arms: [
+					{
+						vars: [
+							{ id: "id", origin: { relation: "Tinted", field: "id" } },
+							{ id: "n", origin: { relation: "Tinted", field: "n" } },
+							{ id: "shade", origin: { relation: "Tinted", field: "shade" } }
+						],
+						matches: [
+							{
+								source: { kind: "relation", name: "Tinted" },
+								bindings: {
+									id: { kind: "var", var: "id" },
+									n: { kind: "var", var: "n" },
+									shade: { kind: "var", var: "shade" }
+								}
+							}
+						],
+						where: [
+							{
+								kind: "compare",
+								op: "ge",
+								left: { kind: "var", var: "n" },
+								right: { kind: "literal", value: 0 }
+							}
+						],
+						head: { id: { kind: "var", var: "id" }, [name]: { kind: "var", var: "shade" } },
+						interiors: [],
+						attach: []
+					}
+				]
+			})
+		}
+	],
+	statements: []
 })

@@ -30,8 +30,7 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
-	loginIdentity,
-	parseDeclaredName
+	loginIdentity
 } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
@@ -435,9 +434,8 @@ const worldViewPlan = (
 	const analysis = view.analysis
 	for (const c of analysis.heading) {
 		b.name(identity.column(c.name))
-		const field = parseDeclaredName(c.name)
-		if (baseOf(c.type).carrier === "code" && field.ok) {
-			b.name(identity.decodedColumn(field.value))
+		if (baseOf(c.type).carrier === "code") {
+			b.name(identity.decodedColumn(c.name))
 		}
 	}
 	return {
