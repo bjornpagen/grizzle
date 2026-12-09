@@ -270,6 +270,8 @@ export interface CheckRule {
  */
 export interface CheckFinding<Code extends string> {
 	readonly code: Code
+	/** The document of the set the finding sits in, when it is not the entry. */
+	readonly document?: CanonicalKey["document"]
 	readonly operation?: ItemOperation
 	readonly pointer: string
 	readonly related?: readonly string[]
@@ -300,7 +302,7 @@ export const toDiagnostic = <Code extends string>(
 
 	return makeDiagnostic({
 		code: finding.code,
-		document: resolution.document,
+		document: finding.document ?? resolution.document,
 		element: rule.element,
 		hint: rule.hint,
 		message: rule.message,

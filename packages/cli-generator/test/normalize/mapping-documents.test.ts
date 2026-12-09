@@ -1,9 +1,9 @@
 /**
  * A discriminator's mapping value (OpenAPI 3.0 to 3.2, Discriminator Object; design 3.3): a component name of the
  * entry, else a URI reference resolved against the base of the document that holds the discriminator, into any
- * document of the set, a URI with no fragment naming the whole document. Check reports an entry discriminator's value
- * that names no Schema Object (DSC-03, DSC-04), an OpenAPI document's root among them, and the hint labels the branch
- * the mapping reaches after its `$ref` chain.
+ * document of the set, a URI with no fragment naming the whole document. Check reports a discriminator's value that
+ * names no Schema Object (DSC-03, DSC-04), an OpenAPI document's root among them, in the entry or the other document
+ * that holds it, and the hint labels the branch the mapping reaches after its `$ref` chain.
  *
  * Oracle: the Discriminator Object's mapping rule and design D-OQ9's hint, applied to the drawn set.
  */
@@ -19,8 +19,8 @@ import {
 
 /**
  * A mapping value in the entry or in another document of the set reaches its target, in either, from the document
- * that holds it, and the hint labels the branch it reaches, alias or not, the alias reached by a `$ref` or by the
- * mapping alone.
+ * that holds it, or check reports it in that document; the hint labels the branch it reaches, alias or not, the alias
+ * reached by a `$ref` or by the mapping alone.
  */
 export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 	box: "every line, the discriminator and its branch in the entry, in another document or apart, every form of its value (a whole document among them), to a component or its alias, in mapping or defaultMapping, the alias reached by a $ref or by the mapping alone",
@@ -76,11 +76,21 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: `		if (item.kind === "schema") {
-			this.pushMappingTargets(place, node)
-		}`,
+			original: "this.pushMappingTargets(place, discriminator.value)",
 			replacement: "",
 			why: "A mapping target no $ref reaches is never walked, so an alias in another document keeps its $ref unresolved and the branch it names keeps no label; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/resolve/index.ts",
+			original: "this.discriminators.push(keyAt(place))",
+			replacement: "",
+			why: "A discriminator outside the entry is never read by check, so its unresolved mapping value is not DSC-03 or DSC-04 and the hint is kept; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: "document: finding.document ?? resolution.document,",
+			replacement: "document: resolution.document,",
+			why: "A finding in another document of the set is placed in the entry, so DSC-03 or DSC-04 names the wrong document and the hint is kept; the property fails."
 		}
 	]
 })

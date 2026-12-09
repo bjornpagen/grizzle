@@ -138,6 +138,11 @@ export interface Resolution {
 	readonly componentSchemas: ReadonlyMap<string, ComponentSchema>
 	readonly defs: ReadonlyMap<string, string>
 	readonly diagnostics: readonly Diagnostic[]
+	/**
+	 * The schemas outside the entry that the walk reached holding a Discriminator Object, in walk order: check reads
+	 * them here (DSC-03, DSC-04), the entry's by position.
+	 */
+	readonly discriminators: ReadonlyArray<CanonicalKey>
 	readonly document: DocumentUri
 	readonly documents: ReadonlyMap<DocumentUri, Json>
 	/**
@@ -849,6 +854,7 @@ class Resolver {
 	readonly elsewhere: { readonly site: CanonicalKey; readonly target: CanonicalKey }[] = []
 	readonly anchors = new Map<string, Place>()
 	readonly defs = new Map<string, string>()
+	readonly discriminators: CanonicalKey[] = []
 	/**
 	 * Every resource URI a member is known by (its retrieval URI and its base) to that member.
 	 */
@@ -943,7 +949,7 @@ class Resolver {
 
 		this.record(place, item.kind, node)
 		if (item.kind === "schema") {
-			this.pushMappingTargets(place, node)
+			this.discriminated(place, node)
 		}
 
 		this.push(place, item.kind, node, base)
@@ -1136,18 +1142,31 @@ class Resolver {
 	}
 
 	/**
-	 * Queues as a schema the node each discriminator mapping value of the schema at `place` names, and
-	 * on 3.2 its `defaultMapping`'s, so a target no `$ref` reaches, an alias in another document of
-	 * the set, has its own `$ref` resolved and recorded for the hint to follow. Queued before the
-	 * schema's children, the targets pop after them.
+	 * Reads the Discriminator Object of the schema at `place`, if it has one: outside the entry it is
+	 * recorded for check, which reads the entry's by position, and its mapping targets are queued.
 	 */
-	pushMappingTargets(place: Place, node: JsonObject): void {
+	discriminated(place: Place, node: JsonObject): void {
+		const discriminator = memberOf(node, "discriminator")
+		if (Option.isNone(discriminator) || !isObject(discriminator.value)) {
+			return
+		}
+
+		if (place.member !== this.entry) {
+			this.discriminators.push(keyAt(place))
+		}
+
+		this.pushMappingTargets(place, discriminator.value)
+	}
+
+	/**
+	 * Queues as a schema the node each mapping value of the Discriminator Object of the schema at
+	 * `place` names, and on 3.2 its `defaultMapping`'s, so a target no `$ref` reaches, an alias in
+	 * another document of the set, has its own `$ref` resolved and recorded for the hint to follow.
+	 * Queued before the schema's children, the targets pop after them.
+	 */
+	pushMappingTargets(place: Place, discriminator: JsonObject): void {
 		const { member } = place
 		const at = childPointer(place.pointer, "discriminator")
-		const discriminator = Option.getOrElse(
-			Option.filter(memberOf(node, "discriminator"), isObject),
-			(): JsonObject => ({})
-		)
 		const mapping = Option.getOrElse(
 			Option.filter(memberOf(discriminator, "mapping"), isObject),
 			(): JsonObject => ({})
@@ -1769,6 +1788,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		componentSchemas: componentSchemasOf(input.document, input.value),
 		defs: resolver.defs,
 		diagnostics,
+		discriminators: resolver.discriminators,
 		document: input.document,
 		documents: new Map(Arr.map(resolver.all, (member) => [member.document, member.value])),
 		fragments: new Set(

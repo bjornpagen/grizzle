@@ -542,6 +542,27 @@ const schemaFindings = (
 				]
 	)
 
+/**
+ * The discriminator findings of the schemas outside the entry that the resolver walked
+ * (`discriminators`), each in its own document of the set; the entry's are read by position.
+ */
+const memberDiscriminatorFindings = (resolution: Resolution, search: Search): readonly Finding[] =>
+	Arr.flatMap(resolution.discriminators, (key) =>
+		whenSome(Option.filter(nodeOfKey(resolution, key), isObject), (node) =>
+			whenSome(Option.filter(Record.get(node, "discriminator"), isObject), (discriminator) =>
+				Arr.map(
+					discriminatorFindings(
+						resolution,
+						search,
+						{ document: key.document, node, pointer: key.pointer },
+						discriminator
+					),
+					(finding) => ({ ...finding, document: key.document })
+				)
+			)
+		)
+	)
+
 type HeaderCode = "HDR-01/invalid-header-name" | "RSP-09/invalid-header-name"
 
 /**
@@ -914,7 +935,8 @@ const elementFindings = (resolution: Resolution, search: Search): readonly Findi
 	return [
 		...under("paths"),
 		...(resolution.line === "3.0" ? [] : under("webhooks")),
-		...componentFindings(resolution, search)
+		...componentFindings(resolution, search),
+		...memberDiscriminatorFindings(resolution, search)
 	]
 }
 

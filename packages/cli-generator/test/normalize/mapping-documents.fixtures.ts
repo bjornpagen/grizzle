@@ -189,9 +189,9 @@ type HintModel = Readonly<{
 	>
 }>
 
-/** The check codes and the hint. */
+/** The check codes, each with the document it sits in, and the hint. */
 export type MappingModel = Readonly<{
-	codes: ReadonlyArray<string>
+	codes: ReadonlyArray<readonly [code: string, document: string]>
 	hint: Option.Option<HintModel>
 }>
 
@@ -224,16 +224,21 @@ const resolves = (sketch: MappingSketch): boolean =>
 /**
  * A mapping value is a component name of the entry (design 3.3), else a URI reference resolved against the base of the
  * document that holds the discriminator, into any document of the set (OpenAPI 3.0 to 3.2, Discriminator Object).
- * Check reads the entry's schemas, where a value that names no Schema Object is DSC-03 (mapping) or DSC-04
- * (defaultMapping), which withholds the hint. Otherwise the branch `Cat`, after `$ref`, is labeled `cat` by a mapping
+ * Check reads the discriminator in the entry or another document of the set, where a value that names no Schema
+ * Object is DSC-03 (mapping) or DSC-04 (defaultMapping), in the document that holds it, which withholds the hint. Otherwise the branch `Cat`, after `$ref`, is labeled `cat` by a mapping
  * that reaches it, alias or not; under `defaultMapping`, or a mapping that reaches another schema or nothing, it keeps
  * its implicit label, its entry component name, or none when it is no entry component.
  */
 export const mappingExpected = (sketch: MappingSketch): MappingModel => {
 	const reached = reaches(sketch)
-	if (!resolves(sketch) && petHome(sketch.layout) === "entry") {
+	if (!resolves(sketch)) {
 		return {
-			codes: [sketch.slot === "mapping" ? "DSC-03/unresolved-target" : "DSC-04/unresolved-target"],
+			codes: [
+				[
+					sketch.slot === "mapping" ? "DSC-03/unresolved-target" : "DSC-04/unresolved-target",
+					uriOf(petHome(sketch.layout))
+				]
+			],
 			hint: Option.none()
 		}
 	}
@@ -281,7 +286,7 @@ export const mappingActual = (sketch: MappingSketch) =>
 					)
 				: Option.none()
 		const model: MappingModel = {
-			codes: Arr.map(findings, (each) => each.code),
+			codes: Arr.map(findings, (each) => [each.code, each.document] as const),
 			hint: Option.map(hint, (found) => ({
 				keyword: found.keyword,
 				propertyName: found.propertyName,
