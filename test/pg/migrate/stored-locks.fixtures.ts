@@ -27,10 +27,11 @@ import { toastText } from "#test/support/oracle/gen/toast.ts"
 
 /**
  * Each statement a migration runs over a stored table (sql/ast.ts CreateStoredTable): its create over a table, its
- * create over another stored table, its fill from another stored table (FillStored) over a row stored out of line, and
- * its drop.
+ * create over another stored table, its fill from another stored table (FillStored) over a row stored out of line, its
+ * drop, and a delete of its rows whose own WITH deletes T's, a data-modifying CTE of a data-modifying statement; and,
+ * beside them, the validation of a CHECK D holds NOT VALID, over which a domain E types a table U's column.
  */
-export const storedSituations = ["create", "stack", "fill", "drop"] as const
+export const storedSituations = ["create", "stack", "fill", "drop", "cte", "validate"] as const
 export type StoredSituation = (typeof storedSituations)[number]
 
 /**
@@ -43,7 +44,9 @@ const namesIn = (schema: string) => ({
 	table: { schema, name: "t" } satisfies ObjectName,
 	fn: { schema, name: "f" } satisfies ObjectName,
 	stored: { schema, name: "s" } satisfies ObjectName,
-	stacked: { schema, name: "s2" } satisfies ObjectName
+	stacked: { schema, name: "s2" } satisfies ObjectName,
+	subdomain: { schema, name: "e" } satisfies ObjectName,
+	typed: { schema, name: "u" } satisfies ObjectName
 })
 
 /** S's definition: T's rows F holds of, a call PostgreSQL's parse resolves and locks nothing of (parse_func.c). */
@@ -158,11 +161,70 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 		made: createStored(schema),
 		rows: [{ kind: "fillStored", table: n.stored, columns: ["c"], query: storedQuery(schema) }]
 	}
+	const overD: ReadonlyArray<Installed> = [
+		{
+			made: {
+				kind: "alterDomain",
+				name: n.domain,
+				action: {
+					kind: "addConstraint",
+					constraint: { kind: "octets", name: "d_octets", extent: "atMost", bytes: 10_000 },
+					notValid: true
+				}
+			},
+			rows: []
+		},
+		{
+			made: {
+				kind: "createDomain",
+				name: n.subdomain,
+				base: namedType(installedTypes(schema), "d", []),
+				collation: undefined,
+				constraints: []
+			},
+			rows: []
+		},
+		{
+			made: {
+				kind: "createTable",
+				table: n.typed,
+				columns: [
+					{
+						name: "c",
+						type: namedType(installedTypes(schema), "e", []),
+						collation: undefined,
+						generated: undefined
+					}
+				],
+				primaryKey: {
+					kind: "primaryKey",
+					name: "u_pk",
+					columns: [{ column: "c", withoutOverlaps: false }]
+				},
+				secondary: []
+			},
+			rows: [
+				{
+					kind: "insert",
+					with: undefined,
+					table: n.typed,
+					alias: undefined,
+					onConflict: undefined,
+					returning: [],
+					columns: ["c"],
+					source: { kind: "values", rows: [[lit.text("u", types.text)]] }
+				}
+			]
+		}
+	]
 	switch (situation) {
 		case "create":
 			return base
+		case "validate":
+			return [...base, ...overD]
 		case "stack":
 		case "drop":
+		case "cte":
 			return [...base, stored]
 		case "fill":
 			return [...base, stored, { made: createStacked(schema), rows: [] }]
@@ -194,6 +256,39 @@ export const statementOf = (situation: StoredSituation, schema: string): WholeSt
 			return { kind: "fillStored", table: n.stacked, columns: ["c"], query: stackedQuery(schema) }
 		case "drop":
 			return { kind: "drop", object: "TABLE", name: n.stored, ifExists: false }
+		case "validate":
+			return {
+				kind: "alterDomain",
+				name: n.domain,
+				action: { kind: "validateConstraint", name: "d_octets" }
+			}
+		case "cte":
+			return {
+				kind: "delete",
+				with: {
+					recursive: false,
+					ctes: [
+						{
+							name: "d",
+							materialized: undefined,
+							query: {
+								kind: "delete",
+								with: undefined,
+								table: n.table,
+								alias: "t",
+								using: [],
+								where: undefined,
+								returning: [target(col("t", "c"))]
+							}
+						}
+					]
+				},
+				table: n.stored,
+				alias: "s",
+				using: [],
+				where: undefined,
+				returning: []
+			}
 	}
 }
 

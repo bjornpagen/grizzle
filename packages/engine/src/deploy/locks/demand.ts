@@ -331,7 +331,7 @@ const noNames = (): Names => ({
 	regclasses: []
 })
 
-/** The writes of a query's data-modifying CTEs. */
+/** The writes of a WITH clause's data-modifying CTEs, a query's or a data-modifying statement's. */
 const cteWrites = (body: CteBody, into: Names): void => {
 	switch (body.kind) {
 		case "insert":
@@ -389,11 +389,11 @@ const collector = (into: Names): Transform =>
 			}
 			return e
 		},
-		select: (s) => {
-			for (const cte of s.with?.ctes ?? []) {
+		with: (w) => {
+			for (const cte of w.ctes) {
 				cteWrites(cte.query, into)
 			}
-			return s
+			return w
 		}
 	})
 
@@ -779,6 +779,11 @@ export interface LockCatalog {
 	readonly references: Map<string, Set<string>>
 	/** Each domain's base and the most octets a value of it holds (LockDomain). */
 	readonly domains: Map<string, LockDomain>
+	/**
+	 * Each domain's domains over it, a domain's whose base it is: what PostgreSQL's validation of a domain's CHECK
+	 * recurses into (typecmds.c get_rels_with_domain), each such domain's columns' tables locked as its own are.
+	 */
+	readonly subdomains: Map<string, Set<string>>
 	readonly domainColumns: Map<string, Set<string>>
 	readonly columnTypes: Map<string, Map<string, TypeRef>>
 	/**
@@ -813,6 +818,7 @@ const emptyCatalog = (): LockCatalog => ({
 	guards: new Map(),
 	references: new Map(),
 	domains: new Map(),
+	subdomains: new Map(),
 	domainColumns: new Map(),
 	columnTypes: new Map(),
 	rowTypes: new Map(),
@@ -1091,6 +1097,11 @@ const learn = (
 			for (const c of s.constraints) {
 				member(catalogOf.domainConstraints, named(s.name)).add(c.name)
 			}
+			if (s.base.kind === "named" && !s.base.array) {
+				member(catalogOf.subdomains, named({ schema: s.base.schema, name: s.base.name })).add(
+					named(s.name)
+				)
+			}
 			return []
 		case "alterDomain":
 			learnDomainAction(catalogOf, named(s.name), s.action)
@@ -1233,7 +1244,8 @@ const learn = (
 
 /**
  * What one statement removes, taken from `catalogOf` once its own locks are counted (transactionLocks), as `learn` adds
- * what it makes before: an index or a key constraint renamed stands under its new name alone, an index a key takes
+ * what it makes before: a table's indexes stand under its new name alone once it is renamed (renamedRelation learned
+ * them there), and under none once it is dropped; an index or a key constraint renamed stands under its new name alone, an index a key takes
  * (ADD CONSTRAINT ... USING INDEX, which renames it to the key's name) under the key's, a column renamed is read
  * by its indexes under its new name alone, and an index dropped, by its own statement, its constraint's or its column's
  * drop, stands under none. An ALTER TABLE's actions are taken in their order, each one that makes a fact made again
@@ -1241,7 +1253,9 @@ const learn = (
  * statement, of this transaction or of a later file, counts each index that stands once, by the name it stands under.
  */
 const settle = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): void => {
-	if (s.kind === "rename" && s.object === "INDEX") {
+	if ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {
+		catalogOf.indexes.delete(named(s.name))
+	} else if (s.kind === "rename" && s.object === "INDEX") {
 		for (const held of catalogOf.indexes.values()) {
 			if (held.has(s.to)) {
 				held.delete(s.name.name)
@@ -1294,7 +1308,8 @@ const settle = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): vo
 /**
  * The facts of a relation renamed `to` learned under its new name as well, which PostgreSQL keeps under the relation's
  * OID whatever it is called: a later statement that names it so reads them. Its old name keeps them, so a statement
- * counted under either reads it whole.
+ * counted under either reads it whole, but its indexes, which stand under its new name alone once the rename is counted
+ * (settle), as StandingIndexes reads them.
  */
 const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectName): void => {
 	const was = named(from)
@@ -1338,10 +1353,15 @@ const renamedDomain = (catalogOf: LockCatalog, from: ObjectName, to: ObjectName)
 	if (domain !== undefined) {
 		catalogOf.domains.set(now, domain)
 	}
-	for (const map of [catalogOf.domainConstraints, catalogOf.domainColumns]) {
+	for (const map of [catalogOf.domainConstraints, catalogOf.domainColumns, catalogOf.subdomains]) {
 		const known = map.get(was)
 		if (known !== undefined) {
 			map.set(now, new Set(known))
+		}
+	}
+	for (const over of catalogOf.subdomains.values()) {
+		if (over.has(was)) {
+			over.add(now)
 		}
 	}
 }
@@ -2017,14 +2037,31 @@ class Locks {
 	}
 
 	/**
-	 * What validating a domain's constraint locks (typecmds.c validateDomainCheckConstraint over get_rels_with_domain):
-	 * the domain's array type, and every relation a column of the domain types, a view's or a stored table's among them,
-	 * with the row type and array type of each, which a value of the domain may be stored inside
-	 * (find_composite_type_dependencies).
+	 * What validating a domain's constraint locks (typecmds.c validateDomainCheckConstraint over get_rels_with_domain,
+	 * which recurses into every domain over it): the array type of the domain and of each domain over it, at any depth,
+	 * and every relation a column of any of them types, a view's or a stored table's among them, with the row type and
+	 * array type of each, which a value of the domain may be stored inside (find_composite_type_dependencies). It locks
+	 * no type of the domain's own: a CHECK's validation records no dependency (typecmds.c AlterDomainValidateConstraint),
+	 * where its addition and its drop lock the domain's type.
 	 */
 	domainTables(domain: ObjectName): void {
-		this.add([target("arrayType", named(domain))])
-		const tables = this.#catalog.domainColumns.get(named(domain)) ?? new Set<string>()
+		const domains = new Set<string>()
+		const over = (key: string): void => {
+			if (!domains.has(key)) {
+				domains.add(key)
+				for (const sub of this.#catalog.subdomains.get(key) ?? []) {
+					over(sub)
+				}
+			}
+		}
+		over(named(domain))
+		const tables = new Set<string>()
+		for (const key of domains) {
+			this.add([target("arrayType", key)])
+			for (const t of this.#catalog.domainColumns.get(key) ?? []) {
+				tables.add(t)
+			}
+		}
 		const typed = (key: string): boolean => tables.has(key)
 		const viewed = [...this.#catalog.views, ...this.#catalog.stored].flatMap(([key, definition]) =>
 			definition.reads.some((r) => typed(named(r))) ? [key] : []
@@ -2341,9 +2378,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			}
 			return
 		case "alterDomain":
-			locks.add([typeOf(s.name)])
 			switch (s.action.kind) {
 				case "addConstraint":
+					locks.add([typeOf(s.name)])
 					locks.names(exprNames([domainPredicate(s.action.constraint)]), "stored")
 					locks.add(toastedCatalog("pg_constraint"))
 					if (!s.action.notValid) {
@@ -2354,6 +2391,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					locks.domainTables(s.name)
 					return
 				case "dropConstraint":
+					locks.add([typeOf(s.name)])
 					locks.dropped([target("domainConstraint", named(s.name), s.action.name)])
 					locks.add(deletedDatum("pg_constraint"))
 					return

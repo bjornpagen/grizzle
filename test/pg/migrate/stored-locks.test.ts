@@ -19,6 +19,17 @@
  * RowExclusive to the transaction's end (toast_internals.c toast_save_datum closes both NoLock), two objects past the
  * count of its file; the fill was counted exactly only over a stored table of no row.
  *
+ * The lock model counted a data-modifying CTE of a data-modifying statement's own WITH as a read (deploy/locks/demand.ts
+ * collector, which met a WITH only at a query): a delete of S whose WITH deletes T's row, stored out of line, keeps T's
+ * TOAST table and index locked RowExclusive (toast_internals.c toast_delete_datum), two objects past the count of its
+ * file, which read T and its key and wrote nothing of it.
+ *
+ * The lock model counted, of a domain's CHECK validated, only the tables of the domain's own columns
+ * (deploy/locks/demand.ts Locks domainTables), where PostgreSQL 19's validation recurses into every domain over it
+ * (typecmds.c get_rels_with_domain) and locks each table a column of any of them types, with its row type and array
+ * type, and each such domain's array type: the validation of D's CHECK, over which E types U's column, holds U, its row
+ * type, its array type and E's array type, four objects past the count of its file.
+ *
  * Each case installs D, T, F and the stored tables its statement runs over in one transaction, T's row stored out of
  * line and S filled from T where it is installed, and commits, then runs its statement in a transaction of its own,
  * reading pg_locks of its backend after it (lock-demand.fixtures.ts probingSession): every object it holds locked is
@@ -148,7 +159,7 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 			kind: "specification",
 			name: "PostgreSQL's pg_locks of the backend that runs the statement"
 		},
-		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill over a row stored out of line and its drop",
+		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill over a row stored out of line, its drop, and a delete of it whose WITH deletes T's row; and the validation of D's CHECK, over which E types U's column",
 		kept: [],
 		kills: [
 			{
@@ -182,6 +193,21 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 				original: "\t\tconst key = named(name)\n\t\tthis.add(this.#toastWritten(key))\n",
 				replacement: "\t\tconst key = named(name)\n",
 				why: "A write counts no TOAST relation of its table: the fill of S2 stores T's row out of line, which keeps S2's TOAST table and index locked to the transaction's end, and the model counts neither."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					"\t\twith: (w) => {\n\t\t\tfor (const cte of w.ctes) {\n\t\t\t\tcteWrites(cte.query, into)\n\t\t\t}\n\t\t\treturn w\n\t\t}\n",
+				replacement:
+					"\t\tselect: (s) => {\n\t\t\tfor (const cte of s.with?.ctes ?? []) {\n\t\t\t\tcteWrites(cte.query, into)\n\t\t\t}\n\t\t\treturn s\n\t\t}\n",
+				why: "A data-modifying CTE is a write only in a query's WITH: the delete of S whose own WITH deletes T's row out of line keeps T's TOAST table and index locked, and the model counts T a read."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					"\t\t\t\tfor (const sub of this.#catalog.subdomains.get(key) ?? []) {\n\t\t\t\t\tover(sub)\n\t\t\t\t}\n",
+				replacement: "",
+				why: "A domain's validation reaches no domain over it: the validation of D's CHECK holds U, its row type and array type and E's array type, which the model counts nowhere."
 			}
 		]
 	}

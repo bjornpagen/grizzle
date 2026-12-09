@@ -121,7 +121,7 @@ const objectSpace = (
  * children changed is copied with the new children in their keys' places, so its other keys and their order stay as
  * they were. A hook sees a node after its children were rewritten, with the node as it was, and returns it or its
  * replacement: `expr` every expression, `fromSource` every FROM source, a join chain's included, `core` every query
- * core, `select` every query,
+ * core, `select` every query, `with` every WITH clause, a data-modifying statement's included,
  * `objectName` every schema object name (a CREATE INDEX's own name and a USING INDEX's index among them, relations of
  * their table's schema), `constraintName` every name a table's constraint takes, with the table its statement names
  * as it was, `typeRef` every type reference,
@@ -135,6 +135,8 @@ export interface AstHooks {
 	readonly joins: (chain: JoinChain, original: JoinChain) => JoinChain
 	readonly core: (core: SelectCore, original: SelectCore) => SelectCore
 	readonly select: (select: OperandSelect, original: OperandSelect) => OperandSelect
+	/** A WITH clause, a query's or a data-modifying statement's, as its CTEs rebuilt it. */
+	readonly with: (w: With, original: With) => With
 	/** A FROM source's replacement before its children are rewritten, or undefined to rewrite it as usual. */
 	readonly replaceSource: (source: FromSource) => FromSource | undefined
 	readonly objectName: (name: ObjectName, namespace: NameSpace) => ObjectName
@@ -194,6 +196,7 @@ export const identityHooks: AstHooks = {
 	joins: same,
 	core: same,
 	select: same,
+	with: same,
 	replaceSource: () => undefined,
 	objectName: same,
 	constraintName: (_table, name) => name,
@@ -221,6 +224,7 @@ export class Transform {
 	readonly #joins: (chain: JoinChain, original: JoinChain) => JoinChain
 	readonly #core: (core: SelectCore, original: SelectCore) => SelectCore
 	readonly #select: (select: OperandSelect, original: OperandSelect) => OperandSelect
+	readonly #with: (w: With, original: With) => With
 	readonly #replaceSource: (source: FromSource) => FromSource | undefined
 	readonly #objectName: (name: ObjectName, namespace: NameSpace) => ObjectName
 	readonly #constraintName: (table: ObjectName, name: string) => string
@@ -234,6 +238,7 @@ export class Transform {
 		this.#joins = hooks.joins
 		this.#core = hooks.core
 		this.#select = hooks.select
+		this.#with = hooks.with
 		this.#replaceSource = hooks.replaceSource
 		this.#objectName = hooks.objectName
 		this.#constraintName = hooks.constraintName
@@ -821,7 +826,7 @@ export class Transform {
 
 	with(w: With): With {
 		const ctes = mapNonEmptyKept(w.ctes, (c) => this.cte(c))
-		return ctes === w.ctes ? w : { ...w, ctes }
+		return this.#with(ctes === w.ctes ? w : { ...w, ctes }, w)
 	}
 
 	cte(c: Cte): Cte {
