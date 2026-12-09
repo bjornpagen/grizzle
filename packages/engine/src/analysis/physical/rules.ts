@@ -1,4 +1,12 @@
 import { leadingReason } from "#compiler/analysis/certificates/reasons.ts"
+import {
+	atMost,
+	type Cardinality,
+	leastCardinality,
+	productCardinality,
+	sumCardinality,
+	unbounded
+} from "#compiler/analysis/physical/cardinality.ts"
 import { keyEvidence } from "#compiler/analysis/physical/evidence.ts"
 import {
 	asTheyAre,
@@ -42,15 +50,6 @@ import {
 } from "#compiler/check/allen.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
-import {
-	atMost,
-	boundsAtMost,
-	type Cardinality,
-	leastCardinality,
-	productCardinality,
-	sumCardinality,
-	unbounded
-} from "#compiler/ir/cardinality.ts"
 import type { CoercionIdentity, ElisionReason } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, KeyConstraint } from "#compiler/ir/evidence.ts"
 import {
@@ -500,8 +499,8 @@ const realizedDeduplication = (node: RelNode, dedup: DraftDedup): Justification 
 const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => {
 	const columns = node.heading.map((c) => c.name)
 	const realization = realizationOf(cx.placed, node)
-	if (boundsAtMost(draft.maxCard, 1n)) {
-		draft.fds.identify([], withReason(ownPremise(node), ["atMostOneRow"]))
+	if (draft.maxCard.kind === "atMost" && draft.maxCard.rows <= 1n) {
+		draft.fds.identify([], withReason(draft.maxCard.just, ["atMostOneRow"]))
 	}
 	const plain = draft.fds.freeze(columns)
 	const realized = realization === "distinct" ? realizedDeduplication(node, draft.dedup) : undefined
@@ -514,10 +513,9 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 	const plainUnique = plainHeading?.key
 	/** What the whole heading identifies a row by, as realized (`dependencies` proof): the plain heading's where they are one. */
 	const whole = dependencies === plain ? plainHeading?.proof : dependencies.proof(columns)
+	const one = dependencies.proof([])
 	const maxCard =
-		dependencies.proof([]) === undefined
-			? draft.maxCard
-			: leastCardinality([draft.maxCard, atMost(1n)])
+		one === undefined ? draft.maxCard : leastCardinality([draft.maxCard, atMost(1n, one)])
 	/**
 	 * A column determined by nothing is fixed: to what an equal fixed column is fixed to, or to a computation. Its
 	 * justification keeps the outer columns its derivation read, so it stays fixed only per outer row.
@@ -875,7 +873,7 @@ const filterProps = (node: NodeOf<"Filter">, cx: RuleContext): PhysicalProps => 
 	return finish(node, cx, {
 		fds,
 		fixed: s.fixed,
-		maxCard: empty ? atMost(0n) : input.maxCard,
+		maxCard: empty ? atMost(0n, ownPremise(node)) : input.maxCard,
 		dedup: placed
 	})
 }
@@ -930,7 +928,7 @@ const takeProps = (node: NodeOf<"Take">, cx: RuleContext): PhysicalProps => {
 	}
 	const maxCard = leastCardinality([
 		input.maxCard,
-		node.bound.kind === "literal" ? atMost(node.bound.k) : unbounded
+		node.bound.kind === "literal" ? atMost(node.bound.k, ownPremise(node)) : unbounded
 	])
 	return finish(node, cx, {
 		fds: s.fds,
@@ -949,7 +947,7 @@ const atMostOneFact = (node: RelNode, cx: RuleContext): PhysicalProps => {
 		fds: new DependencyDraft(node.heading.map((c) => c.name)),
 		fixed: new Map(),
 		dedup: placed,
-		maxCard: atMost(1n)
+		maxCard: atMost(1n, ownPremise(node))
 	})
 }
 
@@ -1190,7 +1188,7 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
 			const s = extendSame(node, input)
 			const maxCard =
 				node.kind === "ApproximateNearest"
-					? leastCardinality([input.maxCard, atMost(node.take)])
+					? leastCardinality([input.maxCard, atMost(node.take, ownPremise(node))])
 					: input.maxCard
 			return finish(node, cx, {
 				fds: s.fds,
@@ -1343,7 +1341,7 @@ const closedProps = (node: NodeOf<"Closed">, cx: RuleContext): PhysicalProps => 
 	return finish(node, cx, {
 		fds,
 		fixed,
-		maxCard: atMost(BigInt(rows.length)),
+		maxCard: atMost(BigInt(rows.length), ownPremise(node)),
 		dedup: placed
 	})
 }
@@ -1875,7 +1873,7 @@ const groupProps = (
 	return finish(node, cx, {
 		fds,
 		fixed,
-		maxCard: node.keys.length === 0 ? atMost(1n) : unbounded,
+		maxCard: node.keys.length === 0 ? atMost(1n, ownPremise(node)) : unbounded,
 		dedup: placed
 	})
 }

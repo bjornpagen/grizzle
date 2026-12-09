@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Order, String as Str } from "effect"
+import { Array as Arr, Option, Order, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { ExprId, type NodeId, ParamId } from "#compiler/core/ids.ts"
@@ -142,9 +142,7 @@ const physicalClaims = (dag: RelDag, env: PhysicalEnv): ReadonlyArray<string> =>
 	return Arr.map(analysis.order, (node) => {
 		const p = analysis.of(node).props
 		const fixed: ReadonlyMap<string, FixedFacts> = p.fixed
-		return `physical ${node.id} ${node.kind}: keys [${keysText(provedKeys(p))}], fixed [${fixedText(fixed, (f) => valueText(f.fixed))}], at most ${Formatter.format(
-			p.maxCard
-		)}, ${p.uniqueness.kind}, ${p.realization}`
+		return `physical ${node.id} ${node.kind}: keys [${keysText(provedKeys(p))}], fixed [${fixedText(fixed, (f) => valueText(f.fixed))}], at most ${p.maxCard.kind === "atMost" ? String(p.maxCard.rows) : "unbounded"}, ${p.uniqueness.kind}, ${p.realization}`
 	})
 }
 

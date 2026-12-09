@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { Cardinality } from "#compiler/analysis/physical/cardinality.ts"
 import type {
 	Dependencies,
 	Identification,
@@ -6,7 +7,6 @@ import type {
 	JustifiedKey
 } from "#compiler/analysis/physical/fds.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import type { Cardinality } from "#compiler/ir/cardinality.ts"
 import type { ElisionReason } from "#compiler/ir/certificate.ts"
 import type { RelKind } from "#compiler/ir/rel.ts"
 import type { Fixed } from "#compiler/logical/props.ts"
