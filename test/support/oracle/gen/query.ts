@@ -124,6 +124,7 @@ import {
 } from "#test/support/oracle/gen/ops.ts"
 
 import {
+	genDetermined,
 	closedHeading,
 	type GenContainment,
 	type GenRelation,
@@ -1445,7 +1446,7 @@ class QueryResolver {
 			generated: [],
 			digests: [],
 			unit: [],
-			determined: [],
+			determined: genDetermined(this.schema, relation),
 			heading
 		})
 		return { node: id, heading }

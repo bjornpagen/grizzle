@@ -13,7 +13,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
-import { checkerEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerOptimized, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import type { OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
@@ -79,15 +79,16 @@ const certifiedRules = (c: QueryCase): ReadonlyArray<CertificateRule> => {
 	if (!plan.ok) {
 		throw new Error(`a stratum's case plans no installation: ${plan.error.message}`)
 	}
+	const catalog = installedCatalog(plan.value.installation)
 	const lowered = Engine.flatMap(
 		Engine.flatMap(admitGenerated({ dag: c.query.dag, params }), (q) =>
-			optimizedInput(q, new SharedAnalyses(checkerEvidence, () => true))
+			optimizedInput(q, new SharedAnalyses(loweringEvidence("snapshot", catalog), () => true))
 		),
 		(input) =>
 			lowerOptimized(input, {
 				binding: costChosen,
 				names: plan.value.installation.names,
-				catalog: installedCatalog(plan.value.installation),
+				catalog,
 				subject: { kind: "query" },
 				context: "snapshot"
 			})

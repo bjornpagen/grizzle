@@ -23,7 +23,7 @@ export const generatedKeys = boxAgreement(finite(word(generatedKeysBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/logical/props.ts",
-			original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines)\n",
+			original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines),\n",
 			replacement: "",
 			why: "The engine states no generated field's dependency (logical/props.ts logicalPropsOf, Base), so the texts pinned are many rows to it and at most one to the types; the program fails."
 		},

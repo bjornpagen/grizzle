@@ -1,3 +1,4 @@
+import { admittedIdentifier } from "#compiler/core/identity.ts"
 /** What the properties of evidence.test.ts read: the proving shapes, the contexts a case is read under, and the harnesses each property is one call of. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -430,7 +431,7 @@ const contexted = (c: QueryCase, s: ContextSketch): Contexted => {
 	return {
 		c: { ...c, facts },
 		execution,
-		containments: Arr.map(placed, ({ k, context }) => ({
+		containments: Arr.map(placed, ({ k, context }, i) => ({
 			from: {
 				relation: k.from.relation,
 				fields: nonEmptyList(k.from.fields, "a containment's fields"),
@@ -442,7 +443,8 @@ const contexted = (c: QueryCase, s: ContextSketch): Contexted => {
 				selection: []
 			},
 			coverage: rangeCoverage(c.schema, k),
-			context
+			context,
+			laws: [admittedIdentifier<"law">(`law_${i}`)]
 		})),
 		orphaned
 	}

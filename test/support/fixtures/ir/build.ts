@@ -13,6 +13,7 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
+import { declaredDependencies, schemaContainments } from "#compiler/analysis/derived/drawn.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -29,6 +30,7 @@ import {
 	type TypedLiteral,
 	storedColumn
 } from "#compiler/ir/expr.ts"
+import type { ContainedDependency } from "#compiler/ir/keys.ts"
 import { claimOf, type KeyClaim, soleFactor } from "#compiler/ir/keys.ts"
 import {
 	type AggregateSpecOver,
@@ -84,6 +86,9 @@ interface StoredRelation {
 	readonly heading: Heading
 	readonly primaryKey: DeclaredKey
 	readonly keys: ReadonlyArray<DeclaredKey>
+	/** The dependencies its declared containments give it, as the checker stamps them on a Base over it
+	 * (analysis/derived/drawn.ts declaredDependencies); none for a derived relation's fixture. */
+	readonly determined: ReadonlyArray<ContainedDependency>
 }
 
 /**
@@ -218,6 +223,7 @@ export class SchemaModel {
 			}
 		}
 		const relations = new Map<string, SchemaRelation>()
+		const determined = declaredDependencies(schemaContainments(fixture.owned))
 		for (const r of owned) {
 			switch (r.kind) {
 				case "relation":
@@ -235,7 +241,8 @@ export class SchemaModel {
 						keys: Arr.map(
 							Arr.filter(r.keys, (k) => !k.primary),
 							(k) => k.fields
-						)
+						),
+						determined: determined.get(r.name) ?? []
 					})
 					break
 				case "closed": {
@@ -291,7 +298,8 @@ export class SchemaModel {
 							type
 						})),
 						primaryKey: shape.key,
-						keys: []
+						keys: [],
+						determined: []
 					})
 					break
 				}
@@ -444,7 +452,7 @@ export class Ir {
 						generated: [],
 						digests: [],
 						unit: [],
-						determined: []
+						determined: r.determined
 					}
 		)
 	}

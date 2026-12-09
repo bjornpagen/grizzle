@@ -19,10 +19,17 @@ import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
+import type { LawId, NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
-import { type EvidenceContext, type Premise, strongest } from "#compiler/ir/evidence.ts"
+import {
+	contextAdmits,
+	type EvidenceContext,
+	type Premise,
+	premiseText,
+	strongest,
+	type TemplateContext
+} from "#compiler/ir/evidence.ts"
 import {
 	type EqualityKey,
 	exprClosure,
@@ -33,8 +40,10 @@ import {
 } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
+import type { EvidenceSide } from "#compiler/ir/law.ts"
 
 import {
+	containedDependency,
 	type ArmEquality,
 	armsAgree,
 	atMostOneRow,
@@ -419,12 +428,26 @@ const noProvenance = (): ReadonlyArray<Provenance> => noFacts
 /** The provenance of a node no column of which is read from a stored fact, one every such node shares. */
 const noneRead: ReadonlyMap<FieldName, ReadonlyArray<Provenance>> = new Map()
 
+/** A containment as the analysis's evidence states it (the engine's ContainmentFact, restated): its two sides, whether a
+ * range coverage law, its context and its laws. */
+interface ContainmentFact {
+	readonly from: EvidenceSide
+	readonly to: EvidenceSide
+	readonly coverage: boolean
+	readonly context: EvidenceContext
+	readonly laws: NonEmptyReadonlyArray<LawId>
+}
+
 interface PropsEnv {
 	/** The scope of a node (ir/dag.ts nodeScopes): the columns of other nodes a lateral source reads. */
 	readonly scope: (node: RelNode) => NodeScope
 	/** Whether a Base over a view is keyed by the keys stamped on it (ir/rel.ts ViewBase view); without them it states
 	 * no key, and is keyed by its whole heading, as any set is. */
 	readonly keyedViews: boolean
+	/** The containments the analysis's evidence holds, and the execution context they must hold in
+	 * (containedDependencies). */
+	readonly containments: ReadonlyArray<ContainmentFact>
+	readonly context: TemplateContext
 }
 
 /**
@@ -1255,6 +1278,7 @@ const stepSource = (
 			}
 			return { kind: "arms", arms: unionArms(node.groups) }
 		case "declared":
+		case "contained":
 		case "viewAlternative":
 		case "generated":
 		case "group":
@@ -1654,6 +1678,44 @@ const pairedDependencies = (
 		return toLeft.length === 0 ? [] : [pairedKeeps(from, toLeft, derivation(reached, to))]
 	})
 }
+
+/**
+ * The dependencies a Base's declared containments give it (ir/rel.ts Base determined), each stated on its grounds where
+ * they hold: the containment of its pairs from the Base's relation into its target, whole on both sides and no
+ * coverage, among the evidence's containments (PropsEnv `containments`) and admitted in its execution context
+ * (ir/evidence.ts contextAdmits), on that containment's laws and the target key's constraint, in the containment's
+ * context. Inside a transaction a containment the schema checks at COMMIT holds of no row the transaction wrote and
+ * its judge has yet to meet, so a deferred one gives none there.
+ */
+const containedDependencies = (base: ReadingOf<"Base">, env: PropsEnv): ReadonlyArray<Dependency> =>
+	base.determined.flatMap((d) => {
+		const fact = env.containments.find(
+			(f) =>
+				f.from.relation === base.relation &&
+				f.to.relation === d.target &&
+				!f.coverage &&
+				f.from.selection.length === 0 &&
+				f.to.selection.length === 0 &&
+				f.from.fields.length === d.pairs.length &&
+				d.pairs.every((p) =>
+					f.from.fields.some((field, i) => field === p.from && f.to.fields[i] === p.to)
+				) &&
+				contextAdmits(env.context, f.context)
+		)
+		return fact === undefined
+			? []
+			: [
+					containedDependency(
+						d.by,
+						d.fields,
+						[
+							...fact.laws.map((law): Premise => ({ kind: "law", law })),
+							storedKeyPremise(d.target, d.key, d.primary)
+						],
+						strongest(["immediate", fact.context])
+					)
+				]
+	})
 
 /**
  * The equalities a semi-join carries from its right by its pairs: two left columns the condition pairs with right
@@ -2697,7 +2759,11 @@ const keysText = (keys: ReadonlyArray<KeySet>): string =>
  * relation, the kind of it, its heading's columns, the keys it is read by, a stored relation's generated fields with
  * what each reads, and whether the view's own keys are admitted.
  */
-const baseText = (reading: ReadingOf<"Base">, env: PropsEnv): string =>
+const baseText = (
+	reading: ReadingOf<"Base">,
+	env: PropsEnv,
+	contained: ReadonlyArray<Dependency>
+): string =>
 	[
 		reading.relation,
 		reading.relationKind,
@@ -2707,7 +2773,19 @@ const baseText = (reading: ReadingOf<"Base">, env: PropsEnv): string =>
 			? keysText(reading.generated.map((g) => [g.field, ...g.reads]))
 			: env.keyedViews
 				? "viewed"
-				: "unviewed"
+				: "unviewed",
+		contained
+			.map((d) =>
+				d.rule.rule === "contained"
+					? [
+							d.from.join("\u0001"),
+							d.to.join("\u0001"),
+							d.rule.context,
+							d.rule.premises.map(premiseText).join("\u0001")
+						].join("\u0002")
+					: ""
+			)
+			.join("\u0003")
 	].join("\u0000")
 
 /** What a Delta's properties are a function of, beside its anchor (its keys): its relation, heading and keys. */
@@ -2787,10 +2865,13 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 		case "Base": {
 			const relation = reading.relation
 			const occurrence = reading.occurrence
+			/** What the Base's containments give it under the analysis's evidence, which its memo's text holds. */
+			const contained =
+				reading.relationKind === "relation" ? containedDependencies(reading, env) : []
 			return leafProps(
 				subject,
 				reading.relationKind === "relation" ? reading.primaryKey : reading.view,
-				baseText(reading, env),
+				baseText(reading, env, contained),
 				reading.relationKind === "world"
 					? noneRead
 					: provenanceOver(all, (c) => [
@@ -2809,7 +2890,8 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 										...[reading.primaryKey, ...reading.keys].map((k, i) =>
 											declaredKey(k, all, [storedKeyPremise(relation, k, i === 0)], "immediate")
 										),
-										...reading.generated.map(generationDetermines)
+										...reading.generated.map(generationDetermines),
+										...contained
 									],
 									equal: []
 								}

@@ -353,7 +353,7 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 				immediate,
 				`a copy on the ${axis} axis is held at every statement exactly when its foreign key is immediate`
 			)
-			for (const e of Arr.filter(model.theory.evidence.containments, (e) => e.law === r)) {
+			for (const e of Arr.filter(model.theory.evidence.containments, (e) => e.laws.includes(r))) {
 				assert.equal(
 					e.context,
 					immediate ? "immediate" : "committedSnapshot",

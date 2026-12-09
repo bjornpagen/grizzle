@@ -201,7 +201,13 @@ export const agreeOn = (
 	note: (feature: OracleFeature) => void
 ): void => {
 	const scopes = nodeScopes()
-	const env: PropsEnv = { scope: (node) => scopes.of(node), keyedViews, scratch: propsScratch() }
+	const env: PropsEnv = {
+		scope: (node) => scopes.of(node),
+		keyedViews,
+		containments: [],
+		context: "snapshot",
+		scratch: propsScratch()
+	}
 	const ours = new Fold<RelNode, Props>(function* (node) {
 		return logicalPropsOf(node, yield* edgeValues<Props>(node), env)
 	})

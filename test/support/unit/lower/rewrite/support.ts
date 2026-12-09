@@ -13,7 +13,7 @@ import { makePassContext, type PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Heading, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { annotateQuery, queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { annotateQuery, loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, type ConservativeProgram } from "#compiler/lower/conservative/types.ts"
 import type { Framed, FramePass } from "#compiler/lower/optimize/demand/frame.ts"
@@ -148,7 +148,7 @@ export const runCompiled = (
 	ctx: PassContext
 ): Engine.Result<Ran, CompileError> => {
 	const analyses = new SharedAnalyses(
-		{ ...queryEvidence, context: ctx.evidenceContext },
+		loweringEvidence(ctx.evidenceContext, ctx.catalog),
 		() => true
 	)
 	return runFrom(

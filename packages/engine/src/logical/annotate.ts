@@ -1,7 +1,7 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -16,7 +16,7 @@ import {
 	topoOrder,
 	unchangedEdges
 } from "#compiler/ir/dag.ts"
-import { strongest, type TemplateContext } from "#compiler/ir/evidence.ts"
+import { type EvidenceCatalog, strongest, type TemplateContext } from "#compiler/ir/evidence.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
 import { claimOf, type KeyClaim, type KeyProof, keyFactors, keyIn } from "#compiler/ir/keys.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -78,6 +78,36 @@ export const checkerEvidence: LogicalEnv = Object.freeze({
  * so a Base over a derived relation is keyed by its view's unique indexes.
  */
 export const queryEvidence: LogicalEnv = Object.freeze({ ...checkerEvidence, keyedViews: true })
+
+/**
+ * The evidence a lowering's analyses rest on, the same the lowering's rewrites rely on: its execution context, each
+ * containment the evidence catalog it lowers under installs (ir/evidence.ts ExistenceConstraint, whole on both sides,
+ * no coverage), on its laws in its context, and the keys of the views it reads. A rewrite that leans on a containment
+ * (lower/optimize/eliminate) leaves a DAG whose analysis states what that containment gives, where the context admits
+ * it (logical/props.ts containedDependencies).
+ */
+export const loweringEvidence = (
+	context: TemplateContext,
+	catalog: EvidenceCatalog
+): LogicalEnv => ({
+	context,
+	containments: catalog.containments.flatMap((c): ReadonlyArray<ContainmentFact> => {
+		const from = c.fields.map((f) => f.from)
+		const to = c.fields.map((f) => f.to)
+		return isNonEmpty(from) && isNonEmpty(to) && isNonEmpty(c.laws)
+			? [
+					{
+						from: { relation: c.from.relation, fields: from, selection: [] },
+						to: { relation: c.to.relation, fields: to, selection: [] },
+						coverage: false,
+						context: c.context,
+						laws: c.laws
+					}
+				]
+			: []
+	}),
+	keyedViews: true
+})
 
 /**
  * A node annotated with the metadata its logical properties summarize, and the node itself with its attachments judged,
@@ -638,7 +668,7 @@ class Annotator<R extends Roots> {
 		const readable = (record: SharedRecord): boolean =>
 			kept.kind === "named" && !keptInside.has(record) && !touched(record) && whole(record)
 		const scopes = scopesOver((node) => entryOf(shared.state, node)?.scope)
-		const propsEnv = propsEnvOf(scopes, env.keyedViews)
+		const propsEnv = propsEnvOf(scopes, env)
 		/**
 		 * An attachment's exclusive child, revised to its evidence relative to the parent once the attachment is folded:
 		 * the attachment is its only reader, so the revision is the child the attachment's annotated node holds and the
@@ -864,9 +894,11 @@ class Annotator<R extends Roots> {
  * closure). Made in run, each kept the whole analysis, its fold's memo among it: edullm's qti generate held eleven
  * finished analyses that way, 1.24 GB of its 3.19 GB live at a heap snapshot (hub a841fcff1).
  */
-const propsEnvOf = (scopes: Fold<RelNode, NodeScope>, keyedViews: boolean): PropsEnv => ({
+const propsEnvOf = (scopes: Fold<RelNode, NodeScope>, env: LogicalEnv): PropsEnv => ({
 	scope: (node) => scopes.of(node),
-	keyedViews,
+	keyedViews: env.keyedViews,
+	containments: env.containments,
+	context: env.context,
 	scratch: propsScratch()
 })
 

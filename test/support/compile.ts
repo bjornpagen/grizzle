@@ -25,7 +25,7 @@ import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { Env, LowerContext, NodeLowerer } from "#compiler/lower/conservative/context.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
@@ -528,7 +528,10 @@ export const lowerAligned = (
 			Result.map(
 				Result.flatMap(admitGenerated(query), (q) =>
 					Result.flatMap(
-						annotatedInput(q, new SharedAnalyses(queryEvidence, () => true)),
+						annotatedInput(
+							q,
+							new SharedAnalyses(loweringEvidence(options.context, options.catalog), () => true)
+						),
 						(input) =>
 							kind === "query"
 								? lowerOptimized(input, { ...options, subject: { kind } })

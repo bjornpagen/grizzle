@@ -74,7 +74,7 @@ import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
 import { installedLaw } from "#compiler/laws/model/restate.ts"
-import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
@@ -411,7 +411,10 @@ const lowerJudged = (
 	)
 	const program = unwrap(
 		Result.flatMap(
-			optimizedInput(checked, new SharedAnalyses(queryEvidence, () => true)),
+			optimizedInput(
+				checked,
+				new SharedAnalyses(loweringEvidence("transaction", catalog), () => true)
+			),
 			(annotated) =>
 				lowerComposed(annotated, {
 					names: { ...b.names, suffixed: b.texts },

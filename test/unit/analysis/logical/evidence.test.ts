@@ -157,6 +157,12 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRoote
 		],
 		kills: [
 			{
+				file: "packages/engine/src/logical/attach.ts",
+				original: "\t\tif (!contextAdmits(env.context, fact.context)) {",
+				replacement: "\t\tif (false) {",
+				why: "A containment admitted whatever its context: inside a transaction a containment checked at COMMIT delivers its bare child as one, which a row the transaction wrote and the judge has yet to meet leaves with none."
+			},
+			{
 				file: "packages/engine/src/ir/expr.ts",
 				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
 				replacement: `\t\t\treturn inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : undefined`,

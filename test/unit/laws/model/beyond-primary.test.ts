@@ -111,7 +111,7 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 					/** K holds its key alone and references nothing, so no reference into it is replaceable or on a cycle. */
 					const immediate = e.to.relation === "K"
 					assert.equal(
-						model.immediate.has(e.law),
+						Arr.every(e.laws, (l) => model.immediate.has(l)),
 						immediate,
 						`the containment of ${e.from.relation} in ${e.to.relation} is immediate exactly when it is into K`
 					)

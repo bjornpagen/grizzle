@@ -534,6 +534,7 @@ export class KeyKernel {
 			case "separated":
 				return [...zipped(rule.arms, arms), ...this.#separationParts(arms, rule.separations)]
 			case "declared":
+			case "contained":
 			case "viewAlternative":
 			case "fixed":
 			case "correlated":
@@ -790,6 +791,24 @@ export class KeyKernel {
 		switch (r.rule) {
 			case "declared":
 				return this.#declared(n, d, r)
+			case "contained": {
+				if (n.kind !== "Base") {
+					return ["a contained dependency outside a Base"]
+				}
+				const stamped = Arr.some(
+					n.determined,
+					(c) =>
+						sameSet(c.by, d.from) &&
+						sameSet(c.fields, d.to) &&
+						Arr.some(r.premises, (q) => samePremise(q, keyPremise(c.target, c.key, c.primary))) &&
+						Arr.some(r.premises, (q) => q.kind === "law")
+				)
+				return stamped
+					? []
+					: [
+							"no containment the Base's relation declares gives the dependency on its target's key and its laws"
+						]
+			}
 			case "viewAlternative": {
 				const alternatives =
 					n.kind === "Base" && n.relationKind !== "relation" && this.#env.keyedViews
@@ -1059,18 +1078,6 @@ export class KeyKernel {
 		if (!within(heading, d.to)) {
 			return ["a declared key determining less than the row"]
 		}
-		const premise = (relation: string, fields: KeySet, primary: boolean): Premise =>
-			primary
-				? {
-						kind: "constraint",
-						constraint: identifierOf(identity.primaryKey(relation)),
-						constraintKind: "primaryKey"
-					}
-				: {
-						kind: "constraint",
-						constraint: identifierOf(identity.key(relation, fields)),
-						constraintKind: "unique"
-					}
 		const premisesAre = (
 			expected: ReadonlyArray<Premise>,
 			context: EvidenceContext
@@ -1089,7 +1096,7 @@ export class KeyKernel {
 			const key = Option.isNone(at) ? undefined : keys[at.value]
 			return key === undefined || Option.isNone(at)
 				? ["not a declared key of the relation"]
-				: premisesAre([premise(n.relation, key, at.value === 0)], "immediate")
+				: premisesAre([keyPremise(n.relation, key, at.value === 0)], "immediate")
 		}
 		if (n.kind === "Base") {
 			const view = Option.getOrUndefined(
@@ -1105,7 +1112,7 @@ export class KeyKernel {
 			const key = Option.isNone(at) ? undefined : keys[at.value]
 			return key === undefined || Option.isNone(at)
 				? ["not a key of the delta's relation"]
-				: premisesAre([premise(n.relation, key, at.value === 0)], "immediate")
+				: premisesAre([keyPremise(n.relation, key, at.value === 0)], "immediate")
 		}
 		return [`a declared key on a ${n.kind}`]
 	}
@@ -1407,6 +1414,7 @@ export class KeyKernel {
 					? this.#equalChain(r.input, n.input, x, y)
 					: ["an equality through a group's columns outside its key"]
 			case "declared":
+			case "contained":
 			case "viewAlternative":
 			case "fixed":
 			case "correlated":
@@ -1679,6 +1687,7 @@ export class KeyKernel {
 				return this.#carried(n, first, n.kind === "Union" ? armsOf(n)[0] : undefined, column)
 			}
 			case "declared":
+			case "contained":
 			case "viewAlternative":
 			case "generated":
 			case "group":
@@ -1762,6 +1771,7 @@ export class KeyKernel {
 				const r = s.rule
 				switch (r.rule) {
 					case "declared":
+					case "contained":
 					case "viewAlternative":
 						Arr.forEach(r.premises, addPremise)
 						contexts.push(r.context)

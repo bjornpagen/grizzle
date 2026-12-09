@@ -159,7 +159,9 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 								k.note("a judged containment across units into a mutable target")
 							}
 						}
-						for (const e of Arr.filter(theory.evidence.containments, (e) => e.law === law.id)) {
+						for (const e of Arr.filter(theory.evidence.containments, (e) =>
+							e.laws.includes(law.id)
+						)) {
 							assert.equal(e.context, "committedSnapshot", `the ${of} containment holds at COMMIT`)
 							k.note("the evidence of a judged containment")
 						}
@@ -174,7 +176,9 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 							k.note("a native plain containment into a superkey")
 							break
 						case "into whole":
-							for (const e of Arr.filter(theory.evidence.containments, (e) => e.law === law.id)) {
+							for (const e of Arr.filter(theory.evidence.containments, (e) =>
+								e.laws.includes(law.id)
+							)) {
 								assert.equal(
 									e.context,
 									"immediate",
@@ -221,7 +225,7 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 					k.note("the existence evidence of a judged containment")
 				}
 				assertThat(
-					Arr.map(theory.evidence.containments, (e) => String(e.law)),
+					Arr.map(theory.evidence.containments, (e) => String(e.laws[0])),
 					multisetOf([
 						...Arr.map(evidenced, (of) => String(lawOf(theory.laws, of).id)),
 						...Arr.map(judged, (law) => String(law.id))

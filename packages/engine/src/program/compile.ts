@@ -25,7 +25,7 @@ import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import {
 	analyzeLogical,
 	keptNodes,
-	queryEvidence,
+	type LogicalEnv,
 	SharedAnalyses
 } from "#compiler/logical/annotate.ts"
 import type { ProgramDelivery } from "#compiler/lower/conservative/types.ts"
@@ -304,15 +304,14 @@ export const compileQuery = (
 		...checkedQuery.value,
 		params: sourcedParams(params.value, options.source)
 	}
-	const analyzed = analyzeLogical(
-		checked.dag,
-		{
-			context,
-			containments: artifacts.laws.theory.evidence.containments,
-			keyedViews: true
-		},
-		keptNodes([])
-	)
+	/** The evidence the read is judged and lowered under: its context and the theory's containments, read and write
+	 * alike (write/frontend/compile.ts transactionEvidence), so the analyses after each rewrite state what it does. */
+	const evidence: LogicalEnv = {
+		context,
+		containments: artifacts.laws.theory.evidence.containments,
+		keyedViews: true
+	}
+	const analyzed = analyzeLogical(checked.dag, evidence, keptNodes([]))
 	if (!analyzed.ok) {
 		return analyzed
 	}
@@ -338,9 +337,9 @@ export const compileQuery = (
 		imports,
 		member: "a served read"
 	})
-	/** The query as the optimized lowering takes it (optimizedInput), annotated under the query's evidence, the checker's
-	 * with the keys of the views it reads (logical/annotate.ts queryEvidence), through a store of its own. */
-	const rewritten = optimizedInput(served, new SharedAnalyses(queryEvidence, () => true))
+	/** The query as the optimized lowering takes it (optimizedInput), annotated under the read's evidence, through a store
+	 * of its own. */
+	const rewritten = optimizedInput(served, new SharedAnalyses(evidence, () => true))
 	if (!rewritten.ok) {
 		return rewritten
 	}

@@ -10,7 +10,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput } from "#compiler/lower/conservative/types.ts"
 import {
@@ -81,11 +81,14 @@ export const lowered = (schemaValue: FixtureSchema, read: unknown): Lowered => {
 	if (!conservative.ok) {
 		return { kind: "refused before" }
 	}
+	const catalog = evidenceCatalog(artifacts)
 	const optimizing = succeeded(
-		optimizedInput(checked.value, new SharedAnalyses(queryEvidence, () => true))
+		optimizedInput(
+			checked.value,
+			new SharedAnalyses(loweringEvidence("snapshot", catalog), () => true)
+		)
 	)
 	const rewritten = optimizing.query
-	const catalog = evidenceCatalog(artifacts)
 	const optimized = lowerOptimized(optimizing, {
 		binding: costChosen,
 		names: artifacts.names,

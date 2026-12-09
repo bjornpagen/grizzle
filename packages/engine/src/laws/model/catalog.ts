@@ -29,7 +29,7 @@ export const existenceConstraints = (
 							from,
 							to: defined(c.to.fields[i], "a containment pairs its fields one for one")
 						})),
-						laws: [c.law],
+						laws: c.laws,
 						context: c.context
 					}
 				]

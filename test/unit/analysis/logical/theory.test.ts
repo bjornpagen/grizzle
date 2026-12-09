@@ -471,22 +471,22 @@ export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmen
 						}
 						assert.equal(
 							k.context,
-							Arr.some(named, (n) => n === k.law) ? "immediate" : "committedSnapshot",
+							Arr.some(named, (n) => k.laws.includes(n)) ? "immediate" : "committedSnapshot",
 							k.from.relation
 						)
 					}
 					assertThat(
 						Arr.map(
 							Arr.filter(t.evidence.containments, (k) => contextAdmits("transaction", k.context)),
-							(k) => k.law
+							(k) => k.laws[0]
 						),
 						setOf(
 							Arr.map(
 								Arr.filter(
 									t.evidence.containments,
-									(k) => intoClosed(k) || Arr.some(named, (n) => n === k.law)
+									(k) => intoClosed(k) || Arr.some(named, (n) => k.laws.includes(n))
 								),
-								(k) => k.law
+								(k) => k.laws[0]
 							)
 						)
 					)

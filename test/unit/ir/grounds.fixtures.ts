@@ -315,6 +315,7 @@ export const walkedGrounds = (proof: KeyProof): OracleGrounds => {
 	const ofRule = (rule: Rule): void => {
 		switch (rule.rule) {
 			case "declared":
+			case "contained":
 			case "viewAlternative":
 				contexts.push(rule.context)
 				for (const premise of rule.premises) {
@@ -404,6 +405,7 @@ export const derivationHoldsPremise = (at: Implication): boolean => {
 			const rule = step.rule
 			switch (rule.rule) {
 				case "declared":
+				case "contained":
 				case "viewAlternative":
 					if (rule.premises.length > 0) {
 						return true

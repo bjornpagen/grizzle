@@ -12,7 +12,7 @@ import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { deliveredTypes } from "#compiler/lower/conservative/delivered-types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type {
@@ -66,11 +66,12 @@ interface DefinitionOptions extends StoredDefinitionOptions {
 }
 
 /**
- * A store definitions are annotated through (DefinitionOptions `analyses`), under the evidence a view's keys give
- * (logical/annotate.ts queryEvidence): made by the compile that lowers them and dropped with it.
+ * A store definitions are annotated through (DefinitionOptions `analyses`), under the evidence they lower under
+ * (logical/annotate.ts loweringEvidence), in the transaction a definition runs in, `catalog`'s containments: made by the
+ * compile that lowers them and dropped with it.
  */
-export const definitionAnalyses = (): SharedAnalyses =>
-	new SharedAnalyses(queryEvidence, () => true)
+export const definitionAnalyses = (catalog: EvidenceCatalog): SharedAnalyses =>
+	new SharedAnalyses(loweringEvidence("transaction", catalog), () => true)
 
 export interface LoweredDefinition {
 	/** The view's defining SELECT: its output columns, position by position, are `heading`. */
@@ -298,7 +299,7 @@ export const lowerDefinition = (
 	query: RowsQuery,
 	options: StoredDefinitionOptions
 ): Result.Result<LoweredDefinition, CompileError> =>
-	loweredDefinition(relation, query, { ...options, analyses: definitionAnalyses() })
+	loweredDefinition(relation, query, { ...options, analyses: definitionAnalyses(options.catalog) })
 
 /**
  * A query entry's definition lowered as its role's view reads it (lowerDefinition), the one lowering of it: over the

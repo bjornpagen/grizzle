@@ -1,7 +1,8 @@
 import { sameMembers } from "@bjornpagen/grizzle-text/base/array"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { FieldName } from "#compiler/core/field-name.ts"
-import type { NodeId, OccurrenceId } from "#compiler/core/ids.ts"
+import type { LawId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import {
 	contextAdmits,
 	type EvidenceContext,
@@ -40,15 +41,18 @@ import {
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
 /**
- * A containment as the attachment rule reads it, theory/theory.ts ContainmentEvidence without its law: every `from`
- * projection, selection applied, has a matching `to` fact, in `context`. A range coverage law (`coverage`) proves
- * coverage, not scalar existence.
+ * A containment as evidence: every `from` projection, selection applied, has a matching `to` fact, in `context`, on the
+ * laws `laws` (the law that states it, or the declared containments a view's draw rides on). A range coverage law
+ * (`coverage`) proves coverage, not scalar existence. Only a containment between sides of fields selected by literal
+ * conjunctions gives evidence. The attachment rule and a Base's contained dependencies read it
+ * (logical/props.ts containedDependencies).
  */
 export interface ContainmentFact {
 	readonly from: EvidenceSide
 	readonly to: EvidenceSide
 	readonly coverage: boolean
 	readonly context: EvidenceContext
+	readonly laws: NonEmptyReadonlyArray<LawId>
 }
 
 interface AttachEnv {

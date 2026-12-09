@@ -101,7 +101,7 @@ export const aPointReadByTheTextsOfADigestKeyFindsAtMostTheOneReferenceAtThemAnd
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines)\n",
+				original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines),\n",
 				replacement: "",
 				why: "The engine states no generated field's dependency (logical/props.ts logicalPropsOf, Base), so a use's reference by the texts is many rows to it and delivered as a list, not the Option the types state."
 			}

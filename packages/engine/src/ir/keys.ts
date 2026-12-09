@@ -141,6 +141,11 @@ export type Rule =
 			readonly premises: ReadonlyArray<Premise>
 			readonly context: EvidenceContext
 	  }
+	| {
+			readonly rule: "contained"
+			readonly premises: ReadonlyArray<Premise>
+			readonly context: EvidenceContext
+	  }
 	| { readonly rule: "fixed"; readonly witness: FixedWitness }
 	| { readonly rule: "equal"; readonly witness: EqualWitness }
 	| { readonly rule: "correlated"; readonly index: number }
@@ -204,11 +209,18 @@ export interface GeneratedRead {
  * A dependency a declared containment gives the relation it reads (ir/law.ts RelationInfo `determined`): `by`, its
  * fields the containment maps onto a declared key of its target, determine `fields`, every field it maps. Each row's
  * mapped fields are a row of the target, which its key's value names alone, so two rows that agree on `by` agree on
- * `fields`. A side that selects reads some facts alone, and gives none.
+ * `fields`. A side that selects reads some facts alone, and gives none. Its grounds: the containment of `pairs`, each
+ * field of the relation and the field of `target` it equals, and the key `key` of `target`, its primary one where
+ * `primary`, each a premise a reader states it on where the containment's evidence holds (logical/props.ts
+ * containedDependencies).
  */
 export interface ContainedDependency {
 	readonly by: KeySet
 	readonly fields: KeySet
+	readonly target: string
+	readonly pairs: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly key: KeySet
+	readonly primary: boolean
 }
 
 /** A dependency a node states over its heading: `from` determines `to`, by `rule`. */
@@ -633,6 +645,17 @@ export const declaredKey = (
 ): Dependency => dependency(key, heading, { rule: "declared", premises, context })
 
 /**
+ * A Base's contained dependency (ContainedDependency) stated on its grounds: its containment's laws and its target's key,
+ * in the containment's context.
+ */
+export const containedDependency = (
+	by: KeySet,
+	fields: KeySet,
+	premises: ReadonlyArray<Premise>,
+	context: EvidenceContext
+): Dependency => dependency(by, fields, { rule: "contained", premises, context })
+
+/**
  * A view's alternative columns and the key fields they stand for, two minimal keys of one factor, determine each other
  * beside the fields of the factors before it they need, on its definition's grounds: each way, so a Base over the view
  * holds each factor's keys apart from the others'.
@@ -778,6 +801,7 @@ const atMostOneContext = (witness: AtMostOneWitness): EvidenceContext | undefine
 const ruleContext = (rule: Rule): EvidenceContext | undefined => {
 	switch (rule.rule) {
 		case "declared":
+		case "contained":
 		case "viewAlternative":
 			return rule.context
 		case "distinct":
@@ -863,6 +887,7 @@ const carriedBy = (rule: Rule): Carried => {
 				proofs: []
 			}
 		case "declared":
+		case "contained":
 		case "viewAlternative":
 		case "fixed":
 		case "correlated":
@@ -897,6 +922,7 @@ const generationGrounds = (source: GenerationSource): Grounds => {
 const statedPremises = (rule: Rule): ReadonlyArray<Premise> => {
 	switch (rule.rule) {
 		case "declared":
+		case "contained":
 		case "viewAlternative":
 			return rule.premises
 		case "generated":

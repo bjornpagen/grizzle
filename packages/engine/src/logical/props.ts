@@ -13,7 +13,14 @@ import { type Identity, identifierOf, identity } from "#compiler/core/identity.t
 import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
-import { type EvidenceContext, type Premise, strongest } from "#compiler/ir/evidence.ts"
+import {
+	contextAdmits,
+	type EvidenceContext,
+	type Premise,
+	premiseText,
+	strongest,
+	type TemplateContext
+} from "#compiler/ir/evidence.ts"
 import {
 	canonicalPeeled,
 	type EqualityKey,
@@ -25,9 +32,11 @@ import {
 } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
+import type { ContainmentFact } from "#compiler/logical/attach.ts"
 import { pairsOf } from "#compiler/logical/join-condition.ts"
 
 import {
+	containedDependency,
 	type ArmEquality,
 	armsAgree,
 	atMostOneRow,
@@ -427,6 +436,13 @@ export interface PropsEnv {
 	 * no key, and is keyed by its whole heading, as any set is. */
 	readonly keyedViews: boolean
 	/** Where the analysis's searches work (PropsScratch): made with the environment, read one node at a time. */
+	/**
+	 * The containments the analysis's evidence holds (logical/annotate.ts LogicalEnv), each with its laws and context,
+	 * and the execution context they must hold in: a Base states the dependencies its containments give it only where
+	 * its containment's evidence is among them, admitted in `context` (containedDependencies).
+	 */
+	readonly containments: ReadonlyArray<ContainmentFact>
+	readonly context: TemplateContext
 	readonly scratch: PropsScratch
 }
 
@@ -1316,6 +1332,7 @@ const stepSource = (
 			}
 			return { kind: "arms", arms: unionArms(node.groups) }
 		case "declared":
+		case "contained":
 		case "viewAlternative":
 		case "generated":
 		case "group":
@@ -1713,6 +1730,44 @@ const pairedDependencies = (
 		return toLeft.length === 0 ? [] : [pairedKeeps(from, toLeft, derivation(reached, to))]
 	})
 }
+
+/**
+ * The dependencies a Base's declared containments give it (ir/rel.ts Base determined), each stated on its grounds where
+ * they hold: the containment of its pairs from the Base's relation into its target, whole on both sides and no
+ * coverage, among the evidence's containments (PropsEnv `containments`) and admitted in its execution context
+ * (ir/evidence.ts contextAdmits), on that containment's laws and the target key's constraint, in the containment's
+ * context. Inside a transaction a containment the schema checks at COMMIT holds of no row the transaction wrote and
+ * its judge has yet to meet, so a deferred one gives none there.
+ */
+const containedDependencies = (base: ReadingOf<"Base">, env: PropsEnv): ReadonlyArray<Dependency> =>
+	base.determined.flatMap((d) => {
+		const fact = env.containments.find(
+			(f) =>
+				f.from.relation === base.relation &&
+				f.to.relation === d.target &&
+				!f.coverage &&
+				f.from.selection.length === 0 &&
+				f.to.selection.length === 0 &&
+				f.from.fields.length === d.pairs.length &&
+				d.pairs.every((p) =>
+					f.from.fields.some((field, i) => field === p.from && f.to.fields[i] === p.to)
+				) &&
+				contextAdmits(env.context, f.context)
+		)
+		return fact === undefined
+			? []
+			: [
+					containedDependency(
+						d.by,
+						d.fields,
+						[
+							...fact.laws.map((law): Premise => ({ kind: "law", law })),
+							storedKeyPremise(d.target, d.key, d.primary)
+						],
+						strongest(["immediate", fact.context])
+					)
+				]
+	})
 
 /**
  * The equalities a semi-join carries from its right by its pairs: two left columns the condition pairs with right
@@ -2939,7 +2994,11 @@ const keysText = (keys: ReadonlyArray<KeySet>): string =>
  * relation, the kind of it, its heading's columns, the keys it is read by, a stored relation's generated fields with
  * what each reads, and whether the view's own keys are admitted.
  */
-const baseText = (reading: ReadingOf<"Base">, env: PropsEnv): string =>
+const baseText = (
+	reading: ReadingOf<"Base">,
+	env: PropsEnv,
+	contained: ReadonlyArray<Dependency>
+): string =>
 	[
 		reading.relation,
 		reading.relationKind,
@@ -2949,7 +3008,19 @@ const baseText = (reading: ReadingOf<"Base">, env: PropsEnv): string =>
 			? keysText(reading.generated.map((g) => [g.field, ...g.reads]))
 			: env.keyedViews
 				? "viewed"
-				: "unviewed"
+				: "unviewed",
+		contained
+			.map((d) =>
+				d.rule.rule === "contained"
+					? [
+							d.from.join("\u0001"),
+							d.to.join("\u0001"),
+							d.rule.context,
+							d.rule.premises.map(premiseText).join("\u0001")
+						].join("\u0002")
+					: ""
+			)
+			.join("\u0003")
 	].join("\u0000")
 
 /** What a Delta's properties are a function of, beside its anchor (its keys): its relation, heading and keys. */
@@ -3036,10 +3107,13 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		case "Base": {
 			const relation = reading.relation
 			const occurrence = reading.occurrence
+			/** What the Base's containments give it under the analysis's evidence, which its memo's text holds. */
+			const contained =
+				reading.relationKind === "relation" ? containedDependencies(reading, env) : []
 			return leafProps(
 				subject,
 				reading.relationKind === "relation" ? reading.primaryKey : reading.view,
-				baseText(reading, env),
+				baseText(reading, env, contained),
 				reading.relationKind === "world"
 					? noneRead
 					: provenanceOver(all, (c) => [
@@ -3057,7 +3131,8 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 										...[reading.primaryKey, ...reading.keys].map((k, i) =>
 											declaredKey(k, all, [storedKeyPremise(relation, k, i === 0)], "immediate")
 										),
-										...reading.generated.map(generationDetermines)
+										...reading.generated.map(generationDetermines),
+										...contained
 									],
 									equal: []
 								}

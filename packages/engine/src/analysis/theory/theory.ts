@@ -153,15 +153,6 @@ interface CheckEvidence {
 }
 
 /**
- * A containment as evidence: every `from` projection, selection applied, has a matching `to` fact. A range coverage law
- * is marked: it proves coverage, not scalar existence. Only a containment between sides of fields selected by literal
- * conjunctions gives evidence.
- */
-interface ContainmentEvidence extends ContainmentFact {
-	readonly law: LawId
-}
-
-/**
  * The two sides of a containment as evidence states them (`EvidenceSide`): each side's fields, and the selectors of its
  * fixed conjuncts, or none when a side has a pred term. A source's selection is read whole, every conjunct fixed, or
  * the containment gives no evidence, since a source read with fewer conjuncts would claim more of its facts than the
@@ -203,7 +194,7 @@ const evidenceSides = (
 interface TheoryEvidence {
 	readonly keys: ReadonlyArray<KeyEvidence>
 	readonly checks: ReadonlyArray<CheckEvidence>
-	readonly containments: ReadonlyArray<ContainmentEvidence>
+	readonly containments: ReadonlyArray<ContainmentFact>
 }
 
 /** An ordinary relation with the law of its primary key. */
@@ -980,7 +971,7 @@ const storedKeyEvidence = (
 const viewContainment = (law: {
 	readonly from: LawSide
 	readonly to: LawSide
-}): Omit<ContainmentEvidence, "law"> | undefined => {
+}): Omit<ContainmentFact, "laws"> | undefined => {
 	const side = (s: LawSide): EvidenceSide | undefined => {
 		const fields = s.selection.conjuncts.length === 0 ? fieldTermsOf(s.terms) : undefined
 		return fields === undefined
@@ -1015,7 +1006,7 @@ export const theoryEvidence = (
 ): TheoryEvidence => {
 	const keys: Array<KeyEvidence> = []
 	const checks: Array<CheckEvidence> = []
-	const containments: Array<ContainmentEvidence> = []
+	const containments: Array<ContainmentFact> = []
 	for (const law of laws) {
 		const d = law.detail
 		switch (d.kind) {
@@ -1037,7 +1028,7 @@ export const theoryEvidence = (
 				const stated = lawOfRule(d.rule)
 				const contained = stated.kind === "contained" ? viewContainment(stated) : undefined
 				if (contained !== undefined) {
-					containments.push({ ...contained, law: law.id })
+					containments.push({ ...contained, laws: [law.id] })
 				}
 				break
 			}
@@ -1048,7 +1039,7 @@ export const theoryEvidence = (
 				const sides = evidenceSides(d.from, d.to)
 				if (sides !== undefined) {
 					containments.push({
-						law: law.id,
+						laws: [law.id],
 						from: sides.from,
 						to: sides.to,
 						coverage: d.pairing.kind === "range",

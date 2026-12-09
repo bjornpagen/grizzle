@@ -54,6 +54,7 @@ import {
 } from "#test/support/oracle/gen/query.ts"
 
 import {
+	genDetermined,
 	closedIdType,
 	type GenClosed,
 	type GenRelation,
@@ -966,7 +967,7 @@ class GraphQueryBuilder {
 			generated: [],
 			digests: [],
 			unit: [],
-			determined: [],
+			determined: genDetermined(this.schema, relation.value),
 			heading
 		})
 		return { node: id, heading }

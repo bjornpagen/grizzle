@@ -2505,6 +2505,7 @@ const generationSourceShape: S.Shape<GenerationSource> = S.tagged<GenerationSour
 
 const ruleShape: S.Shape<Rule> = S.tagged<Rule>()("rule", {
 	declared: S.struct({ premises: S.array(premiseShape), context: evidenceContextShape }),
+	contained: S.struct({ premises: S.array(premiseShape), context: evidenceContextShape }),
 	fixed: S.struct({ witness: fixedWitnessShape }),
 	equal: S.struct({ witness: equalWitnessShape }),
 	correlated: S.struct({ index: S.nonNegativeInteger }),
@@ -2664,9 +2665,17 @@ const baseFields = {
 	keys: S.array(S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "key columns"))
 } as const
 
-/** A Base's dependencies (ir/rel.ts Base determined): each its determining fields and the fields they determine. */
+/** A Base's dependencies (ir/rel.ts Base determined): each its determining fields, the fields they determine, and its
+ * grounds, the containment's target and pairs and the target's key. */
 const determinedShape = S.array(
-	S.struct({ by: S.array(fieldNameShape), fields: S.array(fieldNameShape) })
+	S.struct({
+		by: S.array(fieldNameShape),
+		fields: S.array(fieldNameShape),
+		target: S.nonEmptyString,
+		pairs: S.array(S.struct({ from: fieldNameShape, to: fieldNameShape })),
+		key: S.array(fieldNameShape),
+		primary: S.boolean
+	})
 )
 
 const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {

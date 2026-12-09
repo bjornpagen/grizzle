@@ -81,18 +81,20 @@ const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<Fiel
  * key whose every field it maps onto, the fields mapped onto the key determine every field it maps, since two rows that
  * agree on them map to one row of the target, which its key's value names alone; none where it maps the key alone.
  */
-const containmentDependencies = (
+export const containmentDependencies = (
+	target: string,
 	pairs: ReadonlyArray<FieldContainment["pairs"][number]>,
 	keys: ReadonlyArray<ReadonlyArray<FieldName>>
 ): ReadonlyArray<ContainedDependency> =>
-	keys.flatMap((key) => {
+	keys.flatMap((key, i) => {
 		const by = key.flatMap((f) => pairs.flatMap((p) => (p.to === f ? [p.from] : [])))
 		return by.length === key.length && pairs.length > by.length
-			? [{ by, fields: pairs.map((p) => p.from) }]
+			? [{ by, fields: pairs.map((p) => p.from), target, pairs, key, primary: i === 0 }]
 			: []
 	})
 
-/** The declared keys of the ordinary relation `name` of `owned`, each its fields; none for any other relation. */
+/** The declared keys of the ordinary relation `name` of `owned`, each its fields, its primary key first; none for any
+ * other relation. */
 const keysOf = (owned: Owned, name: string): ReadonlyArray<ReadonlyArray<FieldName>> => {
 	const relation = owned.relations[name]
 	return relation?.kind === "relation" ? relation.keys.map((k) => k.fields) : []
@@ -111,7 +113,9 @@ export const declaredDependencies = (
 			([relation, containments]) =>
 				[
 					relation,
-					containments.flatMap((c) => containmentDependencies(c.pairs, keysOf(schema.owned, c.to)))
+					containments.flatMap((c) =>
+						containmentDependencies(c.to, c.pairs, keysOf(schema.owned, c.to))
+					)
 				] as const
 		)
 	)
@@ -388,7 +392,7 @@ export const viewDependencies = (
 	root: RelNode
 ): ReadonlyArray<ContainedDependency> =>
 	viewDraws(schema, root).flatMap((d) =>
-		containmentDependencies(drawnPairs(d), keysOf(schema.owned, d.relation))
+		containmentDependencies(d.relation, drawnPairs(d), keysOf(schema.owned, d.relation))
 	)
 
 /**

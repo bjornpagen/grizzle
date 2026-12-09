@@ -212,7 +212,7 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines)\n",
+				original: "\t\t\t\t\t\t\t\t\t\t...reading.generated.map(generationDetermines),\n",
 				replacement: "",
 				why: "A Base states no generated field's dependency (logical/props.ts logicalPropsOf, Base): the texts a key's digests read are no key."
 			},

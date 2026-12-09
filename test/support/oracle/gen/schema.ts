@@ -12,12 +12,14 @@ import {
 import { exact, set } from "@bjornpagen/testing/oracle"
 import { fullSwarm, keep, type Swarm, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { containmentDependencies } from "#compiler/analysis/derived/drawn.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
 import { declaredNaming, type FieldDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import type { ContainedDependency } from "#compiler/ir/keys.ts"
 import { noSpellings } from "#compiler/ir/pattern.ts"
 import type { Heading, KeySet } from "#compiler/ir/rel.ts"
 import { type ScalarType, sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
@@ -690,3 +692,29 @@ export const containmentFrom = (
 	relation: string
 ): Option.Option<GenContainment> =>
 	Arr.findFirst(schema.containments, (c) => c.from.relation === relation)
+
+/**
+ * The dependencies a generated relation's containments give it, as the checker stamps them on its Base
+ * (analysis/schema.ts, ir/law.ts RelationInfo `determined`): each containment from it onto a relation of the schema,
+ * paired field by field, gives what its pairs give over each of the target's declared keys, its primary key first
+ * (analysis/derived/drawn.ts containmentDependencies).
+ */
+export const genDetermined = (
+	schema: GenSchema,
+	relation: GenRelation
+): ReadonlyArray<ContainedDependency> =>
+	Arr.flatMap(schema.containments, (c) => {
+		const target = Option.getOrUndefined(
+			Arr.findFirst(schema.relations, (r) => r.name === c.to.relation)
+		)
+		return c.from.relation !== relation.name || target === undefined
+			? []
+			: containmentDependencies(
+					target.name,
+					Arr.flatMap(c.from.fields, (from, i) => {
+						const to = c.to.fields[i]
+						return to === undefined ? [] : [{ from, to }]
+					}),
+					[target.primaryKey, ...target.keys]
+				)
+	})
