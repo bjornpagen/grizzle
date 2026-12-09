@@ -843,8 +843,8 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 			kills: [
 				{
 					file: "packages/engine/src/ir/shape.ts",
-					original: "\t\t\tif (length > 1) {",
-					replacement: "\t\t\tif (length > 2) {",
+					original: "\t\t\tif (read.items.length > 1) {",
+					replacement: "\t\t\tif (read.items.length > 2) {",
 					why: "A description over two bases is decoded as one over its first, the second dropped, and owned; the two-bases structure's refusal fails."
 				}
 			]

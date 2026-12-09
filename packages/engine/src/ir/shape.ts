@@ -392,16 +392,17 @@ const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown
 }
 
 /**
- * A caller's plain object, read once: a fresh copy of its own string-keyed properties in key order, and whether it
- * holds a symbol key. Decoding reads only the copy, so the caller's code runs here and nowhere else; the object itself
- * (`container`) stands on the path, for the cycle check.
+ * A caller's plain object, read once: a fresh copy of its own string-keyed properties in key order. Decoding reads only
+ * the copy, so the caller's code runs here and nowhere else; the object itself (`container`) stands on the path, for
+ * the cycle check. A symbol key is no member of a Description, whatever decoder reads the object: the host's builders
+ * mark the values they make under symbols of their own (core/phantom.ts builtMark), which the copy leaves out, for
+ * every object decoder alike.
  */
 type ObjectRead =
 	| {
 			readonly kind: "object"
 			readonly container: object
 			readonly copy: Readonly<Record<string, unknown>>
-			readonly symbols: boolean
 	  }
 	| { readonly kind: "other" }
 
@@ -414,12 +415,7 @@ const readObject = (value: unknown, path: DecodePath): ObjectRead =>
 		for (const key of Object.keys(value)) {
 			setOwn(copy, key, value[key])
 		}
-		return {
-			kind: "object",
-			container: value,
-			copy,
-			symbols: Object.getOwnPropertySymbols(value).length > 0
-		}
+		return { kind: "object", container: value, copy }
 	})
 
 /** A caller's array, read once: its items in order, or the first hole, or no array. */
@@ -676,17 +672,27 @@ function* itemsOf<A>(
 	return Object.freeze(out)
 }
 
+/** A caller's array read once (readArray), refused where it is none or holds a hole: its container and its items. */
+const arrayRead = (
+	value: unknown,
+	path: DecodePath
+): Extract<ArrayRead, { readonly kind: "array" }> => {
+	const read = readArray(value, path)
+	switch (read.kind) {
+		case "other":
+			return refuseAtPath(path, `an array, not ${describe(value, path)}`)
+		case "hole":
+			return refuseAt(path, read.at, "an array element, not a hole")
+		case "array":
+			return read
+	}
+}
+
 /** The array decoders below are built from these parts, which plain completes once, at the outside. */
 const arrayOf = <A>(item: Shape<A>): ShapeParts<ReadonlyArray<A>> => ({
 	expected: `an array of ${item.expected}`,
 	parse: function* (value, path) {
-		const read = readArray(value, path)
-		if (read.kind === "other") {
-			return refuseAtPath(path, `an array, not ${describe(value, path)}`)
-		}
-		if (read.kind === "hole") {
-			return refuseAt(path, read.at, "an array element, not a hole")
-		}
+		const read = arrayRead(value, path)
 		return yield* within(read.container, path, itemsOf(item, read.items, path))
 	}
 })
@@ -780,24 +786,24 @@ export const nonEmptyArray = <A>(item: Shape<A>): Shape<readonly [A, ...Array<A>
 	plain(nonEmptyOf(arrayOf(item), `a nonempty array of ${item.expected}`, "a nonempty array"))
 
 /**
- * An array of exactly `n` items, built into its tuple by `of`: a count other than `n` is refused before any item is
- * decoded.
+ * An array of exactly `n` items, built into its tuple by `of`: the caller's array read once (arrayRead), and a count
+ * other than `n` refused before any item is decoded.
  */
 const sized = <A, T>(
 	item: Shape<A>,
 	n: number,
 	of: (items: ReadonlyArray<A>) => T | undefined
 ): Shape<T> => {
-	const inner = arrayOf(item)
 	const expected = n === 0 ? "an empty array" : `an array of exactly ${n} ${item.expected}`
 	return plain({
 		expected,
 		parse: function* (value, path) {
-			const length = readAt(path, () => (Array.isArray(value) ? value.length : n))
-			if (length !== n) {
-				return refuseAtPath(path, `${expected}, not ${length}`)
+			const read = arrayRead(value, path)
+			if (read.items.length !== n) {
+				return refuseAtPath(path, `${expected}, not ${read.items.length}`)
 			}
-			return of(yield* inner.parse(value, path)) ?? refuseAtPath(path, expected)
+			const items = yield* within(read.container, path, itemsOf(item, read.items, path))
+			return of(items) ?? refuseAtPath(path, expected)
 		}
 	})
 }
@@ -807,20 +813,19 @@ const noItems: readonly [] = Object.freeze([] as const)
 export const empty = <A>(item: Shape<A>): Shape<readonly []> => sized(item, 0, () => noItems)
 
 /**
- * An array of at most one item, built into its tuple: an empty array, or one item; a count above one is refused before
- * any item is decoded.
+ * An array of at most one item, built into its tuple: an empty array, or one item; the caller's array read once
+ * (arrayRead), and a count above one refused before any item is decoded.
  */
 export const atMostOne = <A>(item: Shape<A>): Shape<readonly [] | readonly [A]> => {
-	const inner = arrayOf(item)
 	const expected = `an array of at most one ${item.expected}`
 	return plain({
 		expected,
 		parse: function* (value, path) {
-			const length = readAt(path, () => (Array.isArray(value) ? value.length : 0))
-			if (length > 1) {
-				return refuseAtPath(path, `${expected}, not ${length}`)
+			const read = arrayRead(value, path)
+			if (read.items.length > 1) {
+				return refuseAtPath(path, `${expected}, not ${read.items.length}`)
 			}
-			const [a] = yield* inner.parse(value, path)
+			const [a] = yield* within(read.container, path, itemsOf(item, read.items, path))
 			return a === undefined ? noItems : Object.freeze([a] as const)
 		}
 	})
@@ -1068,9 +1073,6 @@ const structShape = <S>(
 		const object = readObject(value, path)
 		if (object.kind === "other") {
 			return refuseAtPath(path, `a plain object, not ${describe(value, path)}`)
-		}
-		if (object.symbols) {
-			refuseAtPath(path, "an object without symbol keys")
 		}
 		checkStructKeys(parts, object.copy, path, undefined)
 		return Object.freeze(yield* within(object.container, path, read(object.copy, path, undefined)))

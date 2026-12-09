@@ -152,12 +152,11 @@ class Instance {
 
 /**
  * One way to break a live value at one site, and what the decode must answer: a refusal at a path, or, for a symbol
- * key on the tagged root, which a copy of its string keys drops, the live value's decode.
+ * key, which no decoder reads (ir/shape.ts readObject), the live value's decode.
  */
 export type Break =
 	| "null"
 	| "unknown key"
-	| "symbol key refused"
 	| "symbol key passed over"
 	| "hole"
 	| "unknown tag"
@@ -197,9 +196,9 @@ export const breaksOf = (live: unknown): ReadonlyArray<Arr.NonEmptyReadonlyArray
 			outcome: refusedAt([...path, "y"])
 		})),
 		Arr.map(objects, ({ path, member }) => ({
-			break: path.length === 0 ? "symbol key passed over" : "symbol key refused",
+			break: "symbol key passed over",
 			value: replaced(path, { ...member, [Symbol("s")]: 1 }),
-			outcome: path.length === 0 ? { kind: "passed over" } : refusedAt(path)
+			outcome: { kind: "passed over" }
 		})),
 		Arr.map(arrays, ({ path, member }) => {
 			const holed: Array<unknown> = [...member]
@@ -560,7 +559,6 @@ const breakAt =
 export const breakSketches: Aimed<BreakSketch, Break> = aimed(breakSketchGen, {
 	null: breakAt("null"),
 	"unknown key": breakAt("unknown key"),
-	"symbol key refused": breakAt("symbol key refused"),
 	"symbol key passed over": breakAt("symbol key passed over"),
 	hole: breakAt("hole"),
 	"unknown tag": breakAt("unknown tag"),

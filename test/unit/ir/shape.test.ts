@@ -125,7 +125,7 @@ export const shapesDecodeALiveValueIntoAnEqualFreshCopyAndRefuseOneBrokenAtOneSi
 				token: ReplayToken(
 					"test/unit/ir/shape.test.ts#shapesDecodeALiveValueIntoAnEqualFreshCopyAndRefuseOneBrokenAtOneSiteNamingThatSite:-:1.1.1.1.1.0.eg5.pa8"
 				),
-				reason: "symbol key refused",
+				reason: "symbol key passed over, at a nested member",
 				since: "2026-10-29"
 			},
 			{
