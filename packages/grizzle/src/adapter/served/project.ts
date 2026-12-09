@@ -2,6 +2,7 @@ import { Array as Arr, Order, Record as Rec, Result } from "effect"
 import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
+import { servedPageOf } from "#adapter/served/forms.ts"
 import type { LayerRole } from "#adapter/served/login.ts"
 import { refusalsOf as servedRefusals } from "#adapter/served/refusals.ts"
 import { type LawsAbove, lawsAbove } from "#adapter/witness/keylaw.ts"
@@ -141,7 +142,7 @@ const readOf = (
 	key: (template: QueryTemplate) => ServedKey,
 	resolve: IndexResolver
 ): Result.Result<ServedRead, CompileError> => {
-	const { compiled } = form.bound.compiled
+	const { compiled } = form
 	return Result.map(toResult(readAdvice(compiled.template, resolve)), (advice) =>
 		servedRead(
 			compiled.template,
@@ -194,8 +195,8 @@ const variantsOf = (
 }
 
 /**
- * One workload member of a role, served: a read's and a key's read, a paged read's read beside the page its runtime was
- * served from (served/forms.ts pageTemplateFor), its rows keyed by the page's order, and a ChangeSet's variants. A read
+ * One workload member of a role, served: a read's and a key's read, a paged read's read beside its page, served under
+ * the advice the installation gives its plans and on its read's delivered spine, its rows keyed by the page's order, and a ChangeSet's variants. A read
  * is called as its member is (liveOf): answered, with no footprint, since no change wakes it; or live, woken by its
  * footprint, the workload plan's for its program, among `footprints`, named as installed under `names`.
  */
@@ -232,13 +233,17 @@ const memberOf = (
 				readOf(member.form, liveOf(member.called), templateKey, resolve),
 				(read): ServedMemberForm => ({ name, kind: "key", fields: member.fields, read })
 			)
-		case "paged": {
-			const page = member.form.page.runtime.page
-			return Result.map(
-				readOf(member.form, liveOf(member.called), () => pageKey(page), resolve),
-				(read): ServedMemberForm => ({ name, kind: "paged", read, page })
-			)
-		}
+		case "paged":
+			return Result.gen(function* () {
+				const page = yield* servedPageOf(
+					member.form.page,
+					member.form.compiled.desc,
+					names.codes,
+					resolve
+				)
+				const read = yield* readOf(member.form, liveOf(member.called), () => pageKey(page), resolve)
+				return { name, kind: "paged", read, page }
+			})
 		case "change":
 			return Result.map(variantsOf(member.variants, resolve), (variants): ServedMemberForm => ({
 				name,
@@ -335,12 +340,9 @@ const memberParams = (member: WorkloadForm): ReadonlyArray<CallerParamDecl> => {
 	switch (member.kind) {
 		case "read":
 		case "key":
-			return member.form.bound.compiled.compiled.template.params
+			return member.form.compiled.template.params
 		case "paged":
-			return [
-				...member.form.bound.compiled.compiled.template.params,
-				...member.form.page.compiled.template.params
-			]
+			return [...member.form.compiled.template.params, ...member.form.page.compiled.template.params]
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.params)
 	}
@@ -356,7 +358,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 		case "read":
 		case "key":
 		case "paged":
-			return member.form.bound.compiled.compiled.template.clocked
+			return member.form.compiled.template.clocked
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.clocked)
 	}

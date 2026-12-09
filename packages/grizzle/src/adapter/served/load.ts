@@ -406,7 +406,17 @@ const loadMember = (
 	}
 }
 
-/** One role of the login, loaded under the file's above laws, the PostgreSQL role it enters `installed`. */
+/** A member of a served file whose forms do not bind as a layer loads it: its role, its program and the refusal. */
+export interface UnboundMember {
+	readonly role: string
+	readonly program: string
+	readonly error: CompileError
+}
+
+/**
+ * One role of the login, loaded under the file's above laws, the PostgreSQL role it enters `installed`: a member whose
+ * forms do not bind refused at its program (UnboundMember).
+ */
 const loadRole = (
 	role: ServedRoleForm,
 	installed: string,
@@ -415,12 +425,17 @@ const loadRole = (
 	codes: Codebook,
 	bind: BindContext,
 	patterns: PatternReads
-): Result.Result<LoadedRole, CompileError> =>
+): Result.Result<LoadedRole, UnboundMember> =>
 	Result.gen(function* () {
 		const witness = servedWitness(role.refusals, file.above, codes)
 		const members: Array<LoadedMember> = []
 		for (const member of role.members) {
-			members.push(yield* loadMember(member, witness, closed, codes, bind, patterns))
+			members.push(
+				yield* Result.mapError(
+					loadMember(member, witness, closed, codes, bind, patterns),
+					(error): UnboundMember => ({ role: role.name, program: member.name, error })
+				)
+			)
 		}
 		return {
 			name: role.name,
@@ -458,6 +473,46 @@ const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, Op
 }
 
 /**
+ * Every role of `file`, loaded in its order (loadRole), each installed under `installed`, the codebook of the file's own
+ * rosters and the bind context of its codes: a member whose forms do not bind refused by `refused`.
+ */
+const rolesOf = <E>(
+	file: ServedFile,
+	installed: (stem: string) => Result.Result<string, E>,
+	refused: (member: UnboundMember) => E
+): Result.Result<Arr.NonEmptyReadonlyArray<LoadedRole>, E> =>
+	Result.gen(function* () {
+		const codes = rosterCodebook(file.rosters)
+		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
+		const patterns = ServedPatterns.of(file.matchers)
+		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
+		const closed = closedTableOf(file.closed)
+		const [first, ...rest] = file.roles
+		const loaded = (served: ServedRoleForm) =>
+			Result.flatMap(installed(served.installed), (role) =>
+				Result.mapError(loadRole(served, role, file, closed, codes, bind, patterns), refused)
+			)
+		const head = yield* loaded(first)
+		const roles: Arr.NonEmptyArray<LoadedRole> = [head]
+		for (const served of rest) {
+			const next = yield* loaded(served)
+			roles.push(next)
+		}
+		return roles
+	})
+
+/**
+ * Whether every form `file` holds binds as a layer loads it (rolesOf, its roles at their stems): the compile's check of
+ * the served file it projects, the one binding of its decoders to its programs' layouts beside a layer's own load, a
+ * member whose forms do not bind its UnboundMember.
+ */
+export const servedFileBinds = (file: ServedFile): Result.Result<void, UnboundMember> =>
+	Result.map(
+		rolesOf(file, Result.succeed, (unbound) => unbound),
+		() => undefined
+	)
+
+/**
  * The served login a layer serves, loaded from its file as its served login read it (served/json.ts servedFile), for the
  * login named `name`, its roles installed in the role space `roles`, its DbConfig's: refused at stage config when the
  * file is another login's, or a role it names takes past PostgreSQL's identifier limit under the config's role prefix;
@@ -478,24 +533,11 @@ export const loadServed = (
 			)
 		}
 		const role = yield* installedRole(roles, file.role)
-		const codes = rosterCodebook(file.rosters)
-		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
-		const patterns = ServedPatterns.of(file.matchers)
-		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
-		const closed = closedTableOf(file.closed)
-		const [first, ...rest] = file.roles
-		const loaded = (served: ServedRoleForm) =>
-			Result.flatMap(installedRole(roles, served.installed), (installed) =>
-				Result.mapError(
-					loadRole(served, installed, file, closed, codes, bind, patterns),
-					(reason) => new OpenError({ reason })
-				)
-			)
-		const head = yield* loaded(first)
-		const loadedRoles: Arr.NonEmptyArray<LoadedRole> = [head]
-		for (const served of rest) {
-			loadedRoles.push(yield* loaded(served))
-		}
+		const loadedRoles = yield* rolesOf(
+			file,
+			(stem) => installedRole(roles, stem),
+			(refused) => new OpenError({ reason: refused.error })
+		)
 		return {
 			login: file.login,
 			base: file.base,

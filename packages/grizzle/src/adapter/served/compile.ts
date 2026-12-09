@@ -2,6 +2,7 @@ import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, Option } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
+import { servedFileBinds } from "#adapter/served/load.ts"
 import {
 	artifactsUnder,
 	loginChangesOver,
@@ -60,6 +61,7 @@ import {
 	type UncoveredRead,
 	type UninstalledRole,
 	type RefusedProgram,
+	refusedProgram,
 	type UnsourcedLogin
 } from "#compiler/plan/serve.ts"
 
@@ -243,12 +245,25 @@ const projectionRefusal = (
 		: atLogin(refused)
 
 /**
- * The served file a login's compile projects (adapter/served/project.ts servedFileOf): what generate writes and an
- * application's DbLayer serves, so a live read whose footprint its snapshot's live source does not decode is refused,
+ * The served file a login's compile projects (adapter/served/project.ts servedFileOf), checked to bind as a layer
+ * loads it (load.ts servedFileBinds, a member whose forms do not bind refused at its program): what generate writes and
+ * an application's DbLayer serves, so a live read whose footprint its snapshot's live source does not decode is refused,
  * and an answered one, which no change wakes, needs none of it.
  */
 export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFile, ServedRefusal> =>
-	servedFileOf(compiled).pipe(Effect.fromResult, Effect.mapError(projectionRefusal))
+	Effect.gen(function* () {
+		const file = yield* servedFileOf(compiled).pipe(
+			Effect.fromResult,
+			Effect.mapError(projectionRefusal)
+		)
+		yield* servedFileBinds(file).pipe(
+			Effect.fromResult,
+			Effect.mapError((unbound) =>
+				projectionRefusal(refusedProgram(unbound.role, unbound.program)(unbound.error))
+			)
+		)
+		return file
+	})
 
 /** The served file a login's compile projects (`projectedFile`), with its canonical text and its OpenAPI document's. */
 export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {

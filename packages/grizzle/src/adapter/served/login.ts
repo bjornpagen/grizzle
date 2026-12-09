@@ -3,10 +3,9 @@ import { typedContext, type TypedContext } from "#adapter/db/claims.ts"
 import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import { rowOptions } from "#adapter/options.ts"
-import { boundChangeForm, readFormOf, rowsFormOf, runtimeEntry } from "#adapter/served/forms.ts"
+import { readFormOf, rowsFormOf } from "#adapter/served/forms.ts"
 import { installationWitness } from "#adapter/served/refusals.ts"
 import type { RoleBorrows, RoleContext } from "#adapter/served/role.ts"
-import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
@@ -290,163 +289,111 @@ export const workloadReach = ({
 
 /**
  * A ChangeSet's variants as its login's change compile made them (program/workload/change.ts loginChanges), each entry
- * with its runtime's entry built over it, under the codes and witness decoding of the role's artifacts and its bind
- * context (served/forms.ts runtimeEntry), and its reads decoder bound to its read-backs' layout: a decoder that cannot
- * bind is the ChangeSet's CompileError. A split's lacking side binds first, the order its variants compiled in.
+ * beside its reads decoder: the compile's static outputs, which the served file's load binds.
  */
-const layerVariants = (
-	role: RoleContext,
-	witness: InstallationWitness,
-	variants: ServableVariants<InstalledSource>
-): Result.Result<ChangeVariants, CompileError> => {
-	if (variants.kind === "form") {
-		return Result.flatMap(
-			runtimeEntry(variants.entry, role.artifacts.names.codes, witness, role.bind, role.resolve),
-			(entry) =>
-				Result.map(boundChangeForm(entry, variants.decoder), (form): ChangeVariants => ({
-					kind: "form",
-					form
-				}))
-		)
+const changeVariants = (variants: ServableVariants<InstalledSource>): ChangeVariants => {
+	switch (variants.kind) {
+		case "form":
+			return { kind: "form", form: { entry: variants.entry, decoder: variants.decoder } }
+		case "split":
+			return {
+				kind: "split",
+				context: variants.context,
+				holding: changeVariants(variants.holding),
+				lacking: changeVariants(variants.lacking)
+			}
 	}
-	return Result.gen(function* () {
-		const lacking = yield* layerVariants(role, witness, variants.lacking)
-		const holding = yield* layerVariants(role, witness, variants.holding)
-		return { kind: "split", context: variants.context, holding, lacking }
-	})
 }
 
 /**
- * The form of a read member that pages none, projected for `role` from its rows as the login's workload plan compiled
- * them for the role (engine program/workload/compile.ts loginReads): a query's or an ordered query's rows read as its
- * own, a key's as its relation's fact.
+ * The form of a read member that pages none, from its rows as the login's workload plan compiled them for the role
+ * (engine program/workload/compile.ts loginReads): a query's or an ordered query's rows read as its own, a key's as its
+ * relation's fact.
  */
-const rowsMemberForm = (
-	role: RoleContext,
-	member: RowsMember,
-	rows: ReadTemplate
-): Result.Result<WorkloadForm, CompileError> => {
+const rowsMemberForm = (member: RowsMember, rows: ReadTemplate): WorkloadForm => {
 	switch (member.kind) {
 		case "query":
 		case "ordered": {
 			const query = member.value
-			return Result.map(
-				rowsFormOf(role, query, rows, () => query.rows),
-				(form): WorkloadForm => ({
-					name: member.name,
-					kind: "read",
-					called: readCalled(member.desc),
-					form
-				})
-			)
+			return {
+				name: member.name,
+				kind: "read",
+				called: readCalled(member.desc),
+				form: rowsFormOf(query, rows, () => query.rows)
+			}
 		}
 		case "key": {
 			const target = member.target
 			const fact = target.relation.fact
-			return Result.map(
-				rowsFormOf(role, member.query, rows, () => fact),
-				(form): WorkloadForm => ({
-					name: member.name,
-					kind: "key",
-					called: readCalled(member.desc),
-					fields: target.fields,
-					form
-				})
-			)
+			return {
+				name: member.name,
+				kind: "key",
+				called: readCalled(member.desc),
+				fields: target.fields,
+				form: rowsFormOf(member.query, rows, () => fact)
+			}
 		}
 	}
 }
 
-/** The form of a read member, projected for `role` from its compile for the role (reads.ts CompiledRead). */
-const readForm = (
-	role: RoleContext,
-	read: CompiledRead
-): Result.Result<WorkloadForm, CompileError> => {
+/** The form of a read member, from its compile for the role (reads.ts CompiledRead). */
+const readForm = (read: CompiledRead): WorkloadForm => {
 	switch (read.kind) {
 		case "rows":
-			return rowsMemberForm(role, read.member, read.rows)
+			return rowsMemberForm(read.member, read.rows)
 		case "paged": {
 			const { member } = read
 			const query = member.value
-			return Result.map(
-				readFormOf(role, query, read, () => query.rows),
-				(form): WorkloadForm => ({
-					name: member.name,
-					kind: "paged",
-					called: readCalled(member.desc),
-					form
-				})
-			)
+			return {
+				name: member.name,
+				kind: "paged",
+				called: readCalled(member.desc),
+				form: readFormOf(query, read, () => query.rows)
+			}
 		}
 	}
 }
 
 /**
- * The form of one program of a role's workload, projected for the role from what the login's workload plan compiled of
- * it: a read's from its compile for the role, `reads`' (engine program/workload/compile.ts loginReads), a ChangeSet's
- * from its variants as the login's change compile made them, `changes`, the role's members, whose witness decoding is
- * `witness`. Nothing compiles here again.
+ * The form of one program of a role's workload, from what the login's workload plan compiled of it: a read's from its
+ * compile for the role, `reads`' (engine program/workload/compile.ts loginReads), a ChangeSet's its variants as the
+ * login's change compile made them, `changes`, the role's members. Nothing compiles or binds here.
  */
 const programForm = (
-	role: RoleContext,
 	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
-	witness: InstallationWitness,
 	program: WorkloadProgram
-): Result.Result<WorkloadForm, CompileError> => {
+): WorkloadForm => {
 	if (program.kind !== "changeSet") {
 		const read = reads.get(program.name)
 		if (read === undefined) {
 			defect(`the compile of read program ${program.name}, which runs on its role`)
 		}
-		return readForm(role, read)
+		return readForm(read)
 	}
 	const compiled = changes.members.get(program.name)
 	if (compiled === undefined) {
 		defect(`the change compile of program ${program.name}, which runs on its role`)
 	}
-	return Result.map(layerVariants(role, witness, compiled), (variants): WorkloadForm => ({
-		name: program.name,
-		kind: "change",
-		variants
-	}))
+	return { name: program.name, kind: "change", variants: changeVariants(compiled) }
 }
 
 /**
- * The workload of a role: every program of the login's workloads that runs on the role (programsOn), projected for the
- * role from its one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`.
- * A program whose form does not project for the role is WorkloadRefused naming it, a page's or a ChangeSet's read
- * through an index the snapshot does not hold (UninstalledIndex) among its refusals, and so is a workload value no
- * workload(...) built, naming none.
+ * The workload of a role: every program of the login's workloads that runs on the role (programsOn), its form from its
+ * one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`. A workload
+ * value no workload(...) built is WorkloadRefused at the role.
  */
 const compileRoleWorkload = (
 	name: string,
 	role: RoleContext,
 	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
-	witness: InstallationWitness,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Result.Result<ReadonlyArray<WorkloadForm>, WorkloadRefused> =>
-	Result.gen(function* () {
-		const forms: Array<WorkloadForm> = []
-		const running = yield* Result.mapError(
-			toResult(programsOn(role.schema, workloads)),
-			roleRefused(name)
-		)
-		for (const program of running) {
-			forms.push(
-				yield* Result.mapError(
-					programForm(role, changes, reads, witness, program),
-					(error) =>
-						new WorkloadRefused({
-							place: { kind: "program", role: name, program: program.name },
-							error
-						})
-				)
-			)
-		}
-		return forms
-	})
+	toResult(programsOn(role.schema, workloads)).pipe(
+		Result.mapError(roleRefused(name)),
+		Result.map((running) => Arr.map(running, (program) => programForm(changes, reads, program)))
+	)
 
 /**
  * The contexts the role declares (schema/own.ts OwnedRole.contexts), their fields typed against the base, each
@@ -524,7 +471,7 @@ const layerRole = (
 		}
 		const contexts = yield* Effect.mapError(fromEngine(typedContexts(artifacts)), refused)
 		const forms = yield* Effect.fromResult(
-			compileRoleWorkload(name, role, changes, reads, role.witness, workload)
+			compileRoleWorkload(name, role, changes, reads, workload)
 		)
 		return { ...role, theory, contexts, workload: forms }
 	})

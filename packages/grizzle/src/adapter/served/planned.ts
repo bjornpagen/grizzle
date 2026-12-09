@@ -96,18 +96,12 @@ const membersOf = <A>(
 				switch (form.kind) {
 					case "read":
 					case "key":
-						return [form.name, bound(readCall([statementOf(form.form.bound.compiled.compiled)], 1))]
+						return [form.name, bound(readCall([statementOf(form.form.compiled)], 1))]
 					case "paged":
 						return [
 							form.name,
 							bound(
-								readCall(
-									[
-										statementOf(form.form.bound.compiled.compiled),
-										statementOf(form.form.page.compiled)
-									],
-									2
-								)
+								readCall([statementOf(form.form.compiled), statementOf(form.form.page.compiled)], 2)
 							)
 						]
 					case "change": {

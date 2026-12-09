@@ -4,7 +4,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, constant, type Gen } from "@bjornpagen/testing/gen"
 import { Result as Answered, Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import { type ServedRefusal, snapshotCompiled } from "#adapter/served/compile.ts"
+import { servedEntryOf, type ServedRefusal, snapshotCompiled } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
@@ -385,14 +385,16 @@ export const castsInstalled = (
 		const compiled = yield* Effect.result(
 			snapshotCompiled({ login: built, owned }, snapshot.success, transactionClock)
 		)
-		if (Answered.isFailure(compiled) && unheldIndex(compiled.failure)) {
-			note("a read through an index the installation does not hold refused")
+		if (Answered.isSuccess(compiled)) {
+			const served = yield* Effect.result(servedEntryOf(compiled.success))
+			if (Answered.isFailure(served) && unheldIndex(served.failure)) {
+				note("a read through an index the installation does not hold refused")
+			}
 		}
 		if (missingPatternDomains.length > 0 || missingDomains.length > 0) {
 			assert.ok(
-				Answered.isFailure(compiled) &&
-					(uninstalled(compiled.failure) || unheldIndex(compiled.failure)),
-				`a login casting a parameter to ${Formatter.format([...missingPatternDomains, ...missingDomains])}, which the installation does not install, is refused as UninstalledDomain, or as UninstalledIndex where a program it compiles first reads through an index the installation does not hold\n${printed()}`
+				Answered.isFailure(compiled) && uninstalled(compiled.failure),
+				`a login casting a parameter to ${Formatter.format([...missingPatternDomains, ...missingDomains])}, which the installation does not install, is refused as UninstalledDomain\n${printed()}`
 			)
 			if (Answered.isFailure(compiled) && uninstalled(compiled.failure)) {
 				if (missingDomains.length === 0) {

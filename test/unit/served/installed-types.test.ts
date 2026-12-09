@@ -16,10 +16,10 @@
  *   (every parameter its roles' statements declare, test/support/served-reach.ts declaredBy: each pattern parameter's
  *   own pattern domain, at its place, and each domain outside the base down a parameter's type), against the
  *   parameter types the dropped installation's snapshot.json records (derived.params). The compile under that snapshot
- *   is refused as UninstalledDomain exactly when the login casts a parameter to one it lacks, or as UninstalledIndex
- *   where a program it compiles before reads through an index the dropped installation does not hold (deploy/snapshot/
- *   served.ts snapshotResolver, sql/advice.ts transactionAdvice: a typed refusal at the program, never a missed index, a situation of its own), and is never refused as
- *   UninstalledDomain otherwise.
+ *   is refused as UninstalledDomain exactly when the login casts a parameter to one it lacks, and is never refused as
+ *   UninstalledDomain otherwise; its served file, projected from that compile, is refused as UninstalledIndex where a
+ *   program reads through an index the dropped installation does not hold (deploy/snapshot/served.ts snapshotResolver,
+ *   sql/advice.ts transactionAdvice: a typed refusal at the program, never a missed index, a situation of its own).
  * - A login compiles under the snapshot generated with its own workload as far as its parameter types and its indexes
  *   go: no compile of it there is refused as UninstalledDomain or UninstalledIndex, its installation planned for every
  *   read it makes.

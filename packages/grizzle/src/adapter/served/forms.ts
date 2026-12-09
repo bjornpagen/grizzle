@@ -1,19 +1,11 @@
 import { Array as Arr, Result } from "effect"
 import { type CompiledChange, installedEntry, type WriteEntry } from "#adapter/apply/compile.ts"
-import type { ChangeForm } from "#adapter/apply/index.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
-import type {
-	Bound,
-	CompiledPage,
-	ReadArtifacts,
-	ReadForm,
-	RowsForm
-} from "#adapter/reader/reader.ts"
+import type { CompiledPage, ReadForm, RowsForm } from "#adapter/reader/reader.ts"
 import { paramCodecs } from "#adapter/reader/relations.ts"
-import { readProgram } from "#adapter/reader/run.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import { paramDomainsOf } from "#compiler/plan/catalog.ts"
@@ -63,12 +55,11 @@ import {
 	type QueryTemplate,
 	type ReadTemplate,
 	servedPage,
-	servedSource,
 	servedSpine,
 	type Advice,
 	type IndexResolver
 } from "#compiler/plan/read.ts"
-import type { ServedSpine } from "#compiler/plan/serve.ts"
+import type { ServedPage, ServedSpine } from "#compiler/plan/serve.ts"
 
 /**
  * The read-backs of the entry's artifact and `decoder` bound to their layout, once: a layout the decoder cannot bind is
@@ -91,85 +82,44 @@ export const boundReads = <R>(
  */
 
 /**
- * A read's rows compiled for `role` (engine program/workload/reads.ts ReadTemplate) as its served file runs them: the
- * template, the program its rows are delivered through (run.ts), whose attachments the analysis describes
- * (analysis.ts), and the codecs of the parameters a call supplies, under the role's codes.
- */
-const readArtifactsOf = (role: RoleContext, rows: ReadTemplate): ReadArtifacts => ({
-	compiled: rows.compiled,
-	program: readProgram(
-		servedSource(rows.compiled.template.run, servedSpine(rows.compiled.desc)),
-		role.artifacts.names.codes
-	),
-	codecs: paramCodecs(rows.compiled.template.params, role.artifacts.names.codes)
-})
-
-/**
- * A decoder bound to a compiled read's layouts under `role`'s bind context, once per template and artifact. The decoder
- * is read once the query compiled, since a JavaScript caller's value may be no query.
- */
-const bindArtifacts = <A>(
-	role: RoleContext,
-	compiled: ReadArtifacts,
-	decoder: () => RowDecoder<A>
-): Result.Result<Bound<A>, CompileError> =>
-	Result.map(
-		toResult(
-			bindGroups(decoder(), (form) => recordsReader(form, compiled.program.layouts, role.bind))
-		),
-		(read) => ({
-			compiled,
-			read
-		})
-	)
-
-/**
- * The rows form of `query` for `role`, from its rows as the workload plan compiled them for the role (`rows`), read by
- * `decoder`: a decoder that does not bind to their layouts is its CompileError.
+ * The rows form of `query`, from its rows as the workload plan compiled them for a role (`rows`), read by `decoder`:
+ * its template, never bound here; the served file it is projected into binds the decoder to its program's layouts
+ * where it is loaded (served/load.ts), the compile's check of the file among them.
  */
 export const rowsFormOf = <A>(
-	role: RoleContext,
 	query: unknown,
 	rows: ReadTemplate,
 	decoder: () => RowDecoder<A>
-): Result.Result<RowsForm<A>, CompileError> =>
-	Result.map(bindArtifacts(role, readArtifactsOf(role, rows), decoder), (bound) => ({
-		query,
-		decoder,
-		bound
-	}))
+): RowsForm<A> => ({ query, decoder, compiled: rows.compiled })
 
 /**
- * The read form of a paged member's ordered query for `role`, from its read as the workload plan compiled it for the
- * role (`read`): its rows form (rowsFormOf) and its page served beside them (compiledPageOf), refused as
- * UninstalledIndex where its page's advice reads through an index the role's installation does not hold.
+ * The read form of a paged member's ordered query, from its read as the workload plan compiled it for a role
+ * (`read`): its rows form (rowsFormOf) and its page's template beside them, which the projection serves under the
+ * advice the role's installation gives it (served/project.ts).
  */
 export const readFormOf = <A>(
-	role: RoleContext,
 	query: unknown,
 	read: Extract<CompiledRead, { readonly kind: "paged" }>,
 	decoder: () => RowDecoder<A>
-): Result.Result<ReadForm<A>, CompileError> =>
-	Result.flatMap(rowsFormOf(role, query, read.rows, decoder), (rows) =>
-		Result.map(compiledPageOf(role, read.page), (page) => ({ ...rows, page }))
-	)
+): ReadForm<A> => ({
+	...rowsFormOf(query, read.rows, decoder),
+	page: { compiled: read.page.compiled, template: read.page.page }
+})
 
 /**
- * A paged member's page as the workload plan compiled it for `role` (engine program/workload/reads.ts pagedTemplate),
- * as its served file serves it: its page read's template, its runtime (pageRuntimeOver) advised by the indexes the
- * role's installation resolves its plans to, and its parameters' codecs, under the role's codes.
+ * A paged member's page as its served file holds it: its template served on its read's delivered spine, its statements'
+ * specs emitted under `codes`, under the advice the installation `resolve` resolves by gives its plans (engine
+ * program/served.ts pageAdvice, servedPage), refused as UninstalledIndex where it reads through an index the installation
+ * does not hold.
  */
-const compiledPageOf = (
-	role: RoleContext,
-	page: ReadTemplate & { readonly page: PageTemplate }
-): Result.Result<CompiledPage, CompileError> =>
-	Result.map(
-		pageRuntimeOver(page.page, page.compiled, role.artifacts.names.codes, role.resolve),
-		(runtime) => ({
-			compiled: page.compiled,
-			runtime,
-			codecs: paramCodecs(page.compiled.template.params, role.artifacts.names.codes)
-		})
+export const servedPageOf = (
+	page: CompiledPage,
+	desc: QueryDesc,
+	codes: Codebook,
+	resolve: IndexResolver
+): Result.Result<ServedPage, CompileError> =>
+	Result.map(toResult(pageAdvice(page.template, resolve)), (advice) =>
+		servedPage(page.template, servedSpine(desc), codes, advice)
 	)
 
 /** What a page's template compiles from: the query template compiled with read "page", its Description and artifacts. */
@@ -379,17 +329,3 @@ export const compiledWrite = (
 	Result.flatMap(toResult(parsedChange(role.schema, changes)), (change) =>
 		writeEntry(role, change, claims)
 	)
-
-/**
- * The change form of a compiled ChangeSet, its reads decoder `decoder` bound to its read-backs' layout (boundReads): a
- * decoder that cannot bind is the ChangeSet's CompileError.
- */
-export const boundChangeForm = <R>(
-	compiled: CompiledEntry,
-	decoder: RowDecoder<R>
-): Result.Result<ChangeForm<R>, CompileError> =>
-	Result.map(boundReads(compiled, decoder), (bound): ChangeForm<R> => ({
-		entry: compiled,
-		bound,
-		decoder
-	}))

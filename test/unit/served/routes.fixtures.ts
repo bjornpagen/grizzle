@@ -66,7 +66,7 @@ const keyHolds = (
 		)
 		return
 	}
-	const { template } = form.bound.compiled.compiled
+	const { template } = form.compiled
 	const { query } = template.programs.optimized
 	const root = query.dag.roots[0]
 	assert.ok(
@@ -110,11 +110,7 @@ export const routesAndKeys = (
 					`the compiled read ${member.name} of role ${role.served.name}`
 				)
 				const ir = succeeded(
-					workloadQueryRead(
-						form.bound.compiled.compiled.desc,
-						role.compiled.schema,
-						role.compiled.artifacts
-					),
+					workloadQueryRead(form.compiled.desc, role.compiled.schema, role.compiled.artifacts),
 					`read ${member.name}'s base-level IR`
 				)
 				const climbed = climbedFootprint(ir)

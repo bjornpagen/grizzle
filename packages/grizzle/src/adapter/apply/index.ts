@@ -1,15 +1,14 @@
-import type { CompiledChange } from "#adapter/apply/compile.ts"
-import type { BoundReads } from "#adapter/apply/run.ts"
-import type { RowDecoder } from "#compiler/plan/common.ts"
+import type { ServableEntry } from "#compiler/plan/change.ts"
+import type { InstalledSource, RowDecoder } from "#compiler/plan/common.ts"
 
 /**
- * A ChangeSet compiled once for a role and the contexts `claims` holds a fact of, ahead of the applies that run it: its
- * program and its read-backs' decoder bound. db.compile compiles one for its Db's claims, and the layer one for each
- * set of a workload ChangeSet's fill contexts.
+ * A ChangeSet compiled once for a role and one set of its fill contexts, ahead of `grizzle generate` serving it: its
+ * entry as the login's change compile made it and its reads decoder, the compile's static outputs alone. The served
+ * file it is projected into binds the decoder to its read-backs' layout where it is loaded (served/load.ts), the
+ * compile's check of the file among them.
  */
 export interface ChangeForm<R> {
-	readonly entry: CompiledChange
-	readonly bound: BoundReads<R>
+	readonly entry: ServableEntry<InstalledSource>
 	/** The ChangeSet's reads decoder, which its served form carries as data. */
 	readonly decoder: RowDecoder<R>
 }
