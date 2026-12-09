@@ -24,7 +24,7 @@ import {
 	type NativeRangeColumn,
 	rangeKeySet,
 	scalarKeySet,
-	type TableRelation
+	type TheoryTable
 } from "#compiler/ir/law.ts"
 import { fieldColumnType, lawColumnType } from "#compiler/ir/physical.ts"
 import { baseOf, rangeOf } from "#compiler/ir/scalar.ts"
@@ -443,7 +443,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 	}
 	/** A CHECK: inline in its table, or its own object after the law columns it reads. */
 	const declareCheck = (
-		relation: TableRelation,
+		relation: TheoryTable,
 		named: Identity<IdentityKind>,
 		constraint: Extract<TableConstraint, { readonly kind: "check" }>,
 		laws: ReadonlyArray<LawId>
@@ -656,7 +656,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 /** The law columns of `relation` a lowered row expression reads, by identifier, each once, in the order it reads them. */
 const lawColumnsRead = (
 	b: InstallBuilder,
-	relation: TableRelation,
+	relation: TheoryTable,
 	predicate: Expr
 ): ReadonlyArray<string> => {
 	const lawColumns = b.lawColumnsOf(relation.name)
@@ -672,7 +672,7 @@ const lawColumnsRead = (
  */
 const lowerWrittenRow = (
 	b: InstallBuilder,
-	relation: TableRelation,
+	relation: TheoryTable,
 	expr: ScalarExpr,
 	label: string
 ): Expr =>

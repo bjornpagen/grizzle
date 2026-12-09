@@ -1,4 +1,3 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * A deferred foreign key's witness query: the key of one row its table holds that the foreign key leaves unmatched,
  * which the shell reads after a COMMIT PostgreSQL refused by it (packages/grizzle/src/adapter/apply/run.ts
@@ -35,7 +34,7 @@ import type {
 	LawField,
 	NativeColumn,
 	NativeRangeColumn,
-	TableRelation
+	RelationInfo
 } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { EmittedText, Expr, Select } from "#compiler/sql/ast.ts"
@@ -75,14 +74,14 @@ export interface UnmatchedQuery {
 export type UnmatchedKey =
 	| {
 			readonly kind: "ForeignKey"
-			readonly relation: TableRelation
-			readonly target: TableRelation
+			readonly relation: RelationInfo
+			readonly target: RelationInfo
 			readonly pairs: readonly [NativePair, ...Array<NativePair>]
 	  }
 	| {
 			readonly kind: "PeriodForeignKey"
-			readonly relation: TableRelation
-			readonly target: TableRelation
+			readonly relation: RelationInfo
+			readonly target: RelationInfo
 			readonly pairs: ReadonlyArray<NativePair>
 			readonly range: NativePair<NativeRangeColumn, NativeRangeColumn>
 	  }
@@ -96,13 +95,8 @@ const columnOf = (names: PhysicalNames, relation: string, c: NativeColumn): stri
 	c.kind === "field" ? names.column(relation, c.field.name) : c.column
 
 /** The primary key's fields of `relation`, in key order, which every relation grizzle stores holds. */
-const primaryFields = (relation: TableRelation): readonly [LawField, ...Array<LawField>] => {
-	const [primary] = relation.keyNames
-	if (primary === undefined) {
-		defect(`the primary key of ${relation.name}`)
-	}
-	return primary.fields
-}
+const primaryFields = (relation: RelationInfo): readonly [LawField, ...Array<LawField>] =>
+	relation.keyNames[0].fields
 
 /** The witness query of the deferred foreign key `key`, named `constraint` on its table (see the module's header). */
 export const unmatchedQueryOf = (

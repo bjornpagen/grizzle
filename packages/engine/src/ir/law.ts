@@ -179,7 +179,7 @@ export const noDigests: ReadonlyMap<string, string> = new Map()
 /**
  * A stored or closed relation, resolved once where the theory types it: its declared name and its fields in declared
  * order. A law that names the relation carries this handle. A closed relation installs nothing by its name, so only a
- * stored relation's handle has an installed identifier (TableRelation).
+ * installed table's handle has an installed identifier (TheoryTable `ident`).
  */
 export interface LawRelation<
 	Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"
@@ -200,17 +200,6 @@ export interface LawRelation<
  * A writes.
  */
 export type TheoryTable = RelationInfo | StoredDerivedRelation
-
-/**
- * A stored relation's handle with its installed table's identifier: what a native object and a law column are
- * installed on.
- */
-export interface TableRelation<
-	Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"
-> extends LawRelation<Named> {
-	readonly name: StoredRelationName
-	readonly ident: RelationIdent
-}
 
 /** A range field's type: a range. */
 export type RangeType = Extract<ScalarType, { readonly carrier: RangeCarrier }>
@@ -300,7 +289,9 @@ interface StoredRelationOf<
 export type Inserts = "repeatable" | "race"
 
 /** An ordinary relation, the only kind a ChangeSet writes, with its installed table's identifier. */
-export interface RelationInfo extends StoredRelationOf<"relation">, TableRelation {
+export interface RelationInfo extends StoredRelationOf<"relation"> {
+	/** Its installed table's identifier, which a native object and a law column are installed on. */
+	readonly ident: RelationIdent
 	readonly name: StoredRelationName
 	/** The keys ownership declared on it, its primary key first, then its candidate keys. */
 	readonly keyNames: readonly [
@@ -429,8 +420,9 @@ export interface ClosedTheoryRelation extends StoredRelationOf<"closed"> {
  * every other proven key, each named by its index (identity.derivedKey); and the unit its rows sit under. Rules,
  * queries and programs read its rows; only its own upkeep reads its definition (analysis/theory/theory.ts).
  */
-export interface StoredDerivedRelation
-	extends StoredRelationOf<"stored", "derivedKey">, TableRelation<"derivedKey"> {
+export interface StoredDerivedRelation extends StoredRelationOf<"stored", "derivedKey"> {
+	/** Its installed table's identifier. */
+	readonly ident: RelationIdent
 	readonly name: StoredRelationName
 	readonly unit: StoredHolding
 	/** How a Base over its table reads it: its heading and its proven keys narrowest first, each resting on its index. */
@@ -896,7 +888,7 @@ type NativeBody =
 	| {
 			/** A PRIMARY KEY over its key's fields. */
 			readonly kind: "PrimaryKey"
-			readonly relation: TableRelation
+			readonly relation: RelationInfo
 			readonly columns: NonEmptyReadonlyArray<LawField>
 			/** The identity ownership named the primary key's constraint by. */
 			readonly named: Identity<"primaryKey">
@@ -924,7 +916,7 @@ type NativeBody =
 			 * none for a side of every row.
 			 */
 			readonly kind: "ClosedCheck"
-			readonly relation: TableRelation
+			readonly relation: RelationInfo
 			readonly target: ClosedTheoryRelation
 			readonly side: CellSide<TypedLiteral>
 			readonly keyPairs: NonEmptyReadonlyArray<NativePair<NativeColumn, LawField>>
@@ -934,8 +926,8 @@ type NativeBody =
 	| {
 			/** A FOREIGN KEY ... MATCH SIMPLE: a row any of whose columns is null references nothing. */
 			readonly kind: "ForeignKey"
-			readonly relation: TableRelation
-			readonly target: TableRelation
+			readonly relation: RelationInfo
+			readonly target: RelationInfo
 			/** Each referencing column with the target column it references, in the key's order. */
 			readonly pairs: NonEmptyReadonlyArray<NativePair>
 			readonly deferrable: boolean
@@ -948,14 +940,14 @@ type NativeBody =
 			 * column's or a counted predecessor's count.
 			 */
 			readonly kind: "LawColumn"
-			readonly relation: TableRelation
+			readonly relation: RelationInfo
 			readonly column: ColumnIdent
 			readonly field: LawField
 			readonly value: LawColumnValue
 	  }
 	| {
 			readonly kind: "WithoutOverlaps"
-			readonly relation: TableRelation
+			readonly relation: RelationInfo
 			readonly key: RangeKeySpec
 	  }
 	| {
@@ -966,8 +958,8 @@ type NativeBody =
 			 * target's.
 			 */
 			readonly kind: "PeriodForeignKey"
-			readonly relation: TableRelation
-			readonly target: TableRelation
+			readonly relation: RelationInfo
+			readonly target: RelationInfo
 			readonly pairs: ReadonlyArray<NativePair>
 			readonly range: NativePair<NativeRangeColumn, NativeRangeColumn>
 			readonly deferrable: boolean
@@ -975,7 +967,7 @@ type NativeBody =
 	| ({
 			/** The index over a foreign key's referencing columns, which its reverse probe reads (ReverseIndexOn). */
 			readonly kind: "ReverseIndex"
-			readonly relation: TableRelation
+			readonly relation: RelationInfo
 	  } & ReverseIndexOn)
 
 /**

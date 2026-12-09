@@ -13,7 +13,7 @@ import {
 	type TypedLiteral,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import type { LawField, TableRelation } from "#compiler/ir/law.ts"
+import type { LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import { baseOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import {
@@ -284,7 +284,7 @@ export const lowerPersistent = (
  * tree root's `‹s› = at`, a fold's `after = combine(before, x)`). A reference to anything else is refused as MalformedDescription. */
 export const lowerRow = (
 	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
-	relation: Pick<TableRelation, "name" | "fields">,
+	relation: Pick<TheoryTable, "name" | "fields">,
 	expr: ScalarExpr,
 	label: string
 ): Expr => {
@@ -430,7 +430,7 @@ const composedBetween = (
  */
 export const fieldGeneration = (
 	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
-	relation: TableRelation,
+	relation: TheoryTable,
 	field: LawField
 ): StoredGeneration | undefined => {
 	switch (field.writing.kind) {

@@ -24,7 +24,7 @@ import {
 	columnKey,
 	familyKey,
 	type NativeColumn,
-	type TableRelation
+	type RelationInfo
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
@@ -159,7 +159,7 @@ export const filledFrom = (
 
 /** A relation's columns at one position, in the order each stage fills them, and the families its rows own. */
 export interface FillLayout {
-	readonly relation: TableRelation
+	readonly relation: RelationInfo
 	readonly position: FillPosition
 	readonly columns: ReadonlyArray<FillColumn>
 	/**

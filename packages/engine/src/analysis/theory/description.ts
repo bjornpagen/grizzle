@@ -15,7 +15,7 @@ import {
 	generatedLaw,
 	generationOf,
 	type LawField,
-	type TableRelation
+	type TheoryTable
 } from "#compiler/ir/law.ts"
 import {
 	type RecordedGenerated,
@@ -143,7 +143,7 @@ export const domainLaw = (domain: string): StatedLaw => Object.freeze({ kind: "d
  * (core/identity.ts generatedLaw), which no fingerprinted part of a snapshot holds.
  */
 export interface GeneratedFieldLaw {
-	readonly relation: TableRelation
+	readonly relation: TheoryTable
 	readonly field: LawField
 	readonly law: RecordedGenerated
 	readonly id: GeneratedLawId
@@ -156,7 +156,7 @@ export interface GeneratedFieldLaw {
  * lists, read from these same fields, so the two can never disagree.
  */
 export const generatedFieldLaws = (
-	relations: ReadonlyArray<TableRelation>,
+	relations: ReadonlyArray<TheoryTable>,
 	declared: ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>
 ): ReadonlyArray<GeneratedFieldLaw> =>
 	relations.flatMap((relation) =>

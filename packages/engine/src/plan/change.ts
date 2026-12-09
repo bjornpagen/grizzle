@@ -5,7 +5,7 @@
 export { generatedFieldLaws } from "#compiler/analysis/theory/description.ts"
 export type { Family } from "#compiler/ir/family.ts"
 export { generatedLaw, headingColumns } from "#compiler/ir/law.ts"
-export type { TableRelation } from "#compiler/ir/law.ts"
+export type { TheoryTable } from "#compiler/ir/law.ts"
 export type {
 	AboveLaw,
 	AboveRefusedLaw,

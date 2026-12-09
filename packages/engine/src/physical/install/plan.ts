@@ -26,7 +26,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { FunctionTypeDesc, QueryDesc } from "#compiler/ir/desc.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
-import type { ClosedTheoryRelation, TableRelation } from "#compiler/ir/law.ts"
+import type { ClosedTheoryRelation, TheoryTable } from "#compiler/ir/law.ts"
 import { installedSpellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
@@ -564,7 +564,7 @@ const describedDomain =
 const domainConstraintLaws = (
 	names: InstallNames,
 	checked: ReadonlyArray<DeclaredName>,
-	relations: ReadonlyArray<TableRelation>,
+	relations: ReadonlyArray<TheoryTable>,
 	variants: ReadonlyArray<FieldVariantLaw>,
 	declared: DeclaredEntries["domains"]
 ): ReadonlyArray<ConstraintLaw> => {

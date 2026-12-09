@@ -23,7 +23,6 @@ import {
 	type LawField,
 	type LawRelation,
 	type RelationInfo,
-	type TableRelation,
 	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -229,11 +228,7 @@ export const familyRows = (
 	/** The fill's column index, which every node it fills is laid out by. */
 	const index = columnIndex()
 	/** A fact's nesting: its own written fields, but the group its family supplies, and every family it owns. */
-	const nodeOf = (
-		relation: TableRelation,
-		family: Family | undefined,
-		fact: Admitted
-	): HostNode => {
+	const nodeOf = (relation: RelationInfo, family: Family | undefined, fact: Admitted): HostNode => {
 		const supplied = new Set(
 			family === undefined ? [] : Arr.map(family.group, (g) => g.member.name)
 		)

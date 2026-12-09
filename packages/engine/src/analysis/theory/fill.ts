@@ -84,7 +84,7 @@ import {
 	type LawField,
 	type LawRelation,
 	type NativeColumn,
-	type TableRelation
+	type RelationInfo
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
@@ -487,7 +487,7 @@ interface DraftColumn {
  * everything it waits on, by key, in the order a refusal meets them.
  */
 interface Draft {
-	readonly relation: TableRelation
+	readonly relation: RelationInfo
 	readonly position: FillPosition
 	readonly columns: ReadonlyMap<string, DraftColumn>
 }
@@ -495,7 +495,7 @@ interface Draft {
 /** One relation's draft layout at one position: its columns' waits, or the first refusal its own row gives. */
 const draftAt = (
 	families: ReadonlyArray<Family>,
-	relation: TableRelation,
+	relation: RelationInfo,
 	position: FillPosition
 ): Result.Result<Draft, Unfillable> => {
 	const entries = entriesAt(families, relation, position)
@@ -812,7 +812,7 @@ export const fillOrder = (
 			})
 		)
 	}
-	const relations = new Map<string, TableRelation>()
+	const relations = new Map<string, RelationInfo>()
 	for (const f of families) {
 		relations.set(f.owner.name, f.owner)
 		relations.set(f.member.name, f.member)

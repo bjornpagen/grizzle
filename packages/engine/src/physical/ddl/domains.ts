@@ -23,7 +23,7 @@ import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/cor
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type DomainFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
 import { type ExprTable, exprClosure, predicateTree } from "#compiler/ir/expr.ts"
-import type { DomainCheck, DomainNative, LawField, TableRelation } from "#compiler/ir/law.ts"
+import type { DomainCheck, DomainNative, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import {
 	domainBase,
 	type LibraryFn,
@@ -205,7 +205,7 @@ type RecordedPattern =
 /** A stored field whose patterns state a law: its relation, the field, its refinement, and the law, spelled as the
  * field declares its patterns, with the catalog entry its type declares, the type's one at every field it types. */
 export interface FieldPatternLaw {
-	readonly relation: TableRelation
+	readonly relation: TheoryTable
 	readonly field: LawField
 	readonly regex: RegexRef
 	readonly law: RecordedPattern
@@ -258,7 +258,7 @@ export const patternLawId = (
 /** A stored field a variant types (no domain is over a variant), and its law: its relation, the field, the variant and
  * the law, by the relation's and the field's names and the variant's. */
 export interface FieldVariantLaw {
-	readonly relation: TableRelation
+	readonly relation: TheoryTable
 	readonly field: LawField
 	readonly variant: VariantInfo
 	readonly law: Extract<StatedLaw, { readonly kind: "variant" }>

@@ -31,7 +31,7 @@ import {
 	type FamilyKey,
 	familyKey,
 	type RelationInfo,
-	type TableRelation
+	type TheoryTable
 } from "#compiler/ir/law.ts"
 import { baseOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
@@ -444,7 +444,7 @@ export const freshLayoutOf = (
 }
 
 /** A relation as a fill's data holds it (runtime/write/fill.ts FillRelation). */
-const fillRelation = (relation: TableRelation): FillRelation => ({
+const fillRelation = (relation: TheoryTable): FillRelation => ({
 	name: relation.name,
 	fields: factHeading(relation.fields),
 	keys: relation.keyNames.map((k) => mapNonEmpty(k.fields, (f) => f.name))

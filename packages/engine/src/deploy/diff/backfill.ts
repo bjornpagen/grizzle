@@ -101,7 +101,7 @@ import {
 	layoutKey
 } from "#compiler/ir/fill.ts"
 import type { PlaceHead } from "#compiler/ir/instant.ts"
-import type { LawField, NativeColumn, RelationInfo, TableRelation } from "#compiler/ir/law.ts"
+import type { LawField, NativeColumn, RelationInfo, TheoryTable } from "#compiler/ir/law.ts"
 import { baseTypeRef } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { migrationGenerations } from "#compiler/laws/model/generation.ts"
@@ -377,7 +377,7 @@ export type FillNode = StoredColumnKey | ClosedNode
 export type FillReads = ReadonlyMap<StoredColumnKey, ReadonlyArray<FillNode>>
 
 export const fillReadsOf = (installation: Installation): FillReads => {
-	const at = (relation: RelationInfo | TableRelation, c: NativeColumn): StoredColumnKey =>
+	const at = (relation: TheoryTable, c: NativeColumn): StoredColumnKey =>
 		storedColumnKey(nameKey(tableOf(installation, relation.name)), columnOf(c))
 	/** The column a rule takes off another row, by its node: none for a rule that reads its own row alone. */
 	const across = (layout: FillLayout, rule: FillRule): ReadonlyArray<StoredColumnKey> => {

@@ -7,7 +7,7 @@ import {
 	entryKeyOf,
 	generatedFieldLaws,
 	headingColumns,
-	type TableRelation
+	type TheoryTable
 } from "#compiler/plan/change.ts"
 import {
 	identifierOf,
@@ -35,7 +35,7 @@ interface KeyLawInput {
 	>
 	readonly constraintLaws: SchemaArtifacts["constraintLaws"]
 	readonly theoryLaws: SchemaArtifacts["theoryLaws"]
-	readonly relations: ReadonlyArray<TableRelation>
+	readonly relations: ReadonlyArray<TheoryTable>
 	readonly rosters: Raisable["rosters"]
 	readonly generatedEntries: Raisable["generatedEntries"]
 }
