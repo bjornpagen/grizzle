@@ -528,22 +528,41 @@ holds this section to, member by member:
   - **Big keys are a modelling bug.** An identity is a short name, a path or a digest, never a document. A schema that
     needs a long text's identity declares its digest as a field and keys by it, in plain sight.
 
-- **Migration bankruptcy: no installation crosses a format; purge and regenerate (2026-11-26).** grizzle reads exactly
-  its own format (core/format.ts) and carries nothing of another forward: no command reads, converts or rebases another
-  format's snapshot, manifest, meta.json or ledger, and no code cleans up what an older format left in a database.
-  An artifact or installation of another format is refused, with one remedy: drop the installation by the grizzle
-  that wrote it (`grizzle uninstall` at its pin, since no grizzle reads another format's snapshot), empty its
-  migrations directory, and regenerate, `grizzle generate` drafting the schema afresh as one
-  init migration that `grizzle migrate` installs. A format change ships no converter, no rebase and no tolerance of the
-  format before it. `grizzle generate` and `grizzle migrate` between versions of a consumer's own schema (the diff, data
-  steps, renames, drift, the ledger of applied folders) are the product and stay. This replaces the 2026-11-21 ruling
-  that a format change reaches a live installation by rebasing (`grizzle upgrade`, deleted with its readers). Bjorn,
-  verbatim, 2026-11-26: "no need to keep migration backwards compat btw. there is too much defensive migration logic,
-  let's just declare migration bankruptcy, sweep all the code to remove and purge all branches that are now moot, and
-  for all of our apps like qti-pie, qti app in edullm, metis, just fully purge and regen all the schemas." Why:
-  - **No app has a student**, so no installation holds rows a purge would lose.
-  - **Every compatibility path is code that never runs again**: a rebase, a converter or a leftover's cleanup serves
-    one crossing and then stands, tested and maintained, against states no installation of this format reaches.
+- **Format crossings carry the data: from the cutover, a format change ships the migration that carries every
+  installation across it (2026-12-09; replaces migration bankruptcy, 2026-11-26, for installations that hold data).**
+  grizzle reads exactly its own format (core/format.ts): at run time no command tolerates two formats, reads another
+  format's snapshot, manifest, meta.json, ledger or served file as its own, or converts one silently, and no code cleans
+  up what an older format left in a database. A change to what any of those files holds is still allowed, and ships, in
+  the same change, its crossing: one declared, typed step from the format before it to the new one, which carries an
+  installed installation's records and data across, run once, explicitly, and recorded like any migration, so the
+  crossing is a migration `grizzle migrate` applies in its transactions and the ledger records, and every grizzle
+  after it reads the new format alone. Each crossing is held by the migration fuzzers: an installation at the old
+  format holding data, crossed, has the catalog and rows a fresh install at the new format holding the same data has.
+  A crossing that cannot carry an installation (one whose old records state what the new format cannot) refuses it,
+  naming what to migrate first at the old pin, and never drops or rewrites data. The installations this binds are those
+  holding valuable data, metis production first, from grizzle 95f9bdfb, its last reinstall; an installation that holds
+  none (a preview, a local or test database), or one at a format before that, may still be purged and regenerated:
+  `grizzle uninstall` at the pin that wrote it, its migrations directory emptied, `grizzle generate` and `grizzle
+  migrate`. `grizzle generate` and `grizzle migrate` between versions of a consumer's own schema (the diff, data steps,
+  renames, drift, the ledger of applied folders) are the product and carry data as they always have. Bjorn, verbatim,
+  2026-12-09: "today today is the day you have to do the cutover. I take all your recommendations.", the
+  recommendation he took on formats being "After the cutover, may grizzle still change its own file formats? Format
+  changes stay allowed, each shipping with a migration that carries the data." (a format freeze was the other, which he
+  did not take); and, relayed by qti-pie the same day: "we can keep dropping the database migration schema until a
+  certain given day, when we cut over... as soon as we have valuable data in that Grizzle database, we stop doing it".
+  It replaces, for installations holding data, the 2026-11-26 migration bankruptcy (Bjorn, verbatim: "no need to keep
+  migration backwards compat btw. there is too much defensive migration logic, let's just declare migration
+  bankruptcy, sweep all the code to remove and purge all branches that are now moot, and for all of our apps like
+  qti-pie, qti app in edullm, metis, just fully purge and regen all the schemas."), whose one remedy was to purge and
+  regenerate every installation of another format, and the 2026-11-21 ruling before it (`grizzle upgrade`, a rebase,
+  deleted with its readers). Why:
+  - **Installations now hold data**, so a purge loses rows no one can write again; bankruptcy held while no app had a
+    student.
+  - **One explicit step, not a tolerance.** A reader that took two formats would carry an old one's cases through every
+    command for ever; a crossing reads the old format once, where it is declared and tested, and the code after it
+    sees only the new.
+  - **Defensive code stays deleted.** No cleanup of an older format's leftovers and no reader of other formats returns:
+    what a crossing carries it states, and its fuzz property proves it.
 
 ### Rejected rules
 
