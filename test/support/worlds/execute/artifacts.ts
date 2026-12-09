@@ -60,12 +60,13 @@ export interface MemberReader {
 	readonly read: (input: unknown) => Effect.Effect<ReadonlyArray<DecodedRow>, ReadError>
 }
 
-/** `member` read on one side, its statements sent by `send`: a member that is no read is a defect of the run. */
-export const readerOf = (
-	member: LoadedMember,
-	send: (statement: BatchStatement, advice: Advice) => Effect.Effect<unknown, ReadError>
-): MemberReader => {
-	const parse = readCallOf(member)
+/**
+ * `member` read on one side over the Db's context `ctx`, its statements sent over it (flown): a member that is no read
+ * is a defect of the run.
+ */
+export const readerOf = (ctx: ServedDbContext, member: LoadedMember): MemberReader => {
+	const send = (statement: BatchStatement, advice: Advice) => flown(ctx, statement, advice)
+	const parse = readCallOf(ctx, member)
 	if (Option.isNone(parse) || member.kind === "change") {
 		throw new Error(`the read member ${member.name} loads as no read`)
 	}
@@ -278,12 +279,7 @@ export const artifactsAgree = <E>(
 ): Effect.Effect<boolean> =>
 	Effect.gen(function* () {
 		const sideRead = (side: Side) =>
-			read((name) =>
-				readerOf(
-					defined(members[side].get(name), `the ${side} member ${name}`),
-					(statement, advice) => flown(ctx, statement, advice)
-				)
-			)
+			read((name) => readerOf(ctx, defined(members[side].get(name), `the ${side} member ${name}`)))
 		const [optimized, conservative] = yield* Effect.orDie(
 			Effect.all([sideRead("optimized"), sideRead("conservative")], { concurrency: "unbounded" })
 		)
@@ -304,7 +300,7 @@ export const onceAgrees = <E>(
 	read: (reader: MemberReader) => Effect.Effect<Delivery, E>
 ): Effect.Effect<boolean> =>
 	Effect.gen(function* () {
-		const flight = readerOf(member, (statement, advice) => flown(ctx, statement, advice))
+		const flight = readerOf(ctx, member)
 		const viaFlight = yield* read(flight)
 		const once = readOnce(memberCalls(ctx, member))
 		const viaOnce = yield* read({

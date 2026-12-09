@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -12,7 +13,7 @@ import {
 	runWrite,
 	runWriteShares
 } from "#adapter/apply/run.ts"
-import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
+import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { type CallInput, callInput, noFacts, windowedInput } from "#adapter/db/input.ts"
 import {
 	type ApplyError,
@@ -24,10 +25,10 @@ import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import { applyCallError, outcomeReading, readCallError } from "#adapter/live/call-error.ts"
 import { routeKeys } from "#adapter/live/router.ts"
 import type { Live, LiveAnswer } from "#adapter/live/subscriptions.ts"
-import { windowIntake, windowStatement } from "#adapter/page/execute.ts"
+import { boundWindow } from "#adapter/page/execute.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import type { ExecutionInputs } from "#adapter/reader/execution.ts"
-import { hostParams, readKeyValues } from "#adapter/reader/params.ts"
+import { hostParams, type ParamValues, readKeyValues } from "#adapter/reader/params.ts"
 import { executionInputs } from "#adapter/reader/relations.ts"
 import { programStatement, readIntake } from "#adapter/reader/run.ts"
 import {
@@ -70,7 +71,7 @@ import {
 	type WriteOutcome
 } from "#compiler/live/index.ts"
 import type { EncodingFailure } from "#compiler/plan/common.ts"
-import { calledInput, defect, type RouteKey } from "#compiler/plan/runtime.ts"
+import { calledInput, clockInstantName, defect, type RouteKey } from "#compiler/plan/runtime.ts"
 import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
 
 /**
@@ -138,18 +139,47 @@ export interface ParsedRead {
 }
 
 /**
+ * A call's parameters `params`, read at its boundary, with the instant its Db's clock `clock` states among them: under
+ * a moved clock (Db.openMoved), a program that declares the clock's stated instant among its parameters `declared`
+ * (engine check/clock.ts sourcedParams), a clocked read's or a change's, reads `clock`'s instant once, at its call, and
+ * holds it under the instant's name; every other call, and every call of a Db over the database's own clock, holds its
+ * parameters as read. The one place a call states its clock, its once, its watch and its explains alike: a key's and a
+ * page's program, which the engine compiles under the transaction's clock alone (program/workload/value.ts
+ * UnclockedReadDesc), declares no instant and states none.
+ */
+const statedAt = (
+	clock: DbClock,
+	declared: ReadonlyArray<{ readonly name: string }>,
+	params: ParamValues
+): Effect.Effect<ParamValues> => {
+	switch (clock.kind) {
+		case "database":
+			return Effect.succeed(params)
+		case "moved":
+			return Arr.some(declared, (param) => param.name === clockInstantName)
+				? clock.instant.pipe(Effect.map((at) => ({ ...params, [clockInstantName]: at })))
+				: Effect.succeed(params)
+	}
+}
+
+/**
  * A read's execution inputs from the caller's parameters, read as the program `name` its workload serves it under
- * (reader/params.ts hostParams, reader/relations.ts).
+ * (reader/params.ts hostParams), the instant its Db's clock states among them (statedAt), then encoded
+ * (reader/relations.ts).
  */
 const readInputs = (
+	clock: DbClock,
 	name: string,
 	read: LoadedRead,
 	params: unknown
 ): Effect.Effect<ExecutionInputs, ReadError> =>
-	Effect.flatMap(hostParams(name, read.params, params), (values) =>
-		executionInputs(read.codecs, values).pipe(
-			Effect.fromResult,
-			Effect.mapError((reason) => new ReadFailure({ reason }))
+	hostParams(name, read.params, params).pipe(
+		Effect.flatMap((values) => statedAt(clock, read.params, values)),
+		Effect.flatMap((values) =>
+			executionInputs(read.codecs, values).pipe(
+				Effect.fromResult,
+				Effect.mapError((reason) => new ReadFailure({ reason }))
+			)
 		)
 	)
 
@@ -158,11 +188,12 @@ const readInputs = (
  * readIntake).
  */
 const programCall = (
+	clock: DbClock,
 	name: string,
 	read: LoadedRead,
 	params: unknown
 ): Effect.Effect<ParsedRead, ReadError> =>
-	Effect.map(readInputs(name, read, params), (inputs) => ({
+	Effect.map(readInputs(clock, name, read, params), (inputs) => ({
 		inputs,
 		call: {
 			fields: read.key.fields,
@@ -191,22 +222,22 @@ const readInput = (input: unknown): Effect.Effect<CallInput, ReadError> =>
 
 /** The read member `name`'s call (programCall) from its input. */
 const parseRead =
-	(name: string, read: LoadedRead) =>
+	(clock: DbClock, name: string, read: LoadedRead) =>
 	(input: unknown): Effect.Effect<ParsedRead, ReadError> =>
-		Effect.flatMap(readInput(input), (given) => programCall(name, read, given.params))
+		Effect.flatMap(readInput(input), (given) => programCall(clock, name, read, given.params))
 
 /**
  * The key member `name`'s call from its input: its parameters are its key's values, read off its params by the key's
  * fields.
  */
 const parseKey =
-	(name: string, read: LoadedRead, fields: ReadonlyArray<string>) =>
+	(clock: DbClock, name: string, read: LoadedRead, fields: ReadonlyArray<string>) =>
 	(input: unknown): Effect.Effect<ParsedRead, ReadError> =>
 		Effect.flatMap(readInput(input), (given) =>
 			readKeyValues(fields, given.params).pipe(
 				Effect.fromResult,
 				Effect.mapError(refusedRead),
-				Effect.flatMap((values) => programCall(name, read, values))
+				Effect.flatMap((values) => programCall(clock, name, read, values))
 			)
 		)
 
@@ -216,7 +247,7 @@ const parseKey =
  * by the decoder bound to that template.
  */
 const parseWindow =
-	(name: string, read: LoadedRead, page: LoadedPage) =>
+	(clock: DbClock, name: string, read: LoadedRead, page: LoadedPage) =>
 	(input: unknown): Effect.Effect<ParsedRead, ReadError> =>
 		Effect.gen(function* () {
 			const given = yield* windowedInput(input).pipe(
@@ -231,33 +262,29 @@ const parseWindow =
 				Effect.fromResult,
 				Effect.mapError(refusedRead)
 			)
-			const inputs = yield* readInputs(name, read, given.params)
-			const window = given.call
+			const inputs = yield* readInputs(clock, name, read, given.params)
+			const window = boundWindow(page.runtime, given.call)
 			return {
 				inputs,
 				call: {
 					fields: read.key.fields,
-					decode: page.reads[window.variant],
+					decode: window.decoder(page.reads),
 					advice: page.advice,
 					open: (emit) => {
-						const intake = windowIntake(
-							page.runtime.artifact.requests[window.variant],
-							window.size,
-							emit
-						)
-						return Effect.map(
-							windowStatement(page.runtime, inputs, window, takenRows(intake.take)),
-							(statement) => ({ statement, end: intake.end })
-						)
+						const intake = window.intake(emit)
+						return window
+							.statement(inputs, takenRows(intake.take))
+							.pipe(Effect.map((statement) => ({ statement, end: intake.end })))
 					}
 				}
 			}
 		})
 
 /**
- * A loaded member by what its calls do: a read, a key or a paged member reads, by its read and the parse of its input
- * into its call (parseRead, parseKey, parseWindow); a change writes, by its variants. The one dispatch on a member's
- * kind every call, watch and explain of it reads.
+ * A loaded member by what its calls do over a Db's context: a read, a key or a paged member reads, by its read and the
+ * parse of its input into its call (parseRead, parseKey, parseWindow), under the Db's clock; a change writes, by the
+ * variant the Db's claims choose (variantOf), chosen here once. The one dispatch on a member's kind every call, watch,
+ * explain and handle of it reads.
  */
 type MemberWork =
 	| {
@@ -265,26 +292,30 @@ type MemberWork =
 			readonly read: LoadedRead
 			readonly parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
 	  }
-	| { readonly kind: "change"; readonly variants: LoadedVariants }
+	| { readonly kind: "change"; readonly change: LoadedChange }
 
-const workOf = (member: LoadedMember): MemberWork => {
+const workOf = (ctx: ServedDbContext, member: LoadedMember): MemberWork => {
 	switch (member.kind) {
 		case "read":
-			return { kind: "read", read: member.read, parse: parseRead(member.name, member.read) }
+			return {
+				kind: "read",
+				read: member.read,
+				parse: parseRead(ctx.dbClock, member.name, member.read)
+			}
 		case "key":
 			return {
 				kind: "read",
 				read: member.read,
-				parse: parseKey(member.name, member.read, member.fields)
+				parse: parseKey(ctx.dbClock, member.name, member.read, member.fields)
 			}
 		case "paged":
 			return {
 				kind: "read",
 				read: member.read,
-				parse: parseWindow(member.name, member.read, member.page)
+				parse: parseWindow(ctx.dbClock, member.name, member.read, member.page)
 			}
 		case "change":
-			return { kind: "change", variants: member.variants }
+			return { kind: "change", change: variantOf(ctx, member.variants) }
 	}
 }
 
@@ -357,7 +388,7 @@ const registered = <E>(
 	parsed: ParsedRead
 ): Effect.Effect<Live<E>, never, Scope.Scope> =>
 	ctx.subscriptions.register({
-		read: readStream(ctx, parsed.call, answer).events,
+		read: readStream(ctx, parsed.call, answer),
 		answer,
 		keys: keysOf(routing, read, parsed),
 		expiry: ctx.expiry
@@ -390,7 +421,7 @@ export const liveRead = (
 				)
 		}
 	}
-	const work = workOf(member)
+	const work = workOf(ctx, member)
 	switch (work.kind) {
 		case "read":
 			return live(work.read, work.parse)
@@ -450,7 +481,7 @@ const callEvents =
 		parse(input).pipe(
 			Effect.match({
 				onFailure: (failure) => Stream.make(events.error(readCallError(failure))),
-				onSuccess: (parsed) => readStream(ctx, parsed.call, events).events
+				onSuccess: (parsed) => readStream(ctx, parsed.call, events)
 			}),
 			Stream.unwrap
 		)
@@ -550,12 +581,24 @@ const hostCallOf = (
 	}
 }
 
-/** A change's host call from a caller's input (hostCallOf). */
+/**
+ * A change's host call from a caller's input (hostCallOf), the instant its Db's clock states among its parameters
+ * (statedAt).
+ */
 const changeInput = (
+	clock: DbClock,
 	change: LoadedChange,
 	input: unknown
-): Result.Result<HostCall, CallInputRefused | EncodingFailure> =>
-	Result.flatMap(callInput(input), (given) => hostCallOf(change.call, given))
+): Effect.Effect<HostCall, CallInputRefused | EncodingFailure> =>
+	callInput(input).pipe(
+		Result.flatMap((given) => hostCallOf(change.call, given)),
+		Effect.fromResult,
+		Effect.flatMap((host) =>
+			statedAt(clock, change.entry.program.params, host.params).pipe(
+				Effect.map((params): HostCall => ({ ...host, params }))
+			)
+		)
+	)
 
 /**
  * One application of a loaded ChangeSet for `host`: its inputs readied on the host, a same-key pair the host already
@@ -631,9 +674,8 @@ const writtenOf = (
 export const changeApplication =
 	(ctx: ServedDbContext, change: LoadedChange) =>
 	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
-		changeInput(change, input).pipe(
-			Result.mapError(inputApplyError),
-			Effect.fromResult,
+		changeInput(ctx.dbClock, change, input).pipe(
+			Effect.mapError(inputApplyError),
 			Effect.flatMap((host) => applyChange(ctx, change, host))
 		)
 
@@ -665,9 +707,10 @@ export const variantOf = (ctx: ServedDbContext, variants: LoadedVariants): Loade
  * its own beside the read's (two artifacts in one snapshot, a flight's statements counted).
  */
 export const readCallOf = (
+	ctx: ServedDbContext,
 	member: LoadedMember
 ): Option.Option<(input: unknown) => Effect.Effect<ParsedRead, ReadError>> => {
-	const work = workOf(member)
+	const work = workOf(ctx, member)
 	switch (work.kind) {
 		case "read":
 			return Option.some(work.parse)
@@ -677,13 +720,16 @@ export const readCallOf = (
 }
 
 /** A loaded member's calls over a Db's context (see the header). */
-export const memberCalls = (ctx: ServedDbContext, member: LoadedMember): ServedCalls => {
-	const work = workOf(member)
+export const memberCalls = (ctx: ServedDbContext, member: LoadedMember): ServedCalls =>
+	workCalls(ctx, workOf(ctx, member))
+
+/** A member's calls by its work (workOf). */
+const workCalls = (ctx: ServedDbContext, work: MemberWork): ServedCalls => {
 	switch (work.kind) {
 		case "read":
 			return readMemberCalls(ctx, work.read, work.parse)
 		case "change":
-			return writeCalls(changeWrite(ctx, variantOf(ctx, work.variants)))
+			return writeCalls(changeWrite(ctx, work.change))
 	}
 }
 
@@ -727,16 +773,21 @@ export const memberExplains = (
 	ctx: ServedDbContext,
 	installed: ServedTables,
 	member: LoadedMember
+): MemberExplains => workExplains(ctx, installed, workOf(ctx, member))
+
+/** A member's explains by its work (workOf), named by the login's served tables `installed`. */
+const workExplains = (
+	ctx: ServedDbContext,
+	installed: ServedTables,
+	work: MemberWork
 ): MemberExplains => {
-	const work = workOf(member)
 	switch (work.kind) {
 		case "read":
 			return readExplains(ctx, installed, work.parse)
 		case "change": {
-			const change = variantOf(ctx, work.variants)
+			const change = work.change
 			const host = (input: unknown) =>
-				changeInput(change, input).pipe(
-					Effect.fromResult,
+				changeInput(ctx.dbClock, change, input).pipe(
 					Effect.mapError((reason) => new ReadFailure({ reason }))
 				)
 			return {
@@ -762,8 +813,8 @@ const typedBy =
 	(...given) =>
 		call(calledInput(input, given))
 
-/** The input shape a member's caller states, its wire's but for what the Db states itself (MemberHandleParts). */
-export type CallerInput = LoadedMember["wire"]["member"]["input"]
+/** The input shape a member's caller states, its wire's but for what the Db states itself (callerInput). */
+type CallerInput = LoadedMember["wire"]["member"]["input"]
 
 /**
  * The members a handle holds of its member's explains, each its own call, typed by `typed`, failing as the member's
@@ -802,56 +853,34 @@ const handleCalls = (calls: ServedCalls, typed: Typed): object => {
 	}
 }
 
-/** What a handle holds of one member: its calls (ServedCalls) and its explains (MemberExplains). */
-export interface MemberHandleParts {
-	readonly calls: ServedCalls
-	readonly explains: MemberExplains
-	/**
-	 * The input its caller states (typedBy): its wire's, but for a parameter the Db states itself at each call, a moved
-	 * clock's instant (db/moved.ts).
-	 */
-	readonly input: CallerInput
-}
-
 /**
- * The record of a Db's workload handles over `members`, each member's calls and explains as `partsOf` gives them
- * (handleCalls, explainsOf), each typed by its input shape (typedBy), under its name: a served Db's (servedHandles), and a Db's over a moved clock, whose clocked
- * reads and changes state the clock's instant at each call (db/moved.ts).
- */
-export const handlesOf = (
-	members: ReadonlyArray<LoadedMember>,
-	partsOf: (member: LoadedMember) => MemberHandleParts
-): object => {
-	const handles: Record<string, object> = {}
-	for (const member of members) {
-		const parts = partsOf(member)
-		const typed = typedBy(parts.input)
-		handles[member.name] = Object.freeze({
-			...handleCalls(parts.calls, typed),
-			...explainsOf(parts.explains, typed)
-		})
-	}
-	return Object.freeze(handles)
-}
-
-/** A member's handle parts over a Db's context: its calls (memberCalls) and its explains (memberExplains), named by the
- * login's served tables `installed`. */
-export const memberHandleParts = (
-	ctx: ServedDbContext,
-	installed: ServedTables,
-	member: LoadedMember
-): MemberHandleParts => ({
-	calls: memberCalls(ctx, member),
-	explains: memberExplains(ctx, installed, member),
-	input: member.wire.member.input
-})
-
-/**
- * The record of a Db's workload handles: each member's calls (handleCalls) beside its explains (memberExplains), named
- * by the login's served tables `installed`, under its name.
+ * The record of a Db's workload handles: each member's, under its name, made from its work (workOf) in one pass, so its
+ * calls (handleCalls) and its explains (explainsOf), named by the login's served tables `installed` and each typed by
+ * its caller's input (typedBy, callerInput), are of one dispatch of the member and, for a change, of one variant its
+ * claims chose; a Db over a moved clock's alike, its calls stating the instant its context's clock reads (statedAt).
  */
 export const servedHandles = (
 	ctx: ServedDbContext,
 	members: ReadonlyArray<LoadedMember>,
 	installed: ServedTables
-): object => handlesOf(members, (member) => memberHandleParts(ctx, installed, member))
+): object => {
+	const handles: Record<string, object> = {}
+	for (const member of members) {
+		const work = workOf(ctx, member)
+		const typed = typedBy(callerInput(member))
+		handles[member.name] = Object.freeze({
+			...handleCalls(workCalls(ctx, work), typed),
+			...explainsOf(workExplains(ctx, installed, work), typed)
+		})
+	}
+	return Object.freeze(handles)
+}
+
+/**
+ * The input a member's caller states (typedBy): its wire's but the clock's stated instant, which no caller states, a Db
+ * over a moved clock stating it itself at each call (statedAt), and no production file declaring it.
+ */
+const callerInput = (member: LoadedMember): CallerInput => {
+	const input = member.wire.member.input
+	return { ...input, params: Arr.filter(input.params, (param) => param.name !== clockInstantName) }
+}

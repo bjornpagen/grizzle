@@ -1,5 +1,5 @@
-import { Array as Arr, Predicate, Result } from "effect"
-import { exactRecord } from "#adapter/db/input.ts"
+import { Array as Arr, Option, Predicate, Record as Rec, Result } from "effect"
+import { exactRecord, ownData } from "#adapter/db/input.ts"
 import { readHost } from "#adapter/engine.ts"
 import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
@@ -19,7 +19,8 @@ import type { PageVariant, ScalarCodec } from "#compiler/plan/read.ts"
  *   token stands between them. A position is the count of rows of the completed order before the window, 0 for its
  *   first row: a safe integer of at least 0, with no upper bound, since the statement binds it as a bigint OFFSET.
  *
- * Each value is read once, through its own property's descriptor (db/input.ts exactRecord, keyValues), and nothing
+ * Each value is read once, through its own property's descriptor (db/input.ts ownData, exactRecord, keyValues), the
+ * anchor's members once before its kind is dispatched on, and nothing
  * else of it is read: a window that is no record of exactly an anchor and a size, an anchor that is no record of exactly
  * its kind and, for an anchored kind, its key, or, for a positioned one, its position, a key that is no list of one
  * value per comparator, a position that is no safe integer of at least 0, and an accessor anywhere among them are
@@ -42,8 +43,9 @@ const anchors = {
 /** The kinds of anchor a window takes. */
 type AnchorKind = keyof typeof anchors
 
-const isAnchorKind = (kind: unknown): kind is AnchorKind =>
-	kind === "start" || kind === "after" || kind === "end" || kind === "before" || kind === "at"
+/** Whether `kind` names an anchor kind: an own key of the anchors table. */
+const isAnchorKind = (kind: string): kind is AnchorKind =>
+	Arr.some(Rec.keys(anchors), (anchorKind) => anchorKind === kind)
 
 /** A window's size: a safe integer of at least 1. */
 const isWindowSize = (value: unknown): value is number =>
@@ -104,38 +106,39 @@ const anchorCall = (
 	size: number,
 	codecs: ReadonlyArray<ScalarCodec>
 ): Result.Result<PageCall, CallInputRefused> => {
-	const kind =
-		Predicate.isObject(anchor) && !Arr.isArray(anchor)
-			? Reflect.getOwnPropertyDescriptor(anchor, "kind")
-			: undefined
-	if (kind === undefined || !Predicate.hasProperty(kind, "value") || !isAnchorKind(kind.value)) {
+	const members = ownData(anchor)
+	const kind = members?.get("kind")
+	if (members === undefined || typeof kind !== "string" || !isAnchorKind(kind)) {
 		return refused("anchor")
 	}
-	const named = anchors[kind.value]
+	const named = anchors[kind]
 	switch (named.carries) {
 		case "nothing":
-			return exactRecord(anchor, ["kind"]) === undefined
-				? refused("anchor")
-				: Result.succeed({ variant: named.variant, size })
+			return members.size === 1
+				? Result.succeed({ variant: named.variant, size })
+				: refused("anchor")
 		case "key": {
-			const anchored = exactRecord(anchor, ["kind", "key"])
-			if (anchored === undefined) {
-				return refused("anchor")
-			}
-			return Result.map(boundaryOf(anchored["key"], codecs), (boundary) => ({
-				variant: named.variant,
-				size,
-				boundary
-			}))
+			const key = carried(members, "key")
+			return Option.isSome(key)
+				? Result.map(boundaryOf(key.value, codecs), (boundary) => ({
+						variant: named.variant,
+						size,
+						boundary
+					}))
+				: refused("anchor")
 		}
 		case "position": {
-			const position = exactRecord(anchor, ["kind", "position"])?.["position"]
-			return isWindowPosition(position)
-				? Result.succeed({ variant: named.variant, size, position })
+			const position = carried(members, "position")
+			return Option.isSome(position) && isWindowPosition(position.value)
+				? Result.succeed({ variant: named.variant, size, position: position.value })
 				: refused("anchor")
 		}
 	}
 }
+
+/** The one value an anchor's `members` carry beside its kind, under `name`; none where they hold any other member. */
+const carried = (members: ReadonlyMap<string, unknown>, name: string): Option.Option<unknown> =>
+	members.size === 2 && members.has(name) ? Option.some(members.get(name)) : Option.none()
 
 /**
  * The call a caller's window is (see the header), its anchor's RowKey written by `codecs`, one per comparator of the
@@ -152,10 +155,10 @@ export const windowCall = (
 			return read === undefined ? refused("window") : Result.succeed(read)
 		}),
 		(read) => {
-			const size = read["size"]
+			const size = read.get("size")
 			return isWindowSize(size)
 				? readHost(new CallInputRefused({ fault: { kind: "anchor" } }), () =>
-						anchorCall(read["anchor"], size, codecs)
+						anchorCall(read.get("anchor"), size, codecs)
 					)
 				: refused("size")
 		}

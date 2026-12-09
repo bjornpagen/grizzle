@@ -1,3 +1,4 @@
+import type { Effect } from "effect"
 import type { Expiry } from "#adapter/db/claims.ts"
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
@@ -14,8 +15,20 @@ import type { WriteImmediate } from "#compiler/plan/change.ts"
 import type { Advice } from "#compiler/plan/runtime.ts"
 
 /**
+ * Whose clock a Db's calls read: `database`, the transaction's own, every Db's that Db.open opens; or `moved`, the
+ * instant `instant` reads at each call, a Db's over a moved clock (Db.openMoved), whose served file declares the
+ * clock's stated instant in every program that reads the clock (db/handles.ts statedAt).
+ */
+export type DbClock =
+	| { readonly kind: "database" }
+	| { readonly kind: "moved"; readonly instant: Effect.Effect<bigint> }
+
+/** The clock of a Db that Db.open opens: the transaction's own. */
+export const databaseClock: DbClock = Object.freeze({ kind: "database" })
+
+/**
  * What every operation of one opened database shares: what each of its transactions begins with, the contexts its
- * claims hold a fact of, and the session pool of its login. Db.open builds one per call over the role its layer loaded
+ * claims hold a fact of, the clock its calls read, and the session pool of its login. Db.open builds one per call over the role its layer loaded
  * from the login's served file (db/served.ts); every program a Db runs was compiled by `grizzle generate`.
  */
 export interface ServedDbContext {
@@ -30,6 +43,8 @@ export interface ServedDbContext {
 	 */
 	readonly claims: ReadonlySet<string>
 	readonly pool: SessionPool
+	/** Whose clock the Db's calls read (DbClock). */
+	readonly dbClock: DbClock
 	/** When the Db's token stops authorizing it, read once from its verified claims: what ends its live reads. */
 	readonly expiry: Expiry
 	/** The layer's live reads' registry, which each watch of the Db registers on (live/subscriptions.ts). */

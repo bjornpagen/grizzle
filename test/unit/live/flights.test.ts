@@ -35,7 +35,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter, Option } from "effect"
-import type { ServedDbContext } from "#adapter/db/context.ts"
+import { databaseClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { LayerReleased } from "#adapter/errors/failures.ts"
 import { makeSubscriptions, type Subscriptions } from "#adapter/live/subscriptions.ts"
@@ -150,6 +150,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 						prologue,
 						claims: new Set(),
 						expiry: { kind: "never" },
+						dbClock: databaseClock,
 						subscriptions,
 						domain: loadedApp.domain,
 						pool: scriptedPool({
@@ -242,9 +243,9 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 			{
 				file: "packages/grizzle/src/adapter/reader/stream.ts",
 				original:
-					"\t\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\t\topening()\n\t\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t\t}).pipe(\n\t\t\t\t\tEffect.map(() => {\n\t\t\t\t\t\topening()\n\t\t\t\t\t\treturn events.ready\n\t\t\t\t\t}),\n\t\t\t\t\tEffect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))",
+					"\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\topening()\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))",
 				replacement:
-					"\t\t\t\tlet decoded = false\n\t\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\t\topening()\n\t\t\t\t\tdecoded = true\n\t\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t\t}).pipe(\n\t\t\t\t\tEffect.map(() => {\n\t\t\t\t\t\topening()\n\t\t\t\t\t\treturn events.ready\n\t\t\t\t\t}),\n\t\t\t\t\tEffect.catch((failure) => {\n\t\t\t\t\t\tif (decoded) offer(events.ready)\n\t\t\t\t\t\treturn Effect.succeed(events.error(readCallError(failure)))\n\t\t\t\t\t})",
+					"\t\t\tlet decoded = false\n\t\t\tconst last = yield* runRead(ctx, call, (row) => {\n\t\t\t\topening()\n\t\t\t\tdecoded = true\n\t\t\t\toffer(upsert(call.decode(row)))\n\t\t\t}).pipe(\n\t\t\t\tEffect.map(() => {\n\t\t\t\t\topening()\n\t\t\t\t\treturn events.ready\n\t\t\t\t}),\n\t\t\t\tEffect.catch((failure) => {\n\t\t\t\t\tif (decoded) offer(events.ready)\n\t\t\t\t\treturn Effect.succeed(events.error(readCallError(failure)))\n\t\t\t\t})",
 				why: "A read sends ready once its rows decode, before COMMIT's answer: a COMMIT refused or lost finds a ready before the error."
 			}
 		]

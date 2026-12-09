@@ -29,8 +29,10 @@ import type {
 	AnchoredFill,
 	PageFill,
 	PageStatementSlot,
+	PageVariant,
 	PositionedFill,
-	SizeFill
+	SizeFill,
+	VariantFill
 } from "#compiler/plan/read.ts"
 
 /**
@@ -141,30 +143,49 @@ const sending = <F extends PageFill>(
 	)
 
 /**
- * The statement of window `call` of `runtime`, its rows going to `intake` (see the header, 1 and 2): its variant's
- * statement, whose page placeholders are each one of its variant's fills, bound by that variant's binding.
+ * A window bound to the one template its anchor selects, read once: its rows' intake (windowIntake) at the window's
+ * size, its statement for a call's inputs, its rows going to an intake (see the header, 1 and 2), whose page
+ * placeholders are each one of its variant's fills, bound by that variant's binding, and its decoder among a page's
+ * decoders by template, the one bound to that template.
  */
-export const windowStatement = (
-	runtime: PageRuntime,
-	inputs: ExecutionInputs,
-	call: PageCall,
-	intake: RowIntake
-): Effect.Effect<PreparedStatement, InputTooLarge> => {
-	const requests = runtime.artifact.requests
+export interface BoundWindow {
+	readonly intake: (emit: (row: Row) => void) => ReadIntake
+	readonly statement: (
+		inputs: ExecutionInputs,
+		intake: RowIntake
+	) => Effect.Effect<PreparedStatement, InputTooLarge>
+	readonly decoder: <D>(reads: VariantReads<D>) => (row: Row) => D
+}
+
+/** A page's decoders of its rows, one per template. */
+export type VariantReads<D> = { readonly [V in PageVariant]: (row: Row) => D }
+
+/** The window `call` of `runtime` bound to its variant (BoundWindow). */
+export const boundWindow = (runtime: PageRuntime, call: PageCall): BoundWindow => {
 	switch (call.variant) {
 		case "first":
 		case "last":
-			return sending(requests[call.variant].run, inputs, sizeBinding(call.size), intake)
+			return boundTo(runtime, call.variant, call.size, sizeBinding(call.size))
 		case "after":
 		case "before":
-			return sending(
-				requests[call.variant].run,
-				inputs,
-				anchoredBinding(call.size, call.boundary),
-				intake
-			)
+			return boundTo(runtime, call.variant, call.size, anchoredBinding(call.size, call.boundary))
 		case "at":
-			return sending(requests.at.run, inputs, positionedBinding(call.size, call.position), intake)
+			return boundTo(runtime, "at", call.size, positionedBinding(call.size, call.position))
+	}
+}
+
+/** A window of `size` bound to `variant`: its request and its fills' binding `bind` read once. */
+const boundTo = <V extends PageVariant>(
+	runtime: PageRuntime,
+	variant: V,
+	size: number,
+	bind: (fill: VariantFill[V]) => ParamText
+): BoundWindow => {
+	const request: RunProgram<V> = runtime.artifact.requests[variant]
+	return {
+		intake: (emit) => windowIntake(request, size, emit),
+		statement: (inputs, intake) => sending(request.run, inputs, bind, intake),
+		decoder: (reads) => reads[variant]
 	}
 }
 

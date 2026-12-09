@@ -1,6 +1,6 @@
 import { type Array as Arr, Effect, Function, Result } from "effect"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
-import { type PageCall, windowIntake, windowStatement } from "#adapter/page/execute.ts"
+import { boundWindow, type PageCall } from "#adapter/page/execute.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
@@ -29,7 +29,7 @@ import { conservativePageRuntime } from "#test/support/conservative.ts"
  * The page runtime template of an ordered query (packages/grizzle/src/adapter/page/template.ts pageRuntimeOf, the
  * runtime's own constructor) holds, per artifact and template variant, the one statement of a window: its rows part
  * with its page placeholders, and its attachments. A window is delivered as the runtime delivers it: its relation
- * inputs normalized (reader/relations.ts), its statement built by the runtime's windowStatement from the call
+ * inputs normalized (reader/relations.ts), its statement built by the runtime's bound window (boundWindow) from the call
  * (packages/grizzle/src/adapter/page/execute.ts), which binds the limit, the size and the boundary texts exactly as the
  * runtime receives them, its rows read by the runtime's windowIntake, and sent on the recording session in one flight.
  * The statement that flight sent, with its parameters, is what a gate measures.
@@ -111,10 +111,10 @@ export const deliverPage = Effect.fn("deliverPage")(
 		if (Result.isFailure(inputs)) {
 			return yield* deliveryFailed(new ReadFailure({ reason: inputs.failure }))
 		}
-		const program = pages.artifact.requests[call.variant]
-		const intake = windowIntake(program, call.size, Function.constVoid)
+		const window = boundWindow(pages, call)
+		const intake = window.intake(Function.constVoid)
 		const statement = yield* Effect.mapError(
-			windowStatement(pages, inputs.success, call, takenRows(intake.take)),
+			window.statement(inputs.success, takenRows(intake.take)),
 			(reason) => new ReadFailure({ reason })
 		)
 		runtime.recorded.length = 0
@@ -125,7 +125,7 @@ export const deliverPage = Effect.fn("deliverPage")(
 			Effect.mapError((reason) => new ReadFailure({ reason }))
 		)
 		const statements = sentStatements(runtime)
-		if (program.delivery.kind !== "concat") {
+		if (pages.artifact.requests[call.variant].delivery.kind !== "concat") {
 			throw new GateSetupError({
 				what: `the ${call.variant} window delivers heading groups, not one rows part`
 			})

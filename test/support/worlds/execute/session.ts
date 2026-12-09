@@ -21,7 +21,6 @@ import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { argumentsOf } from "#test/support/list.ts"
-import { flown } from "#test/support/read-calls.ts"
 import { answeredPrograms, applicationOf } from "#test/support/served-db.ts"
 import {
 	artifactsAgree,
@@ -726,7 +725,7 @@ export const readSession = (
 			)
 		}
 		const optimized = defined(sided.success.optimized.get(readMember), "the read's served member")
-		const served = readerOf(optimized, (statement, advice) => flown(session.ctx, statement, advice))
+		const served = readerOf(session.ctx, optimized)
 		const facts = yield* Effect.result(read.success.facts(served))
 		if (Result.isFailure(facts)) {
 			const error = facts.failure
@@ -1035,11 +1034,7 @@ export const executeValue = (session: DbSession, program: unknown): Effect.Effec
 		if (Result.isFailure(served)) {
 			return servedRefused(served.failure)
 		}
-		const rows = yield* Effect.result(
-			executed(
-				readerOf(served.success, (statement, advice) => flown(session.ctx, statement, advice))
-			)
-		)
+		const rows = yield* Effect.result(executed(readerOf(session.ctx, served.success)))
 		if (Result.isFailure(rows)) {
 			const failed = yield* readFailed(rows.failure)
 			return refusedWith(failed, rows.failure)

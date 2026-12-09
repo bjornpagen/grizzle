@@ -3,6 +3,31 @@ import { readHost } from "#adapter/engine.ts"
 import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
 
 /**
+ * The own data properties of `value`, a record no list, each read once through its own descriptor, by name; or none,
+ * for any other value, and for one that holds a symbol key, a getter or a setter. A caller of it reads under readHost,
+ * since a proxy's ownKeys or descriptor trap may throw.
+ */
+export const ownData = (value: unknown): ReadonlyMap<string, unknown> | undefined => {
+	if (!Predicate.isObject(value) || Arr.isArray(value)) {
+		return undefined
+	}
+	const read = new Map<string, unknown>()
+	for (const key of Reflect.ownKeys(value)) {
+		const descriptor =
+			typeof key === "string" ? Reflect.getOwnPropertyDescriptor(value, key) : undefined
+		if (
+			typeof key !== "string" ||
+			descriptor === undefined ||
+			!Predicate.hasProperty(descriptor, "value")
+		) {
+			return undefined
+		}
+		read.set(key, descriptor.value)
+	}
+	return read
+}
+
+/**
  * A call's input as any caller passes it, read once at the boundary that admits it (db/handles.ts), before any SQL: one
  * shape at the wire and in process (live/program.ts Input), `{ params, facts }`, both always present, `{}` where the
  * program takes none, and a paged member's `{ params, facts, window }`. Each member is read once, through its own
@@ -12,30 +37,17 @@ import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
  * memberFactsOf), the window by its anchor and size (page/window.ts). A value that is no record of exactly those
  * members, holds an accessor among them, or whose reading throws, is CallInputRefused at `envelope`.
  *
- * The own data properties of `value`, a record no list whose own keys are exactly `keys`, each read through its
- * descriptor; or none, for any other value, and for one whose own key among them is a getter or a setter. A caller of
- * it reads under readHost, since a proxy's descriptor trap may throw.
+ * The own data properties of `value` (ownData), a record no list whose own keys are exactly `keys`, by name; or none,
+ * for any other value. A caller of it reads under readHost.
  */
 export const exactRecord = (
 	value: unknown,
 	keys: ReadonlyArray<string>
-): Readonly<Record<string, unknown>> | undefined => {
-	if (
-		!Predicate.isObject(value) ||
-		Arr.isArray(value) ||
-		Reflect.ownKeys(value).length !== keys.length
-	) {
-		return undefined
-	}
-	const read: Record<string, unknown> = {}
-	for (const key of keys) {
-		const descriptor = Reflect.getOwnPropertyDescriptor(value, key)
-		if (descriptor === undefined || !Predicate.hasProperty(descriptor, "value")) {
-			return undefined
-		}
-		read[key] = descriptor.value
-	}
-	return read
+): ReadonlyMap<string, unknown> | undefined => {
+	const read = ownData(value)
+	return read !== undefined && read.size === keys.length && Arr.every(keys, (key) => read.has(key))
+		? read
+		: undefined
 }
 
 /** A call's input: its parameters and its facts, each as the caller passed it. */
@@ -54,7 +66,7 @@ const readExact = (
 	input: unknown,
 	keys: ReadonlyArray<string>,
 	fault: InputShape
-): Result.Result<Readonly<Record<string, unknown>>, CallInputRefused> =>
+): Result.Result<ReadonlyMap<string, unknown>, CallInputRefused> =>
 	Result.mapError(
 		readHost(fault, () => Result.fromNullishOr(exactRecord(input, keys), () => fault)),
 		(kind) => new CallInputRefused({ fault: { kind } })
@@ -63,16 +75,16 @@ const readExact = (
 /** A call's input read off the caller's `input` (see the header). */
 export const callInput = (input: unknown): Result.Result<CallInput, CallInputRefused> =>
 	Result.map(readExact(input, ["params", "facts"], "envelope"), (read) => ({
-		params: read["params"],
-		facts: read["facts"]
+		params: read.get("params"),
+		facts: read.get("facts")
 	}))
 
 /** A paged member's call's input read off the caller's `input` (see the header). */
 export const windowedInput = (input: unknown): Result.Result<WindowedInput, CallInputRefused> =>
 	Result.map(readExact(input, ["params", "facts", "window"], "envelope"), (read) => ({
-		params: read["params"],
-		facts: read["facts"],
-		window: read["window"]
+		params: read.get("params"),
+		facts: read.get("facts"),
+		window: read.get("window")
 	}))
 
 /** The facts of a call of a member that takes none: `{}`, a record with no own key, or CallInputRefused at `facts`. */

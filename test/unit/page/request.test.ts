@@ -116,9 +116,10 @@ export const aWindowAdmitsExactlyAnAnchorAndASizeAsItsTemplatesCallAndRefusesEve
 			},
 			{
 				file: "packages/grizzle/src/adapter/page/window.ts",
-				original: "\t\t\t\t? Result.succeed({ variant: named.variant, size, position })",
+				original:
+					"\t\t\t\t? Result.succeed({ variant: named.variant, size, position: position.value })",
 				replacement:
-					"\t\t\t\t? Result.succeed({ variant: named.variant, size, position: position + 1 })",
+					"\t\t\t\t? Result.succeed({ variant: named.variant, size, position: position.value + 1 })",
 				why: "A position is read one past the caller's, every page one row late; the property fails."
 			}
 		]

@@ -10,6 +10,7 @@ import {
 	Stream
 } from "effect"
 import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
+import { databaseClock } from "#adapter/db/context.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
 import { roleToken, servedContext } from "#adapter/db/served.ts"
 import { readHost, toResult } from "#adapter/engine.ts"
@@ -373,7 +374,7 @@ const routeCall = (
 		)
 		const body = yield* bodyJson(request)
 		const ctx = yield* Effect.mapError(
-			servedContext(route.role.held, { token, attested }),
+			servedContext(route.role.held, { token, attested }, databaseClock),
 			openCallError
 		)
 		const member = route.member

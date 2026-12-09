@@ -8,7 +8,7 @@ import { assertThat, atMost, multisetOf, setOf } from "@bjornpagen/testing/match
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
-import { windowIntake, windowStatement } from "#adapter/page/execute.ts"
+import { boundWindow, windowIntake } from "#adapter/page/execute.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
@@ -1513,7 +1513,7 @@ const runWindow = (
 				)
 			)
 		}
-		const statement = yield* Effect.orDie(windowStatement(runtime, inputs, call, keptRows))
+		const statement = yield* Effect.orDie(boundWindow(runtime, call).statement(inputs, keptRows))
 		const sql = sentSql(statement)
 		const sent = yield* connection.queryValues(sql, statement.params)
 		const raw = outputRows(

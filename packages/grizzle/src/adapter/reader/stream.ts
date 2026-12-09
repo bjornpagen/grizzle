@@ -179,47 +179,30 @@ const openingOf = <E>(offer: (event: E) => void, reset: E): (() => void) => {
 	}
 }
 
-/**
- * A read call's run (readStream): the stream of its events, and how many events it has put on its queue so far, each
- * counted the moment it is offered, before any consumer takes it. The count is the run's progress as a value: once one
- * row has reached the driver, a run that streams has offered that row's upsert and its reset, whatever its consumer has
- * read.
- */
-export interface ReadRun<E> {
-	readonly events: Stream.Stream<E>
-	readonly offered: Effect.Effect<number>
-}
-
 /** The events of one read call through the Db's frame, each made by its shape's `events` (see the header). */
 export const readStream = <E>(
 	ctx: Pick<ServedDbContext, "pool" | "prologue" | "domain">,
 	call: ReadCall,
 	events: ShapeEvents<E>
-): ReadRun<E> => {
-	let offered = 0
-	return {
-		events: Stream.callback<E>((queue) =>
-			Effect.gen(function* () {
-				const offer = (event: E): void => {
-					offered += 1
-					Queue.offerUnsafe(queue, event)
-				}
-				const opening = openingOf(offer, events.reset(call.fields))
-				const upsert = events.upserts(call.fields)
-				const last = yield* runRead(ctx, call, (row) => {
+): Stream.Stream<E> =>
+	Stream.callback<E>((queue) =>
+		Effect.gen(function* () {
+			const offer = (event: E): void => {
+				Queue.offerUnsafe(queue, event)
+			}
+			const opening = openingOf(offer, events.reset(call.fields))
+			const upsert = events.upserts(call.fields)
+			const last = yield* runRead(ctx, call, (row) => {
+				opening()
+				offer(upsert(call.decode(row)))
+			}).pipe(
+				Effect.map(() => {
 					opening()
-					offer(upsert(call.decode(row)))
-				}).pipe(
-					Effect.map(() => {
-						opening()
-						return events.ready
-					}),
-					Effect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))
-				)
-				offer(last)
-				Queue.endUnsafe(queue)
-			})
-		),
-		offered: Effect.sync(() => offered)
-	}
-}
+					return events.ready
+				}),
+				Effect.catch((failure) => Effect.succeed(events.error(readCallError(failure))))
+			)
+			offer(last)
+			Queue.endUnsafe(queue)
+		})
+	)

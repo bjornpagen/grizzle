@@ -25,7 +25,7 @@ import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result }
 import { DatabaseError } from "pg"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { ConnectionLost } from "#adapter/errors/failures.ts"
-import { windowIntake, windowStatement } from "#adapter/page/execute.ts"
+import { boundWindow, windowIntake } from "#adapter/page/execute.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import { partRuns, runOf } from "#adapter/reader/execution.ts"
@@ -865,7 +865,7 @@ const fullResult = (
 
 /**
  * One window through the runtime minus its transaction: its anchor read by the window's parse (page/window.ts
- * windowCall), its one statement built by the runtime's windowStatement and run on the test's session, and its rows read
+ * windowCall), its one statement built by the runtime's bound window (boundWindow) and run on the test's session, and its rows read
  * by the runtime's windowIntake, which merges heading groups, cuts them to the size, reverses a backward template and
  * stitches attachments: the delivered Rows, in presentation order, and the Keys of the first and the last, which the
  * windows before and after it anchor at.
@@ -965,7 +965,7 @@ const windowReader = (
 			)
 			const program = runtime.artifact.requests[call.variant]
 			const statement = yield* Effect.mapError(
-				windowStatement(runtime, inputs, call, keptRows),
+				boundWindow(runtime, call).statement(inputs, keptRows),
 				(reason) => new ReadFailure({ reason })
 			)
 			const raw = yield* Effect.mapBoth(session.queryValues(sentSql(statement), statement.params), {

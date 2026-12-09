@@ -60,7 +60,7 @@ import { paramText } from "#test/support/wire.ts"
  *
  * The Access fixture (access.bench.ts): Entry(id, account, kind, amount, code), installed with the same schema, workload
  * and facts. Its windows are read as the runtime reads them: the page runtime template of the ordered query, each
- * window's statement built by the runtime's own windowStatement from the call, with the boundary texts the runtime
+ * window's statement built by the runtime's own bound window (boundWindow) from the call, with the boundary texts the runtime
  * receives, and sent on the recording session (support/page.ts). Its own file, so a page failure records R05's verdict
  * alone and never erases R04's, R18's or R39's.
  *

@@ -13,7 +13,7 @@ import {
 	type TypedContext,
 	tokenFacts
 } from "#adapter/db/claims.ts"
-import type { ServedDbContext } from "#adapter/db/context.ts"
+import { databaseClock, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { servedHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
@@ -249,7 +249,8 @@ export interface OpenedServed<R, P> extends HeldRole {
  */
 export const servedContext = (
 	held: HeldRole,
-	opening: RoleOpening
+	opening: RoleOpening,
+	clock: DbClock
 ): Effect.Effect<ServedDbContext, OpenError> =>
 	Effect.map(dbClaims(held.role.contexts, opening), (claims) => {
 		const login = held.sessions.login
@@ -259,6 +260,7 @@ export const servedContext = (
 			expiry: claims.expiry,
 			subscriptions: held.sessions.subscriptions,
 			pool: held.sessions.pool,
+			dbClock: clock,
 			domain: held.role.domain
 		}
 	})
@@ -298,20 +300,18 @@ export const openServed = Effect.fn("openServed")(function* <R extends AnyRole, 
 	role: ServedRole<R, P>,
 	options: OpenOptions<R>
 ): Effect.fn.Return<OpenedServed<R, P>, OpenError, DbLayerService<R>> {
-	return yield* openedWith<R, P>(role, options, (ctx, held) =>
-		servedHandles(ctx, held.role.members, held.sessions.login.tables)
-	)
+	return yield* openedWith<R, P>(role, options, databaseClock)
 })
 
 /**
- * A Db of `role` opened with `options` as openServed opens one (steps 1 to 3), its workload handles the record
- * `handlesFor` builds over its context and its held role: a served Db's (servedHandles), or a Db's over a moved clock
- * (db/moved.ts).
+ * A Db of `role` opened with `options` as openServed opens one (steps 1 to 3), its calls reading `clock`: the
+ * database's own, a served Db's, or a moved clock's (db/moved.ts). Its workload handles are the record servedHandles
+ * builds over its context and its held role.
  */
 export const openedWith = <R extends AnyRole, P>(
 	role: ServedRole<R, P>,
 	options: OpenOptions<R>,
-	handlesFor: (ctx: ServedDbContext, held: HeldRole) => object
+	clock: DbClock
 ): Effect.Effect<OpenedServed<R, P>, OpenError, DbLayerService<R>> =>
 	Effect.gen(function* () {
 		const reached: unknown = role
@@ -319,8 +319,8 @@ export const openedWith = <R extends AnyRole, P>(
 		const opening = yield* Effect.fromResult(openOptions(options))
 		const held = yield* servedSessions(address)
 		const matched = yield* Effect.fromResult(roleOpening(held, opening))
-		const ctx = yield* servedContext(held, matched)
-		const handles = handlesFor(ctx, held)
+		const ctx = yield* servedContext(held, matched, clock)
+		const handles = servedHandles(ctx, held.role.members, held.sessions.login.tables)
 		if (
 			!isWorkloadOf<R, P>(
 				handles,
