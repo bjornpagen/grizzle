@@ -5,7 +5,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -34,6 +34,7 @@ import {
 import {
 	closedBuilder,
 	closedRelation as closedRelationBuilder,
+	relationDescOf,
 	slotField
 } from "#compiler/schema/relation.ts"
 import {
@@ -480,6 +481,12 @@ type Planted =
 const firstSlot = (shape: Shape): string =>
 	shape === "follow" ? "from" : shape === "last" ? "at" : "position"
 
+/** The field `field` of the row of index `row` of the closed relation `relation`, as its declaration states it. */
+const atRow = (relation: string, row: number, field: string): Site => ({
+	path: [relation, "rows", row, field],
+	label: `closed.relation ${relation}`
+})
+
 const atSlot = (field: string): Site => ({
 	path: ["Slotted", field],
 	label: `slot Slotted.${field}`
@@ -491,7 +498,6 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 	const Model = modelOf(counts)
 	const prefix = { version: closedId(Version), parent: closedId(Kind) }
 	const positionSlot = slot(closedId(Position), fin(Model, "positions"))
-	const atConstant: Site = { path: [], label: "closed relation Slotted" }
 	/** The schema of `relations` beside the rosters, as the compiler takes it. */
 	const declaring = (relations: Readonly<Record<string, AnyRelation | AnyClosed>>) => {
 		const declared: Record<string, AnyRelation | AnyClosed> = {
@@ -504,18 +510,39 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 		return compiled(schema("Fin", Rec.values(declared), []))
 	}
 	switch (fault.kind) {
-		case "a slot past its owner's count":
+		case "a slot past its owner's count": {
+			const Slotted = slottedOf(d, Model, fault.past, false)
+			const [version, parent] = defined(owners[fault.past.owner])
+			const field = firstSlot(d.shape)
+			const desc = relationDescOf(Slotted, "Slotted")
+			const rows =
+				desc.kind === "closedRelation" ? desc.rows : assert.fail("Slotted is a closed relation")
 			return {
 				stage: "compile",
-				attempt: () => declaring({ Model, Slotted: slottedOf(d, Model, fault.past, false) }),
-				at: atConstant
+				attempt: () => declaring({ Model, Slotted }),
+				at: atRow(
+					"Slotted",
+					Arr.findFirstIndex(
+						rows,
+						(row) =>
+							row["version"] === version &&
+							row["parent"] === parent &&
+							row[field] === positionAt(fault.past.code)
+					).pipe(Option.getOrThrow),
+					field
+				)
 			}
+		}
 		case "a count past the slot roster's codes": {
 			const Wide = modelOf(Arr.map(counts, (c, owner) => (owner === fault.owner ? fault.count : c)))
 			return {
 				stage: "compile",
 				attempt: () => declaring({ Model: Wide, Slotted: slottedOf(d, Wide, undefined, false) }),
-				at: atConstant
+				at: atRow(
+					"Model",
+					Arr.length(Arr.filter(Arr.take(counts, fault.owner), (c) => c !== undefined)),
+					"positions"
+				)
 			}
 		}
 		case "a count that is not natural":

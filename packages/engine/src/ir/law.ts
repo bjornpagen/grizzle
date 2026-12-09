@@ -448,6 +448,8 @@ export interface ClosedSlot {
 	readonly counts: ReadonlyArray<{
 		readonly owner: NonEmptyReadonlyArray<TypedLiteral>
 		readonly count: bigint
+		/** Where the owner's row states its count: what a count no slot's roster numbers is refused at. */
+		readonly loc: SourceLoc
 	}>
 }
 

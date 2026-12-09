@@ -2164,7 +2164,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					count:
 						count.kind === "int"
 							? count.value
-							: refuse("MalformedDescription", at(i), "a natural count")
+							: refuse("MalformedDescription", at(i), "a natural count"),
+					loc: at(i)
 				}
 			})
 		}

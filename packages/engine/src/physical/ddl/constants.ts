@@ -13,7 +13,7 @@ import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.
 import { identifierOf, type Identity, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { int8Max } from "#compiler/core/integers.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
+import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type BlockCoordinate,
@@ -326,8 +326,8 @@ const constantBound = (codes: bigint, cells: bigint, what: string): CompileError
 
 /**
  * The constant of `tuples` over `layout`, refused as ResourceBound when its payload space holds more codes than a bigint
- * payload code can (payloadMaxCodes), or its key space more cells than a bigint index can (constantMaxCells), each
- * measured before it is built (`what` names it). Tuples that repeat are one entry; two at one key with different
+ * payload code can (payloadMaxCodes), measured before it is built (`what` names it); its key space is its planned key's,
+ * which plannedKey bounded (boundedSpace). Tuples that repeat are one entry; two at one key with different
  * payloads are a key the declaration held, so their meeting is a defect. Every tuple's key is a point of the layout's key
  * space: the caller refuses one that is not.
  */
@@ -336,7 +336,7 @@ const plannedCells = (
 	tuples: ReadonlyArray<Tuple>,
 	what: string
 ): PlannedCells => {
-	const refusal = constantBound(spaceSize(layout.payload), keyCells(layout.key), what)
+	const refusal = payloadCodesBound(spaceSize(layout.payload), what)
 	if (refusal !== undefined) {
 		throw new Refusal(refusal)
 	}
@@ -374,6 +374,20 @@ const constantCellsBound = (cells: bigint, what: string): CompileError | undefin
 				needed: cells
 			})
 		: undefined
+
+/**
+ * A key space `space` of the closed relation `what` names, refused as ResourceBound when it holds more cells than a
+ * bigint index counts (constantCellsBound): checked once, where its key is planned, before any of its owner functions
+ * is, so a key past the bound is refused as its own cells, never as a block bases' payload codes, which count one more
+ * than its cells.
+ */
+const boundedSpace = <S extends KeySpace>(space: S, what: string): S => {
+	const refusal = constantCellsBound(keyCells(space), what)
+	if (refusal !== undefined) {
+		throw new Refusal(refusal)
+	}
+	return space
+}
 
 /** A dictionary of `space`'s values, named by the digest of its element type and its values in code order. */
 const plannedDictionary = (
@@ -510,14 +524,15 @@ const plannedKey = (
 		field,
 		codec: codecOfField(codes, field)
 	}))
-	const product: PlannedKey = {
+	/** The key as a product of its fields' codes, bounded only where it is one: a dependent sum holds fewer cells. */
+	const product = (): PlannedKey => ({
 		kind: "product",
-		space: { kind: "product", sizes: mapNonEmpty(keyed, (f) => f.codec.size) },
+		space: boundedSpace({ kind: "product", sizes: mapNonEmpty(keyed, (f) => f.codec.size) }, what),
 		fields: keyed
-	}
+	})
 	const [first] = relation.slots
 	if (first === undefined) {
-		return product
+		return product()
 	}
 	const prefix = first.owner
 	const owner = keyed.slice(0, prefix.length)
@@ -530,7 +545,7 @@ const plannedKey = (
 		!prefix.every((name, i) => owner[i]?.field.name === name) ||
 		!rest.some((f) => slotOf(f.field.name) !== undefined)
 	) {
-		return product
+		return product()
 	}
 	const ownerSizes = mapNonEmpty(owner, (f) => f.codec.size)
 	const fins: Array<PlannedCount> = []
@@ -562,12 +577,13 @@ const plannedKey = (
 		return { ...f, slot: slot === undefined ? undefined : countOf(slot) }
 	})
 	for (const b of block) {
-		const fin = b.slot === undefined ? undefined : defined(fins[b.slot], "a slot's count")
-		if (fin !== undefined && mostOf(fin) > b.codec.size) {
+		const slot = slotOf(b.field.name)
+		const over = slot?.counts.find((c) => c.count > BigInt(b.codec.size))
+		if (slot !== undefined && over !== undefined) {
 			throw new Refusal(
 				malformedDescription(
-					SourceLoc(what, []),
-					`slots of ${finText(fin.fin)}, each a code of ${b.field.name}'s roster ${b.codec.roster}; an owner counts ${mostOf(fin)} slots where the roster has ${b.codec.size} codes`
+					over.loc,
+					`slots of ${finText(slot.fin)}, each a code of ${b.field.name}'s roster ${b.codec.roster}; an owner counts ${over.count} slots where the roster has ${b.codec.size} codes`
 				)
 			)
 		}
@@ -584,7 +600,7 @@ const plannedKey = (
 	const coordinates = mapNonEmpty(block, (b): BlockCoordinate =>
 		b.slot === undefined ? { kind: "codes", size: b.codec.size } : { kind: "slots", count: b.slot }
 	)
-	const space = dependentSpace(ownerSizes, coordinates, counts)
+	const space = boundedSpace(dependentSpace(ownerSizes, coordinates, counts), what)
 	const cells = keyCells(space)
 	let next = 0n
 	return {
@@ -707,14 +723,22 @@ const plannedRows = (key: PlannedKey, tuples: ReadonlyArray<Tuple>, what: string
 }
 
 /**
- * A row's key codes outside its key's space, refused: a slot code at or past its owner's count, which the relation's
- * fin says the owner does not hold. Every other code is its roster's, so this is the one way a declared row misses.
+ * What a row of a closed relation or side whose key codes `codes` lie outside its key `key`'s space is, by its index
+ * among the rows (`row`): a declared row's refusal (outsideFin), and a defect for a side's, whose rows are its
+ * relation's, which planClosed held inside its key's space before any side is planned.
+ */
+type OutsideRow = (key: PlannedKey, codes: NonEmptyReadonlyArray<number>, row: number) => never
+
+/**
+ * A declared row's key codes outside its key's space, refused at the row's slot field (`at`): a slot code at or past
+ * its owner's count, which the relation's fin says the owner does not hold. Every other code is its roster's, so this is
+ * the one way a declared row misses.
  */
 const outsideFin = (
 	key: PlannedKey,
 	codes: NonEmptyReadonlyArray<number>,
 	row: number,
-	what: string
+	at: (field: string) => SourceLoc
 ): never => {
 	if (key.kind === "product") {
 		defect("a closed id's code is a point of its roster's codes")
@@ -737,7 +761,7 @@ const outsideFin = (
 	}
 	throw new Refusal(
 		malformedDescription(
-			SourceLoc(what, []),
+			at(slot.field),
 			`row ${row}'s slot ${slot.field} below the ${slot.count} slots its owner (${names.join(", ")}) counts; its code is ${slot.code}`
 		)
 	)
@@ -745,7 +769,7 @@ const outsideFin = (
 
 /**
  * The constants of `rows`, a closed relation `relation`'s or its side's, over the key fields `key` and the payload fields
- * `payloadFields`, `what` naming them. A row whose slot code is past its owner's count is refused (outsideFin).
+ * `payloadFields`, `what` naming them. A row whose slot code is past its owner's count is `outside`'s (OutsideRow).
  */
 const plannedSide = (
 	codes: Codebook,
@@ -753,7 +777,8 @@ const plannedSide = (
 	key: NonEmptyReadonlyArray<LawField>,
 	payloadFields: ReadonlyArray<LawField>,
 	rows: ReadonlyArray<Split<TypedLiteral>>,
-	what: string
+	what: string,
+	outside: OutsideRow
 ): PlannedSide => {
 	const planned = plannedKey(codes, relation, key, what)
 	const fields = keyFieldsOf(planned)
@@ -770,7 +795,7 @@ const plannedSide = (
 			handleCode(f.codec, defined(row.key[i], "a key value per key field"))
 		)
 		if (keyIndex(planned.space, keyCodes) === undefined) {
-			outsideFin(planned, keyCodes, r, what)
+			outside(planned, keyCodes, r)
 		}
 		return {
 			key: keyCodes,
@@ -823,7 +848,9 @@ export const planClosed = (
 			payload: payload.map((f) => closedCell(row, f.position))
 		}))
 		const what = `closed relation ${r.name}`
-		const side = plannedSide(codes, r, key, payload, rows, what)
+		const side = plannedSide(codes, r, key, payload, rows, what, (planned, keyCodes, row) =>
+			outsideFin(planned, keyCodes, row, (field) => childLoc(r.loc, "rows", row, field))
+		)
 		out.set(r.name, {
 			...side,
 			rows: plannedRows(side.key, side.tuples, what),
@@ -1415,7 +1442,11 @@ export const planSides = (b: InstallBuilder): SidePlans => {
 					mapNonEmpty(check.side.key, (f) => fieldNamed(closed, f)),
 					check.side.payload.map((f) => fieldNamed(closed, f)),
 					[...check.side.rows.values()],
-					`the side of ${closed.name} a containment from ${check.relation.name} reads`
+					`the side of ${closed.name} a containment from ${check.relation.name} reads`,
+					() =>
+						defect(
+							`a side's row is a row of closed relation ${closed.name}, which planClosed held inside its key's space`
+						)
 				)
 			)
 		}
