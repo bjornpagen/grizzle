@@ -88,7 +88,6 @@ import {
 import type { RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { Cte, Expr, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -117,7 +116,7 @@ import {
 	types,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { nestedRowsCte } from "#compiler/write/family/additions.ts"
 import {
@@ -163,7 +162,12 @@ import {
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
 import { placeReleases } from "#compiler/write/insert/stamp.ts"
-import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
+import {
+	keyFirst,
+	openStatement,
+	returnedColumn,
+	type WriteContext
+} from "#compiler/write/insert/statement.ts"
 import { installed } from "#compiler/write/probe.ts"
 
 /** Where a family statement's rows come from, a unit delete's and a claims precheck's of them alike
@@ -271,9 +275,7 @@ export const unitSql = (
 	below: ReadonlyArray<UnitMember>,
 	added: (relation: RelationInfo) => ReadonlyArray<AddedRows>
 ): FamilyWriteSql => {
-	const supply = new NameSupply(w.start)
-	const params = new WriteParams()
-	w.cx.beginWriteStatement(supply, params)
+	const { supply, params } = openStatement(w)
 	const ctes: Array<Cte> = []
 	const slots = slotReader(w, supply, ctes)
 	const doomed = new Map<string, Doomed>()

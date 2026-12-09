@@ -68,7 +68,6 @@ import {
 	type RelationInfo
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type {
 	Assignment,
 	Cte,
@@ -112,7 +111,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
+import { internal, type NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import {
 	type CopyInto,
 	type CopyNode,
@@ -197,7 +196,12 @@ import {
 	updateReturning
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
-import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
+import {
+	keyFirst,
+	openStatement,
+	returnedColumn,
+	type WriteContext
+} from "#compiler/write/insert/statement.ts"
 import { type HeldKey, installed, joinedAtKey, keyedAmong } from "#compiler/write/probe.ts"
 import { refusalRank, sourcedRefusalGuard } from "#compiler/write/refusal.ts"
 
@@ -715,9 +719,7 @@ export const removalsSql = (
 	deferring: ReadonlyArray<Deferring>,
 	relations: ReadonlyMap<string, RelationInfo>
 ): FamilyWriteSql => {
-	const supply = new NameSupply(w.start)
-	const params = new WriteParams()
-	w.cx.beginWriteStatement(supply, params)
+	const { supply, params } = openStatement(w)
 	const ctes: Array<Cte> = []
 	const slots = slotReader(w, supply, ctes)
 	const at: DrawIn = {

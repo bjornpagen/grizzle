@@ -101,8 +101,7 @@ import type { StratumAt } from "#compiler/ir/stratum.ts"
 import {
 	arraysSource,
 	relationColumns,
-	unchecked,
-	WriteParams
+	unchecked
 } from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { LaidLayout } from "#compiler/runtime/write/nesting.ts"
@@ -155,7 +154,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
 import {
@@ -222,6 +221,7 @@ import {
 } from "#compiler/write/insert/stamp.ts"
 import {
 	keyFirst,
+	openStatement,
 	returnedColumn,
 	startOf,
 	type WriteContext
@@ -521,9 +521,7 @@ export const additionsSql = (
 	deferring: ReadonlyArray<Deferring>,
 	relations: ReadonlyMap<string, RelationInfo>
 ): FamilyWriteSql => {
-	const supply = new NameSupply(w.start)
-	const params = new WriteParams()
-	w.cx.beginWriteStatement(supply, params)
+	const { supply, params } = openStatement(w)
 	const ctes: Array<Cte> = []
 	const stated = slotReader(w, supply, ctes)
 	/** Each relation's nested rows of the stratum, a CTE pushed at its first read and shared by every later one. */

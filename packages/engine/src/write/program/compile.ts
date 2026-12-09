@@ -56,7 +56,7 @@ import { generations } from "#compiler/laws/model/generation.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { evaluationWidth, readsOnlyParameters } from "#compiler/lower/conservative/call/index.ts"
-import { type LowerContext, WriteParams } from "#compiler/lower/conservative/context.ts"
+import type { LowerContext } from "#compiler/lower/conservative/context.ts"
 import type {
 	BoundCarrier,
 	BoundCarrierOf,
@@ -188,6 +188,7 @@ import { type FamilyNode, sameNode } from "#compiler/write/frontend/schedule.ts"
 import { distinctByEvidence } from "#compiler/write/insert/input.ts"
 import { buildInsert } from "#compiler/write/insert/protocol.ts"
 import {
+	beginStatement,
 	type BorrowResult,
 	type DeleteResult,
 	type InsertResult,
@@ -1634,18 +1635,17 @@ const optimizedPlacement = (
 					/** A part of its own, of `width` columns, its query `lower`'s in a statement whose names start past the
 					 * parts before it, at `start`: the CTE every part after it reads it from. */
 					const part = (width: number, lower: (start: NameSupplyStart) => Select) => {
-						const placeholders = new WriteParams()
 						const start = names.at
 						const lowered = names.named((supply) => {
-							w.cx.beginWriteStatement(supply, placeholders)
-							return lower(start)
+							const params = beginStatement(w, supply)
+							return { query: lower(start), params }
 						})
 						const own = freshNames(names, width)
 						shares.push({
 							name: own.relation,
 							columns: own.columns,
-							query: lowered.value,
-							params: [...placeholders.slots],
+							query: lowered.value.query,
+							params: [...lowered.value.params.slots],
 							nameMap: [...lowered.nameMap, ...own.nameMap]
 						})
 						return { kind: "enclosing", name: own.relation, columns: own.columns } as const

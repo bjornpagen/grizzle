@@ -488,6 +488,25 @@ export type Sharing<B, T extends StatementText> =
 
 export const ownBuild = { kind: "own" } as const
 
+/**
+ * Begins a write statement on its context's lowering (lower/conservative/context.ts beginWriteStatement): its names drawn
+ * from `supply` and its placeholders fresh, returned. The one place a statement's scope is begun, so the supply its
+ * builder names from is the one its lowering reads, and its placeholders are the lowering's.
+ */
+export const beginStatement = (w: WriteContext, supply: NameSupply): WriteParams => {
+	const params = new WriteParams()
+	w.cx.beginWriteStatement(supply, params)
+	return params
+}
+
+/** A write statement begun at its context's start (`beginStatement`): its name supply and its placeholders. */
+export const openStatement = (
+	w: WriteContext
+): { readonly supply: NameSupply; readonly params: WriteParams } => {
+	const supply = new NameSupply(w.start)
+	return { supply, params: beginStatement(w, supply) }
+}
+
 /** Builds one statement with fresh single-assignment names, numbering relations from the context's start (r0 for a
  * statement of its own, as the write protocols do), and fresh placeholders, its text the context's (StatementWriting `text`),
  * or takes the statement an equal request built (`sharing`). */
@@ -497,9 +516,7 @@ export const buildStatement = <B extends Built<unknown>, T extends StatementText
 	build: (supply: NameSupply, params: WriteParams) => B
 ): B & Pick<WriteStatement<WriteResult, T>, "sql" | "params"> => {
 	const make = (): Made<B, T> => {
-		const supply = new NameSupply(w.start)
-		const placeholders = new WriteParams()
-		w.cx.beginWriteStatement(supply, placeholders)
+		const { supply, params: placeholders } = openStatement(w)
 		const built = build(supply, placeholders)
 		return {
 			built,
