@@ -13,6 +13,7 @@ import {
 	literalDescShape,
 	type StatementDesc
 } from "#compiler/ir/desc.ts"
+import { keyFieldNames } from "#compiler/ir/law.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import * as S from "#compiler/ir/shape.ts"
 import { type TheoryViolations, theoryViolations } from "#compiler/laws/model/violations.ts"
@@ -104,8 +105,8 @@ const genSchemaOf = (t: Theory): GenSchema => ({
 					{
 						name: r.name,
 						columns: Arr.map(r.heading, (c) => ({ name: c.name, type: c.type })),
-						primaryKey: r.primaryKey,
-						keys: r.keys,
+						primaryKey: keyFieldNames(r.primary),
+						keys: Arr.map(r.candidates, keyFieldNames),
 						mutable: r.mutable
 					}
 				]

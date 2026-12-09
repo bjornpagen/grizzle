@@ -7,7 +7,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { factEq, factNe } from "#compiler/ir/compare.ts"
-import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
+import { fieldNames, keyFieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import { emptyEnv, extendEnv } from "#compiler/lower/conservative/context.ts"
@@ -140,7 +140,7 @@ const deletion = (
 		mode,
 		columns,
 		fields: fieldNames(outFields),
-		key: relation.primaryKey
+		key: keyFieldNames(relation.primary)
 	}
 	/** The heads of the place groups it removed, which go with them (write/insert/stamp.ts placeReleases). */
 	const releases = placeReleases(w, supply, relation, {

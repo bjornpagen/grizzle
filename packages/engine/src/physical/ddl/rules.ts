@@ -1478,7 +1478,7 @@ export const addRules = (
 				alias: undefined,
 				onConflict: {
 					kind: "columns",
-					columns: mapNonEmpty(kept.primaryKey, columnOf),
+					columns: mapNonEmpty(kept.primary.fields, (f) => columnOf(f.name)),
 					action: { kind: "doNothing" }
 				},
 				returning: [],

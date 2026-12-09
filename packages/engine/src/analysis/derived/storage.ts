@@ -76,6 +76,7 @@ import type { InferredQuery, InferredRule, QueryDesc } from "#compiler/ir/desc.t
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
 import {
 	noDigests,
+	relationKeys,
 	type LawField,
 	type StoredDerivedRelation,
 	type TheoryRelation
@@ -205,7 +206,7 @@ const copiedRelation = (
 	const delivered = new Set(renamed.values())
 	return r !== undefined &&
 		r.kind !== "closed" &&
-		[r.primaryKey, ...r.keys].some((key) => key.every((f) => delivered.has(f)))
+		relationKeys(r).some((key) => key.fields.every((f) => delivered.has(f.name)))
 		? relation
 		: undefined
 }
@@ -526,8 +527,6 @@ const storedRelationOf = (
 		fields,
 		heading: fields,
 		digests,
-		primaryKey,
-		keys: secondary.map((k) => k.fields),
 		primary: {
 			kind: "scalar" as const,
 			fields: mapNonEmpty(primaryKey, field),

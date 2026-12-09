@@ -254,7 +254,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					"\t\t[r.primaryKey, ...r.keys].some((key) => key.every((f) => delivered.has(f)))\n",
+					"\t\trelationKeys(r).some((key) => key.fields.every((f) => delivered.has(f.name)))\n",
 				replacement: "\t\ttrue\n",
 				why: "A projection onto no key read as a copy: each document's values, fewer rows than Doc's, live, where its table holds each value once and its upkeep re-derives the document a write touched."
 			},

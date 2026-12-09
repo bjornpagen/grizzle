@@ -111,7 +111,7 @@ import {
 	type ScalarExpr,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import { headingColumns, noDigests } from "#compiler/ir/law.ts"
+import { headingColumns, keyFieldNames, noDigests, relationKeyNames } from "#compiler/ir/law.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
@@ -2431,7 +2431,12 @@ export class Checker {
 					)
 				}
 				return this.node(
-					relationBase(info, headingColumns(info.heading), this.b.ids.occurrence()),
+					relationBase(
+						info,
+						relationKeyNames(info),
+						headingColumns(info.heading),
+						this.b.ids.occurrence()
+					),
 					loc
 				)
 			}
@@ -6177,7 +6182,10 @@ class RuleCheck {
 
 	/** The keys of a matched source as its declaration states them (check/merge.ts declaredKeys). */
 	#sourceKeys(source: RelNode): NonEmptyReadonlyArray<SourceKey> {
-		return declaredKeys(source, (name) => this.cx.schema.closed.get(name)?.relation.primaryKey)
+		return declaredKeys(source, (name) => {
+			const closed = this.cx.schema.closed.get(name)
+			return closed === undefined ? undefined : keyFieldNames(closed.relation.primary)
+		})
 	}
 
 	/** An aggregate applied over `groupInput`: its native overload and its call, count over no argument. */

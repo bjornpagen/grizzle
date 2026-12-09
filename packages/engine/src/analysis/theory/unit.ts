@@ -109,6 +109,7 @@ import {
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
+	relationKeyNames,
 	relationKeys,
 	type PrimaryKeyShape,
 	type RelationInfo,
@@ -2509,7 +2510,7 @@ const determinations = (
 		if (r === undefined || at === undefined) {
 			continue
 		}
-		for (const key of [r.primaryKey, ...r.keys]) {
+		for (const key of relationKeyNames(r)) {
 			const heads = key.map((f) => {
 				const e = m.bindings[f]
 				return e?.kind === "var" ? headFieldOf(rule, e.var) : undefined
@@ -2942,7 +2943,7 @@ const unitOccurrences = (
 				read.polarity === "negative" ||
 				(r !== undefined &&
 					holders.has(read.relation) &&
-					[r.primaryKey, ...r.keys].some((key) =>
+					relationKeyNames(r).some((key) =>
 						key.every((f) => {
 							const bound = read.bound[f]
 							return read.fixed.includes(f) || (bound !== undefined && vars.has(bound))
@@ -3390,7 +3391,7 @@ const ruleClosure = (
 			r !== undefined &&
 			successorOf(
 				read.bindings,
-				[r.primaryKey, ...r.keys],
+				relationKeyNames(r),
 				{
 					head: body.rule.head,
 					conditions: conjuncts,

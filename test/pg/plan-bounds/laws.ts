@@ -7,6 +7,7 @@
 
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { relationKeyNames } from "#compiler/ir/law.ts"
 import type { Called, Observed } from "#test/pg/plan-bounds/observed.ts"
 import {
 	type ReadAsks,
@@ -161,10 +162,10 @@ const holdsKey = (o: Observed, relation: string, bound: ReadonlyArray<string>): 
 	} => {
 		switch (r.kind) {
 			case "relation":
-				return { keys: [r.primaryKey, ...r.keys], determined: r.determined }
+				return { keys: relationKeyNames(r), determined: r.determined }
 			case "closed":
 				return {
-					keys: [r.relation.primaryKey, ...r.relation.keys],
+					keys: relationKeyNames(r.relation),
 					determined: []
 				}
 			case "derived":

@@ -181,7 +181,7 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\tonConflict: {\n\t\t\t\t\tkind: "columns",\n\t\t\t\t\tcolumns: mapNonEmpty(kept.primaryKey, columnOf),\n\t\t\t\t\taction: { kind: "doNothing" }\n\t\t\t\t},',
+					'\t\t\t\tonConflict: {\n\t\t\t\t\tkind: "columns",\n\t\t\t\t\tcolumns: mapNonEmpty(kept.primary.fields, (f) => columnOf(f.name)),\n\t\t\t\t\taction: { kind: "doNothing" }\n\t\t\t\t},',
 				replacement: "\t\t\t\tonConflict: undefined,",
 				why: "An upkeep inserts every fact it derives, a fact its table holds among them: a second row deriving a pair Pairs holds, or two rules deriving one, refuses the COMMIT on the table's primary key (23505)."
 			}

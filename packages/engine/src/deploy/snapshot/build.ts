@@ -83,7 +83,7 @@ import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
 import { type Codebook, codecOf, type PreviousRoster } from "#compiler/ir/codes.ts"
-import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
+import { keyFieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
@@ -270,7 +270,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 		mutable: t.mutable,
 		level: t.level,
 		fields: t.fields.map((f) => fieldOf(t.name, f)),
-		primaryKey: t.primaryKey,
+		primaryKey: keyFieldNames(t.primary),
 		attnums: defined(created.get(t.ident), "every stored relation is installed as a table")
 	})
 	/**

@@ -23,7 +23,8 @@ import {
 	type ColumnKey,
 	columnKey,
 	fieldColumnKey,
-	familyKey
+	familyKey,
+	keyFieldNames
 } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -191,7 +192,7 @@ export const insertedResult = (
 	proposes: "every",
 	columns: factColumns(relation),
 	fields: keyFirst(relation).map((f) => f.name),
-	key: relation.primaryKey,
+	key: keyFieldNames(relation.primary),
 	unseen
 })
 
@@ -202,7 +203,7 @@ export const deletedResult = (relation: RelationInfo): DeleteResult => ({
 	mode: "exact",
 	columns: factColumns(relation),
 	fields: keyFirst(relation).map((f) => f.name),
-	key: relation.primaryKey
+	key: keyFieldNames(relation.primary)
 })
 
 /** An update's result at `fields`, the key's first: each row's values there after the update and before. */
@@ -216,7 +217,7 @@ export const updatedResult = (
 		relation: relation.name,
 		columns: [...columns, ...columns],
 		fields: fields.map((f) => f.name),
-		key: relation.primaryKey,
+		key: keyFieldNames(relation.primary),
 		old: fields.length
 	}
 }

@@ -526,27 +526,27 @@ export type Base<R extends RefKinds> = StoredBase<R> | ViewBase<R>
 type BaseFields<B> = Omit<B, "loc" | "meta">
 
 /**
- * A fresh scan of an ordinary relation's table (StoredBase), keyed, generated, unit-keyed and determined as its
- * relation's checked reading states, over `heading`, at the occurrence `occurrence`: the one Base a query's relation
- * source and the theory's relation source read it by (check/checker.ts source, analysis/theory/build.ts source).
+ * A fresh scan of an ordinary relation's table (StoredBase), keyed by its declared keys' names (`keys`, its primary
+ * key's first: ir/law.ts relationKeyNames), generated, unit-keyed and determined as its relation's checked reading
+ * states, over `heading`, at the occurrence `occurrence`: the one Base a query's relation source and the theory's
+ * relation source read it by (check/checker.ts source, analysis/theory/build.ts source).
  */
 export const relationBase = (
 	relation: {
 		readonly name: string
-		readonly primaryKey: DeclaredKey
-		readonly keys: ReadonlyArray<DeclaredKey>
 		readonly generated: ReadonlyArray<GeneratedRead>
 		readonly unit: ReadonlyArray<string>
 		readonly determined: ReadonlyArray<ContainedDependency>
 	},
+	[primaryKey, ...keys]: NonEmptyReadonlyArray<DeclaredKey>,
 	heading: Heading,
 	occurrence: OccurrenceId
 ): BaseFields<StoredBase<SpecRefs>> => ({
 	kind: "Base",
 	relation: relation.name,
 	occurrence,
-	primaryKey: relation.primaryKey,
-	keys: relation.keys,
+	primaryKey,
+	keys,
 	relationKind: "relation",
 	generated: relation.generated,
 	unit: relation.unit,

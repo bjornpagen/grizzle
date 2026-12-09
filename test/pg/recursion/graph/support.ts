@@ -8,6 +8,7 @@ import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { keyFieldNames } from "#compiler/ir/law.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type DeclaredParamSlot, flight } from "#compiler/lower/conservative/types.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
@@ -222,7 +223,7 @@ export const publicCase = (input: {
 			return {
 				name,
 				columns: Arr.map(info.heading, (c) => ({ name: c.name, type: c.type })),
-				primaryKey: info.primaryKey,
+				primaryKey: keyFieldNames(info.primary),
 				keys: [],
 				mutable: false
 			}

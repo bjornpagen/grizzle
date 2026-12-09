@@ -91,7 +91,11 @@ import {
 	type InferredStage,
 	readsRelation
 } from "#compiler/ir/desc.ts"
-import type { StoredDerivedRelation, TheoryRelation } from "#compiler/ir/law.ts"
+import {
+	relationKeyNames,
+	type StoredDerivedRelation,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
 import type { StoredUnit } from "#compiler/ir/unit.ts"
 
 /**
@@ -215,7 +219,7 @@ const bothSides: NonEmptyReadonlyArray<ProbeSide> = ["added", "removed"]
 /** The upkeep of a stored relation (see the header), its form its class's (`classOf`). */
 export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 	if (u.bound === "counted") {
-		const shape = countedOf(u.typed, u.known, [u.relation.primaryKey, ...u.relation.keys])
+		const shape = countedOf(u.typed, u.known, relationKeyNames(u.relation))
 		if (shape === undefined) {
 			defect(`stored relation ${u.name}, admitted for its count's form, a count`)
 		}
@@ -874,7 +878,7 @@ const zeroOf = (
 		!distinctVars([...zeroVar.values()]) ||
 		!distinctVars(bound.map(([, x]) => x)) ||
 		![...zeroVars].every((x) => bound.some(([, y]) => y === x)) ||
-		![r.primaryKey, ...r.keys].some((key) => key.every((f) => atGroups.has(f))) ||
+		!relationKeyNames(r).some((key) => key.every((f) => atGroups.has(f))) ||
 		negated.length !== countingAt.size ||
 		!negated.every(([f, x]) => x !== undefined && countingAt.get(f) === x)
 		? undefined

@@ -11,7 +11,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
-import type { NativeOf, StoredDerivedRelation } from "#compiler/ir/law.ts"
+import { keyFieldNames, type NativeOf, type StoredDerivedRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
@@ -258,7 +258,7 @@ const viewObjects = (
 	 * other proven key, each a unique index of its own. */
 	const primary = storedPrimaryKey(a.keys, stored.unit.kind === "unit" ? stored.unit.fields : [])
 	const secondary = storedSecondaryKeys(a.keys, primary)
-	const keyFields = stored.primaryKey
+	const keyFields = keyFieldNames(stored.primary)
 	/** The name the primary key is minted by at the naming door, whose index PostgreSQL names after it: a proven key's,
 	 * the one name every evidence catalog gives that key's index (laws/model/catalog.ts derivedEvidence, its `index`), or the
 	 * superkey's. */

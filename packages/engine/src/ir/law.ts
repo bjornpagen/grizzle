@@ -286,6 +286,18 @@ export const relationKeys = <
 	...relation.candidates
 ]
 
+/**
+ * A key's field names in key order: the DeclaredKey a relational IR node (ir/rel.ts Base), a key set and a diagnostic
+ * name it by. The one derivation of a key's names from its shape; a relation holds no names of its keys beside them.
+ */
+export const keyFieldNames = (key: KeyShape): DeclaredKey => mapNonEmpty(key.fields, (f) => f.name)
+
+/** A relation's keys' field names (keyFieldNames), its primary key's first, then its candidate keys'. */
+export const relationKeyNames = (relation: {
+	readonly primary: PrimaryKeyShape
+	readonly candidates: ReadonlyArray<KeyShape>
+}): NonEmptyReadonlyArray<DeclaredKey> => mapNonEmpty(relationKeys(relation), keyFieldNames)
+
 /** A key an ordinary relation's ownership declared: its primary key or a candidate key, named by its constraint. */
 export type OrdinaryKey = NamedKey<PrimaryKeyShape, "primaryKey"> | NamedKey<KeyShape, "key">
 
@@ -308,12 +320,9 @@ interface StoredRelationOf<
 	/** Its fields in canonical order (analysis/schema.ts CheckedSchema): the heading a query reads it as and a write
 	 * writes it as. */
 	readonly heading: NonEmptyReadonlyArray<LawField>
-	readonly primaryKey: DeclaredKey
-	/** The additional candidate keys declared with key(), in statement order. */
-	readonly keys: ReadonlyArray<DeclaredKey>
-	/** Its primary key (KeyShape), as `primaryKey` names it. */
+	/** Its primary key (KeyShape). */
 	readonly primary: Primary
-	/** Its additional candidate keys, as `keys` names them. */
+	/** The additional candidate keys declared with key(), in statement order. */
 	readonly candidates: ReadonlyArray<Candidate>
 	/**
 	 * Each text field of its heading with the field that holds its SHA-256, one per text: an ordinary relation's

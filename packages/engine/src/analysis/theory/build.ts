@@ -14,7 +14,12 @@ import {
 	type ScalarExpr,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import { headingColumns, type LawField, type TheoryRelation } from "#compiler/ir/law.ts"
+import {
+	headingColumns,
+	relationKeyNames,
+	type LawField,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
 import {
 	type AggregateCallOver,
 	conservativeMeta,
@@ -387,7 +392,7 @@ export class ViolationBuilder {
 			})
 		}
 		return this.node({
-			...relationBase(r, headingColumns(r.fields), this.b.ids.occurrence()),
+			...relationBase(r, relationKeyNames(r), headingColumns(r.fields), this.b.ids.occurrence()),
 			loc: undefined,
 			meta: conservativeMeta
 		})

@@ -4,6 +4,7 @@ import { type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { keyFieldNames } from "#compiler/ir/law.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { type Uuid, int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
@@ -80,7 +81,7 @@ const genSchema = (): GenSchema => {
 			return {
 				name,
 				columns: Arr.map(info.heading, (c) => ({ name: c.name, type: c.type })),
-				primaryKey: info.primaryKey,
+				primaryKey: keyFieldNames(info.primary),
 				keys: [],
 				mutable: false
 			}

@@ -12,6 +12,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import { literalDescShape } from "#compiler/ir/desc.ts"
 import { classMembers, type KeyProof, keyWith } from "#compiler/ir/keys.ts"
+import { keyFieldNames } from "#compiler/ir/law.ts"
 import { type TheoryViolations, theoryViolations } from "#compiler/laws/model/violations.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -82,8 +83,8 @@ const genSchemaOf = (t: Theory): GenSchema => ({
 		(r) => ({
 			name: r.name,
 			columns: Arr.map(r.heading, (c) => ({ name: c.name, type: c.type })),
-			primaryKey: r.primaryKey,
-			keys: r.keys,
+			primaryKey: keyFieldNames(r.primary),
+			keys: Arr.map(r.candidates, keyFieldNames),
 			mutable: r.mutable
 		})
 	),

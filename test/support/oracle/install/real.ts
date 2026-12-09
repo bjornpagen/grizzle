@@ -11,6 +11,7 @@ import {
 	type LoginDesc,
 	type SchemaDesc as EngineSchemaDesc
 } from "#compiler/ir/desc.ts"
+import { keyFieldNames } from "#compiler/ir/law.ts"
 import { fieldColumnType, domainBase } from "#compiler/ir/physical.ts"
 import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -322,8 +323,8 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 			relation: r.name,
 			name: names.relation(r.name),
 			columns,
-			primaryKey: keyOf(t.primaryKey),
-			keys: Arr.map(t.keys, keyOf),
+			primaryKey: keyOf(keyFieldNames(t.primary)),
+			keys: Arr.map(t.candidates, (k) => keyOf(keyFieldNames(k))),
 			foreignKeys: [],
 			mutable: r.mutable,
 			location: at(`relation ${r.name}`)

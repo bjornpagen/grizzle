@@ -11,7 +11,8 @@ import {
 	type LawField,
 	type RelationInfo,
 	type ColumnKey,
-	fieldColumnKey
+	fieldColumnKey,
+	keyFieldNames
 } from "#compiler/ir/law.ts"
 import { always, needing, type Needs } from "#compiler/ir/needs.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
@@ -664,7 +665,7 @@ export const readInputFields = (
  * refinement's domain only checks a value and never changes it. Otherwise the proof does not hold and the same-key
  * check stays: an elision fires only with its evidence. */
 export const keyUniqueByEvidence = (node: RelNode, relation: RelationInfo): KeyUniqueness => {
-	const key = relation.primaryKey
+	const key = keyFieldNames(relation.primary)
 	for (const claim of node.meta.logicalKeys) {
 		if (
 			contextAdmits("transaction", claim.proof.context) &&

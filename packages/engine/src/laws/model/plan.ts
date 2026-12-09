@@ -74,6 +74,7 @@ import {
 	familyKey,
 	isRangeField,
 	isPrimaryKey,
+	keyFieldNames,
 	relationKeys,
 	type LawField,
 	type NativeColumn,
@@ -2277,7 +2278,7 @@ const closedSide = (
 		selected.every((s) => literalKey(closedCell(row, s.position)) === s.value)
 	)
 	return sideOf(
-		{ fields: mapNonEmpty(toRel.fields, (f) => f.name), keys: [toRel.primaryKey] },
+		{ fields: mapNonEmpty(toRel.fields, (f) => f.name), keys: [keyFieldNames(toRel.primary)] },
 		mapNonEmpty(toFields, (f) => f.name),
 		rows,
 		literalKey
