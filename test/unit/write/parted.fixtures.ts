@@ -168,11 +168,13 @@ export const sentOf = (
 		if (bound.kind !== "bound") {
 			throw new Error(`the call binds, not ${bound.kind}`)
 		}
-		return Arr.map(flight.statements, (s) =>
-			bound.skip.has(s.index)
+		const sent = new Map(Arr.map(bound.sent, (b) => [b.statement.index, b] as const))
+		return Arr.map(flight.statements, (s) => {
+			const b = sent.get(s.index)
+			return b === undefined
 				? undefined
-				: { form: bound.form(s), values: succeeded(bound.values(s), "its values encode").length }
-		)
+				: { form: b.form, values: succeeded(b.values(), "its values encode").length }
+		})
 	})
 
 /** The tables a text inserts into, by their names, in order, as PostgreSQL's scanner reads it: each `INSERT INTO`'s

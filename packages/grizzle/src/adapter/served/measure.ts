@@ -289,12 +289,7 @@ export const measureChange = (
 		const program = change.entry.program
 		return measured(ctx, program.advice, (session) =>
 			Result.mapBoth(
-				writeStatements(
-					program,
-					inputs,
-					inputs.bound.chunks,
-					flightTransports(session, change.reads.runs, true)
-				),
+				writeStatements(inputs.bound.sent, flightTransports(session, change.reads.runs, true)),
 				{
 					onFailure: (reason) => new ReadFailure({ reason }),
 					onSuccess: (writes) => [...writes.statements, ...backs]

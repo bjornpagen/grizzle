@@ -242,7 +242,7 @@ export const explainChange = (
 		): Result.Result<ReadonlyArray<Explained>, ReadFailure> => {
 			const transport = sessionTransport(session)
 			return Result.mapBoth(
-				writeStatements(entry.program, inputs, inputs.bound.chunks, () => transport),
+				writeStatements(inputs.bound.sent, () => transport),
 				{
 					onFailure: (reason) => new ReadFailure({ reason }),
 					onSuccess: (writes) => [

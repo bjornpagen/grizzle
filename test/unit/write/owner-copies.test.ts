@@ -115,9 +115,9 @@ export const aMembersCopyOfItsOwnersFieldReadsTheOwnersRowsAsItsFamilyStatementH
 					"the call binds"
 				)
 				assertVariant(bound, "kind", "bound", "the call's facts are lawful")
-				for (const statement of flight.statements) {
+				for (const { statement, chunks } of bound.sent) {
 					succeeded(
-						bound.chunks(statement, inForce(bindFrame)),
+						chunks(inForce(bindFrame)),
 						`statement ${statement.index}'s placeholders, each one the host sends`
 					)
 				}

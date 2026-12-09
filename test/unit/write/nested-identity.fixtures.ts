@@ -12,7 +12,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { drawn as drawnField, natural } from "#compiler/public/fields.ts"
@@ -327,7 +327,10 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 				return {
 					kind: "bound",
 					statements: Arr.map(flight.statements, (statement) =>
-						write.skip.has(statement.index) ? undefined : write.chunks(statement, setTransport)
+						Arr.findFirst(write.sent, (s) => s.statement.index === statement.index).pipe(
+							Option.map((s) => s.chunks(setTransport)),
+							Option.getOrUndefined
+						)
 					),
 					inserted: write.inserted
 				} as const

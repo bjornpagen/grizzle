@@ -33,7 +33,7 @@
 import { Array as Arr, Effect, Result } from "effect"
 import type { HostCall } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
-import type { FlightWrite } from "#compiler/plan/change.ts"
+import type { BoundStatement, FlightWrite } from "#compiler/plan/change.ts"
 import type { EncodingFailure } from "#compiler/plan/common.ts"
 import { readCall, type ShareUnit, type SlotReads } from "#compiler/plan/runtime.ts"
 
@@ -88,13 +88,13 @@ const holdersBySlot = (program: FlightWrite): ReadonlyMap<string, ReadonlyArray<
 }
 
 /**
- * Whether a write's call of no facts, its statements but `skip` sent, sends a statement its facts do not feed: any but a
- * family statement, which an insert's members and nested rows alone feed, so over none it inserts and recounts nothing
+ * Whether a write's call of no facts, of the statements it sends `sent` (bind.ts BoundWrite), sends a statement its
+ * facts do not feed: any but a family statement, which an insert's members and nested rows alone feed, so over none it inserts and recounts nothing
  * (write/family/additions.ts), though the flight sends it with every call. A statement of a query member, which reads
  * stored rows and no fact of the call, is one, and would run once a share.
  */
-export const sendsAlone = (program: FlightWrite, skip: ReadonlySet<number>): boolean =>
-	Arr.some(program.statements, (s) => !skip.has(s.index) && s.step.kind !== "familyWrite")
+export const sendsAlone = (sent: ReadonlyArray<BoundStatement>): boolean =>
+	Arr.some(sent, (s) => s.statement.step.kind !== "familyWrite")
 
 /** A union-find over group keys: each key's root, and the union of two keys' groups. */
 const unionFind = () => {

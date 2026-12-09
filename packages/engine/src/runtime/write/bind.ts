@@ -155,21 +155,29 @@ export interface BoundRows {
 }
 
 export interface BoundWrite extends BoundRows {
-	/** The positions of the write's statements the application sends nothing of: their rows need an input that holds no
-	 * fact, or, for a single statement, every part's does (ir/needs.ts, runtime/write/parted.ts). */
-	readonly skip: ReadonlySet<number>
-	/** The form of a statement of the write this application sends, of the units its inputs give rows for a single
-	 * statement: none of a statement it skips. */
-	readonly form: (statement: FlightStatement) => FlightForm
 	/**
-	 * The placeholder values of that form, each a text or a bytes or text column's binary array: none reads another
-	 * statement's rows. A relation input's arrays are written once per statement, by the encoder its placeholders share.
+	 * The statements of the write's flight this application sends, in the flight's order (`BoundStatement`): every one
+	 * but those whose rows need an input that holds no fact, or, of a single statement, whose every part's does
+	 * (ir/needs.ts, runtime/write/parted.ts), which it sends nothing of and holds no form of.
 	 */
-	readonly values: (
-		statement: FlightStatement
-	) => Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound>
-	/** Each statement's executions in the write's one flight (`Chunks`), none of a statement it skips. */
-	readonly chunks: Chunks
+	readonly sent: ReadonlyArray<BoundStatement>
+}
+
+/**
+ * A statement of the write's flight an application sends: the statement, the form it sends of it, of the units its
+ * inputs give rows for a single statement; that form's placeholder values, each a text or a bytes or text column's
+ * binary array, none reading another statement's rows, a relation input's arrays written once per statement by the
+ * encoder its placeholders share; and its executions under `transport`, the message bound of the session that sends
+ * them, in the order they are sent (runtime/write/executions.ts Execution): its facts cut into batched executions where
+ * its transport bounds them (`batchedExecutions`), or its one, its `values`. Its rows are every execution's, in order.
+ */
+export interface BoundStatement {
+	readonly statement: FlightStatement
+	readonly form: FlightForm
+	readonly values: () => Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound>
+	readonly chunks: (
+		transport: Transport
+	) => Result.Result<ReadonlyArray<Execution>, EncodingFailure | LiteralBound>
 }
 
 /**
@@ -200,16 +208,6 @@ export interface InsertedStratum {
 	readonly stratum: StratumAt
 	readonly rows: ReadonlyMap<StoredRelationName, ReadonlyArray<InsertedRow>>
 }
-
-/**
- * The executions of a statement under `transport`, the message bound of the session that sends them, in the order they
- * are sent (runtime/write/executions.ts Execution): its facts cut into batched executions where its transport bounds
- * them (`batchedExecutions`), or its one, its `values`. Its rows are every execution's, in order.
- */
-export type Chunks = (
-	statement: FlightStatement,
-	transport: Transport
-) => Result.Result<ReadonlyArray<Execution>, EncodingFailure | LiteralBound>
 
 /**
  * A write the host refuses before any write statement, filling a row whose generated field has no value
@@ -975,26 +973,6 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		}
 	}
 	/**
-	 * The form each statement the call sends sends, by its position: a whole statement's form, where its rows' needs hold
-	 * (ir/needs.ts); a single statement's assembled of the units the call's inputs give rows (runtime/write/parted.ts). A
-	 * statement of none the call skips.
-	 */
-	const sentForms = new Map<number, FlightForm>()
-	for (const statement of flight.statements) {
-		const sent = sentFormOf(statement, holdsFact)
-		if (sent !== undefined) {
-			sentForms.set(statement.index, sent)
-		}
-	}
-	const skip: ReadonlySet<number> = new Set(
-		flight.statements.flatMap(({ index }) => (sentForms.has(index) ? [] : [index]))
-	)
-	const form = (statement: FlightStatement): FlightForm =>
-		defined(
-			sentForms.get(statement.index),
-			`the form of statement ${statement.index}, which the call sends`
-		)
-	/**
 	 * Every stratum's nested rows of a relation a statement of the flight sends, by stratum and relation, as each
 	 * statement that sends them reads them (executions.ts NestedSource): built once for the write, where a statement first
 	 * sends them (`sourceOf`), so no statement builds, writes or measures the cells or a column another statement sends,
@@ -1013,19 +991,19 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		sources.set(key, source)
 		return source
 	}
-	/** A statement's placeholder values, each as its executions send it (`encodeSlot`): the member slots' facts and the
+	/** A form's placeholder values, each as its executions send it (`encodeSlot`): the member slots' facts and the
 	 * strata's nested rows as the write sends them (`sentRows`). */
-	const values = (
-		statement: FlightStatement
+	const valuesOf = (
+		form: FlightForm
 	): Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound> =>
-		Result.each(form(statement).paramSlots, (slot) => encodeSlot(slot, sentRows))
+		Result.each(form.paramSlots, (slot) => encodeSlot(slot, sentRows))
 	/**
 	 * The executions of a statement of member inserts under `batching` (transport.ts Batching), each carrying a share of
 	 * every member slot's facts, cut in the slots' order and each slot's canonical order (`batchCuts`), its form the units
 	 * of the parts its share gives rows (`sentFormOf`), and every other placeholder whole (`sharedWhole`), its admission's
 	 * among them, so each execution's Bind admits every parameter the statement carries: none where the batching is
 	 * whole, the statement inserts nothing or reads a relation parameter or nested rows, a slot has a bytes column
-	 * (normalize.ts cuttable), or its facts fit one execution, which `chunks` then sends as one. Every share is a call's
+	 * (normalize.ts cuttable), or its facts fit one execution, which its statement (`BoundStatement` chunks) then sends as one. Every share is a call's
 	 * facts as host normalization left them: deduplicated, no two of one key, so no execution meets a fact another
 	 * inserted at its key, and the deferred constraints and the judge read every execution's rows at COMMIT. The slots are
 	 * cut in turn in the order of the statement's parts, the stratum's schedule's, every relation an immediate key names
@@ -1076,10 +1054,10 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 				input.kind === "member" && shares.has(input.slot)
 					? defined(shares.get(input.slot), "a member slot's share").count > 0
 					: holdsFact(input)
-			const shareForm = sentFormOf(statement, holdsShare)
-			if (shareForm === undefined) {
-				continue
-			}
+			const shareForm = defined(
+				sentFormOf(statement, holdsShare),
+				"a cut's form: every cut holds a fact of a member slot the statement's placeholders name, which sends it"
+			)
 			const params = Result.each(shareForm.paramSlots, (slot) => encodeSlot(slot, rows))
 			if (!params.ok) {
 				return params
@@ -1089,29 +1067,31 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		return Result.ok(executions)
 	}
 	/**
-	 * The executions under `transport` of a statement (`Chunks`): its batched ones, or its one, each placeholder of
+	 * The statements the call sends (`BoundStatement`), each with the form it sends (`sentFormOf`): a whole statement's,
+	 * where its rows' needs hold (ir/needs.ts); a single statement's assembled of the units the call's inputs give rows
+	 * (runtime/write/parted.ts); its executions under a transport its batched ones, or its one, each placeholder of
 	 * nested rows sending its source as the write built it (`sourceOf`).
 	 */
-	const chunks: Chunks = (statement, transport) => {
-		const sent = sentForms.get(statement.index)
-		if (sent === undefined) {
-			return Result.ok([])
-		}
-		const batched = batchedExecutions(statement, sent, transport.batching)
-		if (batched !== undefined) {
-			return batched
-		}
-		return Result.map(
-			Result.each(sent.paramSlots, (slot) => encodeSlot(slot, sentRows)),
-			(params) => [{ text: sent.text, params, part: partOf(statement.step) }]
-		)
-	}
+	const sentStatements = flight.statements.flatMap((statement): ReadonlyArray<BoundStatement> => {
+		const form = sentFormOf(statement, holdsFact)
+		return form === undefined
+			? []
+			: [
+					{
+						statement,
+						form,
+						values: () => valuesOf(form),
+						chunks: (transport) =>
+							batchedExecutions(statement, form, transport.batching) ??
+							Result.map(valuesOf(form), (params) => [
+								{ text: form.text, params, part: partOf(statement.step) }
+							])
+					}
+				]
+	})
 	return {
 		kind: "bound",
-		skip,
-		form,
-		values,
-		chunks,
+		sent: sentStatements,
 		stated: host.stated,
 		inserted: host.inserted
 	}

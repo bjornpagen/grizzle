@@ -3,7 +3,7 @@
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, parents, weighted } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { accumulated, bytea, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
@@ -223,11 +223,11 @@ export type Feature =
 	| "a statement inline"
 	| "an owner of no member"
 
-/** The form and the chunks of a write a case's facts bind: lawful by construction, it binds. */
+/** The statements a write a case's facts bind sends: lawful by construction, it binds. */
 const boundOf = (result: ReturnType<typeof bindWrite>) => {
 	const bound = succeeded(result, "the case's facts bind")
 	assertVariant(bound, "kind", "bound", "the case's facts are lawful")
-	return { form: bound.form, chunks: bound.chunks }
+	return { sent: bound.sent }
 }
 
 /** The header's property over one case. */
@@ -242,16 +242,22 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 		const whole = bind(flight)
 		const transport = transportOf(sketch.cut)
 		const alone = (statement: FlightStatement) =>
-			bind({ ...flight, statements: [statement] }).chunks(statement, transport)
+			defined(
+				Arr.findFirst(
+					bind({ ...flight, statements: [statement] }).sent,
+					(s) => s.statement.index === statement.index
+				).pipe(Option.getOrUndefined),
+				`statement ${statement.index}, sent as its flight's only statement`
+			).chunks(transport)
 		const sources = new Set<string>()
-		for (const statement of flight.statements) {
-			const sent = Arr.flatMap(whole.form(statement).paramSlots, (slot) =>
+		for (const { statement, form, chunks } of whole.sent) {
+			const sent = Arr.flatMap(form.paramSlots, (slot) =>
 				slot.kind === "nestedRows" ? [`${slot.stratum} ${slot.relation}`] : []
 			)
 			for (const source of sent) {
 				sources.add(source)
 			}
-			const got = whole.chunks(statement, transport)
+			const got = chunks(transport)
 			assert.deepEqual(
 				got,
 				alone(statement),

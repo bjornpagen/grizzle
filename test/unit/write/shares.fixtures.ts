@@ -132,10 +132,9 @@ const sharesOf = (c: Drawn, shares: number) =>
 					if (!bound.ok || bound.value.kind !== "bound") {
 						throw new Error("a share of distinct facts binds")
 					}
-					const executions = Arr.flatMap(write.statements, (s) => {
-						const built =
-							bound.value.kind === "bound" ? bound.value.chunks(s, inForce(bindFrame)) : undefined
-						return built?.ok === true ? built.value : []
+					const executions = Arr.flatMap(bound.value.sent, (s) => {
+						const built = s.chunks(inForce(bindFrame))
+						return built.ok ? built.value : []
 					})
 					pending -= 1
 					return executions.length
@@ -362,9 +361,7 @@ export const runGrouped = (c: Grouped, k: Case<GroupedFeature>) =>
 		if (!empty.ok || empty.value.kind !== "bound") {
 			return yield* Effect.die(new Error("a call of no facts binds"))
 		}
-		const drawn = drawnOf(
-			drawShares(write, call, c.bytes, sendsAlone(write, empty.value.skip))
-		).shares
+		const drawn = drawnOf(drawShares(write, call, c.bytes, sendsAlone(empty.value.sent))).shares
 		if (drawn === undefined) {
 			return { whole, shared: whole, shares: 1 }
 		}

@@ -99,8 +99,8 @@ export type { CarrierScope, WriteStep } from "#compiler/runtime/write/steps.ts"
 export type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 export {
 	bindWrite,
+	type BoundStatement,
 	type BoundWrite,
-	type Chunks,
 	type GeneratedRejection
 } from "#compiler/runtime/write/bind.ts"
 export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"

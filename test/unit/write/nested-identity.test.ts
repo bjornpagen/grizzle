@@ -175,7 +175,7 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 					distinct.length,
 					"each distinct Owner is written once"
 				)
-				const written = nestedRowsColumn(program, bound.chunks, "Member", 0)
+				const written = nestedRowsColumn(bound.sent, "Member", 0)
 				assertThat(
 					written,
 					multisetOf<string>(

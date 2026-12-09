@@ -98,8 +98,13 @@ const sent = (flight: FlightWrite, bound: ReturnType<typeof bindWrite>): unknown
 	if (value.kind !== "bound") {
 		return value
 	}
+	const sent = new Map(Arr.map(value.sent, (b) => [b.statement.index, b] as const))
 	return Arr.map(flight.statements, (s) => {
-		const executions = value.chunks(s, inForce(bindFrame))
+		const b = sent.get(s.index)
+		if (b === undefined) {
+			return []
+		}
+		const executions = b.chunks(inForce(bindFrame))
 		return executions.ok ? executions.value : { refused: executions.error }
 	})
 }

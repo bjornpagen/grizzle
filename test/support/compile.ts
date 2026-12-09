@@ -51,7 +51,6 @@ import {
 	type ParamSource,
 	unserved
 } from "#compiler/physical/install/plan.ts"
-import { noAdvice } from "#compiler/sql/advice.ts"
 import { paramInputText, textOfParam } from "#test/support/wire.ts"
 
 import { compileQuery, type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
@@ -76,7 +75,7 @@ import {
 	type LoginWorkloads,
 	type WorkloadPlan
 } from "#compiler/program/workload/compile.ts"
-import type { Chunks } from "#compiler/runtime/write/bind.ts"
+import type { BoundStatement } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { type Owned, own, ownRole, rostersOf } from "#compiler/schema/own.ts"
 import {
@@ -92,12 +91,7 @@ import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { FrontendOptions } from "#compiler/write/frontend/compile.ts"
-import type {
-	CompiledWrite,
-	CompileWriteOptions,
-	LockPlan
-} from "#compiler/write/program/compile.ts"
-import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import type { CompileWriteOptions, LockPlan } from "#compiler/write/program/compile.ts"
 import { readArrayLiteral } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type OracleTemplate, withConservative } from "#test/support/conservative.ts"
@@ -750,19 +744,17 @@ export const catalogDispatch = (node: RelNode, cx: LowerContext, env: Env): Oper
  * (write/family/nesting.ts sentLayout), as its one execution sends it: the rows, in the order the walk filled them.
  */
 export const nestedRowsColumn = (
-	program: CompiledWrite,
-	chunks: Chunks,
+	sent: ReadonlyArray<BoundStatement>,
 	relation: string,
 	part: number
 ): ReadonlyArray<string> => {
-	for (const statement of flightOf(servableWrite(program), program.frontend.codes, noAdvice)
-		.statements) {
+	for (const { statement, chunks } of sent) {
 		const at = Arr.findFirstIndex(
 			statement.kind === "whole" ? statement.form.paramSlots : [],
 			(s) => s.kind === "nestedRows" && s.relation === relation && s.part === part
 		)
 		if (Option.isSome(at)) {
-			const [execution] = succeeded(chunks(statement, inForce(bindFrame)))
+			const [execution] = succeeded(chunks(inForce(bindFrame)))
 			return Arr.map(
 				readArrayLiteral(
 					textOfParam(

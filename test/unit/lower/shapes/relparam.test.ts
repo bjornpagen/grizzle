@@ -63,12 +63,9 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 					return assert.fail(`the input binds, not ${bound.kind}`)
 				}
 				let arraysSent = 0
-				for (const s of flight.statements) {
-					if (bound.skip.has(s.index)) {
-						continue
-					}
-					const form = bound.form(s)
-					const params = succeeded(bound.values(s))
+				for (const s of bound.sent) {
+					const form = s.form
+					const params = succeeded(s.values())
 					assert.equal(params.length, form.paramSlots.length)
 					for (const [i, slot] of form.paramSlots.entries()) {
 						if (slot.kind !== "member") {

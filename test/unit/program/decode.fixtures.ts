@@ -16,7 +16,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Predicate, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { slotPlace } from "#compiler/codec/fault.ts"
@@ -681,7 +681,10 @@ export const outcomeOf = (flight: FlightWrite, rows: ArrayRows) =>
 					outcome: {
 						kind: "bound",
 						statements: Arr.map(flight.statements, (statement) =>
-							write.skip.has(statement.index) ? undefined : write.chunks(statement, transport)
+							Arr.findFirst(write.sent, (s) => s.statement.index === statement.index).pipe(
+								Option.map((s) => s.chunks(transport)),
+								Option.getOrUndefined
+							)
 						)
 					},
 					inserted: write.inserted()

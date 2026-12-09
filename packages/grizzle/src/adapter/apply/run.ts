@@ -68,11 +68,10 @@ import type { SealedSession, Session } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import type { Unmatched } from "#adapter/witness/index.ts"
 import type {
+	BoundStatement,
 	BoundWrite,
-	Chunks,
 	ExecutionPart,
 	FlightStatement,
-	FlightWrite,
 	MemberFacts,
 	RefusedLaw,
 	RelationCounts,
@@ -529,15 +528,13 @@ export interface BoundReads<R> {
 }
 
 /**
- * A write's statements as `chunks` executes them under `transport`, in the order they are sent, each by the statement
- * it executes (SentStatement): one execution of most, a staged statement's carriers' emptyings and fills before it, and
+ * The statements a call sends (bind.ts BoundWrite `sent`) as each executes under its transport, in the order they are
+ * sent, each by the statement it executes (SentStatement): one execution of most, a staged statement's carriers' emptyings and fills before it, and
  * one of a family step per statement of its kind its family's plan cuts, each the step's one text over
  * its own rows' arrays. The read-backs' follow every write.
  */
 export const writeStatements = (
-	flight: FlightWrite,
-	inputs: BoundInputs,
-	chunks: Chunks,
+	bound: ReadonlyArray<BoundStatement>,
 	transportOf: (statement: FlightStatement) => Transport
 ): Result.Result<
 	{
@@ -548,16 +545,12 @@ export const writeStatements = (
 	},
 	InputFailure
 > => {
-	const skip = inputs.bound.skip
 	const sent: Array<SentStatement> = []
 	const statements: Array<PreparedStatement> = []
 	let cut = false
-	for (const s of flight.statements) {
-		if (skip.has(s.index)) {
-			continue
-		}
+	for (const { statement: s, chunks } of bound) {
 		const transport = transportOf(s)
-		const executions = chunks(s, transport)
+		const executions = chunks(transport)
 		if (!executions.ok) {
 			return Result.fail(valuesFailure(executions.error))
 		}
@@ -685,9 +678,7 @@ export const runWrite = <R>(
 		const attempt = (cutting: boolean) =>
 			Effect.gen(function* () {
 				const writes = writeStatements(
-					flight,
-					inputs,
-					inputs.bound.chunks,
+					inputs.bound.sent,
 					flightTransports(session, reads.runs, cutting)
 				)
 				if (Result.isFailure(writes)) {
@@ -843,12 +834,7 @@ export const drawnCall = <R>(
 		if (empty.kind !== "bound") {
 			return unshared
 		}
-		const drawn = drawShares(
-			entry.program,
-			call,
-			writeBatching.bytes,
-			sendsAlone(entry.program, empty.bound.skip)
-		)
+		const drawn = drawShares(entry.program, call, writeBatching.bytes, sendsAlone(empty.bound.sent))
 		if (Result.isFailure(drawn)) {
 			return yield* Effect.fail(valuesFailure(drawn.failure))
 		}
@@ -1004,7 +990,7 @@ const shareFlights = (session: SealedSession, entry: WriteEntry, drawn: SharedCa
 			if (inputs.kind !== "bound") {
 				return yield* new ShareRejected({ rejected: inputs })
 			}
-			const writes = writeStatements(entry.program, inputs, inputs.bound.chunks, () => batched)
+			const writes = writeStatements(inputs.bound.sent, () => batched)
 			if (Result.isFailure(writes)) {
 				return yield* Effect.fail(writes.failure)
 			}

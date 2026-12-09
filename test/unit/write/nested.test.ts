@@ -95,7 +95,7 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 				if (bound.kind !== "bound") {
 					return
 				}
-				const { chunks } = bound
+				const { sent } = bound
 				const statements = program.artifact.statements
 				const additions = defined(
 					Option.getOrUndefined(
@@ -138,19 +138,19 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 						c.note("an empty family")
 					}
 				}
-				const nodeLabels = nestedRowsColumn(program, chunks, "Node", 6)
+				const nodeLabels = nestedRowsColumn(sent, "Node", 6)
 				const expectedLabels = Arr.flatMap(box.trees, (parentOf, t) =>
 					Arr.map(numberedOf(parentOf, 300 + 10 * t), (r) => r.label)
 				)
 				assert.deepEqual(nodeLabels, expectedLabels, "a tree's nodes go in pre-order, tree by tree")
 				assert.deepEqual(
-					nestedRowsColumn(program, chunks, "Node", 0),
+					nestedRowsColumn(sent, "Node", 0),
 					Arr.flatMap(box.trees, (parentOf, t) =>
 						Arr.map(numberedOf(parentOf, 300 + 10 * t), () => uuidOf(900 + t))
 					),
 					"each node holds its tree's root value"
 				)
-				const starts = nestedRowsColumn(program, chunks, "Node", 1)
+				const starts = nestedRowsColumn(sent, "Node", 1)
 				const expectedStarts = Arr.flatMap(box.trees, (parentOf, t) =>
 					Arr.map(numberedOf(parentOf, 300 + 10 * t), (r) => String(r.start))
 				)
@@ -244,7 +244,7 @@ export const aNestedWritesFactsAreASetByIdentityRule0Ruling1WritesAFactStatedTwi
 					return
 				}
 				assertVariant(bound, "kind", "bound", "a set with one fact at each key binds")
-				const written = nestedRowsColumn(setShaped, bound.chunks, "Line", 0)
+				const written = nestedRowsColumn(bound.sent, "Line", 0)
 				assertThat(
 					written,
 					multisetOf<string>(Arr.map(lineIds, (l) => uuidOf(200 + l))),
@@ -296,9 +296,9 @@ export const aNestedTreeAtDepthAndWidthNumbersAChainsAndAStarsNodesInPreOrderAtS
 						})
 					)
 					assertVariant(bound, "kind", "bound", "a tree binds")
-					const { chunks } = bound
-					const starts = nestedRowsColumn(treeShaped, chunks, "Node", 1)
-					const ends = nestedRowsColumn(treeShaped, chunks, "Node", 5)
+					const { sent } = bound
+					const starts = nestedRowsColumn(sent, "Node", 1)
+					const ends = nestedRowsColumn(sent, "Node", 5)
 					assert.equal(starts.length, box.n, "every node is written once")
 					for (let k = 0; k < box.n; k += 1) {
 						const [start, end] =

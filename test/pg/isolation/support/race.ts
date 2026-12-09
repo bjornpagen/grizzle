@@ -267,11 +267,8 @@ export const callStatements = (
 			)
 		}
 		const statements: Array<string> = []
-		for (const statement of change.entry.program.statements) {
-			if (inputs.bound.skip.has(statement.index)) {
-				continue
-			}
-			const executions = inputs.bound.chunks(statement, inForce(bindFrame))
+		for (const { chunks } of inputs.bound.sent) {
+			const executions = chunks(inForce(bindFrame))
 			if (!executions.ok) {
 				return yield* Effect.fail(valuesFailure(executions.error))
 			}

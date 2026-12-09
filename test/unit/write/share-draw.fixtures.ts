@@ -260,7 +260,7 @@ export const drawnShares = (
 		write,
 		{ params: {}, bound: new Map(), members },
 		1,
-		sendsAlone(write, empty.value.skip)
+		sendsAlone(empty.value.sent)
 	)
 	if (Result.isFailure(read)) {
 		return assert.fail(`${shape}: a call of lawful facts reads: ${Formatter.format(read.failure)}`)
