@@ -151,7 +151,7 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original:
 					'\t\tremoved: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : undefined,\n',
-				replacement: "\t\tremoved: undefined\n",
+				replacement: "\t\tremoved: undefined,\n",
 				why: "An open relation's removed rows read by no count: a pull whose test was taken still counts it."
 			}
 		]
