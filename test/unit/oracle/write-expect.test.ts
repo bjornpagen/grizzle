@@ -35,7 +35,7 @@
  * a planted fault of a realization, fails it. Features: every faithful outcome and every mutant above.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { ExecutionFailure } from "#adapter/errors/execution.ts"
 import { ParamRejected } from "#adapter/errors/failures.ts"
@@ -239,8 +239,25 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 			name: "the expectation's faithful realization passes the judge and every planted mutant of it fails"
 		},
 		budget: { floor: 100 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/oracle/write-expect.test.ts#theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPlantedMutantOfIt:ffff.0:1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the planted group's marked relation, keyed by a and c, held the projected key a where c, which its primary key implies, so the law model installed no UNIQUE for it (b178d293) and the oracle found no projected key G1R12(a): marked is keyed by a, b and c, its projected key a UNIQUE of its own",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "test/support/oracle/write/schema.ts",
+				original:
+					'\t\t"marked",\n\t\t[b("int4"), { name: "c", kind: "bool" }],\n\t\t["a", "b", "c"],\n',
+				replacement:
+					'\t\t"marked",\n\t\t[b("int4"), { name: "c", kind: "bool" }],\n\t\t["a", "c"],\n',
+				why: "The planted marked relation keyed by a and c again, so its primary key implies its projected key a where c and the law model installs no UNIQUE for it: the oracle finds no installed projected key of it and the case dies a defect."
+			},
 			{
 				file: "test/support/worlds/execute/build.ts",
 				original:

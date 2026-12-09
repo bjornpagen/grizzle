@@ -368,7 +368,8 @@ const referencing = (
 
 /**
  * The group a sketch draws, each thinned feature taking a decision of the case as the resolution meets it. A projected
- * key over a key or a superset of one would be implied by that key.
+ * key whose fields and selector hold a key of its relation would be implied by that key: two selected facts equal at
+ * its fields are equal at the key, the selector true in both (laws/model/plan.ts impliedKeysOf).
  */
 const resolveGroup =
 	(index: number, sketch: GroupSketch, swarm: Swarm<SchemaFeature>): Gen<WGroup> =>
@@ -433,7 +434,9 @@ const resolveGroup =
 				if (
 					Option.isSome(selector) &&
 					Option.isSome(fields) &&
-					!Arr.some([r.primaryKey, ...r.keys], (k) => Arr.every(k, (f) => fields.value.includes(f)))
+					!Arr.some([r.primaryKey, ...r.keys], (k) =>
+						Arr.every(k, (f) => f === selector.value.name || fields.value.includes(f))
+					)
 				) {
 					projectedKeys.push({
 						relation: r.name,
@@ -467,9 +470,10 @@ const resolveGroup =
  *   immediate containment;
  * - `precise(a int4, b numeric(12, 4))` and `rounded(a int4, b numeric(5, 2))`, a described member reading one typmod
  *   into the other;
- * - the pure set `marked(a int4, c bool)`, of which at most one fact whose c is true per value of a, a projected key, so
- *   its facts meet at a unique object besides its key, which `marker(a int4, b int4, c bool)` keyed by a and b
- *   references by its a and c, an immediate containment;
+ * - the pure set `marked(a int4, b int4, c bool)`, of which at most one fact whose c is true per value of a, a projected
+ *   key its primary key does not imply (its b lies outside the key's fields and selector), so its facts meet at a
+ *   unique object besides its key, which `marker(a int4, b int4, c bool)` keyed by a and b references by its a, b and
+ *   c, an immediate containment;
  * - `selected(a int4, b int4, c bool, d int4)` keyed by a, b and c, of which at most one fact whose c is true per value
  *   of a, a projected key reading key fields alone, so no put's payload moves its value (write/put/choose.ts
  *   movingFields) and an enumerated put is an ON CONFLICT DO UPDATE, while two facts of one a and two b's meet there.
@@ -557,7 +561,13 @@ const plantedGroup = (index: number): WGroup => {
 	const referrer = relationOf("referrer", int4s(["b"]), ["a", "b"], [], false)
 	const pure = relationOf("pure", int4s(["b"]), ["a", "b"], [], true)
 	const member = relationOf("member", int4s(["b", "c"]), ["a", "b"], [], true)
-	const marked = relationOf("marked", [{ name: "c", kind: "bool" }], ["a", "c"], [], true)
+	const marked = relationOf(
+		"marked",
+		[b("int4"), { name: "c", kind: "bool" }],
+		["a", "b", "c"],
+		[],
+		true
+	)
 	const marker = relationOf(
 		"marker",
 		[b("int4"), { name: "c", kind: "bool" }],
@@ -596,7 +606,7 @@ const plantedGroup = (index: number): WGroup => {
 			contained(child, ["a"], parent, ["a"], false),
 			contained(referrer, ["a", "b"], keyed, ["a", "c"], false),
 			contained(member, ["a", "c"], pure, ["a", "b"], true),
-			contained(marker, ["a", "c"], marked, ["a", "c"], true)
+			contained(marker, ["a", "b", "c"], marked, ["a", "b", "c"], true)
 		],
 		projectedKeys: [
 			{ relation: flagged.name, fields: ["b"], selector: "c" },

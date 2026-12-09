@@ -922,9 +922,9 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "unorderable stratum":
 			return changeSet(
 				[
-					enumerated("insert", p.marked, [{ a: armKey, c: false }]),
+					enumerated("insert", p.marked, [{ a: armKey, b: armKey, c: false }]),
 					enumerated("put", p.marker, [{ a: otherKey, b: armKey, c: false }]),
-					enumerated("delete", p.marked, [{ a: otherKey, c: false }])
+					enumerated("delete", p.marked, [{ a: otherKey, b: armKey, c: false }])
 				],
 				[],
 				{}
