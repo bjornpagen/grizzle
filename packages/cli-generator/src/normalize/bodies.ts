@@ -490,11 +490,23 @@ const isRequired = (requirement: Requirement, name: string): boolean =>
 	Option.match(requirement, { onNone: () => true, onSome: (names) => names.has(name) })
 
 /**
+ * How a string schema says its bytes travel, read once by its line: 3.0 says it by `format` (`binary`, or `byte`, sent
+ * base64), 3.1 and later by `contentEncoding`, the place it is declared kept for its refusal; a schema that says
+ * neither, on its line, is text.
+ */
+type StringForm =
+	| { readonly _tag: "Binary" }
+	| { readonly _tag: "Byte" }
+	| { readonly _tag: "Encoded"; readonly at: CanonicalKey; readonly value: string }
+	| { readonly _tag: "Text" }
+
+const textForm: StringForm = { _tag: "Text" }
+
+/**
  * What the encoding table reads of a value's schema.
  */
 interface ScalarFacts {
-	readonly contentEncoding: { readonly at: CanonicalKey; readonly value: string } | undefined
-	readonly format: string | undefined
+	readonly form: StringForm
 	readonly type: readonly string[]
 }
 
@@ -506,23 +518,45 @@ interface Facts extends ScalarFacts {
 	readonly items: ScalarFacts | undefined
 }
 
-const noFacts: ScalarFacts = { contentEncoding: undefined, format: undefined, type: [] }
+const noFacts: ScalarFacts = { form: textForm, type: [] }
 
-const scalarFactsOf = (flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
-	contentEncoding: firstLocated(flat.nodes, (keywords) => keywords.contentEncoding),
-	format: firstLocated(flat.nodes, (keywords) => keywords.format)?.value,
+/**
+ * The one place the line decides how a string's bytes are stated (`StringForm`).
+ */
+const stringFormOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): StringForm => {
+	if (line === "3.0") {
+		const format = firstLocated(flat.nodes, (keywords) => keywords.format)?.value
+
+		return format === "binary"
+			? { _tag: "Binary" }
+			: format === "byte"
+				? { _tag: "Byte" }
+				: textForm
+	}
+
+	const declared = firstLocated(flat.nodes, (keywords) => keywords.contentEncoding)
+
+	return declared === undefined ? textForm : { _tag: "Encoded", ...declared }
+}
+
+const scalarFactsOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
+	form: stringFormOf(line, flat),
 	type: flat.types
 })
 
-const factsOf = (graph: SchemaGraph<CanonicalKey>, flat: FlattenedSchema<CanonicalKey>): Facts => {
+const factsOf = (
+	line: SpecLine,
+	graph: SchemaGraph<CanonicalKey>,
+	flat: FlattenedSchema<CanonicalKey>
+): Facts => {
 	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
 
 	return {
-		...scalarFactsOf(flat),
+		...scalarFactsOf(line, flat),
 		items:
 			items === undefined
 				? undefined
-				: scalarFactsOf(flattenSchema(graph, childKey(items.at, "items")))
+				: scalarFactsOf(line, flattenSchema(graph, childKey(items.at, "items")))
 	}
 }
 
@@ -536,21 +570,24 @@ const absentDefault = (line: SpecLine): Default => ({
 	type: octetStream
 })
 
-const stringDefault = (line: SpecLine, facts: ScalarFacts): Default => {
-	if (line === "3.0" && (facts.format === "binary" || facts.format === "byte")) {
-		return { row: "ENC-18", type: octetStream }
+const stringDefault = (facts: ScalarFacts): Default => {
+	switch (facts.form._tag) {
+		case "Binary":
+		case "Byte": {
+			return { row: "ENC-18", type: octetStream }
+		}
+		case "Encoded": {
+			return { row: "ENC-19", type: octetStream }
+		}
+		case "Text": {
+			return { row: "ENC-20", type: textPlain }
+		}
 	}
-
-	if (line !== "3.0" && facts.contentEncoding !== undefined) {
-		return { row: "ENC-19", type: octetStream }
-	}
-
-	return { row: "ENC-20", type: textPlain }
 }
 
 const scalarDefault = (line: SpecLine, name: string, facts: ScalarFacts): Default =>
 	Match.value(name).pipe(
-		Match.when("string", (): Default => stringDefault(line, facts)),
+		Match.when("string", (): Default => stringDefault(facts)),
 		Match.whenOr("number", "integer", "boolean", (): Default => ({
 			row: "ENC-21",
 			type: textPlain
@@ -1175,33 +1212,46 @@ const declaredTransfer = (
 	label: string,
 	facts: ScalarFacts
 ): Option.Option<Transfer> => {
-	if (line === "3.0") {
-		return facts.format === "byte" ? Option.some(Transfer.Base64({ row: "ENC-38" })) : Option.none()
+	const { form } = facts
+	switch (form._tag) {
+		case "Binary":
+		case "Text": {
+			return Option.none()
+		}
+		case "Byte": {
+			return Option.some(Transfer.Base64({ row: "ENC-38" }))
+		}
+		case "Encoded": {
+			return Option.some(encodedTransfer(line, label, form))
+		}
 	}
+}
 
-	const declared = facts.contentEncoding
-	if (declared === undefined) {
-		return Option.none()
-	}
-
+/**
+ * The transfer a 3.1+ `contentEncoding` declares (ENC-37): base64, which the writer encodes; raw for an identity
+ * encoding; any other refused.
+ */
+const encodedTransfer = (
+	line: SpecLine,
+	label: string,
+	declared: { readonly at: CanonicalKey; readonly value: string }
+): Transfer => {
 	if (isBase64(declared.value)) {
-		return Option.some(Transfer.Base64({ row: "ENC-37" }))
+		return Transfer.Base64({ row: "ENC-37" })
 	}
 
-	return Option.some(
-		isIdentity(declared.value)
-			? Transfer.Raw({ rows: ["ENC-37"] })
-			: Transfer.Refused({
-					cause: refusal(
-						"ENC-37/unsupported-content-encoding",
-						transferAnchor(line),
-						"Multipart part contentEncoding",
-						`The contentEncoding ${quoted(declared.value)} of ${quoted(label)} is neither base64 nor an identity encoding (binary, 7bit, 8bit), the transfer encodings a part is sent with.`,
-						childKey(declared.at, "contentEncoding"),
-						"Use contentEncoding base64 or binary, or remove it to send the part as is"
-					)
-				})
-	)
+	return isIdentity(declared.value)
+		? Transfer.Raw({ rows: ["ENC-37"] })
+		: Transfer.Refused({
+				cause: refusal(
+					"ENC-37/unsupported-content-encoding",
+					transferAnchor(line),
+					"Multipart part contentEncoding",
+					`The contentEncoding ${quoted(declared.value)} of ${quoted(label)} is neither base64 nor an identity encoding (binary, 7bit, 8bit), the transfer encodings a part is sent with.`,
+					childKey(declared.at, "contentEncoding"),
+					"Use contentEncoding base64 or binary, or remove it to send the part as is"
+				)
+			})
 }
 
 /**
@@ -1233,7 +1283,7 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 ): Effect.fn.Return<Step<Result.Result<PlainNested, RefusalText>>> {
 	const node = input.node ?? noEncoding
 	const flat = flatOf(ctx.graph, input.schema)
-	const facts = factsOf(ctx.graph, flat)
+	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, styled, () =>
 		partContentTyping(ctx.line, input, node, flat, facts, false)
 	)
@@ -1458,7 +1508,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 ): Effect.fn.Return<Step<BuiltRule>> {
 	const node = input.node ?? noEncoding
 	const flat = flatOf(ctx.graph, input.schema)
-	const facts = factsOf(ctx.graph, flat)
+	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const formData = kind === "formData"
 	const typing = typingOf(node, input.actual, formData && ctx.line !== "3.0", () =>
 		partContentTyping(ctx.line, input, node, flat, facts, input.target.kind === "property")
@@ -2277,7 +2327,7 @@ const formRule = Effect.fnUntraced(function* formRule(
 ): Effect.fn.Return<Step<PlainRule>> {
 	const node = input.node ?? noEncoding
 	const flat = flatOf(ctx.graph, input.schema)
-	const facts = factsOf(ctx.graph, flat)
+	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, true, () =>
 		formContentTyping(ctx.line, input, node, facts)
 	)

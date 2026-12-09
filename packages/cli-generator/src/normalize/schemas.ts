@@ -1008,6 +1008,17 @@ const conformsTo = (types: readonly string[], value: Json): boolean => {
 }
 
 /**
+ * The `format` values the generator reads, by line: 3.0's `binary` and `byte` say how a string's bytes travel
+ * (bodies.ts reads them, and names/flatten.ts); 3.1 and later say it by `contentEncoding` and `contentMediaType`, so
+ * there every format, `binary` and `byte` among them, is one the copy does not assert (SCH-54), as on 3.0 every other.
+ */
+const readFormats: Readonly<Record<SpecLine, ReadonlySet<string>>> = {
+	"3.0": new Set(["binary", "byte"]),
+	"3.1": new Set(),
+	"3.2": new Set()
+}
+
+/**
  * How a keyword the validation copy removes is reported, or `undefined` when the keyword stays. A 3.0
  * `default` MUST conform to the schema's type (S30-27, D-OC3); one that does not is refused at
  * element scope. In 3.1 and 3.2 `default` is an annotation (SCH-49) and stays.
@@ -1025,7 +1036,7 @@ const removalCode = (
 	const refused = refusedCode(line, keyword)
 	const unasserted =
 		serverValidated.has(keyword) ||
-		(keyword === "format" && value !== "binary" && value !== "byte") ||
+		(keyword === "format" && !(Predicate.isString(value) && readFormats[line].has(value))) ||
 		(keyword === "not" && !admitsEverything(value)) ||
 		(keyword === "const" && isStructured(value))
 	if (refused !== undefined) {

@@ -111,10 +111,24 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			reason:
 				"a 3.2 document whose `Client` tag and `Client` schema both fold past the root's `Client` runtime import to `Client2`, the `pets` group's body reading the schema: cli/pets.ts was offered every api namespace, the `Client` group's among them, so its domain name clashed with that namespace and generation failed with name-clash (the witness of commandsOf's per-module api bindings, lane N-CLIGEN-EMIT, Neon cligen.2 #1)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/emit/constructs.test.ts#constructs:-:2.3.0.0.0.0.0.0.2.0.0.1.0.0.0.3.3.0.0.0.0.0.1.0.0.1.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.1.0.1.0.0.1.1.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.1.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0"
+			),
+			reason:
+				"a 3.2 multipart part `{ type: string, format: binary }`: its format stayed in the validation copy with no SCH-54 notice, since removalCode spared `binary` and `byte` on every line, though only 3.0 reads them (neon-r2 cg-normalize#6)",
+			since: "2026-12-09"
 		}
 	],
 	budget: { floor: 12, steered: 58 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/schemas.ts",
+			original: '\t"3.2": new Set()\n',
+			replacement: '\t"3.2": new Set(["binary", "byte"])\n',
+			why: "A 3.2 `format: binary` or `byte` is spared as if the line read it, so it stays unasserted with no SCH-54 notice; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original: "Arr.map(parts, (part) => part.api)",

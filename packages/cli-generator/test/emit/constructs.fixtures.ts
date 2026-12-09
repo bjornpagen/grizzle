@@ -107,8 +107,9 @@ const mediaPointer = (path: string, method: string, mediaType: string): string =
 	`${operationPointer(path, method)}/requestBody/content/${JsonPointer.escapeToken(mediaType)}`
 
 /**
- * A `format` other than binary and byte is not asserted, so the schema copy removes it with a notice at the keyword:
- * S30-26 on 3.0, SCH-54 on 3.1 and 3.2.
+ * A `format` the line does not read is not asserted, so the schema copy removes it with a notice at the keyword:
+ * S30-26 on 3.0, whose `binary` and `byte` say how a string's bytes travel and stay; SCH-54 on 3.1 and 3.2, where
+ * every format, `binary` and `byte` among them, is one.
  */
 const formatNotice = (line: Line, pointer: string): Fact => ({
 	code: `${line === "3.0" ? "S30-26" : "SCH-54"}/not-asserted`,
@@ -626,14 +627,15 @@ const passwordPartPlant =
 			schemes: [],
 			family: "a password or binary part",
 			variants: when(!password, "a binary part"),
-			facts: password
-				? [
-						formatNotice(
-							line,
-							`${mediaPointer("/planted-secret-part", "post", "multipart/form-data")}/schema/properties/${name}`
-						)
-					]
-				: [],
+			facts:
+				password || line !== "3.0"
+					? [
+							formatNotice(
+								line,
+								`${mediaPointer("/planted-secret-part", "post", "multipart/form-data")}/schema/properties/${name}`
+							)
+						]
+					: [],
 			commanded: true,
 			emitted: password
 				? [
@@ -673,7 +675,15 @@ const bytePlant =
 				...when(!encoded && line === "3.0", "a 3.0 byte property"),
 				...when(encoded, "a base64 contentEncoding")
 			],
-			facts: [],
+			facts:
+				!encoded && line !== "3.0"
+					? [
+							formatNotice(
+								line,
+								`${mediaPointer("/planted-bytes", "post", "application/json")}/schema/properties/${name}`
+							)
+						]
+					: [],
 			commanded: true,
 			emitted: asFile
 				? [holds(`new Input.FileField({ encoding: "base64", flag: "${name}"`)]
