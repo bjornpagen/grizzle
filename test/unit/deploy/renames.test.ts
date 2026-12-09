@@ -228,6 +228,19 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				why: "The judge's deltas sort by their relations' spellings, so a relation respelled across the witness in code-unit order, HTTPRoute to http_route, reorders the judge's log's columns: the log is created anew, its trigger too, and the old one dropped."
 			},
 			{
+				file: "packages/engine/src/physical/ddl/deltas.ts",
+				original:
+					"\tconst columns = mapNonEmpty(deltaHeading(relation), (f): ColumnDefinition => {\n",
+				replacement: "\tconst columns = mapNonEmpty(relation.heading, (f): ColumnDefinition => {\n",
+				why: "A delta's columns stand in its relation's heading's order, so a field respelled across another, Note to note across id, reorders its attributes: its row type is another, created anew with the judge's log whose column is of it, and every function that takes it dropped and created anew."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/deltas.ts",
+				original: `\tcolumns: deltaHeading(relation).map((f, at) => ({ field: f.name, column: \`c\${at + 1}\` }))\n`,
+				replacement: `\tcolumns: relation.heading.map((f, at) => ({ field: f.name, column: \`c\${at + 1}\` }))\n`,
+				why: "A Delta node reads each field from the column of its place in the heading, not its column's among the delta's, so a field respelled across another reads another column: the judge's and the row probes' blocks over it are other regions, each dropped and created anew."
+			},
+			{
 				file: "packages/engine/src/core/identity.ts",
 				original: '\t\t\t"ruleCapture",\n\t\t\t[conversionOf(relation)],\n',
 				replacement: '\t\t\t"ruleCapture",\n\t\t\t[relation],\n',

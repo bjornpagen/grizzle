@@ -979,36 +979,22 @@ export const respellingSpace = aimed(respellingGen, {
 })
 
 /**
- * Whether the field's respelling `spelling` keeps its place among the relation's other fields in code-unit order, which
- * its heading stands in (check/checker.ts byName), and so its deltas' declarations. Finding F4: a field respelled
- * across another, Note to note across id, reorders them, so its deltas, the judge's log and every function that takes
- * them are other objects, dropped and created anew; respelledDesc holds the judged laws only where it keeps it.
- */
-const judgedKept = (spelling: Spelling): boolean => {
-	const placeOf = (fixed: string): number =>
-		Arr.filter(["id", "marks"], (other) => other < fixed).length
-	return placeOf(spelling.before) === placeOf(spelling.after)
-}
-
-/**
  * The relation with its field, a closed id of the roster, a set of the roster's codes, whose type is the roster's bits
  * domain, and its key over the facts whose field is the roster's Low, each named as `respelling` spells it `at` one
  * side; and a witness whose labelled facts that selection contains, a foreign key from two law columns PostgreSQL
  * generates: the witness's id where its label is not empty, which reads none of the three and keeps its name, and the
  * roster's Low the source fixes the field to, which reads the relation, the field and the handle and is named by them.
  *
- * Where the field's respelling keeps its place among the relation's fields (`judgedKept`), laws the rule judge and the
- * row probes hold too: that selection contained in the witness and the witness's facts labelled Low in the relation,
- * which the judge reads over the news of each, so its log holds two deltas, in the order of their relations' tables,
- * and that selection contained in a mark a unit leads, which a write changes, so the row probes of the relation and the
- * mark hold it.
+ * Laws the rule judge and the row probes hold too: that selection contained in the witness and the witness's facts
+ * labelled Low in the relation, which the judge reads over the news of each, so its log holds two deltas, in the order
+ * of their relations' tables, and that selection contained in a mark a unit leads, which a write changes, so the row
+ * probes of the relation and the mark hold it.
  */
 export const respelledDesc = (respelling: Respelling, at: keyof Spelling): SchemaDesc => {
 	const kind = respelling.roster[at]
 	const name = respelling.relation[at]
 	const fixed = respelling.field[at]
 	const low = onWhere(name, ["id"], eq(field(fixed), literal("Low")))
-	const judged = judgedKept(respelling.field)
 	return {
 		name: "Renames",
 		relations: [
@@ -1019,23 +1005,16 @@ export const respelledDesc = (respelling: Respelling, at: keyof Spelling): Schem
 				["id"]
 			),
 			relation("Witness", { id: f.uuid, label: f.wildcard }, ["id"]),
-			...(judged ? [relation("Mark", { mark: f.uuid }, ["mark"])] : [])
+			relation("Mark", { mark: f.uuid }, ["mark"])
 		],
 		statements: [
 			key(low),
 			contained(onWhere("Witness", ["id"], ge(charLength(field("label")), literal(1))), low),
-			...(judged
-				? [
-						contained(low, on("Witness", ["id"])),
-						contained(
-							onWhere("Witness", ["id"], eq(field("label"), literal("Low"))),
-							on(name, ["id"])
-						),
-						unit("Lot", { mark: f.uuid }),
-						mutable("Mark"),
-						contained(low, on("Mark", ["mark"]))
-					]
-				: [])
+			contained(low, on("Witness", ["id"])),
+			contained(onWhere("Witness", ["id"], eq(field("label"), literal("Low"))), on(name, ["id"])),
+			unit("Lot", { mark: f.uuid }),
+			mutable("Mark"),
+			contained(low, on("Mark", ["mark"]))
 		],
 		bases: []
 	}

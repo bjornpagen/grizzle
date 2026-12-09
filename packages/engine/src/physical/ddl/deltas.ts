@@ -17,15 +17,16 @@ import {
 	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
-	type NonEmptyReadonlyArray
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ProbeSide } from "#compiler/analysis/theory/query.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { conversionOf, type Identity, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import { compareStrings } from "#compiler/core/order.ts"
+import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { weightOf } from "#compiler/core/zset.ts"
-import type { TheoryTable } from "#compiler/ir/law.ts"
+import type { LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -80,11 +81,14 @@ const deltaStem = { added: "news", removed: "olds" } as const satisfies Record<P
 
 /**
  * A delta of one side of a table (`addRules`): its identity and name, which its row type, its column of the log and
- * every variable that holds its rows take; its relation's heading in the canonical order a query reads it in, a Delta
- * node's (check/checker.ts), each field by its base type (ir/physical.ts sessionTypeRef), so no row type of the judge
- * depends on a domain a migration alters or drops (PostgreSQL refuses ALTER DOMAIN ... ADD CONSTRAINT over a domain
- * an attribute of a composite some column holds is typed by); and its row's attributes: the heading's, then, on the side
- * of news, the count of each image (`countColumn`).
+ * every variable that holds its rows take; its relation's heading's columns in their names' order, each a field's
+ * conversion (core/identity.ts conversionOf), which no alike spelling of a field moves as one moves the field across
+ * another in the heading's canonical order (check/checker.ts byName), Note to note across id, so its identity, minted
+ * over its attributes in order, is the same under any alike spelling of its relation's fields; each field by its base
+ * type (ir/physical.ts sessionTypeRef), so no row type of the judge depends on a domain a migration alters or drops
+ * (PostgreSQL refuses ALTER DOMAIN ... ADD CONSTRAINT over a domain an attribute of a composite some column holds is
+ * typed by); and its row's attributes: those columns, then, on the side of news, the count of each image
+ * (`countColumn`).
  */
 export interface RuleDelta {
 	readonly ident: Identity<"ruleDelta">
@@ -121,12 +125,22 @@ export interface JudgedSide {
 }
 
 /**
- * The delta of `relation`'s side `side` (`RuleDelta`): its columns, its relation's heading's, each of its field's base type
- * (ir/physical.ts sessionTypeRef: never an installation's domain, a set's bits too; a text column collated C.UTF-8 as
- * every stored text column is), its row's, and its name.
+ * `relation`'s heading in its columns' order, each a field's conversion (core/identity.ts conversionOf): its delta's
+ * columns (`deltaOf`), and its CTE's c1 to c<n> (`deltaRelation`).
+ */
+const deltaHeading = (relation: TheoryTable): NonEmptyReadonlyArray<LawField> =>
+	sortNonEmpty(
+		relation.heading,
+		mapInput(compareStrings, (f: LawField) => f.column)
+	)
+
+/**
+ * The delta of `relation`'s side `side` (`RuleDelta`): its columns, its relation's heading's in their names' order
+ * (`deltaHeading`), each of its field's base type (ir/physical.ts sessionTypeRef: never an installation's domain, a set's
+ * bits too; a text column collated C.UTF-8 as every stored text column is), its row's, and its name.
  */
 export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSide): RuleDelta => {
-	const columns = mapNonEmpty(relation.heading, (f): ColumnDefinition => {
+	const columns = mapNonEmpty(deltaHeading(relation), (f): ColumnDefinition => {
 		const type = sessionTypeRef(b.names, f.type)
 		return {
 			name: f.column,
@@ -182,13 +196,14 @@ export const deltaRowTypeCreate = (schema: string, delta: RuleDelta): CreateRowT
 
 /**
  * `delta` of `relation` as a Delta node reads it (lower/conservative/types.ts DeltaRelation): a CTE of the delta's name,
- * which no statement holds, each field of its relation's heading in the column of its place, c<n>: `headed` reads each
- * read of it from the array of the selection the statement reads it under, its columns those.
+ * which no statement holds, each field of its relation's heading in the column of its column's place among the delta's
+ * (`deltaHeading`), c<n>: `headed` reads each read of it from the array of the selection the statement reads it under,
+ * its columns those.
  */
 export const deltaRelation = (relation: TheoryTable, delta: RuleDelta): DeltaRelation => ({
 	kind: "cte",
 	cte: delta.name,
-	columns: relation.heading.map((f, at) => ({ field: f.name, column: `c${at + 1}` }))
+	columns: deltaHeading(relation).map((f, at) => ({ field: f.name, column: `c${at + 1}` }))
 })
 
 /** The PL/pgSQL variable, or argument, that holds `delta`'s rows: its name. */
