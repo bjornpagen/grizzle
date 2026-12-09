@@ -41,16 +41,15 @@ import type { FamilyName } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
-import { once } from "#compiler/core/lazy.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { isJudged } from "#compiler/ir/scalar.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { familyInsertsOf } from "#compiler/program/preview.ts"
 import { compiledSchema } from "#compiler/program/schema.ts"
-import { insertableNamesOf } from "#compiler/schema/world.ts"
 import {
 	additionSplitter,
 	type NestingLevels,
@@ -65,6 +64,7 @@ import {
 	judgeOf
 } from "#compiler/runtime/write/witness.ts"
 import type { HeadingPlan, ReadFact } from "#compiler/scalar/values/identity.ts"
+import { insertableNamesOf } from "#compiler/schema/world.ts"
 import type { InsertableNameOf, InsertAllRowsOf } from "#compiler/types/changeset/changeset.ts"
 import type { FactsDecoder, FactsRefused, RowPlace } from "#compiler/types/changeset/decode.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"

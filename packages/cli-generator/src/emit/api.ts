@@ -48,6 +48,7 @@ import type {
 	Statement,
 	TypeExpr
 } from "#emit/printer.ts"
+import { defsKeyOf } from "#model/defs-ref.ts"
 import type {
 	Api,
 	EncodingRule,
@@ -59,7 +60,6 @@ import type {
 	SecurityScheme,
 	Server
 } from "#model/entities.ts"
-import { defsKeyOf } from "#model/defs-ref.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"

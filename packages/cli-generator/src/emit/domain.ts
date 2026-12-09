@@ -1,14 +1,5 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import {
-	Array as Arr,
-	Data,
-	Effect,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Result
-} from "effect"
+import { Array as Arr, Data, Effect, Option, Order, Predicate, Record, Result } from "effect"
 import type { EmittedFile } from "#emit/package.ts"
 import {
 	arr,

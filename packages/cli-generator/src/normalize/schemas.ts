@@ -133,7 +133,6 @@ const childAt = (node: Json, token: string): Option.Option<Json> => {
 	return isArray(node) ? Option.fromUndefinedOr(node[Number(token)]) : Option.none()
 }
 
-
 /**
  * Subschema positions per line, as the resolver walks them (3.0 Schema Object; 2020-12 applicators).
  */
@@ -948,9 +947,7 @@ const isReadOnly = (definitions: ReadonlyMap<string, Json>, schema: Json): boole
 		return false
 	}
 
-	const key = Option.fromUndefinedOr(
-		pipe(stringMember(schema, "$ref"), UndefinedOr.map(defsKeyOf))
-	)
+	const key = Option.fromUndefinedOr(pipe(stringMember(schema, "$ref"), UndefinedOr.map(defsKeyOf)))
 	const target = Option.flatMap(key, (name) => Option.fromUndefinedOr(definitions.get(name)))
 
 	return (

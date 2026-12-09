@@ -105,7 +105,9 @@ export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFiel
 				const note = (refusal: FactsRefused, relation: Top): void => {
 					switch (refusal._tag) {
 						case "RelationRefused":
-							return assert.fail(`decode takes ${relation}, a relation insertAll takes at its top level`)
+							return assert.fail(
+								`decode takes ${relation}, a relation insertAll takes at its top level`
+							)
 						case "RowsRefused":
 							return k.note("rows that are no array")
 						case "Uncompiled":

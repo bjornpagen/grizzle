@@ -176,7 +176,10 @@ const slots: Readonly<Record<Top, string>> = {
  */
 export const writtenOf = (
 	relation: Top,
-	refused: Exclude<FactsRefused, { readonly _tag: "DomainRefused" | "RelationRefused" | "Uncompiled" }>
+	refused: Exclude<
+		FactsRefused,
+		{ readonly _tag: "DomainRefused" | "RelationRefused" | "Uncompiled" }
+	>
 ): { readonly fault: string; readonly place: EncodingPlace } => {
 	switch (refused._tag) {
 		case "RowsRefused":
