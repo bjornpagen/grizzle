@@ -114,6 +114,8 @@ import {
 } from "#test/support/oracle/reference/deliver.ts"
 import {
 	columnIndex,
+	type Layout,
+	layoutOf,
 	Reference,
 	type ReferenceObserver,
 	sortRows,
@@ -1293,10 +1295,10 @@ const assemble = (
 	const nested = (
 		label: string,
 		q: ProgramQuery<ParentColumn>,
-		heading: Heading,
+		layout: Layout,
 		row: Row
 	): Nested => ({
-		values: Arr.map(q.heading, (c) => valueAt(row, columnIndex(heading, c.name, label))),
+		values: Arr.map(q.heading, (c) => valueAt(row, columnIndex(layout, c.name, label))),
 		attachments: Arr.map(q.attachments, (a) => {
 			const childLabel = `${label}/${a.name}`
 			const statement = statements.get(childLabel)
@@ -1309,8 +1311,8 @@ const assemble = (
 			 */
 			const keyWidth = statement.parentKeyWidth
 			const key = statement.heading.slice(0, keyWidth)
-			const childHeading = statement.heading.slice(keyWidth)
-			const parentKey = Arr.map(key, (k) => valueAt(row, columnIndex(heading, k.name, label)))
+			const childLayout = layoutOf(statement.heading.slice(keyWidth))
+			const parentKey = Arr.map(key, (k) => valueAt(row, columnIndex(layout, k.name, label)))
 			const children = Arr.map(
 				Arr.filter(statement.rows, (r) =>
 					Arr.every(key, (k, i) => equal(valueAt(r, i), elementAt(parentKey, i), k.type))
@@ -1320,20 +1322,25 @@ const assemble = (
 			/** A child that ends in a take is delivered in the order it ranks by. */
 			const delivered =
 				a.child.bound.kind === "take"
-					? sortRows(childHeading, children, completed(takeOrder(a.child.heading, a.child.bound)))
+					? sortRows(
+							childLayout,
+							children,
+							completed(takeOrder(a.child.heading, a.child.bound)).keys
+						)
 					: children
-			return Arr.map(delivered, (r) => nested(childLabel, a.child, childHeading, r))
+			return Arr.map(delivered, (r) => nested(childLabel, a.child, childLayout, r))
 		})
 	})
 	const main = statements.get("main")
 	if (main === undefined) {
 		throw new Error("the reference delivered no main statement")
 	}
+	const mainLayout = layoutOf(main.heading)
 	const rows = Option.match(deliveredOrder(root), {
 		onNone: () => main.rows,
-		onSome: (order) => sortRows(main.heading, main.rows, completed(order))
+		onSome: (order) => sortRows(mainLayout, main.rows, completed(order).keys)
 	})
-	return Arr.map(rows, (row) => nested("main", root, main.heading, row))
+	return Arr.map(rows, (row) => nested("main", root, mainLayout, row))
 }
 
 /**
@@ -1433,11 +1440,10 @@ export const expectedMixedFrom = (
 		if (statement === undefined) {
 			throw new Error(`the reference delivered no statement ${label}`)
 		}
+		const layout = layoutOf(statement.heading)
 		return Result.succeed(
 			Arr.map(statement.rows, (row) => ({
-				values: Arr.map(columns, (col) =>
-					valueAt(row, columnIndex(statement.heading, col.name, label))
-				),
+				values: Arr.map(columns, (col) => valueAt(row, columnIndex(layout, col.name, label))),
 				attachments: []
 			}))
 		)

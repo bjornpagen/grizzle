@@ -10,21 +10,21 @@ import {
 	type OpId,
 	type RangeOpCode,
 	type ScalarExpr,
-	type TypedLiteral
+	type VariantOp
 } from "#compiler/ir/expr.ts"
 import { climbsOf, decodedPathOf, resolvedReference } from "#test/support/oracle/evaluate/uri.ts"
 import { ecmaMatches } from "#test/support/regex.ts"
 
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { matchFlags } from "#compiler/ir/pattern.ts"
 import {
-	type CompletedOrder,
 	exprsOf,
 	type FrameBound,
 	type Heading,
 	inputsOf,
 	type NodeOf,
 	type Occurrence,
+	type OrderKey,
 	type RelDag,
 	type RelNode,
 	piecesHeading,
@@ -37,7 +37,6 @@ import {
 	soleOrder
 } from "#compiler/ir/rel.ts"
 import { type RegexRef, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
-import { onlyPairsOf } from "#compiler/logical/join-condition.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import {
@@ -63,6 +62,7 @@ import {
 } from "#test/support/oracle/reference/functions.ts"
 import {
 	asBigint,
+	asBoolean,
 	asDecimal,
 	asRange,
 	coerce,
@@ -84,6 +84,7 @@ import {
 	valueAt,
 	valueIdentity
 } from "#test/support/oracle/reference/values.ts"
+import { onlyPairsOf } from "#test/support/reference-props/join-condition.ts"
 
 /** A run of XML whitespace (XML 1.0, S: tab, LF, CR and space), at which a whitespace-separated list splits. */
 const xmlSpaceRuns = regex("[\\t\\n\\r ]+", "u")
@@ -302,13 +303,34 @@ const pointAtom = "range_contains_elem"
 const opAtoms = (op: OpId): ReadonlyArray<Atom> =>
 	typeof op === "string" ? [op] : [op.code, op.carrier]
 
+/** An operation of a scalar expression: every kind but a leaf, whose identity in a declined term is its value. */
+type OperationExpr = Exclude<
+	ScalarExpr,
+	{ readonly kind: "column" | "value" | "param" | "literal" }
+>
+
 /**
- * What an operation of a declined term applies, in its identity (Reference termOf): its overload or cast, or the closed
- * relation and field it reads; a conditional and a domain's cast apply nothing their kind and type do not name. A leaf
- * is no operation: its identity is its value, and one the reference states none for (a relation parameter, a domain's
- * VALUE) is refused, since no identity names it.
+ * A variant's operation in a declined term's identity: its kind, then the arm it reads a field of or makes, and the
+ * field it reads; two operations over one operand that a variant's type alone does not tell apart are two terms.
  */
-const appliedAtoms = (expr: ScalarExpr): ReadonlyArray<Atom> => {
+const variantAtoms = (op: VariantOp): ReadonlyArray<Atom> => {
+	switch (op.kind) {
+		case "tag":
+		case "digest":
+			return [op.kind]
+		case "field":
+			return [op.kind, op.handle, op.field]
+		case "make":
+			return [op.kind, op.handle]
+	}
+}
+
+/**
+ * What an operation of a declined term applies, in its identity (Reference termOf): its overload or cast, the closed
+ * relation and field it reads, the declared function it calls, or the variant operation it is (variantAtoms); a
+ * conditional and a domain's cast apply nothing their kind and type do not name.
+ */
+const appliedAtoms = (expr: OperationExpr): ReadonlyArray<Atom> => {
 	switch (expr.kind) {
 		case "op":
 			return opAtoms(expr.op)
@@ -322,14 +344,10 @@ const appliedAtoms = (expr: ScalarExpr): ReadonlyArray<Atom> => {
 		case "call":
 			return [expr.function.name]
 		case "variant":
+			return variantAtoms(expr.op)
 		case "domainCast":
 		case "cond":
 			return []
-		case "column":
-		case "value":
-		case "param":
-		case "literal":
-			referenceUnsupported(`a ${expr.kind} with no value, read by a declined term`)
 	}
 }
 
@@ -372,36 +390,50 @@ export const referencePatterns = (): PatternAutomata => {
 /** A heading with its column positions by name, built with the rows a tuple reads through it (tupleOf). */
 export interface Layout {
 	readonly heading: Heading
-	/** Each column's position by name; a repeated name reads its last column, as a map built from the heading would. */
+	/** Each column's position by name: a heading names each column once (layoutOf). */
 	readonly positions: ReadonlyMap<string, number>
 }
 
-/** A heading's layout. */
-export const layoutOf = (heading: Heading): Layout => ({
-	heading,
-	positions: new Map(Arr.map(heading, (c, i) => [c.name, i] as const))
-})
+/**
+ * A heading's layout. A heading names each column once (oracle/dag-validate.ts states it of every node), so a heading
+ * that names one twice is a defect of the DAG or of the evaluator, thrown here, where a read by name would pick one of
+ * its positions.
+ */
+export const layoutOf = (heading: Heading): Layout => {
+	const positions = new Map<string, number>()
+	for (const [i, c] of heading.entries()) {
+		if (positions.has(c.name)) {
+			assert.fail(`a heading naming its column ${c.name} twice`)
+		}
+		positions.set(c.name, i)
+	}
+	return { heading, positions }
+}
 
-/** A relation: its heading's layout and its set of tuples, each a row of values in heading order. */
+/** A relation: its heading's layout and its set of tuples, each a row of values in heading order (relationUnder). */
 export interface RelationValue extends Layout {
 	readonly rows: ReadonlyArray<Row>
+}
+
+/**
+ * The relation of `rows` under `layout`, the one place a relation is made: each row as wide as the heading, a row of
+ * another width a defect of the evaluator, thrown here once, so no reader of a relation's rows checks a width again.
+ */
+export const relationUnder = (layout: Layout, rows: ReadonlyArray<Row>): RelationValue => {
+	for (const row of rows) {
+		if (row.length !== layout.heading.length) {
+			assert.fail(
+				`a row of ${row.length} values under a heading of ${layout.heading.length} columns`
+			)
+		}
+	}
+	return { ...layout, rows }
 }
 
 /** A node's tuple, read by column name: a row of its heading, or a map from names to values. */
 interface Tuple {
 	get(name: string): Value | undefined
 	has(name: string): boolean
-}
-
-/**
- * A predicate's value as a truth: true or false. A predicate's value the reference does not state (a declined term's,
- * values.ts) has none it states: it refuses to judge the row.
- */
-const truthOf = (v: Value): boolean => {
-	if (v instanceof Declined) {
-		referenceUnsupported("a predicate over a declined term's value")
-	}
-	return v === true
 }
 
 /**
@@ -467,51 +499,8 @@ class RowTuple implements Tuple {
 	}
 }
 
-/**
- * The tuple of a row under its heading's layout. A row shorter than its heading is a defect of the evaluator, refused
- * here as reading each of its columns would refuse it.
- */
-export const tupleOf = (layout: Layout, row: Row): Tuple => {
-	if (row.length < layout.heading.length) {
-		valueAt(row, row.length)
-	}
-	return new RowTuple(layout.positions, row)
-}
-
-/** What a map holds under a key the DAG names; a missing one is a column or variable the DAG lacks. */
-const lookup = <K, V>(map: { get(key: K): V | undefined }, key: K, what: string): V => {
-	const v = map.get(key)
-	if (v === undefined) {
-		referenceUnsupported(what)
-	}
-	return v
-}
-
-/** A value a term reads; a missing one is a column or parameter value the case lacks. */
-const stated = (v: Value | undefined, what: string): Value => {
-	if (v === undefined) {
-		referenceUnsupported(what)
-	}
-	return v
-}
-
-/** The literal at position i of a stored or parameter row the caller indexed. */
-const literalAt = (row: ReadonlyArray<TypedLiteral>, i: number): TypedLiteral => {
-	const l = row[i]
-	if (l === undefined) {
-		referenceUnsupported(`a row column ${i}`)
-	}
-	return l
-}
-
-/** The column at position i of a heading the caller indexed. */
-const columnAt = (heading: Heading, i: number): Heading[number] => {
-	const c = heading[i]
-	if (c === undefined) {
-		referenceUnsupported(`a heading column ${i}`)
-	}
-	return c
-}
+/** The tuple of a row of a relation (relationUnder), or of a row built under the layout's heading, read by name. */
+export const tupleOf = (layout: Layout, row: Row): Tuple => new RowTuple(layout.positions, row)
 
 /** A scope extended by tuples, a later one shadowing an earlier one and every one shadowing the outer scope. */
 class Extended implements Bindings {
@@ -537,34 +526,27 @@ class Extended implements Bindings {
 const bind = (scope: Bindings, entries: ReadonlyArray<readonly [NodeId, Tuple]>): Bindings =>
 	new Extended(scope, entries)
 
-export const columnIndex = (heading: Heading, name: string, at: string): number => {
-	const i = Arr.findFirstIndex(heading, (c) => c.name === name)
-	if (Option.isNone(i)) {
-		referenceUnsupported(`${at}: a column ${name}`)
-	}
-	return i.value
-}
+/**
+ * The position of the column `name` of a layout's heading, read `at` a node: one its DAG names, so a heading that lacks
+ * it is a defect of the DAG or of the evaluator, thrown, never a refusal of the case.
+ */
+export const columnIndex = (layout: Layout, name: string, at: string): number =>
+	defined(layout.positions.get(name), `${at}: a column ${name} of its heading`)
 
-/** A row of `from` rearranged into the column order of `to`, by name. */
-const project = (from: Heading, to: Heading, row: Row, at: string): Row =>
-	Arr.map(to, (c) => valueAt(row, columnIndex(from, c.name, at)))
+/** The column `name` of a layout's heading, read `at` a node (columnIndex). */
+export const columnNamed = (layout: Layout, name: string, at: string): Heading[number] =>
+	defined(layout.heading[columnIndex(layout, name, at)], `${at}: the column ${name}`)
 
-/** project over many rows, finding each column once, at the first row, where project would first look for it. */
+/** Rows of `from` rearranged into the column order of `to`, by name, each column found once, rows or none. */
 const projectAll = (
-	from: Heading,
+	from: Layout,
 	to: Heading,
 	rows: ReadonlyArray<Row>,
 	at: string
 ): ReadonlyArray<Row> => {
-	if (rows.length === 0) {
-		return []
-	}
 	const index = Arr.map(to, (c) => columnIndex(from, c.name, at))
 	return Arr.map(rows, (row) => Arr.map(index, (i) => valueAt(row, i)))
 }
-
-/** Whether a heading names each column once, so a position read by name is the column's only position. */
-const distinctNames = (layout: Layout): boolean => layout.positions.size === layout.heading.length
 
 /**
  * A candidate index over a set of rows: the rows by the identity of one value, in their order; none when some value
@@ -574,23 +556,17 @@ type RowIndex = Option.Option<ReadonlyMap<Interned, ReadonlyArray<Row>>>
 
 const indexRows = (
 	rows: ReadonlyArray<Row>,
-	width: number,
 	column: number,
 	type: ScalarType,
 	identities: Identities
 ): RowIndex => {
 	const index = new Map<Interned, Array<Row>>()
 	for (const row of rows) {
-		const key =
-			row.length < width
-				? Option.none()
-				: Option.flatMap(Arr.get(row, column), (v) =>
-						Option.fromUndefinedOr(indexIdentity(v, type))
-					)
-		if (Option.isNone(key)) {
+		const key = indexIdentity(valueAt(row, column), type)
+		if (key === undefined) {
 			return Option.none()
 		}
-		const token = identities.of(key.value)
+		const token = identities.of(key)
 		const bucket = index.get(token)
 		if (bucket === undefined) {
 			index.set(token, [row])
@@ -622,12 +598,11 @@ const candidates = (
 	})
 
 /**
- * What a region occurrence binds and checks, by column position, when its source's heading names each column once
- * and holds every column the occurrence reads, and its variables are declared; undefined otherwise.
+ * What a region occurrence binds and checks, by column position, when its source's heading holds every column the
+ * occurrence reads; undefined otherwise.
  */
 export interface OccurrencePlan {
 	readonly source: RelNode
-	readonly width: number
 	readonly bindings: ReadonlyArray<{
 		readonly var: VarDecl
 		readonly column: string
@@ -710,11 +685,7 @@ const occurrencePlan = (
 	o: NodeOf<"MatchRegion">["occurrences"][number],
 	bound: ReadonlySet<VarDecl>
 ): Option.Option<OccurrencePlan> => {
-	const layout = layoutOf(o.source.heading)
-	if (!distinctNames(layout)) {
-		return Option.none()
-	}
-	const { heading, positions: columns } = layout
+	const { heading, positions: columns } = layoutOf(o.source.heading)
 	const bindings: Array<OccurrencePlan["bindings"][number]> = []
 	for (const b of o.bindings) {
 		const index = columns.get(b.column)
@@ -734,7 +705,6 @@ const occurrencePlan = (
 	}
 	return Option.some({
 		source: o.source,
-		width: heading.length,
 		bindings,
 		constants,
 		probe: probeOf(bindings, bound)
@@ -775,26 +745,32 @@ export interface ReferenceInput {
 }
 
 /**
- * The first k tuples in `order`, every remaining heading column ascending after it: the completed order is total over
- * a set, so the tail never decides between distinct tuples.
+ * Every row of `rows`, under `layout`, in the order of `keys`, then of each remaining heading column ascending, which
+ * breaks ties between rows the keys rank alike: a completed order (ir/rel.ts CompletedOrder) leaves none for them, an
+ * order of keys alone, as an ApproximateNearest's score, may. A caller takes a prefix of what it returns.
  */
 export const sortRows = (
-	heading: Heading,
+	layout: Layout,
 	rows: ReadonlyArray<Row>,
-	order: CompletedOrder
+	keys: ReadonlyArray<OrderKey>
 ): ReadonlyArray<Row> => {
-	const keys = [
-		...Arr.map(order.keys, (k) => ({
-			index: columnIndex(heading, k.column, "an order"),
-			desc: k.dir === "desc"
-		})),
-		...Arr.flatMap(heading, (c, index) =>
-			Arr.some(order.keys, (k) => k.column === c.name) ? [] : [{ index, desc: false }]
+	const named = new Set(Arr.map(keys, (k) => k.column))
+	const ranked = [
+		...Arr.map(keys, (k) => {
+			const index = columnIndex(layout, k.column, "an order")
+			return {
+				index,
+				desc: k.dir === "desc",
+				type: defined(layout.heading[index], `the order column ${k.column}`).type
+			}
+		}),
+		...Arr.flatMap(layout.heading, (c, index) =>
+			named.has(c.name) ? [] : [{ index, desc: false, type: c.type }]
 		)
 	]
 	return Arr.sort(rows, (a: Row, b: Row) => {
-		for (const k of keys) {
-			const c = compare(valueAt(a, k.index), valueAt(b, k.index), columnAt(heading, k.index).type)
+		for (const k of ranked) {
+			const c = compare(valueAt(a, k.index), valueAt(b, k.index), k.type)
 			if (c !== 0) {
 				return k.desc ? (c < 0 ? 1 : -1) : c
 			}
@@ -804,12 +780,11 @@ export const sortRows = (
 }
 
 /**
- * An existence test's column pairs by position, where its condition is column pairs alone (logical/join-condition.ts
- * onlyPairsOf) and both sides' headings name each column once and hold the pair's columns; the type is the left
- * column's, which the test compares at.
+ * An existence test's column pairs by position, where its condition is column pairs alone (the reference's own reading,
+ * reference-props/join-condition.ts onlyPairsOf, never the logical analysis a lowering reads) and both sides' headings
+ * hold the pair's columns; the type is the left column's, which the test compares at.
  */
 export interface ExistencePlan {
-	readonly rightWidth: number
 	readonly pairs: ReadonlyArray<{
 		readonly left: number
 		readonly right: number
@@ -823,7 +798,7 @@ const planExistence = (
 	right: Layout
 ): Option.Option<ExistencePlan> => {
 	const columns = onlyPairsOf(node.on, node.left.id, node.right.id)
-	if (columns === undefined || !distinctNames(left) || !distinctNames(right)) {
+	if (columns === undefined) {
 		return Option.none()
 	}
 	const pairs: Array<ExistencePlan["pairs"][number]> = []
@@ -836,7 +811,7 @@ const planExistence = (
 		}
 		pairs.push({ left: l, right: r, type: column.type })
 	}
-	return Option.some({ rightWidth: right.heading.length, pairs })
+	return Option.some({ pairs })
 }
 
 /**
@@ -864,11 +839,7 @@ const existenceKeys = (
 	identities: Identities
 ): Option.Option<ReadonlySet<Interned>> =>
 	Option.map(
-		Option.all(
-			Arr.map(rows, (r) =>
-				r.length < plan.rightWidth ? Option.none() : pairKey(r, plan.pairs, (p) => p.right)
-			)
-		),
+		Option.all(Arr.map(rows, (r) => pairKey(r, plan.pairs, (p) => p.right))),
 		(all): ReadonlySet<Interned> => new Set(Arr.map(all, (key) => identities.of(key)))
 	)
 
@@ -1106,12 +1077,12 @@ export class Reference {
 	/** The relation of a node computed from its rows under `scope`, the set of them where the node deduplicates. */
 	relation(node: RelNode, scope: Bindings): RelationValue {
 		const rows = this.rows(node, scope)
-		return {
-			...layoutOf(node.heading),
-			rows: this.deduplicates(node)
+		return relationUnder(
+			layoutOf(node.heading),
+			this.deduplicates(node)
 				? distinctRows(rows, node.heading, `${node.kind} ${node.id}`, this.identities)
 				: rows
-		}
+		)
 	}
 
 	/** Whether a node's relation is the set of its rows: for the reference, every node's is. */
@@ -1119,13 +1090,12 @@ export class Reference {
 		return true
 	}
 
-	/** The current state of a SelfRef's recursion. */
+	/**
+	 * The current state of a SelfRef's recursion, which its Recursive sets for its step: a SelfRef read outside it is
+	 * a defect of the DAG (oracle/dag-validate.ts) or of the evaluator.
+	 */
 	state(node: NodeOf<"SelfRef">): RelationValue {
-		const state = this.#state.get(node.recursive)
-		if (state === undefined) {
-			referenceUnsupported(`${node.id} outside its recursion`)
-		}
-		return state
+		return defined(this.#state.get(node.recursive), `${node.id} read outside its recursion`)
 	}
 
 	/** The rows of a stable source, whose set is one at every visit of its region: a closed node's, or a recursion state. */
@@ -1215,12 +1185,12 @@ export class Reference {
 		}
 		if (e.op === "not" && Arr.some(e.args, (a) => this.reachesAllen(a))) {
 			const [only] = e.args
-			return Option.some(!truthOf(this.expr(only, scope)))
+			return Option.some(!asBoolean(this.expr(only, scope)))
 		}
 		if ((e.op === "and" || e.op === "or") && Arr.some(e.args, (a) => this.reachesAllen(a))) {
 			const decisive = e.op === "or"
 			return Option.some(
-				Arr.some(e.args, (a) => truthOf(this.expr(a, scope)) === decisive) ? decisive : !decisive
+				Arr.some(e.args, (a) => asBoolean(this.expr(a, scope)) === decisive) ? decisive : !decisive
 			)
 		}
 		return Option.none()
@@ -1313,15 +1283,18 @@ export class Reference {
 	 */
 	termOf(expr: ScalarExpr, scope: Bindings): ValueIdentity {
 		if (expr.kind === "column") {
-			const v = stated(
-				scope.get(expr.column.node)?.get(expr.column.name),
-				`the column ${expr.column.name}`
-			)
+			const v = scope.get(expr.column.node)?.get(expr.column.name)
+			if (v === undefined) {
+				referenceUnsupported(`the column ${expr.column.name}`)
+			}
 			return v instanceof Declined ? v.identity : statedTerm(v, expr.type)
 		}
 		const outcome = this.reading(expr, scope)
 		if (outcome.kind === "value") {
 			return statedTerm(coerceStated(outcome.value, expr.type), expr.type)
+		}
+		if (expr.kind === "value" || expr.kind === "param" || expr.kind === "literal") {
+			referenceUnsupported(`a ${expr.kind} with no value, read by a declined term`)
 		}
 		if (expr.kind === "cond") {
 			const [condition, whenTrue, whenFalse] = expr.args
@@ -1340,9 +1313,12 @@ export class Reference {
 		]
 	}
 
-	/** The truth of a predicate; a predicate over an unstated value has none the reference states. */
+	/**
+	 * The truth of a predicate, a boolean (values.ts asBoolean): a predicate over an unstated value has none the
+	 * reference states, and one of another carrier is a defect.
+	 */
 	truth(e: ScalarExpr, scope: Bindings): boolean {
-		return truthOf(this.expr(e, scope))
+		return asBoolean(this.expr(e, scope))
 	}
 
 	/**
@@ -1429,17 +1405,15 @@ export class Reference {
 				args.set(a.name, { kind: "value", value: this.expr(a.expr, scope) })
 			} else {
 				const rows = this.eval(a.rows, scope)
+				const columns = Arr.map(a.columns, (c) => ({
+					name: c.name,
+					at: columnIndex(rows, c.name, "a call's rows argument")
+				}))
 				args.set(a.name, {
 					kind: "rows",
 					rows: Arr.map(
 						rows.rows,
-						(row) =>
-							new Map(
-								Arr.map(a.columns, (c) => [
-									c.name,
-									valueAt(row, columnIndex(rows.heading, c.name, "a call's rows argument"))
-								])
-							)
+						(row) => new Map(Arr.map(columns, (c) => [c.name, valueAt(row, c.at)]))
 					)
 				})
 			}
@@ -1475,7 +1449,9 @@ export class Reference {
 				return this.base(node)
 			case "Closed":
 				return Arr.map(node.rows, (row) =>
-					Arr.map(row, (v, i) => literalOf(v, columnAt(node.heading, i).type))
+					Arr.map(row, (v, i) =>
+						literalOf(v, defined(node.heading[i], `${node.id}: a heading column ${i}`).type)
+					)
 				)
 			case "InputSet": {
 				const input = node.input
@@ -1489,9 +1465,17 @@ export class Reference {
 				if (p.kind !== "relation") {
 					referenceUnsupported(`${input.param} as a relation`)
 				}
+				const from = layoutOf(p.heading)
+				const index = Arr.map(node.heading, (c) => ({
+					at: columnIndex(from, c.name, node.id),
+					column: c
+				}))
 				return Arr.map(p.rows, (row) =>
-					Arr.map(node.heading, (c) =>
-						literalOf(literalAt(row, columnIndex(p.heading, c.name, node.id)), c.type)
+					Arr.map(index, ({ at, column }) =>
+						literalOf(
+							defined(row[at], `${node.id}: ${input.param}'s value of ${column.name}`),
+							column.type
+						)
 					)
 				)
 			}
@@ -1505,15 +1489,16 @@ export class Reference {
 			}
 			case "ProjectSet": {
 				const input = this.eval(node.input, scope)
+				const outs = Arr.map(node.heading, (c) => ({
+					expr: defined(
+						Option.getOrUndefined(Arr.findFirst(node.out, (o) => o.name === c.name)),
+						`${node.id}: a projection named ${c.name}`
+					).expr,
+					type: c.type
+				}))
 				return Arr.map(input.rows, (row) => {
 					const inner = bind(scope, [[node.input.id, tupleOf(input, row)]])
-					return Arr.map(node.heading, (c) => {
-						const out = Arr.findFirst(node.out, (o) => o.name === c.name)
-						if (Option.isNone(out)) {
-							referenceUnsupported(`a projection named ${c.name}`)
-						}
-						return coerce(this.expr(out.value.expr, inner), c.type)
-					})
+					return Arr.map(outs, ({ expr, type }) => coerce(this.expr(expr, inner), type))
 				})
 			}
 			case "SemiJoin":
@@ -1523,16 +1508,14 @@ export class Reference {
 				return Arr.flatMap(node.groups, (g) =>
 					Arr.flatMap(g.arms, (arm) => {
 						const r = this.eval(arm, scope)
-						return projectAll(r.heading, node.heading, r.rows, node.id)
+						return projectAll(r, node.heading, r.rows, node.id)
 					})
 				)
 			case "Intersect":
 			case "Difference": {
 				const left = this.eval(node.left, scope)
 				const right = this.eval(node.right, scope)
-				const projected = Arr.map(right.rows, (row) =>
-					project(right.heading, left.heading, row, node.id)
-				)
+				const projected = projectAll(right, left.heading, right.rows, node.id)
 				const decided = decidedKeys(
 					[...left.rows, ...projected],
 					left.heading,
@@ -1568,7 +1551,7 @@ export class Reference {
 				return this.state(node).rows
 			case "Attach": {
 				const parent = this.eval(node.parent, scope)
-				return projectAll(parent.heading, node.heading, parent.rows, node.id)
+				return projectAll(parent, node.heading, parent.rows, node.id)
 			}
 			case "Step":
 			case "OrderedResult":
@@ -1578,9 +1561,10 @@ export class Reference {
 			case "ApproximateNearest": {
 				const source = this.eval(node.source, scope)
 				this.input.observer.nearest(node, source)
-				return sortRows(source.heading, source.rows, {
-					keys: [{ column: node.score, dir: "asc" }]
-				}).slice(0, Number(node.take))
+				return sortRows(source, source.rows, [{ column: node.score, dir: "asc" }]).slice(
+					0,
+					Number(node.take)
+				)
 			}
 			case "Window":
 				return this.window(node, scope)
@@ -1603,16 +1587,16 @@ export class Reference {
 	 */
 	window(node: NodeOf<"Window">, scope: Bindings): ReadonlyArray<Row> {
 		const input = this.eval(node.input, scope)
-		const heading = input.heading
-		const partition = Arr.map(node.partition, (c) => columnIndex(heading, c, node.id))
+		const partition = Arr.map(node.partition, (c) => columnIndex(input, c, node.id))
 		const keys = Arr.map(node.order.keys, (k) => ({
-			index: columnIndex(heading, k.column, node.id),
-			desc: k.dir === "desc"
+			index: columnIndex(input, k.column, node.id),
+			desc: k.dir === "desc",
+			type: columnNamed(input, k.column, node.id).type
 		}))
 		/** The window's order alone: tuples it does not tell apart are peers. */
 		const ordered = (a: Row, b: Row): -1 | 0 | 1 => {
 			for (const k of keys) {
-				const c = compare(valueAt(a, k.index), valueAt(b, k.index), columnAt(heading, k.index).type)
+				const c = compare(valueAt(a, k.index), valueAt(b, k.index), k.type)
 				if (c !== 0) {
 					return k.desc ? (c < 0 ? 1 : -1) : c
 				}
@@ -1622,7 +1606,7 @@ export class Reference {
 		const partitions = new Map<Interned, Array<Row>>()
 		const partitionKeys = decidedKeys(
 			Arr.map(input.rows, (row) => Arr.map(partition, (i) => valueAt(row, i))),
-			Arr.map(partition, (i) => columnAt(heading, i)),
+			Arr.map(node.partition, (c) => columnNamed(input, c, node.id)),
 			`a partition of ${node.id}`,
 			this.identities
 		)
@@ -1638,18 +1622,11 @@ export class Reference {
 				rows.push(row)
 			}
 		}
-		const at = (e: ScalarExpr | undefined, row: Row): Value => {
-			if (e === undefined) {
-				referenceUnsupported(`an argument of the window ${node.id}`)
-			}
-			return this.expr(e, bind(scope, [[node.input.id, tupleOf(input, row)]]))
-		}
-		const type = (e: ScalarExpr | undefined): ScalarType => {
-			if (e === undefined) {
-				referenceUnsupported(`an argument of the window ${node.id}`)
-			}
-			return e.type
-		}
+		const at = (e: ScalarExpr, row: Row): Value =>
+			this.expr(e, bind(scope, [[node.input.id, tupleOf(input, row)]]))
+		/** The value a function reads, its first argument: every function that reads one has it (dag-validate.ts). */
+		const [first] = node.args
+		const read = (): ScalarExpr => defined(first, `${node.id}: the value ${node.fn} reads`)
 		const out: Array<Row> = []
 		for (const unsorted of partitions.values()) {
 			const rows = Arr.sort(unsorted, ordered)
@@ -1715,22 +1692,33 @@ export class Reference {
 						case "max":
 						case "sum":
 						case "avg": {
-							const [arg] = node.args
+							const arg = read()
 							const values = Arr.map(framed(i), (r) => at(arg, r))
 							if (values.length === 0) {
 								referenceUnsupported(`a ${node.fn} over an empty frame of ${node.id}`)
 							}
-							return aggregate(node.fn, values, type(arg))
+							return aggregate(node.fn, values, arg.type)
 						}
 						case "lag":
 						case "lead": {
-							const [arg, offset, fallback] = node.args
+							const [, offset, fallback] = node.args
+							if (offset === undefined) {
+								referenceUnsupported(`the offset ${node.fn} defaults to at ${node.id}`)
+							}
 							const k = at(offset, row)
 							if (typeof k !== "bigint") {
 								referenceUnsupported(`an integer offset of ${node.id}`)
 							}
 							const neighbour = rows[node.fn === "lag" ? i - Number(k) : i + Number(k)]
-							return neighbour === undefined ? at(fallback, row) : at(arg, neighbour)
+							if (neighbour !== undefined) {
+								return at(read(), neighbour)
+							}
+							if (fallback === undefined) {
+								referenceUnsupported(
+									`the NULL ${node.fn} defaults to past its partition at ${node.id}`
+								)
+							}
+							return at(fallback, row)
 						}
 					}
 				})()
@@ -1754,12 +1742,12 @@ export class Reference {
 		if (by === undefined || more.length > 0) {
 			referenceUnsupported(`an ordered-set aggregate ordered by other than one value ${node.id}`)
 		}
-		const at = columnIndex(input.heading, by.column, node.id)
-		const type = columnAt(input.heading, at).type
-		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(input.heading, k, node.id))
+		const at = columnIndex(input, by.column, node.id)
+		const type = columnNamed(input, by.column, node.id).type
+		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(input, k, node.id))
 		const groupKeys = decidedKeys(
 			Arr.map(input.rows, (row) => Arr.map(keyIndexes, (i) => valueAt(row, i))),
-			Arr.map(keyIndexes, (i) => columnAt(input.heading, i)),
+			Arr.map(node.keys, (k) => columnNamed(input, k, node.id)),
 			`a group of ${node.id}`,
 			this.identities
 		)
@@ -1836,7 +1824,7 @@ export class Reference {
 					}
 					const outAt = node.outs.indexOf(c.name)
 					if (outAt < 0) {
-						referenceUnsupported(`a key or output named ${c.name}`)
+						assert.fail(`${node.id}: a key or output named ${c.name}`)
 					}
 					return coerce(defined(results[outAt], `output ${outAt} of ${node.id}`), c.type)
 				})
@@ -1850,19 +1838,20 @@ export class Reference {
 		if (Option.isNone(relation)) {
 			referenceUnsupported(`the relation ${node.relation}`)
 		}
-		const facts = this.input.facts[node.relation] ?? []
-		const index = Arr.map(node.heading, (c) =>
-			columnIndex(relation.value.columns, c.name, node.relation)
-		)
-		return Arr.map(facts, (fact) =>
-			Arr.map(node.heading, (c, i) => {
-				const at = index[i]
-				if (at === undefined) {
-					referenceUnsupported(`a column ${c.name} of ${node.relation}`)
-				}
-				return literalOf(literalAt(rowValues(fact), at), c.type)
-			})
-		)
+		const stored = layoutOf(relation.value.columns)
+		const index = Arr.map(node.heading, (c) => ({
+			at: columnIndex(stored, c.name, node.relation),
+			column: c
+		}))
+		return Arr.map(this.input.facts[node.relation] ?? [], (fact) => {
+			const values = rowValues(fact)
+			return Arr.map(index, ({ at, column }) =>
+				literalOf(
+					defined(values[at], `${node.relation}: a fact's value of ${column.name}`),
+					column.type
+				)
+			)
+		})
 	}
 
 	/** Every agreeing combination of the occurrences' tuples, as the set of complete variable bindings. */
@@ -1907,7 +1896,7 @@ export class Reference {
 			plan,
 			index: Option.flatMap(plan.probe, (probe) =>
 				Option.flatMap(this.#stableRows(plan.source), (rows) =>
-					indexRows(rows, plan.width, probe.index, probe.type, this.identities)
+					indexRows(rows, probe.index, probe.type, this.identities)
 				)
 			)
 		}))
@@ -1945,9 +1934,6 @@ export class Reference {
 				}
 			})
 			for (const row of rows) {
-				if (row.length < plan.width) {
-					valueAt(row, row.length)
-				}
 				const next = extended(values, plan.bindings, (b) => ({
 					value: valueAt(row, b.index),
 					type: b.type
@@ -1994,7 +1980,7 @@ export class Reference {
 			for (const row of source.rows) {
 				const tuple = tupleOf(source, row)
 				const next = extended(values, o.bindings, (b) => ({
-					value: lookup(tuple, b.column, `a bound column ${b.column}`),
+					value: defined(tuple.get(b.column), `${o.source.id}: a bound column ${b.column}`),
 					type: b.var.type
 				}))
 				if (Option.isNone(next)) {
@@ -2002,17 +1988,13 @@ export class Reference {
 				}
 				const placed = [...sources, [o.source.id, tuple] as const]
 				const at = bind(scope, [...placed, [node.id, regionTuple(next.value)]])
-				const holds = Arr.every(o.constants, (c) => {
-					const column = Arr.findFirst(source.heading, (h) => h.name === c.column)
-					if (Option.isNone(column)) {
-						referenceUnsupported(`a constant column ${c.column}`)
-					}
-					return equal(
-						lookup(tuple, c.column, `a constant column ${c.column}`),
+				const holds = Arr.every(o.constants, (c) =>
+					equal(
+						defined(tuple.get(c.column), `${o.source.id}: a constant column ${c.column}`),
 						this.expr(c.expr, at),
-						column.value.type
+						columnNamed(source, c.column, o.source.id).type
 					)
-				})
+				)
 				if (holds) {
 					step(i + 1, next.value, placed)
 				}
@@ -2095,14 +2077,11 @@ export class Reference {
 					{
 						onSome: (has) => has,
 						onNone: () =>
-							Arr.some(rel.rows, (r) => {
-								if (r.length < plan.rightWidth) {
-									valueAt(r, r.length)
-								}
-								return Arr.every(plan.pairs, (p) =>
+							Arr.some(rel.rows, (r) =>
+								Arr.every(plan.pairs, (p) =>
 									equal(valueAt(row, p.left), valueAt(r, p.right), p.type)
 								)
-							})
+							)
 					}
 				)
 				return found === keep
@@ -2144,21 +2123,15 @@ export class Reference {
 	take(node: NodeOf<"Take">, scope: Bindings): ReadonlyArray<Row> {
 		const input = this.eval(node.input, scope)
 		/** A correlated take fixes columns to outer values. */
-		const rows = Arr.filter(input.rows, (row) => {
-			const tuple = tupleOf(input, row)
-			return Arr.every(node.correlation, (c) => {
-				const column = Arr.findFirst(input.heading, (h) => h.name === c.column)
-				if (Option.isNone(column)) {
-					referenceUnsupported(`a correlated column ${c.column}`)
-				}
-				return equal(
-					lookup(tuple, c.column, `a correlated column ${c.column}`),
-					this.expr(c.expr, scope),
-					column.value.type
-				)
-			})
-		})
-		const sorted = sortRows(input.heading, rows, soleOrder(node.orders))
+		const correlation = Arr.map(node.correlation, (c) => ({
+			at: columnIndex(input, c.column, node.id),
+			type: columnNamed(input, c.column, node.id).type,
+			expr: c.expr
+		}))
+		const rows = Arr.filter(input.rows, (row) =>
+			Arr.every(correlation, (c) => equal(valueAt(row, c.at), this.expr(c.expr, scope), c.type))
+		)
+		const sorted = sortRows(input, rows, soleOrder(node.orders).keys)
 		return sorted.slice(0, Number(this.bound(node)))
 	}
 
@@ -2179,18 +2152,17 @@ export class Reference {
 	group(node: NodeOf<"Group">, scope: Bindings): ReadonlyArray<Row> {
 		const input = this.eval(node.input, scope)
 		const heading: Heading = Arr.map(node.bound.columns, (name) =>
-			columnAt(input.heading, columnIndex(input.heading, name, node.id))
+			columnNamed(input, name, node.id)
 		)
 		const tuples = this.contributions(
 			node,
-			Arr.map(input.rows, (row) => project(input.heading, heading, row, node.id)),
+			projectAll(input, heading, input.rows, node.id),
 			heading
 		)
-		const keyHeading: Heading = Arr.map(node.keys, (k) =>
-			columnAt(heading, columnIndex(heading, k, node.id))
-		)
+		const boundLayout = layoutOf(heading)
+		const keyHeading: Heading = Arr.map(node.keys, (k) => columnNamed(boundLayout, k, node.id))
 		const groups = new Map<Interned, { key: Row; members: Array<Row> }>()
-		const projected = Arr.map(tuples, (t) => project(heading, keyHeading, t, node.id))
+		const projected = projectAll(boundLayout, keyHeading, tuples, node.id)
 		const groupKeys = decidedKeys(
 			projected,
 			keyHeading,
@@ -2211,18 +2183,17 @@ export class Reference {
 			}
 		}
 		const keyLayout = layoutOf(keyHeading)
-		const boundLayout = layoutOf(heading)
 		const out: Array<Row> = []
 		for (const { key, members } of groups.values()) {
 			const keyTuple = tupleOf(keyLayout, key)
 			out.push(
 				Arr.map(node.heading, (c) => {
 					if (keyTuple.has(c.name) && node.keys.includes(c.name)) {
-						return lookup(keyTuple, c.name, `a key column ${c.name}`)
+						return defined(keyTuple.get(c.name), `${node.id}: a key column ${c.name}`)
 					}
 					const agg = Arr.findFirst(node.aggs, (a) => a.name === c.name)
 					if (Option.isNone(agg)) {
-						referenceUnsupported(`a key or aggregate named ${c.name}`)
+						assert.fail(`${node.id}: a key or aggregate named ${c.name}`)
 					}
 					const arg = agg.value.args[0]
 					const argType = arg?.type
@@ -2231,7 +2202,8 @@ export class Reference {
 						const repeats = Arr.reduce(
 							node.bound.repeats,
 							1n,
-							(times, r) => times * asBigint(lookup(tuple, r, `a repeat column ${r}`))
+							(times, r) =>
+								times * asBigint(defined(tuple.get(r), `${node.id}: a repeat column ${r}`))
 						)
 						const value =
 							arg === undefined ? true : this.expr(arg, bind(scope, [[node.input.id, tuple]]))
@@ -2246,15 +2218,12 @@ export class Reference {
 
 	recursive(node: NodeOf<"Recursive">, scope: Bindings): ReadonlyArray<Row> {
 		const cast = (r: RelationValue): ReadonlyArray<Row> => {
-			if (r.rows.length === 0) {
-				return []
-			}
-			const index = Arr.map(node.heading, (c) => columnIndex(r.heading, c.name, node.id))
+			const index = Arr.map(node.heading, (c) => ({
+				at: columnIndex(r, c.name, node.id),
+				type: c.type
+			}))
 			return Arr.map(r.rows, (row) =>
-				Arr.map(
-					Arr.map(index, (at) => valueAt(row, at)),
-					(v, i) => coerce(v, columnAt(node.heading, i).type)
-				)
+				Arr.map(index, ({ at, type }) => coerce(valueAt(row, at), type))
 			)
 		}
 		let state = distinctRows(
@@ -2268,7 +2237,7 @@ export class Reference {
 			if (i >= maxIterations) {
 				referenceUnsupported(`a recursion of more than ${maxIterations} steps`)
 			}
-			this.#state.set(node.id, { ...layoutOf(node.self.heading), rows: state })
+			this.#state.set(node.id, relationUnder(layoutOf(node.self.heading), state))
 			const step = cast(this.eval(node.step, scope))
 			this.#state.delete(node.id)
 			/**

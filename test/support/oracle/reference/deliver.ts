@@ -8,6 +8,7 @@ import { deliveredHeading } from "#compiler/runtime/lower/tree.ts"
 import {
 	type Bindings,
 	columnIndex,
+	columnNamed,
 	noBindings,
 	type Reference,
 	layoutOf,
@@ -126,9 +127,8 @@ const groupRows = (
 	const rows = distinctRows(
 		Arr.flatMap(group.arms, (arm) => {
 			const r = ref.eval(arm, noBindings)
-			return Arr.map(r.rows, (row) =>
-				Arr.map(group.heading, (c) => valueAt(row, columnIndex(r.heading, c.name, arm.id)))
-			)
+			const index = Arr.map(group.heading, (c) => columnIndex(r, c.name, arm.id))
+			return Arr.map(r.rows, (row) => Arr.map(index, (at) => valueAt(row, at)))
 		}),
 		group.heading,
 		`heading group ${index} of ${union.id}`,
@@ -140,9 +140,9 @@ const groupRows = (
 	return {
 		heading: group.heading,
 		rows: sortRows(
-			group.heading,
+			layoutOf(group.heading),
 			rows,
-			defined(take.orders[index], `the order of heading group ${index}`)
+			defined(take.orders[index], `the order of heading group ${index}`).keys
 		).slice(0, Number(ref.bound(take)))
 	}
 }
@@ -184,15 +184,18 @@ const parentKeysOf = (
 			needed.add(c)
 		}
 	}
+	const parentLayout = layoutOf(parent.heading)
 	for (const name of needed) {
-		columnIndex(parent.heading, name, attach.id)
+		columnIndex(parentLayout, name, attach.id)
 	}
 	const heading: Heading = Arr.filter(parent.heading, (c) => needed.has(c.name))
+	const index = Arr.map(heading, (c) => ({
+		at: columnIndex(parentLayout, c.name, attach.id),
+		type: c.type
+	}))
 	const keys = distinctRows(
 		Arr.map(parent.rows, (row) =>
-			Arr.map(heading, (c) =>
-				mergedZero(valueAt(row, columnIndex(parent.heading, c.name, attach.id)), c.type)
-			)
+			Arr.map(index, ({ at, type }) => mergedZero(valueAt(row, at), type))
 		),
 		heading,
 		`the parent keys of ${attach.id}`,
@@ -230,22 +233,17 @@ const attachmentOf = (
 		const tuple = tupleOf(keyLayout, key)
 		const rel = ref.eval(attach.child, scope)
 		const correlated = Arr.filter(rel.rows, (row) =>
-			Arr.every(attach.correlation, (c) => {
-				const column = keyHeading[columnIndex(keyHeading, c.parent, attach.id)]
-				const parentValue = tuple.get(c.parent)
-				if (column === undefined || parentValue === undefined) {
-					referenceUnsupported(`${attach.id}: a parent key column ${c.parent}`)
-				}
-				return equal(
-					parentValue,
-					valueAt(row, columnIndex(rel.heading, c.child, attach.id)),
-					column.type
+			Arr.every(attach.correlation, (c) =>
+				equal(
+					defined(tuple.get(c.parent), `${attach.id}: a parent key column ${c.parent}`),
+					valueAt(row, columnIndex(rel, c.child, attach.id)),
+					columnNamed(keyLayout, c.parent, attach.id).type
 				)
-			})
+			)
 		)
 		for (const row of correlated) {
 			const childRow = Arr.map(child.heading, (c) =>
-				valueAt(row, columnIndex(rel.heading, c.name, attach.id))
+				valueAt(row, columnIndex(rel, c.name, attach.id))
 			)
 			children.push(childRow)
 			out.push([...key, ...(child.heading.length === 0 ? [true] : childRow)])

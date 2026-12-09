@@ -16,6 +16,7 @@ import {
 	layoutOf,
 	noBindings,
 	type ReferenceInput,
+	relationUnder,
 	type RelationValue
 } from "#test/support/oracle/reference/evaluate.ts"
 import { RecordingReference } from "#test/support/oracle/reference/evaluations.ts"
@@ -186,9 +187,9 @@ export class FragmentReference extends RecordingReference {
 		const rows = this.rows(node, scope)
 		const keys = decidedKeys(rows, node.heading, `${node.kind} ${node.id}`, this.identities)
 		const seen = new Set<unknown>()
-		return {
-			...layoutOf(node.heading),
-			rows: Arr.filter(rows, (_, i) => {
+		return relationUnder(
+			layoutOf(node.heading),
+			Arr.filter(rows, (_, i) => {
 				const key = keys[i]
 				if (seen.has(key)) {
 					return false
@@ -196,7 +197,7 @@ export class FragmentReference extends RecordingReference {
 				seen.add(key)
 				return true
 			})
-		}
+		)
 	}
 
 	/** Every row the fold's input fragment delivers contributes, as both lowerings fold it: none is deduplicated first. */

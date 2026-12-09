@@ -105,7 +105,12 @@ export const asDecimal = (v: Value): Numeric =>
 export const asNumber = (v: Value): number =>
 	typeof v === "number" ? v : wrongCarrier(v, "a number")
 export const asMoney = (v: Value): Money => (v instanceof Money ? v : wrongCarrier(v, "a Money"))
-const asBoolean = (v: Value): boolean => (typeof v === "boolean" ? v : wrongCarrier(v, "a boolean"))
+/**
+ * A truth: a boolean as itself. A predicate's value is one, so another carrier is a defect; a declined term's value has
+ * none the reference states, and a reader of one refuses to judge the row.
+ */
+export const asBoolean = (v: Value): boolean =>
+	typeof v === "boolean" ? v : wrongCarrier(v, "a boolean")
 const asString = (v: Value): string => (typeof v === "string" ? v : wrongCarrier(v, "a string"))
 /** A range value: its two bigint endpoints. */
 export const asRange = (v: Value): { readonly start: bigint; readonly end: bigint } =>

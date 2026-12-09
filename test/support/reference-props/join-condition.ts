@@ -4,8 +4,9 @@
  * purpose. oxlint.config.ts refuses test/support/reference-props every import of a #compiler/logical module, so that
  * the props oracle reads none of the modules the props rewrite changes and holds the analysis to what it was, not to
  * itself: a fault in the engine's reading of a condition's pairs, a semi-join's paired dependencies or an anti-join's
- * absence, then differs from the reference's reading, where one module both read would share it and pass unseen.
- * Test-only.
+ * absence, then differs from the reference's reading, where one module both read would share it and pass unseen. The
+ * reference evaluator reads its existence tests' pairs here too (oracle/reference/evaluate.ts planExistence), refused
+ * the logical modules alike. Test-only.
  */
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"

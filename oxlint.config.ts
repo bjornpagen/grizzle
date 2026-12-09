@@ -13,7 +13,8 @@ const { active, lintConfig } = standard(toolchain)
  * packages' entry points; the SQLSTATEs and failure sources a live call's error reads, and the live model's key forms;
  * the scalar namespace's plain descriptors and the ScalarTypes the test fixtures export; the world model's invalid kinds;
  * the registry's native operations and its operations over two sets; the integer carriers; the declared names the naming
- * door refuses and its alias pairs; and each type-tier box (test/types): the source's own roster of cells a box agreement
+ * door refuses and its alias pairs; the rules of a valid DAG the reference evaluator reads and the fields that tell
+ * variant operations apart; and each type-tier box (test/types): the source's own roster of cells a box agreement
  * or a cost gate exhausts (every setting a config reader admits, every kind of a builder, every kind of base a domain
  * is over, every directive the README states, every probe of a scale program, every dimension a cost gate measures).
  */
@@ -111,6 +112,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/dev/references.dictionary.ts",
 	"test/unit/live/call-error.dictionary.ts",
 	"test/unit/live/values.dictionary.ts",
+	"test/unit/oracle-runner/reference-faults.dictionary.ts",
 	"test/pg/migrate/custom-guard.dictionary.ts",
 	"test/pg/migrate/data-step-recheck.dictionary.ts",
 	"test/unit/physical/membership.dictionary.ts",
@@ -446,6 +448,27 @@ const RESTRICTIONS: ReadonlyArray<Restriction> = [
 					group: ["#compiler/logical/*"],
 					message:
 						"Reference props reads no module of the logical analysis the props rewrite changes: copy today's version into test/support/reference-props, so the oracle is today's whole slice."
+				}
+			]
+		},
+		restrictedGlobals: [TEXT_DECODER],
+		restrictedProperties: []
+	},
+	{
+		/**
+		 * The reference evaluator, the meaning a lowering is held to: it reads no module of the logical analysis the
+		 * lowerings read, so a fault in one is not shared by the reference and the lowering it checks, which would cancel.
+		 */
+		paths: ["test/support/oracle/reference/"],
+		restrictedImports: {
+			paths: [SCHEMA_IMPORTS.path],
+			patterns: [
+				SCHEMA_IMPORTS.pattern,
+				...tierLayering("shared"),
+				{
+					group: ["#compiler/logical/*"],
+					message:
+						"The reference evaluator reads no module of the logical analysis the lowerings read: read the reference's own (test/support/reference-props), so a fault there is not shared by the oracle and what it checks."
 				}
 			]
 		},
