@@ -213,7 +213,8 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\treturn col === undefined ? namedProvenance(c) : provenanceOf(input, col)\n",
+				original:
+					"\t\t\treturn col === undefined ? namedProvenance(c) : provenanceOf(input, col)\n",
 				replacement: "\t\t\treturn col === undefined ? [] : provenanceOf(input, col)\n",
 				why: "A projection's named value read from no scan: Rel2x0's counts at Bool = $p0_0 and $p0_1, fixed0 apart, keyed by Bool, project Bool as its parameter after constant propagation, so no keyed separation reads it from Rel2x0's key and the optimized union's order covers no key; the kept case fails."
 			},
