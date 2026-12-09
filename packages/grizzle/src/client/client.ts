@@ -1,4 +1,4 @@
-import { documentWire } from "@bjornpagen/grizzle-openapi/document"
+import { type DocumentRefusal, documentWire } from "@bjornpagen/grizzle-openapi/document"
 import type * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import type * as Effect from "effect/Effect"
@@ -8,12 +8,13 @@ import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import type * as Stream from "effect/Stream"
 import * as Str from "effect/String"
-import { type ClientMember, memberCalls, type ShapedCalls, type Token } from "#client/call.ts"
+import { memberCalls, type ShapedCalls, type Token } from "#client/call.ts"
 import {
 	type CallError,
-	defect,
+	type CompileError,
 	type EventOf,
 	type InputCheck,
+	routePath,
 	type ShapeOf,
 	trusted,
 	type ValueOf
@@ -111,24 +112,7 @@ export type ClientCalls<E> = {
 	readonly [role: string]: { readonly [program: string]: ShapedCalls<E> }
 }
 
-/** The login, the role and the program a path names: `/<login>/<role>/<program>`. */
-const routeOf = (
-	path: string
-): { readonly login: string; readonly role: string; readonly program: string } => {
-	const [empty, login, role, program, ...rest] = Str.split(path, "/")
-	if (
-		empty !== "" ||
-		login === undefined ||
-		role === undefined ||
-		program === undefined ||
-		rest.length > 0
-	) {
-		defect(`a document path of the form /<login>/<role>/<program>, ${path}`)
-	}
-	return { login, role, program }
-}
-
-/** The URL a route is posted to: the route's path appended to the base URL's own. */
+/** The URL a route's path is posted to: the path appended to the base URL's own. */
 const urlOf = (base: URL, path: string): URL => {
 	const url = new URL(base.href)
 	const prefix = Str.endsWith("/")(url.pathname) ? Str.slice(0, -1)(url.pathname) : url.pathname
@@ -137,11 +121,10 @@ const urlOf = (base: URL, path: string): URL => {
 }
 
 /**
- * clientOf or clientCalls was handed the document of another login: the document `grizzle generate` wrote for the login
- * `document` names, as the login `login`. generate writes each login's document under its own name, so the import
- * named the wrong file.
+ * The document is another login's: the document `grizzle generate` wrote for the login `document` names, read as the
+ * login `login`. generate writes each login's document under its own name, so the import named the wrong file.
  */
-export class ClientDocumentRefused extends Data.TaggedError("ClientDocumentRefused")<{
+export class DocumentOfAnotherLogin extends Data.TaggedError("DocumentOfAnotherLogin")<{
 	readonly login: string
 	readonly document: string
 }> {
@@ -150,18 +133,70 @@ export class ClientDocumentRefused extends Data.TaggedError("ClientDocumentRefus
 	}
 }
 
+/**
+ * The document's wire records another format than this grizzle's, or none: a document another grizzle wrote, refused
+ * by the envelope every formatted file is read through (`refused`, its ArtifactFormat, which names what the document
+ * records and the remedy).
+ */
+export class DocumentOfAnotherFormat extends Data.TaggedError("DocumentOfAnotherFormat")<{
+	readonly refused: CompileError
+}> {
+	override get message(): string {
+		return this.refused.message
+	}
+}
+
+/** The document holds no frame grizzle's writer writes: no OpenAPI document `grizzle generate` wrote. */
+export class DocumentMalformed extends Data.TaggedError("DocumentMalformed")<{
+	readonly expected: string
+}> {
+	override get message(): string {
+		return `the OpenAPI document is none grizzle generate wrote: it holds no ${this.expected}`
+	}
+}
+
+/** Why a document was refused (ClientDocumentRefused). */
+export type ClientDocumentFault =
+	| DocumentOfAnotherLogin
+	| DocumentOfAnotherFormat
+	| DocumentMalformed
+
+/**
+ * clientOf or clientCalls was handed a document they do not read, before any call: another login's, one of another
+ * format, or none grizzle wrote (ClientDocumentFault).
+ */
+export class ClientDocumentRefused extends Data.TaggedError("ClientDocumentRefused")<{
+	readonly reason: ClientDocumentFault
+}> {
+	override get message(): string {
+		return this.reason.message
+	}
+}
+
+/** The reader's refusal of a document's wire, as the client's fault. */
+const documentFault = (refusal: DocumentRefusal): ClientDocumentFault => {
+	switch (refusal.kind) {
+		case "malformed":
+			return new DocumentMalformed({ expected: refusal.expected })
+		case "format":
+			return new DocumentOfAnotherFormat({ refused: refusal.refused })
+	}
+}
+
 /** The token clientOf's options carry: none for a login that sends none. */
 const tokenOf = <E>(options: TokenClientOptions<E> | UrlClientOptions): Option.Option<Token<E>> =>
 	"token" in options ? Option.some(options.token) : Option.none()
 
 /**
- * clientCalls(document, name, options): the client's untyped door, each operation of a login's document by role and
- * by program, with the shape its wire form reads it by, for a caller whose login has no type: one generated at run
- * time. clientOf types the same calls by the login's type.
+ * clientCalls(document, name, options): the client's untyped door, each program of each role of a login's document by
+ * role and by program, every role an entry, with the shape its wire form reads it by, for a caller whose login has no
+ * type: one generated at run time. clientOf types the same calls by the login's type.
  *
- * `document` is the login's OpenAPI document as `grizzle generate` wrote it, read once and trusted: grizzle's own
- * file. `name` must be the document's login: a document of another login is the caller's import of the wrong file,
- * ClientDocumentRefused, before any call.
+ * `document` is the login's OpenAPI document as `grizzle generate` wrote it, read once at this boundary
+ * (packages/openapi document.ts documentWire): one of another format, or none generate wrote, is refused, and so is one
+ * of another login than `name`, the caller's import of the wrong file, each ClientDocumentRefused before any call. Each
+ * program posts to its route's path (live/document.ts routePath) under the options' URL, and sends the options' token
+ * exactly where its role reads a context of a token's claims, as the document's wire states it.
  */
 export const clientCalls = <E = never>(
 	document: unknown,
@@ -169,40 +204,45 @@ export const clientCalls = <E = never>(
 	options: TokenClientOptions<E> | UrlClientOptions
 ): Result.Result<ClientCalls<E>, ClientDocumentRefused> => {
 	const read = documentWire(document)
-	if (read.login !== name) {
-		return Result.fail(new ClientDocumentRefused({ login: name, document: read.login }))
+	if (!read.ok) {
+		return Result.fail(new ClientDocumentRefused({ reason: documentFault(read.error) }))
+	}
+	const { login, roles } = read.value
+	if (login !== name) {
+		return Result.fail(
+			new ClientDocumentRefused({
+				reason: new DocumentOfAnotherLogin({ login: name, document: login })
+			})
+		)
 	}
 	const token = tokenOf(options)
-	const roles: Record<string, Record<string, ShapedCalls<E>>> = {}
-	for (const [path, wire] of read.operations) {
-		const route = routeOf(path)
-		if (route.login !== name) {
-			defect(`a document of login ${name} holding the path ${path}`)
-		}
-		const member: ClientMember = {
-			route: urlOf(options.url, path),
-			digest: wire.digest,
-			wire: wire.member,
-			witness: Option.getOrThrowWith(Option.fromUndefinedOr(read.roles.get(route.role)), () =>
-				defect(`a document of login ${name} holding the witness of role ${route.role}`)
+	return Result.succeed(
+		Object.freeze(
+			Rec.map(roles, (role, roleName) =>
+				Object.freeze(
+					Rec.map(role.programs, (wire, program) =>
+						memberCalls(
+							{
+								route: urlOf(options.url, routePath({ login, role: roleName, program })),
+								digest: wire.digest,
+								wire: wire.member,
+								witness: role.witness
+							},
+							role.bearer ? token : Option.none()
+						)
+					)
+				)
 			)
-		}
-		const programs = roles[route.role] ?? {}
-		programs[route.program] = memberCalls(member, token)
-		roles[route.role] = programs
-	}
-	for (const programs of Rec.values(roles)) {
-		Object.freeze(programs)
-	}
-	return Result.succeed(Object.freeze(roles))
+		)
+	)
 }
 
 /**
  * clientOf<typeof Login>(document, name, options): the client of a login's served programs over HTTP, typed from the
  * login's type alone, as a served module types its served login, so no schema module is evaluated:
  * `client.<role>.<program>.watch(input)` and `.once(input)`. Its calls are clientCalls' over the same document, each
- * typed as the login's type states its program: the document is L's, the one site of that trust. A document of
- * another login is ClientDocumentRefused, as clientCalls refuses it.
+ * typed as the login's type states its program: the document is L's, the one site of that trust. A document clientCalls
+ * refuses, ClientDocumentRefused, it refuses.
  */
 export const clientOf = <L extends AnyLogin, E = never>(
 	document: unknown,

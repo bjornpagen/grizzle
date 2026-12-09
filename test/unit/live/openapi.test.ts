@@ -10,16 +10,17 @@
  * - Canonical: its text is its value's canonical JSON, a final newline after it, so check compares bytes.
  * - One operation per program: its paths are exactly `/<login>/<role>/<program>` of each member of each role, each with
  *   one POST, its operationId `<role>.<program>` and its tags the role alone, its `grizzle-wire` header the one value of
- *   its wire's digest, and its `x-grizzle-wire`, as the client reads it (packages/openapi/src/document.ts
- *   documentWire), its served wire; and the document's root `x-grizzle-wire` holds each role's served witness, by the
- *   role's name.
+ *   its wire's digest; and the document's root `x-grizzle-wire`, as the client reads it (packages/openapi/src/document.ts
+ *   documentWire), records this grizzle's format (core/format.ts formatOf) and names the login, and holds every role by
+ *   its name, one serving no program among them, with its served witness, whether its calls send the bearer token
+ *   (exactly where it reads a context of a token's claims), and each of its programs' served wire.
  * - Each shape once: no Schema Object stands at two places in the document (every position JSON Schema 2020-12 reads a
  *   schema at, from each component, each request body, each event stream's item schema and each parameter's schema)
  *   unless its canonical text is no longer than the reference to the component of its digest
  *   (`{"$ref":"#/components/schemas/shared.<its SHA-256 in base32>"}`), and no record or array stands at two places in
- *   the document's wire (the root's roles and table, each operation's member) unless its text is no longer than a
- *   reference to the table's next entry (`{"$ref":"#/x-grizzle-wire/shared/<n>"}`). Every reference is read through as
- *   a reader does, so the properties above read the document as its readers do.
+ *   the document's wire (the root's roles and table) unless its text is no longer than a reference to the table's next
+ *   entry (`{"$ref":"#/x-grizzle-wire/shared/<n>"}`). Every reference is read through as a reader does,
+ *   so the properties above read the document as its readers do.
  * - Events by shape: each operation's stream is the events of its member's shape (live/events.ts events), one component
  *   each, discriminated by `event`; a read's upsert carries its row and `after`, and a write's answer is its
  *   outcome; a paged member's body takes its window. An answered read's `ready` (an answered(...) or a clocked
@@ -172,18 +173,21 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
 			},
 			{
 				file: "packages/openapi/src/openapi.ts",
-				original:
-					"\t\t\t\t\tpost: operationJson(o, operationSchemas(at), rootAt(wires.roots, file.roles.length + at))",
-				replacement:
-					"\t\t\t\t\tpost: operationJson(\n\t\t\t\t\t\to,\n\t\t\t\t\t\t{ ...operationSchemas(at), body: o.body },\n\t\t\t\t\t\trootAt(wires.roots, file.roles.length + at)\n\t\t\t\t\t)",
+				original: "{ post: operationJson(o, operationSchemas(at)) }",
+				replacement: "{ post: operationJson(o, { ...operationSchemas(at), body: o.body }) }",
 				why: "Each request body is written as its operation built it, every schema in it inline."
 			},
 			{
 				file: "packages/openapi/src/openapi.ts",
-				original:
-					"\t\t\t\t\tpost: operationJson(o, operationSchemas(at), rootAt(wires.roots, file.roles.length + at))",
-				replacement: "\t\t\t\t\tpost: operationJson(o, operationSchemas(at), o.wire.member)",
-				why: "Each operation's wire member is written whole."
+				original: "\tconst wires = shareRepeated([wire], wireSharing)",
+				replacement: "\tconst wires = { roots: [wire], table: [] }",
+				why: "The document's wire is written whole, each repeated node at every place it stands."
+			},
+			{
+				file: "packages/openapi/src/openapi.ts",
+				original: "\t\t\t[formatKey]: formatOf.openapi,",
+				replacement: "",
+				why: "The document's wire records no format, so a client reads a document of any grizzle as this one's."
 			}
 		]
 	})

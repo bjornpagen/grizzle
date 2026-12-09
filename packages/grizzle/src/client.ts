@@ -5,16 +5,20 @@
  *
  * `clientOf<typeof Web>(document, "web", { url, token })` is a Result: the client, which holds each role's programs,
  * `client.<role>.<program>`, each with `watch` and `once`, or ClientDocumentRefused where the document is another
- * login's. The HttpClient its calls require is the caller's: FetchHttpClient.layer in a browser, or
- * handlerClient(handler) in the handler's own process.
+ * login's, of another format, or none grizzle generate wrote. The HttpClient its calls require is the caller's:
+ * FetchHttpClient.layer in a browser, or handlerClient(handler) in the handler's own process.
  */
 export {
 	type Client,
 	type ClientCalls,
+	type ClientDocumentFault,
 	ClientDocumentRefused,
 	type ClientOptions,
 	clientCalls,
 	clientOf,
+	DocumentMalformed,
+	DocumentOfAnotherFormat,
+	DocumentOfAnotherLogin,
 	type ItemOf,
 	type ProgramClient,
 	type RoleClient,

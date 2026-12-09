@@ -77,7 +77,8 @@ const rootOf: {
 } = {
 	snapshot: { module: "deploy/snapshot/types.ts", name: "SnapshotFile" },
 	meta: { module: "deploy/render/folder.ts", name: "MigrationMeta" },
-	served: { module: "served/forms.ts", name: "ServedFile" }
+	served: { module: "served/forms.ts", name: "ServedFile" },
+	openapi: { module: "live/document.ts", name: "DocumentWire" }
 }
 
 /** The flags of a type printed by its intrinsic name. */

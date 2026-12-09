@@ -6,9 +6,18 @@
  * plan-client zone holds the facade to that.
  */
 export { defect } from "@bjornpagen/grizzle-text/base/invariant"
+export type { CompileError } from "#compiler/core/errors.ts"
+export { formatKey } from "#compiler/core/format.ts"
+export { formattedValue } from "#compiler/core/formatted.ts"
 export { isList, isPlainRecord } from "#compiler/core/record.ts"
 export { trusted, trustedJson } from "#compiler/core/trusted.ts"
 export { encodeInput, slotDecoders } from "#compiler/live/codec.ts"
+export {
+	type DocumentProgramWire,
+	type DocumentRoleWire,
+	type DocumentWire,
+	routePath
+} from "#compiler/live/document.ts"
 export {
 	type CallError,
 	type CallErrorKind,

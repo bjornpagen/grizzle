@@ -243,7 +243,7 @@ with the reason.
 
 ## CLIs for logins
 
-`grizzle generate` writes one OpenAPI 3.2 document per login, `openapi/<login>.json` beside `served/` in each migration folder: every program of each of the login's roles as one operation, its input and its events as their schemas, and the wire form each carries (`x-grizzle-wire`). `packages/cli-generator` turns that document, or any OpenAPI 3.0, 3.1 or 3.2 document, into the source of a standalone command-line application on Effect and Node 26, one command per operation:
+`grizzle generate` writes one OpenAPI 3.2 document per login, `openapi/<login>.json` beside `served/` in each migration folder: every program of each of the login's roles as one operation, its input and its events as their schemas, and at its root the wire the client reads (`x-grizzle-wire`): its format, the login, each role's witness, whether its calls send the bearer token, and each of its programs' wire form. `packages/cli-generator` turns that document, or any OpenAPI 3.0, 3.1 or 3.2 document, into the source of a standalone command-line application on Effect and Node 26, one command per operation:
 
 ```sh
 node packages/cli-generator/src/bin.ts generate migrations/<folder>/openapi/app.json --config acme-app.json --out acme-app

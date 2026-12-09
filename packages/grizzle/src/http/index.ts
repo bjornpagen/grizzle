@@ -13,4 +13,5 @@ export {
 	httpHandler
 } from "#http/handler.ts"
 export { type NodeRequest, type NodeResponse, nodeListener } from "#http/node.ts"
-export { type HttpRoute, httpRoutes } from "#http/routes.ts"
+export { httpRoutes } from "#http/routes.ts"
+export type { HttpRoute } from "#compiler/plan/runtime.ts"

@@ -13,12 +13,12 @@ import {
 	Array as Arr,
 	Effect,
 	Formatter,
-	Option,
 	Record as Rec,
 	String as Str
 } from "effect"
 import { readings } from "#adapter/live/call-error.ts"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -362,12 +362,45 @@ const holds = (
 			canonical.ok && `${canonical.value}\n` === text,
 			`the document's text is canonical\n${printed()}`
 		)
-		const wire = documentWire(document)
+		const rootWire = memberOf(document, "x-grizzle-wire")
+		assert.equal(
+			memberOf(rootWire, formatKey),
+			formatOf.openapi,
+			`the root's x-grizzle-wire records this grizzle's format\n${printed()}`
+		)
+		const read = documentWire(document)
+		if (!read.ok) {
+			return assert.fail(`the client reads the document's wire: ${read.error.kind}\n${printed()}`)
+		}
+		const wire = read.value
+		assert.equal(wire.login, file.login, `the root's x-grizzle-wire names the login\n${printed()}`)
+		assertThat(
+			Rec.keys(wire.roles),
+			setOf(Arr.map(file.roles, (r) => r.name)),
+			`the root's x-grizzle-wire holds every role, one serving no program among them\n${printed()}`
+		)
 		for (const r of file.roles) {
+			const roleWire = wire.roles[r.name]
 			assert.ok(
-				deepEquals<unknown>(wire.roles.get(r.name), r.wire.witness),
+				deepEquals<unknown>(roleWire?.witness, r.wire.witness),
 				`the root's x-grizzle-wire holds role ${r.name}'s served witness\n${printed()}`
 			)
+			assert.equal(
+				roleWire?.bearer,
+				Arr.some(r.contexts, (context) => context.source.kind === "token"),
+				`the root's x-grizzle-wire says role ${r.name}'s calls send the bearer token exactly when it reads a context of a token's claims\n${printed()}`
+			)
+			assertThat(
+				keysOf(roleWire?.programs),
+				setOf(Arr.map(r.members, (member) => member.name)),
+				`the root's x-grizzle-wire holds role ${r.name}'s programs\n${printed()}`
+			)
+			for (const member of r.members) {
+				assert.ok(
+					deepEquals<unknown>(roleWire?.programs[member.name], member.wire),
+					`the root's x-grizzle-wire holds ${r.name}.${member.name}'s served wire, as the client reads it\n${printed()}`
+				)
+			}
 		}
 		const schemaShared = textOf({
 			$ref: `#/components/schemas/shared.${sha256Base32(wellFormed(""))}`
@@ -380,20 +413,10 @@ const holds = (
 			[],
 			`no schema longer than its reference (${schemaShared} characters) stands at two places\n${printed()}`
 		)
-		const rootWire = memberOf(document, "x-grizzle-wire")
 		const table = memberOf(rootWire, "shared")
-		const roleWires = memberOf(rootWire, "roles")
-		const pathItems = memberOf(document, "paths")
 		const wireNodes = [
 			...(isList(table) ? Arr.flatMap(table, nodesUnder) : []),
-			...(isRecord(roleWires)
-				? Arr.flatMap(Rec.values(roleWires), (w) => nodesUnder(memberOf(w, "witness")))
-				: []),
-			...(isRecord(pathItems)
-				? Arr.flatMap(Rec.values(pathItems), (item) =>
-						nodesUnder(memberOf(memberOf(memberOf(item, "post"), "x-grizzle-wire"), "member"))
-					)
-				: [])
+			...nodesUnder(memberOf(rootWire, "roles"))
 		]
 		const wireBound = textOf({
 			$ref: `#/x-grizzle-wire/shared/${isList(table) ? table.length : 0}`
@@ -541,16 +564,6 @@ const holds = (
 				at(operation, "requestBody", "description"),
 				`${path}: its body's description depends on its input's kind, its parameters' count and its facts' count by op alone\n${printed()}`,
 				() => note("a body's description seen again under what it may depend on")
-			)
-			assert.ok(
-				deepEquals<unknown>(
-					Arr.findFirst(wire.operations, ([p]) => p === path).pipe(
-						Option.map(([, w]) => w),
-						Option.getOrUndefined
-					),
-					member.wire
-				),
-				`${path}: its x-grizzle-wire, as the client reads it, its served wire\n${printed()}`
 			)
 			const shape = member.wire.member.shape
 			note(shape === "write" ? "a write" : "a list read")

@@ -1,7 +1,8 @@
 /**
  * The format of every file grizzle writes and reads back: a committed snapshot's two files (snapshot.json records it,
  * and the seal manifest.json carries digests under it), a migration folder's meta.json (which records it, and its seal
- * digests the meta under it) and a served file. What each file holds is its shape, the digest of its type
+ * digests the meta under it), a served file and a login's OpenAPI document, by the wire its root carries for a client.
+ * What each file holds is its shape, the digest of its type
  * (recordShapes), and the format each file records is this number and that shape (formatOf), so a change of what any
  * of the files holds is a change of this format, made in the same change as its shape's.
  *
@@ -10,20 +11,24 @@
  * snapshot, manifest, meta.json or ledger, converts it or rebases an installation drafted from it. An artifact or an
  * installation of another format has one remedy, to purge it and regenerate (formatRefusal): its installation dropped
  * (`grizzle uninstall`), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
- * init migration `grizzle migrate` installs; a served file is written again by `grizzle generate`.
+ * init migration `grizzle migrate` installs; a served file and an OpenAPI document are written again by `grizzle
+ * generate`.
  *
  * @formatConstant grizzle's artifact format: 12
  */
 export const artifactFormat = 12
 
-/** The member of a snapshot.json, a meta.json or a served file that records its format (artifactFormat). */
+/**
+ * The member that records a file's format (artifactFormat): a snapshot.json's, a meta.json's, a served file's, and the
+ * member of an OpenAPI document's root wire (`x-grizzle-wire`).
+ */
 export const formatKey = "format"
 
 /**
  * The files that record their format: a committed snapshot, by its snapshot.json, a migration folder, by its
- * meta.json, and a login's served file.
+ * meta.json, a login's served file, and a login's OpenAPI document, by its root wire.
  */
-export const formattedFiles = ["snapshot", "meta", "served"] as const
+export const formattedFiles = ["snapshot", "meta", "served", "openapi"] as const
 
 /** A file that records its format (formattedFiles). */
 export type FormattedFile = (typeof formattedFiles)[number]
@@ -32,7 +37,8 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * The shape of what each file grizzle reads back holds: the SHA-256 digest of the structure of its type, a committed
  * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record, the derived runtime facts
  * snapshot.json records beside it and the report manifest.json records, all three under its seal, a meta.json's the
- * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, every object, member and
+ * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, an OpenAPI
+ * document's the wire its root carries for a client (live/document.ts DocumentWire), every object, member and
  * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
  * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
@@ -53,7 +59,8 @@ export type FormattedFile = (typeof formattedFiles)[number]
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "1a22f69cda1690d58e0eb5577d40c8d47f060aa0ff8ad99bf9f83852a0895515",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "248a33caaa22baee127bfbd952a595913764d460a5ba26ab518f3a055fc5c7c9"
+	served: "248a33caaa22baee127bfbd952a595913764d460a5ba26ab518f3a055fc5c7c9",
+	openapi: "173f2f4d9f69d0e59023c19e7be49c9a44a5ec353b954ed68b05869a2ff8bb37"
 }
 
 /**
@@ -64,7 +71,8 @@ export const recordShapes: { readonly [F in FormattedFile]: string } = {
 export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,
 	meta: `${artifactFormat}:${recordShapes.meta}`,
-	served: `${artifactFormat}:${recordShapes.served}`
+	served: `${artifactFormat}:${recordShapes.served}`,
+	openapi: `${artifactFormat}:${recordShapes.openapi}`
 }
 
 /**
@@ -82,15 +90,20 @@ export const recordedFormat = (value: unknown): RecordedFormat =>
 /** How a served file of another format is put right, which a served file out of date shares: write it again. */
 export const servedFileFix = "run grizzle generate, which writes the served file again"
 
+/** How an OpenAPI document of another format is put right: write it again, and import the document written. */
+const openApiFix =
+	"run grizzle generate, which writes the login's OpenAPI document again, and import the document it wrote"
+
 /** How an installation of another format is put right, a committed snapshot's or a meta.json's: purge and regenerate. */
 const purgeAndRegenerate =
 	"purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
 
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text every formatted
- * file's envelope refuses by (ir/format-codec.ts formattedValue) and the command line prints
- * (the shell's cli/refusals.ts): purge and regenerate. No grizzle converts a committed snapshot or a meta.json of
- * another format: its installation is dropped and drafted afresh by this grizzle; a served file is written again.
+ * file's envelope refuses by (core/formatted.ts formattedValue), an OpenAPI document's among them (packages/openapi
+ * document.ts documentWire), and the command line prints (the shell's cli/refusals.ts): purge and regenerate. No grizzle
+ * converts a committed snapshot or a meta.json of another format: its installation is dropped and drafted afresh by
+ * this grizzle; a served file and an OpenAPI document are written again.
  */
 export const formatRefusal: {
 	readonly [F in FormattedFile]: Readonly<{ problem: string; fix: string }>
@@ -106,6 +119,10 @@ export const formatRefusal: {
 	served: {
 		problem: "the served file records another format than this grizzle's",
 		fix: servedFileFix
+	},
+	openapi: {
+		problem: "the OpenAPI document's wire records another format than this grizzle's",
+		fix: openApiFix
 	}
 }
 

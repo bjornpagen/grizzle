@@ -59,6 +59,7 @@ export { codeNames, rosterCodebook } from "#compiler/ir/codes.ts"
 export { lawsOfConstraint } from "#compiler/ir/products.ts"
 export { mergeOrder } from "#compiler/ir/rel.ts"
 export { type CallError, callError, wireHeader, wireRefusals } from "#compiler/live/events.ts"
+export { type HttpRoute, routePath } from "#compiler/live/document.ts"
 export {
 	batchesOf,
 	type LiveBatch,

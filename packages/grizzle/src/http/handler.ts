@@ -28,6 +28,7 @@ import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
 import type { AnyLogin, AttestedFactsOf, ReadsAttested, RolesOf } from "#compiler/plan/common.ts"
 import {
+	type HttpRoute,
 	parseInput,
 	readCaller,
 	slotEncoders,
@@ -37,7 +38,7 @@ import {
 } from "#compiler/plan/runtime.ts"
 import { listFrame, refusedFrames, type SlotEncoders, writeFrame } from "#http/events.ts"
 import { authorizationToken, bodyJson, requestLine, wireNamed } from "#http/request.ts"
-import { type HttpRoute, type RouteOf, routeLine, routeTable } from "#http/routes.ts"
+import { type RouteOf, routeLine, routeTable } from "#http/routes.ts"
 import { type SseEvent, sseHeaders, sseStream } from "#http/sse.ts"
 
 /**

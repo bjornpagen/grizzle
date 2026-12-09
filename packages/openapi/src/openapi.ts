@@ -8,9 +8,10 @@
  *
  * Every shape is written once (core/share.ts): a Schema Object that stands in the document more than once, and is
  * longer than a reference to it, is the component named by its digest (sharedName), referenced from every place it
- * stood, so a type's schema, a role's witness or a heading two relations share is one component; and the wire every
- * operation and role carries for a client (`x-grizzle-wire`) holds each node it shares once, in the root's table, as
- * document.ts reads it. Every reference is the document's own, from its root.
+ * stood, so a type's schema, a role's witness or a heading two relations share is one component; and the wire the
+ * document's root carries for a client (`x-grizzle-wire`, live/document.ts DocumentWire), in this grizzle's format,
+ * holds each node it shares once, in its table, as document.ts reads it. Every reference is the document's own, from
+ * its root.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -24,8 +25,11 @@ import {
 	canonicalEquals,
 	type CompileError,
 	compareStrings,
+	type DocumentWire,
 	type EventDescriptor,
 	events,
+	formatKey,
+	formatOf,
 	inputSchema,
 	isList,
 	type Json,
@@ -37,6 +41,7 @@ import {
 	regexRefOf,
 	type Role,
 	roleWitness,
+	routePath,
 	type ScalarType,
 	type SchemaGap,
 	type SchemaReference,
@@ -261,18 +266,14 @@ const listed = (words: ReadonlyArray<string>): string => {
 		: `${words.slice(0, -1).join(", ")} and ${last}`
 }
 
-/** What a member's program does (Deed), by its served form, a ChangeSet's relations read off its wire's outcome. */
-const deedOf = (member: ServedMember, shape: MemberShape<ServedLeaf>): Deed => {
-	switch (member.kind) {
-		case "read":
-		case "key":
-		case "paged":
+/** What a member's program does (Deed), by its wire shape, a ChangeSet's relations read off its outcome. */
+const deedOf = (shape: MemberShape<ServedLeaf>): Deed => {
+	switch (shape.shape) {
+		case "list":
+		case "answeredList":
 			return { kind: "reads" }
-		case "change":
-			return {
-				kind: "writes",
-				relations: shape.shape === "write" ? shape.outcome.relations : []
-			}
+		case "write":
+			return { kind: "writes", relations: shape.outcome.relations }
 	}
 }
 
@@ -392,10 +393,10 @@ const operationOf = (
 	Result.map(memberShape(member, role.name), (shape): Operation => {
 		const operationId = `${role.name}.${member.name}`
 		const items = eventsOf(shape, witness, operationId, leaves)
-		const deed = deedOf(member, shape)
+		const deed = deedOf(shape)
 		const input = inputSchema(shape.input, operationId, leaves.of, componentReference)
 		return {
-			path: `/${file.login}/${role.name}/${member.name}`,
+			path: routePath({ login: file.login, role: role.name, program: member.name }),
 			operation: {
 				operationId,
 				summary: summaryOf(member),
@@ -433,10 +434,10 @@ const operationSchemaKeys = ["header", "body", "items"] as const
 type OperationSchemas = { readonly [K in (typeof operationSchemaKeys)[number]]: Json }
 
 /**
- * An operation as the document holds it: its object, its one header, its request body, its response, and its wire, its
- * schemas `schemas` and its wire's member `member` as the document's sharing wrote them.
+ * An operation as the document holds it: its object, its one header, its request body and its response, its schemas
+ * `schemas` as the document's sharing wrote them.
  */
-const operationJson = (o: Operation, schemas: OperationSchemas, member: Json): Json => ({
+const operationJson = (o: Operation, schemas: OperationSchemas): Json => ({
 	...o.operation,
 	parameters: [
 		{
@@ -457,8 +458,7 @@ const operationJson = (o: Operation, schemas: OperationSchemas, member: Json): J
 			description: `The ${o.answer} answer of ${o.id}: its events, then its end`,
 			content: { "text/event-stream": { itemSchema: schemas.items } }
 		}
-	},
-	[wireExtension]: { digest: o.wire.digest, member }
+	}
 })
 
 /** The words of each deed in a role's count of its programs. */
@@ -716,12 +716,15 @@ const componentsByName = (
  * The OpenAPI 3.2 document of a login's served file (see the module's header): its info naming the login, the level it
  * is over and the snapshot fingerprint it serves, a tag per role describing it, an operation per program of each role,
  * every event's schema and every nesting fact's level a component, each repeated schema a component of its own, the
- * wire of each role and each operation with its shared nodes in the root's table, and the bearer scheme a role that
- * reads a context is called under, declared exactly where one does. A member whose wire shape is refused refuses it.
+ * bearer scheme a role that reads a context is called under, declared exactly where one does, and at its root the wire
+ * a client reads (live/document.ts DocumentWire): this grizzle's format, the login, each role's witness, whether its
+ * calls send the bearer token and each of its programs' wire, with its shared nodes in the root's table. A member whose
+ * wire shape is refused refuses it.
  */
 const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> => {
 	const operations: Array<Operation> = []
 	const tags: Array<Json> = []
+	const roles: Array<readonly [string, DocumentWire["roles"][string]]> = []
 	const leaves = new LeafSchemas()
 	for (const role of file.roles) {
 		const witness = witnessSchema(roleWitness(role), leaves.of)
@@ -740,6 +743,14 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 				own.map((o) => o.program)
 			)
 		})
+		roles.push([
+			role.name,
+			{
+				witness: role.wire.witness,
+				bearer: readsContext(role),
+				programs: Object.fromEntries(own.map((o) => [o.program.name, o.wire]))
+			}
+		])
 	}
 	const components = operations.flatMap((o) => o.components)
 	const schemas = shareRepeated(
@@ -759,26 +770,19 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 		body: schemaOf(at, "body"),
 		items: schemaOf(at, "items")
 	})
-	const wires = shareRepeated(
-		[...file.roles.map((role) => role.wire.witness), ...operations.map((o) => o.wire.member)],
-		wireSharing
-	)
+	const wire: DocumentWire = { login: file.login, roles: Object.fromEntries(roles) }
+	const wires = shareRepeated([wire], wireSharing)
+	const [sharedWire] = wires.roots
 	return Result.ok({
 		openapi: openApiVersion,
 		info: {
 			title: file.login,
 			version: file.fingerprint,
-			description: `The programs login ${file.login} serves over ${file.base}: one operation per program of each of its roles, ${listed(file.roles.map((role) => role.name))}.`,
-			"x-grizzle-login": file.login
+			description: `The programs login ${file.login} serves over ${file.base}: one operation per program of each of its roles, ${listed(file.roles.map((role) => role.name))}.`
 		},
 		tags,
 		paths: Object.fromEntries(
-			operations.map((o, at) => [
-				o.path,
-				{
-					post: operationJson(o, operationSchemas(at), rootAt(wires.roots, file.roles.length + at))
-				}
-			])
+			operations.map((o, at) => [o.path, { post: operationJson(o, operationSchemas(at)) }])
 		),
 		components: Object.fromEntries([
 			[
@@ -791,12 +795,19 @@ const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> =>
 			...securitySchemes(file)
 		]),
 		[wireExtension]: {
-			roles: Object.fromEntries(
-				file.roles.map((role, at) => [role.name, { witness: rootAt(wires.roots, at) }])
-			),
+			...wireRecord(defined(sharedWire, "the document's wire, one root")),
+			[formatKey]: formatOf.openapi,
 			shared: wires.table.map((entry) => entry.node)
 		}
 	})
+}
+
+/** The document's wire as its sharing wrote it: a record, never a reference, since it stands once. */
+const wireRecord = (json: Json): { readonly [member: string]: Json } => {
+	if (typeof json !== "object" || isList(json)) {
+		defect("the document's wire written as one record")
+	}
+	return json
 }
 
 /** The document's text: canonical JSON, keys in code-unit order, and a final newline, as a served file's. */

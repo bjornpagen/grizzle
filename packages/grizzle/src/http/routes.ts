@@ -1,4 +1,5 @@
 import { Array as Arr, Result } from "effect"
+import { type HttpRoute, routePath } from "#compiler/plan/runtime.ts"
 import type { ServedFile } from "#compiler/plan/serve.ts"
 
 /**
@@ -9,19 +10,12 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
  * answered by the route its request line names, or by the refusal of a call no route serves.
  */
 
-/** A route: the declared names of a login, one of its roles, and one program of that role's workload. */
-export interface HttpRoute {
-	readonly login: string
-	readonly role: string
-	readonly program: string
-}
-
 /**
- * The request line of a route's one call, its method and target: `POST /<login>/<role>/<program>`. A request is
- * routed by its own (request.ts requestLine), so another method, another path or any query is no route's.
+ * The request line of a route's one call, its method and target: `POST` and the route's path (live/document.ts
+ * routePath), the one spelling the OpenAPI document and the client read too. A request is routed by its own (request.ts
+ * requestLine), so another method, another path or any query is no route's.
  */
-export const routeLine = (route: HttpRoute): string =>
-	`POST /${route.login}/${route.role}/${route.program}`
+export const routeLine = (route: HttpRoute): string => `POST ${routePath(route)}`
 
 /** A role as the table reads it: its declared name and its workload's members, each named. */
 export interface RoutedRole {

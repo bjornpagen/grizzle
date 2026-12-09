@@ -1,23 +1,26 @@
 /**
- * A login's wire as its OpenAPI document carries it (openapi.ts), read back for a client: each role's witness
- * (live/shape.ts RoleWitness) under the document's root `x-grizzle-wire`, and each operation's wire (OperationWire)
- * under its own `x-grizzle-wire`, every node the document shares written once in the root's table, `shared`, and
+ * A login's wire as its OpenAPI document carries it (openapi.ts), read back for a client: under the document's root
+ * `x-grizzle-wire`, the format it was written in (core/format.ts formatOf), the login's name, each role's wire by name
+ * (live/document.ts DocumentRoleWire), and the table of the nodes the wire shares, `shared`, each written once and
  * referenced everywhere else as a JSON Reference into it, `{"$ref": "#/x-grizzle-wire/shared/<index>"}`
  * (core/share.ts). No wire record holds a `$ref` of its own, so a record of that one member is a reference.
  *
- * Runtime-free and browser-safe: a client reads the document once, trusting it as grizzle's own file.
+ * Runtime-free and browser-safe: a client reads the document once, at its boundary (documentWire), as the served
+ * file's reader reads a served file (served/json.ts servedFile): its frame checked, its format this grizzle's, its table
+ * and every reference into it read, then the login's wire trusted as the document `grizzle generate` wrote.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
+	type CompileError,
+	type DocumentWire,
+	formatKey,
+	formattedValue,
 	isList,
 	isPlainRecord,
-	type MemberWire,
-	type RoleWitness,
-	trusted,
-	type WireScalar
+	trusted
 } from "#compiler/plan/client.ts"
 
-/** The extension a document carries its wire under, at its root and in each operation. */
+/** The extension a document carries its wire under, at its root. */
 export const wireExtension = "x-grizzle-wire"
 
 /** The member of a JSON Reference. */
@@ -29,99 +32,92 @@ const sharedPointer = `#/${wireExtension}/shared/`
 /** The reference to the shared wire node at index `at` of the document's table. */
 export const wireReference = (at: number): string => `${sharedPointer}${at}`
 
-/** The document's root wire: each role's (live/member.ts RoleWire), by name, and the table of shared nodes. */
-interface RootWire {
-	readonly roles: { readonly [role: string]: { readonly witness: unknown } }
-	readonly shared: ReadonlyArray<unknown>
-}
+/**
+ * Why a document's wire was refused, before any of it is trusted: a frame its writer never writes (`malformed`, what the
+ * document fails to hold), or a format other than this grizzle's, or none (`format`, the envelope's refusal,
+ * core/formatted.ts formattedValue, which names what it records and the remedy).
+ */
+export type DocumentRefusal =
+	| { readonly kind: "malformed"; readonly expected: string }
+	| { readonly kind: "format"; readonly refused: CompileError }
 
-/** The parts of a login's document a client reads: the login's name, its root wire, and each operation's wire. */
-interface WiredDocument {
-	readonly info: { readonly "x-grizzle-login": string }
-	readonly [wireExtension]: RootWire
-	readonly paths: {
-		readonly [path: string]: {
-			readonly post: {
-				readonly [wireExtension]: { readonly digest: string; readonly member: unknown }
-			}
-		}
-	}
-}
+/** The refusal of a frame the writer never writes: what the document fails to hold. */
+const malformed = (expected: string): Result.Err<DocumentRefusal> =>
+	Result.err({ kind: "malformed", expected })
 
-/** The index a reference to the document's table names, or none for a record that is no reference. */
-const referenced = (record: Readonly<Record<string, unknown>>): number | undefined => {
-	const keys = Object.keys(record)
+/**
+ * The table entry a reference names, read before any entry reading it: none for a record that is no reference, and a
+ * refusal for a reference whose target is no index of an entry before it, written as the writer writes an index.
+ */
+const referenced = (
+	record: Readonly<Record<string, unknown>>,
+	table: ReadonlyArray<unknown>
+): Result.Result<{ readonly entry: unknown } | undefined, DocumentRefusal> => {
 	const target = record[referenceKey]
-	if (keys.length !== 1 || typeof target !== "string") {
-		return undefined
+	if (Object.keys(record).length !== 1 || typeof target !== "string") {
+		return Result.ok(undefined)
 	}
-	if (!target.startsWith(sharedPointer)) {
-		defect(`a wire reference into ${sharedPointer}, not ${target}`)
-	}
-	return Number(target.slice(sharedPointer.length))
+	const index = target.startsWith(sharedPointer) ? target.slice(sharedPointer.length) : ""
+	const at = Number(index)
+	return Number.isSafeInteger(at) && at >= 0 && at < table.length && `${at}` === index
+		? Result.ok({ entry: table[at] })
+		: malformed(`a reference to an entry of ${sharedPointer} before it, where it holds ${target}`)
 }
 
-/** A wire node with each reference standing for the table's entry it names, each entry read before any reading it. */
-const resolved = (node: unknown, table: ReadonlyArray<unknown>): unknown => {
+/** A wire node with each reference standing for the table's entry it names (referenced). */
+const resolved = (
+	node: unknown,
+	table: ReadonlyArray<unknown>
+): Result.Result<unknown, DocumentRefusal> => {
 	if (isList(node)) {
-		return node.map((item) => resolved(item, table))
+		return Result.each(node, (item) => resolved(item, table))
 	}
 	if (!isPlainRecord(node)) {
-		return node
+		return Result.ok(node)
 	}
-	const at = referenced(node)
-	if (at !== undefined) {
-		return defined(table[at], `the document's wire table holds entry ${at} before any reading it`)
-	}
-	const out: Record<string, unknown> = {}
-	for (const [key, member] of Object.entries(node)) {
-		out[key] = resolved(member, table)
-	}
-	return out
-}
-
-/** An operation's wire as its document carries it (live/member.ts ServedWire): its digest and its member's shape. */
-export interface OperationWire {
-	readonly digest: string
-	readonly member: MemberWire
-}
-
-/**
- * A login's wire as a client reads it from its document: the login's name, each role's witness and each operation's
- * wire.
- */
-export interface DocumentWire {
-	readonly login: string
-	readonly roles: ReadonlyMap<string, RoleWitness<WireScalar>>
-	readonly operations: ReadonlyArray<readonly [string, OperationWire]>
+	return Result.flatMap(referenced(node, table), (reference) => {
+		if (reference !== undefined) {
+			return Result.ok(reference.entry)
+		}
+		const out: Record<string, unknown> = {}
+		for (const [key, member] of Object.entries(node)) {
+			const read = resolved(member, table)
+			if (!read.ok) {
+				return read
+			}
+			out[key] = read.value
+		}
+		return Result.ok(out)
+	})
 }
 
 /**
- * The wire of a login's document (see the module's header): its table read in order, each entry over the entries
- * before it, so each shared node is one object, then each role's witness and each operation's wire, by its path,
- * trusted as the document `grizzle generate` wrote.
+ * The wire of a login's document (see the module's header): the document a record, its root wire a record recording
+ * this grizzle's format, its table a list, read in order, each entry over the entries before it, so each shared node is
+ * one object, and its login and roles read through the table. A frame the writer never writes, or another format, or
+ * none, is refused before any member is trusted; the login's wire is then trusted as the document `grizzle generate`
+ * wrote, whose format is the proof of its members' forms.
  */
-export const documentWire = (document: unknown): DocumentWire => {
-	const read = trusted<WiredDocument>(document)
-	const root = read[wireExtension]
+export const documentWire = (document: unknown): Result.Result<DocumentWire, DocumentRefusal> => {
+	const root = isPlainRecord(document) ? document[wireExtension] : undefined
+	if (!isPlainRecord(root)) {
+		return malformed(`a document holding its wire, a record, under ${wireExtension}`)
+	}
+	const formatted = formattedValue("openapi", root)
+	if (!formatted.ok) {
+		return Result.err({ kind: "format", refused: formatted.error })
+	}
+	const { [formatKey]: _format, shared, ...wire } = formatted.value
+	if (!isList(shared)) {
+		return malformed(`its wire's table of shared nodes, a list, under ${wireExtension}.shared`)
+	}
 	const table: Array<unknown> = []
-	for (const entry of root.shared) {
-		table.push(resolved(entry, table))
+	for (const entry of shared) {
+		const read = resolved(entry, table)
+		if (!read.ok) {
+			return read
+		}
+		table.push(read.value)
 	}
-	return {
-		login: read.info["x-grizzle-login"],
-		roles: new Map(
-			Object.entries(root.roles).map(([role, wire]) => [
-				role,
-				trusted<RoleWitness<WireScalar>>(resolved(wire.witness, table))
-			])
-		),
-		operations: Object.entries(read.paths).map(([path, operation]) => {
-			const wire = operation.post[wireExtension]
-			return [
-				path,
-				{ digest: wire.digest, member: trusted<MemberWire>(resolved(wire.member, table)) }
-			]
-		})
-	}
+	return Result.map(resolved(wire, table), (read) => trusted<DocumentWire>(read))
 }
