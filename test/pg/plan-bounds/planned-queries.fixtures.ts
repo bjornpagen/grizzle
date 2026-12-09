@@ -11,7 +11,7 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
-import { array, boolean, type Gen } from "@bjornpagen/testing/gen"
+import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
@@ -57,6 +57,10 @@ interface MemberSketch {
 interface PlanSketch {
 	readonly members: Arr.NonEmptyReadonlyArray<MemberSketch>
 	readonly join: { readonly kind: "none" } | { readonly kind: "join"; readonly checked: boolean }
+	/** How many value fields each member holds past its key, `v0` the first. */
+	readonly width: number
+	/** How many facts of each member the insert of every member writes, at `k0` 1 and up. */
+	readonly rows: number
 }
 
 export const planGen: Gen<PlanSketch> = (source) => {
@@ -66,7 +70,48 @@ export const planGen: Gen<PlanSketch> = (source) => {
 	)
 	return {
 		members: [first, ...rest],
-		join: source.draw(boolean) ? { kind: "join", checked: source.draw(boolean) } : { kind: "none" }
+		join: source.draw(boolean) ? { kind: "join", checked: source.draw(boolean) } : { kind: "none" },
+		width: 1,
+		rows: 1
+	}
+}
+
+/**
+ * The widest member of a publish's box (`publishGen`): qti-pie's widest relation its publish writes, 45 fields past its
+ * key.
+ *
+ * @limitKind measured
+ * @owner qti-pie publisher_app publish
+ * @unit fields
+ * @scope publishGen's box
+ */
+const publishWidest = 45
+
+/**
+ * The most facts of a member a publish of the box writes (`publishGen`): qti-pie's publish of one one-item package
+ * writes 69 rows.
+ *
+ * @limitKind measured
+ * @owner qti-pie publisher_app publish
+ * @unit facts
+ * @scope publishGen's box
+ */
+const publishRows = 69
+
+/**
+ * A publish (publish-budget.test.ts): two to four members, every one past the first a child of it, each of one to
+ * `publishWidest` value fields, the insert of every member writing one to `publishRows` facts of each, its join stored
+ * or live and checked, so a call meets the judge's parts, its captures on each member and the join's upkeep.
+ */
+export const publishGen: Gen<PlanSketch> = (source) => {
+	const rest = source.draw(
+		array((s) => ({ mutable: s.draw(boolean), child: true }), { min: 1, max: 3 })
+	)
+	return {
+		members: [{ mutable: false, child: false }, ...rest],
+		join: { kind: "join", checked: true },
+		width: source.draw(int(1, publishWidest)),
+		rows: source.draw(int(1, publishRows))
 	}
 }
 
@@ -105,7 +150,18 @@ interface JoinRow {
 /** The case's schema under `name`, its full world's login, whose workload holds its programs, and the programs. */
 const builtPlan = (s: PlanSketch, name: string) => {
 	const members = Arr.map(s.members, (_, at): RelationValue =>
-		relationBuilder(memberName(at), { doc: int8, k0: int8, v0: int8 }, ["doc", "k0"], [])
+		relationBuilder(
+			memberName(at),
+			{
+				doc: int8,
+				k0: int8,
+				...Rec.fromEntries(
+					Array.from({ length: s.width }, (_, v) => [`v${String(v)}`, int8] as const)
+				)
+			},
+			["doc", "k0"],
+			[]
+		)
 	)
 	const memberAt = (at: number): RelationValue => defined(members[at], "a member value")
 	const base = schema(name, members, [
@@ -189,9 +245,23 @@ interface PlanCall {
  * stores the join, which its upkeep keeps at each write.
  */
 const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
-	const row = (doc: bigint, v0: bigint) => [{ doc, k0: 1n, v0 }]
-	const every = (doc: bigint, v0: bigint) =>
-		Rec.fromEntries(Arr.map(s.members, (_, at) => [memberName(at), row(doc, v0)] as const))
+	const fact = (doc: bigint, k0: bigint, v: bigint) => ({
+		doc,
+		k0,
+		...Rec.fromEntries(Array.from({ length: s.width }, (_, at) => [`v${String(at)}`, v] as const))
+	})
+	const row = (doc: bigint, v: bigint) => [fact(doc, 1n, v)]
+	const every = (doc: bigint, v: bigint) =>
+		Rec.fromEntries(
+			Arr.map(
+				s.members,
+				(_, at) =>
+					[
+						memberName(at),
+						Array.from({ length: s.rows }, (_, k) => fact(doc, BigInt(k + 1), v))
+					] as const
+			)
+		)
 	const checked = s.join.kind === "join" && s.join.checked
 	return [
 		...Arr.map(s.members, (_, at) => ({
@@ -279,6 +349,15 @@ interface Entries {
 }
 
 /** A statement a call ran at the top level as its role, as pg_stat_statements keys it: its query id and its text. */
+/** What PostgreSQL planned for one call: its plans, top-level and nested, the bytes of the texts it planned, each
+ * entry's normalized text counted once for each of its plans, and the texts of the entries it planned, each with its
+ * plans. */
+interface PlannedWork {
+	readonly plans: number
+	readonly bytes: number
+	readonly texts: ReadonlyArray<string>
+}
+
 interface RoleStatement {
 	readonly queryId: string
 	readonly query: string
@@ -290,6 +369,7 @@ interface Call extends Entries {
 	readonly outcome: PlannedOutcome
 	readonly realized: PlannedOutcomes | NonEmptyReadonlyArray<string>
 	readonly asRole: ReadonlyArray<RoleStatement>
+	readonly planned: PlannedWork
 }
 
 /**
@@ -528,6 +608,14 @@ export const measured = (
 								"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",
 								[dbid]
 							)
+							const [work] = yield* statistics.query(
+								"SELECT pg_catalog.sum(s.plans)::text, pg_catalog.sum(s.plans * pg_catalog.octet_length(s.query))::text FROM public.pg_stat_statements AS s WHERE s.dbid = $1::oid",
+								[dbid]
+							)
+							const plannedTexts = yield* statistics.query(
+								"SELECT s.plans::text || ' ' || s.toplevel::text || ' ' || pg_catalog.left(s.query, 160) FROM public.pg_stat_statements AS s WHERE s.dbid = $1::oid AND s.plans > 0",
+								[dbid]
+							)
 							const asRole = yield* statistics.query(
 								"SELECT s.queryid::text, s.query FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0 AND s.toplevel AND r.rolname <> $2::text AND r.rolname <> $3::text",
 								[dbid, pgCluster.owner, loginRole]
@@ -541,6 +629,11 @@ export const measured = (
 							return {
 								outcome,
 								...measured,
+								planned: {
+									plans: Number(work?.[0] ?? 0),
+									bytes: Number(work?.[1] ?? 0),
+									texts: Arr.map(plannedTexts, ([text]) => String(text))
+								},
 								asRole: Arr.map(asRole, ([queryId, query]) => ({
 									queryId: String(queryId),
 									query: String(query)
