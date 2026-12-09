@@ -137,6 +137,8 @@ Call `tests-oracle.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: REJECTED**. grizzle installs no declared statistics (no pg_restore_relation_stats or pg_restore_attribute_stats anywhere in packages/engine/src), so the in-transaction ANALYZE (test/support/oracle/runner.ts:1068-1072) overwrites nothing and is rolled back with the case. It is there for plan realism, verdicts do not depend on the plan, and the write oracle draws analyzed or none itself (test/support/oracle/write/run.ts:119). At `test/support/oracle/runner.ts:1072`.
 
+> **Status:** fixed ed9e75ba — runNamed analyzes no table: the settled rule, no ANALYZE stopgaps, statistics declared from schema facts, holds over the verdict's plan-realism reading; the case's facts and planner settings are the whole of its setup.
+
 7. **`right: RunnerSide` decomposed into parallel `T | undefined` locals and `?? []` fallbacks (`test/support/oracle/runner.ts`: `runNamed`)**
    - **Why it matters:** Violates SKILL.md #1, #3, and #6. `right` is already a two-way sum, yet `runNamed` tears it apart into three independent `T | undefined` locals (`first`, `expected`, `rightProgram`), re-tests `isReference(right)` / `expected === undefined` / `rightProgram === undefined` five separate times, and papers over the unprovable correlation with two silent fallbacks (`expected?.success.statements ?? []` and `expected?.success.declines ?? []`).
    - **Concrete change:** Give `RunnerSide` an explicit `kind` discriminant (`"reference" | "lowering"`) instead of a type predicate `isReference`, resolve it once into a discriminated `RightPlan`, then lower it once into `LoweredRight`:
