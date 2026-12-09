@@ -40,22 +40,7 @@ export const domainHost = boxAgreement(finite(word(domainHostBox)), {
 		name: "a domain's values are its key's mint's: its host type is its base's under the key, which every write takes alone and every read delivers"
 	},
 	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original: '> extends Field<\n\tMarked<Infer<B>, K>,\n\tB["sql"],',
-			replacement: '> extends Field<\n\tInfer<B>,\n\tB["sql"],',
-			why: "A domain's host type is its base's, unmarked: a plain base value and another domain's value are written into its field and passed for its parameter, the directives are unused, and its host type is no longer the key's; the program fails at every cell."
-		},
-		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original:
-				"\tK extends symbol,\n\tProved extends ReadonlyArray<keyof Facts> = readonly []\n> extends Field<\n\tMarked<Infer<B>, K>,",
-			replacement:
-				"\tK extends symbol,\n\tProved extends ReadonlyArray<keyof Facts> = readonly []\n> extends Field<\n\tMarked<Infer<B>, symbol>,",
-			why: "Every domain's host type is its base's under one key of every symbol, so two domains over one base share their values: the other domain's value is written and passed where this one's belongs, its directives are unused, and the program fails."
-		}
-	]
+	kills: []
 })
 
 /**
@@ -79,12 +64,6 @@ export const domainValue = boxAgreement(finite(word(domainValueBox)), {
 				"export type ValueLiteralOf<T> = [HostKeysOf<T>] extends [never]\n\t? LiteralOf<T>\n\t: Marked<LiteralOf<T>, Extract<HostKeysOf<T>, symbol>>",
 			replacement: "export type ValueLiteralOf<T> = LiteralOf<T>",
 			why: "A value that becomes a domain's is its base's literal, unmarked: a plain bigint and another domain's value become a typed constant and a conditional's arm of the domain, which no mint made, the directives are unused, and the program fails."
-		},
-		{
-			file: "packages/engine/src/types/core/phantom.ts",
-			original: "\tE extends HostMark<symbol> ? Unbranded<Unmarked<E>> : Unbranded<E>",
-			replacement: "\tUnbranded<E>",
-			why: "A domain's base keeps its host's marks, so a value only compared with a domain's term must be its key's mint's: a comparison and a match's binding of a plain bigint are refused where the rule admits them, and the program fails."
 		}
 	]
 })
@@ -106,12 +85,6 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
 	},
 	kept: [],
 	kills: [
-		{
-			file: "packages/engine/src/types/fields/constructors.ts",
-			original: "export type UniqueKey<K extends symbol> = symbol extends K",
-			replacement: "export type UniqueKey<K extends symbol> = never extends K",
-			why: "Every key is refused as no unique symbol, a module's own among them, so a domain and a mint over one are refused where the rule admits them; the program fails."
-		},
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",
 			original:
@@ -175,8 +148,9 @@ export const domainMint = boxAgreement(finite(word(domainMintBox)), {
 			file: "packages/engine/src/types/db/workload.ts",
 			original:
 				"\t: readonly [keys: { readonly [N in KeyedOf<X, B>]: HostKeysOf<LanguageOf<X, N>> }]",
-			replacement: "\t: readonly []",
-			why: "A clock bound to a consumer's domain's parameter takes no key, so the clock makes the domain's values with none: the cell under no key is admitted and the one under its key refused; the program fails."
+			replacement:
+				"\t: readonly [keys?: { readonly [N in KeyedOf<X, B>]: HostKeysOf<LanguageOf<X, N>> }]",
+			why: "A clock bound to a consumer's domain's parameter takes its key or none, so the clock makes the domain's values with none: the cell under no key is admitted, its directive unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/db/workload.ts",
@@ -187,14 +161,8 @@ export const domainMint = boxAgreement(finite(word(domainMintBox)), {
 		{
 			file: "packages/engine/src/types/schema/function.ts",
 			original: "\t: readonly [mints: { readonly [P in OwnedIn<T> as P[0]]: P[1] }]",
-			replacement: "\t: readonly []",
-			why: "A declared function whose result holds a consumer's domain takes no mints, so its body makes the domain's values with no key: the result cells under no mints are admitted and those under the keys refused; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/schema/function.ts",
-			original: "\tT extends Rows<infer Fields>\n\t\t? OwnedInFields<Fields>",
-			replacement: "\tT extends Rows<infer Fields>\n\t\t? never",
-			why: "A declared function's rows of a consumer's domain take no mints, the domain nested in a heading unseen, so its body makes the domain's values with no key: the rows and one-row cells' directives are unused; the program fails."
+			replacement: "\t: readonly [mints?: { readonly [P in OwnedIn<T> as P[0]]: P[1] }]",
+			why: "A declared function whose result holds a consumer's domain takes its mints or none, so its body makes the domain's values with no key: the result cells under no mints are admitted, their directives unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",

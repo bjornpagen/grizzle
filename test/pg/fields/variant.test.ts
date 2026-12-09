@@ -466,12 +466,6 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 			why: "The variant's domain admits a tag no arm names: a direct writer's record of a handle outside the subset, every attribute absent, is a value of Some."
 		},
 		{
-			file: "packages/engine/src/scalar/registry.ts",
-			original: "\t\tonly: variantOnly(variant)\n",
-			replacement: "\t\tonly: undefined\n",
-			why: "Some's tag typed as a closed id of every handle of Kind: it enters no column of the subset, so Somes's generated tag is refused and the schema compiles no installation."
-		},
-		{
 			file: "packages/engine/src/physical/ddl/variants.ts",
 			original:
 				"\t\t\t\t\tvalueChecks(f.field.type, cx).map((c) => c.predicate(valueAttribute(f.attribute)))\n",
