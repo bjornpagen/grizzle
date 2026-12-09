@@ -17,6 +17,10 @@
  *
  * Properties, of each file:
  * - Round trip: the file read back is the file written (runtimeDifference finds no member that differs).
+ * - Declared members alone: every record the file holds, read back, holds only members its type declares at its place
+ *   (test/support/served-members.ts undeclaredMembers, over served/forms.ts ServedFile as the TypeScript checker
+ *   resolves it), so no object wider than its place's type is written whole: a written relation's heading holds each
+ *   column's name and type, never the rest of its field.
  * - Each shape once: no record, array, Map or Set the file's JSON value holds as a value stands at two places (its
  *   members but its rosters, the codebook's own form a load reads first, and its table's entries; within each, a
  *   record's members but its `~` marker, a revived array's items, a Map's keys and values, a Set's members) unless its
@@ -38,7 +42,8 @@
  *   file holds it: the served compile refuses it by its name (served-members.ts opaqueBinding), as its bind read it,
  *   whatever the caller writes to it after.
  *
- * The oracle is the file the compile served, compared as the runtime reads it.
+ * The oracle is the file the compile served, compared as the runtime reads it, and, for the members each record holds,
+ * the TypeScript checker's resolution of the type its place declares.
  */
 
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -87,6 +92,14 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			}
 		],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/served/refusals.ts",
+				original:
+					"\t\trelations: new Map(Arr.map(relations, (r) => [r.name, headingColumns(r.heading)] as const)),",
+				replacement:
+					"\t\trelations: new Map(Arr.map(relations, (r) => [r.name, r.heading] as const)),",
+				why: "A written relation's heading served as its fields whole, each column's handle, position, description and writing beside the name and type its Heading declares, as every served file of a writer held them before: qti-pie's author_app held 512 such columns across its roles' refusals, its result_suite 876 and seated 7, grizzle's own server 10; declared members alone fails."
+			},
 			{
 				file: "packages/engine/src/served/json.ts",
 				original: '\tif (!isFormatOf("served", format)) {',
@@ -163,6 +176,14 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 		budget: { floor: 15 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/served/refusals.ts",
+				original:
+					"\t\trelations: new Map(Arr.map(relations, (r) => [r.name, headingColumns(r.heading)] as const)),",
+				replacement:
+					"\t\trelations: new Map(Arr.map(relations, (r) => [r.name, r.heading] as const)),",
+				why: "A written relation's heading served as its fields whole, each column's handle, position, description and writing beside the name and type its Heading declares, as every served file of a writer held them before: qti-pie's author_app held 512 such columns across its roles' refusals, its result_suite 876 and seated 7, grizzle's own server 10; declared members alone fails."
+			},
 			{
 				file: "test/support/worlds/execute/build.ts",
 				original:

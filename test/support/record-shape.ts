@@ -12,6 +12,9 @@
  * structure are one class whatever their names, their comments and their declarations' order, and a recursive type is
  * finite; the digest is that of the root's class and every class's label and edges, sorted. So any change of a member,
  * its type or its optionality anywhere the file reaches changes it, and nothing else does.
+ *
+ * The graph itself, each type by the checker's id for it (typeGraphOf), is what a served file's declared members are
+ * read off (test/support/served-members.ts undeclaredMembers).
  */
 
 import { Array as Arr, Option, Order, String as Str } from "effect"
@@ -19,11 +22,52 @@ import { API, SymbolFlags, type Type, TypeFlags } from "typescript/sync"
 import type { FormattedFile } from "#compiler/core/format.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 
-/** A node of a file's type graph: its label, whether its edges' order is its own, and its edges. */
+/** A node of a file's type graph as its shape reads it: its label, whether its edges' order is its own, and its edges. */
 interface ShapeNode {
 	readonly label: string
 	readonly ordered: boolean
 	readonly edges: ReadonlyArray<readonly [label: string, to: number]>
+}
+
+/** A member of an object type: its name, the checker's per-run number left out (stableName), and its type. */
+export interface TypeMember {
+	readonly name: string
+	readonly optional: boolean
+	readonly type: number
+}
+
+/**
+ * A type the file reaches, as the checker resolves it, each type it reaches by the checker's id for it: a literal by its
+ * text, a primitive by its name, a union's or an intersection's members, a type parameter, a tuple by its readonliness,
+ * its elements' flags and its elements, a collection by its name and its type arguments, an object by its call
+ * signatures' count, its members and its index signatures' values by their keys' text (`text` the checker's text of
+ * it, which names it where a reader is told of it), or any other type by its text.
+ */
+export type TypeNode =
+	| { readonly kind: "literal"; readonly text: string }
+	| { readonly kind: "primitive"; readonly name: string }
+	| { readonly kind: "union" | "intersection"; readonly members: ReadonlyArray<number> }
+	| { readonly kind: "type parameter" }
+	| {
+			readonly kind: "tuple"
+			readonly readonly: boolean
+			readonly flags: ReadonlyArray<number>
+			readonly elements: ReadonlyArray<number>
+	  }
+	| { readonly kind: "collection"; readonly name: string; readonly args: ReadonlyArray<number> }
+	| {
+			readonly kind: "object"
+			readonly text: string
+			readonly calls: number
+			readonly members: ReadonlyArray<TypeMember>
+			readonly indexes: ReadonlyArray<{ readonly key: string; readonly type: number }>
+	  }
+	| { readonly kind: "other"; readonly text: string }
+
+/** A file's type graph: the id of its root type, and every type it reaches by its id. */
+export interface TypeGraph {
+	readonly root: number
+	readonly nodes: ReadonlyMap<number, TypeNode>
 }
 
 /** Each formatted file's type: the module that declares it, within the engine's sources, and its name. */
@@ -97,11 +141,8 @@ const digestOf = (text: string): string => sha256Hex(new TextEncoder().encode(te
 const sortedTexts = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
 	Arr.sort(texts, Order.String)
 
-/**
- * The shape of `file` as the engine at `engine` (its package directory) declares it: the digest of its type's graph,
- * minimized (see the module's doc).
- */
-export const recordShapeOf = (engine: string, file: FormattedFile): string => {
+/** The type graph of `file` as the engine at `engine` (its package directory) declares it (see the module's doc). */
+export const typeGraphOf = (engine: string, file: FormattedFile): TypeGraph => {
 	const { module, name } = rootOf[file]
 	const api = new API({ cwd: engine })
 	const project = api
@@ -123,7 +164,7 @@ export const recordShapeOf = (engine: string, file: FormattedFile): string => {
 		throw new Error(`${module} exports no ${name}`)
 	}
 	const root = checker.getDeclaredTypeOfSymbol(declared)
-	const nodes = new Map<number, ShapeNode>()
+	const nodes = new Map<number, TypeNode>()
 	const pending: Array<Type> = [root]
 	/** The node of `type`, pending until it is read. */
 	const to = (type: Type | undefined): number => {
@@ -135,73 +176,59 @@ export const recordShapeOf = (engine: string, file: FormattedFile): string => {
 		}
 		return type.id
 	}
-	/** The elements of a tuple or the type arguments of a collection, by position. */
-	const positional = (args: ReadonlyArray<Type>) =>
-		Arr.map(args, (a, i) => [String(i), to(a)] as const)
 	/** The node `type` is (see the module's doc). */
-	const nodeOf = (type: Type): ShapeNode => {
+	const nodeOf = (type: Type): TypeNode => {
 		if (carries(type, literal)) {
-			return {
-				label: `literal ${stableName(checker.typeToString(type))}`,
-				ordered: true,
-				edges: []
-			}
+			return { kind: "literal", text: stableName(checker.typeToString(type)) }
 		}
 		if (carries(type, primitive)) {
-			return { label: `primitive ${checker.typeToString(type)}`, ordered: true, edges: [] }
+			return { kind: "primitive", name: checker.typeToString(type) }
 		}
 		if (type.isUnionType() || type.isIntersectionType()) {
-			const mark = type.isUnionType() ? "|" : "&"
 			return {
-				label: type.isUnionType() ? "union" : "intersection",
-				ordered: false,
-				edges: Arr.map(type.getTypes(), (member) => [mark, to(member)] as const)
+				kind: type.isUnionType() ? "union" : "intersection",
+				members: Arr.map(type.getTypes(), to)
 			}
 		}
 		if (type.isTypeParameter()) {
-			return { label: "type parameter", ordered: true, edges: [] }
+			return { kind: "type parameter" }
 		}
 		if (type.isTypeReference()) {
 			const target = type.getTarget()
 			const collection = target.getSymbol()?.name ?? ""
 			if (target.isTupleTypeTarget()) {
 				return {
-					label: `tuple ${target.readonly ? "readonly" : "mutable"} ${Arr.join(Arr.map(target.elementFlags, String), ",")}`,
-					ordered: true,
-					edges: positional(checker.getTypeArguments(type))
+					kind: "tuple",
+					readonly: target.readonly,
+					flags: target.elementFlags,
+					elements: Arr.map(checker.getTypeArguments(type), to)
 				}
 			}
 			if (collections.has(collection)) {
 				return {
-					label: `collection ${collection}`,
-					ordered: true,
-					edges: positional(checker.getTypeArguments(type))
+					kind: "collection",
+					name: collection,
+					args: Arr.map(checker.getTypeArguments(type), to)
 				}
 			}
 		}
 		if (type.isObjectType()) {
-			const members = Arr.map(
-				checker.getPropertiesOfType(type),
-				(p) =>
-					[
-						`${stableName(p.name)}${(p.flags & SymbolFlags.Optional) === 0 ? "" : "?"}`,
-						to(checker.getTypeOfSymbol(p))
-					] as const
-			)
-			const indexes = Arr.map(
-				checker.getIndexInfosOfType(type),
-				(i) => [`[${checker.typeToString(i.keyType)}]`, to(i.valueType)] as const
-			)
 			return {
-				label: `object, ${checker.getSignaturesOfType(type, 0).length} call signatures`,
-				ordered: true,
-				edges: Arr.sort(
-					[...members, ...indexes],
-					Order.mapInput(Order.String, (edge: readonly [string, number]) => edge[0])
-				)
+				kind: "object",
+				text: checker.typeToString(type),
+				calls: checker.getSignaturesOfType(type, 0).length,
+				members: Arr.map(checker.getPropertiesOfType(type), (p) => ({
+					name: stableName(p.name),
+					optional: (p.flags & SymbolFlags.Optional) !== 0,
+					type: to(checker.getTypeOfSymbol(p))
+				})),
+				indexes: Arr.map(checker.getIndexInfosOfType(type), (i) => ({
+					key: checker.typeToString(i.keyType),
+					type: to(i.valueType)
+				}))
 			}
 		}
-		return { label: `other ${stableName(checker.typeToString(type))}`, ordered: true, edges: [] }
+		return { kind: "other", text: stableName(checker.typeToString(type)) }
 	}
 	for (let type = pending.pop(); type !== undefined; type = pending.pop()) {
 		if (!nodes.has(type.id)) {
@@ -209,6 +236,62 @@ export const recordShapeOf = (engine: string, file: FormattedFile): string => {
 		}
 	}
 	api.close()
+	return { root: root.id, nodes }
+}
+
+/** The elements of a tuple or the type arguments of a collection, by position. */
+const positional = (args: ReadonlyArray<number>) => Arr.map(args, (a, i) => [String(i), a] as const)
+
+/** A type as the shape reads it (see the module's doc): its label, and its edges, unordered for a union's members. */
+const shapeNodeOf = (node: TypeNode): ShapeNode => {
+	switch (node.kind) {
+		case "literal":
+			return { label: `literal ${node.text}`, ordered: true, edges: [] }
+		case "primitive":
+			return { label: `primitive ${node.name}`, ordered: true, edges: [] }
+		case "union":
+		case "intersection": {
+			const mark = node.kind === "union" ? "|" : "&"
+			return {
+				label: node.kind,
+				ordered: false,
+				edges: Arr.map(node.members, (member) => [mark, member] as const)
+			}
+		}
+		case "type parameter":
+			return { label: "type parameter", ordered: true, edges: [] }
+		case "tuple":
+			return {
+				label: `tuple ${node.readonly ? "readonly" : "mutable"} ${Arr.join(Arr.map(node.flags, String), ",")}`,
+				ordered: true,
+				edges: positional(node.elements)
+			}
+		case "collection":
+			return { label: `collection ${node.name}`, ordered: true, edges: positional(node.args) }
+		case "object":
+			return {
+				label: `object, ${node.calls} call signatures`,
+				ordered: true,
+				edges: Arr.sort(
+					[
+						...Arr.map(node.members, (m) => [`${m.name}${m.optional ? "?" : ""}`, m.type] as const),
+						...Arr.map(node.indexes, (i) => [`[${i.key}]`, i.type] as const)
+					],
+					Order.mapInput(Order.String, (edge: readonly [string, number]) => edge[0])
+				)
+			}
+		case "other":
+			return { label: `other ${node.text}`, ordered: true, edges: [] }
+	}
+}
+
+/**
+ * The shape of `file` as the engine at `engine` (its package directory) declares it: the digest of its type's graph,
+ * minimized (see the module's doc).
+ */
+export const recordShapeOf = (engine: string, file: FormattedFile): string => {
+	const graph = typeGraphOf(engine, file)
+	const nodes = new Map(Arr.map([...graph.nodes], ([id, node]) => [id, shapeNodeOf(node)] as const))
 	/** A node's signature under `classOf`: its label and its edges' classes, unordered where its edges are. */
 	const signature = (node: ShapeNode, classOf: ReadonlyMap<number, string>): string => {
 		const edges = Arr.map(node.edges, ([label, at]) => `${label}=${classOf.get(at) ?? ""}`)
@@ -232,5 +315,5 @@ export const recordShapeOf = (engine: string, file: FormattedFile): string => {
 	const quotient = new Set(
 		Arr.map([...nodes], ([id, node]) => `${classOf.get(id) ?? ""}:${signature(node, classOf)}`)
 	)
-	return digestOf(`${classOf.get(root.id) ?? ""}\n${Arr.join(sortedTexts([...quotient]), "\n")}`)
+	return digestOf(`${classOf.get(graph.root) ?? ""}\n${Arr.join(sortedTexts([...quotient]), "\n")}`)
 }

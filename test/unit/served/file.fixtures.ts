@@ -89,6 +89,7 @@ import {
 	pagedLoginGen,
 	type RoleShape
 } from "#test/support/served-login.ts"
+import { undeclaredMembers } from "#test/support/served-members.ts"
 import {
 	editedAt,
 	firstSql,
@@ -349,7 +350,8 @@ const staleNamed = (
 }
 
 /**
- * `file` written and read back as the runtime reads it (see the header): the forms read back are the forms written; the
+ * `file` written and read back as the runtime reads it (see the header): the forms read back are the forms written, each
+ * record holding only members its type declares at its place; the
  * file without the member of its JSON value at `pick`, among all of them, reads back otherwise or not at all; a host's
  * read, in `dir`, loads it; and a stale copy is named at its program. The file read back, whether a member was left out
  * and whether a program was made stale.
@@ -361,6 +363,11 @@ const readsBackWhole = (dir: ScratchDir, file: ServedFile, pick: number, printed
 		const back = ok(servedFile(json), "the served file read back", printed)
 		const differs = runtimeDifference(file, back)
 		assert.equal(differs, undefined, `the file reads back otherwise at ${differs}\n${printed()}`)
+		assert.deepEqual(
+			undeclaredMembers(back),
+			[],
+			`every record the file holds holds only members its type declares at its place (served/forms.ts ServedFile)\n${printed()}`
+		)
 		assert.deepEqual(
 			repeatedShapes(json),
 			[],

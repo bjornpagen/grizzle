@@ -6,6 +6,7 @@ import {
 	claimsKeyOf,
 	entryKeyOf,
 	generatedFieldLaws,
+	headingColumns,
 	type TableRelation
 } from "#compiler/plan/change.ts"
 import {
@@ -100,7 +101,9 @@ const writtenEntries = (
 /**
  * The refusals of a role's artifacts as data (served ServedRefusals), cut to `raisable`, what its writes can raise
  * (program/schema.ts raisableOf): the key-law tables of those constraints, laws and rosters, each of those stored
- * relations' heading, which a refusal's key text decodes through, the query entries the role writes through into them
+ * relations' heading, which a refusal's key text decodes through, each column its name and type (ir/law.ts
+ * headingColumns), never the field's handle, position, description or writing, which no decoding reads and the served
+ * file would hold whole, the query entries the role writes through into them
  * and the relations it writes held to its claims (CheckedSchema claimsMembership), each precheck's refusal naming its
  * entry or relation, the pattern domains its members' parameters `params` are cast to (physical/ddl/domains.ts
  * paramDomainsOf), and `guarded`, the relations its writes' guards read held (write/borrow/plan.ts guardedRelations),
@@ -122,7 +125,7 @@ export const refusalsOf = (
 			rosters: raisable.rosters,
 			generatedEntries: raisable.generatedEntries
 		}),
-		relations: new Map(Arr.map(relations, (r) => [r.name, r.heading] as const)),
+		relations: new Map(Arr.map(relations, (r) => [r.name, headingColumns(r.heading)] as const)),
 		entries: writtenEntries(artifacts, new Set(Arr.map(relations, (r) => r.name))),
 		params: paramDomainsOf(params),
 		unmatched: raisable.unmatched,
