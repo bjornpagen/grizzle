@@ -740,9 +740,10 @@ const tPages: ReadonlyMap<string, RelationPages> = new Map([
 	]
 ])
 
-/** The access method of each index the runs scan: t_b, t_e and g_p B-trees, g_r the GiST index of r. */
+/** The access method of each index the runs scan: t_b, t_e, t_pkey and g_p B-trees, g_r the GiST index of r. */
 const runMethods: IndexMethods = new Map([
 	["t_b", "btree"],
+	["t_pkey", "btree"],
 	["t_e", "btree"],
 	["g_p", "btree"],
 	["g_r", "gist"]
