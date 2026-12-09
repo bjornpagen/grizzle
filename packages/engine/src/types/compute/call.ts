@@ -17,6 +17,7 @@ import type {
 } from "#compiler/types/core/phantom.ts"
 import type { Evidence } from "#compiler/types/evidence/evidence.ts"
 import type { Field, FieldBase, LiteralOf } from "#compiler/types/fields/field.ts"
+import type { ContextsOf, ReadRelationsOf } from "#compiler/types/query/query.ts"
 import type { DeclaredFunction, FunctionType, Row, Rows } from "#compiler/types/schema/function.ts"
 import type { FactOfFields } from "#compiler/types/schema/relation.ts"
 
@@ -79,8 +80,12 @@ export type CallReads<A> = {
  * binding of what its arguments read (CallEvidence). It names no schema of its own: Lv, the levels its rows arguments
  * are written over (CallLevels), each of which is a level of the schema of a rule that matches it (rule.ts
  * RequireLevel), as the builder matches it only over a schema of which the highest of them is a level
- * (query/build/state.ts callSourceValue); a call of value arguments alone, Lv never, is matched anywhere. A call reads
- * no relation.
+ * (query/build/state.ts callSourceValue); a call of value arguments alone, Lv never, is matched anywhere. It reads the
+ * contexts Cx and the relations Rl its rows arguments read (CallContexts, CallRelations), as the engine reads a rows
+ * argument, an import of the rule that matches the call (schema/walk.ts, check/checker.ts #callArgs): a rule over a
+ * role that matches it reads them, so the role declares each context (rule.ts ShownSourceContexts) and holds each
+ * relation (ShownSourceRelations), and a derived relation whose definition matches it reads them; a call of value
+ * arguments alone reads none.
  */
 export interface CallSource<
 	out Head,
@@ -88,20 +93,55 @@ export interface CallSource<
 	out Hc,
 	out Rd,
 	out N extends CallNumbering,
-	out Lv = never
+	out Lv = never,
+	out Cx = never,
+	out Rl = never
 >
 	extends Built, Headed<Hc> {
 	readonly [phantom]?:
 		| {
 				readonly heading: Head
 				readonly sourceParams: SP
-				readonly readsContexts: () => never
+				readonly readsContexts: () => Cx
+				readonly readsRelations: () => Rl
 				readonly reads: Rd
 				readonly evidence: CallEvidence<N>
 				readonly levels: Lv
 		  }
 		| undefined
 }
+
+/**
+ * The rows a call at arguments A delivers, of the heading F, numbered N (CallSource): Fn.rows's, and each field's of
+ * Fn.row's one row (CallFields). Each reads of A what the call reads: the parameters A needs, the origins A reads, the
+ * levels A is written over, and the contexts and relations A reads.
+ */
+export type CalledRows<
+	A,
+	F extends Readonly<Record<string, FieldBase>>,
+	N extends CallNumbering
+> = CallSource<
+	FactOfFields<F>,
+	BindMapParams<A>,
+	F,
+	CallReads<A>,
+	N,
+	CallLevels<A>,
+	CallContexts<A>,
+	CallRelations<A>
+>
+
+/**
+ * The contexts a call's rows arguments read, each query's or bound query's own (query.ts ContextsOf): none of a value
+ * argument, whose term reads no context of its own, the rule that binds it reading any it matches.
+ */
+export type CallContexts<A> = ContextsOf<A[keyof A]>
+
+/**
+ * The relations a call's rows arguments read, by name, as CallContexts reads their contexts (query.ts
+ * ReadRelationsOf).
+ */
+export type CallRelations<A> = ReadRelationsOf<A[keyof A]>
 
 /**
  * The levels a call's rows arguments are written over, each argument's phantom schema as it carries it, Invariant of
@@ -183,14 +223,7 @@ export type CallFields<A, Fields> = {
 	readonly [K in ReadFields<Fields>]: Fields[K] extends Rows<
 		infer F extends Readonly<Record<string, FieldBase>> & Carriers
 	>
-		? CallSource<
-				FactOfFields<F>,
-				BindMapParams<A>,
-				F,
-				CallReads<A>,
-				CallNumberings["field"],
-				CallLevels<A>
-			>
+		? CalledRows<A, F, CallNumberings["field"]>
 		: never
 }
 

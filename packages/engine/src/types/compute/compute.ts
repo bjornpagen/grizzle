@@ -57,12 +57,10 @@ import type {
 import type { Pattern } from "#compiler/scalar/regex/pattern.ts"
 import type {
 	CallArgs,
+	CalledRows,
 	CalledTerm,
 	CallFields,
-	CallLevels,
 	CallNumberings,
-	CallReads,
-	CallSource,
 	ExactCallArgs,
 	RowFunction,
 	RowsFunction,
@@ -70,7 +68,6 @@ import type {
 	ValueFunction
 } from "#compiler/types/compute/call.ts"
 import type {
-	BindMapParams,
 	BooleanTerm,
 	Carriers,
 	ColumnFacts,
@@ -119,7 +116,6 @@ import type {
 } from "#compiler/types/fields/field.ts"
 import type { PatternValidate } from "#compiler/types/fields/regex.ts"
 import type { FunctionType } from "#compiler/types/schema/function.ts"
-import type { FactOfFields } from "#compiler/types/schema/relation.ts"
 import type { TextQuery } from "#compiler/types/search/search.ts"
 import type { Scored } from "#compiler/types/vector/vector.ts"
 
@@ -1887,14 +1883,7 @@ export interface FnApi {
 	>(
 		f: RowsFunction<Args, Fields>,
 		args: A & ExactCallArgs<A, Args>
-	): CallSource<
-		FactOfFields<Fields>,
-		BindMapParams<A>,
-		Fields,
-		CallReads<A>,
-		CallNumberings["declared"],
-		CallLevels<A>
-	>
+	): CalledRows<A, Fields, CallNumberings["declared"]>
 	/**
 	 * The fields of the one row a declared function of one row returns at its arguments, immutable or stable, each
 	 * argument as Fn.rows takes one: each field of the row that holds rows of a heading of values, by its name, a

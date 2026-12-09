@@ -35,6 +35,7 @@ import {
 	Account,
 	AccountNames,
 	AccountTasks,
+	BranchedAccounts,
 	accountIds,
 	accountOrg,
 	accountSeats,
@@ -44,6 +45,8 @@ import {
 	Reports,
 	Session,
 	Task,
+	TaskedAccounts,
+	taskCalled,
 	taskImported,
 	taskNegated,
 	taskOrg,
@@ -87,9 +90,9 @@ import {
  *   role holds it as an entry, typechecks exactly when the engine compiles it for the role;
  * - a program over a role of Reports outside the login, holding Account whole or not and Task whole, as a query entry or
  *   not, matching a derived relation of Reports, which no role holds, typechecks exactly when the engine compiles it for
- *   the role: the role reads the derived relation through the relations its definition reads, each of which it holds,
- *   and so does one whose rule a branch chose, the rule matching the derived relation or one matching contexts alone,
- *   which reads the derived relation whichever branch ran;
+ *   the role: the role reads the derived relation through the relations its definition reads, a call's rows
+ *   argument's and a branch's among them, each of which it holds, and so does one whose rule a branch chose, the rule matching the
+ *   derived relation or one matching contexts alone, which reads the derived relation whichever branch ran;
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
  *   Session, which may leave out a context its entry reads, typechecks exactly when role(...) builds it, refused
  *   exactly where the entry matches a context it does not declare (RoleRefused entryContext);
@@ -122,10 +125,19 @@ import {
  *   level or the case's first role value, typechecks exactly when the engine admits its base: a role is no schema.
  *
  * The places a Task entry reads a context are every place a definition can: a match of Org or of Session, Org under
- * a negation, in an interior stage and through an imported query, or none. Each refusal stands under
- * its directive at its call's line.
+ * a negation, in an interior stage, through an imported query and through a call's rows argument, or none. Each
+ * refusal stands under its directive at its call's line.
  */
-const places = ["none", "org", "session", "negated", "staged", "imported", "whole"] as const
+const places = [
+	"none",
+	"org",
+	"session",
+	"negated",
+	"staged",
+	"imported",
+	"called",
+	"whole"
+] as const
 type Place = (typeof places)[number]
 
 /** Task's entry for each place, by the name the program imports it under: a query entry, or Task whole. */
@@ -136,6 +148,7 @@ const taskEntry: { readonly [P in Place]: readonly [string, EntryValue] } = {
 	negated: ["taskNegated", taskNegated],
 	staged: ["taskStaged", taskStaged],
 	imported: ["taskImported", taskImported],
+	called: ["taskCalled", taskCalled],
 	whole: ["Task", Task]
 }
 
@@ -143,9 +156,10 @@ const derivedNames = ["AccountNames"] as const
 
 /**
  * The derived relations of Reports a role reads through their definitions, each by the name the program imports it
- * under, with the fields its program matches and finds: AccountNames reads Account, and AccountTasks reads Task. Each
- * holds the rule over contexts alone a branched program's other branch chooses, binding the same fields and reading no
- * relation.
+ * under, with the fields its program matches and finds: AccountNames reads Account, AccountTasks reads Task,
+ * TaskedAccounts reads Task through a call's rows argument alone, and BranchedAccounts reads Task through the rule a
+ * branch of its definition chose, the other reading no relation. Each holds the rule over contexts alone a branched
+ * program's other branch chooses, binding the same fields and reading no relation.
  */
 const derivedReads = {
 	AccountNames: {
@@ -157,12 +171,24 @@ const derivedReads = {
 		value: AccountTasks,
 		fields: ["id", "account"],
 		contexts: "r.match(Org, { id }).match(Org, { id: account })"
+	},
+	TaskedAccounts: {
+		value: TaskedAccounts,
+		fields: ["id"],
+		contexts: "r.match(Org, { id })"
+	},
+	BranchedAccounts: {
+		value: BranchedAccounts,
+		fields: ["id"],
+		contexts: "r.match(Org, { id })"
 	}
 } as const
 type DerivedRead = keyof typeof derivedReads
 const derivedReadNames = [
 	"AccountNames",
-	"AccountTasks"
+	"AccountTasks",
+	"TaskedAccounts",
+	"BranchedAccounts"
 ] as const satisfies ReadonlyArray<DerivedRead>
 
 /** How the derived probe's role holds Task: whole, as the query entry that reads no context, or not at all. */

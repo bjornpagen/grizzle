@@ -413,7 +413,8 @@ type ShownSourceRelations<R, K, N> = [K] extends ["relation" | "closed" | "world
 /** The parameters a source contributes to the rule that matches it. */
 type SourceParamsOf<R> = R extends Phantom<{ readonly sourceParams: infer SP }> ? SP : unknown
 /**
- * The contexts a source reads: a context its own name, a query, bound import or interior stage the contexts it reads.
+ * The contexts a source reads: a context its own name, a query, bound import, interior stage or call the contexts it
+ * reads, a call's those its rows arguments read (types/compute/call.ts CallContexts).
  */
 type SourceContexts<R> = R extends AnyContext ? NameOf<R> : ContextsOf<R>
 /** The contexts a list of predicates reads: the negated contexts in any of them. */

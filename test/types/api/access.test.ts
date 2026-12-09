@@ -98,6 +98,18 @@ export const access = agreement(
 				why: "a rule records no relation it matches by name among those it reads, so a definition reading only relations is read through every role: a program over a role lacking the relation the definition matches, which the engine refuses (OutsideRole), typechecks."
 			},
 			{
+				file: "packages/engine/src/types/compute/call.ts",
+				original: "\tCallContexts<A>,\n",
+				replacement: "\tnever,\n",
+				why: "a call reads none of the contexts its rows arguments read, so a role's type admits a query entry matching Org through a call's rows argument alone, which role(...) refuses (entryContext): the stray role at the call typechecks."
+			},
+			{
+				file: "packages/engine/src/types/compute/call.ts",
+				original: "\tCallRelations<A>\n>",
+				replacement: "\tnever\n>",
+				why: "a call reads none of the relations its rows arguments read, so a derived relation whose definition reads Task through a call's rows argument alone is read through every role: a program over a role lacking Task, matching TaskedAccounts, which the engine refuses (OutsideRole), typechecks."
+			},
+			{
 				file: "packages/engine/src/types/query/rule.ts",
 				original: "\treadonly params: Params\n\treadonly readsContexts: () => Cx\n",
 				replacement: "\treadonly params: Params\n\treadonly readsContexts: (read: Cx) => void\n",
@@ -109,7 +121,7 @@ export const access = agreement(
 					"\treadonly readsRelations: () => Rl\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
 				replacement:
 					"\treadonly readsRelations: (read: Rl) => void\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
-				why: "a rule's relations are carried contravariantly, so a rule a branch chose, one matching a derived relation and one matching contexts alone, reads no relation: a program over a role whose rule a branch chose, matching a derived relation whose definition reads a relation the role lacks, which the engine refuses (OutsideRole), typechecks."
+				why: "a rule's relations are carried contravariantly, so a rule a branch chose, one matching Task and one matching noIds's rows, which read no relation, reads none: BranchedAccounts, whose definition is that rule, records no relation, and a program over a role lacking Task matching it, which the engine refuses (OutsideRole), typechecks."
 			},
 			{
 				file: "packages/grizzle/src/adapter/types/layer.ts",

@@ -51,22 +51,19 @@ import { calledFields } from "#compiler/schema/record.ts"
 import { type RegexText, regexField } from "#compiler/text/field.ts"
 import type {
 	CallArgs,
+	CalledRows,
 	CalledTerm,
 	CallFields,
-	CallLevels,
 	CallNumberings,
-	CallReads,
-	CallSource,
 	ExactCallArgs,
 	RowFunction,
 	RowsFunction,
 	ValueCallArgs,
 	ValueFunction
 } from "#compiler/types/compute/call.ts"
-import type { BindMapParams, Carriers, Facts, Headed } from "#compiler/types/core/phantom.ts"
+import type { Carriers, Facts, Headed } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { FunctionType } from "#compiler/types/schema/function.ts"
-import type { FactOfFields } from "#compiler/types/schema/relation.ts"
 
 /**
  * The calls of a declared function (schema/function.ts fn) a query states: Fn.call(f, args), the value of a
@@ -219,14 +216,7 @@ export const callRows = <
 >(
 	f: RowsFunction<Args, Fields>,
 	args: A & ExactCallArgs<A, Args>
-): CallSource<
-	FactOfFields<Fields>,
-	BindMapParams<A>,
-	Fields,
-	CallReads<A>,
-	CallNumberings["declared"],
-	CallLevels<A>
-> => {
+): CalledRows<A, Fields, CallNumberings["declared"]> => {
 	const label = spelling.rowsOf
 	const desc = declaredOf(f, label)
 	const returns = desc.returns

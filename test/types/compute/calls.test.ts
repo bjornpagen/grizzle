@@ -35,16 +35,10 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 			why: "A rule matches a call whatever levels its rows arguments are written over, so a rule over Root or Aside matching a call of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
 		},
 		{
-			file: "packages/engine/src/types/compute/compute.ts",
-			original: '\t\tCallNumberings["declared"],\n\t\tCallLevels<A>\n',
-			replacement: '\t\tCallNumberings["declared"],\n\t\tnever\n',
-			why: "Fn.rows's rows carry no level of their arguments, so they are matched anywhere: a rule over Root or Aside matching Fn.rows of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
-		},
-		{
 			file: "packages/engine/src/types/compute/call.ts",
-			original: '\t\t\t\tCallNumberings["field"],\n\t\t\t\tCallLevels<A>\n',
-			replacement: '\t\t\t\tCallNumberings["field"],\n\t\t\t\tnever\n',
-			why: "Fn.row's fields carry no level of the call's arguments, so they are matched anywhere: a rule over Root matching a field of Fn.row of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
+			original: "\tN,\n\tCallLevels<A>,\n",
+			replacement: "\tN,\n\tnever,\n",
+			why: "A call's rows carry no level of its arguments, so Fn.rows's rows and Fn.row's fields are matched anywhere: a rule over Root or Aside matching Fn.rows of rows over Upper, or over Root a field of Fn.row of them, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
@@ -74,9 +68,9 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
-			original: "\t\t\t\tBindMapParams<A>,\n\t\t\t\tF,\n\t\t\t\tCallReads<A>,\n",
-			replacement: "\t\t\t\tBindMapParams<A>,\n\t\t\t\tCarriers,\n\t\t\t\tCallReads<A>,\n",
-			why: "A field's rows are carried by no heading of their own, so a variable of them is untyped, passes for another roster's id, and that cell's directive is unused; the program fails."
+			original: "\tBindMapParams<A>,\n\tF,\n\tCallReads<A>,\n",
+			replacement: "\tBindMapParams<A>,\n\tCarriers,\n\tCallReads<A>,\n",
+			why: "A call's rows are carried by no heading of their own, so a variable of a field of Fn.row's rows is untyped, passes for another roster's id, and that cell's directive is unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/function.ts",

@@ -1,3 +1,4 @@
+import { Fn } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -5,22 +6,25 @@ import {
 	contained,
 	context,
 	derived,
+	fn,
 	login,
 	on,
 	relation,
 	role,
+	rows,
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { Id } from "#test/support/ids.ts"
+import { Id, idKey } from "#test/support/ids.ts"
 
 /**
  * The values the access agreement (test/support/agreement/access.ts) draws its worlds from, which its generated
  * program imports by name: Work, an account's tasks and its tier, whose seats a closed relation states, each in the
- * unit Entity of its id; Reports, an extension of it holding two derived relations, each stored and read in full by a
- * role that holds Account and Task whole, which no role holds, and each read through a role that holds the relation its
- * definition reads; two contexts, Org, a claimed organisation's id, and Session, a token's subject; Task as a query
+ * unit Entity of its id, and idsOf and noIds, functions of rows of ids; Reports, an extension of it holding four
+ * derived relations, two of them stored and read in full by a role that holds Account and Task whole, which no role
+ * holds, TaskedAccounts reading Task through idsOf's rows argument alone, and BranchedAccounts reading Task through the
+ * rule a branch of its definition chose, each read through a role that holds the relation its definition reads; two contexts, Org, a claimed organisation's id, and Session, a token's subject; Task as a query
  * entry reading a context at every place a definition can, or none; a program over Work matching each context; and two
  * logins the DbConfig agreement (test/support/agreement/dbconfig.ts) configures, one whose role declares no context and
  * one whose role declares Session, which its Task entry reads.
@@ -41,9 +45,45 @@ export const Account = relation(
 	["id"]
 )
 export const Task = relation("Task", { id: Id, account: Id }, ["id"])
+
+/** The rows of ids idsOf takes and returns. */
+const Ids = rows({ id: Id })
+
+/**
+ * The ids its rows argument passes, returned as passed: a function of rows a definition reads relations and contexts
+ * through, its argument's query read as an import of the rule that matches the call.
+ */
+export const idsOf = fn(
+	"idsOf",
+	{
+		calls: [],
+		args: { ids: Ids },
+		returns: Ids,
+		volatility: "immutable",
+		nullInput: "called",
+		language: "sql",
+		body: fn.body`SELECT i.id FROM unnest(ids) AS i`
+	},
+	{ Id: idKey }
+)
+
+/** No ids: a function of rows a definition matches reading no relation, its call of no argument. */
+export const noIds = fn(
+	"noIds",
+	{
+		calls: [],
+		args: {},
+		returns: Ids,
+		volatility: "immutable",
+		nullInput: "called",
+		language: "sql",
+		body: fn.body`SELECT NULL::uuid AS id WHERE false`
+	},
+	{ Id: idKey }
+)
 export const Work = schema(
 	"Work",
-	[Tier, TierInfo, Account, Task],
+	[Tier, TierInfo, Account, Task, idsOf, noIds],
 	[contained(on(Task, "account"), on(Account, "id")), unit("Entity", { id: Id })]
 )
 
@@ -79,7 +119,53 @@ export const AccountTasks = derived(
 		return r.match(Task, { id, account }).find({ id, account })
 	})
 )
-export const Reports = schema.extend([Work], "Reports", [AccountNames, AccountTasks], [])
+
+/** The account of every task, as ids: what TaskedAccounts passes idsOf. */
+const taskAccounts = query(Work).rule((r) => {
+	const { account } = v(Task, "task")
+	return r.match(Task, { account }).find({ id: account })
+})
+
+/**
+ * The accounts some task names, as idsOf returns them: its definition reads Task through the call's rows argument
+ * alone, and a role reads it through Task, whole or as a query entry, as it reads AccountTasks.
+ */
+export const TaskedAccounts = derived(
+	"TaskedAccounts",
+	query(Work).rule((r) => {
+		const called = Fn.rows(idsOf, { ids: taskAccounts })
+		const { id } = v(called, "called")
+		return r.match(called, { id }).find({ id })
+	})
+)
+
+/**
+ * The accounts some task names, or none, as a branch chose: its definition's rule is one matching Task, which runs, or
+ * one matching noIds's rows, which reads no relation, so the definition reads Task whichever branch ran, and a role
+ * reads it through Task, whole or as a query entry, as it reads AccountTasks.
+ */
+/**
+ * Whether BranchedAccounts's definition takes the rule matching Task, as it does: a test of a value the checker does
+ * not decide, the length of Task's name.
+ */
+const matchesTask = Task.name.length > 0
+export const BranchedAccounts = derived(
+	"BranchedAccounts",
+	query(Work).rule((r) => {
+		const { account } = v(Task, "task")
+		return (
+			matchesTask ? r.match(Task, { account }) : r.match(Fn.rows(noIds, {}), { id: account })
+		).find({
+			id: account
+		})
+	})
+)
+export const Reports = schema.extend(
+	[Work],
+	"Reports",
+	[AccountNames, AccountTasks, TaskedAccounts, BranchedAccounts],
+	[]
+)
 
 /** A program over the extension matching a derived relation of it, which a full role of the extension runs. */
 export const accountTasks = query(Reports).rule((r) => {
@@ -142,6 +228,16 @@ export const taskStaged = query(Work).rule((r) => {
 export const taskImported = query(Work).rule((r) => {
 	const { id, account } = v(Task, "task")
 	return r.match(Task, { id, account }).match(orgAccounts, { id: account }).find({ id, account })
+})
+
+/**
+ * Task as a query entry reading Org through a call's rows argument: the claimed organisation's accounts, as idsOf
+ * returns them.
+ */
+export const taskCalled = query(Work).rule((r) => {
+	const accounts = Fn.rows(idsOf, { ids: orgAccounts })
+	const { id, account } = v(Task, "task")
+	return r.match(Task, { id, account }).match(accounts, { id: account }).find({ id, account })
 })
 
 /** A role of Work reading no context, and the login that holds it. */
