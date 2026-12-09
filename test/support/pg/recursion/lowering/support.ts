@@ -4,8 +4,6 @@ import { Array as Arr, Data, Effect, Formatter, Record as Rec } from "effect"
 import { planNodeTypes } from "#bench/harness/explain.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
-import { ParamId } from "#compiler/core/ids.ts"
-import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
 import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import type { OperandBody, OperandSelect } from "#compiler/sql/ast.ts"
@@ -30,17 +28,10 @@ import {
 	factSet,
 	inputText,
 	type Lowering,
-	type LoweringInput
+	type LoweringInput,
+	loweringInput
 } from "#test/support/oracle/runner.ts"
 import { OracleSeat, type Refusal, staged } from "#test/support/oracle/seat.ts"
-
-/** The parameter declarations of a case's query, for the lowering's typed placeholders. */
-const caseParams = (c: QueryCase): ReadonlyArray<ParamDecl> =>
-	Arr.map(Rec.toEntries(c.query.params), ([id, p]): ParamDecl =>
-		p.kind === "scalar"
-			? { id: ParamId(id), name: id, kind: "scalar", type: p.type }
-			: { id: ParamId(id), name: id, kind: "relation", heading: p.heading }
-	)
 
 const literalKey = (row: ReadonlyArray<unknown>): string => Formatter.format(row)
 
@@ -74,15 +65,16 @@ export const withEncodedParams = <C extends QueryCase>(c: C): C => {
 	return { ...c, query: { ...c.query, params } }
 }
 
-export const lowerCase = (
-	c: QueryCase,
-	names: LoweringInput["names"]
-): Result.Result<OptimizedProgram, CompileError> =>
-	lowerAligned({ dag: c.query.dag, params: caseParams(c) }, "query", {
+export const lowerCase = ({
+	query,
+	schema,
+	names
+}: LoweringInput): Result.Result<OptimizedProgram, CompileError> =>
+	lowerAligned(query, "query", {
 		binding: costChosen,
 		names,
 		context: "snapshot",
-		catalog: genCatalog(c.schema)
+		catalog: genCatalog(schema)
 	})
 
 /**
@@ -98,7 +90,7 @@ export const lowerCase = (
 export const optimizedLowering = (name: string): Lowering => ({
 	kind: "lowering",
 	name,
-	lower: ({ case: c, names }) => lowerCase(c, names)
+	lower: lowerCase
 })
 
 /** A statement of explainMain's reading that PostgreSQL refused, at its stage. */
@@ -129,7 +121,7 @@ export const explainMain = (c: QueryCase, lowering: Lowering) =>
 		if (!facts.ok) {
 			return yield* Effect.die(new Error(facts.error.message))
 		}
-		const lowered = lowering.lower({ case: c, names: plan.installation.names })
+		const lowered = lowering.lower(loweringInput(c, plan.installation.names))
 		if (!lowered.ok) {
 			return yield* Effect.die(new Error(lowered.error.message))
 		}
@@ -223,6 +215,6 @@ export const feedbackUnionAll = (
 export const optimizedFeedbackUnionAll: Lowering = {
 	kind: "lowering",
 	name: "mutant optimized feedback UNION ALL",
-	lower: ({ case: c, names }) =>
-		Result.flatMap(lowerCase(c, names), (p) => Result.map(feedbackUnionAll(p), (m) => m.program))
+	lower: (input) =>
+		Result.flatMap(lowerCase(input), (p) => Result.map(feedbackUnionAll(p), (m) => m.program))
 }

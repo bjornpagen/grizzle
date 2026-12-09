@@ -20,6 +20,7 @@ import { programAsts } from "#test/support/compile.ts"
 import { featureCount, shapeOf } from "#test/support/kernel/shape.ts"
 import {
 	conservative,
+	loweringInput,
 	printOutcome,
 	reference,
 	runLabelledOracle
@@ -264,7 +265,7 @@ export const counterShapesThroughTheOptimizedLoweringEachLowersToTheRecursiveCTE
 					Effect.provideService(
 						Effect.gen(function* () {
 							const counted = caseOf("Counter", counterOf(k), { start: vertexId(k.start) }, k.graph)
-							const u = lowerCase(counted, names)
+							const u = lowerCase(loweringInput(counted, names))
 							if (!u.ok) {
 								return assert.fail(`the counter is refused: ${u.error.message}`)
 							}

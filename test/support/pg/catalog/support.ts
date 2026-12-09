@@ -24,7 +24,6 @@ import { catalogDispatch } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import type { QueryDesc } from "#test/support/fixtures/ir/desc.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
-import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import { type GenSchema, schemaDesc } from "#test/support/oracle/gen/schema.ts"
 import { type LabelledCase, type Lowering, sentConservative } from "#test/support/oracle/runner.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
@@ -238,9 +237,9 @@ export const catalogLowering = (
 		kind: "lowering",
 		name: "catalog",
 		last: () => defined(results.at(-1), "a catalog rewrite ran"),
-		lower: ({ case: c, names }) =>
+		lower: ({ query, names }) =>
 			Result.flatMap(
-				rewriteCatalog(c.query.dag, options),
+				rewriteCatalog(query.dag, options),
 				(rewritten): Result.Result<PartedStatement, CompileError> => {
 					results.push(rewritten)
 					return Result.flatMap(
@@ -251,7 +250,7 @@ export const catalogLowering = (
 									unnarrowed,
 									{
 										names,
-										params: genParamDecls(c.query),
+										params: query.params,
 										subject: { kind: "query" }
 									},
 									catalogDispatch,

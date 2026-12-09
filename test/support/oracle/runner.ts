@@ -55,7 +55,7 @@ import { type Codebook, codecOf, codeOf, type RosterCodec } from "#compiler/ir/c
 import { decimalPayload } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import type { ParamDecl } from "#compiler/ir/products.ts"
+import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
@@ -90,7 +90,7 @@ import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { type SpelledValue, typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
 import type { StoredRow } from "#test/support/oracle/gen/facts.ts"
 import { printQueryCase } from "#test/support/oracle/gen/print.ts"
-import { genParamDecls } from "#test/support/oracle/gen/query.ts"
+import { genLogicalQuery, genParamDecls } from "#test/support/oracle/gen/query.ts"
 import {
 	CurrentRestorage,
 	permuted,
@@ -160,11 +160,22 @@ export interface LabelledCase extends QueryCase {
 	readonly label: string
 }
 
-/** What a lowering lowers: a case, under the physical names of its installation. */
+/**
+ * What a lowering lowers: a case's query (its DAG and its declared parameters, never their values), its schema, and
+ * the physical names of its installation; never the case's facts, which only the reading that runs a program holds.
+ */
 export interface LoweringInput {
-	readonly case: QueryCase
+	readonly query: LogicalQuery
+	readonly schema: GenSchema
 	readonly names: PhysicalNames
 }
+
+/** A case's lowering input under `names`: its query as declared, its schema, and the names. */
+export const loweringInput = (c: QueryCase, names: PhysicalNames): LoweringInput => ({
+	query: genLogicalQuery(c.query),
+	schema: c.schema,
+	names
+})
 
 /**
  * A way to lower a case's query: the conservative lowering, an optimized one, or a mutant of the conservative, each a
@@ -192,13 +203,13 @@ export const reference: ReferenceSide = { kind: "reference", name: "reference" }
  * relation. Every statement it emits passes the kernel's structural audit (oracle/verify checkedStatements).
  */
 export const conservativeProgram = ({
-	case: c,
+	query,
 	names
 }: LoweringInput): Engine.Result<ConservativeProgram, CompileError> =>
 	Engine.map(
-		lowerConservative(conservativeInput(c.query), {
+		lowerConservative(conservativeInput(query), {
 			names,
-			params: genParamDecls(c.query),
+			params: query.params,
 			subject: { kind: "query" }
 		}),
 		(program) => {
@@ -830,7 +841,7 @@ const lowerSide = (
 	names: PhysicalNames
 ): Effect.Effect<PartedStatement, OracleFailure> =>
 	Effect.try({
-		try: () => lowering.lower({ case: c, names }),
+		try: () => lowering.lower(loweringInput(c, names)),
 		catch: (e) => sideFailed(lowering.name, "lower", messageOf(e))
 	}).pipe(
 		Effect.flatMap((r) =>

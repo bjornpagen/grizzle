@@ -38,7 +38,7 @@ import {
 	type TypedLiteral,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import type { ParamDecl } from "#compiler/ir/products.ts"
+import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
 import {
 	type AggregateSpec,
 	type CompletedOrder,
@@ -692,6 +692,12 @@ export const genParamDecls = (q: GenQuery): ReadonlyArray<ParamDecl> =>
 				? { id: ParamId(name), name, kind: "scalar", type: p.type }
 				: { id: ParamId(name), name, kind: "relation", heading: p.heading }
 	)
+
+/** A generated query as the compiler takes it: its DAG and its declared parameters (genParamDecls), never their values. */
+export const genLogicalQuery = (q: GenQuery): LogicalQuery => ({
+	dag: q.dag,
+	params: genParamDecls(q)
+})
 
 const bindGen: Gen<BindSketch> = (source) => ({
 	mode: source.draw(int(0, 9)),

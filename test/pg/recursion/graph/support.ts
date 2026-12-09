@@ -8,7 +8,6 @@ import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type DeclaredParamSlot, flight } from "#compiler/lower/conservative/types.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
@@ -328,23 +327,17 @@ export const tableRowsRead = (root: PlanNode, table: string): number =>
 			sum + rowsOverLoops(n) + (n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck) * n.actualLoops
 	)
 
-/** The checked query of a generated case, as the optimized pipeline takes it. */
-export const logicalOf = (c: QueryCase): LogicalQuery => ({
-	dag: c.query.dag,
-	params: genParamDecls(c.query)
-})
-
 /** The optimized lowering of a case in an evidence context, each program's features handed to `note`. */
 export const optimizedLoweringWith = (note: Note, context: TemplateContext): Lowering => ({
 	kind: "lowering",
 	name: `optimized (${context})`,
-	lower: ({ case: c, names }) =>
+	lower: ({ query, schema, names }) =>
 		Result.map(
-			lowerAligned(logicalOf(c), "query", {
+			lowerAligned(query, "query", {
 				binding: costChosen,
 				names,
 				context,
-				catalog: genCatalog(c.schema)
+				catalog: genCatalog(schema)
 			}),
 			(p) => {
 				note(optimizedFeatures(p))

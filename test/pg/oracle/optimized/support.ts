@@ -78,6 +78,7 @@ import {
 	caseInstallation,
 	factSet,
 	type Lowering,
+	loweringInput,
 	type NoParamValue,
 	printOracleCase,
 	PropertyFailed,
@@ -899,7 +900,7 @@ const runDifferential = (
 		for (const lowering of options.others) {
 			others.push({
 				lowering,
-				program: yield* lowerSide(lowering.name, () => lowering.lower({ case: c, names }))
+				program: yield* lowerSide(lowering.name, () => lowering.lower(loweringInput(c, names)))
 			})
 		}
 		const isOrdered = (root: RelNode) => root.kind === "OrderedResult"

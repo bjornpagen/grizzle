@@ -21,7 +21,6 @@ import {
 } from "#test/pg/recursion/graph/r37.fixtures.ts"
 import {
 	inInstalledCase,
-	logicalOf,
 	rowsOverLoops,
 	statementParams,
 	tableRowsRead
@@ -39,8 +38,8 @@ import {
 } from "#test/support/advice.ts"
 import { lowerAligned } from "#test/support/compile.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
-import { everyRow } from "#test/support/oracle/install/capture.ts"
-import { runProgram, sentConservative } from "#test/support/oracle/runner.ts"
+import { genLogicalQuery } from "#test/support/oracle/gen/query.ts"
+import { everyDelivered, runProgram, sentConservative } from "#test/support/oracle/runner.ts"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -102,7 +101,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 							yield* inInstalledCase(c, schema, (session, plan, load) =>
 								Effect.gen(function* () {
 									const installation = plan.installation
-									const optimized = lowerAligned(logicalOf(c), "query", {
+									const optimized = lowerAligned(genLogicalQuery(c.query), "query", {
 										binding: {
 											kind: "advised",
 											scope: new AdviceScope(),
@@ -113,9 +112,9 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 										catalog: installedCatalog(installation)
 									})
 									const baseline = Result.flatMap(
-										lowerConservative(conservativeInput(logicalOf(c)), {
+										lowerConservative(conservativeInput(genLogicalQuery(c.query)), {
 											names: installation.names,
-											params: logicalOf(c).params,
+											params: genLogicalQuery(c.query).params,
 											subject: { kind: "query" }
 										}),
 										sentConservative
@@ -144,7 +143,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 									)
 									/** The rows a program delivers for its attachment part, run in full. */
 									const delivered = (program: PartedStatement, side: string) =>
-										Effect.map(runProgram(session, c, program, side, everyRow), (run) => {
+										Effect.map(runProgram(session, c, program, side, everyDelivered), (run) => {
 											const index = Option.getOrThrowWith(
 												Arr.findFirstIndex(
 													flight(program.roots),

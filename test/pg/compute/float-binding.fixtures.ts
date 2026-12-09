@@ -47,6 +47,7 @@ import {
 	factSet,
 	type LabelledCase,
 	type Lowering,
+	loweringInput,
 	reference,
 	type RunnerSide
 } from "#test/support/oracle/runner.ts"
@@ -538,7 +539,7 @@ export const subplansOf = (
 			if (!facts.ok) {
 				return yield* Effect.die(new Error(facts.error.message))
 			}
-			const lowered = lowering.lower({ case: c, names: plan.installation.names })
+			const lowered = lowering.lower(loweringInput(c, plan.installation.names))
 			if (!lowered.ok) {
 				return yield* Effect.die(new Error(lowered.error.message))
 			}

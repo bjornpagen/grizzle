@@ -6,13 +6,13 @@ import type { Budget, Case, Kill, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
+import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { type ConservativeProgram, conservativeInput } from "#compiler/lower/conservative/types.ts"
 import type { OperandBody, OperandSelect, SelectCore } from "#compiler/sql/ast.ts"
 import { setQueryOf } from "#compiler/sql/build.ts"
 import { canonicalRows, rawRowKey, repeatsOn, rowMultiset } from "#test/support/oracle/compare.ts"
-import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import {
 	type RecursionMutation,
@@ -117,16 +117,16 @@ export const recursiveEquivalence = <C extends RecursiveCase>(
 	)
 
 /** The conservative lowering of another root of the case's DAG. */
-const atRoot = (name: string, root: (c: QueryCase) => RelNode): Lowering => ({
+const atRoot = (name: string, root: (query: LogicalQuery) => RelNode): Lowering => ({
 	kind: "lowering",
 	name,
-	lower: ({ case: c, names }) =>
+	lower: ({ query, names }) =>
 		Result.flatMap(
 			lowerConservative(
-				{ dag: c.query.dag, narrowing: unnarrowed, root: root(c) },
+				{ dag: query.dag, narrowing: unnarrowed, root: root(query) },
 				{
 					names,
-					params: genParamDecls(c.query),
+					params: query.params,
 					subject: { kind: "query" }
 				}
 			),
@@ -135,8 +135,8 @@ const atRoot = (name: string, root: (c: QueryCase) => RelNode): Lowering => ({
 })
 
 /** The second root of a fixed-length case: the same answer through a bounded recursive relation. */
-export const recursiveForm: Lowering = atRoot("recursive CTE", (c) => {
-	const root = c.query.dag.roots[1]
+export const recursiveForm: Lowering = atRoot("recursive CTE", (query) => {
+	const root = query.dag.roots[1]
 	if (root === undefined) {
 		throw new Error("a fixed-length case carries its recursive form as the second root")
 	}
@@ -231,7 +231,7 @@ export const feedbackUnionAllMutant: Lowering = {
 	name: "mutant feedback UNION ALL",
 	lower: (input) =>
 		Result.flatMap(conservativeProgram(input), (p) =>
-			Result.flatMap(mutants.V6.mutate(p, input.case), (plain) =>
+			Result.flatMap(mutants.V6.mutate(p, input.query.dag), (plain) =>
 				Result.flatMap(recursionMutant(plain.program, false), (m) => sentConservative(m.program))
 			)
 		)

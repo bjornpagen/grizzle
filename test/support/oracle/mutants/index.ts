@@ -8,6 +8,7 @@ import type { Mutant } from "#test/support/oracle/mutants/mutants.ts"
 import {
 	conservativeProgram,
 	type Lowering,
+	loweringInput,
 	sentConservative
 } from "#test/support/oracle/runner.ts"
 
@@ -22,7 +23,7 @@ export const mutantLowering = (mutant: Mutant): Lowering => ({
 	name: `mutant ${mutant.id}`,
 	lower: (input) =>
 		Result.flatMap(conservativeProgram(input), (program) =>
-			Result.flatMap(mutant.mutate(program, input.case), (m) => sentConservative(m.program))
+			Result.flatMap(mutant.mutate(program, input.query.dag), (m) => sentConservative(m.program))
 		)
 })
 
@@ -52,11 +53,11 @@ const declaredNames = (c: QueryCase): PhysicalNames =>
 	standInNames(c.schema.name, schemaCodes(c.schema))
 
 export const mutationSites = (mutant: Mutant, c: QueryCase): MutationSites => {
-	const program = conservativeProgram({ case: c, names: declaredNames(c) })
+	const program = conservativeProgram(loweringInput(c, declaredNames(c)))
 	if (!program.ok) {
 		return refusedBy("lower", program.error)
 	}
-	const mutated = mutant.mutate(program.value, c)
+	const mutated = mutant.mutate(program.value, c.query.dag)
 	return mutated.ok
 		? { kind: "sites", sites: mutated.value.sites }
 		: refusedBy("mutate", mutated.error)

@@ -7,17 +7,18 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
-import { logicalOf, publicCase } from "#test/pg/recursion/graph/support.ts"
+import { publicCase } from "#test/pg/recursion/graph/support.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { lowerAligned } from "#test/support/compile.ts"
 import { ownedSchemaFixture } from "#test/support/evidence.ts"
 import { standInNames } from "#test/support/kernel/naming.ts"
-import type { QueryCase } from "#test/support/oracle/gen/case.ts"
+import { genLogicalQuery } from "#test/support/oracle/gen/query.ts"
 import type { GenContainment } from "#test/support/oracle/gen/schema.ts"
 import type { LabelledCase, Lowering } from "#test/support/oracle/runner.ts"
 
@@ -159,14 +160,14 @@ const Existing = query(Network).recursive("Existing", {
 	]
 })
 
-/** A case's optimized lowering in `context`, under `names` and the network's deferred catalog. */
-const optimized = (c: QueryCase, names: PhysicalNames, context: TemplateContext) =>
-	lowerAligned(logicalOf(c), "query", { binding: costChosen, names, context, catalog })
+/** A query's optimized lowering in `context`, under `names` and the network's deferred catalog. */
+const optimized = (logical: LogicalQuery, names: PhysicalNames, context: TemplateContext) =>
+	lowerAligned(logical, "query", { binding: costChosen, names, context, catalog })
 
 export const optimizedIn = (context: TemplateContext): Lowering => ({
 	kind: "lowering",
 	name: `optimized (${context})`,
-	lower: ({ case: c, names }) => optimized(c, names, context)
+	lower: (input) => optimized(input.query, input.names, context)
 })
 
 /** The rules a case's optimized lowering certifies in `context`, under its schema's stand-in names. */
@@ -176,7 +177,7 @@ export const certifiedIn = (
 ): ReadonlyArray<CertificateRule> =>
 	Arr.map(
 		succeeded(
-			optimized(c, standInNames(c.schema.name, emptyCodebook), context),
+			optimized(genLogicalQuery(c.query), standInNames(c.schema.name, emptyCodebook), context),
 			`${c.label}: its lowering`
 		).certificates,
 		(x) => x.rule

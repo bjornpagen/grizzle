@@ -14,6 +14,7 @@ import {
 	vertexKinds
 } from "#test/support/oracle/gen/recursive.ts"
 import { schemaCodes } from "#test/support/oracle/gen/schema.ts"
+import { loweringInput } from "#test/support/oracle/runner.ts"
 import {
 	feedbackUnionAll,
 	lowerCase,
@@ -76,7 +77,7 @@ const siteNames = (c: RecursiveCase): PhysicalNames => standInNames("Graph", sch
  * consumer node).
  */
 export const sites = (c: RecursiveCase) => {
-	const program = lowerCase(c, siteNames(c))
+	const program = lowerCase(loweringInput(c, siteNames(c)))
 	if (!program.ok) {
 		throw new Error(program.error.message)
 	}

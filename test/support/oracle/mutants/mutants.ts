@@ -30,7 +30,6 @@ import {
 	withAmong,
 	withArms
 } from "#compiler/sql/build.ts"
-import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { opMeaning } from "#test/support/oracle/gen/ops.ts"
 import {
 	aliasOrigins,
@@ -60,10 +59,10 @@ export interface Mutant {
 	readonly valid: boolean
 	/** The check the mutant stands for. */
 	readonly check: string
-	/** The mutated program of a case. */
+	/** The mutated program of a case's query, its DAG `dag`. */
 	readonly mutate: (
 		program: ConservativeProgram,
-		c: QueryCase
+		dag: RelDag
 	) => Result.Result<Mutation, CompileError>
 }
 
@@ -444,40 +443,40 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "V1",
 		valid: true,
 		check: "Retain base key",
-		mutate: (program, c) =>
-			byVisitor(
-				dropDistinct(immediate(c.query.dag, (n, derived) => isScanLike(n) && derived.length > 0))
-			)(program)
+		mutate: (program, dag) =>
+			byVisitor(dropDistinct(immediate(dag, (n, derived) => isScanLike(n) && derived.length > 0)))(
+				program
+			)
 	},
 	V2: {
 		id: "V2",
 		valid: true,
 		check: "Retain both join keys",
-		mutate: (program, c) =>
-			byVisitor(
-				dropDistinct(immediate(c.query.dag, (n, derived) => isJoin(n) && derived.length > 0))
-			)(program)
+		mutate: (program, dag) =>
+			byVisitor(dropDistinct(immediate(dag, (n, derived) => isJoin(n) && derived.length > 0)))(
+				program
+			)
 	},
 	V3: {
 		id: "V3",
 		valid: true,
 		check: "Replace witness fanout with EXISTS",
-		mutate: (program, c) => byVisitor(witnessVisitor(immediate(c.query.dag, neverDrops)))(program)
+		mutate: (program, dag) => byVisitor(witnessVisitor(immediate(dag, neverDrops)))(program)
 	},
 	V5: {
 		id: "V5",
 		valid: true,
 		check: "Nonrecursive union with retained disjoint arm tags",
-		mutate: (program, c) => byVisitor(toUnionAll(c.query.dag, (u) => hasDisjointTags(u)))(program)
+		mutate: (program, dag) => byVisitor(toUnionAll(dag, (u) => hasDisjointTags(u)))(program)
 	},
 	V6: {
 		id: "V6",
 		valid: true,
 		check: "Recursive UNION with plain seed and step SELECTs",
-		mutate: (program, c) =>
+		mutate: (program, dag) =>
 			byVisitor(
 				recursiveVisitor(
-					c.query.dag,
+					dag,
 					() => true,
 					(terms) => {
 						if (terms.body.kind !== "setOp") {
@@ -503,10 +502,10 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "I1",
 		valid: false,
 		check: "Drop base key",
-		mutate: (program, c) =>
+		mutate: (program, dag) =>
 			byVisitor(
 				dropDistinct(
-					immediate(c.query.dag, (n, derived) => n.kind === "ProjectSet" && derived.length === 0)
+					immediate(dag, (n, derived) => n.kind === "ProjectSet" && derived.length === 0)
 				)
 			)(program)
 	},
@@ -514,19 +513,19 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "I2",
 		valid: false,
 		check: "Keep only parent through fanout",
-		mutate: (program, c) =>
-			byVisitor(
-				dropDistinct(immediate(c.query.dag, (n, derived) => isJoin(n) && derived.length === 0))
-			)(program)
+		mutate: (program, dag) =>
+			byVisitor(dropDistinct(immediate(dag, (n, derived) => isJoin(n) && derived.length === 0)))(
+				program
+			)
 	},
 	I3: {
 		id: "I3",
 		valid: false,
 		check: "scalar noninjective key expression",
-		mutate: (program, c) => {
-			const strict = immediate(c.query.dag, neverDrops)
+		mutate: (program, dag) => {
+			const strict = immediate(dag, neverDrops)
 			const loose = new KeyAnalysis(
-				c.query.dag,
+				dag,
 				{ ...immediateKeys, expressionsRetain: true },
 				(n, derived) =>
 					n.kind === "ProjectSet" && derived.length > 0 && strict.derived(n).length === 0
@@ -538,11 +537,11 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "I5",
 		valid: false,
 		check: "Project away group keys with equal aggregate outputs",
-		mutate: (program, c) =>
+		mutate: (program, dag) =>
 			byVisitor(
 				dropDistinct(
 					immediate(
-						c.query.dag,
+						dag,
 						(n, derived) =>
 							n.kind === "ProjectSet" && n.input.kind === "Group" && derived.length === 0
 					)
@@ -553,7 +552,7 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "I6",
 		valid: false,
 		check: "Disjoint source IDs projected to equal values",
-		mutate: (program, c) => byVisitor(toUnionAll(c.query.dag, (u) => !hasDisjointTags(u)))(program)
+		mutate: (program, dag) => byVisitor(toUnionAll(dag, (u) => !hasDisjointTags(u)))(program)
 	},
 	I7: {
 		id: "I7",
@@ -565,10 +564,10 @@ export const mutants: Readonly<Record<MutantId, Mutant>> = {
 		id: "I8",
 		valid: false,
 		check: "Change recursive diamond closure to UNION ALL",
-		mutate: (program, c) =>
+		mutate: (program, dag) =>
 			byVisitor(
 				recursiveVisitor(
-					c.query.dag,
+					dag,
 					(r) => isAcyclicClosure(r),
 					(terms) =>
 						terms.body.kind === "setOp"

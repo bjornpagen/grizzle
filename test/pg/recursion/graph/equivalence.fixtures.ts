@@ -21,7 +21,6 @@ import {
 } from "#test/pg/recursion/graph/support.ts"
 import { lowerAligned } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
-import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import {
 	defaultRecursiveLimits,
 	graphShapes,
@@ -280,19 +279,19 @@ export const agreeOn = (population: Population) =>
 export const optimizedAt = (note: Note, which: 0 | 1): Lowering => ({
 	kind: "lowering",
 	name: which === 0 ? "optimized joins" : "optimized recursive CTE",
-	lower: ({ case: c, names }) => {
-		const root = c.query.dag.roots[which]
+	lower: ({ query, schema, names }) => {
+		const root = query.dag.roots[which]
 		if (root === undefined) {
 			throw new Error("a fixed-length case carries two roots")
 		}
 		/** The query's root first, the other root after it. */
-		const dag = rooted([root, ...Arr.filter(c.query.dag.roots, (r) => r !== root)])
+		const dag = rooted([root, ...Arr.filter(query.dag.roots, (r) => r !== root)])
 		return Result.map(
-			lowerAligned({ dag, params: genParamDecls(c.query) }, "query", {
+			lowerAligned({ dag, params: query.params }, "query", {
 				binding: costChosen,
 				names,
 				context: "snapshot",
-				catalog: genCatalog(c.schema)
+				catalog: genCatalog(schema)
 			}),
 			(p) => {
 				note(optimizedFeatures(p))
