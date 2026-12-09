@@ -222,7 +222,7 @@ const validatedOf = (diagnosis: Diagnosis): readonly Diagnostic[] => [
  * diagnostics so far in diagnostic order, and the resolution and its spec-text findings when no document refusal
  * stopped it. `generate` and `validate` both read it, so the two agree stage for stage.
  */
-export type FrontEnd =
+type FrontEnd =
 	| Readonly<{ kind: "refused"; diagnostics: readonly Diagnostic[] }>
 	| Readonly<{
 			checked: readonly Diagnostic[]
@@ -300,9 +300,7 @@ const pathItemSite = regex("^/paths/[^/]+$", "u")
  * is refused at element scope. Assembly and the spec-text checks walk the entry's sites only, so
  * without this its operations would be left out with no diagnostic.
  */
-export const otherDocumentPathItems = (
-	resolution: Resolution
-): Effect.Effect<readonly Diagnostic[]> => {
+const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly Diagnostic[]> => {
 	const openapi = Option.getOrElse(
 		declaredOpenapi(resolution.value),
 		() => patchVersion[resolution.line]

@@ -51,7 +51,7 @@ const messages = {
 } as const
 
 /** A `--document` value with no `=`, so no `<uri>=<path>` pair. */
-export class PairWithoutPath extends Data.TaggedError("PairWithoutPath")<{
+class PairWithoutPath extends Data.TaggedError("PairWithoutPath")<{
 	readonly value: string
 }> {
 	override get message(): string {
@@ -124,7 +124,7 @@ const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal,
  * The entry the set is made beside: its retrieval URI, and the file it is read from, none when it is read from
  * standard input.
  */
-export interface SetEntry {
+interface SetEntry {
 	readonly document: DocumentUri
 	readonly file: Option.Option<string>
 }

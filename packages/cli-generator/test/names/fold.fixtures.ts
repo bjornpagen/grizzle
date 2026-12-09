@@ -209,8 +209,9 @@ const foldedOf = (c: FoldCase): Answer => {
 				})
 		})
 	}
-	const folded: Result.Result<Folded<string>, EmptyFold> =
-		c.fold === "kebab" ? foldKebab(input) : foldIdentifier(input, c.fold)
+	const folded: Result.Result<Folded<string>, EmptyFold> = c.fold === "kebab"
+		? foldKebab(input)
+		: foldIdentifier(input, c.fold)
 	return Result.match(folded, {
 		onSuccess: (success): Answer => ({
 			kind: "named",

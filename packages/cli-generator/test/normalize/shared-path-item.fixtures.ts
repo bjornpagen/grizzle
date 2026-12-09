@@ -1,7 +1,15 @@
 /** What the property of shared-path-item.test.ts reads: documents whose paths share one path item, and their operations. */
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { array, boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	constant,
+	type FiniteSpace,
+	finite,
+	type Gen,
+	oneOf
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
 import { documentAt, normalizedAt, token } from "#test/support/normalizing.ts"
@@ -35,13 +43,13 @@ const parameter: Gen<ParameterSketch> = (source) => ({
 	required: boolean(source)
 })
 
-/** Path items reach components from 3.1 on. */
-export const sharedSpace: Gen<SharedSketch> = (source) => ({
+/** Path items reach components from 3.1 on: every line, path list, in-place choice and parameter list once. */
+export const sharedSpace: FiniteSpace<SharedSketch> = finite((source) => ({
 	line: oneOf([constant<SpecLine>("3.1"), constant<SpecLine>("3.2")])(source),
 	paths: oneOf([constant(["/a", "/b"]), constant(["/a", "/b", "/c"])])(source),
 	inPlace: boolean(source),
 	parameters: array(parameter, { min: 0, max: 2 })(source)
-})
+}))
 
 const itemJson = (sketch: SharedSketch): Json => ({
 	get: {
