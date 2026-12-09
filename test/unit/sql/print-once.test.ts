@@ -118,8 +118,8 @@ export const everyCteAStatementReadsOnceIsPrintedInPlaceExactlyWherePostgreSQLWo
 			{
 				file: "packages/engine/src/sql/print-once.ts",
 				original:
-					"\tconst nested = transformStatement(statement, { ...identityHooks, select: queryPrintedOnce })\n",
-				replacement: "\tconst nested = statement\n",
+					"\t\tconst nested = transformStatement(narrowedStatement(current), {\n\t\t\t...identityHooks,\n\t\t\tselect: queryPrintedOnce\n\t\t})\n",
+				replacement: "\t\tconst nested = narrowedStatement(current)\n",
 				why: "No CTE printed in place: every single-use CTE left to PostgreSQL's walk of the whole statement, which the invariant refuses."
 			}
 		]

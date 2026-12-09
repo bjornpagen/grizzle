@@ -96,7 +96,12 @@ export const amongStatementOf = (c: AmongCase): Select => {
 	return select(
 		withAmong(
 			keyedSet(
-				[target(col("s1", "k")), target(col("d", "a"))],
+				[
+					target(col("s1", "k")),
+					target(col("d", "a")),
+					target(col("d", "b")),
+					target(col("d", "f"))
+				],
 				[table("app", "s", "s1"), derived(step, "d", true)],
 				undefined,
 				"a read of S beside its step's rows of T"

@@ -13,6 +13,12 @@ import type {
 	With
 } from "#compiler/sql/ast.ts"
 import {
+	assertBlockNarrowed,
+	assertNarrowed,
+	narrowedBlock,
+	narrowedStatement
+} from "#compiler/sql/narrow.ts"
+import {
 	assertBlockPulledUp,
 	assertPulledUp,
 	pulledUpBlock,
@@ -196,14 +202,35 @@ export const printedOnce = (statement: SqlStatement): SqlStatement => {
 		return known
 	}
 	assertScoped(statement)
-	const nested = transformStatement(statement, { ...identityHooks, select: queryPrintedOnce })
-	const printed = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)
+	const printed = printedForm(statement)
 	if (printed !== statement) {
 		assertPrintedOnce(printed)
 		assertPulledUp(printed)
+		assertNarrowed(printed)
 	}
 	printedStatements.set(statement, printed)
 	return printed
+}
+
+/**
+ * A statement printed narrow (sql/narrow.ts), once and pulled up, round after round until a round changes nothing: each
+ * law's rewrite may leave work for another, a column dropped leaving a sub-query simple or a CTE read once, and a
+ * sub-query flattened or a CTE printed in place leaving a column its reader no longer reads. Each round only removes,
+ * so the rounds end.
+ */
+const printedForm = (statement: SqlStatement): SqlStatement => {
+	let current = statement
+	for (;;) {
+		const nested = transformStatement(narrowedStatement(current), {
+			...identityHooks,
+			select: queryPrintedOnce
+		})
+		const next = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)
+		if (next === current) {
+			return current
+		}
+		current = next
+	}
 }
 
 /**
@@ -297,12 +324,20 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
  * either.
  */
 export const printedBlock = (block: PlBlock): PlBlock => {
-	const printed = pulledUpBlock(
-		new Transform({ ...identityHooks, select: queryPrintedOnce }).plBlock(block)
-	)
+	let printed = block
+	for (;;) {
+		const next = pulledUpBlock(
+			new Transform({ ...identityHooks, select: queryPrintedOnce }).plBlock(narrowedBlock(printed))
+		)
+		if (next === printed) {
+			break
+		}
+		printed = next
+	}
 	if (printed !== block) {
 		assertBlockPrintedOnce(printed)
 		assertBlockPulledUp(printed)
+		assertBlockNarrowed(printed)
 	}
 	return printed
 }

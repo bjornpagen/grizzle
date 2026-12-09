@@ -41,6 +41,7 @@ import { element, finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { costChosenStatement } from "#compiler/sql/bind.ts"
+import { narrowedStatement } from "#compiler/sql/narrow.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
 import {
@@ -396,7 +397,9 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 	)
 
 /**
- * A statement broken at one site is admitted when the rewrite is faithful, and prints as the rewrite declares.
+ * A statement broken at one site is admitted when the rewrite is faithful, and prints as the rewrite declares. Each
+ * rewrite is of the statement as print narrow leaves it (sql/narrow.ts), whose every site prints: a target no reference
+ * reads is never printed, so a rewrite of it would print as the statement it rewrote whatever it declares.
  *
  * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
  * (test/unit/sql/audit.test.ts:625 at 8cad5bce, its runs and its coverage's cases).
@@ -416,7 +419,9 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
 				({ live: sketch, statement, sites, aims }) =>
 					Effect.sync(() => {
 						const live = resolveLive(sketch)
-						const s = pickedStatement(candidates(live, aims, faithfulReaching), statement)
+						const s = narrowedStatement(
+							pickedStatement(candidates(live, aims, faithfulReaching), statement)
+						)
 						const before = printStatement(s)
 						const problems: Array<string> = []
 						for (const [i, r] of faithfulRewrites.entries()) {

@@ -283,11 +283,19 @@ const readsTwice = (shape: ReaderShape, i: number): boolean =>
 	i === 0 && (shape.where || shape.ordered)
 
 /**
+ * Which printing the oracle models: print pulled up alone (sql/pull-up.ts pulledUpStatement), or the printer, which
+ * prints narrow too (sql/narrow.ts): a `rounds` item's column no reader reads is never printed, so the inner sub-query
+ * it read twice is read once and flattened into the item first.
+ */
+type Printing = "pulledUp" | "printed"
+
+/**
  * What item `i` of `kind` becomes in a reader of `shape` (the oracle's model): flattened where PostgreSQL pulls it up
  * and the printer can keep the reader's text, its table in its place and its targets read in place of its columns; a
- * `rounds` item's inner sub-query flattened too, in a second round, unless the reader reads its computed column twice.
+ * `rounds` item's inner sub-query flattened too, in a second round, unless the reader reads its computed column twice,
+ * where print pulled up keeps the inner sub-query and the printer the item, flattened over it (`Printing`).
  */
-const flatOf = (shape: ReaderShape, kind: ItemKind, i: number): Flat => {
+const flatOf = (shape: ReaderShape, printing: Printing, kind: ItemKind, i: number): Flat => {
 	const kept: Flat = { from: [itemOf(kind, i)], wheres: [], read: (k) => readOf(kind, i, k) }
 	const intoTable = (read: (k: 0 | 1) => Expr): Flat => {
 		const where = innerWhere(kind, i)
@@ -325,13 +333,15 @@ const flatOf = (shape: ReaderShape, kind: ItemKind, i: number): Flat => {
 		case "computed":
 			return readsTwice(shape, i) ? kept : intoTable(computedRead)
 		case "rounds":
-			return readsTwice(shape, i)
-				? {
-						from: [roundsInner(i)],
-						wheres: [],
-						read: (k) => col(nestedOf(i), k === 0 ? "c0" : "c1")
-					}
-				: intoTable(computedRead)
+			return !readsTwice(shape, i)
+				? intoTable(computedRead)
+				: printing === "printed"
+					? { from: [itemOf("computed", i)], wheres: [], read: (k) => readOf("computed", i, k) }
+					: {
+							from: [roundsInner(i)],
+							wheres: [],
+							read: (k) => col(nestedOf(i), k === 0 ? "c0" : "c1")
+						}
 		case "table":
 		case "aggregate":
 		case "setReturning":
@@ -415,7 +425,14 @@ export const readerStatementOf = (shape: ReaderShape): Select =>
 export const flattenedByHand = (shape: ReaderShape): Select =>
 	statementOf(
 		shape,
-		readerOf(shape, (kind, i) => flatOf(shape, kind, i))
+		readerOf(shape, (kind, i) => flatOf(shape, "pulledUp", kind, i))
+	)
+
+/** The statement the printer prints of a shape, built by hand: flattenedByHand's, printed narrow too (`Printing`). */
+export const flattenedNarrowByHand = (shape: ReaderShape): Select =>
+	statementOf(
+		shape,
+		readerOf(shape, (kind, i) => flatOf(shape, "printed", kind, i))
 	)
 
 /**

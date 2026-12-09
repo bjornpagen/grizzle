@@ -10,7 +10,7 @@
  * step's item silently, the enclosing item read by nothing, its restriction lost, so the statement returned rows its
  * membership excludes.
  *
- * The box: SELECT s1.k, d.a FROM app.s AS s1, LATERAL (SELECT t1.a, t1.b, t1.f FROM app.t AS t1 WHERE (t1.a, t1.b[,
+ * The box: SELECT s1.k, d.a, d.b, d.f FROM app.s AS s1, LATERAL (SELECT t1.a, t1.b, t1.f FROM app.t AS t1 WHERE (t1.a, t1.b[,
  * t1.f]) among (SELECT DISTINCT s2.k, s2.w[, s2.k] FROM app.s AS s2) OFFSET 0) AS d WHERE (d.a, d.b[, d.f]) among
  * (SELECT DISTINCT t9.a, t9.b[, t9.f] FROM app.t AS t9), over bind.fixtures.ts `catalog`, each level's membership of
  * two columns or three: 4 cases.
@@ -75,7 +75,7 @@ export const anEnclosingMembershipsItemIsTheOneItsMovedEqualitiesRead = property
 		inner: g.draw(element([2, 3] as const))
 	})),
 	{
-		box: "SELECT s1.k, d.a FROM app.s s1, LATERAL (SELECT t1.a, t1.b, t1.f FROM app.t t1 WHERE (t1.a, t1.b[, t1.f]) among (SELECT DISTINCT s2.k, s2.w[, s2.k] FROM app.s s2) OFFSET 0) d WHERE (d.a, d.b[, d.f]) among (SELECT DISTINCT t9.a, t9.b[, t9.f] FROM app.t t9)",
+		box: "SELECT s1.k, d.a, d.b, d.f FROM app.s s1, LATERAL (SELECT t1.a, t1.b, t1.f FROM app.t t1 WHERE (t1.a, t1.b[, t1.f]) among (SELECT DISTINCT s2.k, s2.w[, s2.k] FROM app.s s2) OFFSET 0) d WHERE (d.a, d.b[, d.f]) among (SELECT DISTINCT t9.a, t9.b[, t9.f] FROM app.t t9)",
 		needs: {},
 		situations: [],
 		check: () => (c: AmongCase) =>

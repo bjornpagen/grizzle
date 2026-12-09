@@ -103,6 +103,7 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 					holdsFlattenable(shape),
 					`${Formatter.format(shape)}: refused exactly where it holds a sub-query PostgreSQL pulls up`
 				)
+				assertPulledUp(pulledUpStatement(statement))
 				assertPulledUp(printedOnce(statement))
 			}),
 		oracle: {
@@ -216,8 +217,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			{
 				file: "packages/engine/src/sql/print-once.ts",
 				original:
-					"\tconst printed = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)\n",
-				replacement: "\tconst printed = isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested\n",
+					"\t\tconst next = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)\n",
+				replacement: "\t\tconst next = isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested\n",
 				why: "No sub-query printed flattened: every simple level left to PostgreSQL's pull-up, which the invariant refuses."
 			}
 		]

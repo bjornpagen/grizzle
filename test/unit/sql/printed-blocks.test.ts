@@ -28,7 +28,7 @@ import {
 } from "#test/support/unit/sql/print-once.fixtures.ts"
 import { checkText, pairGen } from "#test/unit/sql/printed-blocks.fixtures.ts"
 import {
-	flattenedByHand,
+	flattenedNarrowByHand,
 	type PullUpFeature,
 	pullUpFeatures,
 	type ReaderShape,
@@ -67,13 +67,13 @@ export const aViolationChecksDoBlockPrintsItsQueryPulledUpAsAStatementIs = prope
 				}
 				assert.equal(
 					checkText(pullUpStatementOf(shape)),
-					checkText(flattenedByHand(shape)),
+					checkText(flattenedNarrowByHand(shape)),
 					`${Formatter.format(shape)}: the check's query flattened as the statement's is`
 				)
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "the check of the statement flattened by hand, and the scope refusal of an unqualified reference"
+			name: "the check of the statement printed by hand, flattened and narrow, and the scope refusal of an unqualified reference"
 		},
 		box: "the violation check of every statement of print pulled up's box",
 		kept: [],

@@ -143,15 +143,26 @@ class Frame {
 	}
 }
 
-/** A relation bound at one place of its frame, with the columns it exposes. */
+/**
+ * A relation whose columns a statement lists and grizzle may narrow (sql/narrow.ts), by identity: a derived table, a
+ * probe of a stored table, or a CTE of a WITH, which a reference to the columns of a CTE's read reaches through it.
+ */
+export type ReadOwner = Extract<FromSource, { readonly kind: "derived" | "probe" }> | Cte
+
+/**
+ * A relation bound at one place of its frame, with the columns it exposes and the listed relation its references read
+ * (ReadOwner), none for a stored table, a write's target and every other source.
+ */
 interface Binder {
 	readonly frame: Frame
 	readonly index: number
 	readonly columns: Columns
+	readonly owner: ReadOwner | undefined
 }
 
 /** A CTE bound by a WITH in reach, with the columns it exposes. */
 interface CteBinder {
+	readonly cte: Cte
 	readonly columns: Columns
 }
 
@@ -259,6 +270,11 @@ const readsSource = (source: FromSource): boolean =>
 
 class ScopeWalk {
 	readonly escapes: Array<ScopeEscape> = []
+	/**
+	 * Each listed relation the walk bound (ReadOwner), with the columns references in reach of it read: a relation bound
+	 * and never read holds none.
+	 */
+	readonly reads = new Map<ReadOwner, Set<string>>()
 	readonly bound = new Map<string, Array<string>>()
 	readonly #sought: ReadonlySet<string>
 	readonly #relations = new Map<string, Array<Binder>>()
@@ -299,10 +315,19 @@ class ScopeWalk {
 		}
 	}
 
-	/** Binds `name` at the next place of `frame`, exposing `columns`. */
-	#bind(frame: Frame, name: string, columns: Columns, segment: string): void {
+	/** Binds `name` at the next place of `frame`, exposing `columns` of `owner`, the relation its references read. */
+	#bind(
+		frame: Frame,
+		name: string,
+		columns: Columns,
+		segment: string,
+		owner: ReadOwner | undefined
+	): void {
 		this.#note(name, segment)
-		const binder: Binder = { frame, index: frame.names.length, columns }
+		if (owner !== undefined) {
+			this.reads.getOrInsertComputed(owner, () => new Set<string>())
+		}
+		const binder: Binder = { frame, index: frame.names.length, columns, owner }
 		frame.names.push(name)
 		const stack = this.#relations.get(name)
 		if (stack === undefined) {
@@ -341,7 +366,7 @@ class ScopeWalk {
 
 	#bindCte(cte: Cte, bound: Array<string>): void {
 		this.#note(cte.name, "name")
-		const binder: CteBinder = { columns: cteColumns(cte) }
+		const binder: CteBinder = { cte, columns: cteColumns(cte) }
 		const stack = this.#ctes.get(cte.name)
 		if (stack === undefined) {
 			this.#ctes.set(cte.name, [binder])
@@ -373,6 +398,8 @@ class ScopeWalk {
 			this.escapes.push({ kind: "relation", alias, column, at: this.#where() })
 		} else if (binder.columns !== undefined && !binder.columns.has(column)) {
 			this.escapes.push({ kind: "column", alias, column, at: this.#where() })
+		} else if (binder.owner !== undefined) {
+			this.reads.getOrInsertComputed(binder.owner, () => new Set<string>()).add(column)
 		}
 	}
 
@@ -864,7 +891,7 @@ class ScopeWalk {
 			case "probe": {
 				frame.reachFrom(lo)
 				const inner = new Frame()
-				this.#bind(inner, source.inner, undefined, "inner")
+				this.#bind(inner, source.inner, undefined, "inner", undefined)
 				inner.reachFrom(0)
 				this.#at("by", () => {
 					for (const [i, c] of source.by.columns.entries()) {
@@ -881,12 +908,12 @@ class ScopeWalk {
 			}
 			case "cte": {
 				const cte = this.#cte(source.name, "name")
-				this.#bind(frame, source.alias ?? source.name, cte?.columns, "alias")
+				this.#bind(frame, source.alias ?? source.name, cte?.columns, "alias", cte?.cte)
 				return
 			}
 			case "enclosing": {
 				const cte = this.#cte(source.name, "name")
-				this.#bind(frame, source.alias, cte?.columns, "alias")
+				this.#bind(frame, source.alias, cte?.columns, "alias", cte?.cte)
 				return
 			}
 			case "derived":
@@ -923,7 +950,13 @@ class ScopeWalk {
 				this.#rows(source.rows)
 				break
 		}
-		this.#bind(frame, source.alias, sourceColumns(source), "alias")
+		this.#bind(
+			frame,
+			source.alias,
+			sourceColumns(source),
+			"alias",
+			source.kind === "derived" || source.kind === "probe" ? source : undefined
+		)
 	}
 
 	#assignments(set: ReadonlyArray<{ readonly value: Expr }>, segment: string): void {
@@ -951,7 +984,7 @@ class ScopeWalk {
 		})
 		const frame = new Frame()
 		if (insert.alias !== undefined) {
-			this.#bind(frame, insert.alias, undefined, "alias")
+			this.#bind(frame, insert.alias, undefined, "alias", undefined)
 		}
 		frame.reachFrom(0)
 		const conflict = insert.onConflict
@@ -1078,7 +1111,7 @@ class ScopeWalk {
 	/** A write's target, then its FROM or USING, which never reach the target, in one frame. */
 	#writeFrame(alias: string, items: ReadonlyArray<FromItem>, segment: string): Frame {
 		const frame = new Frame()
-		this.#bind(frame, alias, undefined, "alias")
+		this.#bind(frame, alias, undefined, "alias", undefined)
 		this.#at(segment, () => {
 			for (const [i, item] of items.entries()) {
 				this.#at(i, () => {
@@ -1129,7 +1162,7 @@ class ScopeWalk {
 	#merge(merge: Merge): void {
 		const ctes = merge.with === undefined ? [] : this.#with(merge.with)
 		const frame = new Frame()
-		this.#bind(frame, merge.alias, undefined, "alias")
+		this.#bind(frame, merge.alias, undefined, "alias", undefined)
 		this.#at("using", () => {
 			this.#fromItem(merge.using, frame, 1)
 		})
@@ -1504,7 +1537,7 @@ class ScopeWalk {
 				return
 			case "createPolicy": {
 				const frame = new Frame()
-				this.#bind(frame, statement.table.name, undefined, "table")
+				this.#bind(frame, statement.table.name, undefined, "table", undefined)
 				frame.reachFrom(0)
 				this.#at("filter", () => {
 					this.#expr(statement.filter, query)
@@ -1781,3 +1814,20 @@ export const assertBlockScoped = (
 ): void => {
 	refuse({ kind: "block", params, block }, blockEscapes(params, block))
 }
+
+/**
+ * The columns each listed relation of a statement is read at (ReadOwner), by identity, as the scope check binds every
+ * reference: a relation bound and never read holds none, and a CTE no reference reads is absent. What print narrow
+ * keeps of each (sql/narrow.ts).
+ */
+export const statementReads = (
+	statement: SqlStatement
+): ReadonlyMap<ReadOwner, ReadonlySet<string>> =>
+	walked({ kind: "statement", statement }, new Set()).reads
+
+/**
+ * statementReads of a PL/pgSQL block, its variables unread: a listed relation's columns are read by references alone,
+ * never by a variable's name.
+ */
+export const blockReads = (block: PlBlock): ReadonlyMap<ReadOwner, ReadonlySet<string>> =>
+	walked({ kind: "block", params: [], block }, new Set()).reads
