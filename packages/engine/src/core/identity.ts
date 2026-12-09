@@ -9,7 +9,7 @@ import type { ConstantDigest, DomainDigest, RowTypeDigest } from "#compiler/core
 import type { Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, type Direction } from "#compiler/core/order.ts"
-import { sha256Hex } from "#compiler/core/sha256.ts"
+import { base32Alphabet, sha256Base32 } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 
 /**
@@ -235,30 +235,12 @@ const encodePart = (part: Part): string => {
 	return `[${part.map(encodePart).join("")}]`
 }
 
-const base32 = "abcdefghijklmnopqrstuvwxyz234567"
-
 /**
- * The first 5 * digestChars bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32: the k-th
- * character is bits 5k to 5k + 4 of the hex digest, most significant first, read from its digits four bits at a time.
+ * The first 5 * digestChars bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32: the
+ * first digestChars characters of its whole digest's (core/sha256.ts sha256Base32), most significant bits first.
  */
-const digestOf = (canonical: string): string => {
-	const hex = sha256Hex(wellFormed(canonical))
-	let out = ""
-	let held = 0
-	let heldBits = 0
-	let at = 0
-	while (out.length < digestChars) {
-		if (heldBits < 5) {
-			held = ((held << 4) | Number.parseInt(hex.charAt(at), 16)) & 0xff
-			heldBits += 4
-			at++
-			continue
-		}
-		heldBits -= 5
-		out += base32.charAt((held >> heldBits) & 31)
-	}
-	return out
-}
+const digestOf = (canonical: string): string =>
+	sha256Base32(wellFormed(canonical)).slice(0, digestChars)
 
 const isUpper = (ch: string): boolean => ch >= "A" && ch <= "Z"
 const isLower = (ch: string): boolean => ch >= "a" && ch <= "z"
@@ -708,7 +690,7 @@ export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
 
 /** Whether `text` is a hashed name's digest: digestChars characters of lowercase base32. */
 const isDigest = (text: string): boolean =>
-	text.length === digestChars && Array.from(text).every((ch) => base32.includes(ch))
+	text.length === digestChars && Array.from(text).every((ch) => base32Alphabet.includes(ch))
 
 /** The stem of a hashed name, read off it by the inverse of mint's rendering (`__<stem>_<digest>` less its lead, its
  * separator and its digest), or undefined for a name of no hashed name's shape. */

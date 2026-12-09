@@ -99,7 +99,7 @@ export const sha256ChunksHex = (chunks: TextChunks): string => {
 }
 
 /** RFC 4648's base32 alphabet, lowercase. */
-const base32 = "abcdefghijklmnopqrstuvwxyz234567"
+export const base32Alphabet = "abcdefghijklmnopqrstuvwxyz234567"
 
 /**
  * The bits one base32 character holds.
@@ -124,9 +124,9 @@ export const sha256Base32 = (input: Uint8Array | WellFormedText): string => {
 		bits += byteBits
 		while (bits >= base32Bits) {
 			bits -= base32Bits
-			out += base32.charAt(held >> bits)
+			out += base32Alphabet.charAt(held >> bits)
 			held &= (1 << bits) - 1
 		}
 	}
-	return bits > 0 ? out + base32.charAt(held << (base32Bits - bits)) : out
+	return bits > 0 ? out + base32Alphabet.charAt(held << (base32Bits - bits)) : out
 }
