@@ -5,6 +5,7 @@ import type { StoredSetting } from "#adapter/admission/roles.ts"
 import type { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import type {
 	CatalogRowRefused,
+	CommitLost,
 	ConnectionLost,
 	ConnectRefusal,
 	DriverFailure,
@@ -139,10 +140,11 @@ type ReadFailure = RowFailure | FlightFailure
 
 /**
  * How one statement fails: the server refused it, or refused it for want of shared memory in a migration's transaction
- * (LockTableExhausted), the session failed, it answered rows grizzle's SQL cannot deliver, or the catalog answered what
- * the statement cannot.
+ * (LockTableExhausted), the session failed, it answered rows grizzle's SQL cannot deliver, the catalog answered what
+ * the statement cannot, or the connection was lost after the COMMIT that ends it was sent (CommitLost), so whether it
+ * committed is unknown.
  */
-export type StatementFailure = ReadFailure | LockTableExhausted
+export type StatementFailure = ReadFailure | LockTableExhausted | CommitLost
 
 const serverSaid = (e: ServerError): string =>
 	`SQLSTATE ${e.sqlstate}${e.constraint === undefined ? "" : ` (constraint ${e.constraint})`}: ${e.message}`
@@ -224,6 +226,8 @@ const failureText = (failure: StatementFailure): string => {
 			return failure.message
 		case "ConnectionLost":
 			return `the connection was lost${failure.ended.by === "server" ? `: ${serverSaid(failure.ended.error)}` : ""}`
+		case "CommitLost":
+			return failure.message
 		case "CatalogRowRefused":
 			return `the catalog's answer is not ${failure.what}`
 		case "DriverFailure":
@@ -253,6 +257,7 @@ const serverReport = (failure: StatementFailure): ServerReport => {
 			return { by: "server", error: failure.error }
 		case "ConnectionLost":
 			return failure.ended.by === "server" ? failure.ended : noServerReport
+		case "CommitLost":
 		case "CatalogRowRefused":
 		case "DriverFailure":
 		case "UnreadableAnswer":
@@ -1034,6 +1039,7 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "ServerError":
 			case "LockTableExhausted":
 			case "ConnectionLost":
+			case "CommitLost":
 			case "CatalogRowRefused":
 			case "DriverFailure":
 			case "UnreadableAnswer":
@@ -1055,6 +1061,7 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "ServerError":
 			case "LockTableExhausted":
 			case "ConnectionLost":
+			case "CommitLost":
 			case "CatalogRowRefused":
 			case "DriverFailure":
 			case "UnreadableAnswer":

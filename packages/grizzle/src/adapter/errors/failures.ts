@@ -729,20 +729,20 @@ export class ReplicationEnded extends Data.TaggedError("ReplicationEnded") {
 	}
 }
 
-const operationText = { query: "a query", begin: "BEGIN", commit: "COMMIT" } as const
+const operationText = { query: "a query", begin: "BEGIN" } as const
 
 /**
  * The transport failed (socket error or close), or the server ended the session with a FATAL or PANIC ErrorResponse
- * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection.
+ * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, before any COMMIT was sent.
  * The session is unusable and never reused: retired, or ended with its connection; whether a statement in flight ran is
- * unknown.
+ * unknown, and nothing committed. A loss after COMMIT was sent is CommitLost, never this.
  *
- * `operation` is what the session was doing: a query, a BEGIN the server refused, after which no transaction is open,
- * or a COMMIT whose answer never came. `ended` is how it ended: by the server, with its FATAL or PANIC report or its
- * refusal of BEGIN, or by the transport, with no report.
+ * `operation` is what the session was doing: a query, or a BEGIN the server refused, after which no transaction is
+ * open. `ended` is how it ended: by the server, with its FATAL or PANIC report or its refusal of BEGIN, or by the
+ * transport, with no report.
  */
 export class ConnectionLost extends Data.TaggedError("ConnectionLost")<{
-	readonly operation: "query" | "begin" | "commit"
+	readonly operation: "query" | "begin"
 	readonly ended:
 		| { readonly by: "server"; readonly error: ServerError }
 		| { readonly by: "transport" }

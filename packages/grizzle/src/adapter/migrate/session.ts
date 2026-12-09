@@ -138,8 +138,8 @@ export const apartRow = <Row>(
 
 /**
  * A transaction's failure as one statement's: the server's refusal of the statement or COMMIT that decided it, the
- * session's failure, or a transaction longer than one write carries, refused unwritten; a COMMIT whose answer never
- * came is the connection lost.
+ * session's failure, a COMMIT whose answer never came (CommitLost, which may have committed), or a transaction longer
+ * than one write carries, refused unwritten.
  */
 export const decidingFailure = (failure: BatchFailure | InputTooLarge): StatementFailure => {
 	switch (failure._tag) {
@@ -147,7 +147,6 @@ export const decidingFailure = (failure: BatchFailure | InputTooLarge): Statemen
 		case "CommitRefused":
 			return failure.failure
 		case "CommitLost":
-			return new ConnectionLost({ operation: "commit", ended: { by: "transport" } })
 		case "ConnectionLost":
 		case "DriverFailure":
 		case "UnreadableAnswer":
