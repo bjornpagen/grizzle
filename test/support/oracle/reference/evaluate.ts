@@ -88,6 +88,7 @@ import {
 	ReferenceUnsupported,
 	referenceUnsupported,
 	type Row,
+	sameMember,
 	type Value,
 	valueAt,
 	valueIdentity
@@ -659,25 +660,99 @@ const projectAll = (
 	return Arr.map(rows, (row) => Arr.map(index, (i) => valueAt(row, i)))
 }
 
+/** An item, its row and the row's key where the reference decides it (keyedRows). */
+interface Keyed<A> {
+	readonly key: Interned
+	readonly row: Row
+	readonly item: A
+}
+
+/**
+ * Each of `items` with its row, `rowOf` it, and the row's key on `heading` where the reference decides it, read `at` a
+ * node (values.ts decidedKeys): every row keyed at once, since whether declined terms alone tell two rows apart is a
+ * question of them all.
+ */
+const keyedRows = <A>(
+	items: ReadonlyArray<A>,
+	rowOf: (item: A) => Row,
+	heading: Heading,
+	at: string,
+	identities: Identities
+): ReadonlyArray<Keyed<A>> => {
+	const rows = Arr.map(items, rowOf)
+	return Arr.map(
+		Arr.zip(decidedKeys(rows, heading, at, identities), Arr.zip(rows, items)),
+		([key, [row, item]]) => ({ key, row, item })
+	)
+}
+
+/** The items of one key (groupedRows): the key's row, its first item's, and every item of it, in their order. */
+interface Grouped<A> {
+	readonly key: Row
+	readonly members: Arr.NonEmptyReadonlyArray<A>
+}
+
+/** `items` by their rows' keys (keyedRows), each key once in the order it first stands. */
+const groupedRows = <A>(
+	items: ReadonlyArray<A>,
+	rowOf: (item: A) => Row,
+	heading: Heading,
+	at: string,
+	identities: Identities
+): ReadonlyArray<Grouped<A>> => {
+	const groups = new Map<Interned, { readonly key: Row; readonly members: Arr.NonEmptyArray<A> }>()
+	for (const { key, row, item } of keyedRows(items, rowOf, heading, at, identities)) {
+		const group = groups.get(key)
+		if (group === undefined) {
+			groups.set(key, { key: row, members: [item] })
+		} else {
+			group.members.push(item)
+		}
+	}
+	return [...groups.values()]
+}
+
 /**
  * A candidate index over a set of rows: the rows by the identity of one value, in their order; none when some value
  * has no identity that agrees with native equality, so only the nested loop decides.
  */
 type RowIndex = Option.Option<ReadonlyMap<Interned, ReadonlyArray<Row>>>
 
-const indexRows = (
-	rows: ReadonlyArray<Row>,
-	column: number,
-	type: ScalarType,
-	identities: Identities
-): RowIndex => {
-	const index = new Map<Interned, Array<Row>>()
-	for (const row of rows) {
-		const key = indexIdentity(valueAt(row, column), type)
-		if (key === undefined) {
+/**
+ * The identity of the values `value` reads at `columns`, each at its column's type, in column order: none at the first
+ * that has no identity agreeing with native equality (values.ts indexIdentity), so only comparison decides, and the
+ * values after it are never read. The one key an index, its probe and an existence test's keys are built by.
+ */
+const keyOf = <C extends { readonly type: ScalarType }>(
+	columns: ReadonlyArray<C>,
+	value: (column: C) => Value
+): Option.Option<ValueIdentity> => {
+	const key: Array<Atom> = []
+	for (const c of columns) {
+		const identity = indexIdentity(value(c), c.type)
+		if (identity === undefined) {
 			return Option.none()
 		}
-		const token = identities.of(key)
+		appendAll(key, identity)
+	}
+	return Option.some(key)
+}
+
+/** An occurrence's probe: the binding whose value an index of its source's rows looks up. */
+interface Probe {
+	readonly var: VarDecl
+	readonly index: number
+	readonly type: ScalarType
+}
+
+const indexRows = (rows: ReadonlyArray<Row>, probe: Probe, identities: Identities): RowIndex => {
+	const index = new Map<Interned, Array<Row>>()
+	for (const row of rows) {
+		const key = keyOf([probe], (p) => valueAt(row, p.index))
+		if (Option.isNone(key)) {
+			return Option.none()
+		}
+		const token = identities.of(key.value)
 		const bucket = index.get(token)
 		if (bucket === undefined) {
 			index.set(token, [row])
@@ -688,29 +763,33 @@ const indexRows = (
 	return Option.some(index)
 }
 
-/** The rows of `rows` an index admits for `probe`: the bucket of its identity, or every row when it has none. */
+/** The rows of `rows` an index admits for `value`: the bucket of its identity, or every row when it has none. */
 const candidates = (
 	rows: ReadonlyArray<Row>,
 	index: RowIndex,
-	probe: Value,
-	type: ScalarType,
+	probe: Probe,
+	value: Value,
 	identities: Identities
 ): ReadonlyArray<Row> =>
 	Option.match(index, {
 		onNone: () => rows,
-		onSome: (byKey) => {
-			const key = indexIdentity(probe, type)
-			if (key === undefined) {
-				return rows
-			}
-			const token = identities.find(key)
-			return token === undefined ? [] : (byKey.get(token) ?? [])
-		}
+		onSome: (byKey) =>
+			Option.match(
+				keyOf([probe], () => value),
+				{
+					onNone: () => rows,
+					onSome: (key) => {
+						const token = identities.find(key)
+						return token === undefined ? [] : (byKey.get(token) ?? [])
+					}
+				}
+			)
 	})
 
 /**
- * What a region occurrence binds and checks, by column position, when its source's heading holds every column the
- * occurrence reads; undefined otherwise.
+ * What a region occurrence binds and checks, by column position in its source's heading, which holds every column the
+ * occurrence reads (oracle/dag-validate.ts states it of every occurrence): an occurrence reading a column its source
+ * lacks is a defect of the DAG or of the evaluator, thrown where the plan is made (occurrencePlan).
  */
 export interface OccurrencePlan {
 	readonly source: RelNode
@@ -726,14 +805,11 @@ export interface OccurrencePlan {
 		readonly expr: ScalarExpr
 	}>
 	/**
-	 * The binding whose value an index looks up: the first that compares with a variable an earlier occurrence bound,
-	 * when every binding before it binds a variable first; a row it rejects is rejected before anything else.
+	 * The binding whose value an index looks up: the first that compares with a variable the region holds before the
+	 * occurrence is read, a correlated one or one an earlier occurrence bound, when every binding before it binds a
+	 * variable first; a row it rejects is rejected before anything else.
 	 */
-	readonly probe: Option.Option<{
-		readonly var: VarDecl
-		readonly index: number
-		readonly type: ScalarType
-	}>
+	readonly probe: Option.Option<Probe>
 }
 
 /** An equality between two of a match region's variables. */
@@ -792,39 +868,29 @@ const extended = <B extends { readonly var: VarDecl; readonly column: string }>(
 	return Option.some(next)
 }
 
-const occurrencePlan = (
-	o: NodeOf<"MatchRegion">["occurrences"][number],
-	bound: ReadonlySet<VarDecl>
-): Option.Option<OccurrencePlan> => {
-	const { heading, positions: columns } = layoutOf(o.source.heading)
-	const bindings: Array<OccurrencePlan["bindings"][number]> = []
-	for (const b of o.bindings) {
-		const index = columns.get(b.column)
-		if (index === undefined) {
-			return Option.none()
-		}
-		bindings.push({ var: b.var, column: b.column, index, type: b.var.type })
-	}
-	const constants: Array<OccurrencePlan["constants"][number]> = []
-	for (const c of o.constants) {
-		const index = columns.get(c.column)
-		const column = index === undefined ? undefined : heading[index]
-		if (index === undefined || column === undefined) {
-			return Option.none()
-		}
-		constants.push({ index, type: column.type, expr: c.expr })
-	}
-	return Option.some({
-		source: o.source,
-		bindings,
-		constants,
-		probe: probeOf(bindings, bound)
-	})
+/**
+ * An occurrence's plan over `bound`, the variables the region holds before it is read: each column it reads by its
+ * position in its source's heading, a column the heading lacks a defect (columnIndex).
+ */
+const occurrencePlan = (o: Occurrence, bound: ReadonlySet<VarDecl>): OccurrencePlan => {
+	const layout = layoutOf(o.source.heading)
+	const bindings = Arr.map(o.bindings, (b) => ({
+		var: b.var,
+		column: b.column,
+		index: columnIndex(layout, b.column, o.source.id),
+		type: b.var.type
+	}))
+	const constants = Arr.map(o.constants, (c) => ({
+		index: columnIndex(layout, c.column, o.source.id),
+		type: columnNamed(layout, c.column, o.source.id).type,
+		expr: c.expr
+	}))
+	return { source: o.source, bindings, constants, probe: probeOf(bindings, bound) }
 }
 
 /**
- * The binding an index looks up: the first that compares with a variable an earlier occurrence bound, when every
- * binding before it binds a variable first.
+ * The binding an index looks up: the first that compares with a variable of `bound`, which the region holds before the
+ * occurrence is read, when every binding before it binds a variable first.
  */
 const probeOf = (
 	bindings: OccurrencePlan["bindings"],
@@ -892,8 +958,9 @@ export const sortRows = (
 
 /**
  * An existence test's column pairs by position, where its condition is column pairs alone (the reference's own reading,
- * reference-props/join-condition.ts onlyPairsOf, never the logical analysis a lowering reads) and both sides' headings
- * hold the pair's columns; the type is the left column's, which the test compares at.
+ * reference-props/join-condition.ts onlyPairsOf, never the logical analysis a lowering reads); the type is the left
+ * column's, which the test compares at. Each side's heading holds its columns of the pairs (oracle/dag-validate.ts
+ * states it of every node), so a pair naming a column its side lacks is a defect, thrown where the plan is made.
  */
 export interface ExistencePlan {
 	readonly pairs: ReadonlyArray<{
@@ -907,40 +974,16 @@ const planExistence = (
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
 	left: Layout,
 	right: Layout
-): Option.Option<ExistencePlan> => {
-	const columns = onlyPairsOf(node.on, node.left.id, node.right.id)
-	if (columns === undefined) {
-		return Option.none()
-	}
-	const pairs: Array<ExistencePlan["pairs"][number]> = []
-	for (const p of columns) {
-		const l = left.positions.get(p.left)
-		const r = right.positions.get(p.right)
-		const column = l === undefined ? undefined : left.heading[l]
-		if (l === undefined || r === undefined || column === undefined) {
-			return Option.none()
-		}
-		pairs.push({ left: l, right: r, type: column.type })
-	}
-	return Option.some({ pairs })
-}
-
-/**
- * The identity of a row's values on an existence test's pairs, read at one side's positions; none when one value
- * has no identity that agrees with native equality.
- */
-const pairKey = (
-	row: Row,
-	pairs: ExistencePlan["pairs"],
-	at: (p: ExistencePlan["pairs"][number]) => number
-): Option.Option<ValueIdentity> =>
+): Option.Option<ExistencePlan> =>
 	Option.map(
-		Option.all(
-			Arr.map(pairs, (p) =>
-				Option.flatMap(Arr.get(row, at(p)), (v) => Option.fromUndefinedOr(indexIdentity(v, p.type)))
-			)
-		),
-		(parts): ValueIdentity => Arr.flatten(parts)
+		Option.fromUndefinedOr(onlyPairsOf(node.on, node.left.id, node.right.id)),
+		(columns): ExistencePlan => ({
+			pairs: Arr.map(columns, (p) => ({
+				left: columnIndex(left, p.left, node.id),
+				right: columnIndex(right, p.right, node.id),
+				type: columnNamed(left, p.left, node.id).type
+			}))
+		})
 	)
 
 /** The identities of a right side's rows on an existence test's columns, interned, or none when one has none. */
@@ -948,28 +991,38 @@ const existenceKeys = (
 	rows: ReadonlyArray<Row>,
 	plan: ExistencePlan,
 	identities: Identities
-): Option.Option<ReadonlySet<Interned>> =>
-	Option.map(
-		Option.all(Arr.map(rows, (r) => pairKey(r, plan.pairs, (p) => p.right))),
-		(all): ReadonlySet<Interned> => new Set(Arr.map(all, (key) => identities.of(key)))
-	)
+): Option.Option<ReadonlySet<Interned>> => {
+	const keys = new Set<Interned>()
+	for (const row of rows) {
+		const key = keyOf(plan.pairs, (p) => valueAt(row, p.right))
+		if (Option.isNone(key)) {
+			return Option.none()
+		}
+		keys.add(identities.of(key.value))
+	}
+	return Option.some(keys)
+}
 
-/** The nodes of a subtree through data inputs, `root` included. */
+/** The nodes of a subtree through data inputs, `root` included, each once however many of its readers read it. */
 const reachOf = (root: RelNode): ReadonlySet<RelNode> => {
 	const seen = new Set<RelNode>([root])
 	const queue = [root]
 	for (const queued of queue) {
-		for (const input of Arr.filter(inputsOf(queued), (i) => !seen.has(i))) {
-			seen.add(input)
-			queue.push(input)
+		for (const input of inputsOf(queued)) {
+			if (!seen.has(input)) {
+				seen.add(input)
+				queue.push(input)
+			}
 		}
 	}
 	return seen
 }
 
-/** The columns of nodes outside `root`'s subtree that its expressions read: what it reads of the outer tuples. */
-const freeColumnsOf = (root: RelNode): ReadonlyArray<ColumnRef> => {
-	const reach = reachOf(root)
+/**
+ * The columns of nodes outside a subtree, `reach` (reachOf), that its expressions read: what it reads of the outer
+ * tuples.
+ */
+const freeColumnsOf = (reach: ReadonlySet<RelNode>): ReadonlyArray<ColumnRef> => {
 	const labels = new Set(Arr.map([...reach], (n) => n.id))
 	const free: Array<ColumnRef> = []
 	for (const expr of exprClosure(Arr.flatMap([...reach], (n) => exprsOf(n)))) {
@@ -980,9 +1033,12 @@ const freeColumnsOf = (root: RelNode): ReadonlyArray<ColumnRef> => {
 	return free
 }
 
-/** The labels of the nodes outside `root`'s subtree that its expressions read: the outer tuples it is correlated with. */
-const freeRefsOf = (root: RelNode): ReadonlySet<NodeId> =>
-	new Set(Arr.map(freeColumnsOf(root), (c) => c.node))
+/**
+ * The labels of the nodes outside a subtree, `reach` (reachOf), that its expressions read: the outer tuples it is
+ * correlated with.
+ */
+const freeRefsOf = (reach: ReadonlySet<RelNode>): ReadonlySet<NodeId> =>
+	new Set(Arr.map(freeColumnsOf(reach), (c) => c.node))
 
 /** Each region's reading order, worked out once (readingOrder). */
 const readingOrders = new WeakMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrence>>()
@@ -1017,7 +1073,7 @@ const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> =>
 				after.add(other)
 			}
 		}
-		for (const ref of freeColumnsOf(o.source)) {
+		for (const ref of freeColumnsOf(reachOf(o.source))) {
 			read(ref, false)
 		}
 		for (const e of exprClosure(Arr.map(o.constants, (c) => c.expr))) {
@@ -1054,7 +1110,7 @@ const isClosed = (root: RelNode): boolean => {
 	const reach = reachOf(root)
 	const labels = new Set(Arr.map([...reach], (n) => n.id))
 	return (
-		freeRefsOf(root).size === 0 &&
+		freeRefsOf(reach).size === 0 &&
 		Arr.every([...reach], (node) => node.kind !== "SelfRef" || labels.has(node.recursive))
 	)
 }
@@ -1610,31 +1666,24 @@ export class Reference {
 			case "Difference": {
 				const left = this.eval(node.left, scope)
 				const right = this.eval(node.right, scope)
-				const projected = projectAll(right, left.heading, right.rows, node.id)
-				const decided = decidedKeys(
-					[...left.rows, ...projected],
+				const sides = keyedRows(
+					[
+						...Arr.map(left.rows, (row) => ({ row, left: true })),
+						...Arr.map(projectAll(right, left.heading, right.rows, node.id), (row) => ({
+							row,
+							left: false
+						}))
+					],
+					(side) => side.row,
 					left.heading,
 					`${node.kind} ${node.id}`,
 					this.identities
 				)
-				const keyAt = (i: number): Interned => {
-					const key = decided[i]
-					if (key === undefined) {
-						throw new Error(`no key for row ${i} of ${node.id}`)
-					}
-					return key
-				}
-				const keys = new Map(
-					Arr.map(projected, (row, i) => [keyAt(left.rows.length + i), row] as const)
-				)
+				const rights = new Set(Arr.flatMap(sides, ({ key, item }) => (item.left ? [] : [key])))
 				const keep = node.kind === "Intersect"
-				return Arr.flatMap(left.rows, (row, i): ReadonlyArray<Row> => {
-					const matched = keys.get(keyAt(i))
-					if ((matched !== undefined) !== keep) {
-						return []
-					}
-					return [row]
-				})
+				return Arr.flatMap(sides, ({ key, row, item }) =>
+					item.left && rights.has(key) === keep ? [row] : []
+				)
 			}
 			case "Take":
 				return this.take(node, scope)
@@ -1675,10 +1724,10 @@ export class Reference {
 
 	/**
 	 * Each input tuple and its window function's value over its partition in the window's order, as PostgreSQL computes
-	 * it: an ordinal or a neighbour over the whole partition; an aggregate over the row's frame, the ROWS frame the node
-	 * states, or by default the rows up to the row's last peer where the window orders, the whole partition where it does
-	 * not, and over the frame's rows the filter holds of. An aggregate other than count over a frame with no row is NULL,
-	 * which the reference states no value for, so it declines.
+	 * it, at its out column's type: an ordinal or a neighbour over the whole partition; an aggregate over the row's frame,
+	 * the ROWS frame the node states, or by default the rows up to the row's last peer where the window orders, the whole
+	 * partition where it does not, and over the frame's rows the filter holds of. An aggregate other than count over a
+	 * frame with no row is NULL, which the reference states no value for, so it declines.
 	 */
 	window(node: NodeOf<"Window">, scope: Bindings): ReadonlyArray<Row> {
 		const input = this.eval(node.input, scope)
@@ -1698,33 +1747,23 @@ export class Reference {
 			}
 			return 0
 		}
-		const partitions = new Map<Interned, Array<Row>>()
-		const partitionKeys = decidedKeys(
-			Arr.map(input.rows, (row) => Arr.map(partition, (i) => valueAt(row, i))),
+		const partitions = groupedRows(
+			input.rows,
+			(row) => Arr.map(partition, (i) => valueAt(row, i)),
 			Arr.map(node.partition, (c) => columnNamed(input, c, node.id)),
 			`a partition of ${node.id}`,
 			this.identities
 		)
-		for (const [r, row] of input.rows.entries()) {
-			const key = partitionKeys[r]
-			if (key === undefined) {
-				throw new Error(`no partition key for row ${r} of ${node.id}`)
-			}
-			const rows = partitions.get(key)
-			if (rows === undefined) {
-				partitions.set(key, [row])
-			} else {
-				rows.push(row)
-			}
-		}
+		/** The type the window's value stands at: its out column's, as a group's aggregate stands at its column's. */
+		const outType = columnNamed(layoutOf(node.heading), node.out, node.id).type
 		const at = (e: ScalarExpr, row: Row): Value =>
 			this.expr(e, bind(scope, [[node.input.id, tupleOf(input, row)]]))
 		/** The value a function reads, its first argument: every function that reads one has it (dag-validate.ts). */
 		const [first] = node.args
 		const read = (): ScalarExpr => defined(first, `${node.id}: the value ${node.fn} reads`)
 		const out: Array<Row> = []
-		for (const unsorted of partitions.values()) {
-			const rows = Arr.sort(unsorted, ordered)
+		for (const { members } of partitions) {
+			const rows = Arr.sort(members, ordered)
 			/** The dense rank of each tuple: one more than the peer groups before it. */
 			const dense: Array<bigint> = []
 			for (const [i, row] of rows.entries()) {
@@ -1817,7 +1856,7 @@ export class Reference {
 						}
 					}
 				})()
-				out.push([...row, value])
+				out.push([...row, coerce(value, outType)])
 			}
 		}
 		return out
@@ -1827,9 +1866,11 @@ export class Reference {
 	 * An ordered-set aggregate per group of its keys, over the group's rows sorted by the one value WITHIN GROUP orders:
 	 * percentile_disc(f) the value at the ceiling of f times the rows, the first for f = 0; percentile_cont(f) the double
 	 * interpolated between the values at the floor and the ceiling of f times one less than the rows, as float8's lerp
-	 * computes it; mode the most frequent value, the first in the order among equally frequent ones. A fraction outside
-	 * 0 to 1 is PostgreSQL's error, and a group of no row is a NULL, which the reference states no value for: each
-	 * declines.
+	 * computes it; mode the most frequent value, the first of the first run of it in the order among equally frequent
+	 * ones, as mode_final keeps a run's first value. A fraction outside 0 to 1 is PostgreSQL's error, and a group of no
+	 * row is a NULL, which the reference states no value for: each declines. PostgreSQL's sort leaves values that compare
+	 * equal in no stated order, so a value read alone at a position among equal values of two members, a float's -0 and
+	 * +0, is either, which the reference refuses to judge (picked).
 	 */
 	orderedSetAggregate(node: NodeOf<"OrderedSetAggregate">, scope: Bindings): ReadonlyArray<Row> {
 		const input = this.eval(node.input, scope)
@@ -1840,82 +1881,87 @@ export class Reference {
 		const at = columnIndex(input, by.column, node.id)
 		const type = columnNamed(input, by.column, node.id).type
 		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(input, k, node.id))
-		const groupKeys = decidedKeys(
-			Arr.map(input.rows, (row) => Arr.map(keyIndexes, (i) => valueAt(row, i))),
+		const groups = groupedRows(
+			input.rows,
+			(row) => Arr.map(keyIndexes, (i) => valueAt(row, i)),
 			Arr.map(node.keys, (k) => columnNamed(input, k, node.id)),
 			`a group of ${node.id}`,
 			this.identities
 		)
-		const groups = new Map<Interned, Array<Row>>()
-		for (const [r, row] of input.rows.entries()) {
-			const key = defined(groupKeys[r], `the group key of row ${r} of ${node.id}`)
-			const rows = groups.get(key)
-			if (rows === undefined) {
-				groups.set(key, [row])
-			} else {
-				rows.push(row)
-			}
-		}
-		if (groups.size === 0 && node.keys.length === 0) {
+		if (groups.length === 0 && node.keys.length === 0) {
 			referenceUnsupported(`an ordered-set aggregate over no row ${node.id}`)
 		}
-		const fraction = (e: ScalarExpr | undefined): number => {
-			const f = e === undefined ? undefined : this.expr(e, scope)
+		const fraction = (e: ScalarExpr): number => {
+			const f = this.expr(e, scope)
 			if (typeof f !== "number" || !(f >= 0 && f <= 1)) {
 				referenceUnsupported(`a fraction outside 0 to 1 of ${node.id}`)
 			}
 			return f
 		}
 		const out: Array<Row> = []
-		for (const rows of groups.values()) {
+		for (const { key, members } of groups) {
 			const values = Arr.map(
-				Arr.sort(rows, (a: Row, b: Row): -1 | 0 | 1 => {
+				Arr.sort(members, (a: Row, b: Row): -1 | 0 | 1 => {
 					const c = compare(valueAt(a, at), valueAt(b, at), type)
 					return by.dir === "desc" ? (c < 0 ? 1 : c > 0 ? -1 : 0) : c
 				}),
 				(row) => valueAt(row, at)
 			)
-			const valueAtIndex = (i: number): Value => defined(values[i], `value ${i} of ${node.id}`)
+			/**
+			 * The value at `i` of the sorted values, read alone: refused where an equal value of another member stands among
+			 * them, since PostgreSQL's sort may place either at `i`.
+			 */
+			const picked = (i: number): Value => {
+				const v = valueAt(values, i)
+				if (Arr.some(values, (w) => equal(w, v, type) && !sameMember(w, v, type))) {
+					referenceUnsupported(
+						`a value of ${node.id} PostgreSQL's sort picks among equal values of two members`
+					)
+				}
+				return v
+			}
 			const results = ((): ReadonlyArray<Value> => {
 				switch (node.fn) {
 					case "percentileDisc":
 						return Arr.map(node.fractions, (e) => {
 							const rownum = Math.ceil(fraction(e) * values.length)
-							return valueAtIndex(Math.max(rownum, 1) - 1)
+							return picked(Math.max(rownum, 1) - 1)
 						})
 					case "percentileCont":
 						return Arr.map(node.fractions, (e) => {
 							const position = fraction(e) * (values.length - 1)
 							const first = Math.floor(position)
 							const second = Math.ceil(position)
-							const lo = doubleOf(valueAtIndex(first))
 							if (first === second) {
-								return lo
+								return doubleOf(picked(first))
 							}
-							const hi = doubleOf(valueAtIndex(second))
+							const lo = doubleOf(valueAt(values, first))
+							const hi = doubleOf(valueAt(values, second))
 							return lo + (position - first) * (hi - lo)
 						})
 					case "mode": {
-						let mode = valueAtIndex(0)
+						/** The start of the longest run so far, its length, and the start of the run at hand. */
+						let mode = 0
 						let modeRun = 0
-						let run = 0
+						let start = 0
 						for (const [i, v] of values.entries()) {
-							run = i > 0 && equal(valueAtIndex(i - 1), v, type) ? run + 1 : 1
-							if (run > modeRun) {
-								mode = v
-								modeRun = run
+							if (i > 0 && !equal(valueAt(values, i - 1), v, type)) {
+								start = i
+							}
+							if (i - start + 1 > modeRun) {
+								mode = start
+								modeRun = i - start + 1
 							}
 						}
-						return [mode]
+						return [picked(mode)]
 					}
 				}
 			})()
-			const first = defined(rows[0], `a row of a group of ${node.id}`)
 			out.push(
 				Arr.map(node.heading, (c) => {
 					const keyAt = node.keys.indexOf(c.name)
 					if (keyAt >= 0) {
-						return valueAt(first, defined(keyIndexes[keyAt], `key ${keyAt} of ${node.id}`))
+						return valueAt(key, keyAt)
 					}
 					const outAt = node.outs.indexOf(c.name)
 					if (outAt < 0) {
@@ -1958,18 +2004,16 @@ export class Reference {
 	}
 
 	/**
-	 * The occurrence plans of a region in its reading order (readingOrder), each over the variables the occurrences
-	 * before it bind, or none when one of its occurrences is shaped outside what they check.
+	 * The occurrence plans of a region in its reading order (readingOrder), each over the variables the region holds
+	 * before it is read: those it holds from its start (correlatedStart) and those the occurrences before it bind. The
+	 * reference plans every region; one that holds the plans to the nested loops of matchByDefinition plans none
+	 * (test/unit/oracle-runner/reference-plans.fixtures.ts NestedLoops).
 	 */
 	regionPlans(node: NodeOf<"MatchRegion">): Option.Option<ReadonlyArray<OccurrencePlan>> {
-		const bound = new Set<VarDecl>()
+		const bound = new Set(Arr.map(node.correlated, (c) => c.var))
 		const plans: Array<OccurrencePlan> = []
 		for (const o of readingOrder(node)) {
-			const plan = occurrencePlan(o, bound)
-			if (Option.isNone(plan)) {
-				return Option.none()
-			}
-			plans.push(plan.value)
+			plans.push(occurrencePlan(o, bound))
 			for (const b of o.bindings) {
 				bound.add(b.var)
 			}
@@ -1991,7 +2035,7 @@ export class Reference {
 			plan,
 			index: Option.flatMap(plan.probe, (probe) =>
 				Option.flatMap(this.#stableRows(plan.source), (rows) =>
-					indexRows(rows, probe.index, probe.type, this.identities)
+					indexRows(rows, probe, this.identities)
 				)
 			)
 		}))
@@ -2021,12 +2065,17 @@ export class Reference {
 			const source = this.eval(plan.source, inner)
 			const rows = Option.match(plan.probe, {
 				onNone: () => source.rows,
-				onSome: (probe) => {
-					const value = values.get(probe.var)
-					return value === undefined
-						? source.rows
-						: candidates(source.rows, index, value, probe.type, this.identities)
-				}
+				onSome: (probe) =>
+					candidates(
+						source.rows,
+						index,
+						probe,
+						defined(
+							values.get(probe.var),
+							`${node.id}: the value of ${probe.var.name} it probes by`
+						),
+						this.identities
+					)
 			})
 			for (const row of rows) {
 				const next = extended(values, plan.bindings, (b) => ({
@@ -2162,7 +2211,7 @@ export class Reference {
 				const found = Option.match(
 					Option.flatMap(matches, (keys) =>
 						Option.map(
-							pairKey(row, plan.pairs, (p) => p.left),
+							keyOf(plan.pairs, (p) => valueAt(row, p.left)),
 							(probe) => {
 								const token = this.identities.find(probe)
 								return token !== undefined && keys.has(token)
@@ -2196,7 +2245,7 @@ export class Reference {
 		})
 	}
 
-	/** The column positions of an existence test, or none when its sides are shaped outside what they check. */
+	/** The column positions of an existence test (planExistence), or none when its condition is more than pairs. */
 	existencePlan(
 		node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
 		left: Layout
@@ -2273,30 +2322,17 @@ export class Reference {
 		)
 		const boundLayout = layoutOf(heading)
 		const keyHeading: Heading = Arr.map(node.keys, (k) => columnNamed(boundLayout, k, node.id))
-		const groups = new Map<Interned, { key: Row; members: Array<Row> }>()
-		const projected = projectAll(boundLayout, keyHeading, tuples, node.id)
-		const groupKeys = decidedKeys(
-			projected,
+		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(boundLayout, k, node.id))
+		const groups = groupedRows(
+			tuples,
+			(t) => Arr.map(keyIndexes, (i) => valueAt(t, i)),
 			keyHeading,
 			`a group key of ${node.id}`,
 			this.identities
 		)
-		for (const [i, t] of tuples.entries()) {
-			const key = projected[i]
-			const k = groupKeys[i]
-			if (key === undefined || k === undefined) {
-				throw new Error(`no group key for tuple ${i} of ${node.id}`)
-			}
-			const g = groups.get(k)
-			if (g === undefined) {
-				groups.set(k, { key, members: [t] })
-			} else {
-				g.members.push(t)
-			}
-		}
 		const keyLayout = layoutOf(keyHeading)
 		const out: Array<Row> = []
-		for (const { key, members } of groups.values()) {
+		for (const { key, members } of groups) {
 			const keyTuple = tupleOf(keyLayout, key)
 			out.push(
 				Arr.map(node.heading, (c) => {
@@ -2338,65 +2374,63 @@ export class Reference {
 				Arr.map(index, ({ at, type }) => coerce(valueAt(row, at), type))
 			)
 		}
+		const self = layoutOf(node.self.heading)
 		let state = distinctRows(
 			cast(this.eval(node.base, scope)),
 			node.heading,
 			`the base of ${node.id}`,
 			this.identities
 		)
-		const seen = new Map<Interned, number>()
+		/** The key of every row of the state, so a step row of one is never fresh. */
+		const seen = new Set<Interned>()
 		for (let i = 0; ; i++) {
 			if (i >= maxIterations) {
 				referenceUnsupported(`a recursion of more than ${maxIterations} steps`)
 			}
-			this.#state.set(node.id, relationUnder(layoutOf(node.self.heading), state))
-			const step = cast(this.eval(node.step, scope))
-			this.#state.delete(node.id)
+			const step = cast(this.#stepOf(node, relationUnder(self, state), scope))
 			/**
 			 * The state and the step keyed together, so a step row told apart from a state row by declined terms alone
 			 * is refused rather than kept as fresh.
 			 */
-			const keys = decidedKeys(
-				[...state, ...step],
+			const keyed = keyedRows(
+				[
+					...Arr.map(state, (row) => ({ row, fresh: false })),
+					...Arr.map(step, (row) => ({ row, fresh: true }))
+				],
+				(item) => item.row,
 				node.heading,
 				`the state of ${node.id}`,
 				this.identities
 			)
-			const keyAt = (j: number): Interned => {
-				const key = keys[j]
-				if (key === undefined) {
-					throw new Error(`no key for row ${j} of the state of ${node.id}`)
-				}
-				return key
-			}
-			/** Each key's row by its index in the state and fresh rows. */
 			const rows: Array<Row> = [...state]
-			const keyed: ReadonlyArray<readonly [Interned, number]> = Arr.map(
-				[...state.keys()],
-				(j) => [keyAt(j), j] as const
-			)
-			const unrecorded: ReadonlyArray<readonly [Interned, number]> = Arr.filter(
-				keyed,
-				([k]) => !seen.has(k)
-			)
-			const unseen = Arr.dedupeWith(unrecorded, ([a], [b]) => a === b)
-			for (const [k, j] of unseen) {
-				seen.set(k, j)
-			}
-			let fresh = 0
-			for (const [j, row] of step.entries()) {
-				const k = keyAt(state.length + j)
-				if (seen.has(k)) {
-					continue
+			for (const { key, row, item } of keyed) {
+				if (!seen.has(key) && item.fresh) {
+					rows.push(row)
 				}
-				seen.set(k, rows.length)
-				rows.push(row)
-				fresh++
+				seen.add(key)
 			}
-			if (fresh === 0) {
+			if (rows.length === state.length) {
 				return rows
 			}
 			state = rows
+		}
+	}
+
+	/**
+	 * A recursion's step under `state`, its SelfRef's set while the step is evaluated: the state an enclosing evaluation
+	 * of the recursion held before, or none, is the SelfRef's again after the step, also where the step throws.
+	 */
+	#stepOf(node: NodeOf<"Recursive">, state: RelationValue, scope: Bindings): RelationValue {
+		const prior = this.#state.get(node.id)
+		this.#state.set(node.id, state)
+		try {
+			return this.eval(node.step, scope)
+		} finally {
+			if (prior === undefined) {
+				this.#state.delete(node.id)
+			} else {
+				this.#state.set(node.id, prior)
+			}
 		}
 	}
 }
