@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main ea33dd2e: 126 fixed, 23 wrong, 237 open.
+the tables below read the last such line of each finding at main e3bd15d9: 137 fixed, 23 wrong, 226 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -162,8 +162,8 @@ the tables below read the last such line of each finding at main ea33dd2e: 126 f
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 1 | 0 | 5 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
-| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 1 | 0 | 7 |
-| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 1 | 0 | 8 |
+| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 3 | 0 | 5 |
+| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 4 | 0 | 5 |
 | [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 4 | 2 | 2 |
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
@@ -198,7 +198,7 @@ the tables below read the last such line of each finding at main ea33dd2e: 126 f
 | [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
 | [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 2 | 3 |
 | [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 10 | 1 | 2 |
-| [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 1 | 0 | 6 |
+| [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
 | [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
 | [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
 | [tests-oracle.7](tests-oracle.7.md) | N-ORACLE-REF | 8 | 2 | 3 | 3 | 0 | 0 | 8 |
@@ -234,9 +234,9 @@ the tables below read the last such line of each finding at main ea33dd2e: 126 f
 | N-LOWER-EXIST | lower-exist.4 | 7 | 3 | 0 | 4 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
-| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 17 | 3 | 11 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 23 | 3 | 5 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
-| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 2 | 0 | 17 |
+| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 7 | 0 | 12 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 0 | 0 | 25 |
@@ -335,8 +335,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.2#2](tests-oracle.2.md) | Effect.scoped releases the oracle schema name before the case uses it | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
 | [tests-oracle.2#3](tests-oracle.2.md) | Second reading runs even after the first comparison disagreed | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
 | [tests-oracle.2#8](tests-oracle.2.md) | referenceStatements catches unknown and retries on any ReferenceUnsupported | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
-| [tests-oracle.3#1](tests-oracle.3.md) | killSearched smuggles verdicts through a mutable Ref, mismatching the shrunk case | ACCEPTED | TOOLCHAIN | N-ORACLE-RUNNER | small | 3 | open |
-| [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.3#1](tests-oracle.3.md) | killSearched smuggles verdicts through a mutable Ref, mismatching the shrunk case | ACCEPTED | TOOLCHAIN | N-ORACLE-RUNNER | small | 3 | fixed with d7fe5107, in grizzle rather than the toolchain |
+| [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed d7fe5107 |
 | [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
 | [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
 | [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
@@ -391,14 +391,14 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.2#5](deploy-rest.2.md) | alterationPass non-exhaustive fallback; four unreachable alter-table passes | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed 823e7e2d |
 | [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
 | [deploy-rest.2#8](deploy-rest.2.md) | Loss is a vestigial single-variant union inside LossDecision | ACCEPTED | S-PLAN | N-DIFF | small | 4 | fixed 823e7e2d |
-| [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r2#6](deploy-rest.2-r2.md) | Installed schema/role identifiers unbranded; SnapshotLogin a one-field wrapper | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
-| [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
@@ -490,10 +490,10 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.2#13](tests-oracle.2.md) | runOracle doc describes per-statement runs, not one multiplexed statement | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
-| [tests-oracle.3#3](tests-oracle.3.md) | Duplicated oracle property builders with inconsistent Scope handling | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
-| [tests-oracle.3#4](tests-oracle.3.md) | ComparisonFailed eager report, unexported, duplicated by KillVerdict | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
-| [tests-oracle.3#5](tests-oracle.3.md) | conditionedSpace duck-types spaces with in checks | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
-| [tests-oracle.3#6](tests-oracle.3.md) | Wildcard verdict.kind !== failed guard in killSearched | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#3](tests-oracle.3.md) | Duplicated oracle property builders with inconsistent Scope handling | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
+| [tests-oracle.3#4](tests-oracle.3.md) | ComparisonFailed eager report, unexported, duplicated by KillVerdict | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
+| [tests-oracle.3#5](tests-oracle.3.md) | conditionedSpace duck-types spaces with in checks | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
+| [tests-oracle.3#6](tests-oracle.3.md) | Wildcard verdict.kind !== failed guard in killSearched | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
 | [tests-oracle.3#7](tests-oracle.3.md) | printOutcome omits the left side's SQL | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.4#7](tests-oracle.4.md) | Row width re-checked per row; width fields threaded through plans | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
 | [tests-oracle.4#8](tests-oracle.4.md) | RangeOpCode split across a non-exhaustive Set and a string constant | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
@@ -597,10 +597,10 @@ The lanes judge these too; status as above.
 | [cligen.2#1](cligen.2.md) | heads/apiBindings shadowing and false name-clash refusals | N-CLIGEN-EMIT | fixed 21bf3416 |
 | [deploy-rest.1#1](deploy-rest.1.md) | Call lacked source attachments; only operations.md reviewed | N-SNAPSHOT | open |
 | [deploy-rest.2-r2#7](deploy-rest.2-r2.md) | writingFacts encodes a 4-way partition as three booleans | N-SNAPSHOT | fixed 2d5cb5d0 |
-| [deploy-rest.2-r2#8](deploy-rest.2-r2.md) | ProvedRelation.sides is an array for a two-element subset | N-SNAPSHOT | open |
-| [deploy-rest.2-r3#1](deploy-rest.2-r3.md) | SnapshotFile.derived sits outside manifest.json's seal | N-SNAPSHOT | open |
+| [deploy-rest.2-r2#8](deploy-rest.2-r2.md) | ProvedRelation.sides is an array for a two-element subset | N-SNAPSHOT | fixed f7467cd2 |
+| [deploy-rest.2-r3#1](deploy-rest.2-r3.md) | SnapshotFile.derived sits outside manifest.json's seal | N-SNAPSHOT | fixed f7467cd2 |
 | [deploy-rest.2-r3#7](deploy-rest.2-r3.md) | writingFacts encodes a 4-way classification as three booleans | N-SNAPSHOT | fixed 2d5cb5d0 |
-| [deploy-rest.2-r3#8](deploy-rest.2-r3.md) | ProvedRelation.sides uses an unbounded array for a powerset | N-SNAPSHOT | open |
+| [deploy-rest.2-r3#8](deploy-rest.2-r3.md) | ProvedRelation.sides uses an unbounded array for a powerset | N-SNAPSHOT | fixed f7467cd2 |
 | [deploy-rest.2#1](deploy-rest.2.md) | Step makes illegal slot/action pairings and coalescing bypasses representable | N-DIFF | wrong |
 | [deploy-rest.2#6](deploy-rest.2.md) | Declarations.writes and keptViews arrays where uniqueness is required | N-DIFF | wrong |
 | [deploy-rest.3#5](deploy-rest.3.md) | ledgerPublished patches CREATE PUBLICATION after the fact | N-LEDGER | open |
