@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type {
@@ -9,6 +10,7 @@ import type {
 	RelationFacts,
 	TriggerLaw
 } from "#compiler/analysis/isolation/facts.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -220,15 +222,43 @@ const countedGroups = (
 	)
 
 /**
+ * The lowest level each law of `model` is stated at, by its id (schema/own.ts StatedStatement `level`): the lowest level
+ * whose logins' compiles know it.
+ */
+const statedLevels = (model: LawModel): ReadonlyMap<LawId, number> =>
+	new Map(
+		model.theory.laws.map((law) => [
+			law.id,
+			Math.min(
+				...law.statements.map(
+					(i) => defined(model.owned.statements[i], "a statement of a law of the model").level
+				)
+			)
+		])
+	)
+
+/**
  * The references of each relation by its declared name: every foreign key it holds, deferrable or not, a native one, a
  * lowered containment's and a PERIOD key's alike, by the relation it references, that relation's columns it references
  * by their texts in the order of its key, a law column by its identifier as the relation's keys name it. A PERIOD key's
- * range is left out, which its check reads by overlap.
+ * range is left out, which its check reads by overlap. A foreign key every law of which a level above its relation's
+ * states is none of them: a login over the relation's level writes its rows compiled without it, borrowing nothing it
+ * would ask (analysis/isolation/borrows.ts groupPlaces), so no reader is held by what such a writer borrows; its target
+ * is one no role changes (schema/own.ts checkLevels), so PostgreSQL's check of it needs no borrow either.
  */
-const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Reference>> =>
-	byRelation(
+const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Reference>> => {
+	const stated = statedLevels(model)
+	return byRelation(
 		model.natives.flatMap(({ object }): ReadonlyArray<readonly [string, Reference]> => {
 			if (object.kind !== "ForeignKey" && object.kind !== "PeriodForeignKey") {
+				return []
+			}
+			if (
+				object.lawIds.every(
+					(id) =>
+						defined(stated.get(id), "the level of a foreign key's law") > object.relation.level
+				)
+			) {
 				return []
 			}
 			const reference: Reference = {
@@ -242,6 +272,7 @@ const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Re
 			return [[object.relation.name, reference]]
 		})
 	)
+}
 
 /** What an insertion into a relation meets at its primary key: a raced relation's race at that key's fields, any other's
  * a repeatable insertion's. */

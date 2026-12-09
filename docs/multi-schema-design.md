@@ -4,8 +4,8 @@
 Decisions 1, 5, 6 and 8 stand as recommended (a level-name clash is `IdentifierCollision`), while docs/schema.md "Levels",
 which states what is true, departs from the others: the root's schema holds the installation's domains,
 pattern domains among them, constants and grizzle's functions (Decision 2); a level reaches a relation below it only by a
-containment of plain fields into a declared key, a rule over a query or a row check, and anything else is
-`LevelRefused` (Decision 3); an `above` law is `refused.laws[0]` of a refusal whose `refused.kind` is `above`
+containment of plain fields into a declared key, either side or both below, a lower source's target one no write
+changes, by a rule over a query or by a row check, and anything else is `LevelRefused` with its rule (Decision 3); an `above` law is `refused.laws[0]` of a refusal whose `refused.kind` is `above`
 (Decision 4); and `DbLayer.make` takes a login's served file (Decision 7). Since then a schema's relations are a list,
 a role may write by an `insert` list (open question 6), and consumers take grizzle as a git submodule, not vendored
 tarballs. Since 2026-11-20 a level's bases are a list, `schema.extend([base], name, relations, statements)`, its

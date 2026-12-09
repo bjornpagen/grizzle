@@ -24,6 +24,7 @@ import type { KeyFault, RoleRule } from "#compiler/core/causes.ts"
 import {
 	CompileError,
 	type KeyRefusal,
+	type LevelReach,
 	malformedDescription,
 	undeclaredRelation
 } from "#compiler/core/errors.ts"
@@ -1490,7 +1491,6 @@ class Owner {
 		 * checks, the units, and `statements`, so a schema built and its description owned again agree. */
 		const checked = this.#statements.map((s) => {
 			const statement = this.#checkStatement(s)
-			this.#checkLevels(s)
 			return {
 				text: s.text,
 				identity: s.identity,
@@ -1506,6 +1506,9 @@ class Owner {
 		const { units, unitOf } = ownUnits(statements, this.#levels.length - 1, relations, (level) =>
 			this.#levelName(level)
 		)
+		for (const s of this.#statements) {
+			this.#checkLevels(s, (relation) => this.#mutable.has(relation) || unitOf.has(relation))
+		}
 		const domains = this.#ownDomains()
 		const variants = this.#ownVariants()
 		const functions = unwrap(ownFunctions(this.#levels))
@@ -2106,41 +2109,51 @@ class Owner {
 	}
 
 	/**
-	 * A statement reaches an ordinary relation of a level below its own only where no write of that level changes: as
-	 * one side of a containment whose other side is a relation of its own level or above, the lower side's terms fields of
-	 * no range, selected or not, into a target, below or not, that holds a key (`#keyOf`), which PostgreSQL holds as a
-	 * deferred foreign key judged at COMMIT, its law columns, a selection's or a fixed field's, generated columns
-	 * PostgreSQL computes on the row however it is written, into a UNIQUE the key implies, which refuses nothing the key
-	 * admits, or by the rule judge at COMMIT, so no write of the lower level is compiled or drawn otherwise and each meets
-	 * the law as one above it; in a rule over a query, a containment one of whose sides is a derived relation, or a key or
-	 * a check over one, whose deferred triggers or, lowered, deferred foreign keys PostgreSQL runs at COMMIT; or as a row
-	 * check over the lower relation, the level's own CHECK on its table, which the level's migration installs and
-	 * PostgreSQL judges on every row, so a write of the lower level meets it as a law above, naming it by its level
-	 * (types/changeset Law `above`), and changes nothing of how that write is compiled or drawn. A process over the lower
-	 * level holds none of the levels above it and compiles its writes alone, so every other reach is LevelRefused: a key,
-	 * mutable, a family, a tree or a fold over a lower relation, and a containment with both sides on lower
-	 * relations, whose foreign key would order the lower level's own statements, reaching one by a pred or range term, or
-	 * into a target no key holds. A roster's, a closed relation's and a derived relation's rows no write changes.
+	 * A statement at a level reaches an ordinary relation of a level below it only where every write of the relation,
+	 * whatever level its login is compiled over, meets the law by an object PostgreSQL runs on the relation's table and
+	 * needs nothing of the law in its own compile: a process over a lower level holds none of the levels above it and
+	 * compiles its writes alone (docs/schema.md "Levels"), and meets each such law as one above it (types/changeset Law
+	 * `above`). So:
+	 *
+	 * - a row check over the lower relation, its CHECK on the relation's table;
+	 * - a containment between stored relations, any of its sides below, the lower sides' terms fields of no range,
+	 *   selected or not, into a target that holds a key (`#keyOf`), so its foreign key is the law (laws/model/plan.ts
+	 *   containmentDischarge), its selections' and fixed fields' law columns generated columns PostgreSQL computes on the
+	 *   row however it is written. A lower source's target is one no write changes, neither mutable nor in a unit, whose
+	 *   rows a unit's delete removes: a write below inserting a source row meets a target row PostgreSQL's foreign key
+	 *   check holds and nothing removes, where into a changing target the law is held by triggers whose witness, or by a
+	 *   check a replaced row would fail, the inserting write must borrow, which a compile below cannot know
+	 *   (`changing`). No write's borrows read a containment stated above its source (program/isolation/input.ts
+	 *   nativeReferences);
+	 * - a rule over a query: a containment one of whose sides is a derived relation, or a key or a check over one, held by
+	 *   deferred triggers PostgreSQL runs at COMMIT.
+	 *
+	 * Every other reach is LevelRefused with the rule it breaks (core/errors.ts LevelReach): a key, mutable, race, series,
+	 * a family, a tree or a fold over a lower relation decides how its writes are written and how the lower level's own
+	 * containments into it lower (`decides`), and a lower side read
+	 * by a pred or range term or into a target no key holds is no foreign key (`terms`). A roster's, a closed relation's
+	 * and a derived relation's rows no write changes.
 	 */
-	#checkLevels(s: StatementEntry): void {
+	#checkLevels(s: StatementEntry, changes: (relation: string) => boolean): void {
 		const lower = (relation: string): RelationEntry | undefined => {
 			const entry = this.#relations.get(relation)
 			return entry?.desc.kind === "relation" && entry.level < s.level ? entry : undefined
 		}
-		const refuseLevel = (relation: string, entry: RelationEntry): never =>
+		const refuseLevel = (relation: string, entry: RelationEntry, reach: LevelReach): never =>
 			refuseWith({
 				_tag: "LevelRefused",
 				at: s.desc.loc,
 				statement: statementLabel(s.desc),
 				level: this.#levelName(s.level),
 				relation,
-				below: this.#levelName(entry.level)
+				below: this.#levelName(entry.level),
+				reach
 			})
-		const reach = (relations: ReadonlyArray<string>): void => {
+		const decides = (relations: ReadonlyArray<string>): void => {
 			for (const relation of relations) {
 				const entry = lower(relation)
 				if (entry !== undefined) {
-					refuseLevel(relation, entry)
+					refuseLevel(relation, entry, "decides")
 				}
 			}
 		}
@@ -2154,36 +2167,39 @@ class Owner {
 				}
 				const source = lower(d.left.relation)
 				const target = lower(d.right.relation)
+				if (source !== undefined && !fieldSide(d.left, source)) {
+					refuseLevel(d.left.relation, source, "terms")
+				}
 				if (source === undefined && target === undefined) {
 					return
 				}
-				const keyed = this.#keyOf(d.right, target ?? this.#statementRelation(d.right.relation, s))
 				if (
-					source !== undefined &&
-					(target !== undefined || !fieldSide(d.left, source) || !keyed)
+					!this.#keyOf(d.right, target ?? this.#statementRelation(d.right.relation, s), s.level)
 				) {
-					refuseLevel(d.left.relation, source)
+					const [relation, entry] =
+						target === undefined ? [d.left.relation, source] : [d.right.relation, target]
+					refuseLevel(relation, defined(entry, "a lower side of the containment"), "terms")
 				}
-				if (target !== undefined && !keyed) {
-					refuseLevel(d.right.relation, target)
+				if (source !== undefined && changes(d.right.relation)) {
+					refuseLevel(d.left.relation, source, "changing")
 				}
 				return
 			}
 			case "key":
-				return reach([d.side.relation])
+				return decides([d.side.relation])
 			case "mutable":
 			case "race":
 			case "series":
-				return reach([d.relation])
+				return decides([d.relation])
 			case "unit":
 				return
 			case "check":
 				return
 			case "family":
 			case "tree":
-				return reach([d.member.relation, d.slots.owner])
+				return decides([d.member.relation, d.slots.owner])
 			case "fold":
-				return reach([d.family.owner, d.step.relation, d.end.relation])
+				return decides([d.family.owner, d.step.relation, d.end.relation])
 		}
 	}
 
@@ -2199,11 +2215,11 @@ class Owner {
 	/**
 	 * Whether `side` holds a key of `entry`'s ordinary relation: its terms fields, and its fields and the fields its
 	 * selection fixes, each by a conjunct `field = literal`, none of them a range, together holding the relation's primary
-	 * key or a candidate key a key statement of its level or below declares. Its other conjuncts narrow the facts it reads
+	 * key or a candidate key a key statement at `level` or below declares. Its other conjuncts narrow the facts it reads
 	 * and hold nothing apart. The UNIQUE over them a foreign key into it references is that key's own, or one over a
 	 * superkey of it or over its selected columns, which refuses nothing the key admits.
 	 */
-	#keyOf(side: SideDesc, entry: RelationEntry): boolean {
+	#keyOf(side: SideDesc, entry: RelationEntry, level: number): boolean {
 		const terms = candidateKeyFields({ ...side, selection: { conjuncts: [] } })
 		const fixed = side.selection.conjuncts.flatMap((c) => {
 			const field = fixedField(c)
@@ -2221,11 +2237,7 @@ class Owner {
 		return (
 			held(desc.primaryKey) ||
 			this.#statements.some((k) => {
-				if (
-					k.desc.kind !== "key" ||
-					k.desc.side.relation !== side.relation ||
-					k.level > entry.level
-				) {
+				if (k.desc.kind !== "key" || k.desc.side.relation !== side.relation || k.level > level) {
 					return false
 				}
 				const declared = candidateKeyFields(k.desc.side)

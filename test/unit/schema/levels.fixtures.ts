@@ -41,6 +41,10 @@ const C = relation("C", { id: Id, a: Id, n: natural }, ["id"])
 
 const U = relation("U", { id: Id, count: drawn(natural) }, ["id"])
 
+/** An upper relation keyed by no id, so in no unit and immutable: a target no write changes, which a lower source may
+ * be contained in (schema/own.ts checkLevels), where a target in Entity is one a unit's delete removes. */
+const F = relation("F", { f: Id, n: natural }, ["f"])
+
 const UM = relation("UM", { id: Id, owner: Id }, ["id"])
 
 /** Where a side reads: an upper or a lower relation. */
@@ -78,7 +82,8 @@ type Shape =
 
 /**
  * A shape drawn: a law of each kind over either level, and a containment from C.a or A.x, every fact or a selection,
- * into A at each of its three fields, every fact or a selection, or into C's primary key, every fact or a selection.
+ * into A at each of its three fields, every fact or a selection, or into F's primary key, an upper relation no write
+ * changes, every fact or a selection.
  */
 export const shapeGen: Gen<Shape> = (source) => {
 	const kind = source.draw(element(kinds))
@@ -119,14 +124,14 @@ export const shapeText = (s: Shape): string => {
 		case "contained":
 			return `contained ${s.source.selected ? "selected " : ""}${s.source.place === "upper" ? "C.a" : "A.x"} into ${
 				s.target.place === "upper"
-					? `${s.target.selected ? "selected " : ""}C.id`
+					? `${s.target.selected ? "selected " : ""}F.f`
 					: `${s.target.selected ? "selected " : ""}A.${s.target.field}`
 			}`
 	}
 }
 
 /** A relation's side over `field`, every fact or its facts with n at most 3, a selection that fixes no field. */
-const sideOf = (r: typeof A | typeof C, selected: boolean, field: string) =>
+const sideOf = (r: typeof A | typeof C | typeof F, selected: boolean, field: string) =>
 	onBuilder(selected ? selectBuilder(r, (row: SmallRow) => row.le(row.n, 3n)) : r, [field])
 
 /** A row of A or C as a selection reads it: its n. */
@@ -164,7 +169,7 @@ export const statementOf = (s: Shape): Statement => {
 			return containedBuilder(
 				source,
 				s.target.place === "upper"
-					? sideOf(C, s.target.selected, "id")
+					? sideOf(F, s.target.selected, "f")
 					: sideOf(A, s.target.selected, s.target.field)
 			)
 		}
@@ -174,7 +179,8 @@ export const statementOf = (s: Shape): Statement => {
 /**
  * The oracle: the lower relation the statement reaches against the rule, none where it is admitted. A containment
  * reaches a lower relation on one side, its other side upper, selected or not, into a lower target only at a key
- * (A.id, its primary key, or A.x, the key Lo declares), never at y, which no key holds.
+ * (A.id, its primary key, or A.x, the key Lo declares), never at y, which no key holds; a lower source only into a
+ * target no write changes, F, never into A, which sits in Entity, whose delete removes its rows.
  */
 export const levelRefusedAt = (s: Shape): string | undefined => {
 	switch (s.kind) {
@@ -198,7 +204,7 @@ export const levelRefusedAt = (s: Shape): string | undefined => {
 
 /** The upper level over Lo stating `statement`, owned. */
 export const ownedUp = (statement: Statement) => {
-	const Up: AnySchema = schema.extend([Lo], "Up", [C, U, UM], [statement])
+	const Up: AnySchema = schema.extend([Lo], "Up", [C, F, U, UM], [statement])
 	return own(defined(schemaDescOf(Up), "Up's description"))
 }
 
@@ -233,7 +239,7 @@ export const judgedLevels = (shape: Shape) => ({
 	up: own(
 		defined(
 			schemaDescOf(
-				schema.extend([Mid], "Up", shape.kind === "counted" ? [C, U, UM] : [C, UM], [
+				schema.extend([Mid], "Up", shape.kind === "counted" ? [C, F, U, UM] : [C, F, UM], [
 					statementOf(shape)
 				])
 			),

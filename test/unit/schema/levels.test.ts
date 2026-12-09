@@ -8,7 +8,7 @@
  *
  * The box is every statement of a drawn space stated at the upper level `Up` over `Lo`: a key, a check, `mutable`,
  * `race` and a counted family over a lower and an upper relation; and every containment from one of four sources (an upper field
- * or a lower candidate key, every fact or a selection) into one of eight targets (the upper primary key, or the lower
+ * or a lower candidate key, every fact or a selection) into one of eight targets (the primary key of an upper relation no write changes, or the lower
  * primary key, candidate key or a field no key holds, every fact or a selection that fixes no field). Each is owned,
  * and refused with LevelRefused, naming the lower relation it reaches and both levels, exactly where the oracle refuses
  * it: a containment between two lower relations, or into a lower field no key holds; every other statement owns, a
@@ -115,28 +115,27 @@ export const aLevelsLawsOverTheLevelsBelowItReachALowerRelationOnlyByAContainmen
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original: '\t\t\tcase "check":\n\t\t\t\treturn',
-				replacement: '\t\t\tcase "check":\n\t\t\t\treturn reach([d.relation])\n',
+				replacement: '\t\t\tcase "check":\n\t\t\t\treturn decides([d.relation])\n',
 				why: "A row check over a lower relation refused as LevelRefused."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "(target !== undefined || !fieldSide(d.left, source) || !keyed)",
+				original: "if (source !== undefined && changes(d.right.relation)) {",
+				replacement: "if (changes(d.right.relation)) {",
+				why: "A containment from an upper source into a lower target in a unit refused as changing, where the upper writer, compiled over the law, borrows what its check reads."
+			},
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original: "if (source !== undefined && changes(d.right.relation)) {",
+				replacement: "if (source === undefined && changes(d.right.relation)) {",
+				why: "A lower source contained in a target a unit's delete removes admitted, its inserting write below borrowing nothing the law's check reads, and an upper source into one refused."
+			},
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original: "if (source !== undefined && !fieldSide(d.left, source)) {",
 				replacement:
-					"(target !== undefined || d.left.selection.conjuncts.length > 0 || !fieldSide(d.left, source) || !keyed)",
+					"if (source !== undefined && (d.left.selection.conjuncts.length > 0 || !fieldSide(d.left, source))) {",
 				why: "A selected lower source refused as LevelRefused, as it was before a level could select a lower side."
-			},
-			{
-				file: "packages/engine/src/schema/own.ts",
-				original: "(target !== undefined || !fieldSide(d.left, source) || !keyed)",
-				replacement: "(!fieldSide(d.left, source) || !keyed)",
-				why: "A containment between two lower relations admitted, its foreign key ordering the lower level's own statements."
-			},
-			{
-				file: "packages/engine/src/schema/own.ts",
-				original: "if (target !== undefined && !keyed) {",
-				replacement:
-					"if (target !== undefined && (d.right.selection.conjuncts.length > 0 || !keyed)) {",
-				why: "A lower target selected beyond constants refused as LevelRefused."
 			}
 		]
 	})

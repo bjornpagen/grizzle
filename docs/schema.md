@@ -1947,19 +1947,29 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor])
 
 ### A level reaches the levels below it only where their writes need nothing of it
 
-A containment between stored
-relations may have one side below, its other side the level's own, the lower side's terms fields with no `pred` and
-no range, every fact or a selection of them, into a key the target relation declares: a foreign key such as
-`ledger.sitting` into `qti.item`, or, from a selection below, `contained(on(select(Item, (i) => φ), "id"),
-on(Reviewed, "item"))`, every item φ holds of reviewed above. A selection's terms, and a field a selected
-target fixes, are generated columns PostgreSQL computes on the lower table however its row is written, under a
-UNIQUE the key implies, so a `Qti` write is compiled and drawn as before and meets the law as one above it; a
-containment that is unit-local is judged at COMMIT instead ([Rules over queries](#rules-over-queries)). A rule over a
-query may read the levels below through its derived relation, as deferred triggers on their tables. A row check may
-stand over a relation below (next). Anything else stated at `Ledger` over a `Qti` relation (a key, `mutable`, a
-family, tree or fold, a containment between two `Qti` relations, whose foreign key would order `Qti`'s own
-statements) is `LevelRefused` when the schema is built: a process over `Qti` holds none of `Ledger`'s code, so no law
-of `Ledger` may change how a `Qti` write is compiled or drawn.
+A login over a level is compiled over that level alone, so a law of a level above reaches its relations only where
+every write of them, whatever level it is compiled over, meets the law by an object PostgreSQL runs on their tables,
+and refuses as a law above it. A containment between stored relations may have any of its sides below, in any
+direction, its lower sides' terms fields with no `pred` and no range, every fact or a selection of them, into a key
+declared at the containment's level or below: a foreign key such as `ledger.sitting` into `qti.item`, or, from a
+selection below, `contained(on(select(Item, (i) => φ), "id"), on(Reviewed, "item"))`, every item φ holds of reviewed
+above. A selection's terms, and a field a selected target fixes, are generated columns PostgreSQL computes on the
+lower table however its row is written, under a UNIQUE the key implies, so a `Qti` write is compiled and drawn as
+before and meets the law as one above it; a containment that is unit-local is judged at COMMIT instead
+([Rules over queries](#rules-over-queries)). A lower side's target is one no write changes, neither `mutable` nor in a
+unit, whose delete removes its rows: a write below that inserts a source row meets a target row PostgreSQL's foreign
+key check holds and nothing removes, where a changing target's check needs the inserting write to borrow it. A
+containment may have both sides below its level: metis's Serving over the ledger it serves from states that every step
+shown is gated and every gate is a stop's and every stop a gate's, each a containment between two ledger relations,
+and a ledger login's write of a lawful step is accepted, one of a gate with no stop refused `above`.
+
+A rule over a query may read the levels below through its derived relation, as deferred triggers on their tables. A
+row check may stand over a relation below (next). Anything else stated at `Ledger` over a `Qti` relation is
+`LevelRefused` when the schema is built, with the rule it breaks as its `reach`: a key, `mutable`, `race`, `series`, a
+family, tree or fold decides how its writes are written and how `Qti`'s own containments into it lower (`decides`;
+state it at `Qti`); a containment from a `Qti` relation into a target a write changes (`changing`; state it at `Qti`,
+or into a target no write changes); a lower side read by a pred or a range term, or into a target no key holds
+(`terms`; read it by its fields into a declared key, or state it as a rule over a query).
 
 - **A level checks the rows below it.** `Ledger`'s list may hold a row check over a `Qti` relation, written exactly as
   that relation's own would be, `check("Titled", Item, (i) => Text.matches(i.title, nonBlank))`, `nonBlank` a

@@ -528,6 +528,32 @@ export const unrepresentableKeys = (keys: NonEmptyReadonlyArray<KeyRefusal>): Co
 const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, key.key, key.fault)
 
 /**
+ * The rule a law of a level breaks where it reaches a relation of a level below it (LevelRefused), each with its fix:
+ *
+ * - `decides`: a key, mutable, race, series, a family, a tree or a fold decides how the relation's writes are written
+ *   (an insertion's arbiter, a put's displacement, a fill) and how the lower level's own containments into it lower,
+ *   which a write compiled below must know: state it at the relation's level.
+ * - `changing`: a containment from a lower relation into a target some write changes, mutable or in a unit, whose
+ *   triggers' witness, or whose foreign key check of a replaced row, the inserting write below must borrow: state it
+ *   at the level of the lower relation, or into a target no write changes.
+ * - `terms`: a lower side read by a pred or a range term, or a target no key holds, which no foreign key is: read the
+ *   lower side by its fields into a declared key, or state the law as a rule over a query.
+ */
+export type LevelReach = "decides" | "changing" | "terms"
+
+/** A LevelReach's rule and fix, for `relation` of the level `below`. */
+const levelReachText = (reach: LevelReach, relation: string, below: string): string => {
+	switch (reach) {
+		case "decides":
+			return `the statement decides how ${relation} is written; state it at ${below}`
+		case "changing":
+			return `a write of ${relation} compiled over ${below} would have to borrow rows the law reads, which change; state the law at ${below}, or into a target no write changes`
+		case "terms":
+			return `a lower side is read by its fields of no range, selected or not, into a declared key, which its foreign key is; read it so, or state the law as a rule over a query`
+	}
+}
+
+/**
  * Why a compilation refused, as plain data: each variant carries where it refused (`at`, a location in the user's
  * description or program; a path inside the artifact for MalformedArtifact and ArtifactFormat) and exactly the facts it
  * states, and renders its own sentence (compileReasonText).
@@ -584,10 +610,9 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  *   `written`, which is none of `over`'s levels: a query reads what its own schema declares, so a rule reads a query only
  *   over a level of its schema, whatever relations the two share.
  * - `LevelRefused`: `statement`, stated at the level `level`, reaches `relation`, a relation of the level `below` under
- *   it, other than as one side of a containment of fields, selected or not, into a key, its other side a relation of a
- *   higher level, as a row check over it, or through a rule over a query: a process over a lower level holds none of the
- *   levels above it, so no law above may change how its writes are compiled or drawn, and it meets each of those laws as
- *   one above it.
+ *   it, in a way a write compiled over `below` would have to know, by the rule `reach` (LevelReach): a process over a
+ *   lower level holds none of the levels above it, so a law above reaches its relations only where every write of them
+ *   meets the law by an object PostgreSQL runs on their tables, as one above it (schema/own.ts checkLevels).
  * - `FragmentRefused`: `statement`, a statement of a schema that lists the fragment `fragment` and none of the
  *   fragment's own, decides how `relation`, a relation of the fragment, is written: a key, mutable, race, a unit or a
  *   series, a family, a tree or a fold over it. A program over a fragment is compiled in every schema that lists it and means
@@ -776,6 +801,7 @@ export type CompileReason =
 			readonly level: string
 			readonly relation: string
 			readonly below: string
+			readonly reach: LevelReach
 	  }
 	| {
 			readonly _tag: "FragmentRefused"
@@ -1275,7 +1301,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "ForeignLevel":
 			return `a query over a level of ${reason.over}; it is written over ${reason.written}, which is none of its levels`
 		case "LevelRefused":
-			return `${reason.statement}, stated at level ${reason.level}, reaches ${reason.relation} only as one side of a containment of fields, selected or not, into a key, the other side its own, as a row check over it, or through a rule over a query: ${reason.relation} is a relation of ${reason.below}, a level below it, whose writes no law above may change`
+			return `${reason.statement}, stated at level ${reason.level}, reaches ${reason.relation}, a relation of ${reason.below}, a level below it, whose writes are compiled over ${reason.below} alone: ${levelReachText(reason.reach, reason.relation, reason.below)}`
 		case "FragmentRefused":
 			return `${reason.statement} decides how ${reason.relation} is written, which only ${reason.fragment}, the fragment that declares it, states: state it in the fragment, or state over ${reason.relation} only what refuses, a containment, a row check or a rule over a query`
 		case "GeneratedRefused":

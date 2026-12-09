@@ -339,7 +339,8 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 				},
 				{
 					file: "packages/engine/src/schema/own.ts",
-					original: "\t\t\tthis.#checkLevels(s)\n",
+					original:
+						"\t\t\tthis.#checkLevels(s, (relation) => this.#mutable.has(relation) || unitOf.has(relation))\n",
 					replacement: "",
 					why: "Ownership's level rule removed, so a statement over a lower level's relation is admitted."
 				},
