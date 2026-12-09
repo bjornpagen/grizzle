@@ -131,7 +131,7 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	unseenPattern: "unseenPattern",
 	ownPackage: "ownPackage",
 	textFunctionQuery: "textFunctionQuery",
-	textDocumentQuery: "textDocumentQuery",
+	generatedInQuery: "generatedInQuery",
 	floatCheck: "floatCheck",
 	checkOperation: "checkOperation",
 	exactSum: "exactSum",
@@ -1511,18 +1511,21 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: {
 			kind: "capability",
-			capability: { kind: "term", gap: { kind: "textDocumentQuery" } }
+			capability: { kind: "term", gap: { kind: "generatedInQuery", fn: "textDocument" } }
 		},
 		sentence:
-			"textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
+			"textDocument in a query: it is a generated field's, which PostgreSQL computes where it writes its row, and a query reads what the field stores"
 	},
 	{
 		reason: {
 			kind: "capability",
-			capability: { kind: "term", gap: { kind: "checkOperation", fn: "power" } }
+			capability: {
+				kind: "term",
+				gap: { kind: "checkOperation", fn: "power", admits: ["abs", "sign"] }
+			}
 		},
 		sentence:
-			"power in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra"
+			"power in a domain predicate, row check or generated field: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, Logic.cond, Logic.when, casts and abs, sign"
 	},
 	{
 		reason: {

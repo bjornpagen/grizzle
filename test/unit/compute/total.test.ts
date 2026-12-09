@@ -101,9 +101,9 @@ export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredica
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/registry.ts",
-				original: '\tround: { arity: 1, check: false, nodes: ["round"] },',
-				replacement: '\tround: { arity: 1, check: true, nodes: ["round"] },',
-				why: "round's spec says a check admits it (registry.ts computeSpecs), so a check admits it; the check fragment's property fails."
+				original: '\tround: { arity: 1, sites: "query", nodes: ["round"] },',
+				replacement: '\tround: { arity: 1, sites: "everywhere", nodes: ["round"] },',
+				why: "round's spec says it stands everywhere (registry.ts computeSpecs), so a check admits it; the check fragment's property fails."
 			}
 		]
 	})

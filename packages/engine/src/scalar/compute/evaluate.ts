@@ -623,7 +623,7 @@ const signed = (fn: "neg" | "abs" | "sign", c: Carrier, type: ScalarType): Unary
 type Apply = (args: ReadonlyArray<HostValue>, patterns: PatternReads) => SqlResult
 
 /**
- * The native operations a check admits (registry.ts computeSpecs, check), each staged once for its overload, its
+ * The native operations a check admits (registry.ts computeSpecs, sites everywhere), each staged once for its overload, its
  * operands' types and its type `type`, and then applied to their evaluated operands, each a host value of its
  * operand's type and the result one of `type`, each defined on every value or where its proved precondition holds:
  * integer and money arithmetic exactly (an exact integer, exact money), numeric as numeric.c computes it, floats as
@@ -1565,7 +1565,7 @@ export const literalRefusalReason = (refusal: LiteralRefusal, at: SourceLoc): Co
  * of a comparison, BETWEEN or IN over literals (lower/optimize/simplify/boolean.ts, by comparisonHolds), a constant
  * subterm of a persistent expression (physical/ddl/expr.ts), and a write's fills and witness over its rows
  * (runtime/write/fill.ts, runtime/write/witness.ts). A domain predicate reads only its VALUE through a check's
- * vocabulary (registry.ts computeSpecs, check), whose every operation is total or proved where it stands, so its evaluation never
+ * vocabulary (registry.ts computeSpecs, sites everywhere), whose every operation is total or proved where it stands, so its evaluation never
  * meets an undefined operation, and this evaluator covers exactly that: comparisons, BETWEEN, IN, boolean composition,
  * integer arithmetic exactly, money exactly, numeric as numeric.c computes it, floats as IEEE 754, abs, sign and neg,
  * gcd and lcm of integers, char_length, a text's concatenation, prefix and suffix tests, regex match and translation,

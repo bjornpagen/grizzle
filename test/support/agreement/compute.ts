@@ -2651,7 +2651,7 @@ const termFault = (reason: CompileReason, kind: TermFault["kind"]): boolean =>
 const queryPlacement = (reason: CompileReason): boolean =>
 	termGap(reason, "allocation") ||
 	termGap(reason, "textFunctionQuery") ||
-	termGap(reason, "textDocumentQuery") ||
+	termGap(reason, "generatedInQuery") ||
 	(reason._tag === "UnsupportedOperation" && reason.capability.kind === "unboundedResolve")
 
 /**

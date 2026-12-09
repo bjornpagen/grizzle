@@ -42,6 +42,8 @@ import type { ParamReading } from "#compiler/ir/clock.ts"
 import { dayNumber, epochDayRange, firstCalendarDate, lastCalendarDate } from "#compiler/ir/date.ts"
 import {
 	type CompareOp,
+	type ComputeFn,
+	computeFns,
 	type ExprDesc,
 	type FieldDesc,
 	type FunctionDesc,
@@ -163,6 +165,7 @@ import {
 	type CommonTypeOp,
 	commonTypeOf,
 	definedForm,
+	type ComputeSites,
 	computeSpecs,
 	type FixedFn,
 	type FixedOp,
@@ -507,6 +510,14 @@ export type TextAnalysis =
 
 /** The compile's text analysis. */
 type Analyzed = Extract<TextAnalysis, { readonly kind: "analyzed" }>
+
+/**
+ * The scalar functions a check admits (registry.ts ComputeSites `everywhere`), as a check site's refusal names them:
+ * read from computeSpecs, so the list is the registry's.
+ */
+const checkVocabulary: ReadonlyArray<string> = computeFns.filter(
+	(fn) => computeSpecs[fn].sites === "everywhere"
+)
 
 /**
  * What a site proves of every value of one of its leaves beyond the leaf's type, a fact of every row its source
@@ -3474,12 +3485,11 @@ class Typing<R extends Refs> {
 	 * texts under `configuration`, each text's positions labelled by the weight before it and the parts concatenated in
 	 * their order (registry.ts searchPart and tsvector's ||), of the configuration's type (ir/scalar.ts SearchType). The
 	 * configuration and each weight are literals, a configuration of pg_catalog's and a weight label, which the schema
-	 * holds; each text is a text term. It is a generated field's alone: the host evaluates no part of it, and a query reads
-	 * a document a field stores, so a document in a query is refused, and a check, whose verdict is a boolean, reaches one
-	 * only through a match, which a check refuses.
+	 * holds; each text is a text term. It is a generated field's alone (registry.ts ComputeSites `generated`): the host
+	 * evaluates no part of it, and a query reads a document a field stores, so a document in a query is refused
+	 * (refusedAway), and a check, whose verdict is a boolean, reaches one only through a match, which a check refuses.
 	 */
 	textDocument(args: ReadonlyArray<ExprDesc<Located, R>>, at: SourceLoc): Typed {
-		this.refusedAt("query", at, { kind: "term", gap: { kind: "textDocumentQuery" } })
 		const [configurationDesc, ...parts] = args
 		const configuration =
 			configurationDesc?.kind === "literal" &&
@@ -4686,12 +4696,28 @@ class Typing<R extends Refs> {
 		return this.castNode(value, target, how, at)
 	}
 
+	/**
+	 * The refusal of a function where it does not stand (registry.ts ComputeSites): one of a query's alone at a check
+	 * site, naming the vocabulary a check admits (checkVocabulary), and a generated field's in a query.
+	 */
+	refusedAway(fn: ComputeFn, sites: ComputeSites, at: SourceLoc): void {
+		switch (sites) {
+			case "everywhere":
+				return
+			case "query":
+				return this.refusedAt("check", at, {
+					kind: "term",
+					gap: { kind: "checkOperation", fn, admits: checkVocabulary }
+				})
+			case "generated":
+				return this.refusedAt("query", at, { kind: "term", gap: { kind: "generatedInQuery", fn } })
+		}
+	}
+
 	compute(desc: Extract<ExprDesc<Located, R>, { readonly kind: "compute" }>, at: SourceLoc): Typed {
 		const { fn } = desc
 		const here = childLoc(at, fn)
-		if (!computeSpecs[fn].check) {
-			this.refusedAt("check", here, { kind: "term", gap: { kind: "checkOperation", fn } })
-		}
+		this.refusedAway(fn, computeSpecs[fn].sites, here)
 		const expected = computeSpecs[fn].arity
 		if (expected !== "variadic" && desc.args.length !== expected) {
 			return stopTerm(here, { kind: "arity", expected, fn, got: desc.args.length })

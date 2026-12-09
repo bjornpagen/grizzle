@@ -1355,7 +1355,7 @@ const lowered = <R extends Refs>(
  *   a concatenation but in an equation, and a regex read or a translation of a text no pattern bounds within the bytes
  *   PostgreSQL allocates for.
  * - "check": domain predicates and row checks, which read only their VALUE or row and admit the operations the host
- *   evaluates for the DomainLiteral check (registry.ts computeSpecs, check); float arithmetic, whose IEEE rendering
+ *   evaluates for the DomainLiteral check (registry.ts computeSpecs, sites everywhere); float arithmetic, whose IEEE rendering
  *   binds operands in a subquery, and money arithmetic, which reads money through its STABLE cast, are refused there,
  *   since a CHECK holds neither.
  *

@@ -456,90 +456,97 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 })
 
 /**
+ * Where a scalar function stands (ComputeSpec `sites`): `everywhere`, in a query and at a check site (a domain
+ * predicate, a row check, a generated field, a law's column, a fold's combine), the host evaluating its nodes for the
+ * DomainLiteral check (evaluate.ts); `query`, in a query alone, its nodes no check's vocabulary; `generated`, in a
+ * generated field alone, a search document's parse, which PostgreSQL computes where it writes its row and the host
+ * evaluates no part of, and which a check site reaches only through a match, which stands in a query alone.
+ */
+export type ComputeSites = "everywhere" | "query" | "generated"
+
+/**
  * What a scalar function is, one record each (computeSpecs): how many arguments it takes, a count or any number of
- * one or more (least and greatest); whether a domain predicate or a row check admits it, which is whether the host
- * evaluates its nodes for the DomainLiteral check (evaluate.ts), beside comparisons, boolean composition,
- * Logic.cond, Logic.when and casts; and the nodes it lowers to (typing.ts), the node of its own name or the nodes it
- * composes: Range.width a range's upper endpoint less its lower,
+ * one or more (least and greatest); where it stands (ComputeSites); and the nodes it lowers to (typing.ts), the node
+ * of its own name or the nodes it composes: Range.width a range's upper endpoint less its lower,
  * Bits.singleton a set with one more handle over the empty set.
  */
 export interface ComputeSpec {
 	readonly arity: number | "variadic"
-	readonly check: boolean
+	readonly sites: ComputeSites
 	readonly nodes: NonEmptyReadonlyArray<NativeFn>
 }
 
 /** Every scalar function's spec, total over ComputeFn, so a new function states each fact where it is added. */
 export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFreeze({
-	add: { arity: 2, check: true, nodes: ["add"] },
-	sub: { arity: 2, check: true, nodes: ["sub"] },
-	mul: { arity: 2, check: true, nodes: ["mul"] },
-	div: { arity: 2, check: true, nodes: ["div"] },
-	mod: { arity: 2, check: true, nodes: ["mod"] },
-	neg: { arity: 1, check: true, nodes: ["neg"] },
-	quot: { arity: 2, check: false, nodes: ["quot"] },
-	abs: { arity: 1, check: true, nodes: ["abs"] },
-	sign: { arity: 1, check: true, nodes: ["sign"] },
-	round: { arity: 1, check: false, nodes: ["round"] },
-	trunc: { arity: 1, check: false, nodes: ["trunc"] },
-	ceil: { arity: 1, check: false, nodes: ["ceil"] },
-	floor: { arity: 1, check: false, nodes: ["floor"] },
-	gcd: { arity: 2, check: false, nodes: ["gcd"] },
-	lcm: { arity: 2, check: false, nodes: ["lcm"] },
-	power: { arity: 2, check: false, nodes: ["power"] },
-	sqrt: { arity: 1, check: false, nodes: ["sqrt"] },
-	least: { arity: "variadic", check: true, nodes: ["least"] },
-	greatest: { arity: "variadic", check: true, nodes: ["greatest"] },
-	widthBucket: { arity: 4, check: false, nodes: ["widthBucket"] },
-	minScale: { arity: 1, check: false, nodes: ["minScale"] },
-	lower: { arity: 1, check: true, nodes: ["lower"] },
-	upper: { arity: 1, check: true, nodes: ["upper"] },
-	width: { arity: 1, check: true, nodes: ["upper", "lower", "sub", "dateMinus"] },
-	charLength: { arity: 1, check: true, nodes: ["charLength"] },
-	octetLength: { arity: 1, check: true, nodes: ["octetLength"] },
-	utf16Length: { arity: 1, check: true, nodes: ["utf16Length"] },
-	concat: { arity: 2, check: true, nodes: ["concat"] },
-	startsWith: { arity: 2, check: true, nodes: ["startsWith"] },
-	endsWith: { arity: 2, check: true, nodes: ["endsWith"] },
-	contains: { arity: 2, check: true, nodes: ["contains"] },
-	matches: { arity: 2, check: true, nodes: ["matches"] },
-	translate: { arity: 3, check: true, nodes: ["translate"] },
-	lowerAscii: { arity: 1, check: true, nodes: ["lowerAscii"] },
-	lowercase: { arity: 1, check: true, nodes: ["lowercase"] },
-	collapse: { arity: 1, check: true, nodes: ["collapse"] },
-	resolveReference: { arity: 2, check: true, nodes: ["resolveReference"] },
-	cutBefore: { arity: 2, check: true, nodes: ["cutBefore"] },
-	cutFrom: { arity: 2, check: true, nodes: ["cutFrom"] },
-	trim: { arity: 2, check: true, nodes: ["trim"] },
-	replace: { arity: 3, check: true, nodes: ["replace"] },
-	isXsdPattern: { arity: 1, check: true, nodes: ["isXsdPattern"] },
-	parseFloat8: { arity: 1, check: true, nodes: ["parseFloat8"] },
-	parseNumeric: { arity: 1, check: true, nodes: ["parseNumeric"] },
-	sha256: { arity: 1, check: true, nodes: ["sha256"] },
-	floatBits: { arity: 1, check: true, nodes: ["floatBits"] },
-	cosineDistance: { arity: 2, check: false, nodes: ["cosineDistance"] },
-	textDocument: { arity: "variadic", check: true, nodes: ["searchPart", "searchConcat"] },
-	websearchMatches: { arity: 2, check: false, nodes: ["websearchMatches"] },
-	plainMatches: { arity: 2, check: false, nodes: ["plainMatches"] },
-	websearchRank: { arity: 2, check: false, nodes: ["websearchRank"] },
-	plainRank: { arity: 2, check: false, nodes: ["plainRank"] },
-	websearchRankCd: { arity: 2, check: false, nodes: ["websearchRankCd"] },
-	plainRankCd: { arity: 2, check: false, nodes: ["plainRankCd"] },
-	union: { arity: 2, check: true, nodes: ["union"] },
-	intersection: { arity: 2, check: true, nodes: ["intersection"] },
-	difference: { arity: 2, check: true, nodes: ["difference"] },
-	cardinality: { arity: 1, check: true, nodes: ["cardinality"] },
-	subset: { arity: 2, check: true, nodes: ["subset"] },
-	disjoint: { arity: 2, check: true, nodes: ["disjoint"] },
-	singleton: { arity: 1, check: true, nodes: ["adjoin"] },
-	netWithin: { arity: 2, check: true, nodes: ["netWithin"] },
-	netStrictlyWithin: { arity: 2, check: true, nodes: ["netStrictlyWithin"] },
-	netContains: { arity: 2, check: true, nodes: ["netContains"] },
-	netStrictlyContains: { arity: 2, check: true, nodes: ["netStrictlyContains"] },
-	netOverlaps: { arity: 2, check: true, nodes: ["netOverlaps"] },
-	wall: { arity: 2, check: false, nodes: ["wall"] },
-	epochDay: { arity: 1, check: true, nodes: ["epochDay"] },
-	dateOfEpochDay: { arity: 1, check: true, nodes: ["dateOfEpochDay"] }
+	add: { arity: 2, sites: "everywhere", nodes: ["add"] },
+	sub: { arity: 2, sites: "everywhere", nodes: ["sub"] },
+	mul: { arity: 2, sites: "everywhere", nodes: ["mul"] },
+	div: { arity: 2, sites: "everywhere", nodes: ["div"] },
+	mod: { arity: 2, sites: "everywhere", nodes: ["mod"] },
+	neg: { arity: 1, sites: "everywhere", nodes: ["neg"] },
+	quot: { arity: 2, sites: "query", nodes: ["quot"] },
+	abs: { arity: 1, sites: "everywhere", nodes: ["abs"] },
+	sign: { arity: 1, sites: "everywhere", nodes: ["sign"] },
+	round: { arity: 1, sites: "query", nodes: ["round"] },
+	trunc: { arity: 1, sites: "query", nodes: ["trunc"] },
+	ceil: { arity: 1, sites: "query", nodes: ["ceil"] },
+	floor: { arity: 1, sites: "query", nodes: ["floor"] },
+	gcd: { arity: 2, sites: "query", nodes: ["gcd"] },
+	lcm: { arity: 2, sites: "query", nodes: ["lcm"] },
+	power: { arity: 2, sites: "query", nodes: ["power"] },
+	sqrt: { arity: 1, sites: "query", nodes: ["sqrt"] },
+	least: { arity: "variadic", sites: "everywhere", nodes: ["least"] },
+	greatest: { arity: "variadic", sites: "everywhere", nodes: ["greatest"] },
+	widthBucket: { arity: 4, sites: "query", nodes: ["widthBucket"] },
+	minScale: { arity: 1, sites: "query", nodes: ["minScale"] },
+	lower: { arity: 1, sites: "everywhere", nodes: ["lower"] },
+	upper: { arity: 1, sites: "everywhere", nodes: ["upper"] },
+	width: { arity: 1, sites: "everywhere", nodes: ["upper", "lower", "sub", "dateMinus"] },
+	charLength: { arity: 1, sites: "everywhere", nodes: ["charLength"] },
+	octetLength: { arity: 1, sites: "everywhere", nodes: ["octetLength"] },
+	utf16Length: { arity: 1, sites: "everywhere", nodes: ["utf16Length"] },
+	concat: { arity: 2, sites: "everywhere", nodes: ["concat"] },
+	startsWith: { arity: 2, sites: "everywhere", nodes: ["startsWith"] },
+	endsWith: { arity: 2, sites: "everywhere", nodes: ["endsWith"] },
+	contains: { arity: 2, sites: "everywhere", nodes: ["contains"] },
+	matches: { arity: 2, sites: "everywhere", nodes: ["matches"] },
+	translate: { arity: 3, sites: "everywhere", nodes: ["translate"] },
+	lowerAscii: { arity: 1, sites: "everywhere", nodes: ["lowerAscii"] },
+	lowercase: { arity: 1, sites: "everywhere", nodes: ["lowercase"] },
+	collapse: { arity: 1, sites: "everywhere", nodes: ["collapse"] },
+	resolveReference: { arity: 2, sites: "everywhere", nodes: ["resolveReference"] },
+	cutBefore: { arity: 2, sites: "everywhere", nodes: ["cutBefore"] },
+	cutFrom: { arity: 2, sites: "everywhere", nodes: ["cutFrom"] },
+	trim: { arity: 2, sites: "everywhere", nodes: ["trim"] },
+	replace: { arity: 3, sites: "everywhere", nodes: ["replace"] },
+	isXsdPattern: { arity: 1, sites: "everywhere", nodes: ["isXsdPattern"] },
+	parseFloat8: { arity: 1, sites: "everywhere", nodes: ["parseFloat8"] },
+	parseNumeric: { arity: 1, sites: "everywhere", nodes: ["parseNumeric"] },
+	sha256: { arity: 1, sites: "everywhere", nodes: ["sha256"] },
+	floatBits: { arity: 1, sites: "everywhere", nodes: ["floatBits"] },
+	cosineDistance: { arity: 2, sites: "query", nodes: ["cosineDistance"] },
+	textDocument: { arity: "variadic", sites: "generated", nodes: ["searchPart", "searchConcat"] },
+	websearchMatches: { arity: 2, sites: "query", nodes: ["websearchMatches"] },
+	plainMatches: { arity: 2, sites: "query", nodes: ["plainMatches"] },
+	websearchRank: { arity: 2, sites: "query", nodes: ["websearchRank"] },
+	plainRank: { arity: 2, sites: "query", nodes: ["plainRank"] },
+	websearchRankCd: { arity: 2, sites: "query", nodes: ["websearchRankCd"] },
+	plainRankCd: { arity: 2, sites: "query", nodes: ["plainRankCd"] },
+	union: { arity: 2, sites: "everywhere", nodes: ["union"] },
+	intersection: { arity: 2, sites: "everywhere", nodes: ["intersection"] },
+	difference: { arity: 2, sites: "everywhere", nodes: ["difference"] },
+	cardinality: { arity: 1, sites: "everywhere", nodes: ["cardinality"] },
+	subset: { arity: 2, sites: "everywhere", nodes: ["subset"] },
+	disjoint: { arity: 2, sites: "everywhere", nodes: ["disjoint"] },
+	singleton: { arity: 1, sites: "everywhere", nodes: ["adjoin"] },
+	netWithin: { arity: 2, sites: "everywhere", nodes: ["netWithin"] },
+	netStrictlyWithin: { arity: 2, sites: "everywhere", nodes: ["netStrictlyWithin"] },
+	netContains: { arity: 2, sites: "everywhere", nodes: ["netContains"] },
+	netStrictlyContains: { arity: 2, sites: "everywhere", nodes: ["netStrictlyContains"] },
+	netOverlaps: { arity: 2, sites: "everywhere", nodes: ["netOverlaps"] },
+	wall: { arity: 2, sites: "query", nodes: ["wall"] },
+	epochDay: { arity: 1, sites: "everywhere", nodes: ["epochDay"] },
+	dateOfEpochDay: { arity: 1, sites: "everywhere", nodes: ["dateOfEpochDay"] }
 })
 
 /** Operands of one carrier each, in order, at least one. */
@@ -2414,7 +2421,6 @@ const castOverloads = castRows({
 		exactInteger: fromText("exactInteger")
 	}
 })
-
 
 /** Every cast by its source and target carriers, for a lookup by any pair. */
 const castTable: ReadonlyMap<Carrier, ReadonlyMap<Carrier, CastOp>> = (() => {

@@ -164,11 +164,11 @@ const hostedRefusal: Refused =
 	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, cosineDistance, textMatches, textRank or textRankCd, and call no declared function"
 
 /**
- * The roster's verdict on a cell: refused where the host evaluates the position and computeSpecs marks the function,
+ * The roster's verdict on a cell: refused where the host evaluates the position and computeSpecs places the function in a query alone,
  * or the cell calls a declared function, which PostgreSQL alone evaluates.
  */
 const refusedCell = (c: HostedCase): boolean =>
-	hostEvaluated[c.position] && (c.fn === "call" || !computeSpecs[c.fn].check)
+	hostEvaluated[c.position] && (c.fn === "call" || computeSpecs[c.fn].sites === "query")
 
 /** A cell's statement, the predicate its term stands in comparing the term with itself. */
 const statementOf = (c: HostedCase, index: number): string => {

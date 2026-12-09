@@ -2477,8 +2477,9 @@ const allocationText = (a: Allocation, limit: number, bound: ConcatBound): strin
  * - `emptyPattern`, `unseenPattern`: a matches pattern of no value, or of a part `what` that can be any text;
  *   `neverMatches`: the XML Schema pattern `source`, which matches no text;
  * - `ownPackage`: a predicate `kind` its own package lowers, in a check;
- * - `textFunctionQuery`, `textDocumentQuery`: charLength or utf16Length, or textDocument, in a query;
- * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check;
+ * - `textFunctionQuery`, `generatedInQuery`: charLength or utf16Length, or `fn`, a generated field's alone, in a query;
+ * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check, which
+ *   `admits` the functions it names;
  * - `exactSum`, `numericAggregate`, `avgMoney`, `nativeAggregate`, `minMax`: an aggregate over `type` grizzle or
  *   PostgreSQL has none of (scalar/aggregate.ts);
  * - `rangeEndpoint`: a range over `type`, an instant, money or another type no range admits (scalar/registry.ts).
@@ -2531,9 +2532,9 @@ export type TermGap =
 	| { readonly kind: "unseenPattern"; readonly what: string }
 	| { readonly kind: "ownPackage"; readonly predicate: string }
 	| { readonly kind: "textFunctionQuery"; readonly fn: "charLength" | "utf16Length" }
-	| { readonly kind: "textDocumentQuery" }
+	| { readonly kind: "generatedInQuery"; readonly fn: string }
 	| { readonly kind: "floatCheck"; readonly fn: string; readonly type: string }
-	| { readonly kind: "checkOperation"; readonly fn: string }
+	| { readonly kind: "checkOperation"; readonly fn: string; readonly admits: ReadonlyArray<string> }
 	| { readonly kind: "exactSum"; readonly type: string }
 	| { readonly kind: "numericAggregate"; readonly type: string }
 	| { readonly kind: "avgMoney" }
@@ -2612,8 +2613,8 @@ const termGapText = (g: TermGap): string => {
 			return `${g.predicate}: lowered by its own package, not the scalar catalogue`
 		case "textFunctionQuery":
 			return `${g.fn} in a query: it exists only in domain predicates and row checks, because queries have no text functions`
-		case "textDocumentQuery":
-			return "textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
+		case "generatedInQuery":
+			return `${g.fn} in a query: it is a generated field's, which PostgreSQL computes where it writes its row, and a query reads what the field stores`
 		case "floatCheck":
 			return `${g.fn} over ${g.type} in a domain predicate or row check: float arithmetic renders through a scalar subquery and money arithmetic through money's STABLE cast to numeric, and a CHECK holds neither`
 		case "exactSum":
@@ -2629,7 +2630,7 @@ const termGapText = (g: TermGap): string => {
 		case "rangeEndpoint":
 			return `rangeEndpoint: ${g.type} ${rangeEndpointText[g.endpoint]}`
 		case "checkOperation":
-			return `${g.fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
+			return `${g.fn} in a domain predicate, row check or generated field: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, Logic.cond, Logic.when, casts and ${g.admits.join(", ")}`
 	}
 }
 
