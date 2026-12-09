@@ -19,6 +19,7 @@ import {
 	positionalValue,
 	provedCore,
 	select,
+	setOperation,
 	structuralText,
 	target,
 	types
@@ -230,7 +231,8 @@ export const everyNameRenamed = (
 export const firstPlaceholderPlaces = [
 	"an operand after it",
 	"a WHERE after a relation input's count",
-	"a derived table after it"
+	"a derived table after it",
+	"a set operation's arm after it"
 ] as const
 
 export type FirstPlaceholderPlace = (typeof firstPlaceholderPlaces)[number]
@@ -283,6 +285,17 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 					],
 					undefined
 				)
+			)
+		)
+	},
+	{
+		place: "a set operation's arm after it",
+		expr: exists(
+			operandSelect(
+				setOperation("UNION", [
+					core([target(param(1, types.integer))], [], undefined),
+					unreadable(core([target(col("t", "c"))], [], undefined))
+				])
 			)
 		)
 	}

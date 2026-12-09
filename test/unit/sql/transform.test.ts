@@ -26,7 +26,7 @@
  * whose first placeholder stands before a part of it no reading of which but its kind may be made holds a placeholder,
  * and the part is never read.
  *
- * Oracle: specification, holdsPlaceholder's promise. Bound: each place of a first placeholder of three, exhausted.
+ * Oracle: specification, holdsPlaceholder's promise. Bound: each place of a first placeholder of four, exhausted.
  * Features: each place.
  */
 
@@ -239,7 +239,7 @@ export const holdsPlaceholderEndsItsWalkAtTheFirstPlaceholderItMeetsAndNeverRead
 		finite((s) => s.draw(element(firstPlaceholders))),
 		{
 			needs: {},
-			box: "each place of a first placeholder of three",
+			box: "each place of a first placeholder of four",
 			situations: firstPlaceholderPlaces satisfies ReadonlyArray<Reached<FirstPlaceholderPlace>>,
 			check: (_, c: Case<FirstPlaceholderPlace>) => (first) =>
 				Effect.sync(() => {
@@ -263,6 +263,12 @@ export const holdsPlaceholderEndsItsWalkAtTheFirstPlaceholderItMeetsAndNeverRead
 					original: "\t\treturn this.#found.holds ? s : super.selectChildren(s)",
 					replacement: "\t\treturn super.selectChildren(s)",
 					why: "The walk enters a query after the first placeholder and reads its unreadable body; the derived table's case fails."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: "\t\treturn this.#found.holds ? c : super.coreChildren(c)",
+					replacement: "\t\treturn super.coreChildren(c)",
+					why: "The walk enters a set operation's arm after the first placeholder and reads its unreadable core; the set operation's case fails."
 				}
 			]
 		}

@@ -1910,8 +1910,8 @@ export const exprParams = (e: Expr): number => {
 
 /**
  * The walk of holdsPlaceholder (placeholderHooks): once it has met a placeholder it enters the children of no further
- * expression and of no further query, so of what follows the first placeholder it reads the kinds of the nodes beside
- * its way back up and nothing below them.
+ * expression, no further query and no further core, a set operation's arm among them, so of what follows the first
+ * placeholder it reads the kinds of the nodes beside its way back up and nothing below them.
  */
 class FirstPlaceholder extends Transform {
 	readonly #found: { holds: boolean }
@@ -1931,6 +1931,10 @@ class FirstPlaceholder extends Transform {
 
 	override selectChildren(s: OperandSelect): OperandSelect {
 		return this.#found.holds ? s : super.selectChildren(s)
+	}
+
+	override coreChildren(c: SelectCore): SelectCore {
+		return this.#found.holds ? c : super.coreChildren(c)
 	}
 }
 
