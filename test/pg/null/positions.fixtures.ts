@@ -22,6 +22,7 @@ import { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { lawColumnGuard } from "#compiler/ir/law.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { Law } from "#compiler/public/changeset.ts"
@@ -495,9 +496,9 @@ const lawExprs = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ScalarExpr
 		if (
 			object.kind === "LawColumn" &&
 			object.relation.name === "Keyed" &&
-			object.value.kind === "generated"
+			object.value.kind !== "drawn"
 		) {
-			out.set("keyed", object.value.guard)
+			out.set("keyed", lawColumnGuard(object.value))
 		}
 	}
 	return out

@@ -6,7 +6,14 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { AxisKind, Family } from "#compiler/ir/family.ts"
-import type { Drawn, LawRelation, NativeColumn, NativeObject, NativeOf } from "#compiler/ir/law.ts"
+import {
+	lawColumnGuard,
+	type Drawn,
+	type LawRelation,
+	type NativeColumn,
+	type NativeObject,
+	type NativeOf
+} from "#compiler/ir/law.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { own } from "#compiler/schema/own.ts"
@@ -331,10 +338,10 @@ export const accepts = (check: NativeOf<"TableCheck">, row: Row): boolean =>
 /** A generated law column's value on a row: its term where every conjunct of its guard holds, and NULL elsewhere. */
 export const generatedOn = (column: NativeOf<"LawColumn">, row: Row): ModelValue | undefined => {
 	const value = column.value
-	if (value.kind !== "generated") {
+	if (value.kind === "drawn") {
 		return assert.fail(`the law column ${column.column} is generated`)
 	}
-	return Arr.every(value.guard, (g) => valueOn(g, row) === true)
+	return Arr.every(lawColumnGuard(value), (g) => valueOn(g, row) === true)
 		? valueOn(value.term, row)
 		: undefined
 }
@@ -359,7 +366,7 @@ export const generatedColumn = (
 ): NativeOf<"LawColumn"> => {
 	const found = Arr.filter(
 		[...lawColumnsOf(model, relation).values()],
-		(c) => c.value.kind === "generated" && generatedText(model, relation, c.column) === field
+		(c) => c.value.kind !== "drawn" && generatedText(model, relation, c.column) === field
 	)
 	assert.equal(found.length, 1, `one generated law column of ${relation} holds ${field}`)
 	return defined(found[0])

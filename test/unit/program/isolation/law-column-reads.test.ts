@@ -144,7 +144,7 @@ export const aLawColumnGeneratedFromAFieldReadsEveryWrittenFieldItsTermAndItsGua
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
-				original: "fieldReads([o.value.term, ...o.value.guard])",
+				original: "fieldReads([o.value.term, ...lawColumnGuard(o.value)])",
 				replacement: "fieldReads([o.value.term])",
 				why: "A law column reads its term's field alone, as before: a guard's fields go unread, so a write assigning only them keeps the found row's binding of the column; the property fails."
 			},

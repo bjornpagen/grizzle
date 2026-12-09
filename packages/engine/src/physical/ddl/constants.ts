@@ -51,6 +51,7 @@ import {
 import {
 	type ClosedSlot,
 	type ClosedTheoryRelation,
+	generatedExprs,
 	generationOf,
 	type LawField,
 	type NativeColumn,
@@ -1147,9 +1148,8 @@ export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
 				roots.push(o.predicate)
 				continue
 			case "LawColumn":
-				if (o.value.kind === "generated") {
-					roots.push(o.value.term)
-					appendAll(roots, o.value.guard)
+				if (o.value.kind !== "drawn") {
+					appendAll(roots, generatedExprs(o.value))
 				}
 				continue
 			case "ClosedCheck":

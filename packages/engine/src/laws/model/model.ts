@@ -85,27 +85,31 @@ import {
 import type { Family } from "#compiler/ir/family.ts"
 import {
 	columnKey,
+	lawColumnGuard,
 	declaredKeyOf,
 	type DomainCheck,
 	type DomainCheckTerm,
 	type DomainNative,
 	familyKey,
 	fieldColumn,
+	type GeneratedColumnValue,
+	generatedColumnValue,
 	generationOf,
 	isRangeField,
 	keyTuple,
 	type LawColumnValue,
 	type LawField,
 	type LawRelation,
+	mapLawColumnValue,
 	type NativeColumn,
 	type NativeObject,
 	type NativeOf,
-	type RelationInfo,
-	type RowGuard,
-	scalarKeySet,
 	type RangeField,
 	type RangeKeyScalars,
 	rangeKeySet,
+	type RelationInfo,
+	type RowGuard,
+	scalarKeySet,
 	type TheoryRelation,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
@@ -1028,7 +1032,7 @@ class ColumnLowering {
 		row.values.set(named.canonical, value)
 		this.#roots.push(
 			this.#ext.project(row.region, [
-				...value.guard.map((g, i) => [`guard${i}`, g] as const),
+				...lawColumnGuard(value).map((g, i) => [`guard${i}`, g] as const),
 				["term", value.term]
 			])
 		)
@@ -1039,34 +1043,28 @@ class ColumnLowering {
 		row: ColumnRow,
 		plan: Exclude<LawColumnPlan, { readonly kind: "drawn" }>,
 		loc: SourceLoc
-	): Extract<LawColumnValue, { readonly kind: "generated" }> {
+	): GeneratedColumnValue {
 		switch (plan.kind) {
 			case "constant":
-				return {
-					kind: "generated",
-					guard: [],
-					term: this.#ext.typed(plan.value, plan.field.type)
-				}
+				return { kind: "total", term: this.#ext.typed(plan.value, plan.field.type) }
 			case "term": {
 				const own = guardedTerm(plan.term, plan.term.column.type)
-				return {
-					kind: "generated",
-					guard: [
+				return generatedColumnValue(
+					[
 						...plan.selection.conjuncts.map((c) => this.#guard(row, c.predicate, c.text, loc)),
 						...own.guard.map((g) => this.#guard(row, g, unwrap(descText(g)), loc))
 					],
-					term: unwrap(lowerTerm(own.term, this.#env(row, loc, new Map()))).expr
-				}
+					unwrap(lowerTerm(own.term, this.#env(row, loc, new Map()))).expr
+				)
 			}
 			case "indexPred": {
 				const index = this.#identifier(plan.index)
 				const own = guardedTerm({ kind: "pred", field: index }, plan.field.type)
 				const env = this.#env(row, loc, new Map([[index, plan.field.type]]))
-				return {
-					kind: "generated",
-					guard: own.guard.map((g) => unwrap(lowerPredicate(g, env)).expr),
-					term: unwrap(lowerTerm(own.term, env)).expr
-				}
+				return generatedColumnValue(
+					own.guard.map((g) => unwrap(lowerPredicate(g, env)).expr),
+					unwrap(lowerTerm(own.term, env)).expr
+				)
 			}
 		}
 	}
@@ -1524,7 +1522,7 @@ class Specializer {
 			const columns = [
 				...r.fields.map((f) => rowColumn(f.desc, false)),
 				...(lawColumns.get(r.name) ?? []).map((c) =>
-					rowColumn(c.field.desc, c.value.kind === "generated" && c.value.guard.length > 0)
+					rowColumn(c.field.desc, c.value.kind === "guarded")
 				)
 			]
 			const refused = wideRow(r.name, columns, heapTupleMaxBytes)
@@ -1842,10 +1840,7 @@ class Specializer {
 					relation: c.relation,
 					column: this.#lawColumn(c),
 					field: heldField(c),
-					value:
-						n.value.kind === "drawn"
-							? n.value
-							: { ...n.value, guard: n.value.guard.map(renamed), term: renamed(n.value.term) },
+					value: mapLawColumnValue(n.value, renamed),
 					lawIds
 				}
 			}

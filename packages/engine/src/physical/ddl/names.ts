@@ -146,20 +146,18 @@ export const selectionKeysOf = (
 	)
 	const out = new Map<string, Array<SelectionKey>>()
 	for (const { object: o } of natives) {
-		if (o.kind !== "LawColumn" || o.value.kind !== "generated") {
+		if (o.kind !== "LawColumn" || o.value.kind !== "guarded") {
 			continue
 		}
-		const [first, ...rest] = o.value.guard
 		const term = o.value.term
 		if (
-			first === undefined ||
 			term.kind !== "column" ||
 			!o.relation.fields.some((f) => f.name === term.column.name) ||
 			!unique.has(`${o.relation.name}\u0000${o.column}`)
 		) {
 			continue
 		}
-		const key: SelectionKey = { column: o.column, field: term.column.name, guard: [first, ...rest] }
+		const key: SelectionKey = { column: o.column, field: term.column.name, guard: o.value.guard }
 		const known = out.get(o.relation.name)
 		if (known === undefined) {
 			out.set(o.relation.name, [key])

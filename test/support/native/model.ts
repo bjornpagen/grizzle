@@ -12,7 +12,13 @@ import {
 	type TypedLiteral,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import type { DomainCheckTerm, LawField, NativeColumn, NativeObject } from "#compiler/ir/law.ts"
+import {
+	lawColumnGuard,
+	type DomainCheckTerm,
+	type LawField,
+	type NativeColumn,
+	type NativeObject
+} from "#compiler/ir/law.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { type Atom, type ValueIdentity, sameIdentity } from "#test/support/kernel/identity.ts"
@@ -271,7 +277,7 @@ export const nativeInstallation = (
 					return Option.none()
 				}
 				const of = generatedColumns.get(relation) ?? []
-				of.push({ column: o.column, guard: o.value.guard, term: o.value.term })
+				of.push({ column: o.column, guard: lawColumnGuard(o.value), term: o.value.term })
 				generatedColumns.set(relation, of)
 				return Option.none()
 			}

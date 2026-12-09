@@ -12,6 +12,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ConstraintName, LawId } from "#compiler/core/ids.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
+	lawColumnGuard,
 	declaredKeyOf,
 	isRangeField,
 	type LawField,
@@ -19,10 +20,10 @@ import {
 	type NativeColumn,
 	type NativeOf,
 	plainFields,
+	type RangeField,
 	type RelationInfo,
 	type RowGuard,
-	scalarKeySet,
-	type RangeField
+	scalarKeySet
 } from "#compiler/ir/law.ts"
 import type { KeyedRelation, NamedNative, NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -188,7 +189,7 @@ const compared = (
 		if (fields.length !== fieldReads([native.value.term]).length) {
 			return undefined
 		}
-		for (const g of native.value.guard) {
+		for (const g of lawColumnGuard(native.value)) {
 			guards.getOrInsertComputed(g, () => ({
 				predicate: g,
 				reads: readsOf(relation, g),

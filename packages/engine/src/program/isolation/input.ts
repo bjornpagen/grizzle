@@ -13,7 +13,7 @@ import type {
 import { compareStrings } from "#compiler/core/order.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
-import { columnKey, type NativeColumn } from "#compiler/ir/law.ts"
+import { columnKey, lawColumnGuard, type NativeColumn } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { equalityOperands } from "#compiler/logical/props.ts"
@@ -117,7 +117,7 @@ export const generatedColumns = (
 ): ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>> =>
 	byRelation(
 		model.natives.flatMap(({ object: o }): ReadonlyArray<readonly [string, GeneratedLawColumn]> => {
-			if (o.kind !== "LawColumn" || o.value.kind !== "generated") {
+			if (o.kind !== "LawColumn" || o.value.kind === "drawn") {
 				return []
 			}
 			const fieldOf = (e: ScalarExpr): ReadonlyArray<string> =>
@@ -136,8 +136,10 @@ export const generatedColumns = (
 				}
 				return f.writing.kind === "generated" ? f.writing.reads.map((r) => r.name) : [name]
 			}
-			const reads = [...new Set(fieldReads([o.value.term, ...o.value.guard]).flatMap(written))]
-			const conjuncts = o.value.guard.map((g) => pinOf(names, fieldOf, g))
+			const reads = [
+				...new Set(fieldReads([o.value.term, ...lawColumnGuard(o.value)]).flatMap(written))
+			]
+			const conjuncts = lawColumnGuard(o.value).map((g) => pinOf(names, fieldOf, g))
 			const pinned = conjuncts.every(isNonEmpty)
 			return fieldOf(o.value.term).map((field) => [
 				o.relation.name,

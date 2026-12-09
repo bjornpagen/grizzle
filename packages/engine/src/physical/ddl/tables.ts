@@ -13,16 +13,17 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { codecOf } from "#compiler/ir/codes.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
-	type KeyOrder,
+	fieldColumn,
+	type GeneratedColumnValue,
 	type KeyColumnSet,
+	type KeyOrder,
 	type KeyTuple,
 	keyTuple,
 	type NativeColumn,
 	type NativeOf,
-	scalarKeySet,
 	rangeKeySet,
-	type TableRelation,
-	fieldColumn
+	scalarKeySet,
+	type TableRelation
 } from "#compiler/ir/law.ts"
 import { fieldColumnType, lawColumnType } from "#compiler/ir/physical.ts"
 import { baseOf, rangeOf } from "#compiler/ir/scalar.ts"
@@ -693,18 +694,26 @@ const lowerWrittenRow = (
 		}
 	})
 
-/** A generated column a law adds, before its table holds it: its STORED generation, its term alone when its guard is
- * empty, a total column, NOT NULL, and otherwise `CASE WHEN <every guard conjunct> THEN <term> END`, null where the
- * guard fails, every expression lowered over the row's written fields (`lowerWrittenRow`). */
+/** A generated column a law adds, before its table holds it: its STORED generation, a total one's term alone, NOT
+ * NULL, and a guarded one's `CASE WHEN <every guard conjunct> THEN <term> END`, null where the guard fails, every
+ * expression lowered over the row's written fields (`lowerWrittenRow`). */
 const lawColumnGeneration = (
 	b: InstallBuilder,
 	o: NativeOf<"LawColumn">,
-	value: Extract<NativeOf<"LawColumn">["value"], { readonly kind: "generated" }>,
+	value: GeneratedColumnValue,
 	label: string
 ): StoredGeneration => {
 	const expr = lowerWrittenRow(b, o.relation, value.term, label)
-	const guard = value.guard.map((g) => lowerWrittenRow(b, o.relation, g, label))
-	return isNonEmpty(guard) ? { kind: "partial", when: and(guard), expr } : { kind: "stored", expr }
+	switch (value.kind) {
+		case "total":
+			return { kind: "stored", expr }
+		case "guarded":
+			return {
+				kind: "partial",
+				when: and(mapNonEmpty(value.guard, (g) => lowerWrittenRow(b, o.relation, g, label))),
+				expr
+			}
+	}
 }
 
 /**
@@ -727,9 +736,9 @@ const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): SqlStatement
 					type,
 					collation,
 					generated:
-						o.value.kind === "generated"
-							? lawColumnGeneration(b, o, o.value, `column ${o.column} of ${o.relation.name}`)
-							: undefined
+						o.value.kind === "drawn"
+							? undefined
+							: lawColumnGeneration(b, o, o.value, `column ${o.column} of ${o.relation.name}`)
 				}
 			}
 		]

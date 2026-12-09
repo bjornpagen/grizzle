@@ -695,21 +695,67 @@ export const plainFields = (
 }
 
 /**
- * What a law column holds: generated from its row, its term where every conjunct of its guard holds, and null elsewhere,
- * or drawn by the host, never null, proved by the foreign key or CHECK that reads it.
+ * What a law column holds: generated from its row, a total column, its term, never null; a guarded one, its term where
+ * every conjunct of its guard holds and null elsewhere; or drawn by the host, never null, proved by the foreign key or
+ * CHECK that reads it.
  *
- * A generated column's empty guard is a total column, never null: a constant, which a constant selection of a target
- * places on its source, is a literal term under no guard. A selected side's term is guarded by the selection's
- * conjuncts, and a pred term by x > 0 besides, its term x - 1 (scalar/natural.ts guardedTerm). Every expression reads
- * the row's own fields alone.
+ * A constant, which a constant selection of a target places on its source, is a total term. A selected side's term is
+ * guarded by the selection's conjuncts, and a pred term by x > 0 besides, its term x - 1 (scalar/natural.ts
+ * guardedTerm). Every expression reads the row's own fields alone.
  */
 export type LawColumnValue =
+	| { readonly kind: "total"; readonly term: ScalarExpr }
 	| {
-			readonly kind: "generated"
-			readonly guard: ReadonlyArray<ScalarExpr>
+			readonly kind: "guarded"
+			readonly guard: NonEmptyReadonlyArray<ScalarExpr>
 			readonly term: ScalarExpr
 	  }
 	| { readonly kind: "drawn"; readonly draws: Drawn }
+
+/** A law column's value PostgreSQL generates from its row: a total or a guarded one. */
+export type GeneratedColumnValue = Exclude<LawColumnValue, { readonly kind: "drawn" }>
+
+/** The generated value of term `term` under the conjuncts `guard`: total under none, guarded under some. */
+export const generatedColumnValue = (
+	guard: ReadonlyArray<ScalarExpr>,
+	term: ScalarExpr
+): GeneratedColumnValue =>
+	isNonEmpty(guard) ? { kind: "guarded", guard, term } : { kind: "total", term }
+
+/** The conjuncts a generated value holds its term under: none for a total one, which every row holds. */
+export const lawColumnGuard = (value: GeneratedColumnValue): ReadonlyArray<ScalarExpr> => {
+	switch (value.kind) {
+		case "total":
+			return []
+		case "guarded":
+			return value.guard
+	}
+}
+
+/** The expressions a generated value reads its row by: its guard's conjuncts, then its term. */
+export const generatedExprs = (value: GeneratedColumnValue): NonEmptyReadonlyArray<ScalarExpr> => {
+	switch (value.kind) {
+		case "total":
+			return [value.term]
+		case "guarded":
+			return [...value.guard, value.term]
+	}
+}
+
+/** `value` with each expression it reads its row by mapped by `f`: a drawn value, which reads none, as it is. */
+export const mapLawColumnValue = (
+	value: LawColumnValue,
+	f: (e: ScalarExpr) => ScalarExpr
+): LawColumnValue => {
+	switch (value.kind) {
+		case "total":
+			return { kind: "total", term: f(value.term) }
+		case "guarded":
+			return { kind: "guarded", guard: mapNonEmpty(value.guard, f), term: f(value.term) }
+		case "drawn":
+			return value
+	}
+}
 
 declare const familyKeyBrand: unique symbol
 

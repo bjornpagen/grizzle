@@ -7,7 +7,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { fieldReads, predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
+import { generatedExprs, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import {
@@ -75,7 +75,7 @@ const storedGenerated = (laws: LawModel, relation: string): ReadonlyArray<Stored
 			f.writing.kind === "generated" ? [generated(f.column, [f.writing.expr])] : []
 		),
 		...lawColumns.flatMap((c) =>
-			c.value.kind === "generated" ? [generated(c.column, [...c.value.guard, c.value.term])] : []
+			c.value.kind === "drawn" ? [] : [generated(c.column, generatedExprs(c.value))]
 		)
 	]
 }

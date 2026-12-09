@@ -164,9 +164,9 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 				{
 					file: "packages/engine/src/physical/ddl/names.ts",
 					original:
-						'if (o.kind !== "LawColumn" || o.value.kind !== "generated") {\n\t\t\tcontinue\n\t\t}',
+						'if (o.kind !== "LawColumn" || o.value.kind !== "guarded") {\n\t\t\tcontinue\n\t\t}',
 					replacement: "{}",
-					why: 'Operator mutant 0f245547af at packages/engine/src/physical/ddl/names.ts:121 in selectionKeysOf: `if (o.kind !== "LawColumn" || o.value.kind !== "generated") {    continue   }` becomes `{}`; the property fails (the census, lane TESTPOLICY2).'
+					why: 'Operator mutant 0f245547af at packages/engine/src/physical/ddl/names.ts:121 in selectionKeysOf: `if (o.kind !== "LawColumn" || o.value.kind !== "guarded") {    continue   }` becomes `{}`; the property fails (the census, lane TESTPOLICY2).'
 				}
 			]
 		}

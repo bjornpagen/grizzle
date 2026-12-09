@@ -62,6 +62,7 @@ import {
 	columnKey,
 	columnKeyOf,
 	familyKey,
+	generatedExprs,
 	generationOf,
 	headingColumns,
 	keyHeads,
@@ -2872,11 +2873,11 @@ const compile = (
 					: []
 			),
 			...lawColumns.flatMap((c) =>
-				c.value.kind === "generated"
+				c.value.kind !== "drawn"
 					? [
 							{
 								key: columnKey({ kind: "law", column: c.column }),
-								reads: fieldReads([...c.value.guard, c.value.term]).map(keyOf)
+								reads: fieldReads(generatedExprs(c.value)).map(keyOf)
 							}
 						]
 					: []
