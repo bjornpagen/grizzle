@@ -156,7 +156,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
 				),
 				reason:
-					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day); besideOperand gone, the constant drawn as written, the case's verdict the engine's refusal of it, which TypeScript refuses at Type.literal in no Refusal's words, its type never, over which gt states nothing: where TypeScript reports refusals in no Refusal's words alone, its first is the case's (verdictOf)",
+					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day); besideOperand gone, the constant drawn as written, the case's verdict the engine's refusal of it, which TypeScript refuses at Type.literal in no Refusal's words, its type never, over which gt states nothing: where TypeScript reports refusals in no Refusal's words alone, its first is the case's (verdictOf); the engine since refusing the constant in its own words as it builds Type.literal, before gt, the case's verdict is those words either way, and it holds a constant of no host of its field as no parameter (mintedHosts), verdictOf's report held by the kept quotient beside a literal first (computeKeptCases)",
 				since: "2026-12-08"
 			},
 			{
@@ -182,9 +182,39 @@ export const compute = agreement(
 				reason:
 					"G-SERVE's rotating stream (seed 0x68c34b37, case 2404), shrunk, red at main b4b02361: Logic.between(0, Type.literal(Cell.fields.id, toId(\"2.50\")), Type.literal(Cell.fields.text, 0)), a literal first beside a minted uuid of no uuid's form and a text constant of no text, where the engine refuses the uuid first and TypeScript refuses the text constant at Type.literal, its type never, over which between states no FirstTerm: a call over an argument TypeScript types never states only what it states of its arguments alone (checkedCall), and the case's verdict is the engine's, in its own words (verdictOf)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:15.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.3.4.0.4.0.3.0.3"
+				),
+				reason:
+					"S-TYPECLI's gate at main 0e46b019 (rotating seed 0x194ffafb, case 2768), shrunk, red at bare main alike: Type.cast(Type.literal(Cell.fields.epoch, toEpochDay(-1n)), Cell.fields.cents, centsKey), a constant of int8 cast into Cents, which declares nonnegative, where the engine judges the constant against the domain before any SQL (DomainLiteral) and TypeScript admitted the cast, typing -1n a Cents with its declared facts: Type.cast refuses a constant it hands its target's domain as it is that the types see lack a declared fact (KeepsValue, a3d291b1)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.5.1.0.1.3.g"
+				),
+				reason:
+					"S-TYPECLI's fuzz at main 661b031c, a kill of verdictOf applied (rotating seed 0x3de1d704, case 2891), red unkilled alike: Num.div(cell.money, Num.add(cell.money, cell.money)), money over exact money, which the engine widens into exact money and divides by no operator, money / money its one quotient of money (cash_div_cash), where the types took exact money opposite money as every arithmetic does (Meets) and named the divisor's nonzero Refusal, and admitted the quotient of a divisor proved nonzero: no exact money stands on either side of a quotient (DividendSql, Divisor)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/types/compute/compute.ts",
+				original:
+					'type Divisor<X, S extends SqlTag> = Exclude<Operand<X, S>, { readonly sql: "exact money" }>\n',
+				replacement: "type Divisor<X, S extends SqlTag> = Operand<X, S>\n",
+				why: "A quotient takes exact money opposite money, as every arithmetic does (Meets), so the types name the divisor's nonzero Refusal where the engine widens money into exact money and finds no quotient over the two: the kept Num.div(cell.money, Num.add(cell.money, cell.money)) fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/compute.ts",
+				original:
+					"\t\t\tDomainAdmits<Every<[Casts<A, X, S, D, F>, KeepsValue<S, F, T>]>, DeclaredOf<D>, LX>,\n",
+				replacement: "\t\t\tunknown,\n",
+				why: "Type.cast states no domain refusal of a constant it hands its target's domain as it is, so it types a value the domain refuses as the domain's, its declared facts claimed, where the engine judges the constant before any SQL (DomainLiteral): the kept Type.cast(Type.literal(Cell.fields.epoch, toEpochDay(-1n)), Cell.fields.cents, centsKey) fails."
+			},
 			{
 				file: "test/support/agreement/compute.ts",
 				original:
@@ -280,13 +310,6 @@ export const compute = agreement(
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					"\t\tArr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole\n",
-				replacement: "\t\twhole\n",
-				why: "Where TypeScript reports refusals in no Refusal's words alone, the engine's verdict stands all the same, so a comparison of a literal first with a constant of no host of its field is expected FirstTerm, the literal the engine names first, where TypeScript refuses the constant alone at Type.literal, its type never, over which gt states nothing: the kept Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")) fails."
-			},
-			{
-				file: "test/support/agreement/compute.ts",
 				original: "\t\t\tflow: mintedHosts.has(o.field)\n",
 				replacement: "\t\t\tflow: true\n",
 				why: 'A constant of no host of its field flows on as a parameter of its field whatever its mint, so a call over it is judged where TypeScript judges none, over a never: the kept Logic.gt(0, Type.literal(Cell.fields.day, "2.50")) is expected FirstTerm, gt over a day parameter, where TypeScript refuses the constant alone, and fails.'
@@ -313,7 +336,8 @@ export const compute = agreement(
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
  * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
- * constant pattern beside a branch's own fault, refused for the pattern first, a read of Time.wall, the facts a cast,
+ * constant pattern beside a branch's own fault, refused for the pattern first, a literal first beside a quotient
+ * TypeScript refuses in no Refusal's words, refused for the quotient, a read of Time.wall, the facts a cast,
  * Num.numeric and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor, and the
  * closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
@@ -416,6 +440,13 @@ export const computeKeptCases = boxAgreement(computeKept, {
 			original: "\t\t\treturn this.restate(folded, folded.nominal, folded.actual, facts)\n",
 			replacement: "\t\t\treturn folded\n",
 			why: "A numeric constant coerced into a typmod has the facts of the value its rounding stores (scalar/compute/typing.ts typmodCoercion returns the folded literal as it is), which the types cannot see: the engine admits the kept division by a Rate constant of 0.25 cast into numeric(10, 2), nonzero after the rounding, which the types refuse, and the agreement's program fails."
+		},
+		{
+			file: "test/support/agreement/compute.ts",
+			original:
+				"\t\tArr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole\n",
+			replacement: "\t\twhole\n",
+			why: "Where TypeScript reports refusals in no Refusal's words alone, the engine's verdict stands all the same, so a comparison of a literal first with a quotient of money by exact money is expected FirstTerm, the literal the engine names first as it builds gt, where TypeScript refuses the quotient alone at its divisor, its type never, over which gt states nothing: the kept Logic.gt(0, Num.div(cell.money, Num.add(cell.money, cell.money))) fails."
 		}
 	]
 })

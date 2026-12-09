@@ -5577,6 +5577,28 @@ const familyKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "
 ]
 
 /**
+ * A comparison of a literal first with a quotient of money by exact money, two faults in one case:
+ * Logic.gt(0, Num.div(cell.money, Num.add(cell.money, cell.money))). The engine builds the quotient, which it divides by
+ * no operator only where it types it, and refuses the literal first where gt is built, by its Refusal (FirstTerm). The
+ * types refuse the quotient at its divisor in no Refusal's words (types/compute/compute.ts Divisor), its type never,
+ * beside which gt states no FirstTerm. Where TypeScript reports refusals in no Refusal's words alone, its first is the
+ * case's, though the engine names a Refusal (verdictOf). Every run holds it.
+ */
+const quotientFirstKept: Arr.NonEmptyReadonlyArray<
+	Extract<CaseSpec, { readonly kind: "predicate" }>
+> = [
+	{
+		kind: "predicate",
+		pred: {
+			kind: "compare",
+			op: "gt",
+			a: { kind: "literal", lit: { text: "0", value: 0 } },
+			b: { kind: "term", term: { kind: "apply", fn: "div", args: [plainMoney, exactMoneySum] } }
+		}
+	}
+]
+
+/**
  * The program the oracle once misread by standing a match's pattern constant in as "x" whatever its type, as it stood
  * in one of a text: a conditional on whether Rate matches a constant of Rate that spells no decimal, drawn at
  * TEST_SEED=1502858097. The engine refuses the constant's digits, and "x"'s too, so the oracle held the types to
@@ -5680,6 +5702,10 @@ export const computeKeptItems = Arr.map(
 				reached: new Set<ComputeFeature>(
 					spec.term.kind === "cond" ? ["cond", "add"] : ["least", "greatest", "add"]
 				)
+			})),
+			...Arr.map(quotientFirstKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(["gt", "literal first", "div", "add"])
 			}))
 		]
 	),

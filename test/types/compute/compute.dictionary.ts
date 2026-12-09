@@ -10,7 +10,7 @@ import { computeKeptItems } from "#test/support/agreement/compute.ts"
  * both, alone and beside a branch's own fault, a fractional otherwise beside a least scale, whose integrality the engine
  * decides, a CASE and a LEAST or GREATEST of an exact value beside a plain value of its family, each order, the facts a
  * cast, Num.numeric and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor,
- * and a read of Time.wall.
+ * a literal first beside a quotient TypeScript refuses in no Refusal's words, and a read of Time.wall.
  * A box of the source's own cases, each checked on every run.
  */
 export const computeKept = finite(word(dictionary(computeKeptItems)))
