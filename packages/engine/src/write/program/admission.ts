@@ -35,10 +35,9 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
 	isNonEmpty,
-	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { always, covers, either, needing, type Needs, never } from "#compiler/ir/needs.ts"
+import { always, covers, either, needing, type Needs } from "#compiler/ir/needs.ts"
 import type { CallerParamDecl } from "#compiler/ir/products.ts"
 import { admissionCte, checkedParams } from "#compiler/lower/conservative/admission.ts"
 import {
@@ -58,7 +57,7 @@ import {
 	rewritten,
 	type SoloStep
 } from "#compiler/write/program/artifact.ts"
-import type { UnitShape } from "#compiler/write/program/single.ts"
+import type { SingleUnits } from "#compiler/write/program/single.ts"
 import { relationsPast, renumberedForm } from "#compiler/write/program/slot-carriers.ts"
 
 /**
@@ -69,20 +68,11 @@ const exposure = (p: CallerParamDecl): Needs =>
 	p.kind === "scalar" ? always : needing({ kind: "declared", param: p.id })
 
 /**
- * Where a unit sends its single statement (runtime/write/parted.ts sentUnits): a part where its needs hold, a unit sent
- * with every part in every call where it delivers rows, and nowhere where it delivers none.
+ * Where a call sends a single statement by its units (runtime/write/parted.ts sentUnits): wherever a part's needs hold,
+ * and in every call where a read-back rides it, its riding unit delivering rows; its leading units deliver none.
  */
-const unitSends = (unit: UnitShape): Needs => {
-	switch (unit.kind) {
-		case "part":
-			return unit.needs
-		case "always":
-			return unit.arms > 0 ? always : never
-	}
-}
-
-/** Where a call sends a single statement by its units: wherever one of them sends it (`unitSends`). */
-const unitsSent = (units: ReadonlyArray<UnitShape>): Needs => either(units.map(unitSends))
+const unitsSent = (units: SingleUnits): Needs =>
+	either([...units.parts.map((part) => part.needs), ...units.riding.map(() => always)])
 
 /** Where a call sends a statement of the program's own: one sent whole by its step, a single statement by its units. */
 const sentWhereOf = (p: OwnPlaced): Needs => {
@@ -110,19 +100,12 @@ const widenedStep = (step: SoloStep, needs: Needs): SoloStep => {
 }
 
 /** A single statement's units with its first part sent wherever `needs` holds besides where its own needs hold. */
-const widenedUnits = (
-	units: NonEmptyReadonlyArray<UnitShape>,
-	needs: Needs
-): NonEmptyReadonlyArray<UnitShape> => {
-	const first = units.findIndex((unit) => unit.kind === "part")
-	if (first < 0) {
-		defect("a single statement holds a part")
+const widenedUnits = (units: SingleUnits, needs: Needs): SingleUnits => {
+	const [first, ...rest] = units.parts
+	return {
+		...units,
+		parts: [Object.freeze({ ...first, needs: either([first.needs, needs]) }), ...rest]
 	}
-	return mapNonEmpty(units, (unit, at) =>
-		at === first && unit.kind === "part"
-			? Object.freeze({ ...unit, needs: either([unit.needs, needs]) })
-			: unit
-	)
 }
 
 /** `p` sent wherever `needs` holds besides where it is: its step's needs or its units' widened by them; a family
@@ -138,22 +121,24 @@ const widened = (p: OwnPlaced, needs: Needs): OwnPlaced => {
 	}
 }
 
-/** `ast` with `cte` first among its WITH's entries, the WITH that leads a write statement, DML or a query. */
-const leading = (ast: Dml, cte: Cte): Dml =>
+/** `ast` with `ctes` first among its WITH's entries, the WITH that leads a write statement, DML or a query. */
+const leading = (ast: Dml, ctes: NonEmptyReadonlyArray<Cte>): Dml =>
 	ast.kind === "select"
-		? withLeading(ast, [cte])
+		? withLeading(ast, ctes)
 		: {
 				...ast,
 				with:
 					ast.with === undefined
-						? { recursive: false, ctes: [cte] }
-						: { ...ast.with, ctes: [cte, ...ast.with.ctes] }
+						? { recursive: false, ctes }
+						: { ...ast.with, ctes: extendNonEmpty(ctes, ast.with.ctes) }
 			}
 
-/** A single statement's units with the admission's unit first, sent with every part: its units hold its WITH's entries
- * in order, and the admission's entry leads them. */
-const admittedUnits = (units: NonEmptyReadonlyArray<UnitShape>): NonEmptyReadonlyArray<UnitShape> =>
-	extendNonEmpty<UnitShape>([Object.freeze({ kind: "always", ctes: 1, arms: 0 })], units)
+/** A single statement's units with the unit of the admission's entries `ctes` first, sent with every part: its units
+ * hold its WITH's entries in order, and the admission's lead them. */
+const admittedUnits = (units: SingleUnits, ctes: NonEmptyReadonlyArray<Cte>): SingleUnits => ({
+	...units,
+	leading: [Object.freeze({ kind: "leading", ctes: ctes.length }), ...units.leading]
+})
 
 /**
  * The admission placeholder of `slot`, a placeholder the admission's entry allocated (lower/conservative/types.ts
@@ -180,7 +165,9 @@ const admittedIn = (
 	})
 	const placeholders = new StatementParams<never>()
 	cx.beginStatementWith(supply, placeholders)
-	const cte = admissionCte(cx, carried, "admission of the write's parameters")
+	const entries: NonEmptyReadonlyArray<Cte> = [
+		admissionCte(cx, carried, "admission of the write's parameters")
+	]
 	const slots: ReadonlyArray<AdmissionParamSlot> = placeholders.slots.map(admissionSlot)
 	const count = slots.length
 	const renumbered = renumberedForm(
@@ -189,14 +176,14 @@ const admittedIn = (
 	)
 	const admitted = respecified(
 		rewritten(p, {
-			dml: (ast) => leading(renumbered.dml(ast), cte),
-			select: (ast) => withLeading(renumbered.select(ast), [cte])
+			dml: (ast) => leading(renumbered.dml(ast), entries),
+			select: (ast) => withLeading(renumbered.select(ast), entries)
 		}),
 		[...p.names, ...supply.map()],
 		Object.freeze([...slots, ...p.spec.paramSlots.map((s) => ({ ...s, number: s.number + count }))])
 	)
 	return admitted.form === "parted"
-		? { ...admitted, units: admittedUnits(admitted.units) }
+		? { ...admitted, units: admittedUnits(admitted.units, entries) }
 		: admitted
 }
 

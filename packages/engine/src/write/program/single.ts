@@ -11,7 +11,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { always, type Needs } from "#compiler/ir/needs.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
-import { shiftedPart, taggedParts } from "#compiler/lower/parts.ts"
+import { type PartRows, shiftedPart, taggedParts } from "#compiler/lower/parts.ts"
 import type { CutText, Parted, PartedUnit } from "#compiler/runtime/write/parted.ts"
 import type {
 	Cte,
@@ -95,13 +95,46 @@ export interface Riding {
 }
 
 /**
- * A unit of a single statement (runtime/write/parted.ts), as many of its WITH's CTEs and of its body's arms as it holds,
- * in order: its shared sub-queries, every call's, with no arm; a write action's part, its CTEs and its one arm, sent
- * where its needs hold; its riding read-backs' deltas and statements, every call's, and their arms.
+ * A single statement's units (runtime/write/parted.ts), by role, each as many of its WITH's CTEs and of its body's
+ * arms as it holds, in the order its WITH and its arms hold them: `leading`, the units sent with every part ahead of
+ * them, each of CTEs alone and no arm, so delivering no row, the admission's entry (write/program/admission.ts) then
+ * the shared sub-queries; `parts`, each write action's part, its CTEs and its one arm, sent where its needs hold, one at
+ * least; and `riding`, the riding read-backs' deltas and statements and their arms, one at least, sent with every part,
+ * a unit where any rides and none else.
  */
-export type UnitShape =
-	| { readonly kind: "always"; readonly ctes: number; readonly arms: number }
-	| { readonly kind: "part"; readonly needs: Needs; readonly ctes: number }
+export interface SingleUnits {
+	readonly leading: ReadonlyArray<LeadingUnit>
+	readonly parts: NonEmptyReadonlyArray<PartUnit>
+	readonly riding: ReadonlyArray<RidingUnit>
+}
+
+/** A unit of a single statement sent with every part, ahead of them, of CTEs alone (SingleUnits `leading`). */
+export interface LeadingUnit {
+	readonly kind: "leading"
+	readonly ctes: number
+}
+
+/** A write action's part of a single statement: its CTEs and its one arm, sent where its needs hold. */
+export interface PartUnit {
+	readonly kind: "part"
+	readonly needs: Needs
+	readonly ctes: number
+}
+
+/** The riding read-backs of a single statement: their deltas' CTEs and their statements', and their arms, one at
+ * least, sent with every part. */
+export interface RidingUnit {
+	readonly kind: "riding"
+	readonly ctes: number
+	readonly arms: number
+}
+
+/** A unit of a single statement, of any role (SingleUnits). */
+export type UnitShape = LeadingUnit | PartUnit | RidingUnit
+
+/** A single statement's units in the order its WITH and its arms hold them. */
+export const unitsInOrder = (units: SingleUnits): NonEmptyReadonlyArray<UnitShape> =>
+	concatNonEmpty<UnitShape>(units.leading, extendNonEmpty<UnitShape>(units.parts, units.riding))
 
 export interface SingleStatement {
 	readonly ast: Select
@@ -111,8 +144,8 @@ export interface SingleStatement {
 	readonly params: ReadonlyArray<WriteParamSlot>
 	/** The widest part's columns, which every row carries after its tag. */
 	readonly width: number
-	/** Its units (UnitShape), in the order its WITH and its arms hold them. */
-	readonly units: NonEmptyReadonlyArray<UnitShape>
+	/** Its units, by role (SingleUnits). */
+	readonly units: SingleUnits
 }
 
 /** Fresh names at `cursor`: one relation, then `count` columns, the cursor moved past them. */
@@ -139,6 +172,48 @@ export const freshNames = (
 export interface OpenSingleStatement {
 	readonly end: NameSupplyStart
 	readonly finish: (riding: Riding) => SingleStatement
+}
+
+/**
+ * The parts of the riders `riders` as CTEs of the statement they ride, each its query whole as one CTE: its placeholders
+ * numbered past `params`', which it extends, and its names and then each part's own CTE's past every name `nameMap`
+ * holds from `start`, which it extends; each with the name and columns its arm reads. One builder for every statement a
+ * read-back rides, a single statement (`openSingleStatement`) and a family statement (`ridingFamilyStatement`).
+ */
+const ridingCtes = <R extends { readonly part: ReadBackPart }>(
+	riders: ReadonlyArray<R>,
+	params: Array<WriteParamSlot>,
+	nameMap: Array<NameMap[number]>,
+	start: NameSupplyStart
+): ReadonlyArray<{
+	readonly rider: R
+	readonly name: string
+	readonly columns: ReadonlyArray<string>
+	readonly cte: Cte
+}> => {
+	const shifted = riders.map((rider) => {
+		const { part } = rider
+		const shift = shiftedPart(part.query, part.params, params.length)
+		appendAll(params, shift.params)
+		appendAll(nameMap, part.nameMap)
+		return { rider, query: shift.query, width: part.width }
+	})
+	const names = new NameCursor(start)
+	names.pass(nameMap)
+	return shifted.map((part) => {
+		const out = freshNames(names, part.width)
+		appendAll(nameMap, out.nameMap)
+		return {
+			rider: part.rider,
+			name: out.relation,
+			columns: out.columns,
+			cte: {
+				name: out.relation,
+				materialized: undefined,
+				query: namedBody(part.query, out.columns)
+			}
+		}
+	})
 }
 
 /** The single statement of the shared sub-queries `shares` and the write parts `writes`, whose generated names start at
@@ -223,28 +298,14 @@ export const openSingleStatement = (
 	const end = names.at
 	const finish = (riding: Riding): SingleStatement => {
 		const params: Array<WriteParamSlot> = [...ownParams]
-		const nameMap: Array<NameMap[number]> = [...ownNames]
-		const riders = new NameCursor(end)
-		appendAll(nameMap, riding.nameMap)
-		const ridden = riding.parts.map((part) => {
-			const shift = shiftedPart(part.query, part.params, params.length)
-			appendAll(params, shift.params)
-			appendAll(nameMap, part.nameMap)
-			return { query: shift.query, width: part.width }
-		})
-		riders.pass(nameMap)
-		const rides = ridden.map((part) => {
-			const out = freshNames(riders, part.width)
-			appendAll(nameMap, out.nameMap)
-			const own: Cte = {
-				name: out.relation,
-				materialized: undefined,
-				query: namedBody(part.query, out.columns)
-			}
-			const ctes: NonEmptyReadonlyArray<Cte> = [own]
-			return { name: out.relation, columns: out.columns, ctes }
-		})
-		const rideCtes = [...riding.deltas, ...rides.flatMap((r) => r.ctes)]
+		const nameMap: Array<NameMap[number]> = [...ownNames, ...riding.nameMap]
+		const rides = ridingCtes(
+			riding.parts.map((part) => ({ part })),
+			params,
+			nameMap,
+			end
+		)
+		const rideCtes = [...riding.deltas, ...rides.map((r) => r.cte)]
 		const ctes = concatNonEmpty(
 			shareCtes,
 			extendNonEmpty(
@@ -252,23 +313,20 @@ export const openSingleStatement = (
 				rideCtes
 			)
 		)
-		const { body, width } = taggedParts(extendNonEmpty(outs, rides))
+		const { body, width } = taggedParts(extendNonEmpty<PartRows>(outs, rides))
 		const ast: Select = { ...select(body), with: { recursive: false, ctes } }
 		const read = new Set(riding.read)
-		const parts = mapNonEmpty(outs, (o, at): UnitShape => ({
-			kind: "part",
-			needs: read.has(at) ? always : o.needs,
-			ctes: o.ctes.length
-		}))
-		const units = concatNonEmpty(
-			isNonEmpty(shareCtes) ? [{ kind: "always" as const, ctes: shareCtes.length, arms: 0 }] : [],
-			extendNonEmpty(
-				parts,
-				isNonEmpty(rideCtes)
-					? [{ kind: "always" as const, ctes: rideCtes.length, arms: rides.length }]
-					: []
-			)
-		)
+		const units: SingleUnits = {
+			leading: isNonEmpty(shareCtes) ? [{ kind: "leading", ctes: shareCtes.length }] : [],
+			parts: mapNonEmpty(outs, (o, at): PartUnit => ({
+				kind: "part",
+				needs: read.has(at) ? always : o.needs,
+				ctes: o.ctes.length
+			})),
+			riding: isNonEmpty(rides)
+				? [{ kind: "riding", ctes: rideCtes.length, arms: rides.length }]
+				: []
+		}
 		return { ast, names: nameMap, params, width, units }
 	}
 	return { end, finish }
@@ -280,6 +338,18 @@ export const openSingleStatement = (
  * where its one reference stands, which is in its own unit, since a part reads only its own CTEs and the shared ones,
  * which are MATERIALIZED, and a riding read-back reads only its own and the writes' RETURNING, which write.
  */
+/** How many of a single statement's arms a unit holds: a leading unit none, a part one, the riding unit its riders'. */
+const unitArms = (unit: UnitShape): number => {
+	switch (unit.kind) {
+		case "leading":
+			return 0
+		case "part":
+			return 1
+		case "riding":
+			return unit.arms
+	}
+}
+
 const printedUnits = (
 	ast: Select,
 	units: NonEmptyReadonlyArray<UnitShape>
@@ -291,7 +361,7 @@ const printedUnits = (
 		for (let i = 0; i < unit.ctes; i += 1) {
 			unitOfCte.push(at)
 		}
-		for (let i = 0; i < (unit.kind === "part" ? 1 : unit.arms); i += 1) {
+		for (let i = 0; i < unitArms(unit); i += 1) {
 			unitOfArm.push(at)
 		}
 	})
@@ -359,15 +429,12 @@ const readsCte = (arm: OperandBody, name: string): boolean => {
  * numbers the placeholders it keeps again in order.
  */
 export const partedOf = <Slot>(
-	ast: SqlStatement,
+	ast: Select,
 	bound: Select,
 	params: ReadonlyArray<Slot>,
-	units: NonEmptyReadonlyArray<UnitShape>
+	units: SingleUnits
 ): Parted<Slot> => {
-	if (ast.kind !== "select" || ast.with === undefined) {
-		defect("a single statement is a SELECT under a WITH")
-	}
-	const once = printedUnits(ast, units)
+	const once = printedUnits(ast, unitsInOrder(units))
 	if (once.printed.kind !== "select" || once.printed.with === undefined) {
 		defect("a single statement printed once is a SELECT under a WITH: its units' arms read CTEs")
 	}
@@ -428,8 +495,9 @@ export const partedOf = <Slot>(
 	}
 	const parted = mapNonEmpty(own, (unit): PartedUnit<Slot> => {
 		switch (unit.kind) {
-			case "always": {
-				const texts = unitTexts(unit.ctes, unit.arms)
+			case "leading":
+			case "riding": {
+				const texts = unitTexts(unit.ctes, unitArms(unit))
 				return { kind: "always", ctes: texts.ctes, arms: texts.arms, params: texts.params }
 			}
 			case "part": {
@@ -510,33 +578,21 @@ export const ridingFamilyStatement = (
 	const width = maxOf([family.width, ...riders.map((r) => r.part.width)], 0)
 	const params: Array<WriteParamSlot> = [...family.params]
 	const nameMap: Array<NameMap[number]> = [...family.sql.nameMap, ...deltaNames]
-	const names = new NameCursor(cursor)
 	const pad = (count: number): ReadonlyArray<Target> =>
 		Array.from({ length: count }, () => target(lit.text("", types.text)))
-	const rides = riders.map(({ part, tag }) => {
-		const shifted = shiftedPart(part.query, part.params, params.length)
-		appendAll(params, shifted.params)
-		appendAll(nameMap, part.nameMap)
-		names.pass(nameMap)
-		const out = freshNames(names, part.width)
-		appendAll(nameMap, out.nameMap)
-		const own: Cte = {
-			name: out.relation,
-			materialized: undefined,
-			query: namedBody(shifted.query, out.columns)
-		}
-		const arm: SetArm = provedCore(
+	const ctes = ridingCtes(riders, params, nameMap, cursor)
+	const arms = ctes.map((own): SetArm =>
+		provedCore(
 			"keyed",
 			[
-				target(lit.int(tag, types.integer)),
-				...out.columns.map((c) => target(col(out.relation, c))),
-				...pad(width - out.columns.length)
+				target(lit.int(own.rider.tag, types.integer)),
+				...own.columns.map((c) => target(col(own.name, c))),
+				...pad(width - own.columns.length)
 			],
-			[cteRef(out.relation)],
+			[cteRef(own.name)],
 			undefined
 		)
-		return { own, arm }
-	})
+	)
 	/** The family's own arm, padded to the riders' width. */
 	const padded = (arm: SetArm): SetArm => {
 		if (arm.kind !== "core") {
@@ -547,18 +603,10 @@ export const ridingFamilyStatement = (
 			: { ...arm, targets: extendNonEmpty(arm.targets, pad(width - family.width)) }
 	}
 	const ast: Select = {
-		...select(
-			unionAll(
-				"disjoint",
-				extendNonEmpty(
-					mapNonEmpty(family.arms, padded),
-					rides.map((r) => r.arm)
-				)
-			)
-		),
+		...select(unionAll("disjoint", extendNonEmpty(mapNonEmpty(family.arms, padded), arms))),
 		with: {
 			recursive: false,
-			ctes: extendNonEmpty(family.ctes, [...deltas, ...rides.map((r) => r.own)])
+			ctes: extendNonEmpty(family.ctes, [...deltas, ...ctes.map((r) => r.cte)])
 		}
 	}
 	return { ast, sql: { nameMap }, params, width }

@@ -1,5 +1,4 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
@@ -27,7 +26,7 @@ import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import type { WriteStatement } from "#compiler/write/insert/statement.ts"
-import type { SingleStatement, UnitShape } from "#compiler/write/program/single.ts"
+import type { SingleStatement, SingleUnits } from "#compiler/write/program/single.ts"
 import type { PutStatement } from "#compiler/write/put/statement.ts"
 
 /** A read-back as each of its placed statements names it: its name, its query as the ChangeSet's Description states
@@ -108,7 +107,7 @@ export type ArtifactStatement = { readonly spec: StatementSpec<WriteParamSlot> }
 			readonly kind: "parted"
 			readonly step: SingleStep
 			readonly ast: Select
-			readonly units: NonEmptyReadonlyArray<UnitShape>
+			readonly units: SingleUnits
 			readonly bound: Select
 	  }
 )
@@ -165,7 +164,7 @@ export type OwnPlaced = {
 			readonly form: "parted"
 			readonly step: SingleStep
 			readonly ast: Select
-			readonly units: NonEmptyReadonlyArray<UnitShape>
+			readonly units: SingleUnits
 			readonly riders: ReadonlyArray<RidingReadBack>
 	  }
 )
