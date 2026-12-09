@@ -1,6 +1,6 @@
 /**
  * A child query a function builds over its parent's field (test/types/evidence/parameter.ts): the function takes the
- * field as an input term, `Term<Uuid, unknown, InputOrigin, "uuid">`, and over every schema and delivery of its box:
+ * field as its public input term, `TermOf<typeof Id>`, and over every schema and delivery of its box:
  *
  * - its child proves a delivery exactly where the same child written inline over the parent's own variable proves it,
  *   and raises the same refusal where it does not (a twin label for the two);
@@ -36,6 +36,12 @@ export const parameter = boxAgreement(finite(word(parameterBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/query/terms.ts",
+			original: "\tunknown,\n\tInputOrigin,\n\tSqlOfCarrier<F> & SqlTag,",
+			replacement: "\tunknown,\n\tunknown,\n\tSqlOfCarrier<F> & SqlTag,",
+			why: "TermOf is a term of any origin, no input: an equality with it determines nothing, so the option of the comment the function builds over the node's id is refused where the inline one proves it; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
 			original: "type OriginNeeds<O, FixedFields extends string> = unknown extends O",

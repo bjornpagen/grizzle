@@ -248,7 +248,7 @@ export const typed = (type: ScalarType): Typing => Object.freeze({ kind: "typed"
 export const untyped: Typing = Object.freeze({ kind: "untyped" })
 
 /** A scalar term as its builder recorded it: its expression and what the builder knows of its type. */
-export interface TermOf {
+export interface RecordedTerm {
 	readonly expr: OpenExpr
 	readonly typing: Typing
 }
@@ -257,7 +257,7 @@ export interface TermOf {
  * The scalar term `value` is, or undefined when it is none. A carried term, whose type the builder does not know,
  * is untyped.
  */
-export const termOf = (value: unknown): TermOf | undefined => {
+export const termOf = (value: unknown): RecordedTerm | undefined => {
 	const entry = registeredOf(value)
 	if (
 		entry === undefined ||

@@ -2834,7 +2834,7 @@
 			"file": "packages/engine/src/types/query/query.ts",
 			"exports": ["Ordered", "Query"]
 		},
-		{ "file": "packages/engine/src/types/schema/statements.ts", "exports": ["TermOf"] },
+		{ "file": "packages/engine/src/types/schema/statements.ts", "exports": ["SideTermOf"] },
 		{ "file": "packages/engine/src/runtime/write/net.ts", "exports": ["outcomeKind"] },
 		{ "file": "packages/engine/src/runtime/write/outcome.ts", "exports": ["keyWitness"] }
 	],

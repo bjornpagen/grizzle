@@ -36,7 +36,7 @@ import {
 	registerUntyped,
 	type ScalarTerm,
 	type TermCarrier,
-	type TermOf,
+	type RecordedTerm,
 	type Typing,
 	termCarrier,
 	termExpr,
@@ -270,7 +270,7 @@ export const fieldBinding = (
 }
 
 /** A term that stands first, with what the builder knows of its type. */
-const firstTerm = (value: unknown, label: string): TermOf => {
+const firstTerm = (value: unknown, label: string): RecordedTerm => {
 	const term = termOf(value)
 	if (term === undefined) {
 		if (predicateExpr(value) !== undefined) {
@@ -381,7 +381,7 @@ const connective =
 export const and = connective("and")
 export const or = connective("or")
 
-const rangeTerm = (value: unknown, label: string): TermOf => {
+const rangeTerm = (value: unknown, label: string): RecordedTerm => {
 	const t = firstTerm(value, label)
 	if (t.typing.kind === "typed" && rangeCarrierOf(t.typing.type) === undefined) {
 		throw malformed(

@@ -7,6 +7,7 @@ import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
 import type {
 	Carriers,
+	ColumnFacts,
 	ConstantOrigin,
 	DomainOf,
 	HasOrigin,
@@ -29,6 +30,7 @@ import type {
 	SourceOrigin,
 	SqlOfCarrier,
 	SqlOfTerm,
+	Term,
 	TermBase,
 	TypeOfTerm,
 	UnionToIntersection,
@@ -141,6 +143,22 @@ type ParentOrigins<C, Ev> = {
 	readonly [K in keyof C]: InputOrigin & ParentOriginOf<OriginsOf<Ev>, K>
 }
 type ParentOriginOf<O, K> = K extends keyof O ? (O[K] extends Origin ? O[K] : unknown) : unknown
+
+/**
+ * The term a function over a field F's value takes, to build a child or a predicate from it: an input (InputOrigin), a
+ * parent variable attach passes its child or a parameter, of F's domain and SQL type, delivering F's values, its facts
+ * and language F's, as attach mints a parent variable of F (ParentVars). A function's argument written TermOf<typeof
+ * F>, never a type parameter, keeps inside it the keys an equality with it proves, as a child written inline does.
+ */
+export type TermOf<F> = Term<
+	DomainOf<F>,
+	unknown,
+	InputOrigin,
+	SqlOfCarrier<F> & SqlTag,
+	FieldHost<F>,
+	ColumnFacts<F>,
+	LanguageOf<F>
+>
 
 /**
  * What v mints variables over: a source value holding its heading of carriers, a relation, closed or derived relation,

@@ -135,7 +135,7 @@ export { Vector } from "#compiler/scalar/values/vector.ts"
 export type { HostMint, Marked } from "#compiler/core/brand.ts"
 /**
  * The identity a term of a descriptor's type meets, its domain: a domain's, its base's under its name, apart from its
- * host type, so a function over a domain's term types it `Term<DomainOf<typeof Cents>, unknown, InputOrigin, "int8">`.
+ * host type, as a function over a field's input term reads it (query's TermOf<typeof Cents>).
  */
 export type { DomainOf } from "#compiler/types/core/phantom.ts"
 

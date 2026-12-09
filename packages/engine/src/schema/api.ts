@@ -161,7 +161,7 @@ import type {
 	SidesCompatible,
 	SourceShowing,
 	Statement,
-	TermOf,
+	SideTermOf,
 	Tree,
 	TreeRootOf,
 	Unit
@@ -737,7 +737,7 @@ export const on = <
 		| RuleReadDerived
 		| Selection<AnyRelation | AnyClosed | RuleReadDerived>,
 	C,
-	const T extends readonly [TermOf<C>, ...TermOf<C>[]]
+	const T extends readonly [SideTermOf<C>, ...SideTermOf<C>[]]
 >(
 	source: R & SourceShowing<string, C>,
 	...terms: T & DistinctTerms<T>

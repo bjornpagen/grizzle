@@ -768,7 +768,7 @@ type NameLaw = "key" | "contained"
 
 /**
  * A key's terms: one field, or two in either order. pred of a field is no term of a query's side the builders admit
- * (types/schema/statements.ts TermOf), which a natural field of a stored relation alone is.
+ * (types/schema/statements.ts SideTermOf), which a natural field of a stored relation alone is.
  */
 export const nameTerms = ["kind", "kind, n", "n, kind"] as const
 

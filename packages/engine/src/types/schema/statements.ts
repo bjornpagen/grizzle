@@ -726,7 +726,7 @@ type StoredOnlyIn<C> = {
  * natural fields. on reads C off what its source shows (SourceShowing), a generic source's off its constraint, so a
  * term over a generic source is decided where it is written.
  */
-export type TermOf<C> = Exclude<keyof C & string, StoredOnlyIn<C>> | Pred<NaturalIn<C>>
+export type SideTermOf<C> = Exclude<keyof C & string, StoredOnlyIn<C>> | Pred<NaturalIn<C>>
 
 /**
  * What field K of the heading C joins as: its domain and its PostgreSQL type, read off its carrier. Text and uuid are
