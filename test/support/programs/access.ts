@@ -42,5 +42,6 @@ export {
 	taskSession,
 	taskStaged,
 	Tier,
+	TierInfo,
 	Work
 } from "#test/support/agreement/access-schema.ts"

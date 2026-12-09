@@ -298,12 +298,27 @@ type LevelOfPhantom<S, B> = "schema" extends keyof B
  * generic relation's union of them, is held against the schema's relations of those names, one property read each,
  * never against the union of every relation of the schema, which the source's intersection would distribute over, a
  * type per relation of the schema for each match. A relation whose name the type does not know names none of them,
- * and is held against every relation of the schema.
+ * and is held against every relation of the schema. A closed relation is held against the relations of the level that
+ * holds it (ClosedHolder): a rule over a role reads its base's.
  */
 type ShownMatch<S, R, K, N> = [K] extends ["relation" | "closedRelation"]
-	? | (string extends N ? RelationOf<S> : UnderName<RelationsOf<S>, N>)
+	? | (string extends N ? RelationOf<HolderOf<S, K>> : UnderName<RelationsOf<HolderOf<S, K>>, N>)
 		| Refusal<"the relation is not in this query's schema">
 	: MatchCheck<S, R>
+
+/**
+ * The level whose relations hold a relation of kind K a rule over S matches: a closed relation's ClosedHolder, S
+ * otherwise.
+ */
+type HolderOf<S, K> = [K] extends ["closedRelation"] ? ClosedHolder<S> : S
+
+/**
+ * The level whose relations hold the closed relations a rule over S reads: a role's base, every one of whose closed
+ * relations every role reads, its rows its constants, though no role holds one as an entry (world.ts UnheldRelation;
+ * analysis/schema.ts holds each closed relation of the base that is no roster for a role); any other level itself. The
+ * role is told by its kind and its base read by key, never bound by `infer`.
+ */
+type ClosedHolder<S> = S extends { readonly kind: "role"; readonly base: unknown } ? S["base"] : S
 
 /** The parameters a source of kind K contributes: an ordinary relation none, any other source its own. */
 type ShownSourceParams<R, K> = [K] extends ["relation" | "closedRelation"]

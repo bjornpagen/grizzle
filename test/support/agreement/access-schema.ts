@@ -25,7 +25,7 @@ import { Id } from "#test/support/ids.ts"
  * one whose role declares Session, which its Task entry reads.
  */
 export const Tier = closed.ordered("Tier", ["Free", "Pro"])
-const TierInfo = closed.relation(
+export const TierInfo = closed.relation(
 	"TierInfo",
 	{ tier: closedId(Tier), seats: int4 },
 	["tier"],

@@ -2,9 +2,10 @@ import { property } from "@bjornpagen/testing/property"
 /**
  * The access agreement (test/support/agreement/access.ts): over drawn logins, Db.open needs a token, DbLayer.make a
  * verify, a workload over a role its declared contexts, and a role's query entries its declared contexts, exactly
- * where the engine's reading of the role needs them. Each login is a block of one program a batch checks disarmed. Oracle: the engine's
- * reading of each drawn role. The witnesses reach every place a role reads a context, every probe under both verdicts
- * and each transport a login's layer connects over.
+ * where the engine's reading of the role needs them, and a rule over a role reads its base's closed relations. Each
+ * login is a block of one program a batch checks disarmed. Oracle: the engine's reading of each drawn role. The
+ * witnesses reach every place a role reads a context, every probe under both verdicts and each transport a login's
+ * layer connects over.
  */
 import { accessCases, accessProgram, accessRequired } from "#test/support/agreement/access.ts"
 import { agreement } from "#test/support/types/batch/agreement.ts"
@@ -63,6 +64,13 @@ export const access = agreement(
 				replacement:
 					"\tfor (const c of [...desc.contexts].slice(1).toSorted((a, b) => compareStrings(a.name, b.name))) {\n",
 				why: "the owned role drops its first declared context from what its Db holds: a program over the base matching it, which the full role's type admits, is OutsideRole."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original:
+					'type ClosedHolder<S> = S extends { readonly kind: "role"; readonly base: unknown } ? S["base"] : S\n',
+				replacement: "type ClosedHolder<S> = S\n",
+				why: "a rule over a role holds a closed relation against the role's own entries, none of which is one: a program over a role matching the closed relation, whose rows every role reads, which the engine compiles, is refused."
 			},
 			{
 				file: "packages/grizzle/src/adapter/types/layer.ts",

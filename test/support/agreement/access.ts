@@ -49,6 +49,7 @@ import {
 	taskSession,
 	taskStaged,
 	Tier,
+	TierInfo,
 	Work
 } from "#test/support/agreement/access-schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -79,6 +80,8 @@ import {
  *   DbLayer of each of the login's roles, failing with OpenError;
  * - a program over a role matching a drawn context, a member of a workload over the role as a query or as a ChangeSet's
  *   read-back, typechecks exactly when the engine compiles it for the role;
+ * - a program over a role matching the closed relation beside the role's Account, whose rows every role reads though no
+ *   role holds it as an entry, typechecks exactly when the engine compiles it for the role;
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
  *   Session, which may leave out a context its entry reads, typechecks exactly when role(...) builds it, refused
  *   exactly where the entry matches a context it does not declare (RoleRefused entryContext);
@@ -331,6 +334,7 @@ type AccessNote =
 	| `open ${"admitted" | "refused"}`
 	| `verify ${"required" | "optional"}`
 	| `${Entry} ${"admitted" | "refused"}`
+	| `closed ${"admitted" | "refused"}`
 	| `${Opener} ${"admitted" | "refused"}`
 	| `options ${OptionForm} ${"admitted" | "refused"}`
 	| `base ${BaseProgram} ${"admitted" | "refused"}`
@@ -524,6 +528,22 @@ const declaresOf = (value: AnyRole): ReadonlySet<string> => {
 	return new Set(Arr.map(desc.contexts, (c) => c.name))
 }
 
+/**
+ * The program over a role matching the closed relation beside the role's Account, built through the query builder's
+ * JavaScript view: the closed relation is its base's, no entry of the role.
+ */
+const builtClosedProgram = (value: AnyRole): QueryValue => {
+	const account = value.relations["Account"]
+	return queryOver(value).rule((r: RuleValue) => {
+		const vars = varsOver(account, "account")
+		const info = varsOver(TierInfo, "info")
+		return r
+			.match(account, { id: vars["id"], tier: vars["tier"] })
+			.match(TierInfo, { tier: vars["tier"], seats: info["seats"] })
+			.find({ id: vars["id"], seats: info["seats"] })
+	})
+}
+
 /** The program over a role matching a context, built through the query builder's JavaScript view. */
 const builtProgram = (value: AnyRole, context: ContextName): QueryValue => {
 	const account = value.relations["Account"]
@@ -544,6 +564,11 @@ interface AccessVerdict {
 	/** Per role, the positions in its base's statements of the laws role(...) keeps for it (keptPositions). */
 	readonly kept: Arr.NonEmptyReadonlyArray<ReadonlyArray<number>>
 	readonly program: boolean
+	/**
+	 * Whether the engine compiles the program over the program's role matching the closed relation
+	 * (builtClosedProgram).
+	 */
+	readonly closed: boolean
 	/** Whether Db.open's first argument is a role reached through its login. */
 	readonly opener: boolean
 	/** Whether Db.open's boundary reads the drawn options (db/served.ts openOptions). */
@@ -726,6 +751,10 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		catchCompileError(() => builtProgram(programRole, spec.program.context)),
 		(q) => compileTemplate(q, programRole, testCompile)
 	)
+	const closed = Result.flatMap(
+		catchCompileError(() => builtClosedProgram(programRole)),
+		(q) => compileTemplate(q, programRole, testCompile)
+	)
 	const level = spec.level === "Reports" ? Reports : Work
 	const built = login(level, "agreement", values, [])
 	const first = spec.roles[0].name
@@ -741,6 +770,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		reads,
 		kept,
 		program: program.ok,
+		closed: closed.ok,
 		opener: EffectResult.isSuccess(readServedRole(opened)),
 		options: EffectResult.isSuccess(openOptions(optionValues[spec.options].value)),
 		base: compileTemplate(
@@ -793,6 +823,7 @@ const casesOf =
 		}
 		notes.add(`verify ${Arr.some(verdict.reads, (x) => x) ? "required" : "optional"}`)
 		notes.add(`${spec.program.entry} ${verdict.program ? "admitted" : "refused"}`)
+		notes.add(`closed ${verdict.closed ? "admitted" : "refused"}`)
 		notes.add(`${spec.opener} ${verdict.opener ? "admitted" : "refused"}`)
 		notes.add(`options ${spec.options} ${verdict.options ? "admitted" : "refused"}`)
 		notes.add(`base ${spec.base.program} ${verdict.base ? "admitted" : "refused"}`)
@@ -868,6 +899,19 @@ const strayLines = (stray: StraySpec, admitted: boolean, i: number): ReadonlyArr
 /** The program over a role matching a context, in the program. */
 const programSource = (roleId: string, context: ContextName, i: number): string =>
 	`export const p${i} = query(${roleId}).rule((r) => { const { id, name } = v(${roleId}.relations.Account, "account"); return r.match(${roleId}.relations.Account, { id, name })${context === "Org" ? ".match(Org, { id })" : ".match(Session, { sub: name })"}.find({ id }) })`
+
+/**
+ * The program over a role matching the closed relation beside the role's Account, in the program. Every role reads its
+ * base's closed relations, so the engine refusing one is a defect the agreement reports.
+ */
+const closedLines = (roleId: string, admitted: boolean, i: number): ReadonlyArray<string> => {
+	if (!admitted) {
+		throw new Error("every role reads its base's closed relations")
+	}
+	return [
+		`export const c${i} = query(${roleId}).rule((r) => { const { id, tier } = v(${roleId}.relations.Account, "account"); const { seats } = v(TierInfo, "info"); return r.match(${roleId}.relations.Account, { id, tier }).match(TierInfo, { tier, seats }).find({ id, seats }) })`
+	]
+}
 
 /** A list of names, in the program. */
 const listSource = (names: ReadonlyArray<string>): string =>
@@ -1037,6 +1081,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 		programSource(programRole, spec.program.context, i),
 		...(verdict.program ? [] : [`// @ts-expect-error -- refusal: ${contextRefusal}`]),
 		`export const x${i} = workload(${programRole}, { p: ${served} })`,
+		...closedLines(programRole, verdict.closed, i),
 		...fullBlock(spec, verdict.full, i),
 		...strayLines(spec.stray, verdict.stray, i),
 		...Arr.flatMap(schemaTakers, (builder) => overLines(spec, builder, verdict.over[builder], i)),
@@ -1055,6 +1100,7 @@ export const accessRequired: Situations<AccessNote> = [
 	"query refused",
 	"read-back admitted",
 	"read-back refused",
+	"closed admitted",
 	"served role admitted",
 	"login role refused",
 	"role value refused",
