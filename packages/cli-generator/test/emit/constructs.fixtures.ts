@@ -39,6 +39,7 @@ type Family =
 	| "a numeric property"
 	| "an undeclared requirement name"
 	| "a tag folding to a fixed api module"
+	| "a streamed response"
 
 /** The variants of a family a case notes beside it, each one family's alone. */
 type Variant =
@@ -57,6 +58,8 @@ type Variant =
 	| "an undeclared name beside a declared one"
 	| "a 3.2 undeclared name"
 	| "a tag folding to servers"
+	| "a default stream beside a 2XX response"
+	| "a default stream beside a 200 response"
 
 export type Feature = Family | Variant
 
@@ -811,6 +814,84 @@ const reservedTagPlant =
 		}
 	}
 
+/** An event of a 3.2 stream, named by its `event` and taking `role`, its data text. */
+const streamEvent = (name: string, role: "end" | "ready"): Json => ({
+	type: "object",
+	required: ["event", "data"],
+	properties: { event: { const: name }, data: { type: "string" } },
+	"x-stream": { role }
+})
+
+/** The keys a stream plant answers under: the stream's own, or `default` beside a JSON response's. */
+type StreamKeys = "200" | "2XX" | "default" | "200 and default" | "2XX and default" | "4XX"
+
+const STREAM_KEYS: Gen<StreamKeys> = element<StreamKeys>([
+	"200",
+	"2XX",
+	"default",
+	"200 and default",
+	"2XX and default",
+	"4XX"
+])
+
+/**
+ * An event stream answers the planted operation under one response key, or under `default` beside a JSON response
+ * keyed 200 or 2XX. On 3.2 its itemSchema names a ready event, and its command takes `--follow` exactly when a 2xx
+ * status can be matched to the stream as the runtime matches one (its code, then its range, then `default`): under 200,
+ * 2XX or default alone, and under default beside a 200, which leaves 201 to 299 to it; beside a 2XX, default answers no
+ * 2xx status, and a 4XX stream answers none. Before 3.2 a stream names no events, so no command follows one.
+ */
+const streamPlant =
+	(line: Line, keysGen: Gen<StreamKeys>): Gen<Plant> =>
+	(s) => {
+		const keys = s.draw(keysGen)
+		const events = line === "3.2"
+		const ready = "#/components/schemas/PlantedReady"
+		const end = "#/components/schemas/PlantedEnd"
+		const media: Json = events
+			? {
+					itemSchema: {
+						oneOf: [{ $ref: ready }, { $ref: end }],
+						discriminator: { propertyName: "event", mapping: { ready, end } }
+					}
+				}
+			: { schema: { type: "string" } }
+		const stream: Json = { description: "Events.", content: { "text/event-stream": media } }
+		const json: Json = {
+			description: "A JSON answer.",
+			content: { "application/json": { schema: { type: "object" } } }
+		}
+		const responses: Readonly<Record<StreamKeys, Json>> = {
+			"200": { "200": stream },
+			"2XX": { "2XX": stream },
+			default: { default: stream },
+			"200 and default": { "200": json, default: stream },
+			"2XX and default": { "2XX": json, default: stream },
+			"4XX": { "204": { description: "Done." }, "4XX": stream }
+		}
+		const follows = events && keys !== "2XX and default" && keys !== "4XX"
+		return {
+			path: "/planted-stream",
+			method: "get",
+			operation: plantedOperation("stream-read", { responses: responses[keys] }),
+			schemas: events
+				? [
+						["PlantedReady", streamEvent("ready", "ready")],
+						["PlantedEnd", streamEvent("end", "end")]
+					]
+				: [],
+			schemes: [],
+			family: "a streamed response",
+			variants: [
+				...when(events && keys === "2XX and default", "a default stream beside a 2XX response"),
+				...when(events && keys === "200 and default", "a default stream beside a 200 response")
+			],
+			facts: [],
+			commanded: true,
+			emitted: [follows ? holds("follow: Sse.followFlag") : lacks("Sse.followFlag")]
+		}
+	}
+
 const NUMERIC_KINDS: Gen<NumericKind> = element<NumericKind>(["integer", "number", "int64"])
 
 /** One family's plant, every variant drawn, for a document's line and a config's switches. */
@@ -846,6 +927,8 @@ const familyPlant = (family: Family, line: Line, config: ConfigSketch): Gen<Plan
 			return undeclaredPlant(line, boolean)
 		case "a tag folding to a fixed api module":
 			return reservedTagPlant(element(["servers", "security", "root", "Servers"]))
+		case "a streamed response":
+			return streamPlant(line, STREAM_KEYS)
 	}
 }
 
@@ -864,7 +947,8 @@ const FAMILIES: Arr.NonEmptyReadonlyArray<Family> = [
 	"a byte or base64 property",
 	"a numeric property",
 	"an undeclared requirement name",
-	"a tag folding to a fixed api module"
+	"a tag folding to a fixed api module",
+	"a streamed response"
 ]
 
 /** The plant a case draws: one family, drawn for the document's line and the config's switches. */
@@ -1012,6 +1096,15 @@ export const AIMS = {
 	),
 	"a tag folding to servers": aimedAt(Option.none(), asDrawn, () =>
 		reservedTagPlant(element(["servers", "Servers"]))
+	),
+	"a streamed response": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a streamed response", line, config)
+	),
+	"a default stream beside a 2XX response": aimedAt(Option.some("3.2"), asDrawn, (line) =>
+		streamPlant(line, constant<StreamKeys>("2XX and default"))
+	),
+	"a default stream beside a 200 response": aimedAt(Option.some("3.2"), asDrawn, (line) =>
+		streamPlant(line, constant<StreamKeys>("200 and default"))
 	)
 } as const satisfies { readonly [S in Feature]?: Space<ConstructCase> }
 

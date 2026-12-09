@@ -73,7 +73,7 @@ import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import type { Api, MediaAlternative, Operation, Parameter } from "#model/entities.ts"
+import type { Api, MediaAlternative, Operation, Parameter, ResponseCase } from "#model/entities.ts"
 import { isArray, isObject, type JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -1907,25 +1907,44 @@ const describeParameters = (command: PlannedCommand): Expr =>
 		)
 	])
 
-const distinct = (values: readonly string[]): readonly string[] => [...new Set(values)]
-
 interface Choices {
 	readonly accepts: boolean
 	readonly follows: boolean
 }
 
-/**
- * Whether a response key can match a 2xx status: a code from 200 to 299, the `2XX` range, or `default`.
- */
-const matchesSuccess = (key: Operation["responses"][number]["key"]): boolean => {
+/** The 2xx statuses, each of which the runtime matches to a response. */
+const successStatuses = Arr.range(200, 299)
+
+/** The 2xx statuses a response key names itself: its code, the whole `2XX` range, or none. */
+const namedSuccesses = (key: ResponseCase["key"]): readonly number[] => {
 	switch (key._tag) {
 		case "Code":
-			return key.code >= 200 && key.code <= 299
+			return key.code >= 200 && key.code <= 299 ? [key.code] : []
 		case "Range":
-			return key.range === 2
+			return key.range === 2 ? successStatuses : []
 		case "Default":
-			return true
+			return []
 	}
+}
+
+/**
+ * The responses a 2xx status can be matched to, as the runtime matches one (design 7.3: its code,
+ * then its range, then `default`): each whose key names a 2xx status, and `default` while some 2xx
+ * status is named by no other key, which a `2XX` range never leaves.
+ */
+const successResponses = (operation: Operation): readonly ResponseCase[] => {
+	const named = new Set(Arr.flatMap(operation.responses, ({ key }) => namedSuccesses(key)))
+	const reachesDefault = !Arr.every(successStatuses, (status) => named.has(status))
+
+	return Arr.filter(operation.responses, ({ key }) => {
+		switch (key._tag) {
+			case "Code":
+			case "Range":
+				return Arr.isReadonlyArrayNonEmpty(namedSuccesses(key))
+			case "Default":
+				return reachesDefault
+		}
+	})
 }
 
 /**
@@ -1933,16 +1952,16 @@ const matchesSuccess = (key: Operation["responses"][number]["key"]): boolean => 
  * `text/event-stream` alternative whose event contract names a `ready` event, so `--follow` can read past it.
  */
 const followsOf = (operation: Operation): boolean =>
-	Arr.some(
-		Arr.filter(operation.responses, (response) => matchesSuccess(response.key)),
-		(response) =>
-			Arr.some(response.alternatives, (alternative) =>
-				Arr.some(alternative.events?.events ?? [], (event) => event._tag === "Ready")
-			)
+	Arr.some(successResponses(operation), (response) =>
+		Arr.some(
+			response.alternatives,
+			({ events }) =>
+				events !== undefined && Arr.some(events.events, (event) => event._tag === "Ready")
+		)
 	)
 
 const choicesOf = (operation: Operation): Choices => {
-	const responseTypes = distinct(
+	const responseTypes = Arr.dedupe(
 		Arr.flatMap(operation.responses, (response) =>
 			Arr.map(response.alternatives, (alternative) => alternative.mediaType)
 		)

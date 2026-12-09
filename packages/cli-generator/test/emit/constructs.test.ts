@@ -17,7 +17,9 @@
  * a plain string. A number and a safe integer are numeric flags carried as JsonNumber, an int64 its own flag. A
  * requirement naming an undeclared scheme is reported once at the name (SEC-09, SEC-10 on 3.2), and with its operation
  * when no alternative remains (SEC-06). A group whose tag folds to a fixed api module's segment is refused at the tag
- * (TAG-02) and has no command.
+ * (TAG-02) and has no command. A 3.2 event stream whose itemSchema names a ready event gives its command `--follow`
+ * exactly when the runtime can match a 2xx status to it: under 200, 2XX or default alone, or default beside a 200, and
+ * never under default beside a 2XX or under 4XX; a stream before 3.2 names no events and is never followed.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -74,7 +76,10 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		"an int64 property",
 		"an undeclared name beside a declared one",
 		"a 3.2 undeclared name",
-		"a tag folding to servers"
+		"a tag folding to servers",
+		"a streamed response",
+		"a default stream beside a 2XX response",
+		"a default stream beside a 200 response"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	check:
 		({ dir, digest }, k: Case<Feature>) =>
@@ -121,13 +126,25 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			since: "2026-12-09"
 		}
 	],
-	budget: { floor: 12, steered: 58 },
+	budget: { floor: 12, steered: 64 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
 			original: '\t"3.2": new Set()\n',
 			replacement: '\t"3.2": new Set(["binary", "byte"])\n',
 			why: "A 3.2 `format: binary` or `byte` is spared as if the line read it, so it stays unasserted with no SCH-54 notice; the property fails on its kept case."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "\t\t\t\treturn reachesDefault\n",
+			replacement: "\t\t\t\treturn true\n",
+			why: "A default response counts as one a 2xx status can match whatever else is declared, as before cligen.2 #6, so a default stream beside a 2XX JSON response gives its command --follow; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "const reachesDefault = !Arr.every(successStatuses, (status) => named.has(status))",
+			replacement: "const reachesDefault = named.size === 0",
+			why: "A default response counts only when no key names a 2xx status, so a default stream beside a 200 JSON response, which 201 to 299 reach, gives its command no --follow; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
