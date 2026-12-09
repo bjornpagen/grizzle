@@ -2586,12 +2586,15 @@ const lawSideValue = (s: LawSide, relations: ReadonlyMap<string, AnyRelation>) =
 	const source =
 		selection === undefined
 			? relationValue
-			: selectBuilder(relationValue, (row: Readonly<Record<string, unknown>>) =>
-					rowHelpers.eq(row[selection.field], selection.value)
+			: selectBuilder(
+					relationValue,
+					(row: Readonly<Record<string, unknown>>) =>
+						rowHelpers.eq(row[selection.field], selection.value),
+					[]
 				)
 	return onBuilder(
 		source,
-		Arr.map(s.terms, (t) => (t.kind === "field" ? t.field : predBuilder(t.field)))
+		Arr.map(s.terms, (t) => (t.kind === "field" ? t.field : predBuilder(t.field, [])))
 	)
 }
 
@@ -2604,13 +2607,13 @@ const statementValue = (
 ): Statement => {
 	switch (s.kind) {
 		case "key":
-			return keyBuilder(lawSideValue(s.side, relations))
+			return keyBuilder(lawSideValue(s.side, relations), [])
 		case "contained":
-			return containedBuilder(lawSideValue(s.left, relations), lawSideValue(s.right, relations))
+			return containedBuilder(lawSideValue(s.left, relations), lawSideValue(s.right, relations), [])
 		case "mirrors":
-			return mirrorsBuilder(lawSideValue(s.left, relations), lawSideValue(s.right, relations))
+			return mirrorsBuilder(lawSideValue(s.left, relations), lawSideValue(s.right, relations), [])
 		case "mutable":
-			return mutableBuilder(got(relations, s.relation))
+			return mutableBuilder(got(relations, s.relation), [])
 		case "unit":
 			return unitBuilder(
 				s.heading.name,
@@ -2635,15 +2638,15 @@ const familyValues = (
 					`a tree's side, its parent and its place: ${Arr.join(f.member.terms, ", ")}`
 				)
 			}
-			return [treeBuilder(node, parent, at, f.count)]
+			return [treeBuilder(node, parent, at, f.count, [])]
 		}
 		case "ordered":
 		case "counted": {
-			const slots = finBuilder(got(relations, f.owner), f.count)
+			const slots = finBuilder(got(relations, f.owner), f.count, [])
 			const family =
 				f.kind === "ordered"
-					? orderedBuilder(sideValue(f.member, relations), slots)
-					: countedBuilder(sideValue(f.member, relations), slots)
+					? orderedBuilder(sideValue(f.member, relations), slots, [])
+					: countedBuilder(sideValue(f.member, relations), slots, [])
 			return [
 				family,
 				...Arr.map(f.folds, (fold) =>
@@ -2651,7 +2654,8 @@ const familyValues = (
 						family,
 						monoids[fold.monoid],
 						sideValue(fold.step, relations),
-						sideValue(fold.end, relations)
+						sideValue(fold.end, relations),
+						[]
 					)
 				)
 			]
@@ -3364,7 +3368,7 @@ const keyProbe = (d: Drawing, base: Base): Probe => {
 					return schema(
 						"P",
 						[...Rec.values(Rec.fromEntries([...env.rosters])), probe],
-						[keyBuilder(onBuilder(probe, ["set"]))],
+						[keyBuilder(onBuilder(probe, ["set"]), [])],
 						[]
 					)
 				})
@@ -3501,7 +3505,7 @@ const containmentProbe = (d: Drawing, base: Base): Probe | undefined => {
 				const left = onBuilder(got(env.relations, source.name), [field.name])
 				const right = onBuilder(got(env.relations, target.name), [key.name])
 				return probeSchema(env, [
-					mirrored ? mirrorsBuilder(left, right) : containedBuilder(left, right)
+					mirrored ? mirrorsBuilder(left, right, []) : containedBuilder(left, right, [])
 				])
 			})
 	}
@@ -3628,18 +3632,20 @@ const mutableProbe = (d: Drawing, base: Base): Probe => {
 							...Arr.map(unitToOpen(base, target.relation), (heading) =>
 								statementValue({ kind: "unit", heading }, env)
 							),
-							mutableBuilder(got(env.relations, target.name))
+							mutableBuilder(got(env.relations, target.name), [])
 						])
 					)
 				case "roster":
-					return compiling(() => probeSchema(env, [mutableBuilder(got(env.rosters, target.name))]))
+					return compiling(() =>
+						probeSchema(env, [mutableBuilder(got(env.rosters, target.name), [])])
+					)
 				case "derived":
 					return compiling(() =>
 						schema.extend(
 							[env.schema],
 							"Level",
 							Rec.values(derivedRecord(env)),
-							[mutableBuilder(derivedOf(env))],
+							[mutableBuilder(derivedOf(env), [])],
 							[]
 						)
 					)
@@ -3780,14 +3786,20 @@ const schemaProbe = (d: Drawing, base: Base): Probe => {
 				mutableBuilder(
 					planted.rebound === undefined
 						? got(env.relations, planted.mutable)
-						: relation(planted.rebound, widened, declared[0].key, [])
+						: relation(planted.rebound, widened, declared[0].key, []),
+					[]
 				)
 			]
 			const fin = planted.fin
 			const clash = planted.clash
 			return fin !== undefined
 				? building(() =>
-						admitSchema("P", [...members, finBuilder(got(env.relations, fin), "n")], statements, [])
+						admitSchema(
+							"P",
+							[...members, finBuilder(got(env.relations, fin), "n", [])],
+							statements,
+							[]
+						)
 					)
 				: clash !== undefined && planted.above
 					? compiling(() =>
@@ -4348,13 +4360,14 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 								"Ruled",
 								[rel],
 								[
-									keyBuilder(onBuilder(rel, [spec.by])),
-									checkBuilder("Probe", rel, row),
+									keyBuilder(onBuilder(rel, [spec.by]), []),
+									checkBuilder("Probe", rel, row, []),
 									containedBuilder(
-										onBuilder(selectBuilder(rel, row), [spec.by]),
-										onBuilder(own, [spec.by])
+										onBuilder(selectBuilder(rel, row, []), [spec.by]),
+										onBuilder(own, [spec.by]),
+										[]
 									),
-									mirrorsBuilder(onBuilder(own, [spec.by]), onBuilder(rel, [spec.by]))
+									mirrorsBuilder(onBuilder(own, [spec.by]), onBuilder(rel, [spec.by]), [])
 								],
 								[]
 							)
@@ -4370,20 +4383,21 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 			case "derivedInRoot":
 				return building(() => admitSchema("Root", { [spec.name]: counts }, [], []))
 			case "keyOverDerived":
-				return extended(keyBuilder(onBuilder(counts, [spec.by])))
+				return extended(keyBuilder(onBuilder(counts, [spec.by]), []))
 			case "checkOverDerived":
-				return extended(checkBuilder("Probe", counts, (w: typeof rowHelpers) => w.and([])))
+				return extended(checkBuilder("Probe", counts, (w: typeof rowHelpers) => w.and([]), []))
 			case "selectOverDerived":
 				return extended(
 					keyBuilder(
 						onBuilder(
-							selectBuilder(counts, (w: typeof rowHelpers) => w.and([])),
+							selectBuilder(counts, (w: typeof rowHelpers) => w.and([]), []),
 							[spec.by]
-						)
+						),
+						[]
 					)
 				)
 			case "finOverDerived":
-				return building(() => finBuilder(counts, "total"))
+				return building(() => finBuilder(counts, "total", []))
 			case "emptyHead":
 				return probing(() => queryOver(env.schema).rule(arm(env, () => ({}))))
 			case "headingGroups":
@@ -4454,11 +4468,11 @@ const derivedSideProbe = (d: Drawing, base: Base): Probe | undefined => {
 		const own = onBuilder(got(env.relations, r.name), [spec.by])
 		switch (side) {
 			case "left":
-				return containedBuilder(counted, own)
+				return containedBuilder(counted, own, [])
 			case "right":
-				return containedBuilder(own, counted)
+				return containedBuilder(own, counted, [])
 			case "mirrors":
-				return mirrorsBuilder(counted, own)
+				return mirrorsBuilder(counted, own, [])
 		}
 	}
 	return {
@@ -4547,13 +4561,20 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 					const other = (self: unknown) => (parameter ? rule.param("p", descriptor) : self)
 					switch (site) {
 						case "check":
-							checkBuilder("Probe", relationValue, (row: Readonly<Record<string, unknown>>) =>
-								rowHelpers.eq(row[field.name], other(row[field.name]))
+							checkBuilder(
+								"Probe",
+								relationValue,
+								(row: Readonly<Record<string, unknown>>) =>
+									rowHelpers.eq(row[field.name], other(row[field.name])),
+								[]
 							)
 							break
 						case "select":
-							selectBuilder(relationValue, (row: Readonly<Record<string, unknown>>) =>
-								rowHelpers.eq(row[field.name], other(row[field.name]))
+							selectBuilder(
+								relationValue,
+								(row: Readonly<Record<string, unknown>>) =>
+									rowHelpers.eq(row[field.name], other(row[field.name])),
+								[]
 							)
 							break
 						case "domain":
@@ -4731,7 +4752,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 						return schema(
 							"P",
 							[...Rec.values(rosters), lit],
-							[checkBuilder("Probe", lit, predicate)],
+							[checkBuilder("Probe", lit, predicate, [])],
 							[]
 						)
 					}
@@ -4740,7 +4761,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 						return schema(
 							"P",
 							[...Rec.values(rosters), lit],
-							[keyBuilder(onBuilder(selectBuilder(lit, predicate), ["id"]))],
+							[keyBuilder(onBuilder(selectBuilder(lit, predicate, []), ["id"]), [])],
 							[]
 						)
 					}
@@ -5096,16 +5117,17 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 					["O", relationValue(owner, env.rosters, domains)],
 					["M", relationValue(member, env.rosters, domains)]
 				])
-				const slots = finBuilder(got(relations, "O"), count)
+				const slots = finBuilder(got(relations, "O"), count, [])
 				const family =
 					order === "ordered"
-						? orderedBuilder(sideValue(memberSide, relations), slots)
-						: countedBuilder(sideValue(memberSide, relations), slots)
+						? orderedBuilder(sideValue(memberSide, relations), slots, [])
+						: countedBuilder(sideValue(memberSide, relations), slots, [])
 				const fold = foldBuilder(
 					family,
 					monoids[monoid],
 					sideValue(step, relations),
-					sideValue(end, relations)
+					sideValue(end, relations),
+					[]
 				)
 				return schema(
 					"F",
@@ -5159,7 +5181,8 @@ const countedSideProbe = (): Probe => {
 			building(() =>
 				countedBuilder(
 					onBuilder(relationValue(member, env.rosters, env.domains), ["g"]),
-					onBuilder(relationValue(owner, env.rosters, env.domains), ["id"])
+					onBuilder(relationValue(owner, env.rosters, env.domains), ["id"]),
+					[]
 				)
 			)
 	}
@@ -5217,14 +5240,14 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 		judge: (env) =>
 			building(() => {
 				const selection = (r: AnyRelation) =>
-					selectBuilder(r, (row: Readonly<Record<string, unknown>>) => row["flag"])
+					selectBuilder(r, (row: Readonly<Record<string, unknown>>) => row["flag"], [])
 				const o = relationValue(owner, env.rosters, env.domains)
 				const m = relationValue(member, env.rosters, env.domains)
 				switch (fault) {
 					case "selectedCounted":
-						return countedBuilder(onBuilder(selection(m), ["g"]), finBuilder(o, "n"))
+						return countedBuilder(onBuilder(selection(m), ["g"]), finBuilder(o, "n", []), [])
 					case "selectedOrdered":
-						return orderedBuilder(onBuilder(selection(m), ["g", "i"]), finBuilder(o, "n"))
+						return orderedBuilder(onBuilder(selection(m), ["g", "i"]), finBuilder(o, "n", []), [])
 				}
 			})
 	}
@@ -5278,7 +5301,7 @@ const treeProbe = (d: Drawing): Probe => {
 		judge: (env) =>
 			compiling(() => {
 				const t = relationValue(node, env.rosters, env.domains)
-				return schema("F", [t], [treeBuilder(t, "parent", "at", "children")], [])
+				return schema("F", [t], [treeBuilder(t, "parent", "at", "children", [])], [])
 			})
 	}
 }
@@ -7186,7 +7209,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 			/** Follow keyed by two slots of Model's count `count`, and Step reading its rows, compiled. */
 			const slotted = (count: "positions" | "label") =>
 				compiling(() => {
-					const slot = () => slotField(closedId(position), slotsBuilder(model, count), [])
+					const slot = () => slotField(closedId(position), slotsBuilder(model, count, []), [])
 					const follow = closedRelation(
 						"Follow",
 						{ version: closedId(version), from: slot(), to: slot() },
@@ -7222,13 +7245,13 @@ const slotKeyProbe = (d: Drawing): Probe => {
 							["id"],
 							[]
 						)
-						return slotField(closedId(position), slotsBuilder(owner, "n"), [])
+						return slotField(closedId(position), slotsBuilder(owner, "n", []), [])
 					})
 				case "slotNotClosed":
 					return building(() => {
 						const made: unknown = Reflect.apply(slotField, undefined, [
 							int4,
-							slotsBuilder(model, "positions"),
+							slotsBuilder(model, "positions", []),
 							[]
 						])
 						return made
@@ -7243,7 +7266,8 @@ const slotKeyProbe = (d: Drawing): Probe => {
 						)
 						return orderedBuilder(
 							onBuilder(member, ["version", "at"]),
-							finBuilder(model, "positions")
+							finBuilder(model, "positions", []),
+							[]
 						)
 					})
 			}
@@ -7798,24 +7822,28 @@ const fixedTargetText = (form: FixedTargetForm, src: string, tgt: string): Fixed
 
 /** A fixed-target form's statement over the relations `src` and `tgt`, built through the engine's cores. */
 const fixedTargetValue = (form: FixedTargetForm, src: AnyRelation, tgt: AnyRelation): Statement => {
-	const flagged = () => selectBuilder(tgt, (row: Readonly<Record<string, unknown>>) => row["flag"])
+	const flagged = () =>
+		selectBuilder(tgt, (row: Readonly<Record<string, unknown>>) => row["flag"], [])
 	switch (form.kind === "valid" ? form.form : form.planted) {
 		case "fixedByValue":
-			return containedBuilder(onBuilder(src, ["t"]), onBuilder(flagged(), ["id"]))
+			return containedBuilder(onBuilder(src, ["t"]), onBuilder(flagged(), ["id"]), [])
 		case "fixedByTerm":
 			return containedBuilder(
 				onBuilder(src, ["t"]),
 				onBuilder(
-					selectBuilder(tgt, (row: Readonly<Record<string, unknown>>) =>
-						rowHelpers.eq(row["ref"], row["id"])
+					selectBuilder(
+						tgt,
+						(row: Readonly<Record<string, unknown>>) => rowHelpers.eq(row["ref"], row["id"]),
+						[]
 					),
 					["id"]
-				)
+				),
+				[]
 			)
 		case "repeatedSideTerm":
-			return containedBuilder(onBuilder(src, ["t", "t"]), onBuilder(tgt, ["id", "ref"]))
+			return containedBuilder(onBuilder(src, ["t", "t"]), onBuilder(tgt, ["id", "ref"]), [])
 		case "unkeyedTarget":
-			return containedBuilder(onBuilder(src, ["m"]), onBuilder(flagged(), ["n"]))
+			return containedBuilder(onBuilder(src, ["m"]), onBuilder(flagged(), ["n"]), [])
 	}
 }
 
@@ -7983,13 +8011,15 @@ const slotSideProbe = (d: Drawing, base: Base): Probe | undefined => {
 				case "selectedUndeclared":
 					return building(() => lawSideValue(form.side, env.relations))
 				case "predClosed":
-					return building(() => onBuilder(got(env.rosters, form.roster), [predBuilder("id")]))
+					return building(() => onBuilder(got(env.rosters, form.roster), [predBuilder("id", [])]))
 				case "keyOverClosed":
 					return compiling(() =>
-						probeSchema(env, [keyBuilder(onBuilder(got(env.rosters, form.roster), ["id"]))])
+						probeSchema(env, [keyBuilder(onBuilder(got(env.rosters, form.roster), ["id"]), [])])
 					)
 				case "predOfPred":
-					return building(() => Reflect.apply(predBuilder, undefined, [predBuilder("children")]))
+					return building(() =>
+						Reflect.apply(predBuilder, undefined, [predBuilder("children", [])])
+					)
 			}
 		}
 	}

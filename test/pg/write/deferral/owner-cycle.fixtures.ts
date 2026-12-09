@@ -219,36 +219,36 @@ export const buildOf = (spec: Spec): Built => {
 		[]
 	)
 	const R = relation("R", { id: Id, o: Id, x: int8 }, ["o", "id"], [])
-	const slots = finBuilder(O, "n")
+	const slots = finBuilder(O, "n", [])
 	const family =
 		spec.family === "counted"
-			? countedBuilder(onBuilder(M, ["o"]), slots)
-			: orderedBuilder(onBuilder(M, ["o", "at"]), slots)
+			? countedBuilder(onBuilder(M, ["o"]), slots, [])
+			: orderedBuilder(onBuilder(M, ["o", "at"]), slots, [])
 	const owners = (() => {
 		switch (spec.owners) {
 			case "every owner":
 				return O
 			case "owners with one member":
-				return selectBuilder(O, (o: Row) => o.eq(defined(o["n"], "n"), 1n))
+				return selectBuilder(O, (o: Row) => o.eq(defined(o["n"], "n"), 1n), [])
 			case "flagged owners":
-				return selectBuilder(O, (o: Row) => defined(o["flag"], "flag"))
+				return selectBuilder(O, (o: Row) => defined(o["flag"], "flag"), [])
 		}
 	})()
 	const target =
 		spec.law === "into a selected key"
-			? selectBuilder(M, (m: Row) => defined(m["flag"], "flag"))
+			? selectBuilder(M, (m: Row) => defined(m["flag"], "flag"), [])
 			: M
 	const key =
 		spec.byOwner && spec.law !== "into a selected key"
 			? undefined
-			: keyBuilder(onBuilder(target, ["o", "x"]))
-	const law = containedBuilder(onBuilder(owners, ["o", "x"]), onBuilder(target, ["o", "x"]))
+			: keyBuilder(onBuilder(target, ["o", "x"]), [])
+	const law = containedBuilder(onBuilder(owners, ["o", "x"]), onBuilder(target, ["o", "x"]), [])
 	const refers = spec.referrer
-		? containedBuilder(onBuilder(R, ["o", "x"]), onBuilder(target, ["o", "x"]))
+		? containedBuilder(onBuilder(R, ["o", "x"]), onBuilder(target, ["o", "x"]), [])
 		: undefined
 	const back =
 		spec.law === "mirrors"
-			? containedBuilder(onBuilder(M, ["o", "x"]), onBuilder(owners, ["o", "x"]))
+			? containedBuilder(onBuilder(M, ["o", "x"]), onBuilder(owners, ["o", "x"]), [])
 			: undefined
 	const checked = spec.checked
 		? check("OneOrNone", O, (o) => o.or([o.eq(o.n, 1n), o.eq(o.x, 0n)]))

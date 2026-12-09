@@ -81,13 +81,13 @@ export const builtOf = (cc: CompiledCase) => {
 	return {
 		c,
 		Gen,
-		selected: selectBuilder(Gen, holding(cc.selection)),
+		selected: selectBuilder(Gen, holding(cc.selection), []),
 		schema: schema(
 			"Compiled",
 			[...Rec.values(c), Gen],
 			[
-				checkBuilder("Holds0", Gen, holding(cc.checks[0])),
-				checkBuilder("Holds1", Gen, holding(cc.checks[1]))
+				checkBuilder("Holds0", Gen, holding(cc.checks[0]), []),
+				checkBuilder("Holds1", Gen, holding(cc.checks[1]), [])
 			]
 		)
 	}

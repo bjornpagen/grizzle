@@ -262,7 +262,7 @@ export const lookupSchema = (s: LookupSketch) => {
 	const names = Rec.keys(fields)
 	const R = relation("R", { id: Id, ...fields }, ["id"], [])
 	return ownValue(
-		schema("Lookups", [Kind, R], s.keyed ? [keyBuilder(onBuilder(R, names))] : [], [])
+		schema("Lookups", [Kind, R], s.keyed ? [keyBuilder(onBuilder(R, names), [])] : [], [])
 	)
 }
 

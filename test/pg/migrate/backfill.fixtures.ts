@@ -1359,7 +1359,8 @@ const sequencesSchema = (
 		const member = defined(members[i], "a family's member")
 		const family = orderedBuilder(
 			onBuilder(member, [...groupFields, "at"]),
-			finBuilder(owner, countName(i))
+			finBuilder(owner, countName(i), []),
+			[]
 		)
 		return [
 			family,
@@ -1369,7 +1370,8 @@ const sequencesSchema = (
 							family,
 							monoids.sum,
 							onBuilder(member, [...groupFields, "x", "before", "after"]),
-							onBuilder(owner, [...ownerKey, endName(i)])
+							onBuilder(owner, [...ownerKey, endName(i)]),
+							[]
 						)
 					]
 				: [])

@@ -218,9 +218,21 @@ const admitKey = (side: unknown): StatementDesc => {
 	})
 }
 
+/**
+ * A JavaScript caller's arguments past a builder's own, which the types admit none of, refused at `builder`'s label,
+ * `signature` the builder's call with its arguments named: the one check every statement builder makes first.
+ */
+const refuseExtra = (builder: string, signature: string, extra: ReadonlyArray<unknown>): void => {
+	if (extra.length > 0) {
+		throw malformed(builder, `${signature}: no argument past these`)
+	}
+}
+
 /** key(side): UNIQUE NULLS DISTINCT over the side's terms. The value holds the side it was given. */
-export const keyBuilder = <S>(side: S): Key<S> =>
-	ownedStatement({ kind: "key", side }, admitKey(side))
+export const keyBuilder = <S>(side: S, extra: ReadonlyArray<unknown>): Key<S> => {
+	refuseExtra("key", "key(side)", extra)
+	return ownedStatement({ kind: "key", side }, admitKey(side))
+}
 
 /**
  * A Key value that is a candidate key, over a side of a whole relation whose terms are all fields
@@ -262,8 +274,10 @@ const admitMutable = (relation: unknown): StatementDesc => {
  * Opt in to in-place change. Without it a relation is immutable: facts are added and deleted, never changed. The
  * default is pinned.
  */
-export const mutableBuilder = <R>(relation: R): Mutable<R> =>
-	ownedStatement({ kind: "mutable", relation }, admitMutable(relation))
+export const mutableBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Mutable<R> => {
+	refuseExtra("mutable", "mutable(R)", extra)
+	return ownedStatement({ kind: "mutable", relation }, admitMutable(relation))
+}
 
 /** The race over a relation's primary key: its first insertion holds each key, which ownership judges (schema/own.ts). */
 const admitRace = (relation: unknown): StatementDesc => {
@@ -279,8 +293,10 @@ const admitRace = (relation: unknown): StatementDesc => {
  * Race a relation's primary key: the first insertion at a key holds it, and every later insertion there meets the row
  * that holds it, delivered in delta.met, never refused for differing from it.
  */
-export const raceBuilder = <R>(relation: R): Race<R> =>
-	ownedStatement({ kind: "race", relation }, admitRace(relation))
+export const raceBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Race<R> => {
+	refuseExtra("race", "race(R)", extra)
+	return ownedStatement({ kind: "race", relation }, admitRace(relation))
+}
 
 /**
  * The admission core of unit(...): a name, and a heading of at least one field, each a value type a key holds, its
@@ -374,8 +390,10 @@ const admitSeries = (relation: unknown): StatementDesc => {
 }
 
 /** series(R): R's one primary key field, of a drawn type, runs 0, 1, 2, … with no gap, its appends queued on one lock. */
-export const seriesBuilder = <R>(relation: R): Series<R> =>
-	ownedStatement({ kind: "series", relation }, admitSeries(relation))
+export const seriesBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Series<R> => {
+	refuseExtra("series", "series(R)", extra)
+	return ownedStatement({ kind: "series", relation }, admitSeries(relation))
+}
 
 /**
  * The predicate a row callback returns over the row of `relation`, `rel` its name and kind: a check's and a selection's
@@ -427,8 +445,10 @@ const admitCheck = (name: unknown, relation: unknown, predicate: unknown): State
 export const checkBuilder = <const Name extends string, R>(
 	name: Name,
 	relation: R,
-	predicate: unknown
+	predicate: unknown,
+	extra: ReadonlyArray<unknown>
 ): Check<Name, R> => {
+	refuseExtra("check", "check(name, R, predicate)", extra)
 	const desc = admitCheck(name, relation, predicate)
 	return ownedStatement({ kind: "check", name, relation }, desc)
 }
@@ -447,7 +467,12 @@ const selectionOf = <R>(relation: R, desc: SelectedDesc): Selection<R> =>
  * select(R, (row) => predicate): the facts of R the predicate holds of, in the row-check language a check is written
  * in. Its callback runs once, here, over R's row, and records the predicate.
  */
-export const selectBuilder = <R>(relation: R, predicate: unknown): Selection<R> => {
+export const selectBuilder = <R>(
+	relation: R,
+	predicate: unknown,
+	extra: ReadonlyArray<unknown>
+): Selection<R> => {
+	refuseExtra("select", "select(R, predicate)", extra)
 	const rel = namedRelation(relation, "select relation")
 	const label = `select ${rel.name}`
 	const expr = rowPredicate(relation, rel, predicate, label, "the facts the side reads")
@@ -455,7 +480,11 @@ export const selectBuilder = <R>(relation: R, predicate: unknown): Selection<R> 
 }
 
 /** pred(field): a law side's term over a natural field, its value less one, defined only above zero. */
-export const predBuilder = <const F extends string>(field: F): Pred<F> => {
+export const predBuilder = <const F extends string>(
+	field: F,
+	extra: ReadonlyArray<unknown>
+): Pred<F> => {
+	refuseExtra("pred", "pred(field)", extra)
 	requireName(field, "pred", "a natural field of the side's relation")
 	return Object.freeze({ kind: "pred", field })
 }
@@ -555,8 +584,14 @@ const admitContained = (left: unknown, right: unknown): ContainedDesc => {
 	])
 }
 
-export const containedBuilder = <L, R>(left: L, right: R): Containment<L, R> =>
-	ownedStatement({ kind: "contained", left, right }, admitContained(left, right))
+export const containedBuilder = <L, R>(
+	left: L,
+	right: R,
+	extra: ReadonlyArray<unknown>
+): Containment<L, R> => {
+	refuseExtra("contained", "contained(left, right)", extra)
+	return ownedStatement({ kind: "contained", left, right }, admitContained(left, right))
+}
 
 /** The statements mirrors states, which the schema holds in its place: its two containments. */
 export interface ExpansionDesc {
@@ -594,14 +629,25 @@ const ownExpansion = <V extends MirrorsBase>(value: V, expansion: ExpansionDesc)
 	})
 
 /** mirrors(left, right): sugar for contained(left, right) and contained(right, left), which the schema states. */
-export const mirrorsBuilder = <L, R>(left: L, right: R): Mirrors<L, R> =>
-	ownExpansion({ kind: "mirrors", left, right }, admitMirrors(left, right))
+export const mirrorsBuilder = <L, R>(
+	left: L,
+	right: R,
+	extra: ReadonlyArray<unknown>
+): Mirrors<L, R> => {
+	refuseExtra("mirrors", "mirrors(left, right)", extra)
+	return ownExpansion({ kind: "mirrors", left, right }, admitMirrors(left, right))
+}
 
 /**
  * fin(O, n): a family's slots, those of O's count n, O an ordinary relation and n one of its fields (familySlotsOf).
  * Whether n is a drawn count of the right kind is the family's theory's to judge, which reads the whole schema.
  */
-export const finBuilder = <O, const N extends string>(owner: O, count: N): Fin<O, N> => {
+export const finBuilder = <O, const N extends string>(
+	owner: O,
+	count: N,
+	extra: ReadonlyArray<unknown>
+): Fin<O, N> => {
+	refuseExtra("fin", "fin(O, count)", extra)
 	familySlotsOf({ kind: "fin", owner, count }, "fin")
 	return Object.freeze({ kind: "fin", owner, count })
 }
@@ -610,7 +656,12 @@ export const finBuilder = <O, const N extends string>(owner: O, count: N): Fin<O
  * slots(C, n): a closed relation's slots, those of C's count n, C a closed relation and n one of its fields
  * (closedSlotsOf), which its ownership judges a natural.
  */
-export const slotsBuilder = <C, const N extends string>(owner: C, count: N): ClosedSlots<C, N> => {
+export const slotsBuilder = <C, const N extends string>(
+	owner: C,
+	count: N,
+	extra: ReadonlyArray<unknown>
+): ClosedSlots<C, N> => {
+	refuseExtra("slots", "slots(C, count)", extra)
 	closedSlotsOf({ kind: "slots", owner, count }, "slots")
 	return Object.freeze({ kind: "slots", owner, count })
 }
@@ -651,12 +702,24 @@ const admitFamily = (
 }
 
 /** ordered(on(F, g…, i), fin(O, n)): the value holds its two inputs. */
-export const orderedBuilder = <F, Fi>(family: F, slots: Fi): OrderedFamily<F, Fi> =>
-	ownedStatement({ kind: "ordered", family, slots }, admitFamily("ordered", family, slots))
+export const orderedBuilder = <F, Fi>(
+	family: F,
+	slots: Fi,
+	extra: ReadonlyArray<unknown>
+): OrderedFamily<F, Fi> => {
+	refuseExtra("ordered", "ordered(family, slots)", extra)
+	return ownedStatement({ kind: "ordered", family, slots }, admitFamily("ordered", family, slots))
+}
 
 /** counted(on(F, g…), fin(O, n)): the value holds its two inputs. */
-export const countedBuilder = <F, Fi>(family: F, slots: Fi): Counted<F, Fi> =>
-	ownedStatement({ kind: "counted", family, slots }, admitFamily("counted", family, slots))
+export const countedBuilder = <F, Fi>(
+	family: F,
+	slots: Fi,
+	extra: ReadonlyArray<unknown>
+): Counted<F, Fi> => {
+	refuseExtra("counted", "counted(family, slots)", extra)
+	return ownedStatement({ kind: "counted", family, slots }, admitFamily("counted", family, slots))
+}
 
 /**
  * tree(T, parent, at, children): the value holds the family and the slots it states, on(T, parent, at) and
@@ -668,13 +731,15 @@ export const treeBuilder = <T, P extends string, A extends string, Ch extends st
 	relation: T,
 	parent: P,
 	at: A,
-	children: Ch
+	children: Ch,
+	extra: ReadonlyArray<unknown>
 ): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> => {
+	refuseExtra("tree", "tree(T, parent, at, children)", extra)
 	const rule: Refused =
 		"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end"
 	const family = onBuilder(relation, [parent, at])
 	const member = memberSide(family, "tree", rule)
-	const slots = finBuilder(relation, children)
+	const slots = finBuilder(relation, children, [])
 	const named = namedRelation(relation, "tree relation")
 	if (named.kind === "derived") {
 		throw builderRefusal(`tree ${member.relation}`, rule)
@@ -728,8 +793,10 @@ export const foldBuilder = <Fa, M, S, E>(
 	family: Fa,
 	monoid: M,
 	step: S,
-	end: E
+	end: E,
+	extra: ReadonlyArray<unknown>
 ): Fold<Fa, M, S, E> => {
+	refuseExtra("fold", "fold(family, monoid, step, end)", extra)
 	const slots = foldedSlots(family, "fold family")
 	const name = monoidOf(monoid, "fold monoid")
 	const stepSide = sideOf(step, "fold step")

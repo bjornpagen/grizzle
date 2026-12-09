@@ -234,8 +234,11 @@ export const evaluatorCaseOf = (c: ParseCase, selections: number) => {
 				...Rec.fromEntries(Arr.map(fields, (t, i) => [`t${i}`, patternAt(c, t).member] as const))
 			},
 			selections: Arr.map(indices(selections), () =>
-				selectBuilder(R, (row: Readonly<Record<string, unknown>>) =>
-					computeCore.matches(row["t0"], computeCore.pattern(match))
+				selectBuilder(
+					R,
+					(row: Readonly<Record<string, unknown>>) =>
+						computeCore.matches(row["t0"], computeCore.pattern(match)),
+					[]
 				)
 			)
 		}

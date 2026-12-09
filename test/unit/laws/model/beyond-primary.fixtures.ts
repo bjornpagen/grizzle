@@ -182,26 +182,30 @@ export const schemaOf = (c: BeyondCase) => {
 		const [first, second] = k.guard
 		return first === undefined
 			? T
-			: selectBuilder(T, (r: TRow) =>
-					second === undefined ? atom(r, first) : r.and([atom(r, first), atom(r, second)])
+			: selectBuilder(
+					T,
+					(r: TRow) =>
+						second === undefined ? atom(r, first) : r.and([atom(r, first), atom(r, second)]),
+					[]
 				)
 	}
 	const keys: ReadonlyArray<Statement> = Arr.map(c.keys, (k) =>
-		keyBuilder(onBuilder(sideOf(k), k.fields))
+		keyBuilder(onBuilder(sideOf(k), k.fields), [])
 	)
 	const containments: ReadonlyArray<Statement> = Arr.map(c.containments, (d) => {
 		const from = defined(sources[d.from], "a source relation")
-		const side = d.selected ? selectBuilder(from, (r: SRow) => r.live) : from
+		const side = d.selected ? selectBuilder(from, (r: SRow) => r.live, []) : from
 		const to = d.to
 		if (to.kind === "TKey") {
 			const k = defined(c.keys[to.at], "a key of T")
 			return containedBuilder(
 				onBuilder(side, k.fields.length === 1 ? ["t"] : ["t", "u"]),
-				onBuilder(sideOf(k), k.fields)
+				onBuilder(sideOf(k), k.fields),
+				[]
 			)
 		}
 		const target = to.kind === "K" ? K : to.kind === "T" ? T : defined(sources[to.at], "a target")
-		return containedBuilder(onBuilder(side, ["t"]), onBuilder(target, ["id"]))
+		return containedBuilder(onBuilder(side, ["t"]), onBuilder(target, ["id"]), [])
 	})
 	return schema(
 		"Beyond",

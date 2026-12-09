@@ -310,7 +310,7 @@ export const placeSchemaOf = (c: PlaceSchemaCase) => {
 		},
 		c.primaryKey
 	)
-	const keys = ((): ReadonlyArray<ReturnType<typeof key>> => {
+	const keys = (() => {
 		switch (c.keys) {
 			case "group and stage":
 				return [key(on(Declared, "child", "item", "stage"))]

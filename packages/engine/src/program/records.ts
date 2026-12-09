@@ -384,13 +384,13 @@ const attachmentRecords = (
 	switch (holding.kind) {
 		case "array":
 			built.laws.push(
-				orderedBuilder(onBuilder(relation, keyNames), finBuilder(parent.relation, a.name))
+				orderedBuilder(onBuilder(relation, keyNames), finBuilder(parent.relation, a.name, []), [])
 			)
 			break
 		case "one":
 			built.apart.push(relation)
 			built.laws.push(
-				mirrorsBuilder(onBuilder(relation, carriedNames), onBuilder(parent.relation, parentKey))
+				mirrorsBuilder(onBuilder(relation, carriedNames), onBuilder(parent.relation, parentKey), [])
 			)
 			break
 	}

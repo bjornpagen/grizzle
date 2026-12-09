@@ -423,7 +423,7 @@ const schemaOf = (c: DeltaCase, name: string) => {
 		Arr.map(holderNames, (h) => holders[h]),
 		[
 			unitBuilder("Learner", { child: int4 }, false, []),
-			...(c.open ? Arr.map(holderNames, (h) => mutableBuilder(holders[h])) : [])
+			...(c.open ? Arr.map(holderNames, (h) => mutableBuilder(holders[h], [])) : [])
 		],
 		[]
 	)

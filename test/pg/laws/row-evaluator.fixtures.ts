@@ -226,8 +226,8 @@ const builtOf = (ec: EvalCase) => {
 			pred,
 			name: slot.name,
 			Each,
-			inAll: checkBuilder(slot.name, All, holding(pred)),
-			inEach: checkBuilder(slot.name, Each, holding(pred))
+			inAll: checkBuilder(slot.name, All, holding(pred), []),
+			inEach: checkBuilder(slot.name, Each, holding(pred), [])
 		})
 	)
 	const level = schema(
@@ -277,7 +277,7 @@ const builtOf = (ec: EvalCase) => {
 			name: slot.name,
 			Src,
 			D,
-			inD: checkBuilder(slot.name, D, holding(pred))
+			inD: checkBuilder(slot.name, D, holding(pred), [])
 		})
 	)
 	return {
@@ -287,8 +287,8 @@ const builtOf = (ec: EvalCase) => {
 		All,
 		checks,
 		rules,
-		selected: selectBuilder(Gen, holding(ec.selection)),
-		pickSelected: selectBuilder(c.Pick, holding(ec.closedSelection)),
+		selected: selectBuilder(Gen, holding(ec.selection), []),
+		pickSelected: selectBuilder(c.Pick, holding(ec.closedSelection), []),
 		declared: schema.extend(
 			[level],
 			"RowEvaluatorDerived",

@@ -455,7 +455,7 @@ const statementList = (
 		}
 		throw malformed(
 			`${label} statement ${i}`,
-			"a statement built by key, mutable, race, check, contained, mirrors, alternatives, unit, series, ordered, counted, tree or fold"
+			"a statement built by key, mutable, race, check, contained, mirrors, unit, unit.sealed, series, ordered, counted, tree or fold"
 		)
 	})
 

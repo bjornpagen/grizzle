@@ -876,10 +876,12 @@ export const writableNamesOf = <Base extends AnySchema>(
 export const writesUnder = <const M extends WriteMode, const N extends string>(
 	mode: M,
 	names: ReadonlyArray<N>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): WrittenAs<N, M> => {
 	const label = "writesUnder"
-	if (extra.length > 0) {
+	/** What a JavaScript caller passed past the names, which the types admit none of. */
+	const past: ReadonlyArray<unknown> = extra
+	if (past.length > 0) {
 		throw malformed(label, "writesUnder(mode, names): two arguments")
 	}
 	if (mode !== "insert" && mode !== "write") {

@@ -141,7 +141,7 @@ const ordered: Template = {
 			["doc", slot],
 			generation
 		)
-		const lines = orderedBuilder(onBuilder(Line, ["doc", "at"]), finBuilder(Doc, "n"))
+		const lines = orderedBuilder(onBuilder(Line, ["doc", "at"]), finBuilder(Doc, "n", []), [])
 		return {
 			relations: [Doc, Line],
 			statements: [
@@ -150,7 +150,8 @@ const ordered: Template = {
 					lines,
 					monoids.concat,
 					onBuilder(Line, ["doc", "piece", "before", "after"]),
-					onBuilder(Doc, ["id", "total"])
+					onBuilder(Doc, ["id", "total"]),
+					[]
 				)
 			]
 		}
@@ -198,7 +199,7 @@ const tree: Template = {
 			["doc", slot, "start"],
 			generation
 		)
-		const nodes = treeBuilder(Node, "parent", "at", "children")
+		const nodes = treeBuilder(Node, "parent", "at", "children", [])
 		return {
 			relations: [Node],
 			statements: [
@@ -207,7 +208,8 @@ const tree: Template = {
 					nodes,
 					monoids.concat,
 					onBuilder(Node, ["doc", slot, "parent", "piece", "before", "after"]),
-					onBuilder(Node, ["doc", slot, "start", "total"])
+					onBuilder(Node, ["doc", slot, "start", "total"]),
+					[]
 				)
 			]
 		}
@@ -233,7 +235,7 @@ const placed: Template = {
 			["child", slot, "n"],
 			generation
 		)
-		return { relations: [Mark], statements: [keyBuilder(onBuilder(Mark, ["child", "x"]))] }
+		return { relations: [Mark], statements: [keyBuilder(onBuilder(Mark, ["child", "x"]), [])] }
 	}
 }
 
@@ -501,7 +503,7 @@ const memberGroupSchema = (c: MemberGroupCase): unknown => {
 	return schema(
 		"MemberGroup",
 		[Doc, Line],
-		[orderedBuilder(onBuilder(Line, ["package", "g", "at"]), finBuilder(Doc, "n"))],
+		[orderedBuilder(onBuilder(Line, ["package", "g", "at"]), finBuilder(Doc, "n", []), [])],
 		[]
 	)
 }

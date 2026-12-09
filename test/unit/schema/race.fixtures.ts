@@ -119,7 +119,7 @@ export const schemaOf = (c: RaceCase): unknown => {
 		}
 		case "roster": {
 			const R = closed.ordered("R", ["a", "b"])
-			return schema("Races", [R], [raceBuilder(R)])
+			return schema("Races", [R], [raceBuilder(R, [])])
 		}
 	}
 }

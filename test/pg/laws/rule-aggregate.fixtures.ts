@@ -442,21 +442,26 @@ const builtOf = (shape: Shape, name: string): Built => {
 		Arr.map(shape.laws, (law): Statement => {
 			switch (law.kind) {
 				case "key":
-					return keyBuilder(onBuilder(Read, law.terms))
+					return keyBuilder(onBuilder(Read, law.terms), [])
 				case "check":
-					return checkBuilder("Bounded", Read, (row: Readonly<Record<string, unknown>>) =>
-						rowHelpers.le(row["folded"], foldLiteral(shape.fold, law.bound))
+					return checkBuilder(
+						"Bounded",
+						Read,
+						(row: Readonly<Record<string, unknown>>) =>
+							rowHelpers.le(row["folded"], foldLiteral(shape.fold, law.bound)),
+						[]
 					)
 				case "into": {
 					const terms: ReadonlyArray<HeadColumn> = law.fact
 						? [...shape.groups, "folded"]
 						: shape.groups
-					return containedBuilder(onBuilder(relation("Expect"), terms), onBuilder(Read, terms))
+					return containedBuilder(onBuilder(relation("Expect"), terms), onBuilder(Read, terms), [])
 				}
 				case "out":
 					return containedBuilder(
 						onBuilder(Read, shape.groups),
-						onBuilder(relation("Allowed"), shape.groups)
+						onBuilder(relation("Allowed"), shape.groups),
+						[]
 					)
 			}
 		})

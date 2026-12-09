@@ -302,28 +302,48 @@ const schemaOf = (nc: NullCase) => {
 	const G2 = genOf("G2", nc.generated[2])
 	const members = ordered(on(Member, "owner", "at"), fin(Owner, "members"))
 	const statements = [
-		checkBuilder("Holds0", Checked, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.checks[0])
+		checkBuilder(
+			"Holds0",
+			Checked,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.checks[0]),
+			[]
 		),
-		checkBuilder("Holds1", Checked, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.checks[1])
+		checkBuilder(
+			"Holds1",
+			Checked,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.checks[1]),
+			[]
 		),
-		checkBuilder("Holds2", Checked, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.checks[2])
+		checkBuilder(
+			"Holds2",
+			Checked,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.checks[2]),
+			[]
 		),
-		checkBuilder("GenHolds0", G0, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.generated[0].check)
+		checkBuilder(
+			"GenHolds0",
+			G0,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.generated[0].check),
+			[]
 		),
-		checkBuilder("GenHolds1", G1, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.generated[1].check)
+		checkBuilder(
+			"GenHolds1",
+			G1,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.generated[1].check),
+			[]
 		),
-		checkBuilder("GenHolds2", G2, (r: Readonly<Record<string, unknown>>) =>
-			buildPred(c, r, nc.generated[2].check)
+		checkBuilder(
+			"GenHolds2",
+			G2,
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.generated[2].check),
+			[]
 		),
 		contained(
 			on(
-				selectBuilder(Contained, (r: Readonly<Record<string, unknown>>) =>
-					buildPred(c, r, nc.contained)
+				selectBuilder(
+					Contained,
+					(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.contained),
+					[]
 				),
 				"kind",
 				"flag"
@@ -332,7 +352,11 @@ const schemaOf = (nc: NullCase) => {
 		),
 		key(
 			on(
-				selectBuilder(Keyed, (r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.keyed)),
+				selectBuilder(
+					Keyed,
+					(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.keyed),
+					[]
+				),
 				"n"
 			)
 		),
@@ -341,7 +365,11 @@ const schemaOf = (nc: NullCase) => {
 			members,
 			Monoid.sum,
 			on(
-				selectBuilder(Member, (r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.fold)),
+				selectBuilder(
+					Member,
+					(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.fold),
+					[]
+				),
 				"owner",
 				"n",
 				"before",

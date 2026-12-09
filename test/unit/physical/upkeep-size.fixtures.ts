@@ -230,7 +230,7 @@ const stackSchemaOf = (stack: Stack) => {
 		[reader],
 		"upkeep_size_top",
 		[D, Linked],
-		[checkBuilder("Small", Linked, (t: LinkedRow) => t.le(t.v, 100))],
+		[checkBuilder("Small", Linked, (t: LinkedRow) => t.le(t.v, 100), [])],
 		[]
 	)
 	const W = query(stacked).rule((r: RuleValue) => {

@@ -661,13 +661,13 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 	const statements = Arr.flatMap(groups, (g): ReadonlyArray<Statement> => {
 		const family =
 			kind === "tree"
-				? treeBuilder(g.member, "parent", "at", "children")
+				? treeBuilder(g.member, "parent", "at", "children", [])
 				: kind === "ordered"
-					? orderedBuilder(onBuilder(g.member, ["o", "at"]), finBuilder(owner, g.count))
-					: countedBuilder(onBuilder(g.member, ["o"]), finBuilder(owner, g.count))
+					? orderedBuilder(onBuilder(g.member, ["o", "at"]), finBuilder(owner, g.count, []), [])
+					: countedBuilder(onBuilder(g.member, ["o"]), finBuilder(owner, g.count, []), [])
 		return [
 			family,
-			...(kind === "tree" ? [] : [mutableBuilder(g.member)]),
+			...(kind === "tree" ? [] : [mutableBuilder(g.member, [])]),
 			...Arr.map(g.cells, (c) =>
 				foldBuilder(
 					family,
@@ -676,7 +676,8 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 					onBuilder(kind === "tree" ? g.member : owner, [
 						...(kind === "tree" ? ["doc", "start"] : ["owner"]),
 						...c.ends
-					])
+					]),
+					[]
 				)
 			)
 		]
@@ -702,7 +703,7 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 					...statements,
 					unitBuilder("Owner", { owner: int4 }, false, []),
 					unitBuilder("Member", { id: int4 }, false, []),
-					mutableBuilder(owner)
+					mutableBuilder(owner, [])
 				]
 	return {
 		kind,

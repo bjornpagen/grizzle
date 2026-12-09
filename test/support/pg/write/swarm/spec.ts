@@ -900,7 +900,7 @@ const relationValue = (spec: SwarmSpec, r: number): BuiltRelation =>
 
 /** A tree's member side reads every row but its root, the rows whose start is above zero. */
 const treeMembers = (t: AnyRelation) =>
-	selectBuilder(t, (row: Row) => row.gt(field(row, "start"), 0n))
+	selectBuilder(t, (row: Row) => row.gt(field(row, "start"), 0n), [])
 
 /**
  * A built schema: its relation values by name, its statements, each family's, fold's, end's, copy's and law's
@@ -931,11 +931,11 @@ const familyStatement = (
 ): AnyFamily => {
 	switch (defined(core.families[f], `family ${f}`).kind) {
 		case "tree":
-			return treeBuilder(member, groupName(f), indexName(f), countName(f))
+			return treeBuilder(member, groupName(f), indexName(f), countName(f), [])
 		case "ordered":
-			return orderedBuilder(onBuilder(member, [...groupFieldsOf(core, f), indexName(f)]), slots)
+			return orderedBuilder(onBuilder(member, [...groupFieldsOf(core, f), indexName(f)]), slots, [])
 		case "counted":
-			return countedBuilder(onBuilder(member, groupFieldsOf(core, f)), slots)
+			return countedBuilder(onBuilder(member, groupFieldsOf(core, f)), slots, [])
 	}
 }
 
@@ -962,7 +962,7 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 	for (const [f, family] of core.families.entries()) {
 		const owner = valueAt(family.owner)
 		const member = valueAt(family.member)
-		const slots = finBuilder(owner, countName(f))
+		const slots = finBuilder(owner, countName(f), [])
 		const stated = familyStatement(core, f, member, slots)
 		families.push(stated)
 		if (family.fold !== "none") {
@@ -977,7 +977,8 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 							? [...groupFieldsOf(core, f), stepField(f)]
 							: groupFieldsOf(core, f)
 					),
-					onBuilder(owner, [...keyOfRelation(core, family.owner), foldName(f)])
+					onBuilder(owner, [...keyOfRelation(core, family.owner), foldName(f)]),
+					[]
 				)
 			)
 		}
@@ -996,7 +997,8 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 				onBuilder(valueAt(family.owner), [
 					...keyOfRelation(core, family.owner),
 					endName(end.family)
-				])
+				]),
+				[]
 			)
 		)
 	}
@@ -1012,17 +1014,20 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 			case "owner":
 				return containedBuilder(
 					onBuilder(side, [...group, copyName(j)]),
-					onBuilder(owner, [...key, read])
+					onBuilder(owner, [...key, read]),
+					[]
 				)
 			case "predecessor":
 				return containedBuilder(
-					onBuilder(side, [...group, predBuilder(indexName(copy.family)), copyName(j)]),
-					onBuilder(side, [...group, indexName(copy.family), read])
+					onBuilder(side, [...group, predBuilder(indexName(copy.family), []), copyName(j)]),
+					onBuilder(side, [...group, indexName(copy.family), read]),
+					[]
 				)
 			case "last":
 				return containedBuilder(
-					onBuilder(owner, [...key, predBuilder(countName(copy.family)), copyName(j)]),
-					onBuilder(side, [...group, indexName(copy.family), read])
+					onBuilder(owner, [...key, predBuilder(countName(copy.family), []), copyName(j)]),
+					onBuilder(side, [...group, indexName(copy.family), read]),
+					[]
 				)
 		}
 	})
@@ -1036,12 +1041,16 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 				return onBuilder(value, side.fields)
 			case "one member":
 				return onBuilder(
-					selectBuilder(value, (row: Row) => row.eq(field(row, countName(selection.family)), 1n)),
+					selectBuilder(
+						value,
+						(row: Row) => row.eq(field(row, countName(selection.family)), 1n),
+						[]
+					),
 					side.fields
 				)
 			case "copy above zero":
 				return onBuilder(
-					selectBuilder(value, (row: Row) => row.gt(field(row, copyName(selection.copy)), 0n)),
+					selectBuilder(value, (row: Row) => row.gt(field(row, copyName(selection.copy)), 0n), []),
 					side.fields
 				)
 		}
@@ -1050,16 +1059,25 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 		const shape = lawShape(spec, law)
 		switch (shape.kind) {
 			case "contained":
-				return containedBuilder(sideOf(shape.source), sideOf(shape.target))
+				return containedBuilder(sideOf(shape.source), sideOf(shape.target), [])
 			case "key":
-				return keyBuilder(sideOf(shape.side))
+				return keyBuilder(sideOf(shape.side), [])
 			case "check": {
 				const target = valueAt(shape.relation)
 				const family = shape.family
 				return family === undefined
-					? checkBuilder(`C${shape.relation}`, target, (row: Row) => row.gt(field(row, "v"), -3n))
-					: checkBuilder(`C${shape.relation}`, target, (row: Row) =>
-							row.or([row.lt(field(row, countName(family)), 3n), row.ge(field(row, "v"), 0n)])
+					? checkBuilder(
+							`C${shape.relation}`,
+							target,
+							(row: Row) => row.gt(field(row, "v"), -3n),
+							[]
+						)
+					: checkBuilder(
+							`C${shape.relation}`,
+							target,
+							(row: Row) =>
+								row.or([row.lt(field(row, countName(family)), 3n), row.ge(field(row, "v"), 0n)]),
+							[]
 						)
 			}
 		}

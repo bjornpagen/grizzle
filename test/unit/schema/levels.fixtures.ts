@@ -132,7 +132,7 @@ export const shapeText = (s: Shape): string => {
 
 /** A relation's side over `field`, every fact or its facts with n at most 3, a selection that fixes no field. */
 const sideOf = (r: typeof A | typeof C | typeof F, selected: boolean, field: string) =>
-	onBuilder(selected ? selectBuilder(r, (row: SmallRow) => row.le(row.n, 3n)) : r, [field])
+	onBuilder(selected ? selectBuilder(r, (row: SmallRow) => row.le(row.n, 3n), []) : r, [field])
 
 /** A row of A or C as a selection reads it: its n. */
 interface SmallRow {
@@ -147,19 +147,23 @@ interface SmallRow {
 export const statementOf = (s: Shape): Statement => {
 	switch (s.kind) {
 		case "key":
-			return keyBuilder(onBuilder(s.place === "lower" ? A : C, ["n"]))
+			return keyBuilder(onBuilder(s.place === "lower" ? A : C, ["n"]), [])
 		case "check":
-			return checkBuilder("Small", s.place === "lower" ? A : C, (row: SmallRow) =>
-				row.le(row.n, 10n)
+			return checkBuilder(
+				"Small",
+				s.place === "lower" ? A : C,
+				(row: SmallRow) => row.le(row.n, 10n),
+				[]
 			)
 		case "mutable":
-			return mutableBuilder(s.place === "lower" ? A : C)
+			return mutableBuilder(s.place === "lower" ? A : C, [])
 		case "race":
-			return raceBuilder(s.place === "lower" ? A : C)
+			return raceBuilder(s.place === "lower" ? A : C, [])
 		case "counted":
 			return countedBuilder(
 				onBuilder(s.place === "lower" ? L : UM, ["owner"]),
-				finBuilder(U, "count")
+				finBuilder(U, "count", []),
+				[]
 			)
 		case "contained": {
 			const source =
@@ -170,7 +174,8 @@ export const statementOf = (s: Shape): Statement => {
 				source,
 				s.target.place === "upper"
 					? sideOf(F, s.target.selected, "f")
-					: sideOf(A, s.target.selected, s.target.field)
+					: sideOf(A, s.target.selected, s.target.field),
+				[]
 			)
 		}
 	}
@@ -225,7 +230,7 @@ const Mid = schema.extend(
 	[Lo],
 	"Mid",
 	[P, Ay],
-	[containedBuilder(onBuilder(P, ["y"]), onBuilder(Ay, ["y"]))]
+	[containedBuilder(onBuilder(P, ["y"]), onBuilder(Ay, ["y"]), [])]
 )
 
 /**

@@ -4,9 +4,11 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { SideDesc } from "#compiler/ir/desc.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, natural, uuid, bool, int4, int8 } from "#compiler/public/fields.ts"
-import { mutable, relation, schema, series, unit } from "#compiler/public/schema.ts"
+import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
+import { seriesBuilder } from "#compiler/schema/statements.ts"
+import type { AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
-import type { Statement } from "#compiler/types/schema/statements.ts"
+import type { Series, Statement } from "#compiler/types/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
 
 /**
@@ -190,7 +192,7 @@ export const schemaOf = (
 	c: UnitCase
 ): {
 	readonly schema: AnySchema
-	readonly series: ReturnType<typeof series> | undefined
+	readonly series: Series<AnyRelation> | undefined
 	readonly sealed: typeof sealedU | undefined
 } => {
 	switch (c.kind) {
@@ -246,7 +248,8 @@ export const schemaOf = (
 		}
 		case "series": {
 			const S = seriesS(c.key)
-			const stated = series(S)
+			/** S's key is a case's, refused by series(...)'s types where it is not one drawn field, so built untyped. */
+			const stated = seriesBuilder(S, [])
 			return {
 				schema: schema(
 					"Units",

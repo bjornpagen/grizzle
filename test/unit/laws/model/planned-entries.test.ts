@@ -96,7 +96,8 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 									A,
 									Arr.map(s.target.order, (p) => `s${p}`)
 								),
-								onBuilder(B, Arr.map(s.target.order, nameAt))
+								onBuilder(B, Arr.map(s.target.order, nameAt)),
+								[]
 							)
 						],
 						[]

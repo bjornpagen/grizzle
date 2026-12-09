@@ -179,10 +179,14 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 						["Limits", Limits]
 					]
 					const bounded = (rewrite: boolean, change: boolean) =>
-						checkBuilder("Bounded", Limits, (r: LimitsRow) =>
-							change
-								? r.and([limitsPredicate(r, s.predicate, rewrite), r.ge(r.limit, -6n)])
-								: limitsPredicate(r, s.predicate, rewrite)
+						checkBuilder(
+							"Bounded",
+							Limits,
+							(r: LimitsRow) =>
+								change
+									? r.and([limitsPredicate(r, s.predicate, rewrite), r.ge(r.limit, -6n)])
+									: limitsPredicate(r, s.predicate, rewrite),
+							[]
 						)
 					const declare = (form: "written" | "rewritten" | "changed") => {
 						const rewrite = form === "rewritten"
@@ -432,12 +436,17 @@ export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyDo
 										[]
 									)
 								case "a built selection":
-									return selectBuilder(Rated, (r: Row & { readonly grade: Row["id"] }) =>
-										r.eq(r.grade, s.handle)
+									return selectBuilder(
+										Rated,
+										(r: Row & { readonly grade: Row["id"] }) => r.eq(r.grade, s.handle),
+										[]
 									)
 								case "a built check literal":
-									return checkBuilder("Graded", Rated, (r: Row & { readonly grade: Row["id"] }) =>
-										r.eq(r.grade, s.handle)
+									return checkBuilder(
+										"Graded",
+										Rated,
+										(r: Row & { readonly grade: Row["id"] }) => r.eq(r.grade, s.handle),
+										[]
 									)
 								case "a decoded row":
 								case "a decoded selection":
@@ -639,30 +648,32 @@ export const statementsOverADerivedRelationOwnsAKeyCheckContainmentEitherWayAndM
 					switch (law.kind) {
 						case "check":
 							verdict(
-								extended(checkBuilder("Positive", TaskIds, (row: Row) => row.eq(row.id, row.id)))
+								extended(
+									checkBuilder("Positive", TaskIds, (row: Row) => row.eq(row.id, row.id), [])
+								)
 							)
 							return
 						case "key":
-							verdict(extended(keyBuilder(onBuilder(TaskIds, ["id"]))))
+							verdict(extended(keyBuilder(onBuilder(TaskIds, ["id"]), [])))
 							return
 						case "mutable":
-							verdict(extended(mutableBuilder(TaskIds)))
+							verdict(extended(mutableBuilder(TaskIds, [])))
 							return
 						case "race":
-							verdict(extended(raceBuilder(TaskIds)))
+							verdict(extended(raceBuilder(TaskIds, [])))
 							return
 						case "contained from":
 							verdict(
-								extended(containedBuilder(onBuilder(TaskIds, ["id"]), onBuilder(Task, ["id"])))
+								extended(containedBuilder(onBuilder(TaskIds, ["id"]), onBuilder(Task, ["id"]), []))
 							)
 							return
 						case "contained into":
 							verdict(
-								extended(containedBuilder(onBuilder(Task, ["id"]), onBuilder(TaskIds, ["id"])))
+								extended(containedBuilder(onBuilder(Task, ["id"]), onBuilder(TaskIds, ["id"]), []))
 							)
 							return
 						case "mirrors":
-							verdict(extended(mirrorsBuilder(left, right)))
+							verdict(extended(mirrorsBuilder(left, right, [])))
 							return
 					}
 				}),
@@ -761,7 +772,7 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 										Record.values(Work.relations),
 										[
 											...Work.statements,
-											checkBuilder(s.name, Task, (row: Row) => row.ne(row.account, row.id))
+											checkBuilder(s.name, Task, (row: Row) => row.ne(row.account, row.id), [])
 										],
 										[]
 									)

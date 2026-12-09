@@ -82,16 +82,20 @@ type RRow = { readonly kind: RowTerm } & typeof rowHelpers
  * or (t, u), is contained in it. */
 export const rangedSchemaOf = (keys: ReadonlyArray<RangedKey>) => {
 	const R = relation("R", { id: Id, a: Id, b: Id, kind: int4, during: range(int8) }, ["id"], [])
-	const kindOne = selectBuilder(R, (r: RRow) => r.eq(r.kind, 1))
+	const kindOne = selectBuilder(R, (r: RRow) => r.eq(r.kind, 1), [])
 	const sources = Arr.map(keys, (k, i) =>
 		k.referenced ? [relation(`S${i}`, { id: Id, t: Id, u: Id }, ["id"], [])] : []
 	)
 	const statements: ReadonlyArray<Statement> = Arr.flatMap(keys, (k, i) => [
-		keyBuilder(onBuilder(k.selected ? kindOne : R, k.range ? [...k.scalars, "during"] : k.scalars)),
+		keyBuilder(
+			onBuilder(k.selected ? kindOne : R, k.range ? [...k.scalars, "during"] : k.scalars),
+			[]
+		),
 		...Arr.map(defined(sources[i], "a key's sources"), (from) =>
 			containedBuilder(
 				onBuilder(from, k.scalars.length === 1 ? ["t"] : ["t", "u"]),
-				onBuilder(k.selected ? kindOne : R, k.scalars)
+				onBuilder(k.selected ? kindOne : R, k.scalars),
+				[]
 			)
 		)
 	])

@@ -85,8 +85,8 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 							Arr.forEach(texts, (t, i) => {
 								if (patternAt(t).bounded) {
 									statements.push(
-										keyBuilder(onBuilder(R, [`t${i}`])),
-										keyBuilder(onBuilder(R, ["id", `t${i}`]))
+										keyBuilder(onBuilder(R, [`t${i}`]), []),
+										keyBuilder(onBuilder(R, ["id", `t${i}`]), [])
 									)
 								}
 							})
@@ -97,7 +97,8 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 							statements.push(
 								containedBuilder(
 									onBuilder(source.value, ["id", "t0"]),
-									onBuilder(target.value, ["id", "t0"])
+									onBuilder(target.value, ["id", "t0"]),
+									[]
 								)
 							)
 						}

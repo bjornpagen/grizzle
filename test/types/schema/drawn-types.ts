@@ -22,6 +22,7 @@ type DrawnKind = "natural" | "int2" | "int4" | "int8" | "numeric" | "text" | "pl
 type DrawnTypesCell =
 	| { readonly family: "ordered"; readonly index: DrawnKind; readonly count: DrawnKind }
 	| { readonly family: "counted"; readonly count: DrawnKind }
+	| { readonly family: "series"; readonly key: DrawnKind; readonly fields: 1 | 2 }
 
 const kinds: Arr.NonEmptyReadonlyArray<DrawnKind> = [
 	"natural",
@@ -41,7 +42,9 @@ export const drawnTypesBoxItems: Arr.NonEmptyReadonlyArray<DrawnTypesCell> = [
 	...Arr.flatMap(kinds, (index) =>
 		Arr.map(kinds, (count): DrawnTypesCell => ({ family: "ordered", index, count }))
 	),
-	...Arr.map(kinds, (count): DrawnTypesCell => ({ family: "counted", count }))
+	...Arr.map(kinds, (count): DrawnTypesCell => ({ family: "counted", count })),
+	...Arr.map(kinds, (key): DrawnTypesCell => ({ family: "series", key, fields: 1 })),
+	{ family: "series", key: "natural", fields: 2 }
 ]
 
 /** Each kind's type as the program spells it: natural, a domain of the header, or int4. */
@@ -75,6 +78,8 @@ const drawnTypes: Refused =
 const indexOfCount: Refused = "an ordered family's index is of its count's type"
 const countedNatural: Refused =
 	"a counted family's count is a drawn natural, as its hidden index is"
+const seriesKey: Refused =
+	"a series' relation is keyed by one field alone, the series' numbers, of a type grizzle draws: natural or a domain over an integer"
 
 /** A directive for a line `refusal` refuses, none for one it admits. */
 const directive = (refusal: Refused | undefined): ReadonlyArray<string> =>
@@ -86,8 +91,33 @@ const directive = (refusal: Refused | undefined): ReadonlyArray<string> =>
  * refused where its index is not of its count's type, and the containments of that field in the indexes and of the
  * indexes in it, each admitted.
  */
-const cellLines = (c: DrawnTypesCell, at: number): ReadonlyArray<string> =>
-	c.family === "ordered" ? orderedLines(c, at) : countedLines(c, at)
+const cellLines = (c: DrawnTypesCell, at: number): ReadonlyArray<string> => {
+	switch (c.family) {
+		case "ordered":
+			return orderedLines(c, at)
+		case "counted":
+			return countedLines(c, at)
+		case "series":
+			return seriesLines(c, at)
+	}
+}
+
+/**
+ * A series' lines: its relation, keyed by one field of the key's type or by two, and the series over it, refused where
+ * the key is two fields or its type no type grizzle draws.
+ */
+const seriesLines = (
+	c: Extract<DrawnTypesCell, { readonly family: "series" }>,
+	at: number
+): ReadonlyArray<string> => [
+	`// a series keyed by ${c.fields === 1 ? `one field of ${c.key}` : "two fields"}`,
+	c.fields === 1
+		? `export const Numbered${at} = relation("Numbered${at}", { n: ${typeText[c.key]} }, ["n"])`
+		: `export const Numbered${at} = relation("Numbered${at}", { n: natural, m: natural }, ["n", "m"])`,
+	...directive(c.fields === 1 && drawable(c.key) ? undefined : seriesKey),
+	`export const series${at} = series(Numbered${at})`,
+	""
+]
 
 /**
  * A counted family's lines: its owner, counting by a drawn field of the count's type, refused where its type is no

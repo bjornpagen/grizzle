@@ -79,7 +79,7 @@ export const opened = <R extends Openable<FieldBase>>(
 	relations: ReadonlyArray<R>
 ): ReadonlyArray<UnitBase | Mutable<R>> => [
 	...leadingUnits(relations),
-	...Arr.map(relations, (r) => mutableBuilder(r))
+	...Arr.map(relations, (r) => mutableBuilder(r, []))
 ]
 
 /** A fixture field's type: a declaration's, or a bare type as it is. */

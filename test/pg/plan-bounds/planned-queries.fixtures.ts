@@ -221,7 +221,7 @@ const builtPlan = (s: PlanSketch, name: string) => {
 		onSome: (j) => {
 			const checks: ReadonlyArray<Statement> =
 				s.join.kind === "join" && s.join.checked
-					? [checkBuilder("Small", j, (row: JoinRow) => row.lt(row.v0, bound))]
+					? [checkBuilder("Small", j, (row: JoinRow) => row.lt(row.v0, bound), [])]
 					: []
 			return schema.extend([base], `${name}_1`, [j], checks)
 		}

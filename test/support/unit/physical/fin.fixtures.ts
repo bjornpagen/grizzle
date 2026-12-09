@@ -562,7 +562,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 						"Slotted",
 						{
 							...prefix,
-							at: slotField(closedId(Position), slotsBuilder(Counts, "positions"), [])
+							at: slotField(closedId(Position), slotsBuilder(Counts, "positions", []), [])
 						},
 						["version", "parent", "at"],
 						[],
@@ -660,7 +660,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 				attempt: () =>
 					slotField(
 						closedId(Position),
-						finBuilder(relation("Owner", { id: Id, n: drawnField(natural) }, ["id"]), "n"),
+						finBuilder(relation("Owner", { id: Id, n: drawnField(natural) }, ["id"]), "n", []),
 						[]
 					),
 				at: { path: [], label: "slot" }
@@ -675,10 +675,10 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 			return {
 				stage: "builder",
 				attempt: () => {
-					const slots = finBuilder(Model, "positions")
+					const slots = finBuilder(Model, "positions", [])
 					return fault.family === "ordered"
-						? orderedBuilder(side, slots)
-						: countedBuilder(side, slots)
+						? orderedBuilder(side, slots, [])
+						: countedBuilder(side, slots, [])
 				},
 				at: { path: [], label: "fin" }
 			}

@@ -34,7 +34,7 @@ export const Chapter = relation("Chapter", { book: Id, n: int4, pages: int4 }, [
 export const Remark = relation("Remark", { book: Id, n: int4, stars: int4 }, ["book", "n"])
 
 /** Shelves under `name`, as an installation under its allocated name rebuilds it. */
-export const shelvesNamed = <const N extends string>(name: N) =>
+export const shelvesNamed = (name: string) =>
 	schema(
 		name,
 		[Kind, Shelf, Book, Paper, Digital, Blurb, Spine, Ink, Chapter, Remark],

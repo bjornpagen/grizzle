@@ -661,7 +661,7 @@ export const ofKind = (handle: string) => (r: Row & { readonly kind: Row["id"] }
 
 /** The predicate a check records for `callback` over Task: what a selection over the same callback records. */
 export const predicateOf = (callback: unknown) => {
-	const desc = statementDescOf(checkBuilder("Selected", Task, callback))
+	const desc = statementDescOf(checkBuilder("Selected", Task, callback, []))
 	return desc?.kind === "check" ? desc.predicate : assert.fail("a check statement")
 }
 
@@ -943,17 +943,18 @@ export const statementValues: Arr.NonEmptyReadonlyArray<{
 	readonly statement: Statement
 	readonly over: ReadonlyArray<Entry>
 }> = [
-	{ statement: mutableBuilder(Task), over: ["Task"] },
-	{ statement: keyBuilder(onBuilder(Account, ["name"])), over: ["Account"] },
+	{ statement: mutableBuilder(Task, []), over: ["Task"] },
+	{ statement: keyBuilder(onBuilder(Account, ["name"]), []), over: ["Account"] },
 	{
 		statement: mirrorsBuilder(
 			onBuilder(AutomaticTask, ["task"]),
-			onBuilder(selectBuilder(Task, ofKind("Automatic")), ["id"])
+			onBuilder(selectBuilder(Task, ofKind("Automatic"), []), ["id"]),
+			[]
 		),
 		over: ["AutomaticTask", "Task", "Kind"]
 	},
 	{
-		statement: mirrorsBuilder(onBuilder(AutomaticTask, ["task"]), onBuilder(Task, ["id"])),
+		statement: mirrorsBuilder(onBuilder(AutomaticTask, ["task"]), onBuilder(Task, ["id"]), []),
 		over: ["AutomaticTask", "Task"]
 	}
 ]

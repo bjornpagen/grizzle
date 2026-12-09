@@ -83,7 +83,7 @@ export const admitNumericTypmod = (
 const numericTypmod = <const S extends number>(
 	precision: number,
 	scale: S,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): NumericTypmodDescriptor<NumericHostOf<S>> => {
 	const typmod = admitNumericTypmod(precision, scale, extra)
 	return defineField(
@@ -121,10 +121,12 @@ interface NumericBoundDescriptor extends ColumnDescriptor<"numeric", Numeric> {
 const numericWithin = (
 	digits: number,
 	scale: number,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): NumericBoundDescriptor => {
+	/** What a JavaScript caller passed past the scale, which the types admit none of. */
+	const past: ReadonlyArray<unknown> = extra
 	const refusal =
-		extra.length > 0
+		past.length > 0
 			? "numeric.within(digits, scale): its digits and its scale alone"
 			: numericBoundRefusal(digits, scale)
 	if (refusal !== undefined) {

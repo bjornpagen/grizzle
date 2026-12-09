@@ -1212,14 +1212,15 @@ const orderedAxis = (bytes: number, spelling: Spelling) => {
 		["doc", "at"],
 		[]
 	)
-	const lines = orderedBuilder(onBuilder(Line, ["doc", "at"]), finBuilder(Doc, "n"))
+	const lines = orderedBuilder(onBuilder(Line, ["doc", "at"]), finBuilder(Doc, "n", []), [])
 	const statements: ReadonlyArray<Statement> = [
 		lines,
 		foldBuilder(
 			lines,
 			monoids.concat,
 			onBuilder(Line, ["doc", "piece", "before", "after"]),
-			onBuilder(Doc, ["id", "text"])
+			onBuilder(Doc, ["id", "text"]),
+			[]
 		)
 	]
 	return schema("Axis", [Doc, Line], statements, [])
@@ -1249,14 +1250,15 @@ const treeAxis = (bytes: number, spelling: Spelling) => {
 		["doc", "start"],
 		[]
 	)
-	const nodes = treeBuilder(Node, "parent", "at", "children")
+	const nodes = treeBuilder(Node, "parent", "at", "children", [])
 	const statements: ReadonlyArray<Statement> = [
 		nodes,
 		foldBuilder(
 			nodes,
 			monoids.concat,
 			onBuilder(Node, ["doc", "parent", "piece", "before", "after"]),
-			onBuilder(Node, ["doc", "start", "total"])
+			onBuilder(Node, ["doc", "start", "total"]),
+			[]
 		)
 	]
 	return schema("Tree", [Node], statements, [])
@@ -1302,9 +1304,10 @@ const keyArm = (s: Extract<BudgetCase, { readonly arm: KeyArm }>): Arm => {
 			const statements: ReadonlyArray<Statement> = [
 				keyBuilder(
 					onBuilder(
-						selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live),
+						selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live, []),
 						names
-					)
+					),
+					[]
 				)
 			]
 			return schema("Budget", [Kind, R], statements, [])
@@ -1529,9 +1532,10 @@ export const guardedTextSchemaOf = (c: GuardedTextCase) => {
 		[
 			keyBuilder(
 				onBuilder(
-					selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live),
+					selectBuilder(R, (r: Row & { readonly live: Row["id"] }) => r.live, []),
 					["t", ...Arr.map(named, ([n]) => n)]
-				)
+				),
+				[]
 			)
 		],
 		[]

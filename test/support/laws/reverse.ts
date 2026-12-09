@@ -448,15 +448,15 @@ const reverseParts = (
 		)
 		const side = c.selected
 			? onBuilder(
-					selectBuilder(A, (r: { readonly live: RowTerm } & typeof rowHelpers) => r.live),
+					selectBuilder(A, (r: { readonly live: RowTerm } & typeof rowHelpers) => r.live, []),
 					names
 				)
 			: onBuilder(A, names)
 		const bounded = Arr.map(boundedPositions(c), (i) => defined(names[i], "a column name"))
 		const statements: ReadonlyArray<Statement> = [
-			containedBuilder(side, onBuilder(B, names)),
-			...(declaresKey(c) ? [keyBuilder(onBuilder(A, bounded))] : []),
-			...(c.interleaved ? [keyBuilder(onBuilder(A, interleavedKey(names)))] : [])
+			containedBuilder(side, onBuilder(B, names), []),
+			...(declaresKey(c) ? [keyBuilder(onBuilder(A, bounded), [])] : []),
+			...(c.interleaved ? [keyBuilder(onBuilder(A, interleavedKey(names)), [])] : [])
 		]
 		const relations: ReadonlyArray<readonly [string, AnyRelation]> = [
 			[source, A],

@@ -761,7 +761,7 @@ export const buildWSchema = (w: WSchema, name: string): WBuiltSchema => {
 	appendAll(statements, units)
 	appendAll(
 		statements,
-		Arr.flatMap(all, (r) => (r.mutable ? [mutableBuilder(relationValue(r.name))] : []))
+		Arr.flatMap(all, (r) => (r.mutable ? [mutableBuilder(relationValue(r.name), [])] : []))
 	)
 	for (const g of w.groups) {
 		for (const c of g.containments) {

@@ -126,7 +126,7 @@ export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 		["doc", "start"],
 		[]
 	)
-	const nodes = treeBuilder(Node, "parent", "at", "children")
+	const nodes = treeBuilder(Node, "parent", "at", "children", [])
 	return schema(
 		forest,
 		[Node, ...beside],
@@ -136,14 +136,16 @@ export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 				nodes,
 				monoids.count,
 				onBuilder(Node, ["doc", "parent", "before", "after"]),
-				onBuilder(Node, ["doc", "start", "total"])
+				onBuilder(Node, ["doc", "start", "total"]),
+				[]
 			),
 			containedBuilder(
 				onBuilder(
 					select(Node, (n) => n.gt(n.start, 0n)),
 					["doc", "parent", "parentKind"]
 				),
-				onBuilder(Node, ["doc", "start", "kind"])
+				onBuilder(Node, ["doc", "start", "kind"]),
+				[]
 			)
 		]
 	)
@@ -286,7 +288,7 @@ export const keyedTreeOf = () => {
 		["package", "path", "start"],
 		[]
 	)
-	const nodes = treeBuilder(Node, "parent", "at", "children")
+	const nodes = treeBuilder(Node, "parent", "at", "children", [])
 	return schema(
 		forest,
 		[Node],
@@ -296,14 +298,16 @@ export const keyedTreeOf = () => {
 				nodes,
 				monoids.count,
 				onBuilder(Node, ["package", "path", "parent", "before", "after"]),
-				onBuilder(Node, ["package", "path", "start", "total"])
+				onBuilder(Node, ["package", "path", "start", "total"]),
+				[]
 			),
 			containedBuilder(
 				onBuilder(
 					select(Node, (n) => n.gt(n.start, 0n)),
 					["package", "path", "parent", "parentKind", "parentParentKind"]
 				),
-				onBuilder(Node, ["package", "path", "start", "kind", "parentKind"])
+				onBuilder(Node, ["package", "path", "start", "kind", "parentKind"]),
+				[]
 			),
 			foldBuilder(
 				nodes,
@@ -312,22 +316,29 @@ export const keyedTreeOf = () => {
 					select(Node, (n) => n.and([n.gt(n.start, 0n), n.ne(n.parentKind, n.parentParentKind)])),
 					["package", "path", "parent", "turnsBefore", "turnsAfter"]
 				),
-				onBuilder(Node, ["package", "path", "start", "turns"])
+				onBuilder(Node, ["package", "path", "start", "turns"]),
+				[]
 			),
 			containedBuilder(
 				onBuilder(
 					select(Node, (n) => n.gt(n.start, 0n)),
-					["package", "path", "parent", predBuilder("at"), "was"]
+					["package", "path", "parent", predBuilder("at", []), "was"]
 				),
 				onBuilder(
 					select(Node, (n) => n.gt(n.start, 0n)),
 					["package", "path", "parent", "at", "kind"]
-				)
+				),
+				[]
 			),
-			countedBuilder(onBuilder(Node, ["package", "path", "anchor"]), finBuilder(Node, "uses")),
+			countedBuilder(
+				onBuilder(Node, ["package", "path", "anchor"]),
+				finBuilder(Node, "uses", []),
+				[]
+			),
 			containedBuilder(
 				onBuilder(Node, ["package", "path", "anchor", "children"]),
-				onBuilder(Node, ["package", "path", "start", "sites"])
+				onBuilder(Node, ["package", "path", "start", "sites"]),
+				[]
 			)
 		]
 	)

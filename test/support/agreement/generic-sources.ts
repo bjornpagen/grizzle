@@ -215,14 +215,15 @@ const member = (reads: ReadonlyArray<AnyRelation>) => over("member", reads)
 
 /** A count fold over a family of `member` into Folded, stepping over `step`, its family's statement first. */
 const countFold = (member: SourceValue, step: SourceValue): ReadonlyArray<Statement> => {
-	const family = countedBuilder(onBuilder(member, ["owner"]), finBuilder(Folded, "k"))
+	const family = countedBuilder(onBuilder(member, ["owner"]), finBuilder(Folded, "k", []), [])
 	return [
 		family,
 		foldBuilder(
 			family,
 			monoids.count,
 			onBuilder(step, ["owner"]),
-			onBuilder(Folded, ["id", "size"])
+			onBuilder(Folded, ["id", "size"]),
+			[]
 		)
 	]
 }
@@ -231,25 +232,26 @@ const countFold = (member: SourceValue, step: SourceValue): ReadonlyArray<Statem
 const constructs: Readonly<Record<string, Form>> = {
 	"contained in a relation": member([Target])(
 		(v) => `contained(on(${v}, "owner"), on(Target, "id"))`,
-		(m) => [containedBuilder(onBuilder(m, ["owner"]), onBuilder(Target, ["id"]))]
+		(m) => [containedBuilder(onBuilder(m, ["owner"]), onBuilder(Target, ["id"]), [])]
 	),
 	"containing a relation": member([Target])(
 		(v) => `contained(on(Target, "id"), on(${v}, "id"))`,
-		(m) => [containedBuilder(onBuilder(Target, ["id"]), onBuilder(m, ["id"]))]
+		(m) => [containedBuilder(onBuilder(Target, ["id"]), onBuilder(m, ["id"]), [])]
 	),
 	mirrors: member([Target])(
 		(v) => `mirrors(on(${v}, "id"), on(Target, "id"))`,
-		(m) => [mirrorsBuilder(onBuilder(m, ["id"]), onBuilder(Target, ["id"]))]
+		(m) => [mirrorsBuilder(onBuilder(m, ["id"]), onBuilder(Target, ["id"]), [])]
 	),
 	"a selection contained": member([Target])(
 		(v) => `contained(on(select(${v}, (row) => row.eq(row.kind, "a")), "owner"), on(Target, "id"))`,
 		(m) => [
 			containedBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.eq(row.kind, "a")),
+					selectBuilder(m, (row: MemberRow) => row.eq(row.kind, "a"), []),
 					["owner"]
 				),
-				onBuilder(Target, ["id"])
+				onBuilder(Target, ["id"]),
+				[]
 			)
 		]
 	),
@@ -259,31 +261,33 @@ const constructs: Readonly<Record<string, Form>> = {
 		(m) => [
 			containedBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.in(row.kind, ["a"])),
+					selectBuilder(m, (row: MemberRow) => row.in(row.kind, ["a"]), []),
 					["owner"]
 				),
-				onBuilder(Target, ["id"])
+				onBuilder(Target, ["id"]),
+				[]
 			)
 		]
 	),
 	"a key": member([])(
 		(v) => `key(on(${v}, "owner", "n"))`,
-		(m) => [keyBuilder(onBuilder(m, ["owner", "n"]))]
+		(m) => [keyBuilder(onBuilder(m, ["owner", "n"]), [])]
 	),
 	"a key over a selection": member([])(
 		(v) => `key(on(select(${v}, (row) => row.gt(row.n, 0)), "owner"))`,
 		(m) => [
 			keyBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.gt(row.n, 0)),
+					selectBuilder(m, (row: MemberRow) => row.gt(row.n, 0), []),
 					["owner"]
-				)
+				),
+				[]
 			)
 		]
 	),
 	"a check": member([])(
 		(v) => `check("Positive", ${v}, (row) => row.gt(row.n, 0))`,
-		(m) => [checkBuilder("Positive", m, (row: MemberRow) => row.gt(row.n, 0))]
+		(m) => [checkBuilder("Positive", m, (row: MemberRow) => row.gt(row.n, 0), [])]
 	),
 	"a counted family and its fold": member([Folded])(
 		(v) =>
@@ -292,15 +296,15 @@ const constructs: Readonly<Record<string, Form>> = {
 	),
 	"an ordered family": over("indexed", [Slots])(
 		(v) => `ordered(on(${v}, "owner", "at"), fin(Slots, "k"))`,
-		(m) => [orderedBuilder(onBuilder(m, ["owner", "at"]), finBuilder(Slots, "k"))]
+		(m) => [orderedBuilder(onBuilder(m, ["owner", "at"]), finBuilder(Slots, "k", []), [])]
 	),
 	"slots of a generic owner": over("owner", [A])(
 		(v) => `counted(on(A, "owner"), fin(${v}, "k"))`,
-		(o) => [countedBuilder(onBuilder(A, ["owner"]), finBuilder(o, "k"))]
+		(o) => [countedBuilder(onBuilder(A, ["owner"]), finBuilder(o, "k", []), [])]
 	),
 	"a tree": over("tree", [])(
 		(v) => `tree(${v}, "parent", "at", "children")`,
-		(t) => [treeBuilder(t, "parent", "at", "children")]
+		(t) => [treeBuilder(t, "parent", "at", "children", [])]
 	),
 	"a query's match": overScope(
 		(v) => `return r.match(${v}, { id: x.id, owner: x.owner }).find({ id: x.id })`,
@@ -359,14 +363,14 @@ const faults: Readonly<Record<string, { readonly refusal: Refused; readonly form
 		refusal: "the sides' field types differ",
 		form: member([Target])(
 			(v) => `contained(on(${v}, "n"), on(Target, "id"))`,
-			(m) => [containedBuilder(onBuilder(m, ["n"]), onBuilder(Target, ["id"]))]
+			(m) => [containedBuilder(onBuilder(m, ["n"]), onBuilder(Target, ["id"]), [])]
 		)
 	},
 	"a family over another key": {
 		refusal: "a counted family's side is its owner's key",
 		form: member([Slots])(
 			(v) => `counted(on(${v}, "n"), fin(Slots, "k"))`,
-			(m) => [countedBuilder(onBuilder(m, ["n"]), finBuilder(Slots, "k"))]
+			(m) => [countedBuilder(onBuilder(m, ["n"]), finBuilder(Slots, "k", []), [])]
 		)
 	},
 	"a fold stepping over another relation": {

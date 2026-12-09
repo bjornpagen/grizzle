@@ -86,12 +86,13 @@ const compiles = (c: FoldCarriersCell): boolean =>
 			["cell", "at"],
 			[]
 		)
-		const parts = countedBuilder(onBuilder(Part, ["cell"]), finBuilder(Cell, "n"))
+		const parts = countedBuilder(onBuilder(Part, ["cell"]), finBuilder(Cell, "n", []), [])
 		const total = foldBuilder(
 			parts,
 			Monoid[c.monoid],
 			onBuilder(Part, ["cell", "w"]),
-			onBuilder(Cell, ["id", "total"])
+			onBuilder(Cell, ["id", "total"]),
+			[]
 		)
 		return lawsOf(schemaBuilder("FoldCarriers", [Cell, Part], [parts, total], []))
 	}).ok

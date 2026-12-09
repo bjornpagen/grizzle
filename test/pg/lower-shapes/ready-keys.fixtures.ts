@@ -61,7 +61,7 @@ const Session = context.claims("Session", { sub: Clerk })
 export type Storage = "stored" | "live"
 
 /** The ledger, its views and its reads, its views living as `storage` says, its schema named `name`. */
-const ledgerOf = <const Name extends string>(storage: Storage, name: Name) => {
+const ledgerOf = (storage: Storage, name: string) => {
 	/**
 	 * A sitting ledger shaped as metis's assignment level: the people, each Clerk user's person, the tests and the withdrawn
 	 * ones, each learner's assignments by number (a number holds one assignment, whichever learner's), each sitting's

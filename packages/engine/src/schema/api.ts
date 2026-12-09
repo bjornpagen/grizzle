@@ -55,6 +55,7 @@ import type { AnyDerived, RuleReadDerived } from "#compiler/types/derived/derive
 import type {
 	AnyDomain,
 	AnyVariant,
+	DrawnType,
 	FieldBase,
 	GeneratedField,
 	NamedIds,
@@ -223,7 +224,7 @@ const ordinaryRelationNamed =
 		name: RelationName<Name>,
 		fields: Fields & NamedIds<Fields>,
 		primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): Relation<Name, Fields, readonly [...PrimaryKey]> =>
 		namedRelationBuilder<Name, Fields, PrimaryKey>(name, naming, fields, primaryKey, extra)
 
@@ -284,7 +285,7 @@ const generatedNamed =
 		generate: (
 			row: GenerationRow<Relation<Name, Written, ReadonlyArray<keyof Written & string>>>
 		) => G & GeneratedApart<Written, G>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): Relation<Name, Simplify<Written & G>, readonly [...PrimaryKey]> =>
 		namedGeneratedRelation<Name, Written, PrimaryKey, G>(
 			name,
@@ -334,7 +335,7 @@ type ClosedFieldsCheck<Fields> = [
 const orderedRoster = <const Name extends string, const Handles extends ReadonlyArray<string>>(
 	name: RelationName<Name>,
 	handles: Handles & DistinctHandles<Handles>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Roster<Name, readonly [...Handles], "ordered"> =>
 	closedBuilder<Name, Handles, "ordered">(name, handles, "ordered", extra)
 
@@ -349,7 +350,7 @@ const unorderedRosterNamed =
 	<const Name extends string, const Handles extends ReadonlyArray<string>>(
 		name: RelationName<Name>,
 		handles: Handles & DistinctHandles<Handles>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): Roster<Name, readonly [...Handles], "unordered"> =>
 		namedClosedBuilder<Name, Handles, "unordered">(name, naming, handles, "unordered", extra)
 
@@ -366,7 +367,7 @@ const unorderedRoster = unorderedRosterNamed(declaredNaming)
 const zoneRoster = <const Name extends string, const Handles extends ReadonlyArray<string>>(
 	name: RelationName<Name>,
 	zones: Handles & DistinctHandles<Handles>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Roster<Name, readonly [...Handles], "zones"> =>
 	closedBuilder<Name, Handles, "zones">(name, zones, "zones", extra)
 
@@ -386,7 +387,7 @@ const closedRelation = <
 	fields: Fields & ClosedFieldsCheck<Fields> & NamedIds<Fields>,
 	key: KeyFields & DistinctFields<KeyFields>,
 	rows: Rows & DistinctRows<Name, Rows, KeyFields>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): ClosedRelation<Name, Fields, readonly [...KeyFields]> =>
 	closedRelationBuilder<Name, Fields, KeyFields>(name, fields, key, rows, extra)
 
@@ -431,10 +432,7 @@ export interface DerivedNamer {
  * after `stem` and `path` (core/identity.ts identity.derivedTable, identity.derivedWholeView). A user's ordinary
  * relation stays declared (relation(...)).
  */
-export const derivedName = (
-	naming: DerivedNamingInput,
-	...extra: ReadonlyArray<never>
-): DerivedNamer => {
+export const derivedName = (naming: DerivedNamingInput, ...extra: readonly []): DerivedNamer => {
 	const admitted = admitDerivedNaming(naming, extra)
 	return Object.freeze({
 		relation: ordinaryRelationNamed(admitted),
@@ -448,6 +446,14 @@ export const derivedName = (
  * name alone (core/identity.ts identity.derivedRosterDomain), so it takes no stem or path.
  */
 export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)
+
+/**
+ * A level's name, a declared name (DeclaredName) where its type is literal names; one its type knows only in part,
+ * `string` or a template with a string hole (`${string}_1`), whose record type is an index signature, is the run
+ * time's to check, as schema(...) checks every name.
+ */
+type LevelName<Name extends string> =
+	Readonly<Record<string, never>> extends Record<Name, true> ? unknown : DeclaredName<Name>
 
 /**
  * schema(name, relations, statements). The relations are a list, each relation carrying its own name, which the value
@@ -466,7 +472,7 @@ const rootSchema = <
 	>,
 	const Statements extends ReadonlyArray<Statement>
 >(
-	name: Name,
+	name: Name & LevelName<Name>,
 	relations: Relations & DeclaredOnce<Relations>,
 	statements: Statements &
 		StatementsWithin<Statements, Declared<Relations>> &
@@ -476,7 +482,7 @@ const rootSchema = <
 			Statements[number],
 			StatementsWithin<Statements, Declared<Relations>>
 		>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Schema<
 	Name,
 	Declared<Relations>,
@@ -526,7 +532,7 @@ const extend = <
 	Least extends AnySchema = never
 >(
 	bases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,
-	name: Name,
+	name: Name & LevelName<Name>,
 	relations: Relations & DeclaredOnce<Relations, BasesRelations<LeastOf<Base, Least>, More>>,
 	statements: Statements &
 		StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>> &
@@ -536,7 +542,7 @@ const extend = <
 			Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
 			StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
 		>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Extended<Base, More, Least, Name, Relations, Statements> =>
 	schemaBuilder.extend<
 		Base,
@@ -570,7 +576,7 @@ export const schema: typeof rootSchema & {
  */
 export const rows = <const Fields extends Readonly<Record<string, FunctionType>>>(
 	fields: Fields & HeadingCheck<Fields> & MembersTyped<Fields>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): RowsOf<Fields> => rowsBuilder<Fields>(fields, extra)
 
 /**
@@ -579,7 +585,7 @@ export const rows = <const Fields extends Readonly<Record<string, FunctionType>>
  */
 export const row = <const Heading extends AnyRows>(
 	heading: Heading,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): RowOf<Heading> => rowBuilder<Heading>(heading, extra)
 
 /**
@@ -659,7 +665,7 @@ export const fragment = <
 			Statements[number],
 			StatementsWithin<Statements, Declared<Relations>>
 		>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Fragment<
 	Declared<Relations>,
 	StatementsByName<Statements, Declared<Relations>>,
@@ -676,8 +682,9 @@ export const key = <
 	N extends string,
 	C
 >(
-	side: S & SideShows<N, C> & NoSetKey<C, S["terms"]>
-): Key<S> => keyBuilder<S>(side)
+	side: S & SideShows<N, C> & NoSetKey<C, S["terms"]>,
+	...extra: readonly []
+): Key<S> => keyBuilder<S>(side, extra)
 
 /**
  * mutable(R): opens R, whose rows are then inserted, updated and deleted, each change under the exclusive borrow of
@@ -687,13 +694,15 @@ export const key = <
  * change as an inserted fact instead. mutable over a relation in no unit is refused the same way: declare the unit
  * (unit(name, { …its leading key fields })) first.
  */
-export const mutable = <R extends AnyRelation>(target: R): Mutable<R> => mutableBuilder<R>(target)
+export const mutable = <R extends AnyRelation>(target: R, ...extra: readonly []): Mutable<R> =>
+	mutableBuilder<R>(target, extra)
 
 /**
  * Race a relation's primary key: the first insertion at a key holds it, and every later insertion there meets the row
  * that holds it, delivered in delta.met, never refused for differing from it. Its other keys stay laws.
  */
-export const race = <R extends AnyRelation>(target: R): Race<R> => raceBuilder<R>(target)
+export const race = <R extends AnyRelation>(target: R, ...extra: readonly []): Race<R> =>
+	raceBuilder<R>(target, extra)
 
 /** A unit's fields lead its members' primary keys, so each is of a type a primary key may list (KeyFieldOf). */
 type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends [never]
@@ -712,7 +721,7 @@ type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends
 const openUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
 	name: Name,
 	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Unit<Name, Heading, false> => unitBuilder<Name, Heading, false>(name, heading, false, extra)
 
 /**
@@ -726,7 +735,7 @@ const openUnit = <const Name extends string, const Heading extends Record<string
 const sealedUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
 	name: Name,
 	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Unit<Name, Heading, true> => unitBuilder<Name, Heading, true>(name, heading, true, extra)
 
 export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Object.freeze(
@@ -739,7 +748,29 @@ export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Ob
  * before its first read, so a write that appends one past the greatest number reads the greatest exactly. It is the
  * only lock no key splits: a call takes it only by writing R.
  */
-export const series = <R extends AnyRelation>(target: R): Series<R> => seriesBuilder<R>(target)
+export const series = <R extends AnyRelation>(
+	target: R & SeriesKey<R>,
+	...extra: readonly []
+): Series<R> => seriesBuilder<R>(target, extra)
+
+/** The refusal of a series over a relation keyed otherwise than by one field of a type grizzle draws. */
+type SeriesRefusal =
+	Refusal<"a series' relation is keyed by one field alone, the series' numbers, of a type grizzle draws: natural or a domain over an integer">
+
+/**
+ * A series' relation is keyed by one field alone, of a type grizzle draws (DrawnType): natural or a domain over an
+ * integer, as series(R) refuses at run time too.
+ */
+type SeriesKey<R> = R extends {
+	readonly primaryKey: readonly [infer K]
+	readonly fields: infer F
+}
+	? K extends keyof F
+		? unknown extends DrawnType<F[K]>
+			? unknown
+			: SeriesRefusal
+		: SeriesRefusal
+	: SeriesRefusal
 
 export const check = <
 	const Name extends string,
@@ -752,8 +783,9 @@ export const check = <
 	target: R & Showing<N, C>,
 	predicate: (
 		row: RowScalars<Shows<N, C>>
-	) => Pr & Parameterless<Pr> & (R extends RuleReadDerived ? unknown : Hosted<Pr>)
-): Check<Name, R> => checkBuilder<Name, R>(name, target, predicate)
+	) => Pr & Parameterless<Pr> & (R extends RuleReadDerived ? unknown : Hosted<Pr>),
+	...extra: readonly []
+): Check<Name, R> => checkBuilder<Name, R>(name, target, predicate, extra)
 
 /**
  * A side reads at least one term of its source, each once (ir/desc.ts SideDesc): a field, or pred of a natural field,
@@ -776,7 +808,8 @@ export const on = <
 }
 
 /** pred(field): a natural field's value less one, defined only above zero; on(...) takes it as a term. */
-export const pred = <const F extends string>(field: F): Pred<F> => predBuilder<F>(field)
+export const pred = <const F extends string>(field: F, ...extra: readonly []): Pred<F> =>
+	predBuilder<F>(field, extra)
 
 /**
  * select(R, (row) => predicate): the facts of R a row predicate over their own fields holds of, in the row-check
@@ -789,8 +822,9 @@ export const select = <
 	Pr extends PredicateLike
 >(
 	target: R & Showing<N, C>,
-	predicate: (row: RowScalars<Shows<N, C>>) => Pr & Parameterless<Pr>
-): Selection<R> => selectBuilder<R>(target, predicate)
+	predicate: (row: RowScalars<Shows<N, C>>) => Pr & Parameterless<Pr>,
+	...extra: readonly []
+): Selection<R> => selectBuilder<R>(target, predicate, extra)
 
 /**
  * contained(source, target): every tuple of the source side is one of the target side's. A target selected by
@@ -808,8 +842,9 @@ export const contained = <
 	left: L & SideShows<NL, CL>,
 	right: R &
 		SideShows<NR, CR> &
-		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>
-): Containment<L, R> => containedBuilder<L, R>(left, right)
+		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+	...extra: readonly []
+): Containment<L, R> => containedBuilder<L, R>(left, right, extra)
 
 /** mirrors(a, b): sugar for contained(a, b) and contained(b, a), which the schema states in its place. */
 export const mirrors = <
@@ -823,8 +858,9 @@ export const mirrors = <
 	left: L & SideShows<NL, CL>,
 	right: R &
 		SideShows<NR, CR> &
-		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>
-): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right)
+		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+	...extra: readonly []
+): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
 
 /**
  * fin(O, n): a family's slots, those of O's drawn count n, O an ordinary relation: a family's second argument. A closed
@@ -842,8 +878,9 @@ export const fin = <
 		([K] extends ["closedRelation"]
 			? Refusal<"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key">
 			: unknown),
-	count: N
-): Fin<O, N> => finBuilder<O, N>(owner, count)
+	count: N,
+	...extra: readonly []
+): Fin<O, N> => finBuilder<O, N>(owner, count, extra)
 
 /**
  * slots(C, n): a closed relation's slots, those of C's natural field n, which a closed relation's slot field reads
@@ -851,8 +888,9 @@ export const fin = <
  */
 export const slots = <C extends AnyClosedRelation, const N extends NaturalFieldOf<C>>(
 	owner: C,
-	count: N
-): ClosedSlots<C, N> => slotsBuilder<C, N>(owner, count)
+	count: N,
+	...extra: readonly []
+): ClosedSlots<C, N> => slotsBuilder<C, N>(owner, count, extra)
 
 /**
  * ordered(on(F, g…, i), fin(O, n)): each owner's members, its group g… paired with O's primary key, indexed by their
@@ -874,8 +912,9 @@ export const ordered = <
 			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
 		) &
 		OverFin<Fi, OrderedMember<C, F["terms"], OC, OK> & IndexOfCount<C, F["terms"], OC, Fi>>,
-	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>
-): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, ownerCount)
+	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
+	...extra: readonly []
+): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, ownerCount, extra)
 
 /** counted(on(F, g…), fin(O, n)): each owner's n members, their index hidden. */
 export const counted = <
@@ -894,8 +933,9 @@ export const counted = <
 			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
 		) &
 		OverFin<Fi, CountedMember<C, F["terms"], OC, OK> & CountedCount<OC, Fi>>,
-	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>
-): Counted<F, Fi> => countedBuilder<F, Fi>(family, ownerCount)
+	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
+	...extra: readonly []
+): Counted<F, Fi> => countedBuilder<F, Fi>(family, ownerCount, extra)
 
 /**
  * tree(T, parent, at, children): the ordered family of T over itself, T keyed by its root fields r… then its drawn
@@ -915,9 +955,10 @@ export const tree = <
 	self: T & ShowingKeyed<N, C, K> & SelfFamily<C, K, readonly [P, A], Ch>,
 	parent: P,
 	at: A,
-	children: Ch
+	children: Ch,
+	...extra: readonly []
 ): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> =>
-	treeBuilder<T, P, A, Ch>(self, parent, at, children)
+	treeBuilder<T, P, A, Ch>(self, parent, at, children, extra)
 
 /**
  * fold(family, Monoid.m, step, end): the family's members' step values combined by the monoid in slot order, each
@@ -952,8 +993,9 @@ export const fold = <
 			| Side<OwnerRelationOf<Fa>>
 			| Refusal<"a fold's end names one accumulated field of the owner per plane">
 		) &
-		FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>
-): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end)
+		FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>,
+	...extra: readonly []
+): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end, extra)
 
 /**
  * law({ name, source }, declaration): the declaration, with the catalog entry its author declares for the laws it
@@ -970,7 +1012,7 @@ export const fold = <
 export const law = <const N extends string, const S extends LawDeclaration>(
 	entry: { readonly name: N; readonly source: string },
 	declaration: S & StatesLaw<S>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): S & LawNamed<N> => lawBuilder<S>(entry, declaration, extra)
 
 /**
@@ -1003,7 +1045,7 @@ const contextClaims = <
 >(
 	name: Name,
 	fields: Fields,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Context<Name, Fields> => contextClaimsBuilder<Name, Fields>(name, fields, ...extra)
 
 /**
@@ -1017,7 +1059,7 @@ const contextClaim = <
 	name: Name,
 	claim: string,
 	fields: Fields,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Context<Name, Fields> => contextClaimBuilder<Name, Fields>(name, claim, fields, ...extra)
 
 /**
@@ -1032,7 +1074,7 @@ const contextAttested = <
 >(
 	name: Name,
 	fields: Fields,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields, ...extra)
 
 /**
@@ -1065,7 +1107,7 @@ export const role = <
 	name: Name,
 	relations: Rs & EntriesCheck<Base, Rs, DeclaredContexts<C>> & MembersTyped<Rs>,
 	definition: RoleDefinition<W & WritesChecked<Base, Rs, W>, C & MembersTyped<C>>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Role<
 	Base,
 	Name,

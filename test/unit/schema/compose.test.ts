@@ -100,7 +100,7 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 						listed: Arr.map(level.listed, (d) => ({ d, value: valueOf(d) })),
 						stated: Arr.map(level.stated, (d) => {
 							const value = valueOf(d)
-							return { d, value, statement: mutableBuilder(value) }
+							return { d, value, statement: mutableBuilder(value, []) }
 						})
 					}))
 					const predicted = ((): Predicted => {

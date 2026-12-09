@@ -339,7 +339,7 @@ const placeBy = (field: unknown, extra: ReadonlyArray<unknown>): PlaceField => {
 export const placeDescriptor: PlaceDescriptor = placed(
 	Object.freeze({
 		...placeMembers,
-		by: (field: string, ...extra: ReadonlyArray<never>): PlaceField => placeBy(field, extra)
+		by: (field: string, ...extra: readonly []): PlaceField => placeBy(field, extra)
 	}),
 	{ kind: "unordered" }
 )

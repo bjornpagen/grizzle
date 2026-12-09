@@ -18,7 +18,7 @@ import { drawnTypesProgram } from "#test/types/schema/drawn-types.ts"
  * its domain is contained in its indexes and they in it.
  */
 export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
-	box: "every index type with every count type of an ordered family: natural, a domain over smallint, integer and bigint, a domain over a numeric and over a text, and a plain integer, each with a field of the index's type contained in the indexes and they in it",
+	box: "every index type with every count type of an ordered family: natural, a domain over smallint, integer and bigint, a domain over a numeric and over a text, and a plain integer, each with a field of the index's type contained in the indexes and they in it; and a series over a relation keyed by one field of each type, and by two",
 	situations: [],
 	notes: () => [],
 	program: drawnTypesProgram,
@@ -28,6 +28,12 @@ export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\ttarget: R & SeriesKey<R>,\n",
+			replacement: "\ttarget: R,\n",
+			why: "series takes any relation at the types, a relation keyed by two fields or by a field of no type grizzle draws among them, which its run time refuses: the refused series cells raise nothing, their directives unused; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/fields/field.ts",
 			original: '\t\t\t\t\treadonly sql: "int2" | "int4" | "int8"',

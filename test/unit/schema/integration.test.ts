@@ -59,13 +59,20 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 						c.note(composed)
 						const statement =
 							composed === "arithmetic"
-								? checkBuilder("headroom", Account, (r: Row) => Logic.ge(Num.add(r.bal, n), n))
+								? checkBuilder("headroom", Account, (r: Row) => Logic.ge(Num.add(r.bal, n), n), [])
 								: composed === "a cast"
-									? checkBuilder("scaled", Account, (r: Row) =>
-											Logic.ge(Type.cast(r.bal, numeric), `${n}.5`)
+									? checkBuilder(
+											"scaled",
+											Account,
+											(r: Row) => Logic.ge(Type.cast(r.bal, numeric), `${n}.5`),
+											[]
 										)
-									: checkBuilder("short", Account, (r: Row) =>
-											Logic.and([Logic.le(Text.charLength(r.slug), bound), r.ne(r.kind, handle)])
+									: checkBuilder(
+											"short",
+											Account,
+											(r: Row) =>
+												Logic.and([Logic.le(Text.charLength(r.slug), bound), r.ne(r.kind, handle)]),
+											[]
 										)
 						succeeded(
 							own(
@@ -120,18 +127,24 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 						const build = (): unknown => {
 							switch (refused) {
 								case "a number for a bigint":
-									return checkBuilder("bad", Account, (r: LooseRow) =>
-										Logic.ge(Num.add(r.bal, n), 0n)
+									return checkBuilder(
+										"bad",
+										Account,
+										(r: LooseRow) => Logic.ge(Num.add(r.bal, n), 0n),
+										[]
 									)
 								case "a handle off the roster":
-									return checkBuilder("bad", Account, (r: LooseRow) => r.eq(r.kind, "c"))
+									return checkBuilder("bad", Account, (r: LooseRow) => r.eq(r.kind, "c"), [])
 								case "two domains meeting": {
 									/** A domain's name is one literal by its type: the other identity is written here. */
 									const Pair = relation("Pair", { a: Cents, b: domain(otherKey, "Other", int8) }, [
 										"a"
 									])
-									return checkBuilder("mixed", Pair, (r: SamePairRow) =>
-										Logic.ge(Num.add(r.a, r.b), 0n)
+									return checkBuilder(
+										"mixed",
+										Pair,
+										(r: SamePairRow) => Logic.ge(Num.add(r.a, r.b), 0n),
+										[]
 									)
 								}
 							}

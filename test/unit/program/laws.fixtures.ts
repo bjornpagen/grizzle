@@ -537,14 +537,14 @@ const Oscar = relation("Oscar", { kilo: Id }, ["kilo"], [])
 /** The kilos of one kind, a mirrors' side. */
 const kilosOf = (kind: "lima" | "oscar") =>
 	onBuilder(
-		selectBuilder(Kilo, (k: RowScalars<typeof Kilo>) => k.eq(k.kind, kind)),
+		selectBuilder(Kilo, (k: RowScalars<typeof Kilo>) => k.eq(k.kind, kind), []),
 		["id"]
 	)
 
 /** Kilo's kind's arms: Lima mirrored with the lima kilos, Oscar with the oscar kilos. */
 const kiloArms: ReadonlyArray<Statement> = [
-	mirrorsBuilder(onBuilder(Lima, ["kilo"]), kilosOf("lima")),
-	mirrorsBuilder(onBuilder(Oscar, ["kilo"]), kilosOf("oscar"))
+	mirrorsBuilder(onBuilder(Lima, ["kilo"]), kilosOf("lima"), []),
+	mirrorsBuilder(onBuilder(Oscar, ["kilo"]), kilosOf("oscar"), [])
 ]
 
 const Key = closed.ordered("Key", ["one"])
@@ -575,28 +575,32 @@ export const levelsOf = (
 	const statements = Arr.map(c.statements, (s): Statement => {
 		switch (s.kind) {
 			case "primary key":
-				return keyBuilder(sideOf(s.table, keyOf(defined(c.tables[s.table], "a table"))))
+				return keyBuilder(sideOf(s.table, keyOf(defined(c.tables[s.table], "a table"))), [])
 			case "key":
-				return keyBuilder(sideOf(s.table, [s.field]))
+				return keyBuilder(sideOf(s.table, [s.field]), [])
 			case "selected key":
 				return keyBuilder(
 					onBuilder(
-						selectBuilder(valueAt(s.table), (row: Row) => row.gt(term(row, s.field), 0)),
+						selectBuilder(valueAt(s.table), (row: Row) => row.gt(term(row, s.field), 0), []),
 						[s.field]
-					)
+					),
+					[]
 				)
 			case "check":
-				return checkBuilder(`Bounded_${s.field}`, valueAt(s.table), (row: Row) =>
-					row.ge(term(row, s.field), 0)
+				return checkBuilder(
+					`Bounded_${s.field}`,
+					valueAt(s.table),
+					(row: Row) => row.ge(term(row, s.field), 0),
+					[]
 				)
 			case "contained":
-				return containedBuilder(sideOf(s.from, ["id"]), sideOf(s.to, ["id"]))
+				return containedBuilder(sideOf(s.from, ["id"]), sideOf(s.to, ["id"]), [])
 			case "mirrors":
-				return mirrorsBuilder(sideOf(s.left, ["id"]), sideOf(s.right, ["id"]))
+				return mirrorsBuilder(sideOf(s.left, ["id"]), sideOf(s.right, ["id"]), [])
 			case "coverage":
-				return containedBuilder(sideOf(s.from, ["id", "w"]), sideOf(s.to, ["id", "w"]))
+				return containedBuilder(sideOf(s.from, ["id", "w"]), sideOf(s.to, ["id", "w"]), [])
 			case "mutable":
-				return mutableBuilder(valueAt(s.table))
+				return mutableBuilder(valueAt(s.table), [])
 		}
 	})
 	/**

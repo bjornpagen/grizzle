@@ -451,7 +451,7 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefuseAKeyWhoseEntryInAnyOrderCanPa
 							? relation("R", keyFields, names, [])
 							: relation("R", { id: Id, ...keyFields }, ["id"], [])
 						return ownValue(
-							schema("Keys", [Kind, R], s.primary ? [] : [keyBuilder(onBuilder(R, names))], [])
+							schema("Keys", [Kind, R], s.primary ? [] : [keyBuilder(onBuilder(R, names), [])], [])
 						)
 					}
 					const declared = Arr.map(fields, (_, i) => i)
@@ -524,7 +524,10 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgr
 							kind === "candidate"
 								? relation("Wide", fields, ["f00"], [])
 								: relation("Keyed", fields, names, [])
-						const result = ownOne(R, kind === "candidate" ? [keyBuilder(onBuilder(R, names))] : [])
+						const result = ownOne(
+							R,
+							kind === "candidate" ? [keyBuilder(onBuilder(R, names), [])] : []
+						)
 						if (admitted) {
 							succeeded(result)
 						} else {
@@ -755,7 +758,12 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 				const vectorKey = Arr.map(keyFields, ([name]) => name)
 				const keyed = relation("R", fields, s.primary ? vectorKey : scalarKey, [])
 				const owned = ownValue(
-					schema("Keys", [keyed], s.primary ? [] : [keyBuilder(onBuilder(keyed, vectorKey))], [])
+					schema(
+						"Keys",
+						[keyed],
+						s.primary ? [] : [keyBuilder(onBuilder(keyed, vectorKey), [])],
+						[]
+					)
 				)
 				const layout = keyLayout(
 					Arr.map(keyFields, ([field, descriptor]) => ({ field, desc: descOf(descriptor) }))

@@ -523,15 +523,15 @@ const builtOf = (w: World, declared: string) => {
 			const targetKey = keyFields(nth(w.rels, ref.target, "relation").key)
 			switch (ref.link.kind) {
 				case "contained":
-					statements.push(containedBuilder(onBuilder(here, by), onBuilder(there, targetKey)))
+					statements.push(containedBuilder(onBuilder(here, by), onBuilder(there, targetKey), []))
 					break
 				case "ordered":
 				case "counted": {
-					const slots = finBuilder(there, `n${r}`)
+					const slots = finBuilder(there, `n${r}`, [])
 					const family =
 						ref.link.kind === "ordered"
-							? orderedBuilder(onBuilder(here, [...by, "at"]), slots)
-							: countedBuilder(onBuilder(here, by), slots)
+							? orderedBuilder(onBuilder(here, [...by, "at"]), slots, [])
+							: countedBuilder(onBuilder(here, by), slots, [])
 					statements.push(family)
 					if (ref.link.fold) {
 						statements.push(
@@ -539,7 +539,8 @@ const builtOf = (w: World, declared: string) => {
 								family,
 								monoids.sum,
 								onBuilder(here, [...by, "x"]),
-								onBuilder(there, [...targetKey, `e${r}`])
+								onBuilder(there, [...targetKey, `e${r}`]),
+								[]
 							)
 						)
 					}

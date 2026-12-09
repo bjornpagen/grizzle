@@ -63,7 +63,7 @@ const containedSchema = (rows: ReadonlyArray<boolean>) => {
 	return schema(
 		"Contained",
 		[K, Pairs, T],
-		[containedBuilder(onBuilder(T, ["k", "n"]), onBuilder(Pairs, ["k", "n"]))],
+		[containedBuilder(onBuilder(T, ["k", "n"]), onBuilder(Pairs, ["k", "n"]), [])],
 		[]
 	)
 }
@@ -84,23 +84,34 @@ const patternedSchema = (length: number, generated: boolean) => {
 			generated ? { v: generatedField(int8, computeCore.cast(r["w"], int8), []) } : {},
 		[]
 	)
-	const selected = selectBuilder(R, (r: Readonly<Record<string, unknown>>) =>
-		computeCore.matches(r["u"], pattern)
+	const selected = selectBuilder(
+		R,
+		(r: Readonly<Record<string, unknown>>) => computeCore.matches(r["u"], pattern),
+		[]
 	)
 	return schema(
 		"Rowed",
 		[R],
 		[
-			checkBuilder("Shaped", R, (r: Readonly<Record<string, unknown>>) =>
-				computeCore.matches(r["t"], pattern)
+			checkBuilder(
+				"Shaped",
+				R,
+				(r: Readonly<Record<string, unknown>>) => computeCore.matches(r["t"], pattern),
+				[]
 			),
-			checkBuilder("Counted", R, (r: Readonly<Record<string, unknown>>) =>
-				rowHelpers.ge(r["id"], 0)
+			checkBuilder(
+				"Counted",
+				R,
+				(r: Readonly<Record<string, unknown>>) => rowHelpers.ge(r["id"], 0),
+				[]
 			),
-			checkBuilder("Unlike", R, (r: Readonly<Record<string, unknown>>) =>
-				rowHelpers.ne(r["u"], Str.repeat(length)("a"))
+			checkBuilder(
+				"Unlike",
+				R,
+				(r: Readonly<Record<string, unknown>>) => rowHelpers.ne(r["u"], Str.repeat(length)("a")),
+				[]
 			),
-			keyBuilder(onBuilder(selected, nonEmpty(["w"], "the key's term")))
+			keyBuilder(onBuilder(selected, nonEmpty(["w"], "the key's term")), [])
 		],
 		[]
 	)
@@ -151,24 +162,32 @@ const leadSchemaOf = (c: LeadCase) => {
 			? [
 					keyBuilder(
 						onBuilder(
-							selectBuilder(R, (r: Readonly<Record<string, unknown>>) =>
-								rowHelpers.and([
-									among(r),
-									rowHelpers.gt(rowHelpers.charLength(r["u"]), 0),
-									computeCore.matches(r["u"], pattern)
-								])
+							selectBuilder(
+								R,
+								(r: Readonly<Record<string, unknown>>) =>
+									rowHelpers.and([
+										among(r),
+										rowHelpers.gt(rowHelpers.charLength(r["u"]), 0),
+										computeCore.matches(r["u"], pattern)
+									]),
+								[]
 							),
 							nonEmpty(["w"], "the key's term")
-						)
+						),
+						[]
 					)
 				]
 			: [
-					checkBuilder("Led", R, (r: Readonly<Record<string, unknown>>) =>
-						rowHelpers.or([
-							rowHelpers.not(among(r)),
-							rowHelpers.gt(rowHelpers.charLength(r["t"]), 3),
-							computeCore.matches(r["t"], pattern)
-						])
+					checkBuilder(
+						"Led",
+						R,
+						(r: Readonly<Record<string, unknown>>) =>
+							rowHelpers.or([
+								rowHelpers.not(among(r)),
+								rowHelpers.gt(rowHelpers.charLength(r["t"]), 3),
+								computeCore.matches(r["t"], pattern)
+							]),
+						[]
 					)
 				],
 		[]

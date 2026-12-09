@@ -344,7 +344,7 @@ export const domain: DomainConstructor = <
 		  ) => Pr & Parameterless<Pr>)
 		| undefined,
 	declared: { readonly proves: Proved } | undefined,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Domain<Name, B, K, Proved> =>
 	domainField<Name, B, Marked<Infer<B>, K>>(key, name, base, [predicate, declared, ...extra])
 
@@ -362,7 +362,7 @@ export const mintOf: MintOfConstructor = hostMintOf
 export const range: RangeConstructor = Object.assign(
 	<E extends RangeEndpointLike>(
 		endpoint: E & Columned<Infer<E>> & NoWriting,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
 		rangeField<Infer<E>, RangeSqlOver[E["sql"]]>(
 			endpoint,
@@ -373,7 +373,7 @@ export const range: RangeConstructor = Object.assign(
 		fixed: <E extends RangeEndpointLike>(
 			endpoint: E & Columned<Infer<E>> & NoWriting,
 			width: RangeWidthOf<Infer<E>>,
-			...extra: ReadonlyArray<never>
+			...extra: readonly []
 		): FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
 			fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>, RangeSqlOver[E["sql"]]>(
 				endpoint,
@@ -396,7 +396,7 @@ export const closedId: ClosedIdConstructor = <
 >(
 	roster: C,
 	subset: Subset | undefined,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): ClosedIdField<C, SubsetHandles<C, Subset>> =>
 	closedIdField<C, SubsetHandles<C, Subset>>(roster, closedIdOf(roster, [subset, ...extra]))
 
@@ -419,7 +419,7 @@ export const variant: VariantConstructor = <
 	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
 	checks: ArmChecks<Name, Arms> | undefined,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): VariantField<Name, C, Arms> =>
 	variantField<Name, C, Arms>(name, roster, arms, checks, extra, armRows)
 
@@ -429,7 +429,7 @@ export const variant: VariantConstructor = <
  */
 export const bit: BitConstructor = <C extends AnyRoster>(
 	roster: C,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): BitField<C> => bitField<C>(roster, extra)
 
 /** The Bit namespace: Bit.of, a set value, and the set algebra over set terms (BitApi). */
@@ -450,7 +450,7 @@ export const Bit: BitNamespace = Object.freeze<BitNamespace>({
 	of: <C extends AnyRoster, const H extends ReadonlyArray<HandleOf<C>>>(
 		roster: C,
 		handles: H & DistinctMembers<H>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): BitsValue<C> => bitsOf<C>(roster, handles, extra),
 	union: (a, b) => compute.union(a, b),
 	intersection: (a, b) => compute.intersection(a, b),
@@ -468,7 +468,7 @@ export const Bit: BitNamespace = Object.freeze<BitNamespace>({
 export const generated: GeneratedConstructor = <F extends FieldBase, T>(
 	type: F & NoWriting,
 	term: T,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): GeneratedField<F, OriginOfTerm<T>> => generatedField<F, OriginOfTerm<T>>(type, term, extra)
 
 /**
@@ -529,7 +529,7 @@ export const slot: SlotConstructor = <
 >(
 	type: F,
 	slots: ClosedSlots<O, N>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): SlotField<F, ClosedSlots<O, N>> => slotField(type, slots, extra)
 
 /**

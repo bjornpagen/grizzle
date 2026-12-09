@@ -32,6 +32,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/scalar/registry.dictionary.ts",
 	"test/pg/oracle/mutants/invalid.dictionary.ts",
 	"test/types/api/anchor.dictionary.ts",
+	"test/types/api/builder-returns.dictionary.ts",
 	"test/types/api/config.dictionary.ts",
 	"test/types/api/config-settings.dictionary.ts",
 	"test/types/api/domain-host.dictionary.ts",

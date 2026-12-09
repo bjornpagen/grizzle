@@ -469,8 +469,11 @@ const Probe = itemRelation(closed, "Probe")
 const modelOf = (pred: Pred) => {
 	const owned = owning(
 		schema("Operators", [...Rec.values(closed), Probe], [
-			checkBuilder("Holds", Probe, (r: Readonly<Record<string, unknown>>) =>
-				buildPred(closed, r, pred)
+			checkBuilder(
+				"Holds",
+				Probe,
+				(r: Readonly<Record<string, unknown>>) => buildPred(closed, r, pred),
+				[]
 			)
 		] as const)
 	)
@@ -552,7 +555,7 @@ const roundingSchemas = (
 		[
 			"check",
 			schema("Rounding", [...Rec.values(closed), Probe], [
-				checkBuilder("Holds", Probe, pred)
+				checkBuilder("Holds", Probe, pred, [])
 			] as const)
 		],
 		["generated field", schema("Rounding", [...Rec.values(closed), Generated], [] as const)],
@@ -560,7 +563,7 @@ const roundingSchemas = (
 			"containment",
 			schema("Rounding", [...Rec.values(closed), Probe], [
 				contained(
-					on(selectBuilder(Probe, pred), "kind", "flag"),
+					on(selectBuilder(Probe, pred, []), "kind", "flag"),
 					on(closed.Allowed, "kind", "flag")
 				)
 			] as const)
@@ -568,7 +571,7 @@ const roundingSchemas = (
 		[
 			"key",
 			schema("Rounding", [...Rec.values(closed), Probe], [
-				key(on(selectBuilder(Probe, pred), "n"))
+				key(on(selectBuilder(Probe, pred, []), "n"))
 			] as const)
 		],
 		[
@@ -578,7 +581,7 @@ const roundingSchemas = (
 				fold(
 					members,
 					Monoid.sum,
-					on(selectBuilder(Member, pred), "owner", "n", "before", "after"),
+					on(selectBuilder(Member, pred, []), "owner", "n", "before", "after"),
 					on(Owner, "owner", "total")
 				),
 				mutable(Owner),

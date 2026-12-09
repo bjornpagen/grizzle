@@ -646,8 +646,10 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 								case "selection": {
 									const side = sideDescOf(
 										onBuilder(
-											selectBuilder(Rated, (r: { readonly value: RowTerm } & typeof rowHelpers) =>
-												r.eq(r.value, host)
+											selectBuilder(
+												Rated,
+												(r: { readonly value: RowTerm } & typeof rowHelpers) => r.eq(r.value, host),
+												[]
 											),
 											["id"]
 										)
@@ -667,7 +669,8 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 										checkBuilder(
 											"Bounded",
 											Rated,
-											(r: { readonly value: RowTerm } & typeof rowHelpers) => r.le(r.value, host)
+											(r: { readonly value: RowTerm } & typeof rowHelpers) => r.le(r.value, host),
+											[]
 										)
 									)
 									if (
@@ -741,17 +744,17 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 				Effect.sync(() => {
 					const planted = s.planted
 					c.note(featureOf(planted))
-					const selection = selectBuilder(Task, ofKind(s.handle))
+					const selection = selectBuilder(Task, ofKind(s.handle), [])
 					const selected: SelectionDesc = {
 						conjuncts: conjunctsOf(predicateOf(ofKind(s.handle)))
 					}
 					switch (planted.site) {
 						case "key": {
 							if (planted.defect === "no side") {
-								return void throwsRefused(() => keyBuilder(Task), "MalformedDescription")
+								return void throwsRefused(() => keyBuilder(Task, []), "MalformedDescription")
 							}
 							const side = onBuilder(Task, s.fields)
-							const k = keyBuilder(side)
+							const k = keyBuilder(side, [])
 							matchesObject(k, { kind: "key", side })
 							const desc = statementDescOf(k)
 							if (desc?.kind !== "key") {
@@ -774,7 +777,7 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 										: planted.defect === "a repeated term"
 											? [...s.fields, defined(s.fields[0])]
 											: planted.defect === "pred of a field that is not natural"
-												? [...s.fields, predBuilder("account")]
+												? [...s.fields, predBuilder("account", [])]
 												: s.fields
 							if (planted.defect !== "none") {
 								return void throwsRefused(
@@ -790,7 +793,7 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 						}
 						case "pred":
 							return assert.deepEqual<SideDesc | undefined>(
-								sideDescOf(onBuilder(Counted, [predBuilder("n"), "id"])),
+								sideDescOf(onBuilder(Counted, [predBuilder("n", []), "id"])),
 								{
 									relation: "Counted",
 									terms: [
@@ -809,7 +812,8 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 											? { kind: s.handle }
 											: planted.defect === "an undeclared field"
 												? (r: Row & { readonly nope: Row["id"] }) => r.eq(r.nope, s.handle)
-												: () => true
+												: () => true,
+										[]
 									),
 								"MalformedDescription"
 							)
@@ -865,7 +869,7 @@ export const statementsContainedAndMirrorsRelateTwoSidesBuiltByOnOfOneWidth = pr
 					const l = s.bare === "left" ? Task : left
 					const r = s.bare === "right" ? Triple : right
 					const build = () =>
-						s.statement === "contained" ? containedBuilder(l, r) : mirrorsBuilder(l, r)
+						s.statement === "contained" ? containedBuilder(l, r, []) : mirrorsBuilder(l, r, [])
 					const related = s.bare === "none" && s.left === s.right
 					c.note(
 						`${s.statement}: ${related ? "related" : s.bare === "none" ? "widths differ" : "a bare relation"}`
@@ -925,12 +929,16 @@ export const statementsCheckRecordsTheRowPredicateOverItsOwnRowLiteralsAdoptingT
 					Effect.sync(() => {
 						c.note(defect)
 						const build = () =>
-							checkBuilder("Bounded", Election, (e: Row) =>
-								defect === "a callback returning no predicate"
-									? true
-									: defect === "none"
-										? built(e, predicate)
-										: e.and([built(e, predicate), plantedConjunct(e, defect)])
+							checkBuilder(
+								"Bounded",
+								Election,
+								(e: Row) =>
+									defect === "a callback returning no predicate"
+										? true
+										: defect === "none"
+											? built(e, predicate)
+											: e.and([built(e, predicate), plantedConjunct(e, defect)]),
+								[]
 							)
 						if (defect !== "none") {
 							return void throwsRefused(

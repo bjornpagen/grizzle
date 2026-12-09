@@ -24,8 +24,13 @@ type TRow = { readonly kind: RowTerm } & typeof rowHelpers
 /** The schema whose one relation T states the range key `k`. */
 export const schemaOf = (k: RangeKey) => {
 	const T = relation("T", { id: Id, kind: int4, a: Id, b: int4, during: range(int8) }, ["id"], [])
-	const side = k.selected ? selectBuilder(T, (r: TRow) => r.eq(r.kind, 1)) : T
-	return schema("GuardedRange", [T], [keyBuilder(onBuilder(side, [...k.scalars, "during"]))], [])
+	const side = k.selected ? selectBuilder(T, (r: TRow) => r.eq(r.kind, 1), []) : T
+	return schema(
+		"GuardedRange",
+		[T],
+		[keyBuilder(onBuilder(side, [...k.scalars, "during"]), [])],
+		[]
+	)
 }
 
 export type Feature =

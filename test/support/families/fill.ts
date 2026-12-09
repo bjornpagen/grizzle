@@ -1250,7 +1250,7 @@ const schemaOf = (
 
 /** A tree's member side reads every row but its root, the rows whose start is above zero. */
 const treeMembers = (t: AnyRelation) =>
-	selectBuilder(t, (row: Row) => row.gt(defined(row["start"], "a tree's start"), 0n))
+	selectBuilder(t, (row: Row) => row.gt(defined(row["start"], "a tree's start"), 0n), [])
 
 /** Family `f`'s statement of its kind over its member and its slots. */
 const familyStatement = (
@@ -1261,11 +1261,11 @@ const familyStatement = (
 ): AnyFamily => {
 	switch (familyAt(spec, f).kind) {
 		case "tree":
-			return treeBuilder(member, groupName(f), indexName(f), countName(f))
+			return treeBuilder(member, groupName(f), indexName(f), countName(f), [])
 		case "ordered":
-			return orderedBuilder(onBuilder(member, [...groupFieldsOf(spec, f), indexName(f)]), slots)
+			return orderedBuilder(onBuilder(member, [...groupFieldsOf(spec, f), indexName(f)]), slots, [])
 		case "counted":
-			return countedBuilder(onBuilder(member, groupFieldsOf(spec, f)), slots)
+			return countedBuilder(onBuilder(member, groupFieldsOf(spec, f)), slots, [])
 	}
 }
 
@@ -1312,7 +1312,7 @@ const openedOf = (
 		...Arr.map(Arr.fromIterable(headings), ([name, heading]) =>
 			unitBuilder(name, Rec.fromEntries(heading), false, [])
 		),
-		...Arr.map(open, (r) => mutableBuilder(valueAt(r)))
+		...Arr.map(open, (r) => mutableBuilder(valueAt(r), []))
 	]
 }
 
@@ -1328,7 +1328,7 @@ export const buildFill = (spec: FillSpec): BuiltFill => {
 	for (const [f, family] of spec.families.entries()) {
 		const owner = valueAt(family.owner)
 		const member = valueAt(family.member)
-		const slots = finBuilder(owner, countName(f))
+		const slots = finBuilder(owner, countName(f), [])
 		const stated = familyStatement(spec, f, member, slots)
 		families.push(stated)
 		statements.push(stated)
@@ -1343,7 +1343,8 @@ export const buildFill = (spec: FillSpec): BuiltFill => {
 							? [...groupFieldsOf(spec, f), stepField(spec, f)]
 							: groupFieldsOf(spec, f)
 					),
-					onBuilder(owner, [...keyOfRelation(spec, family.owner), foldName(f)])
+					onBuilder(owner, [...keyOfRelation(spec, family.owner), foldName(f)]),
+					[]
 				)
 			)
 		}
@@ -1361,23 +1362,26 @@ export const buildFill = (spec: FillSpec): BuiltFill => {
 				statements.push(
 					containedBuilder(
 						onBuilder(side, [...group, copyName(j)]),
-						onBuilder(owner, [...key, field])
+						onBuilder(owner, [...key, field]),
+						[]
 					)
 				)
 				break
 			case "predecessor":
 				statements.push(
 					containedBuilder(
-						onBuilder(side, [...group, predBuilder(indexName(copy.family)), copyName(j)]),
-						onBuilder(side, [...group, indexName(copy.family), field])
+						onBuilder(side, [...group, predBuilder(indexName(copy.family), []), copyName(j)]),
+						onBuilder(side, [...group, indexName(copy.family), field]),
+						[]
 					)
 				)
 				break
 			case "last":
 				statements.push(
 					containedBuilder(
-						onBuilder(owner, [...key, predBuilder(countName(copy.family)), copyName(j)]),
-						onBuilder(side, [...group, indexName(copy.family), field])
+						onBuilder(owner, [...key, predBuilder(countName(copy.family), []), copyName(j)]),
+						onBuilder(side, [...group, indexName(copy.family), field]),
+						[]
 					)
 				)
 				break

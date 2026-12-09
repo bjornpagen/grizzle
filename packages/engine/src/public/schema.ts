@@ -258,7 +258,7 @@ export const records = <
 	query: Q,
 	owner: Owner,
 	ownerKey: Key & DistinctFields<Key>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): Records<
 	Stem,
 	HeadOf<Q>,
@@ -279,7 +279,7 @@ export const records = <
 export const recordsQuery = <L, R extends AnyRecords>(
 	level: L,
 	stored: R,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): RecordsQuery<L, R> => recordsQueryOver<L, R>(level, stored, extra)
 
 /**
@@ -291,6 +291,6 @@ export const recordsQuery = <L, R extends AnyRecords>(
 export const recordsFacts = <L, R extends AnyRecords>(
 	level: L,
 	stored: R,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) =>
 	recordsFactsOver<L, R>(level, stored, extra)

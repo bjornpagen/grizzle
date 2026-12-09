@@ -208,22 +208,32 @@ export const copyingOf = (c: CopyCase, name: string): CopyWrite => {
 				[]
 			)
 	const laws: ReadonlyArray<Statement> = [
-		...(c.shape === "tree" ? [treeBuilder(Node, "parent", "at", "children")] : []),
+		...(c.shape === "tree" ? [treeBuilder(Node, "parent", "at", "children", [])] : []),
 		...(nested
 			? [
-					orderedBuilder(onBuilder(P, ["pkg", "path", "start", "at"]), finBuilder(Node, "ps")),
+					orderedBuilder(
+						onBuilder(P, ["pkg", "path", "start", "at"]),
+						finBuilder(Node, "ps", []),
+						[]
+					),
 					orderedBuilder(
 						onBuilder(Attr, ["pkg", "path", "start", "pat", "at"]),
-						finBuilder(P, "ms")
+						finBuilder(P, "ms", []),
+						[]
 					)
 				]
 			: []),
-		countedBuilder(onBuilder(Attr, ["pkg", "path", "start"]), finBuilder(Node, "attributes")),
+		countedBuilder(
+			onBuilder(Attr, ["pkg", "path", "start"]),
+			finBuilder(Node, "attributes", []),
+			[]
+		),
 		...(c.copies
 			? [
 					containedBuilder(
 						onBuilder(Attr, ["pkg", "path", "start", "tag"]),
-						onBuilder(Node, ["pkg", "path", "start", "tag"])
+						onBuilder(Node, ["pkg", "path", "start", "tag"]),
+						[]
 					)
 				]
 			: [])

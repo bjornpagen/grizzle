@@ -65,7 +65,7 @@ const ordinaryRelationNamed =
 		name: string,
 		fields: Readonly<Record<string, FieldBase>>,
 		primaryKey: NonEmptyReadonlyArray<string>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): AnyRelation =>
 		namedRelationBuilder(name, naming, fields, primaryKey, extra)
 
@@ -85,7 +85,7 @@ const generatedNamed =
 		generate: (
 			row: GenerationRow<Relation<string, Written, NonEmptyReadonlyArray<keyof Written & string>>>
 		) => Readonly<Record<string, GeneratedField<FieldBase>>>,
-		...extra: ReadonlyArray<never>
+		...extra: readonly []
 	): AnyRelation =>
 		namedGeneratedRelation(name, naming, written, primaryKey, generate, extra)
 
@@ -98,24 +98,21 @@ export const relation: typeof ordinaryRelation & { readonly generated: typeof ge
 const orderedRoster = (
 	name: string,
 	handles: ReadonlyArray<string>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): AnyRoster => closedBuilder(name, handles, "ordered", extra)
 
 /** closed.unordered(name, handles) under `naming`: a roster of a name known only at run time whose order means
  * nothing. */
 const unorderedRosterNamed =
 	(naming: RosterNaming) =>
-	(name: string, handles: ReadonlyArray<string>, ...extra: ReadonlyArray<never>): AnyRoster =>
+	(name: string, handles: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
 		namedClosedBuilder(name, naming, handles, "unordered", extra)
 
 const unorderedRoster = unorderedRosterNamed(declaredNaming)
 
 /** closed.zones(name, zones): a roster of time zones of a name known only at run time. */
-const zoneRoster = (
-	name: string,
-	zones: ReadonlyArray<string>,
-	...extra: ReadonlyArray<never>
-): AnyRoster => closedBuilder(name, zones, "zones", extra)
+const zoneRoster = (name: string, zones: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
+	closedBuilder(name, zones, "zones", extra)
 
 /**
  * closed.relation(name, fields, key, rows): a closed relation of a name known only at run time, its value's `rows` the
@@ -126,7 +123,7 @@ const closedRelation = (
 	fields: Readonly<Record<string, FieldBase>>,
 	key: NonEmptyReadonlyArray<string>,
 	rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): AnyClosedRelation => closedRelationBuilder(name, fields, key, rows, extra)
 
 export const closed: {
@@ -151,7 +148,7 @@ export const records = (
 	query: RecordedQuery,
 	owner: RecordOwner,
 	ownerKey: NonEmptyReadonlyArray<string>,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): GeneratedRecords =>
 	recordsBuilder<string, RecordedQuery, RecordOwner, NonEmptyReadonlyArray<string>>(
 		stem,
@@ -169,7 +166,7 @@ export const records = (
  */
 export const derivedName = (
 	naming: DerivedNamingInput,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): {
 	readonly relation: typeof ordinaryRelation
 	readonly generated: typeof generated

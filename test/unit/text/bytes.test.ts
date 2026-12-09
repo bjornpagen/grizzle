@@ -64,7 +64,7 @@ export const strBytesMeetsATextAByteBoundRefinesMeetsEveryTextItsPatternMeetsAnd
 				const A = relation("A", { id: Id, t: source }, ["id"], [])
 				const B = relation("B", { u: target }, ["u"], [])
 				const statements: ReadonlyArray<Statement> = [
-					containedBuilder(onBuilder(A, ["t"]), onBuilder(B, ["u"]))
+					containedBuilder(onBuilder(A, ["t"]), onBuilder(B, ["u"]), [])
 				]
 				const installation = succeeded(
 					Result.flatMap(ownedInput(schema("Meets", [A, B], statements, [])), (owned) =>

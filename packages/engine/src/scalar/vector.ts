@@ -44,7 +44,7 @@ export const admitVectorDimensions = (dimensions: unknown, extra: ReadonlyArray<
  */
 export const vector = <const N extends number>(
 	dimensions: N,
-	...extra: ReadonlyArray<never>
+	...extra: readonly []
 ): VectorDescriptor<N> => {
 	admitVectorDimensions(dimensions, extra)
 	return defineField(
