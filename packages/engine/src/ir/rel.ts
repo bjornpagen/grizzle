@@ -831,25 +831,19 @@ export interface ProjectSet<R extends RefKinds> extends NodeCommon<R> {
 export interface SemiJoin<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "SemiJoin"
 	readonly left: R["node"]
-	readonly right: SemiJoinRight<R["node"]>
+	/**
+	 * A node no expression of whose subtree reads a column of the semi-join's left from outside, a node that reads the
+	 * left as its own input reading its rows whole, so the right side is one relation per evaluation of the semi-join
+	 * and its dependencies hold there, at the left columns paired with theirs too (ir/keys.ts pairedKeeps,
+	 * logical/props.ts and the key kernel's paired rule). Every construction takes it from semiJoinRight, which reads
+	 * the subtree, and a structural map keeps it (mapNode): its image of a node is a form of the same node, which reads
+	 * what the node reads. An anti-join's right side may read its left: a negation reads the rule's variables
+	 * (check/checker.ts #negation). The tests' validator checks the rule over every DAG ("a semi-join's right side
+	 * reads nothing of its left").
+	 */
+	readonly right: R["node"]
 	readonly on: ReadonlyArray<R["expr"]>
 }
-
-/**
- * A semi-join's right side: a node no expression of whose subtree reads a column of the semi-join's left from outside,
- * a node that reads the left as its own input reading its rows whole, so the right side is one relation per evaluation
- * of the semi-join and its dependencies hold there, at the left columns paired with theirs too (ir/keys.ts pairedKeeps,
- * logical/props.ts and the key kernel's paired rule). semiJoinRight mints it, reading the subtree, and a structural map
- * keeps it (mapNode): its image of a node is a form of the same node, which reads what the node reads. An anti-join's
- * right side is a plain node, which may read its left: a negation reads the rule's variables
- * (check/checker.ts #negation). In the outside form a node is its label (TableRefs), which holds no brand: a table is
- * read back whole, and the tests' validator checks the rule over it ("a semi-join's right side reads nothing of its
- * left").
- */
-export type SemiJoinRight<N> = N extends NodeId ? N : N & { readonly [semiJoinRightBrand]: true }
-declare const semiJoinRightBrand: unique symbol
-
-const keptRight = <N>(right: N): SemiJoinRight<N> => nominal<N, SemiJoinRight<N>>()(right)
 
 /** The references a semi-join's right side is read through: a node's expressions, and the nodes it reads as inputs. */
 interface SideRefs<V> extends RefKinds {
@@ -868,15 +862,11 @@ export const builtSides: SideReading<RelNode> = { node: (n) => n, label: (n) => 
 
 /**
  * `right` as the right side of a semi-join of `left`, where no expression of its subtree reads a column of `left` from
- * outside (SemiJoinRight), as a correlated read does; undefined where one does. A node of the subtree that reads `left`
+ * outside (SemiJoin `right`), as a correlated read does; undefined where one does. A node of the subtree that reads `left`
  * as its own input reads its rows, the relation it is, as a semi-join's condition reads its two sides: that reads no
  * left row of the semi-join.
  */
-export const semiJoinRight = <V>(
-	reading: SideReading<V>,
-	left: V,
-	right: V
-): SemiJoinRight<V> | undefined => {
+export const semiJoinRight = <V>(reading: SideReading<V>, left: V, right: V): V | undefined => {
 	const read = reading.label(left)
 	const seen = new Set<V>([right])
 	for (const vertex of seen) {
@@ -892,7 +882,7 @@ export const semiJoinRight = <V>(
 			seen.add(input)
 		}
 	}
-	return keptRight(right)
+	return right
 }
 
 /**
@@ -913,14 +903,14 @@ export interface AntiJoin<R extends RefKinds> extends NodeCommon<R> {
  * `r.not` there its twin's mark negated (check/checker.ts), never a filter itself: it drops no row, so no fact of
  * `right` holds of a left row, and it carries none of right's dependencies onto left's columns, which a semi-join's
  * kept rows earn (ir/keys.ts pairedKeeps); its own fact is that the left columns its condition reads determine `mark`
- * (logical/props.ts). Its right side is a semi-join's (SemiJoinRight): one relation per evaluation, read through the
+ * (logical/props.ts). Its right side is a semi-join's (SemiJoin `right`, built by semiJoinRight): one relation per evaluation, read through the
  * same index request an EXISTS is (sql/requests.ts), so an unserved probe is the missed index the plan refuses. It
  * costs an EXISTS's work for each left row.
  */
 export interface MarkJoin<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "MarkJoin"
 	readonly left: R["node"]
-	readonly right: SemiJoinRight<R["node"]>
+	readonly right: R["node"]
 	readonly on: ReadonlyArray<R["expr"]>
 	readonly mark: FieldName
 }
@@ -1679,12 +1669,7 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 			return { ...n, input, out, meta: m.meta(n.meta) }
 		}
 		case "SemiJoin":
-		case "MarkJoin": {
-			const left: S["node"] = yield n.left
-			const right: S["node"] = yield n.right
-			const on = n.on.map((e) => m.expr(e))
-			return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }
-		}
+		case "MarkJoin":
 		case "AntiJoin": {
 			const left: S["node"] = yield n.left
 			const right: S["node"] = yield n.right
@@ -1850,11 +1835,7 @@ export function* replacedEdges<R extends RefKinds, A>(
 			return { ...n, input }
 		}
 		case "SemiJoin":
-		case "MarkJoin": {
-			const left: A = yield n.left
-			const right: A = yield n.right
-			return { ...n, left, right: keptRight(right) }
-		}
+		case "MarkJoin":
 		case "AntiJoin":
 		case "Intersect":
 		case "Difference": {

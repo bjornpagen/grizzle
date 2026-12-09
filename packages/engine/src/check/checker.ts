@@ -5673,7 +5673,7 @@ class RuleCheck {
 	 * projected onto the columns this rule's values fix. A constant of the filter reads no variable of the rule: those
 	 * correlate through the columns above. The filtered source is narrowed to the arms its constants select, as a
 	 * match's is (#narrow). An existence's source reads nothing of `left` but the columns it correlates, as a semi-join's
-	 * right side does (ir/rel.ts SemiJoinRight): one whose import binds a parameter to the rule's region is refused.
+	 * right side does (ir/rel.ts SemiJoin `right`): one whose import binds a parameter to the rule's region is refused.
 	 */
 	#relational(
 		left: RelNode,

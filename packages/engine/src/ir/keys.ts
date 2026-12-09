@@ -724,7 +724,7 @@ export const rightKeeps = (from: KeySet, to: KeySet, input: Implication): Depend
 /**
  * A semi-join keeps its right side's dependencies among its paired columns, `input` the right side's derivation over its
  * own columns, `from` and `to` the left columns paired with them: a row the semi-join keeps holds at its paired columns
- * the paired columns of a right row, and the right side reads nothing of its left (ir/rel.ts SemiJoinRight), one
+ * the paired columns of a right row, and the right side reads nothing of its left (ir/rel.ts SemiJoin `right`), one
  * relation per evaluation, so two kept rows that agree at `from` pair with right rows that agree there, and so at `to`.
  */
 export const pairedKeeps = (from: KeySet, to: KeySet, input: Implication): Dependency =>

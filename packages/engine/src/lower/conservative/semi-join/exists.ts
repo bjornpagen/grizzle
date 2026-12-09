@@ -92,7 +92,7 @@ const one = [target(lit.int(1, types.integer))] as const
  * that set again for each, and one that also reads its left row once at each tuple of the left columns it reads
  * (perKey). Navigation decides the same read of a rule statement's relational filters on the IR
  * (analysis/theory/navigate.ts `#filtered`, a Step node); this test decides it on the IR too, at lowering for every
- * other existence, because a semi-join's right side reads nothing of its left (ir/rel.ts SemiJoinRight, on which the
+ * other existence, because a semi-join's right side reads nothing of its left (ir/rel.ts SemiJoin `right`, on which the
  * key kernel's semi-join facts rest), so no IR Step can carry the join's equalities into it; what the statement is for
  * (`readsWhole`) is the lowering's.
  */
@@ -262,7 +262,7 @@ const testedSet = (
  * side itself up (KDL-runtime, grizzle 3821324d3). A CTE inside a recursion's term holds a left side that reads the
  * feedback as well, derived again at each iteration's working table.
  *
- * A right side that reads its left row, an anti-join's negation of the rule's variables (ir/rel.ts SemiJoinRight), is
+ * A right side that reads its left row, an anti-join's negation of the rule's variables (ir/rel.ts SemiJoin `right`), is
  * held at the DISTINCT tuples L holds of its join columns and of the left columns it reads (perKey), R' carrying each
  * tuple's values after its heading, and the test meets them at the left row's (`own`) beside its condition.
  */
@@ -414,7 +414,7 @@ interface LeftKeys {
 }
 
 /**
- * The right side of an anti-join that reads its left row (ir/rel.ts SemiJoinRight, a negation reading the rule's
+ * The right side of an anti-join that reads its left row (ir/rel.ts SemiJoin `right`, a negation reading the rule's
  * variables), held at the left side's keys (atLeftKeys): read once at each DISTINCT tuple `keys` holds of the left
  * columns it is read at, its join columns and the columns it reads of the left row itself, its rows at the tuple beside
  * the tuple's values,

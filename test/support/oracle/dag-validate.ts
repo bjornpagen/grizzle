@@ -836,9 +836,8 @@ class Checker {
 	 * semi-join, so its dependencies hold there, and the left columns paired with their columns keep them (logical/props.ts
 	 * pairedDependencies, the key kernel's paired rule). Read per left row, the right side's fixed column would hold one
 	 * value per left row.
-	 * The engine's node types hold it (ir/rel.ts SemiJoinRight: a semi-join's right side is only what semiJoinRight
-	 * minted, reading the right side's subtree); this rule re-reads it over the outside form, where a node is its label
-	 * and holds no brand.
+	 * Every construction takes its right side from ir/rel.ts semiJoinRight, which reads the right side's subtree; this
+	 * rule re-reads it over the outside form, where a node is its label.
 	 */
 	checkSemiJoinRights(computed: ReadonlyMap<NodeId, Recomputed>): void {
 		for (const node of Rec.values(this.table.nodes)) {

@@ -1742,7 +1742,7 @@ const leftLeads = (node: ExistenceTest): boolean => {
  * The values are each left row's (`row`), the right side a probe PostgreSQL runs once per left row, where it holds no
  * set at the row (`holdsAtRow`); else the DISTINCT values the left side's rows hold (`keys`), the right side derived
  * once at all of them (semi-join/exists.ts atLeftKeys), and one that reads its left row, an anti-join's negation of the
- * rule's variables (ir/rel.ts SemiJoinRight), at the DISTINCT values of the left columns it reads beside them, derived
+ * rule's variables (ir/rel.ts SemiJoin `right`), at the DISTINCT values of the left columns it reads beside them, derived
  * once at each such tuple (semi-join/exists.ts perKey). Each form is bounded where the other is not. A probe derives
  * nothing a WITH would hold, so it reads its index's few pages for each left row its reader reads and stops where that
  * reader stops: the head of a queue of 10,000 rows, a take of the first row in order no test excludes, the 11th, read

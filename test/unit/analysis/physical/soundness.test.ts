@@ -270,10 +270,10 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheCounterexampleRootsProj
 				{
 					file: "packages/engine/src/ir/rel.ts",
 					original:
-						'\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n',
+						'\t\tcase "AntiJoin": {\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n',
 					replacement:
-						'\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.right\n\t\t\tconst right: S["node"] = yield n.left\n',
-					why: "A semi-join or a mark join mapped with its sides swapped (ir/rel.ts mapNode, where operator mutant ce9b2811c1 of the census swapped its arm with ProjectSet's, which does not type): every rewrite through mapNode reads its right side as its left; the property fails."
+						'\t\tcase "AntiJoin": {\n\t\t\tconst left: S["node"] = yield n.right\n\t\t\tconst right: S["node"] = yield n.left\n',
+					why: "A semi-join, a mark join or an anti join mapped with its sides swapped (ir/rel.ts mapNode, where operator mutant ce9b2811c1 of the census swapped its arm with ProjectSet's, which does not type): every rewrite through mapNode reads its right side as its left; the property fails."
 				}
 			]
 		}
