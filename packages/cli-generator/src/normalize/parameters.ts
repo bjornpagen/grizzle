@@ -189,12 +189,6 @@ const readAt = <A>(
 ): Option.Option<A> =>
 	Option.flatMap(nodeOption(resolution, key), (node) => Result.getSuccess(reader(node)))
 
-const rules: Readonly<Record<SpecLine, string>> = {
-	"3.0": "oas-3.0",
-	"3.1": "oas-3.1",
-	"3.2": "oas-3.2"
-}
-
 const ignoredHeaders: ReadonlySet<string> = new Set(["accept", "authorization", "content-type"])
 
 /**
@@ -1599,7 +1593,6 @@ const mediaOf = (resolution: Resolution, source: Source): Media =>
 const serializationOf = (
 	node: ParameterNode,
 	plan: ContentPlan | StylePlan,
-	line: SpecLine,
 	origin: Origin,
 	objectValue: boolean
 ) => {
@@ -1610,7 +1603,6 @@ const serializationOf = (
 			mediaType: plan.mediaType,
 			origin,
 			rows: sorted(["PRM-15", ...plan.rows]),
-			rules: rules[line],
 			schema: { key: plan.schemaKey }
 		}
 	}
@@ -1624,7 +1616,6 @@ const serializationOf = (
 		objectValued: objectValue,
 		origin,
 		rows: sorted(honored ? [plan.row, "PRM-08"] : [plan.row]),
-		rules: rules[line],
 		style: plan.style
 	}
 
@@ -1677,7 +1668,7 @@ const build = Effect.fnUntraced(function* build(
 		rows: sorted(parameterRows(node, plan)),
 		schema: { key: planSchemaKey(resolution, target, plan) },
 		...mark,
-		serialization: serializationOf(node, plan, resolution.line, origin, objectValue),
+		serialization: serializationOf(node, plan, origin, objectValue),
 		wireName
 	}
 })
@@ -1892,6 +1883,6 @@ export const partHeader = (
 	return PartHeaderOutcome.Typed({
 		schema: { key: planSchemaKey(resolution, target, plan) },
 		...sensitiveOf(resolution, source),
-		serialization: serializationOf(node, plan, resolution.line, origin, objectValue)
+		serialization: serializationOf(node, plan, origin, objectValue)
 	})
 }

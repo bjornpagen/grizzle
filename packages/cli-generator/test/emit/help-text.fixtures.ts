@@ -248,7 +248,6 @@ const parameterGen =
 			objectValued: s.draw(boolean),
 			origin,
 			rows: [],
-			rules: "rules",
 			style: s.draw(element(STYLES)),
 			...s.draw(marksGen)
 		},

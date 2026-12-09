@@ -24,7 +24,7 @@ import {
 	formatPointer,
 	childPointer
 } from "#model/pointer.ts"
-import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
+import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { resolveUri, retrievalBase, splitFragment, stripFragment } from "#model/uri.ts"
 import { documentBase, schemaBase } from "#resolve/base-uri.ts"
@@ -118,6 +118,12 @@ export interface Resolution {
 	readonly document: DocumentUri
 	readonly documents: ReadonlyMap<DocumentUri, Json>
 	readonly line: SpecLine
+	/**
+	 * The entry document's `openapi` text, read once here, where the document is resolved: the text it declares (a
+	 * string the line was selected from, validate/dispatch.ts lineOf), or the line's patch release for an entry that
+	 * declares none, which only a caller that chose the line itself hands in. Every normalize diagnostic cites it.
+	 */
+	readonly openapi: string
 	readonly operationIds: ReadonlyMap<string, CanonicalKey>
 	readonly references: ReadonlyMap<string, ResolvedReference>
 	readonly resources: ReadonlyMap<string, DocumentUri>
@@ -1588,6 +1594,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		document: input.document,
 		documents: new Map(Arr.map(resolver.all, (member) => [member.document, member.value])),
 		line: input.line,
+		openapi: Option.getOrElse(declaredOpenapi(input.value), () => patchVersion[input.line]),
 		operationIds: resolver.operationIds,
 		references: resolver.references,
 		resources: new Map(

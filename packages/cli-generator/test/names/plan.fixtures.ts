@@ -123,7 +123,6 @@ const parameterOf = (
 		objectValued: false,
 		origin: origin([...home, "parameters", String(index)]),
 		rows: [],
-		rules: "3.1",
 		style: parameter.location === "query" ? "form" : "simple"
 	},
 	wireName: branded(isWireName, parameter.name)

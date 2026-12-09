@@ -512,7 +512,7 @@ const build = (
 		}
 	}
 
-	const line32 = Str.startsWith("3.2")(context.openapi)
+	const line32 = context.line === "3.2"
 	const acceptance = Option.map(
 		acceptedIndex(raw, line32, context.config),
 		(index): Acceptance => ({

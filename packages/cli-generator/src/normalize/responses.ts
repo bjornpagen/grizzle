@@ -7,7 +7,7 @@ import type { MediaAlternative, ResponseCase, RowId } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import { stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
-import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
+import { specSectionUrl } from "#model/spec-section.ts"
 import { docsOf } from "#normalize/docs.ts"
 import {
 	childKey,
@@ -435,7 +435,7 @@ const toDiagnostic = (
 	operation: DiagnosticOperation
 ): Effect.Effect<Diagnostic> => {
 	const rule: Rule = rules[finding.code]
-	const openapi = Option.getOrElse(declaredOpenapi(resolution.value), () => "unknown")
+	const { openapi } = resolution
 
 	return makeDiagnostic({
 		code: finding.code,

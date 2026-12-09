@@ -18,7 +18,7 @@ import type { RowId } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import { childPointer, formatPointer, parsePointerResult, rootPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
-import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
+import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
 import type { Resolution } from "#resolve/index.ts"
@@ -202,7 +202,7 @@ const acquisitionHint = (permanent: boolean): string =>
 		: "The generated CLI does not acquire tokens. Supply an access token obtained elsewhere."
 
 const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<Diagnostic> => {
-	const openapi = Option.getOrElse(declaredOpenapi(resolution.value), () => "unknown")
+	const { openapi } = resolution
 
 	return makeDiagnostic({
 		code: finding.code,

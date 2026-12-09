@@ -8,7 +8,6 @@ import type { Api, Docs, Tag } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { rootPointer } from "#model/pointer.ts"
-import { declaredOpenapi } from "#model/spec-section.ts"
 import { docsOf } from "#normalize/docs.ts"
 import { collectInformational } from "#normalize/informational.ts"
 import { assembleOperations, distinctDiagnostics } from "#normalize/operations.ts"
@@ -100,7 +99,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	context: NormalizeContext
 ): Effect.fn.Return<Normalization, NormalizeError> {
 	const root = Option.liftPredicate(resolution.value, isObject)
-	const openapi = Option.getOrElse(declaredOpenapi(resolution.value), () => resolution.line)
+	const { openapi } = resolution
 	const member = (name: string): Option.Option<Json> =>
 		Option.flatMap(root, (fields) => Record.get(fields, name))
 	const servers: ServersContext = {

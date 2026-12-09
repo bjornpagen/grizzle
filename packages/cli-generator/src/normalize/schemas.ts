@@ -24,7 +24,7 @@ import { isArray, isJson, isObject, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
 import { evaluatePointerResult, formatPointer, parsePointerResult } from "#model/pointer.ts"
-import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
+import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { nodeIn, nodeOption, referenceIn } from "#normalize/document-set.ts"
 import { defsKey, keyOf } from "#resolve/canonical.ts"
@@ -1451,7 +1451,7 @@ const diagnosticsOf = (
 	edits: readonly SchemaEdit[],
 	refused: readonly (readonly [code: SchemaCode, at: CanonicalKey])[]
 ): Effect.Effect<readonly Diagnostic[]> => {
-	const openapi = Option.getOrElse(declaredOpenapi(resolution.value), () => "unknown")
+	const { openapi } = resolution
 	/**
 	 * A diagnostic's identity for deduplication: its code at its document and pointer.
 	 */

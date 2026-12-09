@@ -82,7 +82,6 @@ export type StyleSerialization = NonStandard &
 		objectValued: boolean
 		origin: Origin
 		rows: Rows
-		rules: string
 		style: StyleName
 	}>
 
@@ -97,7 +96,6 @@ export type ContentSerialization = Readonly<{
 	mediaType: MediaType
 	origin: Origin
 	rows: Rows
-	rules: string
 	schema: SchemaRef
 }>
 
