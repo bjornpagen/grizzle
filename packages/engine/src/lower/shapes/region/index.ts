@@ -8,7 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
-import type { VarId } from "#compiler/core/ids.ts"
+import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	inputsOf,
@@ -19,7 +19,7 @@ import {
 	regionVarClasses,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { baseOf, type Carrier } from "#compiler/ir/scalar.ts"
+import { baseOf, type Carrier, equalityIsIdentity, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type AmongRows,
 	type ColumnEqualities,
@@ -39,6 +39,7 @@ import {
 	holdsInside,
 	keptOf,
 	type LowerContext,
+	namedMap,
 	type NodeLowerer,
 	noRestriction,
 	restrictedBy,
@@ -76,6 +77,7 @@ import {
 	sitesAtRows
 } from "#compiler/lower/shapes/share/sites.ts"
 import { type NativeOp, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
+import { hasCapability } from "#compiler/scalar/registry.ts"
 import type {
 	Among,
 	Expr,
@@ -669,9 +671,9 @@ const atSites = (
  * values the steps before it bind, `LATERAL (SELECT ... FROM <it> WHERE <its terms> OFFSET 0)`, a fence PostgreSQL
  * neither pulls up nor reorders, so each of its scans is a seek at those values whatever PostgreSQL estimates; `free`,
  * where it stands, joined by its terms to what the region reads before it; `keyset`, a source computed apart read at
- * the key set of the rows before it (KeySet): the DISTINCT of the columns they bind it at, a MATERIALIZED CTE of the
- * region's query over the rows before it, themselves its CTE, the source derived LATERAL once per key and joined to
- * those rows free.
+ * the key set of the rows before it (KeySet): the DISTINCT of the values they bind its columns and its correlation at,
+ * a MATERIALIZED CTE of the region's query over the rows before it, themselves its CTE, the source derived LATERAL once
+ * per key and joined to those rows free.
  */
 type StepRead =
 	| { readonly read: "fenced" | "free" }
@@ -687,21 +689,25 @@ interface HeldChain {
 }
 
 /**
- * A column of a `keyset` step's source its key set binds (KeySet): `bound`, read at the column of the first occurrence
- * before it that binds the same variable class, and that class.
+ * A key of a `keyset` step's key set (KeySet): a variable class, read at the column of the first occurrence before the
+ * step that binds it, and what of the step it keys: `bound`, the column of its source it binds; `correlated`, the rows
+ * of the region its source's correlation reads of the class (`correlationOf`), of `type`, which the step's source binds
+ * no column of, so the step's rows carry the key and join the rows before it at it.
  */
-interface KeyBinding {
-	readonly bound: string
+type KeyBinding = {
 	readonly occurrence: Occurrence
 	readonly column: string
 	readonly class: VarId
-}
+} & (
+	| { readonly kind: "bound"; readonly bound: string }
+	| { readonly kind: "correlated"; readonly type: ScalarType }
+)
 
 /**
- * The key set a `keyset` step is read at (StepRead), derived once for each key: its CTE's name; each column of its
- * source the key set binds (KeyBinding) and the CTE's column it is read at, `as`; its row site, the source derived
- * LATERAL once per key of the CTE; and the CTEs of the region's query (`holding`) the key set's CTE and the CTE of the
- * rows before it stand among.
+ * The key set a `keyset` step is read at (StepRead), derived once for each key: its CTE's name; each of its keys
+ * (KeyBinding) and the CTE's column it is read at, `as`, under which its row site carries a correlated key too; its row
+ * site, the source derived LATERAL once per key of the CTE; and the CTEs of the region's query (`holding`) the key set's
+ * CTE and the CTE of the rows before it stand among.
  */
 interface KeySet {
 	readonly name: string
@@ -711,8 +717,50 @@ interface KeySet {
 }
 
 /**
- * The bindings of `o`'s source a key set over `keys` binds (KeySet): each binding at one of `keys` whose variable class
- * an occurrence of `before` binds, at that occurrence's column, the first of them.
+ * Each row of a region but `o`'s source by its node, each column of it bound to a variable by its name: the region's
+ * own, its variables, and each other occurrence's source read by that occurrence alone, its bindings; the rows `o`'s
+ * source's correlation may read of the region at a variable's value.
+ */
+const regionRows = (
+	region: NodeOf<"MatchRegion">,
+	o: Occurrence
+): ReadonlyMap<NodeId, ReadonlyMap<string, VarDecl>> =>
+	new Map([
+		[region.id, new Map(region.vars.map((v) => [v.name, v] as const))] as const,
+		...region.occurrences
+			.filter((q) => q !== o && region.occurrences.every((r) => r === q || r.source !== q.source))
+			.map(
+				(q) => [q.source.id, new Map(q.bindings.map((b) => [b.column, b.var] as const))] as const
+			)
+	])
+
+/**
+ * The variable each read `o`'s source's correlation makes of a row of the region (outerOf, regionLocals) reads, at its
+ * row's column (`regionRows`): undefined for a column no variable is bound to, whose value is each row's own.
+ */
+const correlationOf = (
+	region: NodeOf<"MatchRegion">,
+	o: Occurrence
+): ReadonlyArray<VarDecl | undefined> => {
+	const local = regionLocals(region)
+	const rows = regionRows(region, o)
+	return outerOf(o.source).flatMap((c) =>
+		local.has(c.node) ? [rows.get(c.node)?.get(c.column)] : []
+	)
+}
+
+/**
+ * Whether a class of `type` keys a key set: its equality is identity (ir/scalar.ts equalityIsIdentity) and stated
+ * (`equality`), so the key set's DISTINCT holds each value once and the rows the step derives at it join exactly the
+ * rows before it that hold it.
+ */
+const keyable = (type: ScalarType): boolean =>
+	equalityIsIdentity(type) && hasCapability(type, "equality")
+
+/**
+ * The keys of `o`'s source a key set over `keys` binds (KeySet), each at the first occurrence of `before` that binds
+ * its class, at that occurrence's column: `bound`, each binding at one of `keys`; `correlated`, each other class its
+ * correlation reads of the region's rows (`correlationOf`) whose type keys a set (`keyable`).
  */
 const keyBindings = (
 	region: NodeOf<"MatchRegion">,
@@ -721,25 +769,39 @@ const keyBindings = (
 	before: ReadonlyArray<Occurrence>
 ): ReadonlyArray<KeyBinding> => {
 	const classOf = regionVarClasses(region)
-	return o.bindings.flatMap((b) => {
-		if (!keys.includes(b.column)) {
-			return []
-		}
-		const from = before.find((p) => p.bindings.some((q) => classOf(q.var) === classOf(b.var)))
-		const at = from?.bindings.find((q) => classOf(q.var) === classOf(b.var))
-		return from === undefined || at === undefined
-			? []
-			: [{ bound: b.column, occurrence: from, column: at.column, class: classOf(b.var) }]
-	})
+	/** The first column of `before` binding a class, at its occurrence, none where none binds it. */
+	const at = (c: VarId) =>
+		before
+			.flatMap((p) =>
+				p.bindings.flatMap((q) =>
+					classOf(q.var) === c ? [{ occurrence: p, column: q.column, class: c }] : []
+				)
+			)
+			.slice(0, 1)
+	const bound = o.bindings.flatMap((b) =>
+		keys.includes(b.column)
+			? at(classOf(b.var)).map((k) => ({ ...k, kind: "bound" as const, bound: b.column }))
+			: []
+	)
+	const correlated = new Map(
+		correlationOf(region, o).flatMap((v) =>
+			v === undefined || bound.some((k) => k.class === classOf(v)) || !keyable(v.type)
+				? []
+				: at(classOf(v)).map(
+						(k) => [k.class, { ...k, kind: "correlated" as const, type: v.type }] as const
+					)
+		)
+	)
+	return [...bound, ...correlated.values()]
 }
 
 /**
  * The scope `o`'s source is read in at one key of `bindings` (KeySet), `at` the key's columns, one for each binding: the
- * region's scope with every row of the region in it, its variables and each other occurrence's source, held at the
- * key's columns alone, each column whose variable class the key holds at that class's key column and none other, so
- * the source's correlation reads the key and the key set's LATERAL derivation reads no row before it, by construction;
- * undefined where the source reads a row of the region (outerOf) at a column of no class the key holds, whose rows are
- * then each row's own, never one key's.
+ * region's scope with every row of the region in it (`regionRows`), its variables and each other occurrence's source,
+ * held at the key's columns alone, each column whose variable class the key holds at that class's key column and none
+ * other, so the source's correlation reads the key and the key set's LATERAL derivation reads no row before it, by
+ * construction; undefined where the source's correlation reads a row of the region (`correlationOf`) at a column of no
+ * class the key holds, whose rows are then each row's own, never one key's.
  * Lowered in the region's scope, a take per parent correlated to the closed relation the chain led with, bound at the
  * column its correlation reads, read the lead's row from inside the key set's derived table, which stands beside the
  * lead, an unbound name the printer refused (key-sets, rotating 0x9368d051); placed LATERAL instead, it would derive the
@@ -751,46 +813,24 @@ const keyScope = (
 	bindings: ReadonlyArray<KeyBinding>
 ): ((scope: Env, at: ReadonlyArray<Expr>) => Env) | undefined => {
 	const classOf = regionVarClasses(region)
-	/** The key column of a variable's class, none where the key holds no column of it. */
-	const keyOf = (v: VarDecl): ReadonlyArray<number> => {
-		const j = bindings.findIndex((k) => k.class === classOf(v))
-		return j < 0 ? [] : [j]
-	}
-	/** Each row of the region by its node, each column of it the key holds at that key column. */
-	const rows = [
-		[region.id, region.vars.flatMap((v) => keyOf(v).map((j) => [v.name, j] as const))] as const,
-		...region.occurrences
-			.filter((q) => q !== o && region.occurrences.every((r) => r === q || r.source !== q.source))
-			.map(
-				(q) =>
-					[
-						q.source.id,
-						q.bindings.flatMap((b) => keyOf(b.var).map((j) => [b.column, j] as const))
-					] as const
-			)
-	]
-	const local = regionLocals(region)
-	const unheld = outerOf(o.source).some(
-		(c) =>
-			local.has(c.node) &&
-			!rows.some(
-				([node, columns]) => node === c.node && columns.some(([name]) => name === c.column)
-			)
-	)
-	return unheld
+	/** The key column of a variable's class, -1 where the key holds no column of it. */
+	const keyOf = (v: VarDecl): number => bindings.findIndex((k) => k.class === classOf(v))
+	return correlationOf(region, o).some((v) => v === undefined || keyOf(v) < 0)
 		? undefined
 		: (scope, at) =>
 				extendEnv(
 					scope,
-					rows.map(
+					[...regionRows(region, o)].map(
 						([node, columns]) =>
 							[
 								node,
 								new Map(
-									columns.map(([name, j]) => [
-										name,
-										defined(at[j], "a key column for each binding")
-									])
+									[...columns].flatMap(([name, v]) => {
+										const j = keyOf(v)
+										return j < 0
+											? []
+											: [[name, defined(at[j], "a key column for each binding")] as const]
+									})
 								)
 							] as const
 					)
@@ -799,26 +839,31 @@ const keyScope = (
 
 /**
  * How a region's chain reads each step (HeldChain): the first where it stands; a held set (cte-policy heldSet), whose
- * rows no index reads, a source its statement computes once at its key set (LowerContext computedAt, its key set's columns: a share it
- * holds at keys, or a union or a fold in place at its key set), and a source computed apart its statement computes once
- * whole, each where no restriction walked into it reads it at values instead, read free, never inside a fence, where
- * read per row it would be scanned or derived again for each; a share of every row that is no computation apart (a join,
- * a projection, a filter of stored relations) read per row at the values the steps before it bind, so its whole is
- * derived for no reader that binds it; a source computed apart (cte-policy computedApart) free where the restriction
- * the region's reader walks into it (`env`'s) already holds every column the steps before it bind of it, its key set
- * the walk's; else at the key set of the rows before it (`keyset`), each distinct key derived once, or, where those
- * columns hold one key for each evaluation of the region (fixed once for it, or bound by a step of rank `key`, one
- * row), in place at that one key, fenced; every other step fenced at the values the steps before it bind. qti-pie's
- * ItemSessionControl, read per session under metis's sitting, reads the attempts in force at the place of the member its
- * session's item is, a union and a fold the restriction reaching the session carries at the package alone: at the key
- * set of the members its chain reads, never every member of the test. A row site of the chain (`sites`, share/sites.ts
- * chainSites, the one decision the key analysis reads too) of a region a restriction walked into, or of one evaluated
- * per outer row (cte-policy evaluatedPerRow), is read at its rows' values, fenced or at its key set, never from a set
- * its statement computes once: the key analysis computes that set at its other reads' keys alone (share/keys.ts
- * rowReading), so read there the site would find none of its own rows, and joined at each evaluation it is scanned whole. A region an occurrence of which the chain binds on
- * no declared-key prefix has none: it is printed as its parts place it (match-region regionParts), its join
- * PostgreSQL's, where the chain's steps fenced beside that occurrence read no fewer rows at any size held-drives reaches
- * (a call of sixty-four sittings, the feedback beside the share sought per row either way).
+ * rows no index reads, a source its statement computes once at its key set (LowerContext computedAt, its key set's
+ * columns: a share it holds at keys, or a union or a fold in place at its key set), and a source computed apart its
+ * statement computes once whole, each where no restriction walked into it reads it at values instead, read free, never
+ * inside a fence, where read per row it would be scanned or derived again for each; a share of every row that is no
+ * computation apart (a join, a projection, a filter of stored relations) read per row at the values the steps before it
+ * bind, so its whole is derived for no reader that binds it; a source computed apart (cte-policy computedApart) free
+ * where the restriction the region's reader walks into it (`env`'s) already holds every column the steps before it bind
+ * of it, its key set the walk's; else at the key set of the rows before it (`keyset`), the values they bind its columns
+ * and its correlation at, each distinct key derived once, or, where those hold one key for each evaluation of the
+ * region (fixed once for it, or bound by a step of rank `key`, one row), in place at that one key, fenced; every other
+ * step fenced at the values the steps before it bind. A step whose correlation reads the rows before it
+ * (`correlationOf`) is keyed at what it reads of them too, its rows joined back to them there: a rule's take of one row
+ * bound at a relation parameter's rows (take-probe's `bind`), its correlation each row's parent, reads each parent's
+ * entries once at the key set of the parents, where it was judged one key an evaluation, fenced in place, and read
+ * under a Memoize. qti-pie's ItemSessionControl, read per session under metis's sitting, reads the attempts in force at
+ * the place of the member its session's item is, a union and a fold the restriction reaching the session carries at the
+ * package alone: at the key set of the members its chain reads, never every member of the test. A row site of the chain
+ * (`sites`, share/sites.ts chainSites, the one decision the key analysis reads too) of a region a restriction walked
+ * into, or of one evaluated per outer row (cte-policy evaluatedPerRow), is read at its rows' values, fenced or at its
+ * key set, never from a set its statement computes once: the key analysis computes that set at its other reads' keys
+ * alone (share/keys.ts rowReading), so read there the site would find none of its own rows, and joined at each
+ * evaluation it is scanned whole. A region an occurrence of which the chain binds on no declared-key prefix has none:
+ * it is printed as its parts place it (match-region regionParts), its join PostgreSQL's, where the chain's steps fenced
+ * beside that occurrence read no fewer rows at any size held-drives reaches (a call of sixty-four sittings, the
+ * feedback beside the share sought per row either way).
  */
 const heldChain = (
 	cx: LowerContext,
@@ -856,18 +901,21 @@ const heldChain = (
 	const bound = (step: ChainStep): ReadonlyArray<string> =>
 		step.occurrence.bindings.flatMap((b) => (step.at.includes(b.column) ? [b.column] : []))
 	/**
-	 * Whether a step's bound columns hold one key for each evaluation of the region: each is a class fixed once for the
-	 * evaluation, or one a step of rank `key` before it binds, which reads one row.
+	 * Whether a step's key holds one value for each evaluation of the region: each class its bound columns bind and its
+	 * correlation reads of the region's rows (`correlationOf`) is fixed once for the evaluation, or one a step of rank
+	 * `key` before it binds, which reads one row.
 	 */
 	const oneKey = (step: ChainStep, before: ReadonlyArray<ChainStep>): boolean =>
-		step.occurrence.bindings.every(
-			(b) =>
-				!step.at.includes(b.column) ||
-				once.has(classOf(b.var)) ||
+		[
+			...step.occurrence.bindings.flatMap((b) => (step.at.includes(b.column) ? [b.var] : [])),
+			...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))
+		].every(
+			(v) =>
+				once.has(classOf(v)) ||
 				before.some(
 					(p) =>
 						p.bound.rank === "key" &&
-						p.occurrence.bindings.some((q) => classOf(q.var) === classOf(b.var))
+						p.occurrence.bindings.some((q) => classOf(q.var) === classOf(v))
 				)
 		)
 	/** Whether the restriction walked into a step's source holds every column the steps before it bind of it. */
@@ -877,10 +925,10 @@ const heldChain = (
 	}
 	/**
 	 * A step read at the key set of the rows before it over `keys` (its bound columns, or the prefix a stored step is
-	 * read at once a value, cte-policy chainPrefix), each key derived once: where its source reads the rows before it at
-	 * the key alone (`keyScope`); else fenced, read per row at the values the steps before it bind, a source whose
-	 * correlation reads a row of the region at a column the key holds no class of being that row's own rows, never one
-	 * key's, as is a step whose key binds no column.
+	 * read at once a value, cte-policy chainPrefix) and the classes its correlation reads of them, each key derived
+	 * once: where its source reads the rows before it at the key alone (`keyScope`); else fenced, read per row at the
+	 * values the steps before it bind, a source whose correlation reads a row of the region at a column the key holds no
+	 * class of being that row's own rows, never one key's, as is a step whose key set would hold no key.
 	 */
 	const atKeySet = (
 		s: ChainStep,
@@ -939,15 +987,17 @@ const heldChain = (
 }
 
 /**
- * The key set of a `keyset` step `o` (KeySet) at `bindings`, the columns of its source the steps before it bind, each
- * at the column of the first step before it that binds the same variable class, named a MATERIALIZED CTE of the
- * region's query (its body the DISTINCT of those columns over the rows before it, under PostgreSQL's equality, a key
- * set the site reads at and never delivers, chainedSelect), and its row site, the set of facts `s.*` (context.ts
+ * The key set of a `keyset` step `o` (KeySet) at `bindings`, its keys (KeyBinding), each at the column of the first
+ * step before it that binds its variable class, named a MATERIALIZED CTE of the region's query (its body the DISTINCT
+ * of those columns over the rows before it, under PostgreSQL's equality, a key set the site reads at and never
+ * delivers, chainedSelect), and its row site, the set of facts `s.*` and each correlated key `k.as` (context.ts
  * factSetCore) over `<the key set> AS k, LATERAL (<the source at k's columns and the restriction's values>) AS s`, the
  * source lowered at each key's values (`restrictedAt`), a union's arms and a fold's groups each at the key, derived
  * once for each key, in the scope of its key (`keyScope`): every row of the region its correlation reads is read at k,
- * so the site reads no row before it and stands beside them, never LATERAL to them; each column the key binds at its
- * key column, but one the restriction holds at one value, at that value alone (`siteEqualities`).
+ * so the site reads no row before it and stands beside them, never LATERAL to them; each column a bound key binds at
+ * its key column, but one the restriction holds at one value, at that value alone (`siteEqualities`). The key set holds
+ * each key once, so a source it derives (`readAt`) is read LATERAL again for each of its rows (LowerContext sourceAs),
+ * never once a value of what it reads of them, a cache no key could hit.
  */
 const keySetOf = (
 	cx: LowerContext,
@@ -979,32 +1029,44 @@ const keySetOf = (
 			held,
 			read: (_columnsOf, within) => {
 				const alias = cx.relationAlias(origin)
-				const at = keys.map((k) => ({ bound: k.bound, column: col(alias, k.as) }))
 				const equalities = siteEqualities(
 					held,
-					at.map((k) => ({ column: k.bound, value: equalTo(k.column) }))
+					keys.flatMap((k) =>
+						k.kind === "bound" ? [{ column: k.bound, value: equalTo(col(alias, k.as)) }] : []
+					)
 				)
 				const env = scope(
 					within,
-					at.map((k) => k.column)
+					keys.map((k) => col(alias, k.as))
 				)
 				const rows =
 					source.kind === "Base"
 						? fencedAt(cx, env, source, equalities)
-						: readAt(cx, env, source, equalities)
+						: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
 				const heading = cx.narrowing.heading(source)
-				return cx.wrapAs(
-					select(
-						factSetCore(
-							headingFacts(heading, rows.map),
-							[cteRefAs(name, alias), rows.item],
-							undefined
-						)
-					),
-					heading,
-					origin,
-					false
+				const carried = keys.flatMap((k) => (k.kind === "correlated" ? [k] : []))
+				const named = cx.freshColumns(
+					heading.map((c) => c.name),
+					origin
 				)
+				const columns = [...named.map((n) => n.column), ...carried.map((k) => k.as)]
+				const at = cx.relationAlias(origin)
+				const query = select(
+					factSetCore(
+						[
+							...headingFacts(heading, rows.map),
+							...carried.map((k) => ({ target: target(col(alias, k.as)), type: k.type }))
+						],
+						[cteRefAs(name, alias), rows.item],
+						undefined
+					)
+				)
+				return {
+					item: derived(namedQuery(query, columns), at, false),
+					alias: at,
+					columns,
+					map: namedMap(at, named)
+				}
 			}
 		}
 	}
@@ -1059,7 +1121,6 @@ const siteReads = (
 				held,
 				read: (columnsAt, scope) =>
 					readAt(
-						cx,
 						scope,
 						source,
 						siteEqualities(
@@ -1068,7 +1129,8 @@ const siteReads = (
 								column: c.column,
 								value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
 							}))
-						)
+						),
+						(node, at) => cx.sourcePerValue(node, at, true)
 					)
 			}
 			return [[o, read] as const]
@@ -1098,17 +1160,19 @@ const fencedAt = (
 }
 
 /**
- * `source` read at `equalities` in `scope`, LATERAL (`restrictedAt`), each node under it read at several reads held once
- * in its own query's WITH, where the values it reads of the rows before it are in scope, never in the region's.
+ * `source` read at `equalities` in `scope`, LATERAL as `lateral` reads it (`restrictedAt`): again for each row of a key
+ * set (keySetOf), which holds each key once, and once a value of what a fenced site reads of the rows before it
+ * (siteReads); each node under it read at several reads held once in its own query's WITH, where the values it reads
+ * of the rows before it are in scope, never in the region's.
  */
 const readAt = (
-	cx: LowerContext,
 	scope: Env,
 	source: RelNode,
-	equalities: ColumnEqualities
+	equalities: ColumnEqualities,
+	lateral: (node: RelNode, scope: Env) => InputSource
 ): InputSource => {
 	const own = freshCtes<RelNode>()
-	const rows = cx.sourcePerValue(source, restrictedAt(scope, source, equalities, own), true)
+	const rows = lateral(source, restrictedAt(scope, source, equalities, own))
 	const item = rows.item
 	if (item.kind !== "derived") {
 		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)
@@ -1370,7 +1434,9 @@ const chainedSelect = (
 	 * `holding`), every column of each item before it under a fresh column (`renames`, a column to the CTE's, a column
 	 * read through an earlier CTE moving on with it, so a second key set's rows read the first's columns where the second
 	 * CTE carries them), its terms the WHERE of the rows they bring in; and the step's key set, the DISTINCT of its key
-	 * columns over that CTE, each read at the step before it that binds it (`before`).
+	 * columns over that CTE, each read at the step before it that binds it (`before`), the step's rows joined back to
+	 * those rows at each correlated key its site carries, which no term of the region's states, as it binds no column at
+	 * one.
 	 */
 	const renames = new TupleMap<readonly [string, string], readonly [string, string]>()
 	/** A column a rename moves read under its new name, every other expression as it stands. */
@@ -1469,7 +1535,20 @@ const chainedSelect = (
 				)
 			})
 			from = [{ item: definedRefAs(heldCte, alias), alias, columns: heldCte.columns }]
-			pending = []
+			pending = keySet.keys.flatMap((k) =>
+				k.kind === "correlated"
+					? [
+							cx.equal(
+								k.type,
+								col(p.part.alias, k.as),
+								columnIn(
+									defined(before.get(k.occurrence), "a key column's step before its key set").map,
+									k.column
+								)
+							)
+						]
+					: []
+			)
 			pendingAmong = []
 		}
 		from.push({ item: itemOf(p, i), alias: p.part.alias, columns: p.part.columns })

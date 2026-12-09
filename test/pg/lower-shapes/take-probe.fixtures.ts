@@ -1,7 +1,8 @@
 /** What take-probe.test.ts reads: its schema, its reads and one case's run. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
@@ -328,6 +329,32 @@ const runRead = (
 	})
 
 /**
+ * The rows of `bound` at the relation parameter's rows `parents`, each beside each of its parent's k best children of
+ * Child, by score then id, as PostgreSQL's own take LATERAL to each row reads them: a second implementation, whose
+ * rows are text, in the order copy, id, parent, score.
+ */
+const boundModel = (
+	connection: CaseConnection,
+	installed: Installed,
+	parents: ReadonlyArray<{ readonly id: number; readonly copy: number }>,
+	k: TakeK
+) =>
+	connection.queryValues(
+		"SELECT w.copy::text, c.id::text, w.id::text, c.score::text FROM ROWS FROM (pg_catalog.unnest($1::int4[]), pg_catalog.unnest($2::int4[])) AS w(id, copy) " +
+			`CROSS JOIN LATERAL (SELECT x.id, x.score FROM ${namesOf(installed).table(Child)} AS x WHERE x.parent = w.id ORDER BY x.score DESC, x.id LIMIT ${String(k)}) AS c`,
+		[
+			`{${Arr.join(
+				Arr.map(parents, (p) => String(p.id)),
+				","
+			)}}`,
+			`{${Arr.join(
+				Arr.map(parents, (p) => String(p.copy)),
+				","
+			)}}`
+		]
+	)
+
+/**
  * A probe's case read (`runRead`) at the parents read: every other id of the first twice as many as `parents`, each
  * carried by `copies` rows, the parents in turn, so no row's parent is the one of the row before it but in a case of
  * one. The pages its scans of the children read are counted against n × (h + k + 1), n the distinct parents read, h the
@@ -335,7 +362,14 @@ const runRead = (
  * the cluster's bootstrap superuser, the one role pageinspect admits, its pages physical, so the case's uncommitted
  * rows' splits count), k the take: each parent's probe descends the index once, its h pages ending at the leaf of its
  * first entry; its k entries, contiguous in the index and fewer than a leaf holds, reach at most one leaf more; and its
- * k rows stand on k heap pages, whatever the relation's size.
+ * k rows stand on k heap pages, whatever the relation's size. Each take is read under no Memoize but a rule's of k = 3:
+ * an attachment's at each row of its parent keys' set, which holds each once (lower/optimize/cte-policy
+ * attachmentRead), and a rule's of at most one row (k = 1), a step of its region's chain by its empty key (cte-policy
+ * keyedRegionChain), at the key set of the parents its rows carry (lower/shapes/region keySetOf); a rule's of k = 3,
+ * which no key of its own binds there, is read where its region places it, LATERAL once a value of its parent
+ * (sql/ast.ts Lateral `perValue`), a Memoize between the rows and their takes. A take bound to the parameter's rows
+ * delivers each row beside its parent's k best children (`boundModel`): each parent's take, read once, joined back to
+ * every row carrying it.
  */
 export const runTakeProbe = (
 	installed: Installed,
@@ -349,23 +383,48 @@ export const runTakeProbe = (
 ) =>
 	Effect.gen(function* () {
 		const reading = formReads[c.form]
+		const parents = Array.from({ length: c.parents * c.copies }, (_, n) => ({
+			id: 2 * (n % c.parents) + 1,
+			copy: Math.floor(n / c.parents)
+		}))
 		const { read, plan, scans } = yield* runRead(
 			installed,
 			clone.connection,
 			c,
 			c.parents + c.others,
-			{
-				program: reading[c.k],
-				params: {
-					parents: Array.from({ length: c.parents * c.copies }, (_, n) => ({
-						id: 2 * (n % c.parents) + 1,
-						copy: Math.floor(n / c.parents)
-					}))
-				},
-				of: reading.of
-			},
+			{ program: reading[c.k], params: { parents }, of: reading.of },
 			k
 		)
+		const cached = Iterator.from(planNodes(plan))
+			.filter((n) => n.nodeType === "Memoize")
+			.toArray()
+		assert.ok(
+			cached.length === 0 || (c.form === "bound to a relation parameter's facts" && c.k === 3),
+			`${Formatter.format(c)}: the read reads its takes through ${String(cached.length)} Memoize nodes, where each is read once a parent\n${read.statement.sql}\n${outline(plan, 0)}`
+		)
+		if (c.form === "bound to a relation parameter's facts") {
+			const delivered = yield* clone.connection.queryValues(
+				read.statement.sql,
+				read.params({ parents })
+			)
+			const model = yield* boundModel(clone.connection, installed, parents, c.k)
+			const at = Arr.map(["copy", "id", "parent", "score"], (name) =>
+				defined(
+					Option.getOrUndefined(Arr.findFirstIndex(read.statement.heading, (h) => h.name === name)),
+					`the read's column ${name}`
+				)
+			)
+			assertThat(
+				Arr.map(delivered, (row) =>
+					Arr.join(
+						Arr.map(at, (j) => String(row[j])),
+						" "
+					)
+				),
+				multisetOf(Arr.map(model, (row) => Arr.join(Arr.map(row, String), " "))),
+				`${Formatter.format(c)}: the bound read's rows, each row of the parameter beside its parent's k best children\n${read.statement.sql}`
+			)
+		}
 		const schemaName = parsedSchemaName(installed.declared)
 		const indexes = [...new Set(Arr.flatMap(scans, (n) => Option.toArray(n.index)))]
 		const heights = yield* superuserClient(

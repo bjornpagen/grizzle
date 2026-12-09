@@ -104,7 +104,7 @@ export const perEvaluation = differentialProperty(
 					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:7.0.0.0.0.0.0.0.0.1.0"
 				),
 				reason:
-					"built by hand beside key-sets' rotating 0x9368d051 case 35: a chain's take of two rows per parent, which cannot lead the chain as a one-row take would, correlated to a column of the closed relation it leads with that its key set holds no class of, read per row (lower/shapes/region atKeySet), where read at its key set the optimized lowering would refuse it",
+					"built by hand beside key-sets' rotating 0x9368d051 case 35: a chain's take of two rows per parent, which cannot lead the chain as a one-row take would, correlated to a column of the closed relation it leads with that no variable is bound to, so its key set holds no class of it, read per row (lower/shapes/region keyScope), where read at its key set the optimized lowering would refuse it",
 				since: "2026-11-26"
 			},
 			{
@@ -143,9 +143,10 @@ export const perEvaluation = differentialProperty(
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original: "\treturn unheld\n\t\t? undefined\n\t\t: (scope, at) =>",
+				original:
+					"\treturn correlationOf(region, o).some((v) => v === undefined || keyOf(v) < 0)\n\t\t? undefined\n\t\t: (scope, at) =>",
 				replacement: "\treturn (scope: Env, at: ReadonlyArray<Expr>): Env =>",
-				why: "A source whose correlation reads a column of the region its key set holds no class of read at the key set all the same: the kept take's correlation reads the lead's p1 where only the key is in scope, and the optimized lowering refuses the query."
+				why: "A source whose correlation reads a column of the region its key set holds no class of read at the key set all the same: the kept take's correlation reads the lead's p1, which no variable is bound to, where only the key is in scope, and the optimized lowering refuses the query."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",

@@ -251,16 +251,16 @@ const sharedLateralReaderCase = (): QueryCase => {
 }
 
 /**
- * A region's chain led by a closed relation K0 (p0, p1), its second step a take of two rows per p0 of K1 (p0, p1),
- * correlated to the lead's p1 and bound at p0 to the lead's p0: a source the chain reads at the key set of the rows
- * before it (lower/shapes/region heldChain), whose correlation reads a column of the lead no class of its key, p0's,
- * holds. Two rows, not one: a take of one row has the empty key, so it would lead the chain (cte-policy) and no key set
- * would bind it. Its rows are each lead row's own, at its p1, never one key's, so the chain reads it per row, fenced
- * (atKeySet); read at its key set, its correlation would read the lead's p1 where only the key is in scope, and the
- * optimized lowering refuse the query ("a column ... of a node in scope"). Each lead row (a, b) keeps the first two K1
- * rows at p0 = b where its p0 is a: (1, 1) takes (1, 1) and (1, 3), (2, 2) takes (2, 1) and (2, 5), and (2, 1) takes
- * (1, 1) and (1, 3), whose p0 is no 2. Its schema
- * holds an empty R0 (k), which the query never reads: an installation has a relation.
+ * A region's chain led by a closed relation K0 (p0, p1), bound at p0 alone, its second step a take of two rows per p0 of
+ * K1 (p0, p1), correlated to the lead's p1, which no variable is bound to, and bound at p0 to the lead's p0: a source
+ * the chain reads at the key set of the rows before it (lower/shapes/region heldChain), whose correlation reads a column
+ * of the lead that is no class, so no key of its key set (keyBindings). Two rows, not one: a take of one row has the
+ * empty key, so it would lead the chain (cte-policy) and no key set would bind it. Its rows are each lead row's own, at
+ * its p1, never one key's, so the chain reads it per row, fenced (keyScope); read at its key set, its correlation would
+ * read the lead's p1 where only the key is in scope, and the optimized lowering refuse the query ("a column ... of a
+ * node in scope"). Each lead row (a, b) keeps the first two K1 rows at p0 = b where its p0 is a: (1, 1) takes (1, 1) and
+ * (1, 3), (2, 2) takes (2, 1) and (2, 5), and (2, 1) takes (1, 1) and (1, 3), whose p0 is no 2. Its schema holds an
+ * empty R0 (k), which the query never reads: an installation has a relation.
  */
 const unheldCorrelationCase = (): QueryCase =>
 	keptCase([[integers("R0", ["k"], ["k"]), []]], (q) => {
@@ -300,7 +300,7 @@ const unheldCorrelationCase = (): QueryCase =>
 			conservativeMeta
 		)
 		return q.region([
-			{ source: lead, bind: { p0: "p0", p1: "p1" }, constants: {} },
+			{ source: lead, bind: { p0: "p0" }, constants: {} },
 			{ source: taken, bind: { p0: "p0", p1: "taken" }, constants: {} }
 		])
 	})
