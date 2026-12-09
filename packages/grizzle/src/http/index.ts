@@ -7,10 +7,12 @@
 export {
 	type Attest,
 	type HttpConfig,
-	type HttpConfigFault,
+	type HttpConfigReason,
 	HttpConfigRefused,
 	type HttpHandler,
-	httpHandler
+	HttpSettingRefused,
+	httpHandler,
+	RouteServedTwice
 } from "#http/handler.ts"
 export { type NodeRequest, type NodeResponse, nodeListener } from "#http/node.ts"
 export { httpRoutes } from "#http/routes.ts"

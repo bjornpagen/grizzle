@@ -162,7 +162,7 @@ export const readServedRole = <R>(value: unknown): Result.Result<RoleAddress<R>,
 export const heldRole = <S>(
 	context: Context.Context<S>,
 	names: RoleNames
-): Result.Result<HeldRole, OpenError> =>
+): Result.Result<HeldRole, RoleOutsideLayers> =>
 	context.pipe(
 		Context.getOption(sessionsKey<S>(names.base, names.login)),
 		Option.flatMap((sessions) =>
@@ -171,18 +171,21 @@ export const heldRole = <S>(
 				(loaded) => ({ sessions, role: loaded })
 			)
 		),
-		Result.fromOption(
-			() =>
-				new OpenError({ reason: new RoleOutsideLayers({ role: names.role, login: names.login }) })
-		)
+		Result.fromOption(() => new RoleOutsideLayers({ role: names.role, login: names.login }))
 	)
 
-/** The role at `address`, among the layers the context holds, as its login's layer loaded it (heldRole). */
+/**
+ * The role at `address`, among the layers the context holds, as its login's layer loaded it (heldRole): one outside
+ * them is an OpenError at stage `role`.
+ */
 export const servedSessions = <R>(
 	address: RoleAddress<R>
 ): Effect.Effect<HeldRole, OpenError, DbLayerService<R>> =>
 	Effect.flatMap(Effect.context<DbLayerService<R>>(), (context) =>
-		Effect.fromResult(heldRole(context, address))
+		heldRole(context, address).pipe(
+			Result.mapError((reason) => new OpenError({ reason })),
+			Effect.fromResult
+		)
 	)
 
 /**

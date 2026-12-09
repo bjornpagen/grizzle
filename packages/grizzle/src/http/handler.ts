@@ -17,6 +17,7 @@ import { readHost, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
 	AttestationRefused,
+	type RoleOutsideLayers,
 	type SettingFault,
 	settingFaultText
 } from "#adapter/errors/failures.ts"
@@ -83,30 +84,37 @@ export type HttpConfig<Ls extends ReadonlyArray<AnyLogin>> = {
 		? AttestingConfig<Ls>
 		: UnattestedConfig)
 
+/** A setting of httpHandler's config no handler can use, `fault` the setting and the rule it breaks (SettingFault). */
+export class HttpSettingRefused extends Data.TaggedError("HttpSettingRefused")<{
+	readonly fault: SettingFault
+}> {
+	override get message(): string {
+		return settingFaultText(this.fault)
+	}
+}
+
+/** Two of httpHandler's logins give one route, `route`, which they share a name for. */
+export class RouteServedTwice extends Data.TaggedError("RouteServedTwice")<{
+	readonly route: HttpRoute
+}> {
+	override get message(): string {
+		return `two logins serve the route ${routeLine(this.route)}: serve each login of one name once`
+	}
+}
+
 /**
  * Why httpHandler refused its config, when it was built: a setting no handler can use (a value that is no served login,
  * a heartbeat outside its range, a key it does not know), a role of a login whose layer the context does not hold
- * (OpenError, RoleOutsideLayers), or two logins of one name, which give one route twice.
+ * (RoleOutsideLayers), or two logins of one name, which give one route twice.
  */
-export type HttpConfigFault =
-	| { readonly kind: "setting"; readonly fault: SettingFault }
-	| { readonly kind: "layer"; readonly error: OpenError }
-	| { readonly kind: "route"; readonly route: HttpRoute }
+export type HttpConfigReason = HttpSettingRefused | RoleOutsideLayers | RouteServedTwice
 
-/** httpHandler's config, refused when the handler is built (HttpConfigFault). */
+/** httpHandler's config, refused when the handler is built, for its `reason` (HttpConfigReason). */
 export class HttpConfigRefused extends Data.TaggedError("HttpConfigRefused")<{
-	readonly reason: HttpConfigFault
+	readonly reason: HttpConfigReason
 }> {
 	override get message(): string {
-		const reason = this.reason
-		switch (reason.kind) {
-			case "setting":
-				return settingFaultText(reason.fault)
-			case "layer":
-				return reason.error.message
-			case "route":
-				return `two logins serve the route ${routeLine(reason.route)}: serve each login of one name once`
-		}
+		return this.reason.message
 	}
 }
 
@@ -120,7 +128,7 @@ const httpSettings: ReadonlyArray<string> = ["logins", "heartbeatMs", "attest"]
 const typedSettings: ReadonlySet<string> = new Set(["logins", "attest"])
 
 const refusedSetting = (fault: SettingFault): HttpConfigRefused =>
-	new HttpConfigRefused({ reason: { kind: "setting", fault } })
+	new HttpConfigRefused({ reason: new HttpSettingRefused({ fault }) })
 
 /**
  * A handler's config read: its logins, each as a config reads a served login, its heartbeat's interval, and its attest,
@@ -238,7 +246,7 @@ const wireOptions: WireOptions = {
 /**
  * The roles of a login as its layer among `context`'s loaded them, by the names its served file gives them, each
  * member with its slots' encoders built from its wire: a role of a login whose layer the context does not hold is
- * refused with its OpenError (RoleOutsideLayers).
+ * refused as RoleOutsideLayers.
  */
 const servedRoles = <S>(
 	context: Context.Context<S>,
@@ -261,7 +269,7 @@ const servedRoles = <S>(
 				)
 			)
 		),
-		(error) => new HttpConfigRefused({ reason: { kind: "layer", error } })
+		(reason) => new HttpConfigRefused({ reason })
 	)
 
 /**
@@ -609,7 +617,9 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 		)
 		const logins = yield* Effect.fromResult(openingOf(read, loaded))
 		const table = yield* routeTable(logins).pipe(
-			Result.mapError((route) => new HttpConfigRefused({ reason: { kind: "route", route } })),
+			Result.mapError(
+				(route) => new HttpConfigRefused({ reason: new RouteServedTwice({ route }) })
+			),
 			Effect.fromResult
 		)
 		return (request: Request): HttpAnswer => {

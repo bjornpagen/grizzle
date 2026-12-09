@@ -79,7 +79,7 @@ export const httpHandlerBuildsAHeartbeatANodeTimerKeepsAndRefusesAnyOtherNamingH
 						const error = Exit.findErrorOption(built)
 						assert.ok(error._tag === "Some", "the refusal is a typed failure")
 						const reason = error.value.reason
-						assertVariant(reason, "kind", "setting", "a setting's refusal")
+						assertVariant(reason, "_tag", "HttpSettingRefused", "a setting's refusal")
 						assert.deepEqual(
 							reason.fault.setting,
 							["HttpConfig", "heartbeatMs"],
