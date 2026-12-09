@@ -4,7 +4,7 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import { installationRoles, type UninstallReport, uninstall } from "#adapter/migrate/uninstall.ts"
-import type { CommandLine } from "#cli/args.ts"
+import type { DeployCommand } from "#cli/args.ts"
 import { committedInstallations } from "#cli/committed.ts"
 import type { ResolvedConfig } from "#cli/config.ts"
 import { migrationConnection } from "#cli/connection.ts"
@@ -105,15 +105,6 @@ export interface DriftReport {
 	readonly schema: string
 	readonly fingerprint: string
 }
-
-/**
- * A command that reads only the committed files: `grizzle names`, and the commands that connect, `grizzle migrate`,
- * `grizzle drift`, `grizzle roles` and `grizzle uninstall`.
- */
-export type DeployCommand = Extract<
-	Extract<CommandLine, { readonly kind: "run" }>["command"],
-	{ readonly kind: "names" | "migrate" | "drift" | "roles" | "uninstall" }
->
 
 /**
  * A command over the committed files alone, `config`'s: it never imports the configuration's installations, so it

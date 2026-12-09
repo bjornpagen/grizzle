@@ -110,9 +110,9 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 			},
 			{
 				file: "packages/grizzle/src/cli/run.ts",
-				original: "\tconst file = path.resolve(cwd, line.config)\n",
+				original: "\tconst file = path.resolve(cwd, given)\n",
 				replacement:
-					"\tconst file = yield* Effect.orElseSucceed((yield* FileSystem.FileSystem).realPath(path.resolve(cwd, line.config)), () => path.resolve(cwd, line.config))\n",
+					"\tconst file = yield* Effect.orElseSucceed((yield* FileSystem.FileSystem).realPath(path.resolve(cwd, given)), () => path.resolve(cwd, given))\n",
 				why: "The configuration file's real path resolved by grizzle again, beside the loader's: a status read of every directory above the project, none of which the roster names."
 			}
 		]

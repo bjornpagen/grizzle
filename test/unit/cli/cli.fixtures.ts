@@ -277,7 +277,9 @@ export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArr
 /** What the parser must read a line of the grammar as. */
 export const meaningOf = (line: GrammarLine): CommandLine => {
 	if (!isDraftingLine(line)) {
-		return { kind: "run", config: line.config, command: { kind: line.command }, phases: false }
+		return line.command === "check"
+			? { kind: "compile", config: line.config, command: { kind: "check" }, phases: false }
+			: { kind: "deploy", config: line.config, command: { kind: line.command } }
 	}
 	const mode: GenerateMode =
 		line.mode.kind === "custom"
@@ -287,17 +289,13 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 					naming: Option.match(line.mode.name, {
 						onNone: (): FolderNaming => ({ kind: "derived" }),
 						onSome: (name): FolderNaming => ({ kind: "named", name })
-					})
+					}),
+					declared: noDeclarations
 				}
 	return {
-		kind: "run",
+		kind: "compile",
 		config: line.config,
-		command: {
-			kind: line.command,
-			mode,
-			schema: line.schema,
-			declared: noDeclarations
-		},
+		command: { kind: line.command, mode, schema: line.schema },
 		phases: false
 	}
 }

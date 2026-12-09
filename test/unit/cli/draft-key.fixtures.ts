@@ -282,9 +282,8 @@ const treeAt = (base: string) =>
 		}
 		const context: DraftContext = {
 			request: {
-				mode: { kind: "draft", naming: { kind: "derived" } },
-				schema: Option.none(),
-				declared: noDeclarations
+				mode: { kind: "draft", naming: { kind: "derived" }, declared: noDeclarations },
+				schema: Option.none()
 			},
 			config: `${project}/grizzle.config.ts`,
 			closure: [`${project}/grizzle.config.ts`, `${project}/${schemaModule}`],
@@ -310,7 +309,8 @@ const changedTree = (context: DraftContext, d: Changed) =>
 						...context.request,
 						mode: {
 							kind: "draft",
-							naming: { kind: "named", name: defined(parseMigrationName(`v${d.which}`), "a name") }
+							naming: { kind: "named", name: defined(parseMigrationName(`v${d.which}`), "a name") },
+							declared: noDeclarations
 						}
 					}
 				} satisfies DraftContext

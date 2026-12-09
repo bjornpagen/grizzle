@@ -47,50 +47,55 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  * generate's, take any but `--phases`, which check takes too. `--help` (or `-h`, anywhere, or no argument) prints the
  * usage. Anything else is a usage error.
  *
- * What generate makes: the next migration drafted from the schemas' change, named `--name` or after the change; or an
- * empty custom folder for data steps, named `--name`.
+ * What generate makes: the next migration drafted from the schemas' change, named `--name` or after the change, under
+ * the renames, drops and data steps' writes `--rename`, `--drop` and `--writes` declare; or an empty custom folder for
+ * data steps, named `--name`, which drafts nothing and so declares nothing.
  */
 export type GenerateMode =
-	| { readonly kind: "draft"; readonly naming: FolderNaming }
+	| { readonly kind: "draft"; readonly naming: FolderNaming; readonly declared: Declarations }
 	| { readonly kind: "custom"; readonly name: MigrationName }
 
 /**
- * What generate's flags ask it to draft, but `--phases`: what it makes, the schema it drafts, and the declared renames
- * and drops; `grizzle draft-key` takes the same flags, and digests the inputs of the draft they ask for
- * (draft-inputs.ts).
+ * What generate's flags ask it to draft, but `--phases`: what it makes, with what a draft declares, and the schema it
+ * drafts; `grizzle draft-key` takes the same flags, and digests the inputs of the draft they ask for (draft-inputs.ts).
  */
 export interface DraftRequest {
 	readonly mode: GenerateMode
 	/** `--schema`: a declared schema name or PostgreSQL schema identifier, or none for every configured one. */
 	readonly schema: Option.Option<string>
-	/** `--rename`, `--drop` and `--writes`: the draft's declared renames, drops and data steps' writes, none for a custom
-	 * migration. */
-	readonly declared: Declarations
 }
 
-/** What a command does with the configuration it reads, its kind the command's own name (errors.ts CommandName). */
-type Command =
+/**
+ * A command that compiles the configuration's installations, its kind the command's own name (errors.ts CommandName):
+ * `grizzle generate`, `grizzle draft-key` and `grizzle check`.
+ */
+export type CompileCommand =
 	| ({ readonly kind: "generate" } & DraftRequest)
 	| ({ readonly kind: "draft-key" } & DraftRequest)
 	| { readonly kind: "check" }
-	| { readonly kind: "migrate" }
-	| { readonly kind: "drift" }
-	| { readonly kind: "names" }
-	| { readonly kind: "roles" }
-	| { readonly kind: "uninstall" }
 
 /**
- * A command line: the usage, or a command over the configuration file it names, as given, and whether its phases are
- * reported (`--phases`, which only generate and check take).
+ * A command over the committed files alone: `grizzle names`, and the commands that connect, `grizzle migrate`,
+ * `grizzle drift`, `grizzle roles` and `grizzle uninstall`.
+ */
+export type DeployCommand = {
+	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
+}
+
+/**
+ * A command line: the usage; a command that compiles, over the configuration file it names, as given, and whether its
+ * phases are reported (`--phases`, which only these take); or a command over the committed files alone, which reports
+ * none.
  */
 export type CommandLine =
 	| { readonly kind: "help" }
 	| {
-			readonly kind: "run"
+			readonly kind: "compile"
 			readonly config: string
-			readonly command: Command
+			readonly command: CompileCommand
 			readonly phases: boolean
 	  }
+	| { readonly kind: "deploy"; readonly config: string; readonly command: DeployCommand }
 
 /** The refusal of a command line that does not parse, for `fault`. */
 const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliError> =>
@@ -98,9 +103,6 @@ const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliEr
 
 /** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
 type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
-
-/** The commands besides, each over its configuration alone. */
-type PlainCommand = Exclude<CommandName, DraftingCommand>
 
 /**
  * A command's arguments as they read: its configuration file, and each of generate's flags as given: whether a switch
@@ -189,48 +191,59 @@ const scan = (
 	})
 }
 
+/** Whether a scan gives any declaration, `--rename`, `--drop` or `--writes`, which only a draft takes. */
+const declares = (scanned: Scanned): boolean =>
+	Arr.some(["rename", "drop", "writes"] as const, (flag) => scanned.repeated[flag].length > 0)
+
 /**
- * What generate makes, by `--custom` and `--name`: a draft named after its change, a draft or custom folder named by a
- * name of a folder name's shape, or the refusal of a custom folder without a name or of a name of no folder's shape.
+ * The declarations `--rename`, `--drop` and `--writes` give a draft, read (renames.ts parseDeclarations): none when none
+ * is given.
  */
-const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> => {
-	const custom = scanned.switches.custom
-	return Option.match(scanned.values.name, {
-		onNone: () =>
-			custom
-				? malformed({ kind: "unnamedCustom" })
-				: Result.succeed({ kind: "draft", naming: { kind: "derived" } }),
-		onSome: (name) => {
-			const parsed = parseMigrationName(name)
-			if (parsed === undefined) {
-				return Result.fail(cliError(new MigrationNameRefused({ migration: name })))
-			}
-			return Result.succeed(
-				custom
-					? { kind: "custom", name: parsed }
-					: { kind: "draft", naming: { kind: "named", name: parsed } }
-			)
-		}
-	})
+const declaredOf = (scanned: Scanned): Result.Result<Declarations, CliError> => {
+	const { rename: renames, drop: drops, writes } = scanned.repeated
+	return declares(scanned)
+		? Result.mapError(parseDeclarations(renames, drops, writes), cliError)
+		: Result.succeed(noDeclarations)
 }
 
 /**
- * The declarations `--rename`, `--drop` and `--writes` give, read (renames.ts parseDeclarations): none when none is
- * given, and the refusal of any beside `--custom`, whose folder drafts nothing.
+ * What generate makes, by `--custom` and `--name`: a draft named after its change or by a name of a folder name's
+ * shape, under its declarations (declaredOf); or a custom folder named by one, which declares nothing. Refused: a name
+ * of no folder name's shape, a custom folder without a name, and a declaration beside `--custom`, whose folder drafts
+ * nothing.
  */
-const declaredOf = (
-	scanned: Scanned,
-	mode: GenerateMode
-): Result.Result<Declarations, CliError> => {
-	const { rename: renames, drop: drops, writes } = scanned.repeated
-	if (renames.length === 0 && drops.length === 0 && writes.length === 0) {
-		return Result.succeed(noDeclarations)
-	}
-	if (mode.kind === "custom") {
-		return Result.fail(cliError(new DeclarationRefused({ fault: { kind: "custom" } })))
-	}
-	return Result.mapError(parseDeclarations(renames, drops, writes), cliError)
-}
+const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> =>
+	Result.flatMap(nameOf(scanned), (name): Result.Result<GenerateMode, CliError> => {
+		if (!scanned.switches.custom) {
+			const naming: FolderNaming = Option.match(name, {
+				onNone: () => ({ kind: "derived" }),
+				onSome: (parsed) => ({ kind: "named", name: parsed })
+			})
+			return Result.map(declaredOf(scanned), (declared): GenerateMode => ({
+				kind: "draft",
+				naming,
+				declared
+			}))
+		}
+		if (Option.isNone(name)) {
+			return malformed({ kind: "unnamedCustom" })
+		}
+		return declares(scanned)
+			? Result.fail(cliError(new DeclarationRefused({ fault: { kind: "custom" } })))
+			: Result.succeed({ kind: "custom", name: name.value })
+	})
+
+/** `--name`, read as a folder's name (folder.ts parseMigrationName), or none; refused where it is of no such shape. */
+const nameOf = (scanned: Scanned): Result.Result<Option.Option<MigrationName>, CliError> =>
+	Option.match(scanned.values.name, {
+		onNone: () => Result.succeed(Option.none()),
+		onSome: (name) => {
+			const parsed = parseMigrationName(name)
+			return parsed === undefined
+				? Result.fail(cliError(new MigrationNameRefused({ migration: name })))
+				: Result.succeed(Option.some(parsed))
+		}
+	})
 
 /** A command that drafts, generate or draft-key, over the request generate's flags make (DraftRequest). */
 const parseDrafting = (
@@ -238,26 +251,32 @@ const parseDrafting = (
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.flatMap(scan(command, rest), (scanned) =>
-		Result.flatMap(modeOf(scanned), (mode) =>
-			Result.map(declaredOf(scanned, mode), (declared): CommandLine => ({
-				kind: "run",
-				config: scanned.config,
-				command: { kind: command, mode, schema: scanned.values.schema, declared },
-				phases: scanned.switches.phases
-			}))
-		)
+		Result.map(modeOf(scanned), (mode): CommandLine => ({
+			kind: "compile",
+			config: scanned.config,
+			command: { kind: command, mode, schema: scanned.values.schema },
+			phases: scanned.switches.phases
+		}))
 	)
 
-/** A command over its configuration alone, with `--phases` where it takes it (check). */
-const parsePlain = (
-	command: PlainCommand,
+/** `grizzle check`, which compiles, over its configuration alone, with `--phases` where it is given. */
+const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, CliError> =>
+	Result.map(scan("check", rest), (scanned): CommandLine => ({
+		kind: "compile",
+		config: scanned.config,
+		command: { kind: "check" },
+		phases: scanned.switches.phases
+	}))
+
+/** A command over the committed files alone, which takes no flag (errors.ts commandFlags). */
+const parseDeploy = (
+	command: DeployCommand["kind"],
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
-		kind: "run",
+		kind: "deploy",
 		config: scanned.config,
-		command: { kind: command },
-		phases: scanned.switches.phases
+		command: { kind: command }
 	}))
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */
@@ -266,12 +285,12 @@ const parsers: {
 } = {
 	generate: (rest) => parseDrafting("generate", rest),
 	"draft-key": (rest) => parseDrafting("draft-key", rest),
-	check: (rest) => parsePlain("check", rest),
-	migrate: (rest) => parsePlain("migrate", rest),
-	drift: (rest) => parsePlain("drift", rest),
-	names: (rest) => parsePlain("names", rest),
-	roles: (rest) => parsePlain("roles", rest),
-	uninstall: (rest) => parsePlain("uninstall", rest)
+	check: parseCheck,
+	migrate: (rest) => parseDeploy("migrate", rest),
+	drift: (rest) => parseDeploy("drift", rest),
+	names: (rest) => parseDeploy("names", rest),
+	roles: (rest) => parseDeploy("roles", rest),
+	uninstall: (rest) => parseDeploy("uninstall", rest)
 }
 
 /**

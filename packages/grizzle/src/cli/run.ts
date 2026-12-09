@@ -1,8 +1,13 @@
 import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
 import type { MigrateError, MigrateOutcome, MigrationPlace } from "#adapter/migrate/errors.ts"
-import { type CommandLine, parseArgs } from "#cli/args.ts"
-import { type ConfigFile, readsNothingGenerated, resolveConfig } from "#cli/config.ts"
+import { parseArgs } from "#cli/args.ts"
+import {
+	type ConfigFile,
+	readsNothingGenerated,
+	type ResolvedConfig,
+	resolveConfig
+} from "#cli/config.ts"
 import type { CliError } from "#cli/errors.ts"
 import { type PhaseMeter, phasedEffect, phaseRun } from "#cli/phases.ts"
 import { cliFix, migrateFix } from "#cli/refusals.ts"
@@ -19,6 +24,7 @@ import {
 } from "#cli/report.ts"
 import { helpText } from "#cli/usage.ts"
 import type { Phases } from "#compiler/plan/common.ts"
+import { silentPhases } from "#compiler/plan/migrate.ts"
 
 /** A refusal of the command line, and its reason's fix beneath it where the reason states none of its own (cliFix). */
 const renderCliError = (e: CliError): ReadonlyArray<string> => {
@@ -171,32 +177,55 @@ const program = Effect.fn("program")(function* (
 		return yield* parsed.failure
 	}
 	const line = parsed.success
-	if (line.kind === "help") {
-		return ran(exitCodes.ok, [helpText], [])
+	switch (line.kind) {
+		case "help":
+			return ran(exitCodes.ok, [helpText], [])
+		case "compile": {
+			const run = phaseRun(meter, line.phases)
+			const command = line.command
+			return yield* Effect.ensuring(
+				Effect.flatMap(configAt(line.config, cwd, load, run.phases), ({ loaded, config }) =>
+					Effect.flatMap(
+						Effect.promise(() => import("#cli/compile-commands.ts")),
+						(m) => m.compileCommand(command, loaded, config, cwd, node, run.phases)
+					)
+				),
+				Effect.sync(run.done)
+			)
+		}
+		case "deploy": {
+			const command = line.command
+			return yield* Effect.flatMap(configAt(line.config, cwd, load, silentPhases), ({ config }) =>
+				Effect.flatMap(
+					Effect.promise(() => import("#cli/migrate.ts")),
+					(m) => m.deployCommand(command, config, cwd)
+				)
+			)
+		}
 	}
-	const run = phaseRun(meter, line.phases)
-	return yield* Effect.ensuring(
-		commandRan(line, cwd, node, load, run.phases),
-		Effect.sync(run.done)
-	)
 })
 
 /**
- * The command a command line runs, over the configuration file it names, its phases reported to `phases`: the file as
+ * The configuration file a command line names, `given`, loaded and resolved, its phase reported to `phases`: the file as
  * `load` names it (ConfigFile `file`), by its real path, every symbolic link resolved, as the runtime names the modules
  * its import loads, so its directory, the project root, is the one every path from it is read against (core/loc.ts
  * projectPath): a module of its closure in a draft's key, and the call site the shell shows beside a builder's refusal.
+ * A command that compiles imports the compiler (compile-commands.ts), and a command over the committed files alone
+ * never does (migrate.ts).
  */
-const commandRan = Effect.fn("commandRan")(function* (
-	line: Extract<CommandLine, { readonly kind: "run" }>,
+const configAt = Effect.fn("configAt")(function* (
+	given: string,
 	cwd: string,
-	node: string,
 	load: ConfigLoader,
 	phases: Phases
-): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	{ readonly loaded: ConfigFile; readonly config: ResolvedConfig },
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> {
 	const path = yield* Path.Path
-	const file = path.resolve(cwd, line.config)
-	const { loaded, config } = yield* phasedEffect(
+	const file = path.resolve(cwd, given)
+	return yield* phasedEffect(
 		phases,
 		{ name: "config", of: [] },
 		Effect.flatMap(load(file), (imported) =>
@@ -208,25 +237,6 @@ const commandRan = Effect.fn("commandRan")(function* (
 			)
 		)
 	)
-	const command = line.command
-	switch (command.kind) {
-		case "draft-key":
-		case "check":
-		case "generate":
-			return yield* Effect.flatMap(
-				Effect.promise(() => import("#cli/compile-commands.ts")),
-				(m) => m.compileCommand(command, loaded, config, cwd, node, phases)
-			)
-		case "names":
-		case "migrate":
-		case "drift":
-		case "roles":
-		case "uninstall":
-			return yield* Effect.flatMap(
-				Effect.promise(() => import("#cli/migrate.ts")),
-				(m) => m.deployCommand(command, config, cwd)
-			)
-	}
 })
 
 /** The report of a command line the runtime refused: a usage error, any other CLI refusal, or a migrate or drift. */

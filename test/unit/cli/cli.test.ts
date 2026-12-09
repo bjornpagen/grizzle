@@ -132,9 +132,9 @@ export const theCommandLineGeneratedReadsEveryLineOfTheGrammarAsExactlyWhatItSay
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/args.ts",
-				original: "\tif (renames.length === 0 && drops.length === 0 && writes.length === 0) {",
-				replacement: "\tif (renames.length === 0 && drops.length !== 0 && writes.length === 0) {",
-				why: "Operator mutant (comparison) at packages/grizzle/src/cli/args.ts:250 in declaredOf: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original: "(flag) => scanned.repeated[flag].length > 0)",
+				replacement: "(flag) => scanned.repeated[flag].length >= 0)",
+				why: "Operator mutant (comparison) in args.ts declares, once declaredOf's `drops.length === 0` (lane CATCH, grizzle 0baff5d6): a line that gives no --rename, --drop or --writes declares, so a custom migration is refused for declarations it never gave; the property fails."
 			}
 		]
 	})

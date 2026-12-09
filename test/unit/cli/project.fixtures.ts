@@ -48,7 +48,11 @@ import type { refusalText } from "#cli/refusals.ts"
 import { formatTimestamp } from "#cli/timestamp.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import {
+	type AbandonedSchema,
+	type Declarations,
+	noDeclarations
+} from "#compiler/deploy/diff/plan.ts"
 import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type FolderNaming,
@@ -1208,10 +1212,11 @@ const runGenerate = (
 		}
 		yield* confirmFolders(r, after)
 		const declared = succeeded(parseArgs(argv), "the command line")
-		const declarations =
-			declared.kind === "run" && declared.command.kind === "generate"
-				? declared.command.declared
+		const mode =
+			declared.kind === "compile" && declared.command.kind === "generate"
+				? declared.command.mode
 				: assert.fail("a generate command line")
+		const declarations = mode.kind === "draft" ? mode.declared : noDeclarations
 		if (declarations.renames.length + declarations.drops.length > 0) {
 			r.c.note("renames and drops declared")
 		}

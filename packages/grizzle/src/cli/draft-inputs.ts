@@ -157,14 +157,22 @@ const fileItem = (
  */
 const requestJson = (request: DraftRequest): Json => {
 	const mode = request.mode
-	return {
-		mode: mode.kind,
-		name:
-			mode.kind === "custom" ? mode.name : mode.naming.kind === "named" ? mode.naming.name : null,
-		schema: Option.getOrNull(request.schema),
-		renames: Arr.map(request.declared.renames, (r) => [namedSpelling(r.from), namedSpelling(r.to)]),
-		drops: Arr.map(request.declared.drops, namedSpelling),
-		writes: Arr.map(request.declared.writes, (w) => [w.relation, ...w.fields])
+	const schema = Option.getOrNull(request.schema)
+	switch (mode.kind) {
+		case "custom":
+			return { mode: mode.kind, name: mode.name, schema, renames: [], drops: [], writes: [] }
+		case "draft":
+			return {
+				mode: mode.kind,
+				name: mode.naming.kind === "named" ? mode.naming.name : null,
+				schema,
+				renames: Arr.map(mode.declared.renames, (r) => [
+					namedSpelling(r.from),
+					namedSpelling(r.to)
+				]),
+				drops: Arr.map(mode.declared.drops, namedSpelling),
+				writes: Arr.map(mode.declared.writes, (w) => [w.relation, ...w.fields])
+			}
 	}
 }
 

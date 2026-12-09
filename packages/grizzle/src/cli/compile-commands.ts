@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, type FileSystem, Option, Path } from "effect"
-import type { CommandLine } from "#cli/args.ts"
+import type { CompileCommand } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import { type ConfigFile, readsNothingGenerated, type ResolvedConfig } from "#cli/config.ts"
 import { draftKey, grizzleCheckout } from "#cli/draft-inputs.ts"
@@ -17,12 +17,6 @@ import { refusalText } from "#cli/refusals.ts"
 import { exitCodes, type Ran, ran } from "#cli/report.ts"
 import type { Phases } from "#compiler/plan/common.ts"
 import { metaFileName } from "#compiler/plan/migration.ts"
-
-/** A command that compiles the configuration's installations: `grizzle draft-key`, `grizzle check` and `grizzle generate`. */
-export type CompileCommand = Extract<
-	Extract<CommandLine, { readonly kind: "run" }>["command"],
-	{ readonly kind: "draft-key" | "check" | "generate" }
->
 
 /**
  * A command that compiles, over the configuration `config` its file `loaded` resolved to: its installations imported
@@ -72,7 +66,6 @@ export const compileCommand = Effect.fn("compileCommand")(function* (
 			const reports = yield* generateMigrations(installed, {
 				mode: command.mode,
 				schemas: yield* Effect.fromResult(chosenSchemas(installed, command)),
-				declared: command.declared,
 				phases
 			})
 			return ran(

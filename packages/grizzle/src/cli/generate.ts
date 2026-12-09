@@ -134,15 +134,13 @@ import {
 
 /**
  * A generate the command line asks for, read against the configuration as the command starts (chosenSchemas): what
- * it makes, the configured schemas it drafts, in configured order, the declared renames and drops, and where its
- * phases are reported.
+ * it makes, a draft with its declared renames, drops and writes, the configured schemas it drafts, in configured
+ * order, and where its phases are reported.
  */
 interface GenerateOptions {
 	readonly mode: GenerateMode
 	/** The configured schemas the draft applies to: the one `--schema` names, or every one (chosenSchemas). */
 	readonly schemas: Arr.NonEmptyReadonlyArray<ConfiguredSchema>
-	/** The draft's declared renames and drops (renames.ts), each the one chosen schema's. */
-	readonly declared: Declarations
 	/** What the run's phases are reported to (`--phases`), or silentPhases. */
 	readonly phases: Phases
 }
@@ -258,12 +256,20 @@ export const chosenSchemas = (
 						}
 					)
 				: refuseChoice({ kind: "single" }),
-		onNone: () =>
-			several && request.mode.kind === "custom"
-				? refuseChoice({ kind: "unchosen", by: "custom", schemas })
-				: several && declares(request.declared)
-					? refuseChoice({ kind: "unchosen", by: "declarations", schemas })
-					: Result.succeed(config.schemas)
+		onNone: () => {
+			const mode = request.mode
+			if (!several) {
+				return Result.succeed(config.schemas)
+			}
+			switch (mode.kind) {
+				case "custom":
+					return refuseChoice({ kind: "unchosen", by: "custom", schemas })
+				case "draft":
+					return declares(mode.declared)
+						? refuseChoice({ kind: "unchosen", by: "declarations", schemas })
+						: Result.succeed(config.schemas)
+			}
+		}
 	})
 }
 
@@ -1387,7 +1393,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 			compiled,
 			previous,
 			previous.kind === "empty" ? abandoned : [],
-			options.declared,
+			mode.declared,
 			options.phases
 		),
 		stagedOver(schema, compiled, staging, logins, mode.naming, next, options.phases)
