@@ -1,7 +1,7 @@
 import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
-import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
+import type { DeliveredPart, PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { type AttachedTree, mapTree, type StatementTree } from "#compiler/runtime/lower/tree.ts"
 import { labeledStatements, type StructuralDifference } from "#test/support/oracle/compare.ts"
 import { defaultGenConfig, type QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -17,7 +17,7 @@ import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen
 import { rootedCaseGen } from "#test/support/oracle/mutants/cases.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
-import { reference, type SentProgram } from "#test/support/oracle/runner.ts"
+import { reference } from "#test/support/oracle/runner.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
@@ -53,10 +53,10 @@ export const planted = "planted"
 
 /** The program with the attached tree labelled `target` replaced by `replace` of it: none drops it. */
 const editAttached = (
-	program: SentProgram,
+	program: PartedStatement,
 	target: string,
 	replace: (tree: AttachedTree<DeliveredPart>) => ReadonlyArray<AttachedTree<DeliveredPart>>
-): SentProgram => {
+): PartedStatement => {
 	const labels = Arr.map(labeledStatements(program.roots), (l) => l.label)
 	let at = 0
 	const attached = (
@@ -80,7 +80,7 @@ const editAttached = (
 
 /** A plant: the program the planted lowering delivers, and the structural differences the comparison must report. */
 interface Plant {
-	readonly program: SentProgram
+	readonly program: PartedStatement
 	readonly expected: ReadonlyArray<StructuralDifference>
 }
 
@@ -93,7 +93,7 @@ export type Offered = readonly [PlantFeature, Plant]
  * target.
  */
 const plantIn = (
-	program: SentProgram,
+	program: PartedStatement,
 	fault: StructureFault,
 	pick: number
 ): Option.Option<Plant> => {
@@ -183,7 +183,7 @@ const plantIn = (
  * The plant of `fault` in `program`, `pick` choosing its target: the program unchanged, whose comparison reports no
  * difference, where the fault is none or the program offers it no target.
  */
-export const plantOf = (program: SentProgram, fault: PlantFeature, pick: number): Offered => {
+export const plantOf = (program: PartedStatement, fault: PlantFeature, pick: number): Offered => {
 	const unchanged: Offered = ["no fault", { program, expected: [] }]
 	return fault === "no fault"
 		? unchanged

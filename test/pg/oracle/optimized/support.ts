@@ -18,9 +18,9 @@ import { checkerEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
 	conservativeInput,
-	type ConservativeParamSlot,
 	type ConservativeProgram,
 	type ConservativeStatement,
+	type DeclaredParamSlot,
 	flight
 } from "#compiler/lower/conservative/types.ts"
 import type { PartDivision } from "#compiler/lower/parts.ts"
@@ -37,7 +37,7 @@ import {
 	type OptimizedProgram,
 	optimizedInput
 } from "#compiler/lower/optimize/pipeline.ts"
-import type { DeliveredPart, SentStatement } from "#compiler/lower/shapes/index.ts"
+import type { DeliveredPart, PartedStatement, SentStatement } from "#compiler/lower/shapes/index.ts"
 import { type FusedAttachment, fusedElement } from "#compiler/runtime/lower/fused.ts"
 
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
@@ -77,9 +77,9 @@ import {
 	caseInstallation,
 	factSet,
 	type Lowering,
+	type NoParamValue,
 	printOracleCase,
 	PropertyFailed,
-	type SentProgram,
 	sentRows,
 	slotValue
 } from "#test/support/oracle/runner.ts"
@@ -183,23 +183,21 @@ export interface Executed {
 	readonly rows: ReadonlyArray<ReadonlyArray<RawRow>>
 }
 
+/** What fills a declared parameter's placeholder (runner.ts slotValue): its text, or the value its case lacks. */
+type Fill = (slot: DeclaredParamSlot) => Result.Result<string, NoParamValue>
+
 /** The values of a statement's placeholders, each filled by `fill`; a slot with none fails at `at`. */
 const placeholders = (
-	statement: { readonly params: ReadonlyArray<ConservativeParamSlot> },
+	statement: { readonly params: ReadonlyArray<DeclaredParamSlot> },
 	at: string,
 	name: string,
-	fill: (slot: ConservativeParamSlot) => string | undefined
-): Effect.Effect<ReadonlyArray<string>, DifferentialFailure> => {
-	const params: Array<string> = []
-	for (const slot of statement.params) {
-		const value = fill(slot)
-		if (value === undefined) {
-			return Effect.fail(failure("execute", name, `${at}: no value for a ${slot.kind} placeholder`))
-		}
-		params.push(value)
-	}
-	return Effect.succeed(params)
-}
+	fill: Fill
+): Effect.Effect<ReadonlyArray<string>, DifferentialFailure> =>
+	Effect.fromResult(
+		Result.mapError(Result.all(Arr.map(statement.params, fill)), (e) =>
+			failure("execute", name, `${at}: ${e.message}`)
+		)
+	)
 
 /**
  * Runs a conservative program's statements in order, each as it was lowered, every column cast to its result text
@@ -208,9 +206,9 @@ const placeholders = (
  */
 export const executeStatements = (
 	session: PgConnection,
-	roots: StatementRoots<ConservativeStatement<ConservativeParamSlot>>,
+	roots: StatementRoots<ConservativeStatement>,
 	name: string,
-	fill: (slot: ConservativeParamSlot) => string | undefined
+	fill: Fill
 ): Effect.Effect<Executed, DifferentialFailure> =>
 	Effect.gen(function* () {
 		const statements = labeledStatements(mapTree(roots, (s) => ({ ...s, fused: [] })))
@@ -237,9 +235,9 @@ export const executeStatements = (
 export const executeSent = (
 	session: PgConnection,
 	program: { readonly parts: PartDivision; readonly roots: StatementRoots<DeliveredPart> },
-	sent: Pick<SentStatement<ConservativeParamSlot>, "sql" | "params">,
+	sent: Pick<SentStatement, "sql" | "params">,
 	name: string,
-	fill: (slot: ConservativeParamSlot) => string | undefined
+	fill: Fill
 ): Effect.Effect<Executed, DifferentialFailure> =>
 	Effect.gen(function* () {
 		const params = yield* placeholders(sent, "the statement", name, fill)
@@ -361,9 +359,9 @@ export interface PlanShape {
  */
 const explainStatements = (
 	session: PgConnection,
-	statements: ReadonlyArray<Pick<SentStatement<ConservativeParamSlot>, "sql" | "params">>,
+	statements: ReadonlyArray<Pick<SentStatement, "sql" | "params">>,
 	name: string,
-	fill: (slot: ConservativeParamSlot) => string | undefined
+	fill: Fill
 ): Effect.Effect<ReadonlyArray<PlanShape>, DifferentialFailure> =>
 	Effect.gen(function* () {
 		const plans: Array<PlanShape> = []
@@ -405,7 +403,7 @@ const explainStatements = (
 const execute = (
 	session: PgConnection,
 	c: QueryCase,
-	roots: StatementRoots<ConservativeStatement<ConservativeParamSlot>>,
+	roots: StatementRoots<ConservativeStatement>,
 	name: string
 ): Effect.Effect<Executed, DifferentialFailure> =>
 	executeStatements(session, roots, name, (slot) => slotValue(c, slot))
@@ -891,7 +889,7 @@ const runDifferential = (
 		if (violations.length > 0) {
 			return yield* failure("verify", "optimized", Arr.join(violations, "\n"))
 		}
-		const others: Array<{ readonly lowering: Lowering; readonly program: SentProgram }> = []
+		const others: Array<{ readonly lowering: Lowering; readonly program: PartedStatement }> = []
 		for (const lowering of options.others) {
 			others.push({
 				lowering,

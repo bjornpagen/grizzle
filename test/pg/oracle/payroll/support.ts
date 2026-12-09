@@ -1,11 +1,20 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, Effect, Formatter, Option, pipe, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Result as EffectResult,
+	Formatter,
+	Option,
+	pipe,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
-import { type ConservativeParamSlot, flight } from "#compiler/lower/conservative/types.ts"
+import { type DeclaredParamSlot, flight } from "#compiler/lower/conservative/types.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { isOrderedValue, isQueryValue } from "#compiler/query/build/query.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -35,7 +44,7 @@ import {
 } from "#test/support/oracle/gen/payroll.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { CurrentPerturbation, plannerStatements } from "#test/support/oracle/perturb.ts"
-import { PropertyFailed } from "#test/support/oracle/runner.ts"
+import { NoParamValue, PropertyFailed } from "#test/support/oracle/runner.ts"
 import { OracleSeat, staged } from "#test/support/oracle/seat.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 
@@ -151,24 +160,14 @@ const bindings = (
 		])
 	)
 
-/** A placeholder's text: a scalar parameter's binding. */
+/** A placeholder's text: a scalar parameter's binding; a payroll program declares no relation parameter. */
 const fill =
 	(values: Readonly<Record<string, string>>) =>
-	(slot: ConservativeParamSlot): string | undefined => {
-		switch (slot.kind) {
-			case "scalar":
-				return values[slot.param]
-			case "relation":
-				return undefined
-			case "member":
-			case "nestedRows":
-			case "admission":
-			case "page":
-			case "rank":
-				throw new Error(
-					`a query statement's placeholder is a declared parameter, not a ${slot.kind} placeholder`
-				)
-		}
+	(slot: DeclaredParamSlot): EffectResult.Result<string, NoParamValue> => {
+		const value = slot.kind === "scalar" ? values[slot.param] : undefined
+		return value === undefined
+			? EffectResult.fail(new NoParamValue({ param: slot.param, wanted: `${slot.kind} binding` }))
+			: EffectResult.succeed(value)
 	}
 
 const ordered = (root: RelNode): boolean => root.kind === "OrderedResult"

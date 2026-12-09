@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { planNodes } from "#bench/harness/explain.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
+import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { resolvePlan } from "#compiler/sql/plan.ts"
@@ -39,7 +40,7 @@ import {
 import { lowerAligned } from "#test/support/compile.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
 import { everyRow } from "#test/support/oracle/install/capture.ts"
-import { runProgram, sentConservative, type SentProgram } from "#test/support/oracle/runner.ts"
+import { runProgram, sentConservative } from "#test/support/oracle/runner.ts"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -142,7 +143,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 										pgClassStates
 									)
 									/** The rows a program delivers for its attachment part, run in full. */
-									const delivered = (program: SentProgram, side: string) =>
+									const delivered = (program: PartedStatement, side: string) =>
 										Effect.map(runProgram(session, c, program, side, everyRow), (run) => {
 											const index = Option.getOrThrowWith(
 												Arr.findFirstIndex(

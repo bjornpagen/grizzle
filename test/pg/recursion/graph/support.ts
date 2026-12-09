@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Data, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Data, Effect, Result as EffectResult, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { identity, type SchemaName } from "#compiler/core/identity.ts"
@@ -10,9 +10,9 @@ import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
-import { type ConservativeParamSlot, flight } from "#compiler/lower/conservative/types.ts"
+import { type DeclaredParamSlot, flight } from "#compiler/lower/conservative/types.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
-import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
+import type { DeliveredPart, PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -40,7 +40,6 @@ import {
 	inputText,
 	type LabelledCase,
 	type Lowering,
-	type SentProgram,
 	slotValue
 } from "#test/support/oracle/runner.ts"
 import { OracleSeat, type Refusal, runStaged, staged } from "#test/support/oracle/seat.ts"
@@ -88,7 +87,7 @@ export type GraphOptimizedFeature =
  * partQueries).
  */
 const partsOf = (
-	program: SentProgram
+	program: PartedStatement
 ): ReadonlyArray<{ readonly part: DeliveredPart; readonly query: OperandSelect }> => {
 	const queries = partQueries(program)
 	return Arr.map(flight(program.roots), (part) => {
@@ -104,7 +103,7 @@ const partsOf = (
  * Whether a program part is an attachment seeded once from the parent keys (R37): an R37 seeded attachment is a
  * WITH RECURSIVE at its part's top level by construction.
  */
-export const seededStatements = (program: SentProgram): number =>
+export const seededStatements = (program: PartedStatement): number =>
 	Arr.filter(
 		partsOf(program),
 		({ part, query }) => part.role.kind === "attachment" && query.with?.recursive === true
@@ -153,7 +152,7 @@ export const formsHold = (recursions: number, recursive: boolean): boolean =>
  * the count when the lowering breaks it: a recursion that shows no WITH RECURSIVE is one the observer cannot see, or one
  * the graph pass rewrote away.
  */
-export const formsBroken = (root: RelNode, program: SentProgram): string | undefined => {
+export const formsBroken = (root: RelNode, program: PartedStatement): string | undefined => {
 	const recursions = reachableRecursions(root)
 	const kept = Arr.some(programAsts(program), (ast) => has(shapeOf(ast), "with recursive"))
 	return formsHold(recursions, kept)
@@ -301,20 +300,14 @@ export const inInstalledCase = <A, E>(
 
 /**
  * The text of each placeholder of a statement, as the oracle runner binds it (runner.ts slotValue): a scalar
- * parameter's value, or a relation parameter column's array, closed ids by the case's codes. A query statement's
- * placeholder is a declared parameter, never a write's member or a page's.
+ * parameter's value, or a relation parameter column's array, closed ids by the case's codes. A placeholder the case
+ * holds no value for is a defect of the case.
  */
 export const statementParams = (
 	c: QueryCase,
-	statement: { readonly params: ReadonlyArray<ConservativeParamSlot> }
+	statement: { readonly params: ReadonlyArray<DeclaredParamSlot> }
 ): ReadonlyArray<string> =>
-	Arr.map(statement.params, (slot): string => {
-		const value = slotValue(c, slot)
-		if (value === undefined) {
-			throw new Error(`no value of the case for a ${slot.kind} placeholder`)
-		}
-		return value
-	})
+	Arr.map(statement.params, (slot) => EffectResult.getOrThrow(slotValue(c, slot)))
 
 /**
  * The rows a plan node produced over all its loops. PostgreSQL reports a node's rows per loop to two decimal places, so

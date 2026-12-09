@@ -18,6 +18,7 @@ import {
 import { ConservativeDelivery } from "#compiler/lower/conservative/deliver.ts"
 import type { CatalogOptions } from "#compiler/lower/shapes/catalog/context.ts"
 import { type CatalogResult, rewriteCatalog } from "#compiler/lower/shapes/catalog/rewrite.ts"
+import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { catalogDispatch } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
@@ -25,12 +26,7 @@ import type { QueryDesc } from "#test/support/fixtures/ir/desc.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import { type GenSchema, schemaDesc } from "#test/support/oracle/gen/schema.ts"
-import {
-	type LabelledCase,
-	type Lowering,
-	type SentProgram,
-	sentConservative
-} from "#test/support/oracle/runner.ts"
+import { type LabelledCase, type Lowering, sentConservative } from "#test/support/oracle/runner.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 
 const int4 = plainType("int4")
@@ -244,7 +240,7 @@ export const catalogLowering = (
 		lower: ({ case: c, names }) =>
 			Result.flatMap(
 				rewriteCatalog(c.query.dag, options),
-				(rewritten): Result.Result<SentProgram, CompileError> => {
+				(rewritten): Result.Result<PartedStatement, CompileError> => {
 					results.push(rewritten)
 					return Result.flatMap(
 						catchRefusal(() =>

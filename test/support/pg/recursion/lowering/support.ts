@@ -7,6 +7,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
+import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import type { OperandBody, OperandSelect } from "#compiler/sql/ast.ts"
 import { setQueryOf } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
@@ -29,8 +30,7 @@ import {
 	factSet,
 	inputText,
 	type Lowering,
-	type LoweringInput,
-	type SentProgram
+	type LoweringInput
 } from "#test/support/oracle/runner.ts"
 import { OracleSeat, type Refusal, staged } from "#test/support/oracle/seat.ts"
 
@@ -185,7 +185,7 @@ const mutateFeedback = (query: OperandSelect, count: () => void): OperandSelect 
 }
 
 interface MutatedFeedback {
-	readonly program: SentProgram
+	readonly program: PartedStatement
 	readonly sites: number
 }
 
@@ -194,7 +194,7 @@ interface MutatedFeedback {
  * rewriteProgram), its parts as they were: every recursion's feedback union made UNION ALL, and how many it made so.
  */
 export const feedbackUnionAll = (
-	program: SentProgram
+	program: PartedStatement
 ): Result.Result<MutatedFeedback, CompileError> => {
 	let sites = 0
 	const count = () => {

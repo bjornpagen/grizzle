@@ -57,16 +57,15 @@ import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
 	conservativeInput,
-	type ConservativeParamSlot,
 	type ConservativeProgram,
+	type DeclaredParamSlot,
 	flight
 } from "#compiler/lower/conservative/types.ts"
 import type { PartDivision } from "#compiler/lower/parts.ts"
 import {
 	conservativeStatement,
 	type DeliveredPart,
-	type SentStatement,
-	type StatementParts
+	type PartedStatement
 } from "#compiler/lower/shapes/index.ts"
 import { keyColumns, statementOutput, type StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import { hexOfText, setText } from "#test/support/closed/bit-text.ts"
@@ -164,19 +163,12 @@ export interface LoweringInput {
 }
 
 /**
- * A lowered program as the oracles send it: its one statement, how its rows divide into parts, and its parts' delivered
- * relations in their tree (shapes/index.ts PartedStatement).
+ * A way to lower a case's query: the conservative lowering, an optimized one, or a mutant of the conservative, each a
+ * program as the oracles send it (shapes/index.ts PartedStatement), every placeholder a declared parameter's.
  */
-export interface SentProgram {
-	readonly statement: SentStatement<ConservativeParamSlot>
-	readonly parts: StatementParts<ConservativeParamSlot>
-	readonly roots: StatementRoots<DeliveredPart>
-}
-
-/** A way to lower a case's query: the conservative lowering, an optimized one, or a mutant of the conservative. */
 export interface Lowering {
 	readonly name: string
-	readonly lower: (input: LoweringInput) => Engine.Result<SentProgram, CompileError>
+	readonly lower: (input: LoweringInput) => Engine.Result<PartedStatement, CompileError>
 }
 
 /** The right side of a comparison: another Lowering, or the reference evaluator. */
@@ -220,7 +212,7 @@ export const conservativeProgram = ({
  */
 export const sentConservative = (
 	program: ConservativeProgram
-): Engine.Result<SentProgram, CompileError> =>
+): Engine.Result<PartedStatement, CompileError> =>
 	Engine.map(
 		catchRefusal(() => conservativeStatement(program)),
 		(sent) => {
@@ -338,7 +330,7 @@ class InvarianceFailed extends Data.TaggedError("InvarianceFailed")<{
 interface LoweredRun {
 	readonly kind: "lowered"
 	readonly run: Run
-	readonly program: SentProgram
+	readonly program: PartedStatement
 }
 
 /**
@@ -572,46 +564,52 @@ export const inputText = (literal: TypedLiteral, type: ScalarType, codes: Codebo
 	}
 }
 
-/** The text of each placeholder of a statement. */
+/** The text of each placeholder of a statement (slotValue); a placeholder the case holds no value for fails `side`. */
 const paramValues = (
 	c: QueryCase,
-	statement: { readonly params: ReadonlyArray<ConservativeParamSlot> },
+	statement: { readonly params: ReadonlyArray<DeclaredParamSlot> },
 	side: string
-): Result.Result<ReadonlyArray<string>, OracleFailure> => {
-	const out: Array<string> = []
-	for (const slot of statement.params) {
-		const value = slotValue(c, slot)
-		if (value === undefined) {
-			return Result.fail(sideFailed(side, "execute", `no value for a ${slot.kind} placeholder`))
-		}
-		out.push(value)
+): Result.Result<ReadonlyArray<string>, OracleFailure> =>
+	Result.mapError(Result.all(Arr.map(statement.params, (slot) => slotValue(c, slot))), (e) =>
+		sideFailed(side, "execute", e.message)
+	)
+
+/**
+ * A declared parameter's placeholder the case holds no value for: its parameter absent or of the other kind, or a
+ * relation parameter without the column the placeholder's array reads.
+ */
+export class NoParamValue extends Data.TaggedError("NoParamValue")<{
+	readonly param: string
+	readonly wanted: string
+}> {
+	override get message(): string {
+		return `the case holds no ${this.wanted} of its parameter ${this.param}`
 	}
-	return Result.succeed(out)
 }
 
 /**
  * What fills one placeholder: a scalar parameter's input text, or one array of a relation parameter: its column's
  * array literal, `{"t1","t2",...}` of the case's rows as given, repeats kept, which the conservative baseline
  * deduplicates itself, or, for an input of no column, its count of rows. The literal is the oracle's own, each element
- * quoted with its backslashes and quotes escaped (array_in's quoting, test/support/arrays.ts).
- *
- * A write's member slot, nested rows or admission, or a page's placeholder: no query statement holds one, so the caller
- * fails the case.
+ * quoted with its backslashes and quotes escaped (array_in's quoting).
  */
-export const slotValue = (c: QueryCase, slot: ConservativeParamSlot): string | undefined => {
+export const slotValue = (
+	c: QueryCase,
+	slot: DeclaredParamSlot
+): Result.Result<string, NoParamValue> => {
+	const p = c.query.params[slot.param]
 	switch (slot.kind) {
-		case "scalar": {
-			const p = c.query.params[slot.param]
-			return p?.kind === "scalar" ? inputText(p.value, p.type, schemaCodes(c.schema)) : undefined
-		}
+		case "scalar":
+			return p?.kind === "scalar"
+				? Result.succeed(inputText(p.value, p.type, schemaCodes(c.schema)))
+				: Result.fail(new NoParamValue({ param: slot.param, wanted: "scalar value" }))
 		case "relation": {
-			const p = c.query.params[slot.param]
 			if (p?.kind !== "relation") {
-				return undefined
+				return Result.fail(new NoParamValue({ param: slot.param, wanted: "relation rows" }))
 			}
 			const part = slot.part
 			if (part.kind === "count") {
-				return String(p.rows.length)
+				return Result.succeed(String(p.rows.length))
 			}
 			const column = slot.columns[part.index]
 			const at =
@@ -619,7 +617,9 @@ export const slotValue = (c: QueryCase, slot: ConservativeParamSlot): string | u
 					? Option.none()
 					: Arr.findFirstIndex(p.heading, (h) => h.name === column.name)
 			if (Option.isNone(at)) {
-				return undefined
+				return Result.fail(
+					new NoParamValue({ param: slot.param, wanted: `column ${column?.name ?? part.index}` })
+				)
 			}
 			const type = elementAt(p.heading, at.value, "a parameter column").type
 			const codes = schemaCodes(c.schema)
@@ -627,14 +627,8 @@ export const slotValue = (c: QueryCase, slot: ConservativeParamSlot): string | u
 				const text = inputText(elementAt(row, at.value, "a parameter row"), type, codes)
 				return `"${pipe(text, Str.replaceAll("\\", "\\\\"), Str.replaceAll('"', '\\"'))}"`
 			})
-			return `{${Arr.join(elements, ",")}}`
+			return Result.succeed(`{${Arr.join(elements, ",")}}`)
 		}
-		case "member":
-		case "nestedRows":
-		case "admission":
-		case "page":
-		case "rank":
-			return undefined
 	}
 }
 
@@ -692,17 +686,40 @@ export const sentRows = (
 	})
 
 /**
+ * `program`, unless a part of it carries a fused attachment, which fails `side` before anything runs: the runner
+ * compares only a relation's own columns.
+ */
+const unfused = (
+	program: PartedStatement,
+	side: string
+): Effect.Effect<PartedStatement, OracleFailure> => {
+	for (const labeled of labeledStatements(program.roots)) {
+		if (labeled.statement.fused.length > 0) {
+			return Effect.fail(
+				sideFailed(
+					side,
+					"lower",
+					`${labeled.label}: a fused attachment, whose rows the runner compares none of`
+				)
+			)
+		}
+	}
+	return Effect.succeed(program)
+}
+
+/**
  * Runs a program's statement on `session`: each delivered relation's rows (sentRows), at most what `bound` reads, under
- * its label, its heading's columns. A fused attachment fails the run: the runner compares only a relation's own columns.
+ * its label, its heading's columns. A program with a fused attachment fails before its statement runs (unfused).
  */
 export const runProgram = (
 	session: PgConnection,
 	c: QueryCase,
-	program: SentProgram,
+	program: PartedStatement,
 	name: string,
 	bound: RowBound
 ): Effect.Effect<Run, OracleFailure> =>
 	Effect.gen(function* () {
+		yield* unfused(program, name)
 		const text = program.statement.sql.text
 		const params = yield* Effect.fromResult(paramValues(c, program.statement, name))
 		const parts = yield* sentRows(session, program, text, params, bound).pipe(
@@ -711,13 +728,6 @@ export const runProgram = (
 		const statements: Array<StatementRows> = []
 		for (const { labeled, rows } of parts) {
 			const part = labeled.statement
-			if (part.fused.length > 0) {
-				return yield* sideFailed(
-					name,
-					"execute",
-					`${labeled.label}: a fused attachment, whose rows the runner compares none of`
-				)
-			}
 			const heading = statementOutput(part.role, part.heading, []).heading
 			statements.push({
 				label: labeled.label,
@@ -732,19 +742,23 @@ export const runProgram = (
 		return { name, statements }
 	})
 
-/** A Lowering's program of a case under `names`: its refusal, or a throw of its own, a failure of the harness. */
+/**
+ * A Lowering's program of a case under `names`: its refusal, a throw of its own, or a fused attachment (unfused), a
+ * failure of the harness before any side runs.
+ */
 const lowerSide = (
 	lowering: Lowering,
 	c: QueryCase,
 	names: PhysicalNames
-): Effect.Effect<SentProgram, OracleFailure> =>
+): Effect.Effect<PartedStatement, OracleFailure> =>
 	Effect.try({
 		try: () => lowering.lower({ case: c, names }),
 		catch: (e) => sideFailed(lowering.name, "lower", messageOf(e))
 	}).pipe(
 		Effect.flatMap((r) =>
 			fromEngine(r).pipe(Effect.mapError((e) => sideFailed(lowering.name, "lower", e.message)))
-		)
+		),
+		Effect.flatMap((program) => unfused(program, lowering.name))
 	)
 
 /**
@@ -858,7 +872,7 @@ const activeCase = (
 /** The right side of a case with what it runs: the reference's statements, or a Lowering with its program. */
 type RightPlan =
 	| { readonly kind: "reference"; readonly stated: Stated }
-	| { readonly kind: "lowered"; readonly lowering: Lowering; readonly program: SentProgram }
+	| { readonly kind: "lowered"; readonly lowering: Lowering; readonly program: PartedStatement }
 
 /**
  * What each side's statement is read to: one row past every row the reference states, since a statement that delivers

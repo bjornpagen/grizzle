@@ -7,6 +7,7 @@ import type { Budget, Case, Kept, Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Function } from "effect"
 import { rooted } from "#compiler/ir/dag.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
+import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import {
 	formsBroken,
@@ -39,8 +40,7 @@ import {
 	oracleProperty,
 	printOutcome,
 	PropertyFailed,
-	runOracle,
-	type SentProgram
+	runOracle
 } from "#test/support/oracle/runner.ts"
 
 /** Every feature a graph population notes: its generator's, its optimized programs', and rows. */
@@ -205,7 +205,7 @@ const generalAims: { readonly [S in GeneralSituation]: Gen<RecursiveCase> } = {
  */
 type CaseCheck = (agreed: {
 	readonly c: RecursiveCase
-	readonly program: SentProgram
+	readonly program: PartedStatement
 	readonly noted: ReadonlyArray<GraphOptimizedFeature>
 }) => ReadonlyArray<string>
 
