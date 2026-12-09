@@ -96,8 +96,9 @@ export interface MigrationSession {
  * transaction reads it by, never its text.
  * - `advice`: the plan advice the file's statements run under (LedgerStatements `advise`), the record's set first and
  *   set again around a reviewer's statement;
- * - `lock`: the ledger's lock (LedgerStatements `exclusive`), or a guard's dropping before the file's statements, a
- *   refusal the ledger left unlocked;
+ * - `lock`: the ledger's lock (LedgerStatements `exclusive`), a refusal the ledger left unlocked;
+ * - `unguard`: the bracket's statements before the file's, every guard of its folder's levels dropped
+ *   (physical/ddl/immutable.ts dataStepBracket), a refusal the bracket's;
  * - `statement`: the file's statement at `index`, which its laws can break;
  * - `laws`: the bracket's statements after the file's, its deferred laws made immediate and its re-checks
  *   (physical/ddl/immutable.ts dataStepBracket), a refusal the file's laws' as its COMMIT's is;
@@ -107,7 +108,7 @@ export interface MigrationSession {
  * - `uninstall`: a statement of `grizzle uninstall`'s one transaction.
  */
 export type MigrationStage =
-	| { readonly kind: "advice" | "lock" | "laws" }
+	| { readonly kind: "advice" | "lock" | "unguard" | "laws" }
 	| { readonly kind: "statement"; readonly index: number }
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }

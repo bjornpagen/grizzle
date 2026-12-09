@@ -29,6 +29,7 @@ import type {
 import {
 	AdviceRefused,
 	ApplyBusy,
+	BracketFailed,
 	Drifted,
 	DriftUnchecked,
 	FileCommitLost,
@@ -887,6 +888,9 @@ const adviceStage: FileStage = { kind: "advice" }
 
 const lockStage: FileStage = { kind: "lock" }
 
+/** The stage of the bracket's statements before the file's (MigrationStage `unguard`). */
+const unguardStage: FileStage = { kind: "unguard" }
+
 /** The stage of the bracket's statements after the file's (MigrationStage `laws`). */
 const lawsChecked: FileStage = { kind: "laws" }
 
@@ -917,7 +921,7 @@ const runFile = (
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
 	redraft: ReadonlyArray<FileStatement>
 ): Effect.Effect<void, MigrateError> => {
-	const at: RecordPlace = { kind: "file", folder: folder.name, file: file.name }
+	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
 	 * The level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
 	 * snapshot it was written at, whose levels stand while it runs, never the apply's last target's, which a folder after
@@ -970,6 +974,8 @@ const runFile = (
 				return stopped(new AdviceRefused({ schema, at, failure: refusal }))
 			case "lock":
 				return lockFailed(schema, at, refusal)
+			case "unguard":
+				return bracketFailed(schema, at, refusal)
 			case "statement":
 				return statementFailed(stage.index)(refusal)
 			case "laws":
@@ -990,7 +996,7 @@ const runFile = (
 			{ stage: adviceStage, statement: advise(file.advice.advice) },
 			...fence,
 			...Arr.map(bracket.before, (sql) => ({
-				stage: lockStage,
+				stage: unguardStage,
 				statement: oneShotStatement(sql, [])
 			})),
 			...Arr.map(advisedSteps(file.advice, count), (step) =>
@@ -1097,12 +1103,12 @@ const noGuards: ReadonlySet<string> = new Set()
 
 /**
  * The tables of the installation's levels `levels` the catalog holds a guard on where a no-transaction custom file
- * runs (guardedTables), each as `<schema>.<table>`. A failed read stops the migration as the file's lock would.
+ * runs (guardedTables), each as `<schema>.<table>`. A failed read is the bracket's (BracketFailed).
  */
 const guardedOf = (
 	session: MigrationSession,
 	levels: ReadonlyArray<string>,
-	at: RecordPlace,
+	at: FilePlace,
 	schema: string
 ): Effect.Effect<ReadonlySet<string>, MigrateError> =>
 	Effect.mapError(
@@ -1119,18 +1125,18 @@ const guardedOf = (
 					(tables) => new Set(tables)
 				)
 		),
-		(failure) => lockFailed(schema, at, failure)
+		(failure) => bracketFailed(schema, at, failure)
 	)
 
 /**
  * The re-checks the catalog holds in the installation's levels `levels` where a custom migration's file runs
  * (installedRechecks), in the levels' order, so a level's stored tables are made again before a level above reads them.
- * A failed read stops the migration as the file's lock would.
+ * A failed read is the bracket's (BracketFailed).
  */
 const rechecksRead = (
 	session: MigrationSession,
 	levels: ReadonlyArray<string>,
-	at: RecordPlace,
+	at: FilePlace,
 	schema: string
 ): Effect.Effect<ReadonlyArray<ObjectName>, MigrateError> =>
 	Effect.mapError(
@@ -1151,7 +1157,7 @@ const rechecksRead = (
 						)
 				)
 		),
-		(failure) => lockFailed(schema, at, failure)
+		(failure) => bracketFailed(schema, at, failure)
 	)
 
 /**
@@ -1165,7 +1171,7 @@ const rechecksRead = (
 const guardBracket = (
 	session: MigrationSession,
 	levels: ReadonlyArray<string>,
-	at: RecordPlace,
+	at: FilePlace,
 	schema: string
 ): Effect.Effect<ReturnType<typeof dataStepBracket>, MigrateError> =>
 	Effect.map(rechecksRead(session, levels, at, schema), (rechecks) =>
@@ -1196,6 +1202,16 @@ const fenceOf = (
 /** The ledger's lock refused or failed. */
 const lockFailed = (schema: string, at: RecordPlace, failure: StatementFailure): MigrateError =>
 	stopped(new LedgerUnlocked({ schema, at, failure }))
+
+/** A file's place in the ledger (RecordPlace `file`). */
+type FilePlace = Extract<RecordPlace, { readonly kind: "file" }>
+
+/**
+ * A custom migration's file's guard bracket refused or failed: its read of the guards and re-checks its levels hold, or
+ * its lifting of the guards.
+ */
+const bracketFailed = (schema: string, at: FilePlace, failure: StatementFailure): MigrateError =>
+	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
  * The folder row alone, under the ledger's lock: a folder without files, and a no-transaction file's folder before its

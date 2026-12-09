@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { type FolderTexts } from "#adapter/migrate/input.ts"
+import type { StagedStatement } from "#adapter/migrate/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { bit, int4 } from "#compiler/public/fields.ts"
@@ -12,6 +13,7 @@ import { closedBuilder } from "#compiler/schema/relation.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { dataSteps } from "#test/pg/migrate/custom-guard.dictionary.ts"
+import { refusingTransaction } from "#test/pg/migrate/lock-table.fixtures.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { type RosterState } from "#test/support/closed/generate.ts"
 import { type Version } from "#test/support/install-migrate.ts"
@@ -77,10 +79,15 @@ export const guardedInstall = (
 			`UPDATE ${table} SET ${members} = X'80'::bit(8) WHERE ${id} = 1`,
 			[]
 		)
-		/** The data step migrated through the runner, as the installation's owner. */
+		/**
+		 * The data step migrated through the runner, as the installation's owner; where the step says so, its bracket's
+		 * lifting of the guards refused by the server for want of shared memory (guardsUnliftable).
+		 */
 		const migrate = Effect.gen(function* () {
 			const substrate = yield* Substrate
-			const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
+			const opened = yield* openMigrator(substrate, m.ambientOwner.credentials)
+			const migrator =
+				step === "refused lifting its guards" ? refusingTransaction(opened, unguardOf) : opened
 			return yield* apply(
 				migrator,
 				{ snapshot: m.snapshot, folders: [...m.folders, folder] },
@@ -89,6 +96,21 @@ export const guardedInstall = (
 		})
 		return { table: m.names.relation("Sets"), held, ownerUpdate, migrate }
 	})
+
+/**
+ * The bracket's lifting of the guards among a file's transaction's statements: the DO block that spells each guard's
+ * DROP TRIGGER (sql/catalog.ts guardBracketBlock `unguard`), read by its text, so the pick
+ * reads no stage the runner gives it.
+ */
+const unguardOf = (statements: ReadonlyArray<StagedStatement>): number => {
+	const index = Arr.findFirstIndex(
+		statements,
+		(s) =>
+			s.statement._tag === "oneShot" && Str.includes("'DROP TRIGGER %I ON %I.%I'")(s.statement.sql)
+	)
+	assert.ok(Option.isSome(index), "the custom file's transaction lifts the guards")
+	return index.value
+}
 
 /**
  * A draft whose Structure holds a data-step slot for a table other than the one the reviewer's data step writes: Sets,

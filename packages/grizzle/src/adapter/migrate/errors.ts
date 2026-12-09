@@ -963,6 +963,23 @@ export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
 	}
 }
 
+/**
+ * The guard bracket of the custom migration's file `folder`/`file` was refused or failed before any statement of the
+ * file ran, and the file rolled back: its read of the guards and the data step's re-checks its folder's levels hold
+ * (apply.ts guardedOf, rechecksRead), or its lifting of every guard in the file's transaction, which takes ACCESS
+ * EXCLUSIVE on each guarded table (physical/ddl/immutable.ts dataStepBracket).
+ */
+export class BracketFailed extends Data.TaggedError("BracketFailed")<{
+	readonly schema: string
+	readonly folder: string
+	readonly file: string
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of ${this.schema}'s levels: ${failureText(this.failure)}`
+	}
+}
+
 /** The lock every ledger write takes first, the ledger's ACCESS EXCLUSIVE, was refused or failed. */
 export class LedgerUnlocked extends Data.TaggedError("LedgerUnlocked")<{
 	readonly schema: string
@@ -1168,6 +1185,7 @@ export type MigrateReason =
 	| StatementFailed
 	| GuardedTableUnbracketed
 	| TransactionFailed
+	| BracketFailed
 	| LedgerUnlocked
 	| AdviceRefused
 	| RecordFailed
@@ -1207,6 +1225,7 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	StatementFailed: "statement",
 	GuardedTableUnbracketed: "statement",
 	TransactionFailed: "statement",
+	BracketFailed: "record",
 	LedgerUnlocked: "record",
 	AdviceRefused: "record",
 	RecordFailed: "record",
@@ -1288,6 +1307,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "TransactionFailed":
 		case "FileCommitRefused":
 			return failureFix(reason.failure, "statement")
+		case "BracketFailed":
 		case "LedgerUnlocked":
 		case "AdviceRefused":
 		case "RecordFailed":
@@ -1362,6 +1382,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
 			case "TransactionFailed":
+			case "BracketFailed":
 			case "LedgerUnlocked":
 			case "AdviceRefused":
 			case "RecordFailed":
@@ -1399,6 +1420,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 					statement: reason.statement
 				}
 			case "TransactionFailed":
+			case "BracketFailed":
 			case "FileCommitRefused":
 				return fileOf(reason)
 			case "LedgerUnlocked":
@@ -1452,6 +1474,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
 			case "TransactionFailed":
+			case "BracketFailed":
 			case "LedgerUnlocked":
 			case "AdviceRefused":
 			case "RecordFailed":

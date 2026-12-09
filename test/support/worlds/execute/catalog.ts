@@ -157,6 +157,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "StatementFailed":
 		case "GuardedTableUnbracketed":
 		case "TransactionFailed":
+		case "BracketFailed":
 		case "FileCommitRefused":
 			return Option.some(reason.folder)
 		case "LedgerUnlocked":

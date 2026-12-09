@@ -18,6 +18,9 @@
  *   guards and the next version keeps, so the folder applies and Sets' guard stands again after it;
  * - **before a roster shrink:** a custom step clears a handle's bit from Sets, and the migration removing the handle,
  *   applied with it, finds no set holding it: the README's "change or delete those rows in a data step first";
+ * - **refused lifting its guards:** the server refuses the bracket's lifting of the guards for want of shared memory
+ *   (53200, a session standing in for the server's answer there, as lock-table.test.ts's does): the migration stops at
+ *   the bracket (BracketFailed), never at the ledger's lock, its failure the lock table exhausted, the row as before;
  * - **before a level drop:** Sets stands in a level above the root, and a custom step rewrites its row, applied with the
  *   draft that drops the level: the step runs at its own snapshot, whose levels hold Sets', so its bracket lifts Sets'
  *   guard and the migration applies, the level gone after it.
@@ -106,6 +109,17 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 									assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
 									break
 								}
+								case "refused lifting its guards": {
+									assert.ok(outcome._tag === "Failure", "the refused bracket stops the migration")
+									const reason = outcome.failure.reason
+									assert.ok(
+										reason._tag === "BracketFailed" && reason.failure._tag === "LockTableExhausted",
+										`the refusal is the bracket's, the lock table exhausted: ${outcome.failure.message}`
+									)
+									const kept = yield* s.held
+									assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
+									break
+								}
 								case "alone": {
 									assert.ok(outcome._tag === "Failure", "the guard refuses a statement run alone")
 									const error = outcome.failure
@@ -157,6 +171,12 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 				original: "\tconst levels = folder.meta.laws.schemas\n",
 				replacement: "\tconst levels = folder.meta.laws.schemas.slice(0, 1)\n",
 				why: "A custom folder brackets the root's level alone, as the apply's last target holds it: Sets' guard stands over the data step, which is refused 42501, and the level's drop never runs."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "\t\t\t\tstage: unguardStage,\n",
+				replacement: "\t\t\t\tstage: lockStage,\n",
+				why: "The bracket's lifting of the guards is staged as the ledger's lock: its refusal is reported as LedgerUnlocked, the ledger could not be locked, never the bracket's."
 			}
 		]
 	})
