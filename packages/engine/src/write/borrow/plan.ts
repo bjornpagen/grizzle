@@ -70,6 +70,7 @@ import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
@@ -95,7 +96,7 @@ import {
 	target
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
-import type { LockKey } from "#compiler/write/borrow/lock.ts"
+import { lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowArm,
 	type BorrowKeys,
@@ -504,22 +505,22 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
 	}
 }
 
-/** The keys of a site (KeySite) of a unit keyed by `key`, declared or derived, as its arm reads them, each key field at
- * its type. */
+/** The keys of a site (KeySite) of a unit keyed by `key`, declared or derived, as its arm reads them, each key field's
+ * value imaged at its type under the installation's codes `codes` (lock.ts lockKey). */
 const siteKeys = (
 	lookupOf: LookupOf,
 	key: NonEmptyReadonlyArray<UnitKeyField>,
 	reader: ArmReader,
-	site: KeySite
+	site: KeySite,
+	codes: Codebook
 ): BorrowKeys => {
 	const read = siteValues(lookupOf, reader, site)
 	return {
 		from: read.from,
 		where: read.where,
-		fields: mapNonEmpty(read.values, (expr, i): LockKey => ({
-			expr,
-			type: defined(key[i], `the key field ${i} of a borrowed lock`).type
-		}))
+		fields: mapNonEmpty(read.values, (expr, i) =>
+			lockKey(expr, defined(key[i], `the key field ${i} of a borrowed lock`).type, codes)
+		)
 	}
 }
 
@@ -627,7 +628,7 @@ const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, Readon
 }
 
 /** The key fields of a unit lock, declared or derived. */
-const lockKey = (
+const lockFields = (
 	bindings: KeyBindings,
 	lock: Extract<Borrow["lock"], { readonly kind: "unit" | "rows" }>
 ): NonEmptyReadonlyArray<UnitKeyField> =>
@@ -653,12 +654,12 @@ const flightArms = (
 		if (!isNonEmpty(b.keys)) {
 			return defect(`a borrow of ${lockName(lock)} at no key`)
 		}
-		const key = lockKey(bindings, lock)
+		const key = lockFields(bindings, lock)
 		return b.keys.map((site) => ({
 			kind: "keyed",
 			lock,
 			exclusive,
-			keys: siteKeys(lookupOf, key, reader(), site)
+			keys: siteKeys(lookupOf, key, reader(), site, w.cx.names.codes)
 		}))
 	}
 	const arms = flight.flatMap(armsOf)
@@ -679,7 +680,7 @@ const guardArms = (
 		lock: g.lock,
 		exclusive: g.exclusive,
 		relation: g.relation,
-		keys: siteKeys(lookupOf, lockKey(bindings, g.lock), reader(), g.site)
+		keys: siteKeys(lookupOf, lockFields(bindings, g.lock), reader(), g.site, w.cx.names.codes)
 	}))
 }
 
@@ -709,7 +710,10 @@ export const lockRanks = (
 				})
 			)
 		}
-		ranks.getOrInsert(lockName(b.lock), Object.freeze({ lock: b.lock, rank }))
+		ranks.getOrInsert(
+			lockName(b.lock),
+			Object.freeze({ lock: b.lock, prefix: rankPrefix(rank, order.length) })
+		)
 	}
 	return Result.ok(Object.freeze([...ranks.values()]))
 }

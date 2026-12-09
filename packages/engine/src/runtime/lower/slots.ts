@@ -11,7 +11,7 @@ import {
 	positionalColumns,
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
-import { countParam, paramEncoder } from "#compiler/codec/scalar.ts"
+import { int8Param, paramEncoder } from "#compiler/codec/scalar.ts"
 import { sameLock } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeclaredSlot, ParamSlot, WriteSlot } from "#compiler/ir/products.ts"
@@ -94,7 +94,8 @@ const pageSlotOf = (slot: PageParamSlot): Extract<ParamSlot, { readonly kind: "p
 })
 
 /**
- * What fills a lock kind's rank placeholder: the rank `ranks` gives its kind, written once as an int8's text.
+ * What fills a lock kind's rank placeholder: the rank prefix `ranks` gives its kind (write/borrow/lock.ts rankPrefix),
+ * written once as an int8's text.
  * Certification ranks every kind a write borrows, so a kind it does not rank is a defect.
  */
 const rankSlotOf = (
@@ -106,7 +107,7 @@ const rankSlotOf = (
 		ranks.find((r) => sameLock(r.lock, lock)),
 		"the rank of every lock kind a write borrows"
 	)
-	return { kind: "rank", text: countParam(ranked.rank) }
+	return { kind: "rank", text: int8Param(ranked.prefix) }
 }
 
 /** What fills a write statement's placeholder under the installation's codes and the write's lock ranks: a declared

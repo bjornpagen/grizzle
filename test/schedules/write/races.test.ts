@@ -108,7 +108,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		kills: [
 			{
 				file: "packages/engine/src/write/borrow/lock.ts",
-				original: '\t\t(acc, key) => binary("||", acc, lengthPrefixed(keyImage(key))),',
+				original: '\t\t(acc, key) => binary("||", acc, lengthPrefixed(key.image)),',
 				replacement: "\t\t(acc) => acc,",
 				why: "A unit's lock is taken at its name alone, whatever its key: two inserters stating no Id in common share one lock of Id, and the one its gate holds holds the other, which waits on it where the two never wait."
 			},

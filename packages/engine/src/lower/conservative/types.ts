@@ -374,7 +374,7 @@ export interface AdmissionParamSlot extends ValuePlaceholder {
 
 /**
  * The placeholder of a lock kind's rank in a write's borrow statement (write/borrow/lock.ts lockId), cast to bigint: the
- * kind's place in the installation's lock order (core/certificate.ts LockOrder), which certification writes into the
+ * rank prefix of the kind's place in the installation's lock order (core/certificate.ts LockOrder, lock.ts rankPrefix), which certification writes into the
  * served write (LockRank) and the binding fills, so no text holds a rank and an order that moves a kind changes no
  * write's text. A statement holds one per kind it locks.
  */
@@ -384,13 +384,14 @@ export interface RankParamSlot extends ValuePlaceholder {
 }
 
 /**
- * The rank of a lock kind a write borrows, as its served write holds it (runtime/write/flight.ts ServedWrite): its
- * place in the installation's lock order (core/certificate.ts LockOrder), which certification writes
- * (program/isolation/certification.ts) and each of the write's rank placeholders reads.
+ * The rank of a lock kind a write borrows, as its served write holds it (runtime/write/flight.ts ServedWrite): the rank
+ * prefix (write/borrow/lock.ts rankPrefix) of its place in the installation's lock order (core/certificate.ts
+ * LockOrder) among the order's kinds, which certification writes (program/isolation/certification.ts) and each of the
+ * write's rank placeholders reads.
  */
 export interface LockRank {
 	readonly lock: BorrowLock
-	readonly rank: number
+	readonly prefix: bigint
 }
 
 /** A placeholder only its own lowering allocates: a write statement's member slot, nested rows, admission or lock rank,

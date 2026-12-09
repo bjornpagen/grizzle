@@ -24,22 +24,23 @@ import {
 } from "effect"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
-import { numericOwnLimits } from "#compiler/scalar/registry.ts"
+import { capabilitiesOf, numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { cast, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { NameSupply } from "#compiler/sql/naming.ts"
-import { type LockKey, lockId } from "#compiler/write/borrow/lock.ts"
+import { type LockKey, lockId, lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
 import { type BorrowArm, borrowQuery } from "#compiler/write/borrow/statement.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { float8Type } from "#test/support/oracle/gen/domain.ts"
+import { float8Type, moneyType } from "#test/support/oracle/gen/domain.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { type DirectActor, openActors, textOfValue } from "#test/support/schedules/actors.ts"
 import { exploreEnv } from "#test/support/schedules/interleave.ts"
@@ -103,11 +104,35 @@ const floatField: BoxField = {
 	value: (t) => (Number(t) === 0 ? "0" : t)
 }
 
+/** A date field, each value spelled year first, as every DateStyle reads it: every date its own value. */
+const dateField: BoxField = {
+	type: { carrier: "date", caps: capabilitiesOf("date"), domain: undefined },
+	sqlType: types.date,
+	value: (t) => t
+}
+
+/** A bytes field, each value spelled in hex: its digits of either case one value. */
+const bytesField: BoxField = {
+	type: { carrier: "bytes", caps: capabilitiesOf("bytes"), domain: undefined },
+	sqlType: types.bytea,
+	value: Str.toLowerCase
+}
+
+/** A money field: its cents, so 12.34 and 12.340 are one value. */
+const moneyField: BoxField = {
+	type: moneyType,
+	sqlType: types.money,
+	value: (t) => String(Math.round(Number(t) * 100))
+}
+
 /**
- * The lock kinds of the box, each its key fields and its keys, as the texts of their values: three units and the series
+ * The lock kinds of the box, each its key fields and its keys, as the texts of their values: six units and the series
  * lock of no key. `pair`'s keys hold two texts, so the two whose texts run together alike ("a" "bc" and "ab" "c") must
  * take two locks; `amount`'s a numeric, whose 1.0 and 1.00 are one value, as 2.5 and 2.50 are; `level`'s a float, whose
- * -0 and 0 are one value.
+ * -0 and 0 are one value, and whose 1.5 and 0.1 a session of few float digits prints as 2 and 0.1; `day`'s a date, which
+ * a session of another DateStyle prints otherwise; `blob`'s a bytea, whose hex of either case is one value and which a
+ * session of the escape bytea_output prints otherwise; `cash`'s a money, whose 12.34 and 12.340 are one value, printed
+ * under the session's lc_monetary.
  */
 const box = {
 	pair: {
@@ -119,7 +144,10 @@ const box = {
 		]
 	},
 	amount: { fields: [numericField], keys: [["1.0"], ["1.00"], ["2.5"], ["2.50"]] },
-	level: { fields: [floatField], keys: [["0"], ["-0"], ["1.5"]] },
+	level: { fields: [floatField], keys: [["0"], ["-0"], ["1.5"], ["0.1"]] },
+	day: { fields: [dateField], keys: [["2024-03-05"], ["2024-05-03"]] },
+	blob: { fields: [bytesField], keys: [["\\x0a0b"], ["\\x0A0B"], ["\\x41"]] },
+	cash: { fields: [moneyField], keys: [["12.34"], ["12.340"], ["7"]] },
 	series: { fields: [], keys: [[]] }
 } as const satisfies Readonly<
 	Record<
@@ -133,7 +161,52 @@ const box = {
 
 type KindName = keyof typeof box
 
-const kindNames: Arr.NonEmptyReadonlyArray<KindName> = ["pair", "amount", "level", "series"]
+const kindNames: Arr.NonEmptyReadonlyArray<KindName> = [
+	"pair",
+	"amount",
+	"level",
+	"day",
+	"blob",
+	"cash",
+	"series"
+]
+
+/**
+ * The session settings a call's session runs under, each of those that move a value's output text (ir/scalar.ts
+ * routable): the defaults a served session pins, or another, as a direct writer may set them. A lock's id reads none.
+ */
+interface Settings {
+	readonly dateStyle: "ISO, MDY" | "SQL, DMY" | "German, DMY" | "Postgres, MDY"
+	readonly byteaOutput: "hex" | "escape"
+	readonly extraFloatDigits: 1 | 0 | -15
+	readonly lcMonetary: "C" | "en_US.utf8"
+}
+
+/** The settings a served session pins (physical/ddl/roles.ts roleDefaultSettings), the defaults. */
+const servedSettings: Settings = {
+	dateStyle: "ISO, MDY",
+	byteaOutput: "hex",
+	extraFloatDigits: 1,
+	lcMonetary: "C"
+}
+
+const settingsGen: Gen<Settings> = (s) => ({
+	dateStyle: s.draw(element(["ISO, MDY", "SQL, DMY", "German, DMY", "Postgres, MDY"] as const)),
+	byteaOutput: s.draw(element(["hex", "escape"] as const)),
+	extraFloatDigits: s.draw(element([1, 0, -15] as const)),
+	lcMonetary: s.draw(element(["C", "en_US.utf8"] as const))
+})
+
+/** Whether a call's session runs under settings other than a served one's. */
+const unpinned = (settings: Settings): boolean =>
+	settings.dateStyle !== servedSettings.dateStyle ||
+	settings.byteaOutput !== servedSettings.byteaOutput ||
+	settings.extraFloatDigits !== servedSettings.extraFloatDigits ||
+	settings.lcMonetary !== servedSettings.lcMonetary
+
+/** The statement that sets a call's session's settings for its transaction. */
+const settingsSql = (settings: Settings): string =>
+	`SELECT pg_catalog.set_config('DateStyle', '${settings.dateStyle}', true), pg_catalog.set_config('bytea_output', '${settings.byteaOutput}', true), pg_catalog.set_config('extra_float_digits', '${settings.extraFloatDigits}', true), pg_catalog.set_config('lc_monetary', '${settings.lcMonetary}', true)`
 
 /** One borrow of a call: a kind, its key by its place in the kind's keys, and whether exclusive. */
 interface DrawnBorrow {
@@ -142,19 +215,25 @@ interface DrawnBorrow {
 	readonly exclusive: boolean
 }
 
-/** One call of a race: its borrows, one statement's, and how its session ends once it holds them. */
+/**
+ * One call of a race: its borrows, one statement's, the settings its session runs under, and how its session ends once
+ * it holds them.
+ */
 interface BorrowCall {
 	readonly borrows: Arr.NonEmptyReadonlyArray<DrawnBorrow>
+	readonly settings: Settings
 	readonly ends: "commit" | "rollback"
 }
 
 /**
- * A race: the installation's lock order, each kind's rank its place in `order`; two to four calls, the i-th in session
+ * A race: the installation's lock order, `before` kinds ahead of the box's, each of the box's kinds' rank `before`
+ * past its place in `order`; two to four calls, the i-th in session
  * s_i, every session begun in index order; then each call's borrow statement sent in `starts`' order, each while every
  * call before it holds what it was granted and waits for what it was not; then the sessions ended in `ends`' order, each
  * as soon as its borrows are through, a session waiting on another taking its turn once that one ended.
  */
 interface BorrowRace {
+	readonly before: number
 	readonly order: Arr.NonEmptyReadonlyArray<KindName>
 	readonly calls: Arr.NonEmptyReadonlyArray<BorrowCall>
 	readonly starts: ReadonlyArray<number>
@@ -179,6 +258,12 @@ const borrowGen: Gen<DrawnBorrow> = (s) => {
 
 const callGen: Gen<BorrowCall> = (s) => ({
 	borrows: nonEmptyList(s.draw(array(borrowGen, { min: 1, max: 5 })), "a call's borrows"),
+	settings: s.draw(
+		weighted([
+			[1, constant(servedSettings)],
+			[2, settingsGen]
+		])
+	),
 	ends: s.draw(
 		weighted([
 			[3, constant<BorrowCall["ends"]>("commit")],
@@ -190,6 +275,16 @@ const callGen: Gen<BorrowCall> = (s) => ({
 /** Every element of a list of `n`, in some order. */
 const whole = (n: number) => ({ min: n, max: n })
 
+/**
+ * The kinds of an installation's lock order ahead of the box's: none, a few, or so many that the box's straddle 128 or
+ * 256 kinds, past which a rank field of one byte would no longer hold a rank.
+ */
+const beforeGen: Gen<number> = weighted([
+	[2, constant(0)],
+	[1, element([1, 3, 60] as const)],
+	[2, element([123, 126, 250, 253, 1000, 70_000] as const)]
+])
+
 const borrowRaces: Gen<BorrowRace> = (s) => {
 	const calls = nonEmptyList(s.draw(array(callGen, { min: 2, max: 4 })), "a race's calls")
 	const sessions = nonEmptyList(
@@ -197,6 +292,7 @@ const borrowRaces: Gen<BorrowRace> = (s) => {
 		"a race's sessions"
 	)
 	return {
+		before: s.draw(beforeGen),
 		order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
 		calls,
 		starts: s.draw(shuffled(sessions, whole(sessions.length))),
@@ -216,14 +312,20 @@ const borrow = (kind: KindName, key: number, exclusive: boolean): DrawnBorrow =>
  * borrower of it queued behind that waiter. Its sessions end in a drawn order.
  */
 const queuedRace: Gen<BorrowRace> = (s) => ({
-	order: ["series", "pair", "amount", "level"],
+	before: s.draw(beforeGen),
+	order: ["series", "pair", "amount", "level", "day", "blob", "cash"],
 	calls: [
-		{ borrows: [borrow("amount", 0, false)], ends: "commit" },
+		{ borrows: [borrow("amount", 0, false)], settings: s.draw(settingsGen), ends: "commit" },
 		{
 			borrows: [borrow("amount", 1, true), borrow("series", 0, true), borrow("pair", 0, false)],
+			settings: servedSettings,
 			ends: "commit"
 		},
-		{ borrows: [borrow("amount", 0, false), borrow("level", 2, false)], ends: "rollback" }
+		{
+			borrows: [borrow("amount", 0, false), borrow("level", 2, false)],
+			settings: s.draw(settingsGen),
+			ends: "rollback"
+		}
 	],
 	starts: [0, 1, 2],
 	ends: s.draw(shuffled([0, 1, 2], whole(3)))
@@ -236,21 +338,67 @@ const queuedRace: Gen<BorrowRace> = (s) => ({
  * drawn order.
  */
 const besideRace: Gen<BorrowRace> = (s) => ({
-	order: ["pair", "amount", "level", "series"],
+	before: s.draw(beforeGen),
+	order: ["pair", "amount", "level", "day", "blob", "cash", "series"],
 	calls: [
-		{ borrows: [borrow("level", 0, false)], ends: "commit" },
-		{ borrows: [borrow("level", 1, false), borrow("amount", 2, false)], ends: "commit" },
+		{ borrows: [borrow("level", 0, false)], settings: servedSettings, ends: "commit" },
+		{
+			borrows: [borrow("level", 1, false), borrow("amount", 2, false)],
+			settings: s.draw(settingsGen),
+			ends: "commit"
+		},
 		{
 			borrows: [borrow("amount", 0, false), borrow("amount", 1, true), borrow("level", 2, true)],
+			settings: s.draw(settingsGen),
 			ends: "rollback"
 		},
 		{
 			borrows: [borrow("pair", 0, true), borrow("pair", 1, true), borrow("amount", 3, true)],
+			settings: s.draw(settingsGen),
 			ends: "commit"
 		}
 	],
 	starts: [0, 1, 2, 3],
 	ends: s.draw(shuffled([0, 1, 2, 3], whole(4)))
+})
+
+/**
+ * A race that reaches a key a session of other settings prints otherwise: a served call holds a day, a bytea, a money
+ * and a level exclusive, and a call whose session prints each otherwise borrows them by the same values, shared, so it
+ * waits on the first of them; the box's kinds straddle 128 kinds of the order. Its sessions end in a drawn order.
+ */
+const settingsRace: Gen<BorrowRace> = (s) => ({
+	before: s.draw(element([123, 126, 250, 253] as const)),
+	order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
+	calls: [
+		{
+			borrows: [
+				borrow("day", 0, true),
+				borrow("blob", 0, true),
+				borrow("cash", 0, true),
+				borrow("level", 2, true)
+			],
+			settings: servedSettings,
+			ends: "commit"
+		},
+		{
+			borrows: [
+				borrow("day", 0, false),
+				borrow("blob", 1, false),
+				borrow("cash", 1, false),
+				borrow("level", 2, false)
+			],
+			settings: {
+				dateStyle: "SQL, DMY",
+				byteaOutput: "escape",
+				extraFloatDigits: -15,
+				lcMonetary: "en_US.utf8"
+			},
+			ends: "commit"
+		}
+	],
+	starts: [0, 1],
+	ends: s.draw(shuffled([0, 1], whole(2)))
 })
 
 /**
@@ -265,7 +413,10 @@ export const aimedBorrowRaces: Steered<BorrowRace, BorrowFeature>["under"] = (st
 				? queuedRace
 				: pending.aimed("a shared borrow beside a shared holder")
 					? besideRace
-					: oneOf([borrowRaces, queuedRace, besideRace])
+					: pending.aimed("a key borrowed from a session whose settings print it otherwise") ||
+						  pending.aimed("a lock order of more than 128 kinds")
+						? settingsRace
+						: oneOf([borrowRaces, queuedRace, besideRace, settingsRace])
 	})
 
 export type BorrowFeature =
@@ -277,10 +428,12 @@ export type BorrowFeature =
 	| "two keys whose texts run together alike in one call"
 	| "one lock borrowed shared and exclusive in one call"
 	| "the series' lock"
+	| "a key borrowed from a session whose settings print it otherwise"
+	| "a lock order of more than 128 kinds"
 
-/** A kind's rank: its place in the race's lock order. */
+/** A kind's rank: its place in the race's lock order, past the kinds ahead of the box's. */
 const rankOf = (race: BorrowRace, kind: KindName): number =>
-	Option.getOrThrow(Arr.findFirstIndex(race.order, (k) => k === kind))
+	race.before + Option.getOrThrow(Arr.findFirstIndex(race.order, (k) => k === kind))
 
 /** The lock kind a kind of the box is: its own unit, or the series lock, of its own name. */
 const lockKindOf = (kind: KindName): BorrowLock =>
@@ -306,10 +459,11 @@ const lockOf = (b: DrawnBorrow): string =>
 const lockKeys = (b: DrawnBorrow): ReadonlyArray<LockKey> =>
 	Arr.map(keyOf(b), ({ text, field }) => {
 		const literal = lit.text(text, types.text)
-		return {
-			expr: field.sqlType === undefined ? literal : cast(literal, field.sqlType),
-			type: field.type
-		}
+		return lockKey(
+			field.sqlType === undefined ? literal : cast(literal, field.sqlType),
+			field.type,
+			emptyCodebook
+		)
 	})
 
 /** A borrow's arm of its call's borrow statement, its key a row of no source. */
@@ -325,13 +479,13 @@ const armOf = (b: DrawnBorrow): BorrowArm => {
 	}
 }
 
-/** A kind's rank in `race`, as a literal, by its lock kind. */
+/** A kind's rank prefix in `race` (write/borrow/lock.ts rankPrefix), as a literal, by its lock kind. */
 const rankLiteral =
 	(race: BorrowRace) =>
 	(lock: BorrowLock): Expr => {
 		const name = lock.kind === "unit" ? lock.unit : lock.relation
 		const kind = Option.getOrThrow(Arr.findFirst(kindNames, (k) => k === name))
-		return lit.int(rankOf(race, kind), types.integer)
+		return lit.int(rankPrefix(rankOf(race, kind), race.before + kindNames.length), types.bigint)
 	}
 
 /** A call's borrow statement's text (write/borrow/statement.ts borrowQuery) in the installation's schema. */
@@ -418,7 +572,14 @@ const drawnFeatures = (race: BorrowRace): ReadonlyArray<BorrowFeature> =>
 				? ["two keys whose texts run together alike in one call" as const]
 				: []),
 			...(both ? ["one lock borrowed shared and exclusive in one call" as const] : []),
-			...(Arr.some(call.borrows, (x) => x.kind === "series") ? ["the series' lock" as const] : [])
+			...(Arr.some(call.borrows, (x) => x.kind === "series") ? ["the series' lock" as const] : []),
+			...(unpinned(call.settings) &&
+			Arr.some(call.borrows, (x) => x.kind === "day" || x.kind === "blob" || x.kind === "level")
+				? ["a key borrowed from a session whose settings print it otherwise" as const]
+				: []),
+			...(race.before + kindNames.length > 128
+				? ["a lock order of more than 128 kinds" as const]
+				: [])
 		]
 	})
 
@@ -522,6 +683,10 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				yield* actorOf(i).perform({
 					_tag: "Sql",
 					sql: "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+				})
+				yield* actorOf(i).perform({
+					_tag: "Sql",
+					sql: settingsSql(defined(race.calls[i], `call ${i}`).settings)
 				})
 			}
 			const model = new Map<number, Locks>()

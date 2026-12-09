@@ -173,7 +173,8 @@ export type RowOperator = "=" | "<>" | "<" | "<=" | ">" | ">="
  * PostgreSQL builtin functions grizzle emits, printed qualified by pg_catalog. the scalar catalogue, the text functions
  * a double's parse reads its text by (lower/conservative/expr/parse-double.ts), the aggregates, window and ordered-set
  * functions of the compile-target catalog, a float's identity image (float8send, ops.ts floatBitsForm), a variant's
- * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), the exact value of a
+ * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), a lock key's image that
+ * reads no session setting (date_send, cash_send, range_send, write/borrow/lock.ts lockKey), the exact value of a
  * double's bits (float8send and get_byte, build.ts exactNumericOfDouble), the range functions, the attachment
  * transport, a bytes value's chunks (lower/delivery.ts), the runtime probes, the libraries a backend loaded
  * (pg_get_loaded_modules, which the snapshot guard reads pg_plan_advice among, physical/ddl/ledger.ts adviceLoaded),
@@ -225,6 +226,9 @@ export const builtinFunctions = {
 	int2send: { reach: "row", volatility: "IMMUTABLE" },
 	int4send: { reach: "row", volatility: "IMMUTABLE" },
 	int8send: { reach: "row", volatility: "IMMUTABLE" },
+	date_send: { reach: "row", volatility: "IMMUTABLE" },
+	cash_send: { reach: "row", volatility: "IMMUTABLE" },
+	range_send: { reach: "row", volatility: "STABLE" },
 	get_byte: { reach: "row", volatility: "IMMUTABLE" },
 	width_bucket: { reach: "row", volatility: "IMMUTABLE" },
 	round: { reach: "row", volatility: "IMMUTABLE" },

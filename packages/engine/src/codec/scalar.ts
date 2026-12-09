@@ -276,9 +276,12 @@ export const textParam = (value: string): ParamText => {
 	return paramText(canonicalText({ carrier: "text" }, admittedText.value))
 }
 
-/** A count's parameter text, written by the bigint carrier's encoder. */
-export const countParam = (value: number): ParamText =>
-	paramText(canonicalText({ carrier: "int8" }, BigInt(value)))
+/** An int8's parameter text, written by the bigint carrier's encoder. */
+export const int8Param = (value: bigint): ParamText =>
+	paramText(canonicalText({ carrier: "int8" }, value))
+
+/** A count's parameter text (int8Param). */
+export const countParam = (value: number): ParamText => int8Param(BigInt(value))
 
 /** The codec of a descriptor under an installation's codes: every descriptor has one, its carrier's. */
 export const scalarCodec = (type: ScalarType, codes: Codebook): ScalarCodec =>

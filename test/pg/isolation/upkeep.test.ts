@@ -101,8 +101,8 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "return { expr: col(alias, f.column), type: f.type }",
-				replacement: "return { expr: lit.int(0, types.integer), type: f.type }",
+				original: "return lockKey(col(alias, f.column), f.type, b.names.codes)",
+				replacement: "return lockKey(lit.int(0, types.integer), f.type, b.names.codes)",
 				why: "The borrow drops its key, one lock for every key of the unit, a coarser one: a writer of one child waits on an open writer of another."
 			},
 			{

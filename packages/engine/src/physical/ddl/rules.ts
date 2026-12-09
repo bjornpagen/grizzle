@@ -162,7 +162,7 @@ import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { lockId } from "#compiler/write/borrow/lock.ts"
+import { lockId, lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 
@@ -2226,7 +2226,8 @@ export const addRules = (
 			fields: member.fields
 		}))
 	/**
-	 * A lock kind's rank, the judge's borrows' and their captures' (`logged`): its place in the installation's lock order
+	 * A lock kind's rank prefix (write/borrow/lock.ts rankPrefix), the judge's borrows' and their captures' (`logged`), of its
+	 * place in the installation's lock order
 	 * (InstallBuilder `order`, core/certificate.ts LockOrder), which holds every kind the judge borrows
 	 * (analysis/isolation/borrows.ts judgeLocks) and ranks each served write's flight locks before its judge's.
 	 */
@@ -2234,7 +2235,7 @@ export const addRules = (
 		const rank = b.order.findIndex((l) => lockName(l) === lockName(lock))
 		return rank < 0
 			? defect(`the lock order holds no ${lockName(lock)}, a lock the judge borrows`)
-			: lit.int(rank, types.integer)
+			: lit.int(rankPrefix(rank, b.order.length), types.bigint)
 	}
 	/** Phase A's blocks stratum by stratum, and phase B's, every rule's blocks in trigger-name order, each stratum and
 	 * the rules in parts of their own (`partsOf`), so every upkeep reads each stored relation below it, and every rule each
@@ -3415,7 +3416,7 @@ export const addRules = (
 											t.relation.heading.find((h) => h.name === field),
 											`the unit field ${field} of ${t.relation.name}`
 										)
-										return { expr: col(alias, f.column), type: f.type }
+										return lockKey(col(alias, f.column), f.type, b.names.codes)
 									})
 								)
 			},
