@@ -861,10 +861,16 @@ const tally = (values: readonly string[]): ReadonlyMap<string, number> => {
 }
 
 /** The environment names a credential takes: a token's one, a certificate's three. */
-const envsOf = (credential: CredentialNames): readonly string[] =>
-	credential._tag === "Token"
-		? [credential.env]
-		: [credential.certEnv, credential.keyEnv, credential.caEnv]
+const envsOf = (credential: CredentialNames): readonly string[] => {
+	switch (credential._tag) {
+		case "Token":
+			return [credential.env]
+		case "Certificate":
+			return [credential.certEnv, credential.keyEnv, credential.caEnv]
+		case "Unnamed":
+			return []
+	}
+}
 
 /**
  * Credential names: `<scheme>-file` and `<PREFIX>_<SCHEME>` distinct across schemes and reserved
@@ -888,10 +894,7 @@ const planCredentials = (
 	const names = new Map<string, CredentialNames>()
 	const operations = [...new Set(Arr.map(named, (entry) => entry.operation))]
 	for (const scheme of Arr.flatMap(operations, usesOf)) {
-		const credential = credentialNames(config, envPrefix, scheme)
-		if (Option.isSome(credential)) {
-			names.set(scheme.name, credential.value)
-		}
+		names.set(scheme.name, credentialNames(config, envPrefix, scheme))
 	}
 
 	const all = Arr.flatMap([...names.values()], (credential) =>
@@ -901,23 +904,22 @@ const planCredentials = (
 	const flagCounts = tally(Arr.map(all, (entry) => entry.flag))
 	const reservedSuffixEnv = reservedEnvNames(envPrefix, reservedEnvSuffixes, [])
 	const clashes = (credential: CredentialNames): boolean => {
-		if (credential.slug === "") {
-			return false
+		switch (credential._tag) {
+			case "Unnamed":
+				return false
+			case "Certificate":
+				return Arr.some(
+					envsOf(credential),
+					(env) => (envCounts.get(env) ?? 0) > 1 || reservedSuffixEnv.has(env)
+				)
+			case "Token":
+				return (
+					(envCounts.get(credential.env) ?? 0) > 1 ||
+					(flagCounts.get(credential.flag) ?? 0) > 1 ||
+					reservedEnv.has(credential.env) ||
+					reservedFlagNames.has(credential.flag)
+				)
 		}
-
-		if (credential._tag === "Certificate") {
-			return Arr.some(
-				envsOf(credential),
-				(env) => (envCounts.get(env) ?? 0) > 1 || reservedSuffixEnv.has(env)
-			)
-		}
-
-		return (
-			(envCounts.get(credential.env) ?? 0) > 1 ||
-			(flagCounts.get(credential.flag) ?? 0) > 1 ||
-			reservedEnv.has(credential.env) ||
-			reservedFlagNames.has(credential.flag)
-		)
 	}
 
 	const sites = new Map(Arr.map(named, (entry) => [entry.operation, entry.site] as const))
@@ -942,7 +944,7 @@ const planCredentials = (
 
 	for (const operation of operations) {
 		const uses = usesOf(operation)
-		const empty = Arr.filter(uses, (scheme) => names.get(scheme.name)?.slug === "")
+		const empty = Arr.filter(uses, (scheme) => names.get(scheme.name)?._tag === "Unnamed")
 		if (empty.length > 0) {
 			collector.report(
 				operation,
@@ -975,9 +977,7 @@ const planCredentials = (
 		}
 	}
 
-	const flags = new Set(
-		Arr.flatMap(all, (credential) => (credential.slug === "" ? [] : [credential.flag]))
-	)
+	const flags = new Set(Arr.map(all, (credential) => credential.flag))
 
 	return { flags, names, usesOf }
 }

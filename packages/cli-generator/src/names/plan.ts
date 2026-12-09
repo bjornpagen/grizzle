@@ -208,8 +208,8 @@ export interface PlannedCertificate {
 
 /**
  * The names a used scheme's credential is read by: a token scheme's `<scheme>-file` flag and
- * environment name, or a `mutualTls` scheme's certificate environment names and no flag. `slug` is
- * empty when the scheme name folds to nothing.
+ * environment name, a `mutualTls` scheme's certificate environment names and no flag, or none for a
+ * scheme whose name folds to nothing (`Unnamed`), which the plan refuses.
  */
 export type CredentialNames =
 	| {
@@ -217,15 +217,14 @@ export type CredentialNames =
 			readonly env: string
 			readonly flag: string
 			readonly kind: TokenSchemeKind
-			readonly slug: string
 	  }
 	| {
 			readonly _tag: "Certificate"
 			readonly caEnv: string
 			readonly certEnv: string
 			readonly keyEnv: string
-			readonly slug: string
 	  }
+	| { readonly _tag: "Unnamed" }
 
 /**
  * The author-config entry for one operation: `operations[<operationId>]`, or `byPointer[<pointer>]`
@@ -403,23 +402,19 @@ const parameterName = (
 }
 
 const runtimeScheme = (
-	scheme: SecurityScheme,
+	kind: TokenSchemeKind,
 	env: string | undefined
-): Exclude<RuntimeScheme, MutualTlsScheme> | undefined => {
-	const { kind } = scheme
-	if (kind.type === "apiKey") {
-		return { env, in: kind.in, kind: "apiKey", name: kind.name }
+): Exclude<RuntimeScheme, MutualTlsScheme> => {
+	switch (kind.type) {
+		case "apiKey":
+			return { env, in: kind.in, kind: "apiKey", name: kind.name }
+		case "http":
+			return { env, kind: "http", scheme: kind.scheme }
+		case "oauth2Token":
+			return { env, kind: "oauth2" }
+		case "oidcToken":
+			return { env, kind: "openIdConnect" }
 	}
-
-	if (kind.type === "http") {
-		return { env, kind: "http", scheme: kind.scheme }
-	}
-
-	if (kind.type === "oauth2Token") {
-		return { env, kind: "oauth2" }
-	}
-
-	return kind.type === "oidcToken" ? { env, kind: "openIdConnect" } : undefined
 }
 
 /**
@@ -441,35 +436,34 @@ const certificateEnvNames = (
  * `oauth2Token` and `oidcToken`, whose operator-supplied token is passed through; design D-SEC1)
  * gets `<scheme>-file` and `<PREFIX>_<SCHEME>` unless `security.<scheme>.env` overrides it (design
  * 6.5), through the runtime's own `schemeSlug` and `envName`. A `mutualTls` scheme gets its
- * `certificateEnvNames` and no flag. `slug` is empty when the scheme name folds to nothing; the
- * caller refuses that.
+ * `certificateEnvNames` and no flag. A scheme name that folds to nothing names nothing (`Unnamed`);
+ * the caller refuses that.
  */
 export const credentialNames = (
 	config: AuthorConfig,
 	envPrefix: string,
 	scheme: SecurityScheme
-): Option.Option<CredentialNames> => {
+): CredentialNames => {
 	const slug = schemeSlug(scheme.name)
-	if (scheme.kind.type === "mutualTls") {
-		return Option.some({
-			_tag: "Certificate",
-			...certificateEnvNames(envPrefix, scheme.name),
-			slug
-		})
+	const { kind } = scheme
+	if (Str.isEmpty(slug)) {
+		return { _tag: "Unnamed" }
 	}
 
-	const definition = runtimeScheme(scheme, own(config.security?.credentials, scheme.name)?.env)
-	if (definition === undefined) {
-		return Option.none()
+	if (kind.type === "mutualTls") {
+		return { _tag: "Certificate", ...certificateEnvNames(envPrefix, scheme.name) }
 	}
 
-	return Option.some({
+	return {
 		_tag: "Token",
-		env: envName(envPrefix, scheme.name, definition),
+		env: envName(
+			envPrefix,
+			scheme.name,
+			runtimeScheme(kind, own(config.security?.credentials, scheme.name)?.env)
+		),
 		flag: `${slug}-file`,
-		kind: scheme.kind,
-		slug
-	})
+		kind
+	}
 }
 
 /**

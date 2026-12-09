@@ -78,7 +78,7 @@ export const schemeCredentials = property.explore(credentialSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original: "names.set(scheme.name, credential.value)",
+			original: "names.set(scheme.name, credentialNames(config, envPrefix, scheme))",
 			replacement: "{}",
 			why: "No used scheme gets credential names, so no credential is planned and no collision is found; the property fails (CATCH's evidence, mutant 5eba3d89dc)."
 		},
