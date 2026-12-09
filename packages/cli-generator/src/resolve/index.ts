@@ -1172,6 +1172,7 @@ class Resolver {
 						member: found.member,
 						node: found.node,
 						pointer: found.pointer,
+						position: "other",
 						via: { member, pointer }
 					}))
 				)
