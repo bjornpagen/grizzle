@@ -148,7 +148,7 @@ import { upTo } from "#test/support/up-to.ts"
  * (schemaOf). Each case reads through the Db of a full role, Reader over Agree or Reporter over Rollup, which reads its
  * query exactly where the runtime's compilation against the role does (readsThrough): Reporter reads queries over Agree,
  * and Reader refuses one over Rollup, its once under its directive, its value a KeyedList of the query's records with
- * the error channel CallError. Each clean case also states a keyed read (keyedOf): through a relation's primary key,
+ * the error channel the Db's CallError, its refusals named by the laws of its role's base (LawNameOf). Each clean case also states a keyed read (keyedOf): through a relation's primary key,
  * Item's candidate key, the closed relation's key or the roster's id, its values named exactly the key's fields, those
  * and one more, all but one, or all but one and one more in its place, admitted exactly where the names hold the
  * engine's key fields (query/build/key.ts keyLookup), as the runtime reads them, its value a KeyedList of the keyed
@@ -156,7 +156,7 @@ import { upTo } from "#test/support/up-to.ts"
  *
  * A query no take closes and of one heading is also paged (pageOf): ordered by its first head field, a paged member
  * of the role's workload (paged(...)), its first window's value a KeyedList of that very ordered query's records with the
- * error channel CallError, and the query unordered refused by paged(...) as the engine reads no stated order of it. An
+ * error channel the same CallError, and the query unordered refused by paged(...) as the engine reads no stated order of it. An
  * approximate search is no page's.
  *
  * The clean program is emitted twice, in the drawn order and in a second drawn order, as two modules, and a third
@@ -4941,7 +4941,7 @@ const blockOf = (c: AgreementCase, i: number, paged: boolean): ReadonlyArray<str
 				`export type c${i} = Expect<Equals<EvidenceOfQuery<typeof q${i}>["card"], ${jsonText(card)}>>`,
 				...(reads
 					? [
-							`export type x${i} = Expect<Equals<ReturnType<ReturnType<typeof e${i}>>, Effect.Effect<KeyedList<${head}>, CallError>>>`,
+							`export type x${i} = Expect<Equals<ReturnType<ReturnType<typeof e${i}>>, Effect.Effect<KeyedList<${head}>, ${callErrorOf[c.spec.db]}>>>`,
 							...(paged && page !== undefined ? pageLines(i, head, page, c.spec.db) : [])
 						]
 					: []),
@@ -4972,6 +4972,15 @@ const lookupLines = (c: AgreementCase, i: number): ReadonlyArray<string> =>
 	})
 
 /**
+ * The error channel of a call through each role's Db: a CallError whose refusals name the laws of the role's base, the
+ * full role's Agree and the reporter's Rollup, by their declared names (LawNameOf).
+ */
+const callErrorOf: { readonly [Db in QuerySpec["db"]]: string } = {
+	Reader: "CallError<LawNameOf<typeof Agree>>",
+	Reporter: "CallError<LawNameOf<typeof Rollup>>"
+}
+
+/**
  * A case's keyed get, through the handle of a key member of Reader's workload: its values as a record, under the
  * directive of what the types refuse where they miss a field of the engine's key, and otherwise its row asserted the
  * keyed relation's decoded fact.
@@ -4987,7 +4996,7 @@ const keyedLines = (k: KeyedVerdict | undefined, i: number): ReadonlyArray<strin
 		`\th.once({ params: ${k.record}, facts: {} })`,
 		...(k.admitted
 			? [
-					`export type kr${i} = Expect<Equals<ReturnType<typeof kg${i}>, Effect.Effect<KeyedList<${k.fact}>, CallError>>>`
+					`export type kr${i} = Expect<Equals<ReturnType<typeof kg${i}>, Effect.Effect<KeyedList<${k.fact}>, ${callErrorOf.Reader}>>>`
 				]
 			: [])
 	]
@@ -4996,7 +5005,7 @@ const keyedLines = (k: KeyedVerdict | undefined, i: number): ReadonlyArray<strin
 /**
  * A case's windows, through the handle of the paged member of the role's workload that pages its query ordered by the
  * page's field (paged(...)): its first window, whose value is a KeyedList of that very ordered query's records with the
- * error channel CallError; and, where the query states no order, paged(...) of the query itself refused.
+ * error channel its Db's CallError (callErrorOf); and, where the query states no order, paged(...) of the query itself refused.
  */
 const pageLines = (
 	i: number,
@@ -5004,7 +5013,7 @@ const pageLines = (
 	page: PageVerdict,
 	role: QuerySpec["db"]
 ): ReadonlyArray<string> => {
-	const windowed = `Effect.Effect<KeyedList<${head}>, CallError>`
+	const windowed = `Effect.Effect<KeyedList<${head}>, ${callErrorOf[role]}>`
 	const handle = `(h: WorkloadHandles<typeof ${role}, (typeof wp${i})["programs"]>["p"]) => (params: InputOf<typeof q${i}>["params"]) =>`
 	return [
 		`export const o${i} = q${i}.orderBy([${jsonText(page.by)}, "asc"])`,
