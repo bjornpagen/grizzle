@@ -80,7 +80,7 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 	if (root.schema !== schema.ident || root.name !== schema.root) {
 		return yield* cliError(
 			new SnapshotForeign({
-				schema: schema.declared,
+				declared: schema.declared,
 				ident: schema.ident,
 				directory: tree.directory,
 				found: { schemaName: root.name, schema: root.schema }
@@ -106,12 +106,12 @@ const committedFiles = (
 		return cliError(
 			reason._tag === "ArtifactFormat"
 				? new SnapshotFormat({
-						schema: declared,
+						declared,
 						directory,
 						recorded: reason.recorded,
 						expected: reason.expected
 					})
-				: new SnapshotUnreadable({ schema: declared, directory, error: read.failure })
+				: new SnapshotUnreadable({ declared, directory, error: read.failure })
 		)
 	}
 	return Effect.succeed({ kind: "files", ...read.success })
@@ -305,7 +305,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 	const breaks = (fault: ChainBreak): CliError =>
 		cliError(
 			new ChainRefused({
-				schema: schema.declared,
+				declared: schema.declared,
 				root: schema.root,
 				ident: schema.ident,
 				directory: tree.directory,
@@ -317,7 +317,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 		f.meta.kind === "fault" && f.meta.fault.kind === "metaFormat"
 			? Option.some(
 					new MetaFormat({
-						schema: schema.declared,
+						declared: schema.declared,
 						directory: tree.directory,
 						folder: f.name,
 						recorded: f.meta.fault.recorded,
@@ -369,7 +369,7 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 		const newest = Arr.last(folders)
 		return yield* cliError(
 			new ChainRefused({
-				schema: schema.declared,
+				declared: schema.declared,
 				root: schema.root,
 				ident: schema.ident,
 				directory: tree.directory,
@@ -450,7 +450,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 				continue
 			}
 			return yield* cliError(
-				new TreeRefused({ schema: name, fault: { kind: "unsnapshotted", directory } })
+				new TreeRefused({ declared: name, fault: { kind: "unsnapshotted", directory } })
 			)
 		}
 		const files = yield* committedFiles(name, directory, tree.snapshotFiles.value)
@@ -459,7 +459,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 		if (root.schema !== name) {
 			return yield* cliError(
 				new SnapshotForeign({
-					schema: name,
+					declared: name,
 					ident: name,
 					directory,
 					found: { schemaName: root.name, schema: root.schema }
@@ -483,7 +483,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 		return yield* cliError(
 			new AbandonedInstallation({
 				directory: left.value.installation.directory,
-				schema: left.value.installation.declared,
+				declared: left.value.installation.declared,
 				by: Option.getOrThrow(Option.fromUndefinedOr(abandoned.get(left.value.installation.ident)))
 					.declared
 			})

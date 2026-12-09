@@ -227,7 +227,7 @@ export type SchemaGenerateReport = Written & {
 const draftRefused =
 	(schema: string, step: DraftRefused["step"]) =>
 	(error: CompileError): CliError =>
-		cliError(new DraftRefused({ schema, step, error }))
+		cliError(new DraftRefused({ declared: schema, step, error }))
 
 /** The refusal of the schema choice a command line makes, for `fault`. */
 const refuseChoice = (fault: SchemaChoiceRefused["fault"]): Result.Result<never, CliError> =>
@@ -494,7 +494,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			refused.kind === "role"
 				? cliError(
 						new ServedRefused({
-							schema: schema.declared,
+							declared: schema.declared,
 							login: refused.login,
 							place: { kind: "role", role: refused.role },
 							error: refused.error
@@ -580,7 +580,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 				? refusedAt("workload")(refused.error)
 				: cliError(
 						new ServedRefused({
-							schema: schema.declared,
+							declared: schema.declared,
 							login: refused.login,
 							...atRole(refused.refused)
 						})
@@ -704,7 +704,9 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	const drafted = draftCodebook(history.previous, history.renames, rosters, history.spellings)
 	if (!drafted.ok) {
 		const { roster, earlier, later } = drafted.error
-		return yield* cliError(new RosterReordered({ schema: schema.declared, roster, earlier, later }))
+		return yield* cliError(
+			new RosterReordered({ declared: schema.declared, roster, earlier, later })
+		)
 	}
 	const codes = drafted.value
 	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
@@ -1122,7 +1124,7 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 				}
 				return cliError(
 					new ServedRefused({
-						schema: schema.declared,
+						declared: schema.declared,
 						login: login.login.desc.name,
 						place: refusal.place,
 						error: refusal.error
@@ -1281,7 +1283,7 @@ const stageServed =
 						? { kind: "absent" as const }
 						: yield* Effect.mapError(matchesFile(path, text), (cause) =>
 								cliError(
-									new TreeUnread({ schema: schema.declared, directory: schema.directory, cause })
+									new TreeUnread({ declared: schema.declared, directory: schema.directory, cause })
 								)
 							)
 				if (parting.kind === "same") {

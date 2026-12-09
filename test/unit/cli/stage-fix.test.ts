@@ -349,7 +349,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		found: "FileTooLarge",
 		error: new CliError({
 			reason: new FileTooLarge({
-				schema: "s",
+				declared: "s",
 				file: "snapshot.json",
 				bytes: 60_000_000,
 				bound: 50_000_000

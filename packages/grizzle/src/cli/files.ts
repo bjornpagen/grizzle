@@ -154,7 +154,7 @@ export const noLoginPaths: LoginPaths = Rec.map(loginFiles, () => new Map<string
 
 /** The refusal of a schema's migrations directory that holds what no generator writes. */
 const strayIn = (schema: string, fault: TreeRefused["fault"]): CliError =>
-	cliError(new TreeRefused({ schema, fault }))
+	cliError(new TreeRefused({ declared: schema, fault }))
 
 const visible = (name: string): boolean => !Str.startsWith(".")(name)
 
@@ -425,7 +425,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 	(effect, schema, directory) =>
 		Effect.catchTags(effect, {
 			PlatformError: (cause) =>
-				new TreeUnread({ schema, directory, cause }).pipe(cliError, Effect.fail),
+				new TreeUnread({ declared: schema, directory, cause }).pipe(cliError, Effect.fail),
 			NotUtf8: (cause) => Effect.fail(strayIn(schema, { kind: "notUtf8", file: cause.path }))
 		})
 )
@@ -470,7 +470,7 @@ export const unsplitWithin = (
 		({ file, text }) => {
 			const bytes = textBytes(text)
 			return bytes > bound
-				? new FileTooLarge({ schema, file, bytes, bound }).pipe(cliError, Effect.fail)
+				? new FileTooLarge({ declared: schema, file, bytes, bound }).pipe(cliError, Effect.fail)
 				: Effect.void
 		},
 		{ discard: true }
@@ -541,7 +541,7 @@ export const stagingArea = Effect.fn("stagingArea")(
 	},
 	(effect, schema, directory) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new TreeUnread({ schema, directory, cause }).pipe(cliError, Effect.fail)
+			new TreeUnread({ declared: schema, directory, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -570,7 +570,10 @@ export const stageFolder = Effect.fn("stageFolder")(
 	},
 	(effect, schema, ...[, folder]) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new FolderUnwritten({ schema, folder: folder.name, cause }).pipe(cliError, Effect.fail)
+			new FolderUnwritten({ declared: schema, folder: folder.name, cause }).pipe(
+				cliError,
+				Effect.fail
+			)
 		)
 )
 
@@ -592,14 +595,14 @@ export const commitFolder = Effect.fn("commitFolder")(
 		const path = yield* Path.Path
 		const final = path.join(staging.directory, name)
 		if (yield* fs.exists(final)) {
-			return yield* cliError(new FolderExists({ schema, path: final }))
+			return yield* cliError(new FolderExists({ declared: schema, path: final }))
 		}
 		yield* fs.rename(path.join(staging.scratch, name), final)
 		return final
 	},
 	(effect, schema, ...[, name]) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new FolderUnwritten({ schema, folder: name, cause }).pipe(cliError, Effect.fail)
+			new FolderUnwritten({ declared: schema, folder: name, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -632,7 +635,7 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 	},
 	(effect, schema) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new SnapshotUnwritten({ schema, cause }).pipe(cliError, Effect.fail)
+			new SnapshotUnwritten({ declared: schema, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -670,7 +673,7 @@ export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 	},
 	(effect, schema) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new SnapshotUnwritten({ schema, cause }).pipe(cliError, Effect.fail)
+			new SnapshotUnwritten({ declared: schema, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -693,7 +696,7 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
 	},
 	(effect, schema, kind) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new ServedUnwritten({ schema, kind, cause }).pipe(cliError, Effect.fail)
+			new ServedUnwritten({ declared: schema, kind, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -738,6 +741,6 @@ export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 	},
 	(effect, schema, kind) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new ServedUnwritten({ schema, kind, cause }).pipe(cliError, Effect.fail)
+			new ServedUnwritten({ declared: schema, kind, cause }).pipe(cliError, Effect.fail)
 		)
 )

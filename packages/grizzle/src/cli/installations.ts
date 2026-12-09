@@ -292,7 +292,7 @@ export const loadedWith = (
 		)
 		if (Option.isNone(listed)) {
 			return Result.fail(
-				refuseLogin({ kind: "unlisted", login: login.name, schema: login.base.name })
+				refuseLogin({ kind: "unlisted", login: login.name, declared: login.base.name })
 			)
 		}
 		const entry = listed.value
@@ -303,7 +303,7 @@ export const loadedWith = (
 			)
 		) {
 			return Result.fail(
-				refuseLogin({ kind: "otherVersion", login: login.name, schema: login.base.name })
+				refuseLogin({ kind: "otherVersion", login: login.name, declared: login.base.name })
 			)
 		}
 		/** Logins and roles are PostgreSQL roles of one namespace per schema (`<schema>__<name>`): no two names alike
@@ -329,7 +329,7 @@ export const loadedWith = (
 					login: login.name,
 					name: clash.value.name,
 					holder: clash.value.holder,
-					schema: entry.declared
+					declared: entry.declared
 				})
 			)
 		}

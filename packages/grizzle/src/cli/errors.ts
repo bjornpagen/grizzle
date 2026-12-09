@@ -541,14 +541,14 @@ const holderText = (holder: NameHolder): string =>
 type LoginEntryFault =
 	| { readonly kind: "notBuilt" }
 	| { readonly kind: "uncompiled"; readonly error: CompileError }
-	| { readonly kind: "unlisted"; readonly login: string; readonly schema: string }
-	| { readonly kind: "otherVersion"; readonly login: string; readonly schema: string }
+	| { readonly kind: "unlisted"; readonly login: string; readonly declared: string }
+	| { readonly kind: "otherVersion"; readonly login: string; readonly declared: string }
 	| {
 			readonly kind: "nameTaken"
 			readonly login: string
 			readonly name: string
 			readonly holder: NameHolder
-			readonly schema: string
+			readonly declared: string
 	  }
 	| {
 			readonly kind: "roleTooLong"
@@ -573,11 +573,11 @@ export class LoginEntryRefused extends Data.TaggedError("LoginEntryRefused")<{
 			case "uncompiled":
 				return `${at} does not compile: ${fault.error.message}`
 			case "unlisted":
-				return `${at} (${fault.login}) is over schema ${fault.schema}, which schemas does not list; a login is installed with its schema`
+				return `${at} (${fault.login}) is over schema ${fault.declared}, which schemas does not list; a login is installed with its schema`
 			case "otherVersion":
-				return `${at} (${fault.login}) is over another version of schema ${fault.schema} than the one schemas lists; a login must be built over the configured schema value`
+				return `${at} (${fault.login}) is over another version of schema ${fault.declared} than the one schemas lists; a login must be built over the configured schema value`
 			case "nameTaken":
-				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.schema}; logins and roles of one schema have names that convert apart, their PostgreSQL roles being <schema>__<name>, so rename one of them`
+				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}; logins and roles of one schema have names that convert apart, their PostgreSQL roles being <schema>__<name>, so rename one of them`
 			case "roleTooLong":
 				return `${at} (${fault.login}): the PostgreSQL role of ${holderText(fault.holder)}, ${fault.role}, takes ${fault.bytes} bytes under a role prefix of ${fault.prefixBytes} bytes (<prefix>__${fault.role}, rolePrefixBytes), past PostgreSQL's ${fault.limit}, which would cut it short; shorten its name or its schema's, or the prefix`
 		}
@@ -639,14 +639,14 @@ type TreeFault =
 	| { readonly kind: "notUtf8"; readonly file: string }
 
 export class TreeRefused extends Data.TaggedError("TreeRefused")<{
-	readonly schema: string
+	readonly declared: string
 	readonly fault: TreeFault
 }> {
 	override get message(): string {
 		const fault = this.fault
 		switch (fault.kind) {
 			case "notDirectory":
-				return `${fault.directory} is not a directory; it is schema ${this.schema}'s migrations directory`
+				return `${fault.directory} is not a directory; it is schema ${this.declared}'s migrations directory`
 			case "strayEntry":
 				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory nor a migration folder`
 			case "strayServed":
@@ -676,17 +676,17 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
  */
 export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallation")<{
 	readonly directory: string
-	readonly schema: string
+	readonly declared: string
 	readonly by: string
 }> {
 	override get message(): string {
-		return `${this.directory} holds the migrations of schema ${this.schema}, which ${this.by}'s first migration records as abandoned; delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
+		return `${this.directory} holds the migrations of schema ${this.declared}, which ${this.by}'s first migration records as abandoned; delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
 	}
 }
 
 /** The migrations directory of `schema`, `directory`, could not be read, for `cause`. */
 export class TreeUnread extends Data.TaggedError("TreeUnread")<{
-	readonly schema: string
+	readonly declared: string
 	readonly directory: string
 	readonly cause: Error
 }> {
@@ -697,7 +697,7 @@ export class TreeUnread extends Data.TaggedError("TreeUnread")<{
 
 /** A drafted folder of `schema` would be written at `path`, which exists: a migration folder is never overwritten. */
 export class FolderExists extends Data.TaggedError("FolderExists")<{
-	readonly schema: string
+	readonly declared: string
 	readonly path: string
 }> {
 	override get message(): string {
@@ -707,7 +707,7 @@ export class FolderExists extends Data.TaggedError("FolderExists")<{
 
 /** The migration folder `folder` of `schema` could not be written, for `cause`. */
 export class FolderUnwritten extends Data.TaggedError("FolderUnwritten")<{
-	readonly schema: string
+	readonly declared: string
 	readonly folder: string
 	readonly cause: Error
 }> {
@@ -718,11 +718,11 @@ export class FolderUnwritten extends Data.TaggedError("FolderUnwritten")<{
 
 /** The snapshot's files of `schema`, snapshot.json and manifest.json, could not be written, for `cause`. */
 export class SnapshotUnwritten extends Data.TaggedError("SnapshotUnwritten")<{
-	readonly schema: string
+	readonly declared: string
 	readonly cause: Error
 }> {
 	override get message(): string {
-		return `${snapshotFileName} and ${manifestFileName} of ${this.schema} could not be written${codeOf(this.cause)}`
+		return `${snapshotFileName} and ${manifestFileName} of ${this.declared} could not be written${codeOf(this.cause)}`
 	}
 }
 
@@ -732,7 +732,7 @@ export class SnapshotUnwritten extends Data.TaggedError("SnapshotUnwritten")<{
  * lays it out in no parts, and refuses it before writing anything.
  */
 export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
-	readonly schema: string
+	readonly declared: string
 	readonly file: string
 	readonly bytes: number
 	readonly bound: number
@@ -744,12 +744,12 @@ export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
 
 /** The served files of `schema` could not be written or removed, for `cause`. */
 export class ServedUnwritten extends Data.TaggedError("ServedUnwritten")<{
-	readonly schema: string
+	readonly declared: string
 	readonly kind: LoginFileKind
 	readonly cause: Error
 }> {
 	override get message(): string {
-		return `the ${this.kind === "openapi" ? "OpenAPI documents" : "served files"} of ${this.schema} could not be written${codeOf(this.cause)}`
+		return `the ${this.kind === "openapi" ? "OpenAPI documents" : "served files"} of ${this.declared} could not be written${codeOf(this.cause)}`
 	}
 }
 
@@ -781,7 +781,7 @@ export class DraftInputUnread extends Data.TaggedError("DraftInputUnread")<{
 
 /** The snapshot.json and manifest.json of `schema` in `directory` do not decode as a snapshot, for `error`. */
 export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
-	readonly schema: string
+	readonly declared: string
 	readonly directory: string
 	readonly error: CompileError
 }> {
@@ -796,7 +796,7 @@ export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
  * grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
  */
 export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
-	readonly schema: string
+	readonly declared: string
 	readonly directory: string
 	readonly recorded: RecordedFormat
 	readonly expected: string
@@ -812,7 +812,7 @@ export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
  * is read, and no grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
  */
 export class MetaFormat extends Data.TaggedError("MetaFormat")<{
-	readonly schema: string
+	readonly declared: string
 	readonly directory: string
 	readonly folder: string
 	readonly recorded: RecordedFormat
@@ -828,13 +828,13 @@ export class MetaFormat extends Data.TaggedError("MetaFormat")<{
  * PostgreSQL schema `found.schema`, not of `schema` in `ident`.
  */
 export class SnapshotForeign extends Data.TaggedError("SnapshotForeign")<{
-	readonly schema: string
+	readonly declared: string
 	readonly ident: string
 	readonly directory: string
 	readonly found: { readonly schemaName: string; readonly schema: string }
 }> {
 	override get message(): string {
-		return `${this.directory}/snapshot.json is the snapshot of schema ${this.found.schemaName} in PostgreSQL schema ${this.found.schema}, not of ${this.schema} in ${this.ident}`
+		return `${this.directory}/snapshot.json is the snapshot of schema ${this.found.schemaName} in PostgreSQL schema ${this.found.schema}, not of ${this.declared} in ${this.ident}`
 	}
 }
 
@@ -869,7 +869,7 @@ export type ChainBreak =
 
 /** The committed chain of `schema`, its root `root` installed in `ident`, in `directory`, breaks at `fault`. */
 export class ChainRefused extends Data.TaggedError("ChainRefused")<{
-	readonly schema: string
+	readonly declared: string
 	readonly root: string
 	readonly ident: string
 	readonly directory: string
@@ -903,7 +903,7 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
  * before it. An unordered roster (closed.unordered) has no order, so no declaration of it is refused.
  */
 export class RosterReordered extends Data.TaggedError("RosterReordered")<{
-	readonly schema: string
+	readonly declared: string
 	readonly roster: string
 	readonly earlier: string
 	readonly later: string
@@ -925,7 +925,7 @@ const draftStepText: Readonly<Record<DraftStep, string>> = {
 
 /** The compiler refused `step` of the draft of `schema`, for `error`. */
 export class DraftRefused extends Data.TaggedError("DraftRefused")<{
-	readonly schema: string
+	readonly declared: string
 	readonly step: DraftStep
 	readonly error: CompileError
 }> {
@@ -950,7 +950,7 @@ const workloadPlaceText = (place: WorkloadPlace): string => {
  * write for it (adapter/served/compile.ts), which its application serves, does not compile.
  */
 export class ServedRefused extends Data.TaggedError("ServedRefused")<{
-	readonly schema: string
+	readonly declared: string
 	readonly login: string
 	readonly place: WorkloadPlace
 	readonly error: ServedRefusal["error"]
@@ -1122,13 +1122,49 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 	}
 
 	/** The declared schema the reason concerns: none for the command line, the configuration or the connection. */
-	get schema(): string | undefined {
+	get declared(): string | undefined {
 		const reason = this.reason
-		return "schema" in reason ? reason.schema : undefined
+		switch (reason._tag) {
+			case "ArgumentsRefused":
+			case "MigrationNameRefused":
+			case "DeclarationRefused":
+			case "SchemaChoiceRefused":
+			case "ConfigMissing":
+			case "InstallationsUnloaded":
+			case "ConfigUnloaded":
+			case "ExportRefused":
+			case "ConfigReadsGenerated":
+			case "SettingRefused":
+			case "SchemaEntryRefused":
+			case "LoginEntryRefused":
+			case "ConnectionRefused":
+			case "ConnectionFailed":
+			case "ConnectionEnvironmentRefused":
+			case "MigrationsUnread":
+			case "DraftInputUnread":
+				return undefined
+			case "TreeRefused":
+			case "AbandonedInstallation":
+			case "TreeUnread":
+			case "FolderExists":
+			case "FolderUnwritten":
+			case "SnapshotUnwritten":
+			case "ServedUnwritten":
+			case "FileTooLarge":
+			case "SnapshotUnreadable":
+			case "SnapshotFormat":
+			case "MetaFormat":
+			case "SnapshotForeign":
+			case "ChainRefused":
+			case "RosterReordered":
+			case "DraftRefused":
+			case "ServedRefused":
+				return reason.declared
+		}
 	}
 
 	override get message(): string {
-		const schema = this.schema
+		const schema = this.declared
 		return `${this.stage === "usage" ? "usage error" : `refused at stage ${this.stage}`}${schema === undefined ? "" : ` (schema ${schema})`}: ${this.reason.message}`
 	}
 }
