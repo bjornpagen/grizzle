@@ -822,18 +822,7 @@ export class Transform {
 	}
 
 	cteBody(b: CteBody): CteBody {
-		switch (b.kind) {
-			case "select":
-				return this.select(b)
-			case "insert":
-				return this.insert(b)
-			case "update":
-				return this.update(b)
-			case "delete":
-				return this.delete(b)
-			case "merge":
-				return this.merge(b)
-		}
+		return b.kind === "select" ? this.select(b) : this.modified(b)
 	}
 
 	readonly select = (s: OperandSelect): OperandSelect => this.#select(this.selectChildren(s), s)
@@ -1047,18 +1036,7 @@ export class Transform {
 	}
 
 	dml(s: Dml): Dml {
-		switch (s.kind) {
-			case "select":
-				return this.setQuery(s)
-			case "insert":
-				return this.insert(s)
-			case "update":
-				return this.update(s)
-			case "delete":
-				return this.delete(s)
-			case "merge":
-				return this.merge(s)
-		}
+		return s.kind === "select" ? this.setQuery(s) : this.modified(s)
 	}
 
 	storedGeneration(g: StoredGeneration): StoredGeneration {
@@ -1679,72 +1657,29 @@ export class Transform {
 	}
 
 	readonly statement = (s: SqlStatement): SqlStatement => {
-		switch (s.kind) {
-			case "select":
-			case "insert":
-			case "update":
-			case "delete":
-			case "merge":
-				return this.dml(s)
-			case "begin":
-			case "commit":
-			case "rollback":
-			case "setConstraintsImmediate":
-				return s
-			case "fillStored": {
-				const table = this.name(s.table, "relation")
-				const query = this.setQuery(s.query)
-				return table === s.table && query === s.query ? s : { ...s, table, query }
-			}
-			case "alterDefaultPrivileges":
-			case "alterDomain":
-			case "alterRole":
-			case "alterTable":
-			case "comment":
-			case "createConstant":
-			case "stubConstant":
-			case "createDomain":
-			case "createExtension":
-			case "createFunction":
-			case "createDeclaredFunction":
-			case "handOverFunction":
-			case "createRowType":
-			case "alterRowType":
-			case "adoptRole":
-			case "endHolders":
-			case "createImmutableGuardTrigger":
-			case "createConstraintTrigger":
-			case "createJudgeLog":
-			case "createTransitionTrigger":
-			case "createPublication":
-			case "dropPublication":
-			case "createLiveSecret":
-			case "createIndex":
-			case "createStoredTable":
-			case "createPolicy":
-			case "createRole":
-			case "createSchema":
-			case "createTable":
-			case "createView":
-			case "drop":
-			case "dropFunction":
-			case "dropIndex":
-			case "dropPolicy":
-			case "dropTrigger":
-			case "guardBracket":
-			case "grant":
-			case "grantColumns":
-			case "grantRole":
-			case "lockTable":
-			case "packConstant":
-			case "rename":
-			case "replaceConstant":
-			case "renameColumn":
-			case "renameConstraint":
-			case "revoke":
-			case "revokeRole":
-				return this.ddl(s)
+		if (
+			s.kind === "begin" ||
+			s.kind === "commit" ||
+			s.kind === "rollback" ||
+			s.kind === "setConstraintsImmediate"
+		) {
+			return s
 		}
+		if (s.kind === "fillStored") {
+			const table = this.name(s.table, "relation")
+			const query = this.setQuery(s.query)
+			return table === s.table && query === s.query ? s : { ...s, table, query }
+		}
+		if (
+			s.kind === "select" ||
+			s.kind === "insert" ||
+			s.kind === "update" ||
+			s.kind === "delete" ||
+			s.kind === "merge"
+		) {
+			return this.dml(s)
+		}
+		return this.ddl(s)
 	}
 }
 
@@ -2076,27 +2011,19 @@ class Visit {
 	}
 
 	cteBody(b: CteBody): undefined {
-		switch (b.kind) {
-			case "select": {
-				this.select(b)
-				return
-			}
-			case "insert": {
-				this.insert(b)
-				return
-			}
-			case "update": {
-				this.update(b)
-				return
-			}
-			case "delete": {
-				this.delete(b)
-				return
-			}
-			case "merge": {
-				this.merge(b)
-				return
-			}
+		return b.kind === "select" ? this.select(b) : this.modified(b)
+	}
+
+	modified(s: Insert | Update | Delete | Merge): undefined {
+		switch (s.kind) {
+			case "insert":
+				return this.insert(s)
+			case "update":
+				return this.update(s)
+			case "delete":
+				return this.delete(s)
+			case "merge":
+				return this.merge(s)
 		}
 	}
 
@@ -2471,17 +2398,7 @@ export const visitDml = (
 	statement: Exclude<Dml, { readonly kind: "select" }>,
 	visitor: AstVisitor
 ): undefined => {
-	const visit = new Visit(visitor, "enter")
-	switch (statement.kind) {
-		case "insert":
-			return visit.insert(statement)
-		case "update":
-			return visit.update(statement)
-		case "delete":
-			return visit.delete(statement)
-		case "merge":
-			return visit.merge(statement)
-	}
+	new Visit(visitor, "enter").modified(statement)
 }
 
 /** Every expression, FROM item, WITH clause and set operation of an expression, the queries it holds among them, outermost first. */
