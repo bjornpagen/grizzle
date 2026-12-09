@@ -230,13 +230,6 @@ export const compute = agreement(
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					"\t\t\t\tnamedBy(own) === firstRefusal ? own : Option.getOrElse(Arr.head(stated.typed), () => own)\n",
-				replacement: "\t\t\t\tOption.getOrElse(Arr.head(stated.typed), () => own)\n",
-				why: "What a call states of its later arguments alone precedes a literal first's FirstTerm, so a call with a literal first and a boolean listed is expected the boolean's Refusal, where TypeScript reports its first failing argument's alone, the literal's: the kept Logic.in(0, [true]) fails."
-			},
-			{
-				file: "test/support/agreement/compute.ts",
 				original: "\treturn { typed: refused, never: refused }\n",
 				replacement: "\treturn { typed: refused, never: [] }\n",
 				why: "A boolean compared opposite a first operand TypeScript types never states no Refusal, so a case that faults inside its first operand is expected the engine's first reason, in its own words, where TypeScript names the boolean by its Refusal whatever the first operand's type: the kept Logic.eq(Num.add(cell.small, cell.id), true) fails."
@@ -326,6 +319,28 @@ export const compute = agreement(
 					"\tif (domainTyped.has(o.field) && literalRefused(AsTyped, o.field, o.lit.value)) {\n",
 				replacement: "\tif (false) {\n",
 				why: "A constant its domain refuses is no refusal of its own at Type.literal, its type the constant's, so a call over it is judged as the engine judges it, which reaches the domain's refusal only once it has built every call over the constant: the kept Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]) is expected the boolean's Refusal, which in states of its values, where TypeScript refuses the divisor at Type.literal by its domain's Refusal and checks no values over its never, and fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: "\t\t\t\treports: [refusedBy(made.failure)]\n",
+				replacement:
+					'\t\t\t\treports: [{ kind: "refused", claim: { kind: "prose", why: "the host: no pattern" } }]\n',
+				why: "Text.pattern's refusal of a source it builds no pattern of is stated in words other than the engine's, so TypeScript reports the engine's verdict in none of its words and its first Refusal, a later call's, is no longer the case's: the kept Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Type.cast(g, Cell.fields.id, idKey), cell.id) is expected the engine's words alone, where TypeScript names the cast's Refusal, and fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					"\t\tOption.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
+				replacement:
+					"\t\tOption.filter(Arr.head(printed), (first) => judgedOnceBuilt.has(namedBy(first))),\n",
+				why: "The engine's verdict in its own words stands beside a Refusal TypeScript reports after it, though a directive names a Refusal wherever TypeScript prints one: the kept Logic.le(0, Type.literal(Cell.fields.id, toId(\"2.50\"))), which the engine refuses as no uuid as it builds the constant and TypeScript refuses there in those words and at le by FirstTerm, is expected the engine's words alone, and fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					"\t\tOption.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
+				replacement: "\t\tOption.filter(Arr.head(printed), () => met),\n",
+				why: "TypeScript's first Refusal stands for the case only where TypeScript reports the engine's own words too, never for a value its domain refuses, which the engine judges once it has built the case: the kept Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]) is expected the boolean's Refusal, which the engine names as it builds in, where TypeScript refuses the divisor at Type.literal by its domain's Refusal and checks no values over its never, and fails."
 			}
 		]
 	},
@@ -337,7 +352,8 @@ export const compute = agreement(
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
  * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
  * constant pattern beside a branch's own fault, refused for the pattern first, a literal first beside a quotient
- * TypeScript refuses in no Refusal's words, refused for the quotient, a read of Time.wall, the facts a cast,
+ * TypeScript refuses in no Refusal's words, refused for the quotient, a literal first and a boolean listed in a branch
+ * beside a pattern the engine refuses first, refused for the literal, a read of Time.wall, the facts a cast,
  * Num.numeric and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor, and the
  * closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
@@ -444,9 +460,9 @@ export const computeKeptCases = boxAgreement(computeKept, {
 		{
 			file: "test/support/agreement/compute.ts",
 			original:
-				"\t\tArr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole\n",
-			replacement: "\t\twhole\n",
-			why: "Where TypeScript reports refusals in no Refusal's words alone, the engine's verdict stands all the same, so a comparison of a literal first with a quotient of money by exact money is expected FirstTerm, the literal the engine names first as it builds gt, where TypeScript refuses the quotient alone at its divisor, its type never, over which gt states nothing: the kept Logic.gt(0, Num.div(cell.money, Num.add(cell.money, cell.money))) fails."
+				"\t\t\t\tnamedBy(own) === firstRefusal ? own : Option.getOrElse(Arr.head(stated.typed), () => own)\n",
+			replacement: "\t\t\t\tOption.getOrElse(Arr.head(stated.typed), () => own)\n",
+			why: "What a call states of its later arguments alone precedes a literal first's FirstTerm, so a call with a literal first and a boolean listed reports the boolean's Refusal, where TypeScript reports its first failing argument's alone, the literal's: the kept Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Logic.cond(Logic.in(0, [true]), g, g), cell.text), whose verdict is the first Refusal TypeScript reports beside the pattern the engine refuses first in its own words, is expected the boolean's and fails."
 		}
 	]
 })

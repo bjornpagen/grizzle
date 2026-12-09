@@ -3305,11 +3305,16 @@ const engineVerdict = (
 
 /**
  * The verdict the types are held to: the engine's on the whole case, or a refusal TypeScript reports inside it, at the
- * refused call's own site (Checking). The engine builds a whole case before it judges any value or precondition, so it
- * names the case's first refusal; TypeScript checks every call at its own site and reports of each its own first
- * failing argument, so it may report several. The engine's verdict stands where TypeScript reports its Refusal; else
- * the first Refusal TypeScript reports is the case's; else, where TypeScript reports a refusal in no Refusal's words,
- * its first, but where the engine refuses the case in its own words too; else the engine's.
+ * refused call's own site (Checking). The engine names the first fault it meets as it builds the case's calls, in the
+ * order TypeScript checks them, but judges a value or a precondition only once it has built the whole case
+ * (judgedOnceBuilt); TypeScript checks every call at its own site and reports of each its own first failing argument,
+ * so it may report several, and a directive names a Refusal wherever TypeScript prints one. The engine's verdict stands
+ * where TypeScript reports its Refusal. Else the first Refusal TypeScript reports is the case's where TypeScript reports
+ * the engine's verdict too, in no Refusal's words, or where the engine judges that Refusal only once built, a later
+ * call's fault met first. Else the engine's verdict stands, so a Refusal TypeScript reports first of a fault the engine
+ * meets as it builds holds the engine to it. A refusal TypeScript reports in no Refusal's words is the engine's or the
+ * host's own on a call of the case (Checking), which the engine meets as it builds that call, before any call over it,
+ * so where TypeScript names no Refusal the engine's verdict on the whole is the case's.
  */
 const verdictOf = (
 	spec: CaseSpec,
@@ -3323,8 +3328,11 @@ const verdictOf = (
 	if (named !== undefined && Arr.some(printed, (v) => namedBy(v) === named)) {
 		return whole
 	}
-	return Option.getOrElse(Arr.head(printed), () =>
-		Arr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole
+	const words = wordsOf(whole)
+	const met = words !== undefined && Arr.some(reports, (v) => wordsOf(v) === words)
+	return Option.getOrElse(
+		Option.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),
+		() => whole
 	)
 }
 
@@ -3334,9 +3342,11 @@ const namedBy = (v: Verdict): ComputeRefusal | undefined =>
 		? v.claim.refusal
 		: undefined
 
-/** Whether a verdict refuses in the engine's or the host's own words, naming no Refusal. */
-const inWords = (v: Verdict): boolean =>
+/** The words a verdict refuses in where it names no Refusal, the engine's or the host's own. */
+const wordsOf = (v: Verdict): string | undefined =>
 	(v.kind === "refused" || v.kind === "contested") && v.claim.kind === "prose"
+		? v.claim.why
+		: undefined
 
 /**
  * What TypeScript makes of an expression it checks: the expression as it flows on into the call over it, none where
@@ -3412,6 +3422,14 @@ const booleanLiteral = (o: Operand): boolean =>
 const partialRefused: ReadonlySet<ComputeRefusal | undefined> = new Set<ComputeRefusal | undefined>(
 	Rec.values(partialRefusals)
 )
+
+/**
+ * The Refusals the engine judges only once it has built a whole case, a value its domain refuses and a partial
+ * operation's precondition, past every fault it meets as it builds a call (verdictOf).
+ */
+const judgedOnceBuilt: ReadonlySet<ComputeRefusal | undefined> = new Set<
+	ComputeRefusal | undefined
+>([domainRefusal, ...partialRefused])
 
 /**
  * The fields whose constant is written through a mint whose result is a value of the field's whatever it is passed:
@@ -3541,9 +3559,11 @@ const constantChecked = (o: Extract<Operand, { readonly kind: "typed" }>): Check
 }
 
 /**
- * Text.pattern's check of its source: refused in no Refusal's words where the engine builds no pattern of it, a
- * source of no string or of no pattern's grammar, which TypeScript refuses by the source's type alone (PatternValidate),
- * its type a Pattern as ever, which flows on as a pattern the engine builds; and otherwise the source as written.
+ * Text.pattern's check of its source: refused where the engine builds no pattern of it, a source of no string or of
+ * no pattern's grammar, which TypeScript refuses by the source's type alone (PatternValidate), in no Refusal's words,
+ * and the engine in its own (refusedBy), the words its verdict on the whole case states where the pattern is the first
+ * fault it meets (verdictOf); its type a Pattern as ever, which flows on as a pattern the engine builds; and otherwise
+ * the source as written.
  */
 const patternChecked = (o: Extract<Operand, { readonly kind: "literal" }>): Checked<Operand> => {
 	const made = Result.try(() => computeCore.pattern(o.lit.value))
@@ -3551,12 +3571,7 @@ const patternChecked = (o: Extract<Operand, { readonly kind: "literal" }>): Chec
 		? { flow: Option.some<Operand>(o), reports: [] }
 		: {
 				flow: Option.some<Operand>({ kind: "literal", lit: litAt('"x"') }),
-				reports: [
-					{
-						kind: "refused",
-						claim: { kind: "prose", why: `the host: ${oneLine(messageOf(made.failure))}` }
-					}
-				]
+				reports: [refusedBy(made.failure)]
 			}
 }
 
@@ -5330,7 +5345,8 @@ const literalPatternKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly
  * Logic.when(Text.matches(cell.text, Type.literal(Cell.fields.text, "2.50")), (g) => Num.add(g, cell.int), cell.int).
  * Two faults, whose order is the order a caller's faults are met: the engine refuses the constant where the match is
  * built (scalar/compute/builders.ts matches), before the branch is, so it names the pattern by its Refusal as the types
- * do, where a refusal only where the match is typed would come after the branch's own. Every run holds it.
+ * do, where a refusal only where the match is typed would come after the branch's own, in the engine's words, which
+ * the types' Refusal, no value's nor precondition's, contradicts (verdictOf). Every run holds it.
  */
 const patternFirstKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [
 	{
@@ -5578,11 +5594,11 @@ const familyKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "
 
 /**
  * A comparison of a literal first with a quotient of money by exact money, two faults in one case:
- * Logic.gt(0, Num.div(cell.money, Num.add(cell.money, cell.money))). The engine builds the quotient, which it divides by
- * no operator only where it types it, and refuses the literal first where gt is built, by its Refusal (FirstTerm). The
- * types refuse the quotient at its divisor in no Refusal's words (types/compute/compute.ts Divisor), its type never,
- * beside which gt states no FirstTerm. Where TypeScript reports refusals in no Refusal's words alone, its first is the
- * case's, though the engine names a Refusal (verdictOf). Every run holds it.
+ * Logic.gt(0, Num.div(cell.money, Num.add(cell.money, cell.money))). The engine refuses the quotient as it builds it,
+ * in its own words, typing the call (scalar/compute/typing.ts overload: no div over exact money), so it never builds
+ * gt and names no FirstTerm. The types refuse the quotient at its divisor in no Refusal's words
+ * (types/compute/compute.ts Divisor), its type never, beside which gt states no FirstTerm: the engine's verdict is the
+ * case's (verdictOf). Every run holds it.
  */
 const quotientFirstKept: Arr.NonEmptyReadonlyArray<
 	Extract<CaseSpec, { readonly kind: "predicate" }>
@@ -5594,6 +5610,41 @@ const quotientFirstKept: Arr.NonEmptyReadonlyArray<
 			op: "gt",
 			a: { kind: "literal", lit: { text: "0", value: 0 } },
 			b: { kind: "term", term: { kind: "apply", fn: "div", args: [plainMoney, exactMoneySum] } }
+		}
+	}
+]
+
+/**
+ * A literal first and a boolean listed in a branch beside a guard's pattern source of no string, two faults in two
+ * calls: Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Logic.cond(Logic.in(0, [true]), g, g),
+ * cell.text). The engine refuses the pattern as it builds the guard, before the branch, in its own words, which
+ * TypeScript reports at Text.pattern in no Refusal's words, and so the first Refusal TypeScript reports is the case's
+ * (verdictOf): the in's, its first failing argument's alone, the literal's FirstTerm ahead of the boolean's
+ * (checkedCall). Every run holds it.
+ */
+const literalFirstBesideKept: Arr.NonEmptyReadonlyArray<
+	Extract<CaseSpec, { readonly kind: "term" }>
+> = [
+	{
+		kind: "term",
+		term: {
+			kind: "when",
+			guard: {
+				kind: "matches",
+				x: { kind: "field", field: "text" },
+				pattern: { kind: "literal", lit: { text: "0", value: 0 } }
+			},
+			body: {
+				kind: "cond",
+				p: {
+					kind: "in",
+					a: { kind: "literal", lit: { text: "0", value: 0 } },
+					values: [{ text: "true", value: true }]
+				},
+				whenTrue: { kind: "guarded" },
+				otherwise: { kind: "guarded" }
+			},
+			otherwise: { kind: "field", field: "text" }
 		}
 	}
 ]
@@ -5706,6 +5757,10 @@ export const computeKeptItems = Arr.map(
 			...Arr.map(quotientFirstKept, (spec): Drawn => ({
 				spec,
 				reached: new Set<ComputeFeature>(["gt", "literal first", "div", "add"])
+			})),
+			...Arr.map(literalFirstBesideKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(["when", "matches", "cond", "in", "literal first"])
 			}))
 		]
 	),
