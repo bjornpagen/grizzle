@@ -146,406 +146,504 @@ answered calls, and these scopes stay unreviewed by Neon.
 ## Verdicts
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
+Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
+the tables below read the last such line of each finding at main f8bec3a2: 0 fixed, 0 wrong, 386 open.
 
-| Call | Findings | Accepted | Adapted | Rejected |
-|---|---|---|---|---|
-| [borrows.4](borrows.4.md) | 6 | 1 | 3 | 2 |
-| [checker.1](checker.1.md) | 8 | 4 | 2 | 2 |
-| [cli.2](cli.2.md) | 2 | 2 | 0 | 0 |
-| [cli.4](cli.4.md) | 3 | 2 | 1 | 0 |
-| [cli.5](cli.5.md) | 1 | 0 | 1 | 0 |
-| [cligen.1](cligen.1.md) | 8 | 4 | 4 | 0 |
-| [cligen.2](cligen.2.md) | 8 | 4 | 3 | 1 |
-| [cligen.3](cligen.3.md) | 6 | 4 | 2 | 0 |
-| [cligen.4](cligen.4.md) | 6 | 2 | 4 | 0 |
-| [deploy-diff.1](deploy-diff.1.md) | 7 | 2 | 5 | 0 |
-| [deploy-rest.1](deploy-rest.1.md) | 2 | 0 | 1 | 1 |
-| [deploy-rest.2-r2](deploy-rest.2-r2.md) | 8 | 3 | 3 | 2 |
-| [deploy-rest.2-r3](deploy-rest.2-r3.md) | 9 | 1 | 5 | 3 |
-| [deploy-rest.2](deploy-rest.2.md) | 8 | 2 | 4 | 2 |
-| [deploy-rest.3](deploy-rest.3.md) | 8 | 3 | 3 | 2 |
-| [deploy-rest.4](deploy-rest.4.md) | 6 | 2 | 4 | 0 |
-| [fields.1](fields.1.md) | 5 | 1 | 1 | 3 |
-| [laws.1](laws.1.md) | 4 | 1 | 2 | 1 |
-| [laws.2-r2](laws.2-r2.md) | 5 | 2 | 2 | 1 |
-| [laws.2](laws.2.md) | 1 | 0 | 0 | 1 |
-| [laws.3](laws.3.md) | 12 | 11 | 1 | 0 |
-| [laws.4](laws.4.md) | 1 | 1 | 0 | 0 |
-| [lower-exist.4](lower-exist.4.md) | 7 | 1 | 6 | 0 |
-| [roles.2](roles.2.md) | 1 | 0 | 0 | 1 |
-| [schema.1](schema.1.md) | 4 | 0 | 0 | 4 |
-| [schema.2-r3](schema.2-r3.md) | 8 | 6 | 1 | 1 |
-| [seals.1](seals.1.md) | 5 | 3 | 1 | 1 |
-| [seals.2-r2](seals.2-r2.md) | 2 | 0 | 2 | 0 |
-| [served.1](served.1.md) | 3 | 2 | 1 | 0 |
-| [sql.1](sql.1.md) | 3 | 1 | 2 | 0 |
-| [sql.2](sql.2.md) | 9 | 5 | 2 | 2 |
-| [tc-gate1-r3](tc-gate1-r3.md) | 3 | 1 | 2 | 0 |
-| [tc-gate1.2](tc-gate1.2.md) | 1 | 1 | 0 | 0 |
-| [tc-gate1.3](tc-gate1.3.md) | 7 | 3 | 4 | 0 |
-| [tc-gate2.2](tc-gate2.2.md) | 8 | 7 | 1 | 0 |
-| [tc-gate2.3](tc-gate2.3.md) | 13 | 11 | 2 | 0 |
-| [tc-gate2.4](tc-gate2.4.md) | 7 | 1 | 5 | 1 |
-| [tc-mut.1](tc-mut.1.md) | 5 | 5 | 0 | 0 |
-| [tc-prop.1](tc-prop.1.md) | 3 | 0 | 1 | 2 |
-| [tc-runner1.1](tc-runner1.1.md) | 1 | 1 | 0 | 0 |
-| [tc-runner1.2](tc-runner1.2.md) | 5 | 4 | 0 | 1 |
-| [tc-runner2.1](tc-runner2.1.md) | 3 | 3 | 0 | 0 |
-| [tc-runner2.2-r3](tc-runner2.2-r3.md) | 9 | 5 | 4 | 0 |
-| [tc-runner2.2](tc-runner2.2.md) | 10 | 7 | 1 | 2 |
-| [tc-runner2.3](tc-runner2.3.md) | 3 | 2 | 1 | 0 |
-| [tests-oracle.1](tests-oracle.1.md) | 11 | 2 | 6 | 3 |
-| [tests-oracle.2](tests-oracle.2.md) | 13 | 5 | 5 | 3 |
-| [tests-oracle.3](tests-oracle.3.md) | 7 | 4 | 3 | 0 |
-| [tests-oracle.4](tests-oracle.4.md) | 10 | 4 | 5 | 1 |
-| [tests-oracle.5](tests-oracle.5.md) | 5 | 0 | 4 | 1 |
-| [tests-oracle.7](tests-oracle.7.md) | 8 | 2 | 3 | 3 |
-| [tests-oracle.8](tests-oracle.8.md) | 10 | 3 | 1 | 6 |
-| [tests-support.1-r2](tests-support.1-r2.md) | 12 | 6 | 6 | 0 |
-| [tests-support.1-r3](tests-support.1-r3.md) | 10 | 3 | 7 | 0 |
-| [tests-support.1](tests-support.1.md) | 7 | 6 | 1 | 0 |
-| [tests-support.4](tests-support.4.md) | 5 | 4 | 1 | 0 |
-| [theory-rest.1](theory-rest.1.md) | 8 | 1 | 6 | 1 |
-| [theory-rest.4](theory-rest.4.md) | 6 | 3 | 3 | 0 |
-| [theory-rest.5](theory-rest.5.md) | 8 | 1 | 7 | 0 |
-| [theory-rest.6](theory-rest.6.md) | 6 | 1 | 3 | 2 |
-| [write-plan.4](write-plan.4.md) | 7 | 2 | 5 | 0 |
-| [write-runtime.1](write-runtime.1.md) | 2 | 0 | 2 | 0 |
-| [write-runtime.4](write-runtime.4.md) | 7 | 4 | 2 | 1 |
+| Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
+|---|---|---|---|---|---|---|---|---|
+| [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 0 | 0 | 6 |
+| [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 0 | 0 | 8 |
+| [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 0 | 0 | 2 |
+| [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
+| [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 0 | 0 | 1 |
+| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 0 | 0 | 8 |
+| [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 0 | 0 | 8 |
+| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 0 | 0 | 6 |
+| [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 0 | 0 | 6 |
+| [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
+| [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
+| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
+| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 0 | 0 | 9 |
+| [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 0 | 0 | 8 |
+| [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
+| [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 0 | 0 | 6 |
+| [fields.1](fields.1.md) | N-FIELDS | 5 | 1 | 1 | 3 | 0 | 0 | 5 |
+| [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 0 | 0 | 4 |
+| [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 0 | 0 | 5 |
+| [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
+| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 0 | 0 | 12 |
+| [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 0 | 0 | 7 |
+| [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
+| [schema.1](schema.1.md) | N-SCHEMA | 4 | 0 | 0 | 4 | 0 | 0 | 4 |
+| [schema.2-r3](schema.2-r3.md) | N-SCHEMA | 8 | 6 | 1 | 1 | 0 | 0 | 8 |
+| [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 0 | 0 | 5 |
+| [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 0 | 0 | 2 |
+| [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
+| [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
+| [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 0 | 0 | 9 |
+| [tc-gate1-r3](tc-gate1-r3.md) | N-TC-WORKSPACE | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
+| [tc-gate1.2](tc-gate1.2.md) | N-TC-WORKSPACE | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| [tc-gate1.3](tc-gate1.3.md) | N-TC-WORKSPACE | 7 | 3 | 4 | 0 | 0 | 0 | 7 |
+| [tc-gate2.2](tc-gate2.2.md) | N-TC-OXLINT | 8 | 7 | 1 | 0 | 0 | 0 | 8 |
+| [tc-gate2.3](tc-gate2.3.md) | N-TC-OXLINT | 13 | 11 | 2 | 0 | 0 | 0 | 13 |
+| [tc-gate2.4](tc-gate2.4.md) | N-TC-WORKSPACE | 7 | 1 | 5 | 1 | 0 | 0 | 7 |
+| [tc-mut.1](tc-mut.1.md) | N-TC-TESTING | 5 | 5 | 0 | 0 | 0 | 0 | 5 |
+| [tc-prop.1](tc-prop.1.md) | N-TC-TESTING | 3 | 0 | 1 | 2 | 0 | 0 | 3 |
+| [tc-runner1.1](tc-runner1.1.md) | N-TC-TESTING | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| [tc-runner1.2](tc-runner1.2.md) | N-TC-TESTING | 5 | 4 | 0 | 1 | 0 | 0 | 5 |
+| [tc-runner2.1](tc-runner2.1.md) | N-TC-RUNNER | 3 | 3 | 0 | 0 | 0 | 0 | 3 |
+| [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 0 | 0 | 9 |
+| [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 0 | 0 | 10 |
+| [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
+| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 0 | 0 | 11 |
+| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 0 | 0 | 13 |
+| [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 0 | 0 | 7 |
+| [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
+| [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
+| [tests-oracle.7](tests-oracle.7.md) | N-ORACLE-REF | 8 | 2 | 3 | 3 | 0 | 0 | 8 |
+| [tests-oracle.8](tests-oracle.8.md) | N-ORACLE-REF | 10 | 3 | 1 | 6 | 0 | 0 | 10 |
+| [tests-support.1-r2](tests-support.1-r2.md) | N-TEST-SUPPORT | 12 | 6 | 6 | 0 | 0 | 0 | 12 |
+| [tests-support.1-r3](tests-support.1-r3.md) | N-TEST-SUPPORT | 10 | 3 | 7 | 0 | 0 | 0 | 10 |
+| [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 0 | 0 | 7 |
+| [tests-support.4](tests-support.4.md) | N-TEST-SUPPORT | 5 | 4 | 1 | 0 | 0 | 0 | 5 |
+| [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 0 | 0 | 8 |
+| [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 0 | 0 | 6 |
+| [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 0 | 0 | 8 |
+| [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 0 | 0 | 6 |
+| [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
+| [write-runtime.1](write-runtime.1.md) | N-WRITE-RUNTIME | 2 | 0 | 2 | 0 | 0 | 0 | 2 |
+| [write-runtime.4](write-runtime.4.md) | N-WRITE-RUNTIME | 7 | 4 | 2 | 1 | 0 | 0 | 7 |
+
+## Lanes
+
+| Lane | Calls | Findings | Fixed | Wrong | Open |
+|---|---|---|---|---|---|
+| N-BORROWS | borrows.4, seals.2-r2 | 8 | 0 | 0 | 8 |
+| N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 0 | 0 | 20 |
+| N-CHECKER | checker.1 | 8 | 0 | 0 | 8 |
+| N-CLI-GENERATE | cli.2 | 2 | 0 | 0 | 2 |
+| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 0 | 0 | 16 |
+| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 0 | 0 | 12 |
+| N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 0 | 0 | 15 |
+| N-DOCS | seals.1, served.1 | 8 | 0 | 0 | 8 |
+| N-FIELDS | fields.1 | 5 | 0 | 0 | 5 |
+| N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 0 | 0 | 11 |
+| N-LAWS-REPR | laws.3 | 12 | 0 | 0 | 12 |
+| N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 0 | 0 | 14 |
+| N-LOWER-EXIST | lower-exist.4 | 7 | 0 | 0 | 7 |
+| N-MIGRATE | cli.4, cli.5 | 4 | 0 | 0 | 4 |
+| N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 0 | 0 | 31 |
+| N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 0 | 0 | 13 |
+| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 0 | 0 | 19 |
+| N-SQL | sql.1, sql.2 | 12 | 0 | 0 | 12 |
+| N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 0 | 0 | 21 |
+| N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 0 | 0 | 25 |
+| N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 0 | 0 | 14 |
+| N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 0 | 0 | 18 |
+| N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
+| N-THEORY | theory-rest.1 | 8 | 0 | 0 | 8 |
+| N-WRITE-PLAN | write-plan.4 | 7 | 0 | 0 | 7 |
+| N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 0 | 0 | 9 |
 
 ## What we land (ACCEPTED and ADAPTED, in priority order)
 
-Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest cleanup. Status is `open`
-until a fix lands, then its sha.
+Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest cleanup. Status is the lane's:
+`open` until its status line lands, then `fixed <sha>`, `fixed with <finding>` or `wrong`.
 
-| Id | Summary | Verdict | Owner | Size | Priority | Status |
-|---|---|---|---|---|---|---|
-| [borrows.4#1](borrows.4.md) | writtenRow ignores the guard fields of a generated law column | ACCEPTED | S-ISO | small | 1 | open |
-| [laws.1#1](laws.1.md) | immediateOf marks containments immediate when any native is a check | ACCEPTED | S-ISO | small | 1 | open |
-| [schema.2-r3#1](schema.2-r3.md) | FragmentRefused bypass: extension statements never checked against lower levels' fragments | ACCEPTED | S-MODEL | small | 1 | open |
-| [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | small | 1 | open |
-| [theory-rest.1#1](theory-rest.1.md) | Stored-derived assembly misses alias names; suspected stale upkeep holders | ADAPTED | S-ISO | small | 1 | open |
-| [borrows.4#3](borrows.4.md) | Key fields partly FK-carried and partly guard-pinned are refused | ADAPTED | S-ISO | small | 2 | open |
-| [cli.5#1](cli.5.md) | NOT VALID NOT NULL constraint passes drift as a valid one | ADAPTED | S-PLAN | small | 2 | open |
-| [cligen.1#5](cligen.1.md) | Schemaless JSON/form body fails the whole emitCli package | ADAPTED | S-MODEL | small | 2 | open |
-| [laws.4#1](laws.4.md) | Variant restatement skips field-op handles and misrewrites nested arm handles | ACCEPTED | S-PLAN | small | 2 | open |
-| [lower-exist.4#1](lower-exist.4.md) | Fence plain check misses aggregate, window, SRF and volatile targets | ADAPTED | S-LOWER | small | 2 | open |
-| [lower-exist.4#2](lower-exist.4.md) | Partly held among tuple is stated only as per-column marginals | ADAPTED | S-LOWER | small | 2 | open |
-| [tc-gate1-r3#1](tc-gate1-r3.md) | Alias-spelled rejected rules silently disable standard, testing and Tailwind rules | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#1](tc-gate2.3.md) | TSTypeAssertion and unlisted TS nodes skipped, disabling checks inside them | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#2](tc-gate2.3.md) | Calling a proven constant inside a marked function goes unchecked | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#4](tc-gate2.3.md) | Reassignable function declarations and parameters trusted as immutable | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#5](tc-gate2.3.md) | callbackAt bypassed by string/computed keys and setters; wrong absent-property failure | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#6](tc-gate2.3.md) | TS-wrapped member writes, for-await and using bypass prove | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | small | 2 | open |
-| [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | small | 2 | open |
-| [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | small | 2 | open |
-| [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | small | 2 | open |
-| [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | small | 2 | open |
-| [tests-support.4#1](tests-support.4.md) | fixtureNeedBudget sized by one 38 s outlier, summed into template groups | ACCEPTED | S-TEST | small | 2 | open |
-| [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | small | 2 | open |
-| [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | small | 2 | open |
-| [write-runtime.1#1](write-runtime.1.md) | Share draw misorders cross-family references among grouped slots | ADAPTED | S-WRITE | small | 2 | open |
-| [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | large | 2 | open |
-| [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | large | 2 | open |
-| [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | large | 2 | open |
-| [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | large | 2 | open |
-| [checker.1#3](checker.1.md) | importedKey delimiter joins can collide two different bind maps | ACCEPTED | S-LOWER | small | 3 | open |
-| [cli.4#1](cli.4.md) | checkDriftOf connects before checking it has targets | ACCEPTED | S-PLAN | small | 3 | open |
-| [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | small | 3 | open |
-| [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | small | 3 | open |
-| [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | small | 3 | open |
-| [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | small | 3 | open |
-| [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | small | 3 | open |
-| [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | small | 3 | open |
-| [deploy-rest.2#3](deploy-rest.2.md) | draftedStatements omits the placeholder columns' DROP DEFAULT | ADAPTED | S-PLAN | small | 3 | open |
-| [laws.1#2](laws.1.md) | undischargedLaws counts LawColumn and ReverseIndex natives as discharging | ADAPTED | S-ISO | small | 3 | open |
-| [laws.2-r2#3](laws.2-r2.md) | projected downgrades an unguarded law-column UNIQUE to a plain key | ADAPTED | S-ISO | small | 3 | open |
-| [laws.2-r2#5](laws.2-r2.md) | subsumes never drops a range unique, leaving redundant GiST probes | ACCEPTED | S-ISO | small | 3 | open |
-| [lower-exist.4#3](lower-exist.4.md) | Non-derived chain items carry no columns; a later keyset step loses them | ADAPTED | S-LOWER | small | 3 | open |
-| [lower-exist.4#4](lower-exist.4.md) | KeySet kept in a parallel map beside StepRead instead of a variant | ADAPTED | S-LOWER | small | 3 | open |
-| [seals.1#2](seals.1.md) | Doc table admits update or delete outside a unit when its key is bound | ACCEPTED | S-ISO | small | 3 | open |
-| [seals.1#4](seals.1.md) | unavailable list omits verifierUnavailable; preamble misstates the sources | ACCEPTED | S-MODEL | small | 3 | open |
-| [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | small | 3 | open |
-| [served.1#1](served.1.md) | access.md privilege matrix treats insert role-wide, contradicting per-entry grants | ACCEPTED | S-PLAN | small | 3 | open |
-| [sql.2#1](sql.2.md) | Transform never rewrites the domain of an arrays/columns check | ACCEPTED | S-LOWER | small | 3 | open |
-| [sql.2#5](sql.2.md) | Visit order rides object key order; insert rebuild reorders keys | ACCEPTED | S-LOWER | small | 3 | open |
-| [tc-gate1-r3#2](tc-gate1-r3.md) | core-lint silent-rule check collapses scopes, mishandles extends, crashes on JSONC | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate1-r3#3](tc-gate1-r3.md) | Secondary tsconfig.*.json files escape the tsconfig gate entirely | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate1.2#1](tc-gate1.2.md) | Lossy diagnostic-name matching passes misspelled Effect diagnostics; impossible suggestion | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate1.3#1](tc-gate1.3.md) | Silent-rule detection collapses scopes, ignores extends precedence, treats allow as on | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate1.3#2](tc-gate1.3.md) | core-lint crashes on .oxlintrc.jsonc; Node subprocess spent on JSON configs | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate1.3#4](tc-gate1.3.md) | Worker-flag check bypassed by kebab-case flags, delimiters, and CRLF | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.2#1](tc-gate2.2.md) | Shared seen set poisons sibling union arms; specOf has no cycle guard | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.2#3](tc-gate2.2.md) | Constant and import resolution fractured across partial helpers | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.2#4](tc-gate2.2.md) | caseModuleOf ignores options.cases; '.' and '..' specifiers unresolved | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.2#5](tc-gate2.2.md) | originOf misses method calls and spreads; non-literal weights; dead guards | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.3#3](tc-gate2.3.md) | Caller check of callback-invoking functions misses aliases, namespaces and non-null | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.3#8](tc-gate2.3.md) | Module verification checks local names, not exports; marked let reassignable | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.3#9](tc-gate2.3.md) | returnsFunctions approves block bodies that fall off the end | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.3#10](tc-gate2.3.md) | Synthetic default catalog shadows catalogs.default; scoped catalog overrides never resolve | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.4#1](tc-gate2.4.md) | Quarantine include list read by a substring scanner instead of a parser | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.4#2](tc-gate2.4.md) | allowedOf and a root quarantine bypass the 'list only falls' ratchet | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.4#3](tc-gate2.4.md) | Split Snapshot files and partial textOf force silent fallbacks | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-gate2.4#4](tc-gate2.4.md) | One-way shape-exemption check contradicts the exact-equality contract | ADAPTED | TOOLCHAIN | small | 3 | open |
-| [tc-mut.1#1](tc-mut.1.md) | Oracle set hash and formatter decoupled from the equality they key | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-mut.1#3](tc-mut.1.md) | agree accepts a single side, a check that cannot fail | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tc-runner2.3#1](tc-runner2.3.md) | Lost batch isolates only its first case, leaving the crash unnamed | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tests-oracle.2#2](tests-oracle.2.md) | Effect.scoped releases the oracle schema name before the case uses it | ACCEPTED | S-TEST | small | 3 | open |
-| [tests-oracle.2#3](tests-oracle.2.md) | Second reading runs even after the first comparison disagreed | ADAPTED | S-TEST | small | 3 | open |
-| [tests-oracle.2#8](tests-oracle.2.md) | referenceStatements catches unknown and retries on any ReferenceUnsupported | ADAPTED | S-TEST | small | 3 | open |
-| [tests-oracle.3#1](tests-oracle.3.md) | killSearched smuggles verdicts through a mutable Ref, mismatching the shrunk case | ACCEPTED | TOOLCHAIN | small | 3 | open |
-| [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | small | 3 | open |
-| [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | small | 3 | open |
-| [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | small | 3 | open |
-| [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | small | 3 | open |
-| [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | small | 3 | open |
-| [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | small | 3 | open |
-| [theory-rest.4#6](theory-rest.4.md) | ClosedTable rebuilt per write compile; nested LawField scans | ADAPTED | S-MODEL | small | 3 | open |
-| [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | small | 3 | open |
-| [theory-rest.6#2](theory-rest.6.md) | queryFieldType prototype lookup and duplicated domain-collision logic | ADAPTED | S-MODEL | small | 3 | open |
-| [write-plan.4#1](write-plan.4.md) | Single-statement name counters floored at ownStatement, not the running start | ADAPTED | S-WRITE | small | 3 | open |
-| [write-plan.4#2](write-plan.4.md) | builtEnd re-implements singleStatement's write-part naming | ACCEPTED | S-WRITE | small | 3 | open |
-| [write-runtime.1#2](write-runtime.1.md) | witnessEvaluation omits key generation expressions | ADAPTED | S-WRITE | small | 3 | open |
-| [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | small | 3 | open |
-| [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | large | 3 | open |
-| [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | large | 3 | open |
-| [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | large | 3 | open |
-| [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | large | 3 | open |
-| [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | large | 3 | open |
-| [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | large | 3 | open |
-| [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | large | 3 | open |
-| [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | large | 3 | open |
-| [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | large | 3 | open |
-| [borrows.4#4](borrows.4.md) | Synthetic read located by indexOf with a defect fallback | ADAPTED | S-ISO | small | 4 | open |
-| [borrows.4#5](borrows.4.md) | Duplicate stored bindings and illegal (op, makes) pairs in writtenRow | ADAPTED | S-ISO | small | 4 | open |
-| [checker.1#1](checker.1.md) | ClosedImport SourceLoc leakage, shared mutable maps, ParamUse dedup, NodeFacts duplication | ADAPTED | S-LOWER | small | 4 | open |
-| [checker.1#5](checker.1.md) | producedColumn one-shot prefix diverges from aggregateColumns fresh-name loop | ADAPTED | S-LOWER | small | 4 | open |
-| [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | small | 4 | open |
-| [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | small | 4 | open |
-| [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | small | 4 | open |
-| [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | small | 4 | open |
-| [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | small | 4 | open |
-| [cli.4#3](cli.4.md) | Planned duplicates Checked fields; checkDrift takes five positional args | ADAPTED | S-PLAN | small | 4 | open |
-| [cligen.1#6](cligen.1.md) | FormPart Leaf/Nested union instead of optional key | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.1#7](cligen.1.md) | Split CliEmitError into package reasons and operation refusals | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.1#8](cligen.1.md) | SafeIdentifier names re-validated; reservedSegments duplicated | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.2#2](cligen.2.md) | Group tree built by fixed-point loop over flat parent strings | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.4#2](cligen.4.md) | PartInputs flat array sliced by offsets | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | small | 4 | open |
-| [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | small | 4 | open |
-| [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | small | 4 | open |
-| [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-diff.1#5](deploy-diff.1.md) | Fate unbound.by is an unbranded string back-reference | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-diff.1#7](deploy-diff.1.md) | readsAdded re-walks generation ASTs for every pair in dependencyOrder | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2#2](deploy-rest.2.md) | Duplicated slot-to-file mapping leaves contiguity and comment invariants unchecked | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2#4](deploy-rest.2.md) | Rename type permits cross-kind renames | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2#5](deploy-rest.2.md) | alterationPass non-exhaustive fallback; four unreachable alter-table passes | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2#8](deploy-rest.2.md) | Loss is a vestigial single-variant union inside LossDecision | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r2#6](deploy-rest.2-r2.md) | Installed schema/role identifiers unbranded; SnapshotLogin a one-field wrapper | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.3#2](deploy-rest.3.md) | ledgerState misclassifies damaged ledgers; complete and partial share one type | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.3#4](deploy-rest.3.md) | Positional value tuples and three column-kind representations in bookkeeping tables | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.3#6](deploy-rest.3.md) | runnerStatements duplicates ledgerStatements; fence names two lock modes | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.3#7](deploy-rest.3.md) | Comment-only $n parameter contracts; digests and names unbranded | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#1](deploy-rest.4.md) | indistinct checks subsumption, not unifiability; Site uses boolean and prose | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#2](deploy-rest.4.md) | provedRecord discards its proof; decisionRecord mints it; infallible readDecodedMeta | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#3](deploy-rest.4.md) | RecordedStanding admits illegal states; empty-advice sentinel; repeated parsing | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#4](deploy-rest.4.md) | folderParts bypasses maxMigrationNameLength; timestamps unvalidated and unbranded | ADAPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#5](deploy-rest.4.md) | lossDecisions tokenizes every file before checking for loss steps | ACCEPTED | S-PLAN | small | 4 | open |
-| [deploy-rest.4#6](deploy-rest.4.md) | fileOrdinal accepts unsafe or Infinity ordinals; quadratic duplicate scan | ADAPTED | S-PLAN | small | 4 | open |
-| [fields.1#3](fields.1.md) | variant: mutable self box, per-call arm lookup, defined() on caller handle | ADAPTED | S-MODEL | small | 4 | open |
-| [fields.1#5](fields.1.md) | bit and variant ignore extra arguments; closedIdOf refusal misattributed | ACCEPTED | S-MODEL | small | 4 | open |
-| [laws.1#4](laws.1.md) | partsKey keys generated CHECKs by law and FK deferrability by identity | ADAPTED | S-ISO | small | 4 | open |
-| [laws.2-r2#1](laws.2-r2.md) | rangeObject packs and unpacks the range; its defect check is dead | ADAPTED | S-ISO | small | 4 | open |
-| [laws.2-r2#4](laws.2-r2.md) | Range unique admits empty equality with guards; late refusal; duplicate type | ACCEPTED | S-ISO | small | 4 | open |
-| [laws.3#2](laws.3.md) | Range key natives loosely typed; gist reverse index representable without range | ACCEPTED | S-ISO | small | 4 | open |
-| [laws.3#3](laws.3.md) | textDigestsOf recomputed on every digestsOf call, first match only | ADAPTED | S-MODEL | small | 4 | open |
-| [laws.3#8](laws.3.md) | FieldWriting lacks resolved reads; keyHeads relies on defined() | ACCEPTED | S-MODEL | small | 4 | open |
-| [laws.3#9](laws.3.md) | columnKeyOf is an exported minter; KeyColumnSet columns widen to string | ACCEPTED | S-ISO | small | 4 | open |
-| [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | small | 4 | open |
-| [laws.3#11](laws.3.md) | Doc contradictions: LawField.position, Domain native name, plainFields on empty | ACCEPTED | S-ISO | small | 4 | open |
-| [lower-exist.4#5](lower-exist.4.md) | Renames keyed by joined table.column strings and rebuilt via a dummy SELECT | ADAPTED | S-LOWER | small | 4 | open |
-| [lower-exist.4#6](lower-exist.4.md) | Terms and memberships rescanned per step; stepOf computed twice | ACCEPTED | S-LOWER | small | 4 | open |
-| [lower-exist.4#7](lower-exist.4.md) | chainSelect re-validates read targets with defined() per step | ADAPTED | S-LOWER | small | 4 | open |
-| [schema.2-r3#2](schema.2-r3.md) | Fragments listed twice are not deduplicated; listedStatements rescans the raw list | ACCEPTED | S-MODEL | small | 4 | open |
-| [schema.2-r3#3](schema.2-r3.md) | Derived level check skipped after a same-content duplicate; misattached doc | ADAPTED | S-MODEL | small | 4 | open |
-| [schema.2-r3#5](schema.2-r3.md) | extend re-parses base relation values and statement relations already admitted | ACCEPTED | S-MODEL | small | 4 | open |
-| [schema.2-r3#6](schema.2-r3.md) | Three copy-pasted admission pipelines without a parsed list-item union | ACCEPTED | S-MODEL | small | 4 | open |
-| [schema.2-r3#7](schema.2-r3.md) | levelFunctions doc and set contradict declaresFunction; unused boolean return | ACCEPTED | S-MODEL | small | 4 | open |
-| [schema.2-r3#8](schema.2-r3.md) | Built Schema values leave their bases arrays unfrozen | ACCEPTED | S-MODEL | small | 4 | open |
-| [seals.1#3](seals.1.md) | Series lock not explained in the write and read sections | ADAPTED | S-ISO | small | 4 | open |
-| [seals.2-r2#1](seals.2-r2.md) | derivedKeys keeps superkeys and keys a map by JSON text | ADAPTED | S-ISO | small | 4 | open |
-| [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | small | 4 | open |
-| [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | small | 4 | open |
-| [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | small | 4 | open |
-| [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | small | 4 | open |
-| [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | small | 4 | open |
-| [sql.2#2](sql.2.md) | onConflict ignores a constraint-named conflict target | ADAPTED | S-LOWER | small | 4 | open |
-| [sql.2#6](sql.2.md) | constraint computes constraintName twice; replaceConstant has an unreachable check | ACCEPTED | S-LOWER | small | 4 | open |
-| [sql.2#7](sql.2.md) | Non-exhaustive if chains in placeholderHooks, mergeWhen and probeBy | ACCEPTED | S-LOWER | small | 4 | open |
-| [sql.2#8](sql.2.md) | Transform allocates closures and rescans per node | ADAPTED | S-LOWER | small | 4 | open |
-| [sql.2#9](sql.2.md) | statement relists every DDL kind only to forward it to ddl | ACCEPTED | S-LOWER | small | 4 | open |
-| [tc-gate1.3#3](tc-gate1.3.md) | test-system scans the quarantine as commands, silently skips malformed manifests | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate1.3#5](tc-gate1.3.md) | PLUGIN_MODULE resolution failure swallowed; package-name jsPlugins falsely refused | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate1.3#6](tc-gate1.3.md) | Private WORKSPACE_RULES forces bare rule-id strings; path invariants untyped | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate1.3#7](tc-gate1.3.md) | isVitestBlock heuristics miss real test blocks and false-positive elsewhere | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.2#2](tc-gate2.2.md) | heldBy ignores declarator.id, so destructured consts resolve to whole initializer | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.2#6](tc-gate2.2.md) | lengthOriginOf and isDegenerate ignore const bindings, compare raw source text | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.2#7](tc-gate2.2.md) | Untagged Holds union and no import bailout make every call pay | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.2#8](tc-gate2.2.md) | Multi-arm unions of constants collapse to head, report false 'one value' | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.3#11](tc-gate2.3.md) | Vendored workspace's excluded versions judged against entries other workspaces share | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.3#12](tc-gate2.3.md) | Split proven-function representation; named FunctionExpression self-recursion falsely rejected | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.3#13](tc-gate2.3.md) | Exclusions unparsed, dead lookup fallbacks, version findings point at first catalog | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.4#5](tc-gate2.4.md) | toolchain-turbo takes the compile cache from cwd, not the repository root | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-gate2.4#6](tc-gate2.4.md) | Forwarded --concurrency and TURBO_CONCURRENCY give run width two channels | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#4](tc-runner2.2.md) | SeedText accepts seeds beyond 32 bits | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#6](tc-runner2.2.md) | runPackage string-keyed pools, impossible PoolFailed, repeated conductOf, sequential forks | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#7](tc-runner2.2.md) | Per-property pool.usage snapshot makes runPackage quadratic | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#9](tc-runner2.2.md) | searchedPassed tests !== 'failed' instead of matching Verdict exhaustively | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2#10](tc-runner2.2.md) | RunOutcome parallel per-worker arrays and derived PropertyRun.label | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#3](tc-runner2.2-r3.md) | recorded records a passing run whose trace changed mid-run as a failure | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#4](tc-runner2.2-r3.md) | killEdit matches kills by reference; withKills copies twelve Property fields | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#5](tc-runner2.2-r3.md) | Conduct notes kept as three directories admit multi-note states and triple I/O | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#6](tc-runner2.2-r3.md) | runBegan dies on cache errors, falls back to epoch 0, leaks its mark | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#7](tc-runner2.2-r3.md) | RunKeying partial callbacks; verdictsAt silently drops weighing failures | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#8](tc-runner2.2-r3.md) | Silent drops on runner roots and closures; duplicated repository prefix parsing | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.2-r3#9](tc-runner2.2-r3.md) | Trimmed -z git output, sentinel runner and seed keys, untouched properties read | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.3#2](tc-runner2.3.md) | Shrink windows stop on candidates that judgedOf counts as holding | ADAPTED | TOOLCHAIN | small | 4 | open |
-| [tc-runner2.3#3](tc-runner2.3.md) | isolated runs cases serially, passes over unopened and misuse, keeps unused tapes | ACCEPTED | TOOLCHAIN | small | 4 | open |
-| [tests-oracle.1#3](tests-oracle.1.md) | factSet's ?? [] fallback contradicts factsOf's refusal | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#4](tests-oracle.1.md) | Untagged RunnerSide union told apart by a 'reference' in side predicate | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#6](tests-oracle.1.md) | Flat OracleFailure forces a dummy side on setup stages | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#7](tests-oracle.1.md) | Placement choice split across Placement and RunOptions with an unparsed name | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#8](tests-oracle.1.md) | Staged widens stage tags to string, defeating exhaustive mapping | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#9](tests-oracle.1.md) | SentProgram duplicates PartedStatement and drops the audit proof | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.1#10](tests-oracle.1.md) | CaseName home-rolls Option and LabelledCase mixes metadata into cases | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#4](tests-oracle.2.md) | secondPlan keeps the multiplier after the scaled reference gave up | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#5](tests-oracle.2.md) | Rollback failure on the reused owner session is silently ignored | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#7](tests-oracle.2.md) | Right side torn into undefined locals and ?? [] fallbacks | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#9](tests-oracle.2.md) | pattern TypedLiteral arm forces a runtime throw in inputText | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.2#13](tests-oracle.2.md) | runOracle doc describes per-statement runs, not one multiplexed statement | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.3#3](tests-oracle.3.md) | Duplicated oracle property builders with inconsistent Scope handling | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.3#4](tests-oracle.3.md) | ComparisonFailed eager report, unexported, duplicated by KillVerdict | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.3#5](tests-oracle.3.md) | conditionedSpace duck-types spaces with in checks | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.3#6](tests-oracle.3.md) | Wildcard verdict.kind !== failed guard in killSearched | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.3#7](tests-oracle.3.md) | printOutcome omits the left side's SQL | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.4#7](tests-oracle.4.md) | Row width re-checked per row; width fields threaded through plans | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.4#8](tests-oracle.4.md) | RangeOpCode split across a non-exhaustive Set and a string constant | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.4#9](tests-oracle.4.md) | doubleOf diverges from numeric_float8 on overflow and underflow | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.4#10](tests-oracle.4.md) | srcsetOf uses a nullable descriptorEnd sentinel and a rewind hack | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.5#2](tests-oracle.5.md) | readingOrder's bySource clobbers occurrences sharing one source | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.5#3](tests-oracle.5.md) | Occurrence and existence plans fall back on invalid IR; keys not short-circuited | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.5#4](tests-oracle.5.md) | reachOf double-enqueues shared inputs; isClosed walks the subtree twice | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.5#5](tests-oracle.5.md) | sortRows doc is wrong and column types are re-read per comparison | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.7#2](tests-oracle.7.md) | regionPlans ignores correlated variables; matchByDefinition duplicates the driver | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.7#3](tests-oracle.7.md) | window ignores node.heading, skips coerce, and breaks peer ties arbitrarily | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.7#6](tests-oracle.7.md) | Parallel-array decidedKeys forces raw throws and duplicated grouping loops | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.7#7](tests-oracle.7.md) | orderedSetAggregate per-group resolution and mode's choice within a run | ADAPTED | S-TEST | small | 4 | open |
-| [tests-oracle.7#8](tests-oracle.7.md) | Inner-loop row-width checks in matchByPlan and existence | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.8#2](tests-oracle.8.md) | Negative bigint take bound passed straight to slice | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.8#5](tests-oracle.8.md) | recursive's unread seen indices and quadratic dedupeWith | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.8#6](tests-oracle.8.md) | decidedKeys' detached array forces index arithmetic in group and recursive | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-oracle.8#9](tests-oracle.8.md) | recursive leaks #state on exceptions; cast skips checks when empty | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1#1](tests-support.1.md) | ExprContext is a flat 5-field product admitting contradictory states | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1#2](tests-support.1.md) | AuditRule union and disciplineRules set split; unlisted rule misclassified | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1#3](tests-support.1.md) | upperIdentifier accepts underscore/digit-only names, breaking its disjointness claim | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1#4](tests-support.1.md) | integerBounds plain Record prototype lookup; untyped duplicated integer roster | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1#5](tests-support.1.md) | bodyWidth and bodyAliases duplicate OperandBody descent; crash on empty arms | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1#6](tests-support.1.md) | Hand-rolled isDecimalText and isGeneratedRelationName; Option allocation per character | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1#7](tests-support.1.md) | builtinCallRule is a vestigial wrapper returning AuditRule / undefined | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#2](tests-support.1-r2.md) | undoneRead NULL/'' corruption, unknown leaks, two-slot channel, dollar-quote breakout | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#3](tests-support.1-r2.md) | Three PlStatement walkers disagree on containers; judgeLogColumns excluded by hand | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#6](tests-support.1-r2.md) | Planned is a print closure; readVariables prints to discard; boundOver allocates per plVar | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#8](tests-support.1-r2.md) | judgeStatementName formats an Option, printing some(...) into reports | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#9](tests-support.1-r2.md) | arrayReadOf and tablesReadBy duplicate delta-unnest detection; tablesReadBy lacks row-type check | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#10](tests-support.1-r2.md) | Hand-spelled judge variable names, negative isUpkeepPart, raw SQL foundQueryOf, non-exhaustive upkeepReadsOf | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#11](tests-support.1-r2.md) | committedJudged rolls back per query only, leaving gaps for interruption and commit | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r2#12](tests-support.1-r2.md) | smallStackModules hand-lists rewrite files; JSDoc contradicts itself on running twice | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#2](tests-support.1-r3.md) | undoneRead NULL collapse, stale GUC on RETURN, unknown with '{}' fallback | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#5](tests-support.1-r3.md) | Duplicate statement/plan types; judgedPlans recovers routine by reference equality | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#6](tests-support.1-r3.md) | Three PlStatement walkers disagree on container variants | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#7](tests-support.1-r3.md) | Negative isUpkeepPart, hard-coded judgeLogColumns filter, ctes[0], silent Option.toArray drops | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#9](tests-support.1-r3.md) | Manual small-stack allowlist misses new suites; docblocks contradict on running twice | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.1-r3#10](tests-support.1-r3.md) | committedJudged leaks an open transaction on interruption | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.4#3](tests-support.4.md) | refused/throwsRefused/refusedAt validate then return unnarrowed types; helper re-checks | ACCEPTED | S-TEST | small | 4 | open |
-| [tests-support.4#4](tests-support.4.md) | throwsDefect matches a copied message prefix instead of a typed defect | ADAPTED | S-TEST | small | 4 | open |
-| [tests-support.4#5](tests-support.4.md) | TextAuditor threads an impossible (shape, pl) pair | ACCEPTED | S-TEST | small | 4 | open |
-| [theory-rest.1#3](theory-rest.1.md) | storedViewKey emits range-key UNIQUE evidence without its documented check | ADAPTED | S-ISO | small | 4 | open |
-| [theory-rest.1#4](theory-rest.1.md) | readsStable misses volatile and uses a non-exhaustive Call exclusion | ADAPTED | S-ISO | small | 4 | open |
-| [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | small | 4 | open |
-| [theory-rest.1#6](theory-rest.1.md) | ruleStatement duplicates lawStatement's check arm and side spelling | ACCEPTED | S-ISO | small | 4 | open |
-| [theory-rest.1#7](theory-rest.1.md) | #capabilities misses vector domains and returns untyped strings | ADAPTED | S-ISO | small | 4 | open |
-| [theory-rest.4#1](theory-rest.4.md) | claimedRows positional zip may silently truncate the scope prefix | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.4#2](theory-rest.4.md) | Split CheckedSchema into RealitySchema and RoleSchema classes | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.4#3](theory-rest.4.md) | ordinaryOf turns trusted ownership invariants into user MalformedDescription refusals | ACCEPTED | S-MODEL | small | 4 | open |
-| [theory-rest.4#4](theory-rest.4.md) | FilteredEntry intersection hack and entryRows per-call object copy | ACCEPTED | S-MODEL | small | 4 | open |
-| [theory-rest.4#5](theory-rest.4.md) | unwrittenRead relies on pass order; GenerationRow conflates undefined meanings | ACCEPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#2](theory-rest.5.md) | Role mishandles anonymous canonical relations; split served-table predicates | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#4](theory-rest.5.md) | Parallel canonicalNamed, holdings and definitions maps; eager forms in committedRows | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#5](theory-rest.5.md) | formedLevel = 0 sentinel and per-level rescans of namedDerived | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#6](theory-rest.5.md) | #slot misattributes owner-key diagnostics and re-parses owner rows | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#7](theory-rest.5.md) | Generated leaves re-typed; within rebuilds closedReads from scratch | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.5#8](theory-rest.5.md) | #declaredPredicates types predicate-less domain bases and re-lowers nested predicates | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.6#1](theory-rest.6.md) | checkedRoleOver module-global role cache; unchecked base and role mismatch | ACCEPTED | S-MODEL | small | 4 | open |
-| [theory-rest.6#3](theory-rest.6.md) | Redundant DerivedAnalysis wrapper with dual relations and order | ADAPTED | S-MODEL | small | 4 | open |
-| [theory-rest.6#6](theory-rest.6.md) | Stateless admits boolean wrapper discards the admitted literal | ADAPTED | S-MODEL | small | 4 | open |
-| [write-plan.4#3](write-plan.4.md) | StatementSharing mixes lifetimes; held shares split from fills | ADAPTED | S-WRITE | small | 4 | open |
-| [write-plan.4#4](write-plan.4.md) | compileAt fills the bound map after planning; its doc misstates why | ADAPTED | S-WRITE | small | 4 | open |
-| [write-plan.4#5](write-plan.4.md) | ridingSingle re-finds writes by relation string and parallel arrays | ADAPTED | S-WRITE | small | 4 | open |
-| [write-plan.4#6](write-plan.4.md) | Restated and checked WriteFrontend share one type | ACCEPTED | S-WRITE | small | 4 | open |
-| [write-plan.4#7](write-plan.4.md) | actionEntryCheckOf defects on world kind and recomputes catalogs per check | ADAPTED | S-WRITE | small | 4 | open |
-| [write-runtime.4#1](write-runtime.4.md) | sentWhere answers always for a single step | ADAPTED | S-WRITE | small | 4 | open |
-| [write-runtime.4#2](write-runtime.4.md) | Carrier step states its stratum twice, with undefined for none | ACCEPTED | S-WRITE | small | 4 | open |
-| [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | small | 4 | open |
-| [write-runtime.4#6](write-runtime.4.md) | removedTag uses a ternary over the delete mode | ACCEPTED | S-WRITE | small | 4 | open |
-| [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | small | 4 | open |
-| [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | large | 4 | open |
-| [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | large | 4 | open |
-| [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | large | 4 | open |
-| [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | large | 4 | open |
-| [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | large | 4 | open |
-| [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | large | 4 | open |
-| [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | large | 4 | open |
-| [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | large | 4 | open |
-| [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | large | 4 | open |
-| [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | large | 4 | open |
-| [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | large | 4 | open |
-| [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | large | 4 | open |
-| [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | large | 4 | open |
-| [laws.3#7](laws.3.md) | LawIndexRequest: loose block counts, string relation, SuffixColumn over non-text | ACCEPTED | S-PLAN | large | 4 | open |
-| [laws.3#12](laws.3.md) | FamilyId duplicates FamilyName; familyKey NUL-joined string; TableCheckOrigin string name | ACCEPTED | S-ISO | large | 4 | open |
-| [tc-runner2.2#1](tc-runner2.2.md) | Delete translateToken and the legacy token migration path | ACCEPTED | TOOLCHAIN | large | 4 | open |
-| [tests-support.1-r2#5](tests-support.1-r2.md) | Installation never parsed once; JudgeFunction drops PlFunction; judgedPlans pointer reverse-lookup | ADAPTED | S-TEST | large | 4 | open |
-| [tests-support.1-r3#4](tests-support.1-r3.md) | Unparsed Installation: rescans, prefix role guessing, hand-spelled names, nested Transforms | ADAPTED | S-TEST | large | 4 | open |
+| Id | Summary | Verdict | Owner | Lane | Size | Priority | Status |
+|---|---|---|---|---|---|---|---|
+| [borrows.4#1](borrows.4.md) | writtenRow ignores the guard fields of a generated law column | ACCEPTED | S-ISO | N-BORROWS | small | 1 | open |
+| [laws.1#1](laws.1.md) | immediateOf marks containments immediate when any native is a check | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 1 | open |
+| [schema.2-r3#1](schema.2-r3.md) | FragmentRefused bypass: extension statements never checked against lower levels' fragments | ACCEPTED | S-MODEL | N-SCHEMA | small | 1 | open |
+| [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 1 | open |
+| [theory-rest.1#1](theory-rest.1.md) | Stored-derived assembly misses alias names; suspected stale upkeep holders | ADAPTED | S-ISO | N-THEORY | small | 1 | open |
+| [borrows.4#3](borrows.4.md) | Key fields partly FK-carried and partly guard-pinned are refused | ADAPTED | S-ISO | N-BORROWS | small | 2 | open |
+| [cli.5#1](cli.5.md) | NOT VALID NOT NULL constraint passes drift as a valid one | ADAPTED | S-PLAN | N-MIGRATE | small | 2 | open |
+| [cligen.1#5](cligen.1.md) | Schemaless JSON/form body fails the whole emitCli package | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 2 | open |
+| [laws.4#1](laws.4.md) | Variant restatement skips field-op handles and misrewrites nested arm handles | ACCEPTED | S-PLAN | N-LAWS-MODEL | small | 2 | open |
+| [lower-exist.4#1](lower-exist.4.md) | Fence plain check misses aggregate, window, SRF and volatile targets | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | open |
+| [lower-exist.4#2](lower-exist.4.md) | Partly held among tuple is stated only as per-column marginals | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | open |
+| [tc-gate1-r3#1](tc-gate1-r3.md) | Alias-spelled rejected rules silently disable standard, testing and Tailwind rules | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 2 | open |
+| [tc-gate2.3#1](tc-gate2.3.md) | TSTypeAssertion and unlisted TS nodes skipped, disabling checks inside them | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-gate2.3#2](tc-gate2.3.md) | Calling a proven constant inside a marked function goes unchecked | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-gate2.3#4](tc-gate2.3.md) | Reassignable function declarations and parameters trusted as immutable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-gate2.3#5](tc-gate2.3.md) | callbackAt bypassed by string/computed keys and setters; wrong absent-property failure | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-gate2.3#6](tc-gate2.3.md) | TS-wrapped member writes, for-await and using bypass prove | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
+| [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
+| [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
+| [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
+| [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
+| [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
+| [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
+| [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
+| [tests-support.4#1](tests-support.4.md) | fixtureNeedBudget sized by one 38 s outlier, summed into template groups | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | open |
+| [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | open |
+| [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 2 | open |
+| [write-runtime.1#1](write-runtime.1.md) | Share draw misorders cross-family references among grouped slots | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 2 | open |
+| [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 2 | open |
+| [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | N-SQL | large | 2 | open |
+| [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | open |
+| [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | open |
+| [checker.1#3](checker.1.md) | importedKey delimiter joins can collide two different bind maps | ACCEPTED | S-LOWER | N-CHECKER | small | 3 | open |
+| [cli.4#1](cli.4.md) | checkDriftOf connects before checking it has targets | ACCEPTED | S-PLAN | N-MIGRATE | small | 3 | open |
+| [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
+| [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
+| [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
+| [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | open |
+| [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | open |
+| [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | N-DIFF | small | 3 | open |
+| [deploy-rest.2#3](deploy-rest.2.md) | draftedStatements omits the placeholder columns' DROP DEFAULT | ADAPTED | S-PLAN | N-DIFF | small | 3 | open |
+| [laws.1#2](laws.1.md) | undischargedLaws counts LawColumn and ReverseIndex natives as discharging | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
+| [laws.2-r2#3](laws.2-r2.md) | projected downgrades an unguarded law-column UNIQUE to a plain key | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
+| [laws.2-r2#5](laws.2-r2.md) | subsumes never drops a range unique, leaving redundant GiST probes | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
+| [lower-exist.4#3](lower-exist.4.md) | Non-derived chain items carry no columns; a later keyset step loses them | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
+| [lower-exist.4#4](lower-exist.4.md) | KeySet kept in a parallel map beside StepRead instead of a variant | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
+| [seals.1#2](seals.1.md) | Doc table admits update or delete outside a unit when its key is bound | ACCEPTED | S-ISO | N-DOCS | small | 3 | open |
+| [seals.1#4](seals.1.md) | unavailable list omits verifierUnavailable; preamble misstates the sources | ACCEPTED | S-MODEL | N-DOCS | small | 3 | open |
+| [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | N-DOCS | small | 3 | open |
+| [served.1#1](served.1.md) | access.md privilege matrix treats insert role-wide, contradicting per-entry grants | ACCEPTED | S-PLAN | N-DOCS | small | 3 | open |
+| [sql.2#1](sql.2.md) | Transform never rewrites the domain of an arrays/columns check | ACCEPTED | S-LOWER | N-SQL | small | 3 | open |
+| [sql.2#5](sql.2.md) | Visit order rides object key order; insert rebuild reorders keys | ACCEPTED | S-LOWER | N-SQL | small | 3 | open |
+| [tc-gate1-r3#2](tc-gate1-r3.md) | core-lint silent-rule check collapses scopes, mishandles extends, crashes on JSONC | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate1-r3#3](tc-gate1-r3.md) | Secondary tsconfig.*.json files escape the tsconfig gate entirely | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate1.2#1](tc-gate1.2.md) | Lossy diagnostic-name matching passes misspelled Effect diagnostics; impossible suggestion | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate1.3#1](tc-gate1.3.md) | Silent-rule detection collapses scopes, ignores extends precedence, treats allow as on | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate1.3#2](tc-gate1.3.md) | core-lint crashes on .oxlintrc.jsonc; Node subprocess spent on JSON configs | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate1.3#4](tc-gate1.3.md) | Worker-flag check bypassed by kebab-case flags, delimiters, and CRLF | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate2.2#1](tc-gate2.2.md) | Shared seen set poisons sibling union arms; specOf has no cycle guard | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.2#3](tc-gate2.2.md) | Constant and import resolution fractured across partial helpers | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.2#4](tc-gate2.2.md) | caseModuleOf ignores options.cases; '.' and '..' specifiers unresolved | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.2#5](tc-gate2.2.md) | originOf misses method calls and spreads; non-literal weights; dead guards | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.3#3](tc-gate2.3.md) | Caller check of callback-invoking functions misses aliases, namespaces and non-null | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.3#8](tc-gate2.3.md) | Module verification checks local names, not exports; marked let reassignable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.3#9](tc-gate2.3.md) | returnsFunctions approves block bodies that fall off the end | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.3#10](tc-gate2.3.md) | Synthetic default catalog shadows catalogs.default; scoped catalog overrides never resolve | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.4#1](tc-gate2.4.md) | Quarantine include list read by a substring scanner instead of a parser | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate2.4#2](tc-gate2.4.md) | allowedOf and a root quarantine bypass the 'list only falls' ratchet | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate2.4#3](tc-gate2.4.md) | Split Snapshot files and partial textOf force silent fallbacks | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-gate2.4#4](tc-gate2.4.md) | One-way shape-exemption check contradicts the exact-equality contract | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
+| [tc-mut.1#1](tc-mut.1.md) | Oracle set hash and formatter decoupled from the equality they key | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-mut.1#3](tc-mut.1.md) | agree accepts a single side, a check that cannot fail | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | open |
+| [tc-runner2.3#1](tc-runner2.3.md) | Lost batch isolates only its first case, leaving the crash unnamed | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | open |
+| [tests-oracle.2#2](tests-oracle.2.md) | Effect.scoped releases the oracle schema name before the case uses it | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.2#3](tests-oracle.2.md) | Second reading runs even after the first comparison disagreed | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.2#8](tests-oracle.2.md) | referenceStatements catches unknown and retries on any ReferenceUnsupported | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.3#1](tests-oracle.3.md) | killSearched smuggles verdicts through a mutable Ref, mismatching the shrunk case | ACCEPTED | TOOLCHAIN | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | open |
+| [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
+| [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
+| [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
+| [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
+| [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | open |
+| [theory-rest.4#6](theory-rest.4.md) | ClosedTable rebuilt per write compile; nested LawField scans | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
+| [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
+| [theory-rest.6#2](theory-rest.6.md) | queryFieldType prototype lookup and duplicated domain-collision logic | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
+| [write-plan.4#1](write-plan.4.md) | Single-statement name counters floored at ownStatement, not the running start | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 3 | open |
+| [write-plan.4#2](write-plan.4.md) | builtEnd re-implements singleStatement's write-part naming | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 3 | open |
+| [write-runtime.1#2](write-runtime.1.md) | witnessEvaluation omits key generation expressions | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
+| [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
+| [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | open |
+| [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
+| [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
+| [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | open |
+| [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
+| [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | open |
+| [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | N-ORACLE-RUNNER | large | 3 | open |
+| [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
+| [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
+| [borrows.4#4](borrows.4.md) | Synthetic read located by indexOf with a defect fallback | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
+| [borrows.4#5](borrows.4.md) | Duplicate stored bindings and illegal (op, makes) pairs in writtenRow | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
+| [checker.1#1](checker.1.md) | ClosedImport SourceLoc leakage, shared mutable maps, ParamUse dedup, NodeFacts duplication | ADAPTED | S-LOWER | N-CHECKER | small | 4 | open |
+| [checker.1#5](checker.1.md) | producedColumn one-shot prefix diverges from aggregateColumns fresh-name loop | ADAPTED | S-LOWER | N-CHECKER | small | 4 | open |
+| [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | N-CHECKER | small | 4 | open |
+| [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | N-CHECKER | small | 4 | open |
+| [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
+| [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
+| [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | N-MIGRATE | small | 4 | open |
+| [cli.4#3](cli.4.md) | Planned duplicates Checked fields; checkDrift takes five positional args | ADAPTED | S-PLAN | N-MIGRATE | small | 4 | open |
+| [cligen.1#6](cligen.1.md) | FormPart Leaf/Nested union instead of optional key | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.1#7](cligen.1.md) | Split CliEmitError into package reasons and operation refusals | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.1#8](cligen.1.md) | SafeIdentifier names re-validated; reservedSegments duplicated | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.2#2](cligen.2.md) | Group tree built by fixed-point loop over flat parent strings | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#2](cligen.4.md) | PartInputs flat array sliced by offsets | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-diff.1#5](deploy-diff.1.md) | Fate unbound.by is an unbranded string back-reference | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-diff.1#7](deploy-diff.1.md) | readsAdded re-walks generation ASTs for every pair in dependencyOrder | ACCEPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#2](deploy-rest.2.md) | Duplicated slot-to-file mapping leaves contiguity and comment invariants unchecked | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#4](deploy-rest.2.md) | Rename type permits cross-kind renames | ACCEPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#5](deploy-rest.2.md) | alterationPass non-exhaustive fallback; four unreachable alter-table passes | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#8](deploy-rest.2.md) | Loss is a vestigial single-variant union inside LossDecision | ACCEPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#6](deploy-rest.2-r2.md) | Installed schema/role identifiers unbranded; SnapshotLogin a one-field wrapper | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.3#2](deploy-rest.3.md) | ledgerState misclassifies damaged ledgers; complete and partial share one type | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.3#4](deploy-rest.3.md) | Positional value tuples and three column-kind representations in bookkeeping tables | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.3#6](deploy-rest.3.md) | runnerStatements duplicates ledgerStatements; fence names two lock modes | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.3#7](deploy-rest.3.md) | Comment-only $n parameter contracts; digests and names unbranded | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#1](deploy-rest.4.md) | indistinct checks subsumption, not unifiability; Site uses boolean and prose | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#2](deploy-rest.4.md) | provedRecord discards its proof; decisionRecord mints it; infallible readDecodedMeta | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#3](deploy-rest.4.md) | RecordedStanding admits illegal states; empty-advice sentinel; repeated parsing | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#4](deploy-rest.4.md) | folderParts bypasses maxMigrationNameLength; timestamps unvalidated and unbranded | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#5](deploy-rest.4.md) | lossDecisions tokenizes every file before checking for loss steps | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#6](deploy-rest.4.md) | fileOrdinal accepts unsafe or Infinity ordinals; quadratic duplicate scan | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [fields.1#3](fields.1.md) | variant: mutable self box, per-call arm lookup, defined() on caller handle | ADAPTED | S-MODEL | N-FIELDS | small | 4 | open |
+| [fields.1#5](fields.1.md) | bit and variant ignore extra arguments; closedIdOf refusal misattributed | ACCEPTED | S-MODEL | N-FIELDS | small | 4 | open |
+| [laws.1#4](laws.1.md) | partsKey keys generated CHECKs by law and FK deferrability by identity | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | open |
+| [laws.2-r2#1](laws.2-r2.md) | rangeObject packs and unpacks the range; its defect check is dead | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | open |
+| [laws.2-r2#4](laws.2-r2.md) | Range unique admits empty equality with guards; late refusal; duplicate type | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 4 | open |
+| [laws.3#2](laws.3.md) | Range key natives loosely typed; gist reverse index representable without range | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
+| [laws.3#3](laws.3.md) | textDigestsOf recomputed on every digestsOf call, first match only | ADAPTED | S-MODEL | N-LAWS-REPR | small | 4 | open |
+| [laws.3#8](laws.3.md) | FieldWriting lacks resolved reads; keyHeads relies on defined() | ACCEPTED | S-MODEL | N-LAWS-REPR | small | 4 | open |
+| [laws.3#9](laws.3.md) | columnKeyOf is an exported minter; KeyColumnSet columns widen to string | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
+| [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
+| [laws.3#11](laws.3.md) | Doc contradictions: LawField.position, Domain native name, plainFields on empty | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
+| [lower-exist.4#5](lower-exist.4.md) | Renames keyed by joined table.column strings and rebuilt via a dummy SELECT | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
+| [lower-exist.4#6](lower-exist.4.md) | Terms and memberships rescanned per step; stepOf computed twice | ACCEPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
+| [lower-exist.4#7](lower-exist.4.md) | chainSelect re-validates read targets with defined() per step | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
+| [schema.2-r3#2](schema.2-r3.md) | Fragments listed twice are not deduplicated; listedStatements rescans the raw list | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [schema.2-r3#3](schema.2-r3.md) | Derived level check skipped after a same-content duplicate; misattached doc | ADAPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [schema.2-r3#5](schema.2-r3.md) | extend re-parses base relation values and statement relations already admitted | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [schema.2-r3#6](schema.2-r3.md) | Three copy-pasted admission pipelines without a parsed list-item union | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [schema.2-r3#7](schema.2-r3.md) | levelFunctions doc and set contradict declaresFunction; unused boolean return | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [schema.2-r3#8](schema.2-r3.md) | Built Schema values leave their bases arrays unfrozen | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
+| [seals.1#3](seals.1.md) | Series lock not explained in the write and read sections | ADAPTED | S-ISO | N-DOCS | small | 4 | open |
+| [seals.2-r2#1](seals.2-r2.md) | derivedKeys keeps superkeys and keys a map by JSON text | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
+| [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
+| [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | open |
+| [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | open |
+| [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#2](sql.2.md) | onConflict ignores a constraint-named conflict target | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#6](sql.2.md) | constraint computes constraintName twice; replaceConstant has an unreachable check | ACCEPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#7](sql.2.md) | Non-exhaustive if chains in placeholderHooks, mergeWhen and probeBy | ACCEPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#8](sql.2.md) | Transform allocates closures and rescans per node | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#9](sql.2.md) | statement relists every DDL kind only to forward it to ddl | ACCEPTED | S-LOWER | N-SQL | small | 4 | open |
+| [tc-gate1.3#3](tc-gate1.3.md) | test-system scans the quarantine as commands, silently skips malformed manifests | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-gate1.3#5](tc-gate1.3.md) | PLUGIN_MODULE resolution failure swallowed; package-name jsPlugins falsely refused | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-gate1.3#6](tc-gate1.3.md) | Private WORKSPACE_RULES forces bare rule-id strings; path invariants untyped | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-gate1.3#7](tc-gate1.3.md) | isVitestBlock heuristics miss real test blocks and false-positive elsewhere | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-gate2.2#2](tc-gate2.2.md) | heldBy ignores declarator.id, so destructured consts resolve to whole initializer | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.2#6](tc-gate2.2.md) | lengthOriginOf and isDegenerate ignore const bindings, compare raw source text | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.2#7](tc-gate2.2.md) | Untagged Holds union and no import bailout make every call pay | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.2#8](tc-gate2.2.md) | Multi-arm unions of constants collapse to head, report false 'one value' | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.3#11](tc-gate2.3.md) | Vendored workspace's excluded versions judged against entries other workspaces share | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.3#12](tc-gate2.3.md) | Split proven-function representation; named FunctionExpression self-recursion falsely rejected | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.3#13](tc-gate2.3.md) | Exclusions unparsed, dead lookup fallbacks, version findings point at first catalog | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.4#5](tc-gate2.4.md) | toolchain-turbo takes the compile cache from cwd, not the repository root | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-gate2.4#6](tc-gate2.4.md) | Forwarded --concurrency and TURBO_CONCURRENCY give run width two channels | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
+| [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
+| [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
+| [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
+| [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#4](tc-runner2.2.md) | SeedText accepts seeds beyond 32 bits | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#6](tc-runner2.2.md) | runPackage string-keyed pools, impossible PoolFailed, repeated conductOf, sequential forks | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#7](tc-runner2.2.md) | Per-property pool.usage snapshot makes runPackage quadratic | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#9](tc-runner2.2.md) | searchedPassed tests !== 'failed' instead of matching Verdict exhaustively | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#10](tc-runner2.2.md) | RunOutcome parallel per-worker arrays and derived PropertyRun.label | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#3](tc-runner2.2-r3.md) | recorded records a passing run whose trace changed mid-run as a failure | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#4](tc-runner2.2-r3.md) | killEdit matches kills by reference; withKills copies twelve Property fields | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#5](tc-runner2.2-r3.md) | Conduct notes kept as three directories admit multi-note states and triple I/O | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#6](tc-runner2.2-r3.md) | runBegan dies on cache errors, falls back to epoch 0, leaks its mark | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#7](tc-runner2.2-r3.md) | RunKeying partial callbacks; verdictsAt silently drops weighing failures | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#8](tc-runner2.2-r3.md) | Silent drops on runner roots and closures; duplicated repository prefix parsing | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2-r3#9](tc-runner2.2-r3.md) | Trimmed -z git output, sentinel runner and seed keys, untouched properties read | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.3#2](tc-runner2.3.md) | Shrink windows stop on candidates that judgedOf counts as holding | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.3#3](tc-runner2.3.md) | isolated runs cases serially, passes over unopened and misuse, keeps unused tapes | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tests-oracle.1#3](tests-oracle.1.md) | factSet's ?? [] fallback contradicts factsOf's refusal | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#4](tests-oracle.1.md) | Untagged RunnerSide union told apart by a 'reference' in side predicate | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#6](tests-oracle.1.md) | Flat OracleFailure forces a dummy side on setup stages | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#7](tests-oracle.1.md) | Placement choice split across Placement and RunOptions with an unparsed name | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#8](tests-oracle.1.md) | Staged widens stage tags to string, defeating exhaustive mapping | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#9](tests-oracle.1.md) | SentProgram duplicates PartedStatement and drops the audit proof | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#10](tests-oracle.1.md) | CaseName home-rolls Option and LabelledCase mixes metadata into cases | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#4](tests-oracle.2.md) | secondPlan keeps the multiplier after the scaled reference gave up | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#5](tests-oracle.2.md) | Rollback failure on the reused owner session is silently ignored | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#7](tests-oracle.2.md) | Right side torn into undefined locals and ?? [] fallbacks | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#9](tests-oracle.2.md) | pattern TypedLiteral arm forces a runtime throw in inputText | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#13](tests-oracle.2.md) | runOracle doc describes per-statement runs, not one multiplexed statement | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#3](tests-oracle.3.md) | Duplicated oracle property builders with inconsistent Scope handling | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#4](tests-oracle.3.md) | ComparisonFailed eager report, unexported, duplicated by KillVerdict | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#5](tests-oracle.3.md) | conditionedSpace duck-types spaces with in checks | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#6](tests-oracle.3.md) | Wildcard verdict.kind !== failed guard in killSearched | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.3#7](tests-oracle.3.md) | printOutcome omits the left side's SQL | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.4#7](tests-oracle.4.md) | Row width re-checked per row; width fields threaded through plans | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.4#8](tests-oracle.4.md) | RangeOpCode split across a non-exhaustive Set and a string constant | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.4#9](tests-oracle.4.md) | doubleOf diverges from numeric_float8 on overflow and underflow | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.4#10](tests-oracle.4.md) | srcsetOf uses a nullable descriptorEnd sentinel and a rewind hack | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.5#2](tests-oracle.5.md) | readingOrder's bySource clobbers occurrences sharing one source | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.5#3](tests-oracle.5.md) | Occurrence and existence plans fall back on invalid IR; keys not short-circuited | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.5#4](tests-oracle.5.md) | reachOf double-enqueues shared inputs; isClosed walks the subtree twice | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.5#5](tests-oracle.5.md) | sortRows doc is wrong and column types are re-read per comparison | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.7#2](tests-oracle.7.md) | regionPlans ignores correlated variables; matchByDefinition duplicates the driver | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.7#3](tests-oracle.7.md) | window ignores node.heading, skips coerce, and breaks peer ties arbitrarily | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.7#6](tests-oracle.7.md) | Parallel-array decidedKeys forces raw throws and duplicated grouping loops | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.7#7](tests-oracle.7.md) | orderedSetAggregate per-group resolution and mode's choice within a run | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.7#8](tests-oracle.7.md) | Inner-loop row-width checks in matchByPlan and existence | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.8#2](tests-oracle.8.md) | Negative bigint take bound passed straight to slice | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.8#5](tests-oracle.8.md) | recursive's unread seen indices and quadratic dedupeWith | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.8#6](tests-oracle.8.md) | decidedKeys' detached array forces index arithmetic in group and recursive | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.8#9](tests-oracle.8.md) | recursive leaks #state on exceptions; cast skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-support.1#1](tests-support.1.md) | ExprContext is a flat 5-field product admitting contradictory states | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#2](tests-support.1.md) | AuditRule union and disciplineRules set split; unlisted rule misclassified | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#3](tests-support.1.md) | upperIdentifier accepts underscore/digit-only names, breaking its disjointness claim | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#4](tests-support.1.md) | integerBounds plain Record prototype lookup; untyped duplicated integer roster | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#5](tests-support.1.md) | bodyWidth and bodyAliases duplicate OperandBody descent; crash on empty arms | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#6](tests-support.1.md) | Hand-rolled isDecimalText and isGeneratedRelationName; Option allocation per character | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#7](tests-support.1.md) | builtinCallRule is a vestigial wrapper returning AuditRule / undefined | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#2](tests-support.1-r2.md) | undoneRead NULL/'' corruption, unknown leaks, two-slot channel, dollar-quote breakout | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#3](tests-support.1-r2.md) | Three PlStatement walkers disagree on containers; judgeLogColumns excluded by hand | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#6](tests-support.1-r2.md) | Planned is a print closure; readVariables prints to discard; boundOver allocates per plVar | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#8](tests-support.1-r2.md) | judgeStatementName formats an Option, printing some(...) into reports | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#9](tests-support.1-r2.md) | arrayReadOf and tablesReadBy duplicate delta-unnest detection; tablesReadBy lacks row-type check | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#10](tests-support.1-r2.md) | Hand-spelled judge variable names, negative isUpkeepPart, raw SQL foundQueryOf, non-exhaustive upkeepReadsOf | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#11](tests-support.1-r2.md) | committedJudged rolls back per query only, leaving gaps for interruption and commit | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r2#12](tests-support.1-r2.md) | smallStackModules hand-lists rewrite files; JSDoc contradicts itself on running twice | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#2](tests-support.1-r3.md) | undoneRead NULL collapse, stale GUC on RETURN, unknown with '{}' fallback | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#5](tests-support.1-r3.md) | Duplicate statement/plan types; judgedPlans recovers routine by reference equality | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#6](tests-support.1-r3.md) | Three PlStatement walkers disagree on container variants | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#7](tests-support.1-r3.md) | Negative isUpkeepPart, hard-coded judgeLogColumns filter, ctes[0], silent Option.toArray drops | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#9](tests-support.1-r3.md) | Manual small-stack allowlist misses new suites; docblocks contradict on running twice | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1-r3#10](tests-support.1-r3.md) | committedJudged leaks an open transaction on interruption | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.4#3](tests-support.4.md) | refused/throwsRefused/refusedAt validate then return unnarrowed types; helper re-checks | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.4#4](tests-support.4.md) | throwsDefect matches a copied message prefix instead of a typed defect | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.4#5](tests-support.4.md) | TextAuditor threads an impossible (shape, pl) pair | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [theory-rest.1#3](theory-rest.1.md) | storedViewKey emits range-key UNIQUE evidence without its documented check | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.1#4](theory-rest.1.md) | readsStable misses volatile and uses a non-exhaustive Call exclusion | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.1#6](theory-rest.1.md) | ruleStatement duplicates lawStatement's check arm and side spelling | ACCEPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.1#7](theory-rest.1.md) | #capabilities misses vector domains and returns untyped strings | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.4#1](theory-rest.4.md) | claimedRows positional zip may silently truncate the scope prefix | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.4#2](theory-rest.4.md) | Split CheckedSchema into RealitySchema and RoleSchema classes | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.4#3](theory-rest.4.md) | ordinaryOf turns trusted ownership invariants into user MalformedDescription refusals | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.4#4](theory-rest.4.md) | FilteredEntry intersection hack and entryRows per-call object copy | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.4#5](theory-rest.4.md) | unwrittenRead relies on pass order; GenerationRow conflates undefined meanings | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#2](theory-rest.5.md) | Role mishandles anonymous canonical relations; split served-table predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#4](theory-rest.5.md) | Parallel canonicalNamed, holdings and definitions maps; eager forms in committedRows | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#5](theory-rest.5.md) | formedLevel = 0 sentinel and per-level rescans of namedDerived | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#6](theory-rest.5.md) | #slot misattributes owner-key diagnostics and re-parses owner rows | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#7](theory-rest.5.md) | Generated leaves re-typed; within rebuilds closedReads from scratch | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#8](theory-rest.5.md) | #declaredPredicates types predicate-less domain bases and re-lowers nested predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.6#1](theory-rest.6.md) | checkedRoleOver module-global role cache; unchecked base and role mismatch | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.6#3](theory-rest.6.md) | Redundant DerivedAnalysis wrapper with dual relations and order | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.6#6](theory-rest.6.md) | Stateless admits boolean wrapper discards the admitted literal | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [write-plan.4#3](write-plan.4.md) | StatementSharing mixes lifetimes; held shares split from fills | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#4](write-plan.4.md) | compileAt fills the bound map after planning; its doc misstates why | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#5](write-plan.4.md) | ridingSingle re-finds writes by relation string and parallel arrays | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#6](write-plan.4.md) | Restated and checked WriteFrontend share one type | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#7](write-plan.4.md) | actionEntryCheckOf defects on world kind and recomputes catalogs per check | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-runtime.4#1](write-runtime.4.md) | sentWhere answers always for a single step | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [write-runtime.4#2](write-runtime.4.md) | Carrier step states its stratum twice, with undefined for none | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [write-runtime.4#6](write-runtime.4.md) | removedTag uses a ternary over the delete mode | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | N-DIFF | large | 4 | open |
+| [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | open |
+| [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | open |
+| [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | open |
+| [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | open |
+| [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
+| [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
+| [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
+| [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
+| [laws.3#7](laws.3.md) | LawIndexRequest: loose block counts, string relation, SuffixColumn over non-text | ACCEPTED | S-PLAN | N-LAWS-REPR | large | 4 | open |
+| [laws.3#12](laws.3.md) | FamilyId duplicates FamilyName; familyKey NUL-joined string; TableCheckOrigin string name | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
+| [tc-runner2.2#1](tc-runner2.2.md) | Delete translateToken and the legacy token migration path | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 4 | open |
+| [tests-support.1-r2#5](tests-support.1-r2.md) | Installation never parsed once; JudgeFunction drops PlFunction; judgedPlans pointer reverse-lookup | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
+| [tests-support.1-r3#4](tests-support.1-r3.md) | Unparsed Installation: rescans, prefix role guessing, hand-spelled names, nested Transforms | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
+
+## Rejected in triage
+
+The lanes judge these too; status as above.
+
+| Id | Summary | Lane | Status |
+|---|---|---|---|
+| [borrows.4#2](borrows.4.md) | Unit and key places matched by position, not by field | N-BORROWS | open |
+| [borrows.4#6](borrows.4.md) | Derived unit series may hold duplicate units or relations | N-BORROWS | open |
+| [checker.1#2](checker.1.md) | rangeFromEnds misses isInstantType on the second endpoint | N-CHECKER | open |
+| [checker.1#6](checker.1.md) | boundConstant skips a stated refinement at wider use types | N-CHECKER | open |
+| [cligen.2#1](cligen.2.md) | heads/apiBindings shadowing and false name-clash refusals | N-CLIGEN-EMIT | open |
+| [deploy-rest.1#1](deploy-rest.1.md) | Call lacked source attachments; only operations.md reviewed | N-SNAPSHOT | open |
+| [deploy-rest.2-r2#7](deploy-rest.2-r2.md) | writingFacts encodes a 4-way partition as three booleans | N-SNAPSHOT | open |
+| [deploy-rest.2-r2#8](deploy-rest.2-r2.md) | ProvedRelation.sides is an array for a two-element subset | N-SNAPSHOT | open |
+| [deploy-rest.2-r3#1](deploy-rest.2-r3.md) | SnapshotFile.derived sits outside manifest.json's seal | N-SNAPSHOT | open |
+| [deploy-rest.2-r3#7](deploy-rest.2-r3.md) | writingFacts encodes a 4-way classification as three booleans | N-SNAPSHOT | open |
+| [deploy-rest.2-r3#8](deploy-rest.2-r3.md) | ProvedRelation.sides uses an unbounded array for a powerset | N-SNAPSHOT | open |
+| [deploy-rest.2#1](deploy-rest.2.md) | Step makes illegal slot/action pairings and coalescing bypasses representable | N-DIFF | open |
+| [deploy-rest.2#6](deploy-rest.2.md) | Declarations.writes and keptViews arrays where uniqueness is required | N-DIFF | open |
+| [deploy-rest.3#5](deploy-rest.3.md) | ledgerPublished patches CREATE PUBLICATION after the fact | N-LEDGER | open |
+| [deploy-rest.3#8](deploy-rest.3.md) | fileNameDomainDdl lacks a nonempty lower bound | N-LEDGER | open |
+| [fields.1#1](fields.1.md) | range() hardcodes range4 carrier SQL, bare env and raw width | N-FIELDS | open |
+| [fields.1#2](fields.1.md) | domain<typeof key>() brand can be forged through OwnKeyOf | N-FIELDS | open |
+| [fields.1#4](fields.1.md) | closedId/variant subset column duplication and holdsEvery predicate | N-FIELDS | open |
+| [laws.1#3](laws.1.md) | lawPatterns skips law columns and domain predicates | N-LAWS-MODEL | open |
+| [laws.2-r2#2](laws.2-r2.md) | compared/readsOf mishandle multi-field terms and guards over law columns | N-LAWS-MODEL | open |
+| [laws.2#1](laws.2.md) | FK merge loses laws or splits immediate and deferred copies | N-LAWS-MODEL | open |
+| [roles.2#1](roles.2.md) | Broken DDL dependency graph for filter functions, probes and policies (truncated) | N-SCHEMA | open |
+| [schema.1#1](schema.1.md) | Not a finding: attachment AGENTS.md listed as received | N-SCHEMA | open |
+| [schema.1#2](schema.1.md) | Not a finding: attachment SKILL.md listed as received | N-SCHEMA | open |
+| [schema.1#3](schema.1.md) | Not a finding: schema directory manifest listed as received | N-SCHEMA | open |
+| [schema.1#4](schema.1.md) | Not a finding: docs/limits.md listed as received | N-SCHEMA | open |
+| [schema.2-r3#4](schema.2-r3.md) | heldToRosters order dependence, cross-level roster gap and reflective guards | N-SCHEMA | open |
+| [seals.1#1](seals.1.md) | Reviewer notes missing attachments | N-DOCS | open |
+| [sql.2#3](sql.2.md) | Rename hooks do not rewrite the target name of a rename | N-SQL | open |
+| [sql.2#4](sql.2.md) | statementParams can exceed the parameter limit through function args | N-SQL | open |
+| [tc-gate2.4#7](tc-gate2.4.md) | toolchain-oxlint silently falls back from tsrs-lint to tsgolint | N-TC-WORKSPACE | open |
+| [tc-prop.1#1](tc-prop.1.md) | Worker coverage split across guide, call-counting need and Property.coverage | N-TC-TESTING | open |
+| [tc-prop.1#3](tc-prop.1.md) | Truncated finding with no content | N-TC-TESTING | open |
+| [tc-runner1.2#4](tc-runner1.2.md) | Split members/moving collections and the ?? 0 fallback in movedOf | N-TC-TESTING | open |
+| [tc-runner2.2#5](tc-runner2.2.md) | reaches matches a raw path prefix instead of segment boundaries | N-TC-RUNNER | open |
+| [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | open |
+| [tests-oracle.1#1](tests-oracle.1.md) | DDL failure in installations poisons a shared lasting connection | N-ORACLE-RUNNER | open |
+| [tests-oracle.1#2](tests-oracle.1.md) | paramTypesKey delimiter collision and incomplete domain identity | N-ORACLE-RUNNER | open |
+| [tests-oracle.1#11](tests-oracle.1.md) | rosterCodecOf takes any ScalarType and throws a raw Error | N-ORACLE-RUNNER | open |
+| [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | open |
+| [tests-oracle.2#6](tests-oracle.2.md) | ANALYZE runs twice and overwrites declared schema statistics | N-ORACLE-RUNNER | open |
+| [tests-oracle.2#12](tests-oracle.2.md) | Two Result vocabularies, home-rolled CaseName, runLabelledOracle contract | N-ORACLE-RUNNER | open |
+| [tests-oracle.4#3](tests-oracle.4.md) | referencePatterns injects the oracle's regex matcher into lowerings | N-ORACLE-REF | open |
+| [tests-oracle.5#1](tests-oracle.5.md) | Rewrite MatchRegion equalities into union-find slots and dense environments | N-ORACLE-REF | open |
+| [tests-oracle.7#1](tests-oracle.7.md) | existence re-evaluates closed right sides per left row | N-ORACLE-REF | open |
+| [tests-oracle.7#4](tests-oracle.7.md) | window's quadratic per-partition loops and untyped args dispatch | N-ORACLE-REF | open |
+| [tests-oracle.7#5](tests-oracle.7.md) | Intersect and Difference ignore node.heading and project per row | N-ORACLE-REF | open |
+| [tests-oracle.8#1](tests-oracle.8.md) | group expands factorized repeats into flat arrays | N-ORACLE-REF | open |
+| [tests-oracle.8#3](tests-oracle.8.md) | group drops extra aggregate arguments and fabricates true for count(*) | N-ORACLE-REF | open |
+| [tests-oracle.8#4](tests-oracle.8.md) | ScaledReference counts only completed rows and subclasses on a numeric sentinel | N-ORACLE-REF | open |
+| [tests-oracle.8#7](tests-oracle.8.md) | take resolves correlation columns and outer expressions per row | N-ORACLE-REF | open |
+| [tests-oracle.8#8](tests-oracle.8.md) | group re-resolves columns, tuples and repeats per group and member | N-ORACLE-REF | open |
+| [tests-oracle.8#10](tests-oracle.8.md) | Existence fallback rebuilds right tuples for every left row | N-ORACLE-REF | open |
+| [theory-rest.1#8](theory-rest.1.md) | Widened PrimaryKeyLaw.law, #written thunk coupling, re-derived primary-key check | N-THEORY | open |
+| [theory-rest.6#4](theory-rest.6.md) | formsOf accepts canonical relations without encoding the stored precondition | N-CHECKED-SCHEMA | open |
+| [theory-rest.6#5](theory-rest.6.md) | unwrap(descText(d)) panics on unvalidated query input | N-CHECKED-SCHEMA | open |
+| [write-runtime.4#5](write-runtime.4.md) | byStratum rescans statements once per stratum | N-WRITE-RUNTIME | open |
