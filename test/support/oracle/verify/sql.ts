@@ -6,7 +6,6 @@ import { CompileError, prose } from "#compiler/core/errors.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { builtinTypeNames, type LiteralValue, type TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { isDecimal } from "#compiler/core/text.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { operandsAlias } from "#compiler/lower/conservative/expr/total.ts"
 import {
@@ -30,6 +29,7 @@ import {
 	type Ddl,
 	type Delete,
 	type Expr,
+	firstCore,
 	type ForeignKeyColumn,
 	type FromItem,
 	type FunctionCall,
@@ -61,57 +61,56 @@ import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/p
 
 /**
  * r<n>: the generated alias of a relation occurrence or a stage; or v<k>n<j>, an alias the body of a role's k-th world
- * view mints under its view scope (sql/naming.ts ViewScope).
+ * view mints under its view scope (sql/naming.ts ViewScope). Each number is decimal with no leading zero, as the
+ * compiler mints it (core/text.ts isDecimal).
  */
-const isGeneratedRelationName = (name: string): boolean => {
-	if (Str.startsWith("r")(name)) {
-		return isDecimal(Str.slice(1)(name))
-	}
-	const [view, within, ...rest] = Str.split("n")(Str.slice(1)(name))
-	return (
-		Str.startsWith("v")(name) &&
-		isDecimal(view) &&
-		within !== undefined &&
-		isDecimal(within) &&
-		rest.length === 0
-	)
-}
+const generatedRelationName = regex("^(?:r(?:0|[1-9][0-9]*)|v(?:0|[1-9][0-9]*)n(?:0|[1-9][0-9]*))$")
 
 /**
  * The form of the alias a whole view's body names its table by (sql/naming.ts wholeViewAlias), which PostgreSQL plans
- * the table under once it flattens the view: an installed identifier in upper case, every installed one being lower
- * case, so no generated alias and no installed name. Which table it names is no rule of one statement's: a login's
- * read names it by its catalog (test/unit/physical/whole-view-alias.test.ts).
+ * the table under once it flattens the view: an installed identifier in upper case, at least one letter among its
+ * underscores and digits, every installed one being lower case, so no generated alias and no installed name. Which
+ * table it names is no rule of one statement's: a login's read names it by its catalog
+ * (test/unit/physical/whole-view-alias.test.ts).
  */
-const upperIdentifier = regex("^[A-Z_][A-Z0-9_]*$")
+const upperIdentifier = regex("^(?:_[0-9_]*)?[A-Z][A-Z0-9_]*$")
 
-/** c<n>: the generated name of a column a stage defines. */
-const isGeneratedColumnName = (name: string): boolean =>
-	Str.startsWith("c")(name) && isDecimal(Str.slice(1)(name))
+/** c<n>: the generated name of a column a stage defines, its number as a generated relation name's. */
+const generatedColumnName = regex("^c(?:0|[1-9][0-9]*)$")
 
-type AuditRule =
-	| "identifier"
-	| "literal"
-	| "type"
-	| "param"
-	| "arity"
-	| "naming"
-	| "columnList"
-	| "context"
-	| "positional"
-	| "function"
-	| "collation"
-	| "lex"
-	| "null"
-	| "outerJoin"
-	| "selectStar"
-	| "skipLocked"
-	| "uncastParam"
-	| "untypedLiteral"
-	| "checkWithoutIsTrue"
-	| "domainCheckRefusingNull"
-	| "caseWithoutElse"
-	| "emptyList"
+/** A decimal literal's text: an optional minus, digits, and a fraction of digits after a point if any. */
+const decimalLiteral = regex("^-?[0-9]+(?:\\.[0-9]+)?$")
+
+/**
+ * Each rule the audit reports under, by the error its violation is: SQL the discipline forbids is an unsupported
+ * operation, every other a malformed statement.
+ */
+const auditRuleCode = {
+	identifier: "MalformedDescription",
+	literal: "MalformedDescription",
+	type: "MalformedDescription",
+	param: "MalformedDescription",
+	arity: "MalformedDescription",
+	naming: "MalformedDescription",
+	columnList: "MalformedDescription",
+	context: "MalformedDescription",
+	positional: "MalformedDescription",
+	lex: "MalformedDescription",
+	emptyList: "MalformedDescription",
+	function: "UnsupportedOperation",
+	collation: "UnsupportedOperation",
+	null: "UnsupportedOperation",
+	outerJoin: "UnsupportedOperation",
+	selectStar: "UnsupportedOperation",
+	skipLocked: "UnsupportedOperation",
+	uncastParam: "UnsupportedOperation",
+	untypedLiteral: "UnsupportedOperation",
+	checkWithoutIsTrue: "UnsupportedOperation",
+	domainCheckRefusingNull: "UnsupportedOperation",
+	caseWithoutElse: "UnsupportedOperation"
+} as const satisfies Record<string, "MalformedDescription" | "UnsupportedOperation">
+
+type AuditRule = keyof typeof auditRuleCode
 
 interface SqlViolation {
 	readonly rule: AuditRule
@@ -126,25 +125,10 @@ const hexDigits = regex("^[0-9A-F]*$")
 /** A closed constant's array's literal: decimal elements, the sentinel -1 among them, each after a comma, in braces. */
 const packArray = regex("^\\{((-1|[0-9]+)(,(-1|[0-9]+))*)?\\}$")
 
-/** Rules whose violation is SQL the discipline forbids rather than a malformed statement. */
-const disciplineRules: ReadonlySet<AuditRule> = new Set<AuditRule>([
-	"function",
-	"collation",
-	"null",
-	"outerJoin",
-	"selectStar",
-	"skipLocked",
-	"uncastParam",
-	"untypedLiteral",
-	"checkWithoutIsTrue",
-	"domainCheckRefusingNull",
-	"caseWithoutElse"
-])
-
 export const violationError = (violation: SqlViolation, label: string): CompileError =>
 	CompileError.make(
 		prose(
-			disciplineRules.has(violation.rule) ? "UnsupportedOperation" : "MalformedDescription",
+			auditRuleCode[violation.rule],
 			SourceLoc(label, [violation.where]),
 			`sql ${violation.rule}: ${violation.detail}`
 		)
@@ -158,15 +142,12 @@ const firstOrOk = (
 	return first === undefined ? Result.succeed(undefined) : Result.fail(violationError(first, label))
 }
 
-const builtinNames: ReadonlySet<string> = new Set(Rec.keys(builtinFunctions))
-
 /**
- * The rule a call of the builtin function `name` breaks, or undefined for a function of the catalogue. The AST type
- * admits only the catalogue; this holds it for data that bypassed the type, so it reads the name as the string it is.
- * NULLIF and COALESCE are expressions of their own (Expr nullif, Expr coalesce), neither a call.
+ * The builtin functions of the catalogue, by name. The AST type admits no other; a call of one outside it, data that
+ * bypassed the type, breaks rule function. NULLIF and COALESCE are expressions of their own (Expr nullif, Expr
+ * coalesce), neither a call.
  */
-const builtinCallRule = (name: string): AuditRule | undefined =>
-	builtinNames.has(name) ? undefined : "function"
+const builtinNames: ReadonlySet<string> = new Set(Rec.keys(builtinFunctions))
 
 /** A column name as a naming report shows it. */
 const shownName = (name: string | undefined): string =>
@@ -175,90 +156,101 @@ const shownName = (name: string | undefined): string =>
 /** Whether a text is well-formed UTF-16: no surrogate stands alone. */
 const isWellFormed = (text: string): boolean => text.isWellFormed()
 
-const isDecimalText = (value: string): boolean => {
-	let i = Str.startsWith("-")(value) ? 1 : 0
-	let digits = 0
-	while (i < value.length && value[i] !== ".") {
-		const c = Option.getOrElse(Str.charAt(value, i), () => "")
-		if (c < "0" || c > "9") {
-			return false
-		}
-		digits += 1
-		i += 1
-	}
-	if (digits === 0) {
-		return false
-	}
-	if (i === value.length) {
-		return true
-	}
-	i += 1
-	let fraction = 0
-	while (i < value.length) {
-		const c = Option.getOrElse(Str.charAt(value, i), () => "")
-		if (c < "0" || c > "9") {
-			return false
-		}
-		fraction += 1
-		i += 1
-	}
-	return fraction > 0
-}
+/** The name of a builtin a literal is typed with: one of builtinTypeNames, or numeric or bit with a typmod. */
+type BuiltinName = Extract<TypeRef, { readonly kind: "builtin" }>["name"]
 
 /** The integer builtins' ranges, by the name SQL types a literal with (ir/carriers.ts integerRanges). */
-const integerBounds: Readonly<Record<string, readonly [bigint, bigint]>> = {
-	smallint: integerRanges.int2,
-	integer: integerRanges.int4,
-	bigint: integerRanges.int8
-}
+const integerBounds: ReadonlyMap<BuiltinName, readonly [bigint, bigint]> = new Map<
+	BuiltinName,
+	readonly [bigint, bigint]
+>([
+	["smallint", integerRanges.int2],
+	["integer", integerRanges.int4],
+	["bigint", integerRanges.int8]
+])
 
-const numericLikeBuiltins: ReadonlySet<string> = new Set([
-	"smallint",
-	"integer",
-	"bigint",
+/** The builtins a number's literal may be typed with: the integers and the other numeric types. */
+const numericLikeBuiltins: ReadonlySet<BuiltinName> = new Set<BuiltinName>([
+	...integerBounds.keys(),
 	"numeric",
 	"real",
 	"double precision",
 	"money"
 ])
 
-/** Where an expression sits, which decides which reference forms it may use. */
-interface ExprContext {
-	/**
-	 * "query": column references are qualified (the printer's scope check, sql/scope.ts, binds each); "ddl": unqualified;
-	 * "output": unqualified output names of a set operation, for its ORDER BY; "domain": no column references, VALUE
-	 * allowed; "pl": PL/pgSQL expressions outside a query.
-	 */
-	readonly mode: "query" | "ddl" | "output" | "domain" | "pl"
-	/** Whether EXCLUDED is in reach: inside ON CONFLICT. */
-	readonly excluded: boolean
-	/**
-	 * The row images RETURNING may name: only those every returned row has, since PostgreSQL returns NULL for an
-	 * absent one. UPDATE has both; DELETE only old; INSERT only new; MERGE old unless it inserts and new unless it
-	 * deletes. Undefined outside RETURNING.
-	 */
-	readonly returningSides: ReadonlySet<"old" | "new"> | undefined
-	/**
-	 * The row images RETURNING may name under IS TRUE, which reads the NULL of a row lacking one as false: an INSERT's
-	 * old besides its new where its ON CONFLICT DO SELECT or DO UPDATE returns the stored row it meets
-	 * (`meetsStoredRow`), whose old is that row and is NULL on a row it inserted (PostgreSQL 19 INSERT's RETURNING;
-	 * write/insert/protocol.ts's met marker). Undefined where they are `returningSides`.
-	 */
-	readonly underIsTrue: ReadonlySet<"old" | "new"> | undefined
-	/** Whether the expression is inside PL/pgSQL, where its variables and NEW, OLD and TG_* are defined. */
-	readonly pl: boolean
-}
+/** A row image a RETURNING may name: the row before the write, or after it. */
+type RowImage = "old" | "new"
 
 /**
- * An expression context of `mode`, inside PL/pgSQL where `pl` says so, with neither EXCLUDED nor RETURNING in reach.
+ * Where a RETURNING may name a row image: anywhere, every row it returns having it, since PostgreSQL returns NULL for
+ * an absent one; only under IS TRUE, which reads the NULL of a row lacking it as false; or nowhere.
  */
-const context = (mode: ExprContext["mode"], pl: boolean): ExprContext => ({
-	mode,
-	excluded: false,
-	returningSides: undefined,
-	underIsTrue: undefined,
-	pl
-})
+type ImageReach = "always" | "underIsTrue" | "never"
+
+/**
+ * What a query's expression has in reach besides its relations: nothing more; EXCLUDED, inside ON CONFLICT; or a
+ * RETURNING's row images, each where `images` says. UPDATE reaches both always; DELETE old; MERGE old unless it inserts
+ * and new unless it deletes; INSERT new, and old under IS TRUE where its ON CONFLICT DO SELECT or DO UPDATE returns the
+ * stored row it meets (`meetsStoredRow`), whose old is that row and is NULL on a row it inserted (PostgreSQL 19
+ * INSERT's RETURNING; write/insert/protocol.ts's met marker).
+ */
+type QueryScope =
+	| { readonly kind: "plain" }
+	| { readonly kind: "onConflict" }
+	| { readonly kind: "returning"; readonly images: Readonly<Record<RowImage, ImageReach>> }
+
+const plainScope: QueryScope = { kind: "plain" }
+
+/**
+ * Where an expression sits, which decides which reference forms it may use. "query": column references are qualified
+ * (the printer's scope check, sql/scope.ts, binds each), in reach of what `scope` holds; "output": unqualified output
+ * names of a set operation, for its ORDER BY; each inside PL/pgSQL where `pl` says so, where its variables and NEW, OLD
+ * and TG_* are defined. "ddl": unqualified; "domain": no column references, VALUE allowed; "pl": PL/pgSQL expressions
+ * outside a query.
+ */
+type ExprContext =
+	| { readonly mode: "query"; readonly pl: boolean; readonly scope: QueryScope }
+	| { readonly mode: "output"; readonly pl: boolean }
+	| { readonly mode: "ddl" }
+	| { readonly mode: "domain" }
+	| { readonly mode: "pl" }
+
+const ddlContext: ExprContext = { mode: "ddl" }
+const domainContext: ExprContext = { mode: "domain" }
+const plContext: ExprContext = { mode: "pl" }
+
+/** A query's expression context, inside PL/pgSQL where `pl` says so, in reach of what `scope` holds. */
+const queryContext = (pl: boolean, scope: QueryScope): ExprContext => ({ mode: "query", pl, scope })
+
+/** Whether an expression of `ctx` is inside PL/pgSQL. */
+const inPl = (ctx: ExprContext): boolean => {
+	switch (ctx.mode) {
+		case "pl":
+			return true
+		case "query":
+		case "output":
+			return ctx.pl
+		case "ddl":
+		case "domain":
+			return false
+	}
+}
+
+/** A row image's reach under IS TRUE: one reached under IS TRUE is reached there. */
+const reachUnderIsTrue = (reach: ImageReach): ImageReach =>
+	reach === "underIsTrue" ? "always" : reach
+
+/** The context under IS TRUE in `ctx`: each row image RETURNING reaches as `reachUnderIsTrue` says. */
+const underIsTrue = (ctx: ExprContext): ExprContext =>
+	ctx.mode === "query" && ctx.scope.kind === "returning"
+		? queryContext(ctx.pl, {
+				kind: "returning",
+				images: {
+					old: reachUnderIsTrue(ctx.scope.images.old),
+					new: reachUnderIsTrue(ctx.scope.images.new)
+				}
+			})
+		: ctx
 
 /** Where a query body sits: inside PL/pgSQL or not, and whether it is the outermost output, whose names may be public. */
 interface BodyContext {
@@ -297,17 +289,8 @@ const formatPath = (path: ReadonlyArray<string | number>): string => {
 	return out === "" ? "statement" : out
 }
 
-/** The output width of a query body, when it is known statically. */
-const bodyWidth = (body: OperandBody): number => {
-	switch (body.kind) {
-		case "core":
-			return body.targets.length
-		case "setOp":
-			return bodyWidth(body.arms[0])
-		case "select":
-			return bodyWidth(body.body)
-	}
-}
+/** The output width of a query body: its first core's targets (sql/ast.ts firstCore). */
+const bodyWidth = (body: OperandBody): number => firstCore(body).targets.length
 
 const selectWidth = (select: OperandSelect): number => bodyWidth(select.body)
 
@@ -315,16 +298,8 @@ const selectWidth = (select: OperandSelect): number => bodyWidth(select.body)
  * The aliases a set operation's later arm writes, position by position (its own first core's); PostgreSQL ignores
  * them, which is why they must agree with the union's names when present.
  */
-const bodyAliases = (body: OperandBody): ReadonlyArray<string | undefined> => {
-	switch (body.kind) {
-		case "core":
-			return Arr.map(body.targets, (target) => target.alias)
-		case "setOp":
-			return bodyAliases(body.arms[0])
-		case "select":
-			return bodyAliases(body.body)
-	}
-}
+const bodyAliases = (body: OperandBody): ReadonlyArray<string | undefined> =>
+	Arr.map(firstCore(body).targets, (target) => target.alias)
 
 class StatementAuditor {
 	readonly violations: Array<SqlViolation> = []
@@ -425,7 +400,7 @@ class StatementAuditor {
 	 * binding (total.ts operandsAlias), a scalar subquery's own derived row, which every binding names alike.
 	 */
 	defineRelation(name: string, at: string | number): void {
-		this.#defineAlias(name, at, isGeneratedRelationName(name), "a generated r<n> or v<k>n<j>")
+		this.#defineAlias(name, at, generatedRelationName.test(name), "a generated r<n> or v<k>n<j>")
 	}
 
 	/** The relation alias a table read as written defines: a generated one, or a whole view's body's (`upperIdentifier`). */
@@ -433,7 +408,7 @@ class StatementAuditor {
 		this.#defineAlias(
 			name,
 			at,
-			isGeneratedRelationName(name) || upperIdentifier.test(name),
+			generatedRelationName.test(name) || upperIdentifier.test(name),
 			"a generated r<n> or v<k>n<j>, nor an installed identifier in upper case"
 		)
 	}
@@ -457,7 +432,7 @@ class StatementAuditor {
 		const seen = new Set<string>()
 		for (const [i, name] of names.entries()) {
 			this.ident(name, `${what} column`, i)
-			if (generated && !isGeneratedColumnName(name)) {
+			if (generated && !generatedColumnName.test(name)) {
 				this.report("naming", `${what} column "${name}" is not a generated c<n>`, i)
 			}
 			if (seen.has(name)) {
@@ -572,7 +547,7 @@ class StatementAuditor {
 					this.report("literal", `an integer literal typed ${builtin}`)
 					return
 				}
-				const bounds = integerBounds[builtin]
+				const bounds = integerBounds.get(builtin)
 				if (bounds !== undefined && (value.value < bounds[0] || value.value > bounds[1])) {
 					this.report("literal", `${value.value} is outside the range of ${builtin}`)
 				}
@@ -580,7 +555,7 @@ class StatementAuditor {
 			}
 			case "decimal":
 				if (
-					!isDecimalText(value.value) &&
+					!decimalLiteral.test(value.value) &&
 					value.value !== "NaN" &&
 					value.value !== "Infinity" &&
 					value.value !== "-Infinity"
@@ -590,7 +565,7 @@ class StatementAuditor {
 				if (builtin !== undefined && !numericLikeBuiltins.has(builtin)) {
 					this.report("literal", `a decimal literal typed ${builtin}`)
 				}
-				if (builtin !== undefined && integerBounds[builtin] !== undefined) {
+				if (builtin !== undefined && integerBounds.has(builtin)) {
 					this.report("literal", `a decimal literal typed ${builtin}; use an integer literal`)
 				}
 				return
@@ -655,15 +630,15 @@ class StatementAuditor {
 				return
 			case "excluded":
 				this.ident(e.column, "EXCLUDED column")
-				if (!ctx.excluded) {
+				if (ctx.mode !== "query" || ctx.scope.kind !== "onConflict") {
 					this.report("context", "EXCLUDED outside ON CONFLICT")
 				}
 				return
 			case "returning":
 				this.ident(e.column, `${e.side} column`)
-				if (ctx.returningSides === undefined) {
+				if (ctx.mode !== "query" || ctx.scope.kind !== "returning") {
 					this.report("context", `${e.side}."${e.column}" outside RETURNING`)
-				} else if (!ctx.returningSides.has(e.side)) {
+				} else if (ctx.scope.images[e.side] !== "always") {
 					this.report(
 						"context",
 						`${e.side}."${e.column}" is NULL for some row this statement returns`
@@ -716,16 +691,13 @@ class StatementAuditor {
 					this.expr(e.right, ctx)
 				})
 				return
-			case "negate":
-			case "not":
 			case "isTrue":
 				this.at("expr", () => {
-					this.expr(
-						e.expr,
-						ctx.underIsTrue === undefined ? ctx : { ...ctx, returningSides: ctx.underIsTrue }
-					)
+					this.expr(e.expr, underIsTrue(ctx))
 				})
 				return
+			case "negate":
+			case "not":
 			case "complement":
 			case "lowerAscii":
 				this.at("expr", () => {
@@ -845,7 +817,7 @@ class StatementAuditor {
 				this.plVar(e.name, ctx)
 				return
 			case "plSpecial":
-				if (!ctx.pl) {
+				if (!inPl(ctx)) {
 					this.report("context", `${e.name} outside PL/pgSQL`)
 				}
 				return
@@ -853,7 +825,7 @@ class StatementAuditor {
 				this.ident(e.field, "record field")
 				if (e.record.kind === "plVar") {
 					this.plVar(e.record.name, ctx)
-				} else if (!ctx.pl) {
+				} else if (!inPl(ctx)) {
 					this.report("context", `${e.record.name} outside PL/pgSQL`)
 				}
 				return
@@ -887,7 +859,7 @@ class StatementAuditor {
 	/** A variable is named only inside PL/pgSQL; the printer's scope check (sql/scope.ts) holds it to its body's. */
 	plVar(name: string, ctx: ExprContext): void {
 		this.ident(name, "PL/pgSQL variable")
-		if (!ctx.pl) {
+		if (!inPl(ctx)) {
 			this.report("context", `variable "${name}" outside PL/pgSQL`)
 		}
 	}
@@ -942,9 +914,8 @@ class StatementAuditor {
 			this.ident(call.fn.name, "function name")
 		} else {
 			const name: string = call.fn.name
-			const rule = builtinCallRule(name)
-			if (rule !== undefined) {
-				this.report(rule, `"${name}" is not a builtin function grizzle emits`, "fn")
+			if (!builtinNames.has(name)) {
+				this.report("function", `"${name}" is not a builtin function grizzle emits`, "fn")
 			}
 		}
 		this.exprs(call.args, ctx, "args")
@@ -981,7 +952,7 @@ class StatementAuditor {
 	 */
 	constantBody(body: Expr): void {
 		if (body.kind !== "subquery") {
-			this.expr(body, context("ddl", false))
+			this.expr(body, ddlContext)
 			return
 		}
 		this.at("query", () => {
@@ -993,7 +964,7 @@ class StatementAuditor {
 	subquery(query: OperandSelect, ctx: ExprContext): void {
 		if (ctx.mode === "pl") {
 			this.embedded(() => {
-				this.select(query, { pl: ctx.pl, outermost: false, topLevel: false })
+				this.select(query, { pl: true, outermost: false, topLevel: false })
 			})
 			return
 		}
@@ -1003,7 +974,7 @@ class StatementAuditor {
 				`a subquery in ${ctx.mode === "output" ? "a set operation's ORDER BY" : "DDL"}`
 			)
 		}
-		this.select(query, { pl: ctx.pl, outermost: false, topLevel: false })
+		this.select(query, { pl: inPl(ctx), outermost: false, topLevel: false })
 	}
 
 	/** `topLevel`: the WITH of the statement itself, the only one that may hold a data-modifying CTE. */
@@ -1084,9 +1055,12 @@ class StatementAuditor {
 			this.body(select.body, { pl: ctx.pl, outermost: ctx.outermost })
 		})
 		/** ORDER BY over a set operation names its output columns, unqualified; over a core it reads the core's FROM. */
-		const tail = context(select.body.kind === "core" ? "query" : "output", ctx.pl)
+		const tail: ExprContext =
+			select.body.kind === "core"
+				? queryContext(ctx.pl, plainScope)
+				: { mode: "output", pl: ctx.pl }
 		this.orderBy(select.orderBy, tail, "orderBy")
-		const bound = context("query", ctx.pl)
+		const bound = queryContext(ctx.pl, plainScope)
 		if (select.limit !== undefined) {
 			const limit = select.limit
 			this.at("limit", () => {
@@ -1154,7 +1128,7 @@ class StatementAuditor {
 	 * An aggregate-only query groups by a constant column its input carries, so empty input yields no row.
 	 */
 	core(core: SelectCore, ctx: BodyContext): void {
-		const exprCtx = context("query", ctx.pl)
+		const exprCtx = queryContext(ctx.pl, plainScope)
 		this.at("from", () => {
 			for (const [i, item] of core.from.entries()) {
 				this.at(i, () => {
@@ -1248,7 +1222,7 @@ class StatementAuditor {
 			return
 		}
 		this.ident(target.alias, "column alias", "alias")
-		if (!outermost && !isGeneratedColumnName(target.alias)) {
+		if (!outermost && !generatedColumnName.test(target.alias)) {
 			this.report(
 				"naming",
 				`nested column alias "${target.alias}" is not a generated c<n>`,
@@ -1285,7 +1259,7 @@ class StatementAuditor {
 			case "read": {
 				this.tableName(item.table, "table")
 				this.defineRelation(item.alias, "alias")
-				const ctx = context("query", pl)
+				const ctx = queryContext(pl, plainScope)
 				this.at("access", () => {
 					for (const condition of readConditions(item)) {
 						this.expr(condition, ctx)
@@ -1296,7 +1270,7 @@ class StatementAuditor {
 			case "probe": {
 				this.tableName(item.table, "table")
 				this.ident(item.inner, "probed row", "inner")
-				const ctx = context("query", pl)
+				const ctx = queryContext(pl, plainScope)
 				this.at("by", () => {
 					for (const [i, c] of item.by.columns.entries()) {
 						this.at(i, () => {
@@ -1328,7 +1302,7 @@ class StatementAuditor {
 						false
 					)
 					for (const [i, c] of item.columns.entries()) {
-						if (c.as !== c.read && !isGeneratedColumnName(c.as)) {
+						if (c.as !== c.read && !generatedColumnName.test(c.as)) {
 							this.report("naming", `probe column "${c.as}" is not a generated c<n>`, i)
 						}
 					}
@@ -1366,7 +1340,7 @@ class StatementAuditor {
 				this.at("columns", () =>
 					this.columnList(functionColumnNames(item.columns), "function", true)
 				)
-				const ctx = context("query", pl)
+				const ctx = queryContext(pl, plainScope)
 				this.at("call", () => {
 					this.call(item.call, ctx)
 				})
@@ -1383,7 +1357,7 @@ class StatementAuditor {
 					return
 				}
 				if (source.kind === "carried" || source.kind === "setting") {
-					const ctx = context("query", pl)
+					const ctx = queryContext(pl, plainScope)
 					this.at("source", () => {
 						for (const [i, { definition, array }] of source.columns.entries()) {
 							this.at(i, () => {
@@ -1449,7 +1423,7 @@ class StatementAuditor {
 			}
 			case "values": {
 				this.at("columns", () => this.columnList(item.columns, "VALUES", true))
-				this.valuesRows(item.rows, item.columns.length, context("query", pl))
+				this.valuesRows(item.rows, item.columns.length, queryContext(pl, plainScope))
 				this.defineRelation(item.alias, "alias")
 				return
 			}
@@ -1465,7 +1439,7 @@ class StatementAuditor {
 							})
 							if (step.kind !== "cross") {
 								this.at("on", () => {
-									this.expr(step.on, context("query", pl))
+									this.expr(step.on, queryContext(pl, plainScope))
 								})
 							}
 						})
@@ -1558,7 +1532,7 @@ class StatementAuditor {
 					this.select(source.query, { pl, outermost: false, topLevel: false })
 				})
 			} else {
-				this.valuesRows(source.rows, insert.columns.length, context("query", pl))
+				this.valuesRows(source.rows, insert.columns.length, queryContext(pl, plainScope))
 			}
 		})
 		if (insert.alias !== undefined) {
@@ -1574,7 +1548,7 @@ class StatementAuditor {
 				this.at("columns", () => {
 					this.baseColumns(conflict.columns, "arbiter column")
 				})
-				const ctx: ExprContext = { ...context("query", pl), excluded: true }
+				const ctx = queryContext(pl, { kind: "onConflict" })
 				const action = conflict.action
 				if (action.kind === "doUpdate") {
 					this.assignments(action.set, ctx)
@@ -1589,11 +1563,10 @@ class StatementAuditor {
 		}
 		this.returning(
 			insert.returning,
-			{
-				...context("query", pl),
-				returningSides: newSide,
-				underIsTrue: meetsStoredRow(insert) ? bothSides : undefined
-			},
+			queryContext(pl, {
+				kind: "returning",
+				images: { old: meetsStoredRow(insert) ? "underIsTrue" : "never", new: "always" }
+			}),
 			topLevel
 		)
 	}
@@ -1621,7 +1594,7 @@ class StatementAuditor {
 		}
 		this.objectName(update.table, "table", "table")
 		this.writeItems(update.alias, update.from, "from", pl)
-		const ctx = context("query", pl)
+		const ctx = queryContext(pl, plainScope)
 		this.assignments(update.set, ctx)
 		if (update.where !== undefined) {
 			const where = update.where
@@ -1629,7 +1602,11 @@ class StatementAuditor {
 				this.expr(where, ctx)
 			})
 		}
-		this.returning(update.returning, { ...ctx, returningSides: bothSides }, topLevel)
+		this.returning(
+			update.returning,
+			queryContext(pl, { kind: "returning", images: { old: "always", new: "always" } }),
+			topLevel
+		)
 	}
 
 	/** new.* is NULL for a deleted row; the target alias already is the old row. */
@@ -1639,14 +1616,18 @@ class StatementAuditor {
 		}
 		this.tableName(del.table, "table")
 		this.writeItems(del.alias, del.using, "using", pl)
-		const ctx = context("query", pl)
+		const ctx = queryContext(pl, plainScope)
 		if (del.where !== undefined) {
 			const where = del.where
 			this.at("where", () => {
 				this.expr(where, ctx)
 			})
 		}
-		this.returning(del.returning, { ...ctx, returningSides: oldSide }, topLevel)
+		this.returning(
+			del.returning,
+			queryContext(pl, { kind: "returning", images: { old: "always", new: "never" } }),
+			topLevel
+		)
 	}
 
 	/** Which side each WHEN and the RETURNING reach is the printer's scope check (sql/scope.ts). */
@@ -1659,7 +1640,7 @@ class StatementAuditor {
 		this.at("using", () => {
 			this.fromItem(merge.using, pl)
 		})
-		const ctx = context("query", pl)
+		const ctx = queryContext(pl, plainScope)
 		this.at("on", () => {
 			this.expr(merge.on, ctx)
 		})
@@ -1699,26 +1680,19 @@ class StatementAuditor {
 			(when) => when.action.kind === "insert" || when.action.kind === "insertDefault"
 		)
 		const deletes = Arr.some(merge.whens, (when) => when.action.kind === "delete")
-		const sides = new Set<"old" | "new">()
-		if (!inserts) {
-			sides.add("old")
-		}
-		if (!deletes) {
-			sides.add("new")
-		}
 		this.returning(
 			merge.returning,
-			{
-				...context("query", pl),
-				returningSides: sides
-			},
+			queryContext(pl, {
+				kind: "returning",
+				images: { old: inserts ? "never" : "always", new: deletes ? "never" : "always" }
+			}),
 			topLevel
 		)
 	}
 
 	ddlExpr(e: Expr, at: string): void {
 		this.at(at, () => {
-			this.expr(e, context("ddl", false))
+			this.expr(e, ddlContext)
 		})
 	}
 
@@ -1918,7 +1892,7 @@ class StatementAuditor {
 		this.argumentsBody(fn.params, () => {
 			this.embedded(() => {
 				this.at("body", () => {
-					this.expr(fn.body, context("pl", true))
+					this.expr(fn.body, plContext)
 				})
 			})
 		})
@@ -1968,7 +1942,7 @@ class StatementAuditor {
 	 * A fixed message: '%' would be a format placeholder without an argument.
 	 */
 	plStatement(statement: PlStatement): void {
-		const ctx = context("pl", true)
+		const ctx = plContext
 		const embeddedSelect = (query: OperandSelect): void => {
 			this.embedded(() => {
 				this.select(query, { pl: true, outermost: false, topLevel: false })
@@ -2267,7 +2241,7 @@ class StatementAuditor {
 									this.ident(action.column, "column", "column")
 									this.at("generation", () => {
 										const g = action.generation
-										const ddl = context("ddl", false)
+										const ddl = ddlContext
 										if (g.kind === "partial") {
 											this.at("when", () => {
 												this.expr(g.when, ddl)
@@ -2290,7 +2264,7 @@ class StatementAuditor {
 										this.columnDef(action.column)
 									})
 									this.at("default", () => {
-										this.expr(action.default, context("ddl", false))
+										this.expr(action.default, ddlContext)
 									})
 									return
 								case "addConstraint":
@@ -2473,7 +2447,7 @@ class StatementAuditor {
 				 * A policy's predicate is a query's condition over its table's row, which it reads by the table's name and
 				 * which may hold subqueries.
 				 */
-				const filter = context("query", false)
+				const filter = queryContext(false, plainScope)
 				this.at("filter", () => {
 					this.expr(statement.filter, filter)
 				})
@@ -2724,14 +2698,10 @@ class StatementAuditor {
 
 	domainPredicate(predicate: Expr): void {
 		this.at("predicate", () => {
-			this.expr(predicate, context("domain", false))
+			this.expr(predicate, domainContext)
 		})
 	}
 }
-
-const bothSides: ReadonlySet<"old" | "new"> = new Set(["old", "new"])
-const oldSide: ReadonlySet<"old" | "new"> = new Set(["old"])
-const newSide: ReadonlySet<"old" | "new"> = new Set(["new"])
 
 /**
  * Whether an INSERT returns the stored row its arbiter meets: its ON CONFLICT is DO SELECT or DO UPDATE, so its

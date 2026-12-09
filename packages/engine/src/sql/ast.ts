@@ -1310,14 +1310,21 @@ export const targetColumnName = (target: Target): string | undefined =>
  * operation's ORDER BY and every reader of a CTE or a derived table to these, and the kernel's audit a set operation's
  * arms' names, so the rename to a public heading (sql/naming.ts) reads the same names.
  */
-export const bodyPositionNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
+export const bodyPositionNames = (body: OperandBody): ReadonlyArray<string | undefined> =>
+	firstCore(body).targets.map(targetColumnName)
+
+/**
+ * The core a query body's output is shaped by: the body's own, a set operation's left arm's, as PostgreSQL takes a set
+ * operation's columns from it, and a parenthesized query's body's.
+ */
+export const firstCore = (body: OperandBody): SelectCore => {
 	switch (body.kind) {
 		case "core":
-			return body.targets.map(targetColumnName)
+			return body
 		case "setOp":
-			return bodyPositionNames(body.arms[0])
+			return firstCore(body.arms[0])
 		case "select":
-			return bodyPositionNames(body.body)
+			return firstCore(body.body)
 	}
 }
 

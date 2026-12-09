@@ -637,10 +637,11 @@ const aliasNearMisses = ["w1", "r01", "v01", "v1", "R1", "r1a", "r-1", "c1", "r"
 
 /**
  * A table read as written, and the near misses of a whole view alias, an installed identifier in upper case
- * (sql/naming.ts wholeViewAlias): its table's identifier as installed, a mixed case and a character no identifier holds.
+ * (sql/naming.ts wholeViewAlias): its table's identifier as installed, a mixed case, a character no identifier holds,
+ * and underscores and digits with no letter, which upper case leaves an installed identifier's own.
  */
 const aliasedTable: ObjectName = { schema: "app", name: "t" }
-const wholeViewAliasNearMisses = ["t", "Tt", "T-1"] as const
+const wholeViewAliasNearMisses = ["t", "Tt", "T-1", "_", "_0"] as const
 
 const refusedIdentifiers = [Str.repeat(64)("t"), "", "a\u0000b", "\ud800"] as const
 
@@ -1119,6 +1120,41 @@ const requiredBreakTable = breakTable([
 										...t,
 										expr: {
 											kind: "isTrue",
+											expr: {
+												kind: "binary",
+												op: "=",
+												left: { kind: "returning", side: "old", column: t.expr.column },
+												right: { kind: "returning", side: "new", column: t.expr.column },
+												schema: undefined
+											}
+										}
+									})
+								)
+							]
+						: []
+				)
+			})
+		}
+	},
+	{
+		name: "old. under NOT in an INSERT that returns the stored row it meets, NULL on a row it inserted",
+		rule: "context",
+		holes: {
+			...noHoles,
+			statement: writes((w) => {
+				if (w.kind !== "insert" || !meetsStoredRow(w)) {
+					return []
+				}
+				const returning = w.returning
+				return Arr.flatMap(returning, (t, k) =>
+					t.expr.kind === "column"
+						? [
+								withReturning(
+									w,
+									returning.with(k, {
+										...t,
+										expr: {
+											kind: "not",
 											expr: {
 												kind: "binary",
 												op: "=",
