@@ -56,17 +56,21 @@ const keyedByColumn = (
 	)
 }
 
+/** A complete read of a source (completeRead): the source, and each column of the node that is a field of it, by the field. */
+export interface CompleteRead {
+	readonly source: RowSource
+	/** The node the read's one occurrence reads: a Base, a Closed relation's facts or a query's node. */
+	readonly of: RelNode
+	readonly fieldOf: ReadonlyMap<FieldName, FieldName>
+}
+
 /**
  * The source `node` reads every row of (RowSource), each of its columns that is a field of it, by the field: a match of
  * one occurrence binding each field it binds to a variable of its own and correlating none, of a stored relation or a
  * view, its rows fixing each field the occurrence fixes, every one to a literal, or of a query's node, fixing none; or
  * a projection of such a read's columns. None for any other node, whose rows may be some of the source's alone.
  */
-const completeRead = (
-	node: RelNode
-):
-	| { readonly source: RowSource; readonly fieldOf: ReadonlyMap<FieldName, FieldName> }
-	| undefined => {
+export const completeRead = (node: RelNode): CompleteRead | undefined => {
 	switch (node.kind) {
 		case "MatchRegion": {
 			const [occurrence, ...more] = node.occurrences
@@ -86,6 +90,7 @@ const completeRead = (
 				? undefined
 				: {
 						source,
+						of: read,
 						fieldOf: new Map(occurrence.bindings.map((b) => [b.var.name, b.column] as const))
 					}
 		}
@@ -93,7 +98,7 @@ const completeRead = (
 			const read = completeRead(node.input)
 			return read === undefined
 				? undefined
-				: { source: read.source, fieldOf: projectedFields(node, read.fieldOf) }
+				: { ...read, fieldOf: projectedFields(node, read.fieldOf) }
 		}
 		case "Base":
 		case "Closed":
@@ -159,6 +164,25 @@ const projectedFields = <T>(
 	)
 
 /**
+ * The Absence an anti-join states of its own rows: where its right side is a complete read of a source (`completeRead`)
+ * and its condition is column pairs alone (logical/join-condition.ts onlyPairsOf), each holding a field of it, no row of
+ * the source holds a left row's values at the fields its columns are paired against. None for any other anti-join,
+ * whose rows are its left side's that some other predicate failed.
+ */
+export const ownAbsence = (node: NodeOf<"AntiJoin">): Absence | undefined => {
+	const right = completeRead(node.right)
+	const pairs = onlyPairsOf(node.on, node.left.id, node.right.id) ?? []
+	const paired = pairs.flatMap((p) => {
+		const field = right?.fieldOf.get(p.right)
+		return field === undefined ? [] : [{ column: p.left, field }]
+	})
+	const [first, ...rest] = paired
+	return right === undefined || first === undefined || paired.length !== node.on.length
+		? undefined
+		: { source: right.source, at: keyedByColumn([first, ...rest]) }
+}
+
+/**
  * Every Absence `node`'s rows hold, inputs first: an anti-join's of its left side, and its own where its right side is
  * a complete read of a relation (`completeRead`) and its condition is column pairs alone (logical/join-condition.ts
  * onlyPairsOf), each holding a field of it, as a theta conjunct leaves a fact at the row's columns that fails it; a
@@ -169,18 +193,8 @@ const projectedFields = <T>(
 export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 	switch (node.kind) {
 		case "AntiJoin": {
-			const right = completeRead(node.right)
-			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id) ?? []
-			const paired = pairs.flatMap((p) => {
-				const field = right?.fieldOf.get(p.right)
-				return field === undefined ? [] : [{ column: p.left, field }]
-			})
-			const [first, ...rest] = paired
-			const own =
-				right === undefined || first === undefined || paired.length !== node.on.length
-					? []
-					: [{ source: right.source, at: keyedByColumn([first, ...rest]) }]
-			return [...absencesOf(node.left), ...own]
+			const own = ownAbsence(node)
+			return [...absencesOf(node.left), ...(own === undefined ? [] : [own])]
 		}
 		case "SemiJoin":
 		case "MarkJoin":

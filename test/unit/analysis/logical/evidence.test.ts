@@ -252,10 +252,9 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 			{
 				file: "packages/engine/src/logical/attach.ts",
 				original:
-					"\t\tif (fact.coverage || fact.to.relation !== scan.relation || fact.to.selection.length > 0) {",
-				replacement:
-					"\t\tif (fact.to.relation !== scan.relation || fact.to.selection.length > 0) {",
-				why: "A range coverage proves a bare child (logical/attach.ts containmentOne), which a parent covered apart from its target's range refutes; the bare-children property fails on rangeCoverageNarrowed."
+					"\t\tif (fact.coverage || fact.to.relation !== relation || fact.to.selection.length > 0) {",
+				replacement: "\t\tif (fact.to.relation !== relation || fact.to.selection.length > 0) {",
+				why: "A range coverage proves a bare child (logical/attach.ts contained), which a parent covered apart from its target's range refutes; the bare-children property fails on rangeCoverageNarrowed."
 			}
 		]
 	})

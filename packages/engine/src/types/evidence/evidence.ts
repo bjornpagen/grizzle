@@ -127,8 +127,9 @@ type KeyOver<K extends string> = ReadonlyArray<K>
 /**
  * What an attachment's stated delivery K claims of its child, whose evidence is ChildEv: unknown when the evidence
  * proves it, a Refusal otherwise. Every child may be delivered as an array, and the one child needs a child proved
- * exactly one per parent, card "one" including an aggregate child whose group a reflexive self-match on parent-bound
- * variables proves nonempty.
+ * exactly one per parent: card "one", including an aggregate child whose group a reflexive self-match on parent-bound
+ * variables proves nonempty; or a union at most one per parent whose arms cover the parent (ArmsCover), as the engine
+ * proves it (logical/attach.ts partitionCover).
  *
  * A union of rules that exclude each other through a query, one matching it where another negates it or the relation
  * its head is read from, is at most one per parent by the engine's proof (ir/keys.ts AbsentSeparation over a query's
@@ -145,7 +146,15 @@ interface Claims<ChildEv> {
 	readonly array: unknown
 	readonly one: ChildEv extends { readonly card: "one" }
 		? unknown
-		: Refusal<"the one child needs a child the evidence proves exactly one per parent">
+		: ChildEv extends { readonly card: "atMostOne" }
+			? ArmsCover<
+					ChildEv extends { readonly arms: ReadonlyArray<infer A> }
+						? CoverArmIn<A>
+						: CoverArmOf<ChildEv>
+				> extends true
+				? unknown
+				: Refusal<"the one child needs a child the evidence proves exactly one per parent">
+			: Refusal<"the one child needs a child the evidence proves exactly one per parent">
 }
 
 /** The key of origin (R, F, N), `relation.scope.field`: the one variable of its rule it names. */
@@ -442,8 +451,9 @@ type ProducerFields<H> = {
 	[K in keyof H]-?: H[K] extends Producer<unknown, never> ? K : never
 }[keyof H]
 /**
- * What a child's clauses prove beyond its keys (Rule.find): whether a containment proves it, true or never
- * (ContainmentProof), and whether a reflexive self-match proves a nonempty group (ReflexiveProof).
+ * What a child's clauses prove beyond its keys (Rule.find): whether a containment proves its read holds a row at every
+ * parent row, true or never (ContainmentProof), and whether a reflexive self-match proves a nonempty group
+ * (ReflexiveProof).
  */
 export interface Proofs<out Contained extends true, out Reflexive extends boolean> {
 	readonly contained: Contained
@@ -451,15 +461,23 @@ export interface Proofs<out Contained extends true, out Reflexive extends boolea
 }
 type NoProofs = Proofs<never, false>
 
+/** A rule's only match beside negations alone (types/query/rule.ts RuleWhere): no containment proves it. */
+export interface Negated<out M> {
+	readonly negated: M
+}
+
 /**
  * The evidence of a finished head H over a rule whose head fields have the origins O and the values V (HeadValues),
  * whose clauses prove Pr, and whose keys are Keys (HeadKeys: each a union of head field names, wrapped as
  * `readonly [Fields]`, the empty one when the head is pinned); what its bindings prove of the head, B (RuleBindings),
  * whether it is pinned and a producer's card; and what the rule reads its rows from at its parent's values, its
  * matches Os and its statements St (RowsPart), which the evidence keeps where it is at most one per binding and an
- * aggregate's always (`read`), and a union reads (ArmsExcluded).
+ * aggregate's always (`read`), and a union reads (ArmsExcluded); and the rule's sole-match state So (types/query/rule.ts
+ * RuleWhere), which a pinned head's rows part holds beside its proofs and head, read only by a cover (ArmReadIn).
  *
- * Os and St are the evidence's own arguments, never Pr's: the evidence reads Pr by inference (PinnedEvidence), which
+ * Os, St and So are the evidence's own arguments, never Pr's: carried in Pr, the sole-match state made Proofs one
+ * instantiation for each rule, 63 more a unit of records of a document scan and 21 a unit of records of an array of
+ * children, in a fragment and served alike. Os and St: the evidence reads Pr by inference (PinnedEvidence), which
  * instantiates Pr's arguments again wherever the evidence is instantiated, and a match's bindings are an object literal
  * type, which the checker walks at each instantiation as a type that may hold type variables. Carried in Pr, the matches
  * and statements cost each unit of flat records 106 instantiations, in a fragment and served alike
@@ -480,7 +498,8 @@ export type EvidenceOf<
 		H[ProducerFields<H>] extends { readonly produces: "intersection" | "range" } ? never : "many"
 	>,
 	Os = readonly [],
-	St = never
+	St = never,
+	So = "joined"
 > = [ProducerFields<H>] extends [never]
 	? [AggregateFields<H>] extends [never]
 		? (B["pinned"] extends true
@@ -491,7 +510,9 @@ export type EvidenceOf<
 						O,
 						Pr,
 						Os,
-						St
+						St,
+						So,
+						H
 					>
 				: {
 						readonly keys: [Keys] extends [never]
@@ -598,10 +619,32 @@ type ValuesPart<V> = [keyof V] extends [never] ? unknown : { readonly values: V 
  * evidence at most one per binding (`read`), which only a union reads (ArmsExcluded, RowsOf), so no other rule decides
  * them. It holds no schema: a match's source is shown (Shown), and its keys the source's own.
  */
-interface RowsPart<out Os, out St> {
+interface RowsPart<out Os, out St, out Ar> {
 	readonly matches: Os
 	readonly states: St
+	readonly arm: Ar
 }
+/**
+ * What a union's cover reads of an arm (ArmReadIn), held unread: whether a containment proves its read (C), its
+ * sole-match state (So) and its head (H), so only a cover pays for reading them.
+ */
+interface ArmFacts<out C, out So, out H> {
+	readonly contained: C
+	readonly sole: So
+	readonly head: H
+}
+/** No arm a cover reads: a grouped head's. */
+type NoArm = ArmFacts<never, "joined", unknown>
+/**
+ * How a union's cover reads an arm (ArmsCover): a plain read of one named source beside negations whose read holds a
+ * row at every parent row (`witnessed`), one whose read need not (`plain`), or any other rule (`other`).
+ */
+type ArmReadIn<A> =
+	A extends ArmFacts<infer C, infer So, infer H>
+		? [Witnessed<C, SoleOf<So>, H>] extends [never]
+			? ArmReadOf<SoleOf<So>, H>
+			: "witnessed"
+		: "other"
 
 /**
  * What a negation states (types/query/rule.ts RuleNot): no row of the named source N, a relation or a derived
@@ -739,6 +782,80 @@ type AbsentApart<Rx, Ry> =
 		: false
 
 /**
+ * One arm of a union as its cover reads it (ArmsCover), a plain read of one named source beside negations (ArmRead):
+ * whether its read holds a row at every parent row (W), the rows its read draws at the parent's values (Dr, RowsOf's
+ * `drawn`), and the rows its negations state none of there (Ab, `none`), a negation at any other value one no arm draws
+ * (Undrawn). Any other arm is none.
+ */
+interface CoverArm<out W extends boolean, out Dr, out Ab> {
+	readonly witnessed: W
+	readonly draws: Dr
+	readonly absent: Ab
+}
+/** A negation of no row at the parent's values alone, which no read draws. */
+interface Undrawn {
+	readonly undrawn: true
+}
+type CoverArmIn<X> = X extends AnyArm ? CoverArmOf<X["evidence"]> : never
+type CoverArmOf<Ev> = Ev extends { readonly read: RowsPart<infer Os, infer St, infer A> }
+	? ArmReadIn<A> extends infer Rd extends "witnessed" | "plain"
+		? CoverArm<
+				Rd extends "witnessed" ? true : false,
+				Extract<RowsOf<Os, never>, ReadRow<"drawn", unknown, unknown, unknown>>,
+				AbsentRows<St>
+			>
+		: never
+	: never
+type AbsentRows<St> =
+	St extends Absent<infer N, infer V>
+		? ParentOrLiteral<V> extends true
+			? [keyof ParentPart<V>] extends [never]
+				? Undrawn
+				: ReadRow<"none", N, ParentPart<V>, LiteralPart<V>>
+			: Undrawn
+		: never
+
+/**
+ * Whether a union's arms As (CoverArm) hold a row at every parent row, as the engine reads them (logical/attach.ts
+ * partitionCover): some arm whose read is witnessed and each of whose negations is drawn. A negation is drawn where an
+ * arm reads a row of its source wherever the source holds one at the parent's values: the arm's drawn row of the
+ * source, at fields and literals among the negation's (DrawnBy), each of that arm's own negations drawn. Drawn rows
+ * grow to their fixed point (Drawing), one arm's rows a round at least.
+ */
+type ArmsCover<As> = CoveredBy<As, Drawing<As, never>>
+/** Whether some arm of As whose read is witnessed has each of its negations drawn by D. */
+type CoveredBy<As, D> = true extends (
+	As extends CoverArm<true, unknown, infer Ab> ? AllDrawn<Ab, D> : never
+)
+	? true
+	: false
+/** The rows the arms As draw once their negations are drawn by D, grown to their fixed point. */
+type Drawing<As, D> = [DrawnRound<As, D>] extends [D] ? D : Drawing<As, DrawnRound<As, D>>
+type DrawnRound<As, D> =
+	| D
+	| (As extends CoverArm<boolean, infer Dr, infer Ab>
+			? AllDrawn<Ab, D> extends true
+				? Dr
+				: never
+			: never)
+/** Whether each negation of Ab is drawn by a row of D: none where Ab is none. */
+type AllDrawn<Ab, D> = false extends (Ab extends unknown ? DrawnBy<Ab, D> : never) ? false : true
+type DrawnBy<Ab, D> =
+	Ab extends ReadRow<"none", infer N, infer A, infer Fx>
+		? true extends (
+				D extends ReadRow<"drawn", infer N2, infer A2, infer F2>
+					? SameValue<N, N2> extends true
+						? Within<A2, A> extends true
+							? Within<F2, Fx>
+							: false
+						: false
+					: never
+			)
+			? true
+			: false
+		: false
+
+/**
  * The record a find over head H decodes to (types/query/terms.ts ResultOf) where its rule's filters state Stated: each
  * field's host value, a roster term the filters restrict to some of its handles (Restricted) found as those handles
  * alone, the variable's and every variable an equality makes it equal to (Closure), by the rule the WHERE holds them by.
@@ -854,7 +971,9 @@ interface UnionArm<out V, out K, out Ev> {
 }
 type ArmOf<Ev> = UnionArm<ValuesOf<Ev>, KeyMembers<Ev>, Ev>
 type CardOf<Ev> = Ev extends { readonly card: infer C } ? C : "many"
-type RowsOfEvidence<Ev> = Ev extends { readonly read: RowsPart<infer Os, infer St> }
+type RowsOfEvidence<Ev> = Ev extends {
+	readonly read: { readonly matches: infer Os; readonly states: infer St }
+}
 	? RowsOf<Os, St>
 	: never
 
@@ -1105,23 +1224,27 @@ type KeyOf<K> = K extends readonly [infer F] ? KeyOver<F & string> : never
 /** Whether the empty key is among the keys: the head has at most one row per input binding. */
 type IsPinned<Keys> = [Extract<Keys, readonly [never]>] extends [never] ? false : true
 
-/** A pinned plain head: one where a containment proves it, at most one otherwise. */
-type PinnedEvidence<Keys, O, Pr, Os, St> =
+/**
+ * A pinned plain head H: one where a containment proves its read (ContainmentProof), which no rule beside a negation
+ * has (Negated), at most one otherwise. Its rows part says how a union's cover, or a one claim of the rule alone, reads it (ArmReadOf), a member
+ * the checker reads only where a claim reads it, so no other head pays for it.
+ */
+type PinnedEvidence<Keys, O, Pr, Os, St, So, H> =
 	Pr extends Proofs<infer C, boolean>
-		? [C] extends [never]
-			? {
-					readonly keys: Keys
-					readonly card: "atMostOne"
-					readonly origins: O
-					readonly read: RowsPart<Os, St>
-				}
-			: {
-					readonly keys: Keys
-					readonly card: "one"
-					readonly origins: O
-					readonly read: RowsPart<Os, St>
-				}
+		? {
+				readonly keys: Keys
+				readonly card: [C] extends [never] ? "atMostOne" : "one"
+				readonly origins: O
+				readonly read: RowsPart<Os, St, ArmFacts<C, So, H>>
+			}
 		: never
+/** A sole match's read that is not witnessed: plain where it is a plain read of a named source (PlainRead). */
+type ArmReadOf<M, H> = PlainRead<M, H> extends true ? "plain" : "other"
+/**
+ * A rule's sole-match state as its read is read beside its negations: Negated's match, else the state itself, so a rule
+ * of no sole match ("joined", "no match") stays one, which no read proof reads as a match.
+ */
+type SoleOf<So> = So extends Negated<infer M> ? SoleOf<M> : So
 
 /**
  * The head fields that hold a constant, a JavaScript value, a typed constant or a parameter: beside an aggregate each is
@@ -1147,7 +1270,7 @@ type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr, Os, St> = {
 		: readonly [KeyOver<G & string>, ...ReadonlyArray<KeyOf<Beside<Keys, G>>>]
 	readonly card: Pr extends Proofs<true, true> ? "one" : Pinned extends true ? "atMostOne" : "many"
 	readonly origins: O
-	readonly read: RowsPart<Os, St>
+	readonly read: RowsPart<Os, St, NoArm>
 }
 
 /** The keys other than exactly G. */
@@ -1758,6 +1881,66 @@ export type ContainmentProof<S, Sole, H> =
 				: never
 			: never
 		: never
+
+/**
+ * Whether a child's read holds a row at every parent row, true or never, the two proofs logical/attach.ts witnessed
+ * reads: a containment C (ContainmentProof), or the parent's own fact (ReflexiveRead) of its sole match M.
+ */
+type Witnessed<C, M, H> = C | ReflexiveRead<M, H>
+
+/**
+ * The reflexive read, as logical/attach.ts reflexive reads it: the child's only match is of a stored or derived
+ * relation R, every binding a parent variable at the field of R its origin names or a variable of the child no other
+ * binding shares, so no literal; at least one parent variable bound; the head's parent variables all bound by it; and
+ * every parent variable it reads of one scope, so of one fact of R (ScopeBox), which is then a row of the read at the
+ * parent's values. True where it holds, never otherwise.
+ */
+type ReflexiveRead<Sole, H> =
+	Sole extends SoleMatch<infer Sh, infer B>
+		? Sh extends Shown<"relation" | "derived", infer RN, unknown, unknown, unknown, unknown>
+			? OneRelationEach<RN, B> extends true
+				? ReflexiveBindings<B, RN> extends true
+					? [ParentFields<B, RN>] extends [never]
+						? never
+						: HeadParentsBound<H, B, RN> extends true
+							? HoldsOne<CommonScopes<ScopeBoxesRead<B, H, readonly []>>> extends true
+								? true
+								: never
+							: never
+					: never
+				: never
+			: never
+		: never
+
+/**
+ * Whether a rule is a plain read of one named source at its parent's values (logical/absence.ts completeRead), which a
+ * union's cover reads (ArmsCover): its only match, beside negations alone, is of a stored, derived or closed relation,
+ * every binding a parent variable, a variable of the child at its own field, or a literal, and the head's parent
+ * variables all bound by it.
+ */
+type PlainRead<Sole, H> =
+	Sole extends SoleMatch<infer Sh, infer B>
+		? Sh extends Shown<
+				"relation" | "derived" | "closed",
+				infer RN,
+				unknown,
+				unknown,
+				unknown,
+				unknown
+			>
+			? false extends {
+					[K in keyof B]-?: BindingKinds<B, RN>[K] extends "parent" | "free"
+						? true
+						: [ValueOf<B[K]>] extends [Literal]
+							? unknown extends ValueOf<B[K]>
+								? false
+								: true
+							: false
+				}[keyof B]
+				? false
+				: HeadParentsBound<H, B, RN>
+			: false
+		: false
 
 /**
  * Whether a proof by name reads one relation at each end: a matched relation of one name, and parent variables each of

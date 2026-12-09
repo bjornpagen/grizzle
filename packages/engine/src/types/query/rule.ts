@@ -68,6 +68,7 @@ import type {
 	ComparisonOp,
 	Conjunction,
 	ContainmentProof,
+	Negated,
 	Disjunction,
 	EqualityStates,
 	FoundOf,
@@ -184,7 +185,8 @@ type FinishedHead<
 			ProducedCard<S, H, O, St>
 		>,
 		O,
-		St
+		St,
+		Sole
 	>,
 	Simplify<Params & ParamsOfValues<H>>,
 	S,
@@ -688,7 +690,13 @@ type RuleWhere = <
 ) => Rule<
 	S,
 	Params & ParamsOfEach<Ps>,
-	Ps extends readonly [] ? Sole : "joined",
+	Ps extends readonly []
+		? Sole
+		: Sole extends "joined"
+			? "joined"
+			: [Ps[number]] extends [Shaped<Negation>]
+				? Negated<Sole>
+				: "joined",
 	AfterWhere<Facts, Ps>,
 	Cx | PredicateContexts<Ps>,
 	Rl | PredicateRelations<Ps>
@@ -1047,7 +1055,8 @@ type RuleExists = <
  * state and the rule's facts feed the evidence approximation of ../evidence/evidence.ts. The runtime rule is the builder
  * of query/build/rule.ts, which the public barrel public/query.ts types through QueryBuilder.rule.
  *
- * Sole is the rule's only match while it has no other clause (SoleMatch), NoMatch before any, Joined after more; Facts
+ * Sole is the rule's only match while it has no other clause (SoleMatch), Negated's while its other clauses are
+ * negations alone (Rule.where), NoMatch before any, Joined after more, which no where unjoins; Facts
  * is what find reads of every match and filter (RuleFacts), from which the head's keys follow (HeadKeys). Cx and Rl are
  * the contexts and the relations it reads (ShownSourceContexts, ShownSourceRelations), each its own type argument,
  * none for the rule a callback is given; a member that reads no relation of its rule takes a rule of any (`string`).
