@@ -166,7 +166,7 @@ export const fingerprintsSeparateTheirDomainsEachDomainOneLineOfItsOwn = propert
 		kills: [
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: "\tout.text(formatLine)\n\tout.text(digestDomains[domain])\n",
+				original: "\tout.text(formatLine)\n\tout.text(line)\n",
 				replacement: "\tout.text(formatLine)\n",
 				why: "the domain left out of the hashed text; the domains property fails."
 			},
@@ -220,8 +220,8 @@ export const aDigestIsSHA256OfItsFrameAndTheSpecifiedCanonicalTextAndAnIdentityD
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: "\tout.text(digestDomains[domain])\n\tout.text(newline)\n",
-				replacement: "\tout.text(digestDomains[domain])\n",
+				original: "\tout.text(line)\n\tout.text(newline)\n",
+				replacement: "\tout.text(line)\n",
 				why: "The frame's domain is not ended by its newline; every digest differs."
 			}
 		]

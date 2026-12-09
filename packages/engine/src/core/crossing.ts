@@ -1,0 +1,150 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { isList, isPlainRecord } from "#compiler/core/record.ts"
+import { trusted } from "#compiler/core/trusted.ts"
+
+/**
+ * The crossings of a committed snapshot from a format an installation holding data was drafted at to the next one,
+ * oldest first, the last stepping to this grizzle's own (core/format.ts formatOf `snapshot`, which `to` of the last
+ * states, the unit test crossing.test.ts holding the roster whole). A change of what snapshot.json or manifest.json
+ * holds is a change of their shape (recordShapes `snapshot`), so it adds, in the same change, the crossing from the
+ * format it leaves: the one step that reads that format again, run once, by `grizzle generate` alone
+ * (deploy/snapshot/read.ts crossSnapshot), and never by any reader of this format. So an installation drafted at an
+ * older format is carried, never purged: generate steps its committed record to this format, keeping its stored
+ * fingerprint, which the ledger names as the database's snapshot, and drafts from it the ordinary migration to what the
+ * schema compiles to now, which `grizzle migrate` applies in its transactions and the ledger records like any other.
+ * What the compiler installs differently for the same schema is that migration's, carrying the rows; a crossing only
+ * re-expresses records, and is O(the records).
+ *
+ * The roster starts at grizzle 95f9bdfb, metis production's last reinstall: an installation at an older format holds no
+ * data and is purged and regenerated (core/format.ts formatRefusal).
+ */
+export interface Crossing {
+	/** The grizzle commit that first wrote `from`: the pin an installation at that format was drafted at. */
+	readonly pin: string
+	/** The format a committed snapshot.json of that pin records (core/format.ts formatOf `snapshot` there). */
+	readonly from: string
+	/** The format the step's record is of: the next crossing's `from`, or this grizzle's. */
+	readonly to: string
+	/** meta.json's format at that pin, which is this grizzle's: a change of meta.json's shape is no crossing's yet, and
+	 * the roster's test refuses one (crossing.test.ts), since every applied folder's meta.json is read again. */
+	readonly meta: string
+	/** What changed, in words: the commit that moved the shape, and what the step does about it. */
+	readonly change: string
+	/** The record of a committed snapshot at `from` (CrossedRecord), as `to` states it. */
+	readonly step: (record: CrossedRecord) => Result.Result<CrossedRecord, CompileError>
+}
+
+/**
+ * What a crossing reads and writes of a committed snapshot: its two files' members, their canonical tags revived, but
+ * snapshot.json's `format` and `derived` and manifest.json's `seal` and `report`. Those are the files' and the
+ * compile's: `grizzle generate` reads none of them of the snapshot it drafts from, and writes them again from its
+ * compile, so no crossing restates them.
+ */
+export interface CrossedRecord {
+	readonly snapshot: Readonly<Record<string, unknown>>
+	readonly manifest: Readonly<Record<string, unknown>>
+}
+
+/** `value` with every plain record `rewrite` takes rewritten, its members and items first: a step's one walk. */
+const rewritten = (
+	value: unknown,
+	rewrite: (record: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>
+): unknown => {
+	if (isList(value)) {
+		return value.map((item) => rewritten(item, rewrite))
+	}
+	if (isPlainRecord(value)) {
+		return rewrite(
+			Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewritten(v, rewrite)]))
+		)
+	}
+	return value
+}
+
+/** A record's every node rewritten by `rewrite` (rewritten), both files. */
+const everyNode =
+	(rewrite: (node: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>) =>
+	(record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
+		Result.ok({
+			snapshot: trusted<CrossedRecord["snapshot"]>(rewritten(record.snapshot, rewrite)),
+			manifest: trusted<CrossedRecord["manifest"]>(rewritten(record.manifest, rewrite))
+		})
+
+/** A crossing whose record is the same at both formats: the shape moved only in what it never reads (CrossedRecord). */
+const unchanged = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
+	Result.ok(record)
+
+/** Each compute of fn "rem" is the compute of fn "mod" over the same arguments: one spelling of the remainder. */
+const remainderIsMod = everyNode((node) =>
+	node["kind"] === "compute" && node["fn"] === "rem" ? { ...node, fn: "mod" } : node
+)
+
+/** Each compute of fn "round" or "trunc" that states no scale states scale 0: round(x) is round(x, 0). */
+const integralRoundingScale = everyNode((node) =>
+	node["kind"] === "compute" &&
+	(node["fn"] === "round" || node["fn"] === "trunc") &&
+	!Object.hasOwn(node, "scale")
+		? { ...node, scale: 0 }
+		: node
+)
+
+/** meta.json's format at every crossing's pin, this grizzle's (crossing.test.ts). */
+const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
+
+export const crossings: NonEmptyReadonlyArray<Crossing> = [
+	{
+		pin: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
+		from: "14:f9e6ff982a0004715a7f40454ea8fa25f1db8d5f29a57c43d4aaa66f93245ffa",
+		to: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
+		meta: metaFormat,
+		change:
+			"bd513f8b deleted the compute function rem: a record's compute of fn rem is the compute of fn mod over the same arguments (numeric_mod, the remainder over the integers and numeric alike)",
+		step: remainderIsMod
+	},
+	{
+		pin: "bd513f8b9da77e1e109fdde3cbe202e5ccebb99a",
+		from: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
+		to: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
+		meta: metaFormat,
+		change:
+			"0e8d61fd added the installation's borrow facts to derived.borrows, which generate derives again from its compile: the record is unchanged",
+		step: unchanged
+	},
+	{
+		pin: "e57dd178f6972685f6b0e0649ec45f21f4809102",
+		from: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
+		to: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
+		meta: metaFormat,
+		change:
+			"c7d50788 made a compute's scale required of round and trunc: a compute of fn round or trunc that states no scale states scale 0 (round(x) = round(x, 0))",
+		step: integralRoundingScale
+	}
+]
+
+/** The crossing from the format `format`, the text a committed snapshot.json records, or none: it is this grizzle's,
+ * or one no installation holding data was drafted at. */
+export const crossingFrom = (format: string): CrossingOf => {
+	const at = crossings.findIndex((c) => c.from === format)
+	const first = crossings[at]
+	return first === undefined
+		? { kind: "none" }
+		: { kind: "crossing", chain: [first, ...crossings.slice(at + 1)] }
+}
+
+/** How a snapshot.json's recorded format is reached: by the chain of crossings from it to this grizzle's, oldest first,
+ * or by none. */
+export type CrossingOf =
+	| Readonly<{ kind: "none" }>
+	| Readonly<{ kind: "crossing"; chain: NonEmptyReadonlyArray<Crossing> }>
+
+/** A record stepped through every crossing of `chain`, in order: the record this grizzle's format states. */
+export const crossed = (
+	chain: NonEmptyReadonlyArray<Crossing>,
+	record: CrossedRecord
+): Result.Result<CrossedRecord, CompileError> =>
+	chain.reduce<Result.Result<CrossedRecord, CompileError>>(
+		(at, c) => Result.flatMap(at, c.step),
+		Result.ok(record)
+	)

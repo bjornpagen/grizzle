@@ -22,7 +22,13 @@ export {
 	rosterFates,
 	spellingsOf
 } from "#compiler/deploy/snapshot/build.ts"
-export { emptyFingerprint, emptySnapshot, openSnapshot } from "#compiler/deploy/snapshot/read.ts"
+export type { Crossing } from "#compiler/core/crossing.ts"
+export {
+	type DraftedFrom,
+	emptyFingerprint,
+	emptySnapshot,
+	openSnapshot
+} from "#compiler/deploy/snapshot/read.ts"
 export {
 	type DecodedSnapshot,
 	decodedSnapshot,

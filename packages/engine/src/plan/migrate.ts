@@ -99,6 +99,7 @@ export {
 export { isEntryOf, laidOut, laidOutFiles } from "#compiler/deploy/render/parts.ts"
 export { resolveVariables } from "#compiler/deploy/render/variables.ts"
 export {
+	crossSnapshot,
 	emptyFingerprint,
 	emptySnapshot,
 	installedState,

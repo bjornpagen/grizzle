@@ -558,11 +558,9 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `snapshot.json`, each `meta.json` and each served file record grizzle's format as their `format` member,
   `manifest.json`'s seal digests both snapshot files under it, and a `meta.json`'s seal its meta. A pair whose `snapshot.json` records another format, or none, is read no
   further: `check` says: snapshot.json records another format than this grizzle's, with the format it records and the
-  one this grizzle reads and writes; purge and regenerate: drop the installation with the grizzle that wrote it
-  (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records,
-  uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh
-  in this grizzle's format, and grizzle migrate: no grizzle reads another format's records. `generate`, `migrate`,
-  `drift`, `names`, `roles` and `uninstall` refuse it at stage `format`, writing nothing (see A new format, below).
+  one this grizzle reads and writes; a format this grizzle crosses is crossed by `grizzle generate`, any other is a
+  newer grizzle's or one before the cutover (see A new format, below). `migrate`, `drift`, `names`, `roles` and `uninstall` refuse it
+  at stage `format`, writing nothing, and `generate` refuses a format it does not cross.
   Never edit one by hand; `grizzle generate` writes a served file
   again, and an application refuses a served file or a `snapshot.json` of another format where it loads it
   (`ArtifactFormat`).
@@ -598,8 +596,8 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   migration's meta.json, or names another schema; restore it from git, or broken chain: this migration does not start
   where the previous one ends; regenerate; never hand-edit meta.json. One that records another format, or none, is
   read no further: `check` says: meta.json records another format than this grizzle's, with the format it records and
-  the one this grizzle reads and writes, and the snapshot's fix, purge and regenerate; `generate` refuses it at stage
-  `format`, writing nothing.
+  the one this grizzle reads and writes: no crossing steps a meta.json, so it is a newer grizzle's or one before the
+  cutover; `generate` refuses it at stage `format`, writing nothing.
 - An applied migration: the database ran exactly that text, and the ledger holds its digest. `migrate` says
   `<folder>/<file>` was edited after it was applied; restore it from git. Put new steps in a new migration.
 - Transaction control (`BEGIN`, `COMMIT`, `ROLLBACK`, `END`, `ABORT`, `PREPARE TRANSACTION`): grizzle runs each file
@@ -613,12 +611,16 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
 
 ## A new format
 
-A new grizzle refuses a committed snapshot or a `meta.json` of another format (stage `format`), and no installation crosses a format:
-grizzle reads, converts and rebases nothing another format wrote. Purge and regenerate: drop the installation with the
-grizzle that wrote it (`grizzle uninstall <config>` at the pin before the repin: the new grizzle's uninstall, which
-reads the committed snapshot, refuses one of another format too), empty the schema's migrations directory, run
-`grizzle generate <config>`, which drafts the schema afresh as one init migration with its snapshot and served files,
-commit them, run `grizzle check`, then `grizzle migrate`.
+A new grizzle refuses a committed snapshot or a `meta.json` of another format (stage `format`). From the cutover an
+installation holding data is never purged: a grizzle that changes what a committed snapshot holds ships the crossing
+from the format before it (core/crossing.ts), and `grizzle generate <config>` crosses the committed snapshot, the one
+command that reads the format before: it steps the record to the new format, keeping the fingerprint the ledger names,
+and drafts from it the migration to what the schema compiles to now, which carries the rows (none, and no folder,
+where the compile is the same; then only snapshot.json and manifest.json are written again). Commit it, run `grizzle
+check`, then `grizzle migrate`. A format the new grizzle neither writes nor crosses is a newer grizzle's, or one
+before the cutover: run the grizzle that wrote it. Only an installation that holds no data (a preview, a local or test
+database) may be purged and regenerated instead: `grizzle uninstall <config>` at the pin that wrote it, its migrations
+directory emptied, `grizzle generate <config>`, then `grizzle migrate`.
 
 ## Custom migrations
 
@@ -668,8 +670,8 @@ schema or workload that does not compile) are `check`'s alone.
 | unresolved data loss: a schema's first migration starts it empty beside a schema the configuration no longer lists, and the statement that loses that schema's rows is still commented | to start the new schema empty, uncomment the statement below its -- grizzle: data loss line; to keep the rows, keep the old schema's name and delete the folder |
 | snapshot.json and manifest.json do not decode as a snapshot, or are the snapshot of another schema | restore them from git |
 | the migrations directory holds a directory that is no configured installation's | run grizzle uninstall <config> --schema <the directory's name> against each database that holds it (no --schema where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided |
-| snapshot.json records another format than this grizzle's | purge and regenerate: drop the installation with the grizzle that wrote it (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records, uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
-| meta.json records another format than this grizzle's | purge and regenerate: drop the installation with the grizzle that wrote it (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records, uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
+| snapshot.json records another format than this grizzle's | if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
+| meta.json records another format than this grizzle's | a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |
 | broken chain: this migration does not start where the previous one ends | regenerate; never hand-edit meta.json |
 | broken chain: the newest migration does not reach snapshot.json | regenerate; never hand-edit meta.json |
@@ -756,7 +758,7 @@ and no fix line follows it.
 | environment | unset the variable it names in the environment grizzle runs in, then run the command again |
 | filesystem | fix the migrations directory, then run grizzle check |
 | snapshot | restore snapshot.json, manifest.json and the migration folders from git |
-| format | purge and regenerate: drop the installation with the grizzle that wrote it (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records, uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
+| format | if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | codes | append new handles, since an ordered roster's order is its codes' order, or declare the roster closed.unordered where its order means nothing |
 | generate | fix the schema or workload it names, then run grizzle generate again |
 | fileSize | make what the file is generated from smaller (the schema for snapshot.json, the login's workload for its served file and OpenAPI document), splitting it where it holds more than one file can, then run grizzle generate again |

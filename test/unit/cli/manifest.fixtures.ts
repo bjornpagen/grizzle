@@ -4,6 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
+import { crossings } from "#compiler/core/crossing.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
@@ -40,9 +41,14 @@ const commits = [
 	"a member planted beside snapshot.json's",
 	"a member moved between the files",
 	"a d76a61066 draft",
-	"a d76a61066 record under this format"
+	"a d76a61066 record under this format",
+	"a crossed draft",
+	"a crossed hand edit"
 ] as const
 export type Commit = (typeof commits)[number]
+
+/** The oldest format a crossing reads (core/crossing.ts crossings): metis production's, at the cutover. */
+const crossingFormat = defined(crossings[0], "the oldest crossing").from
 
 /** The commits of a snapshot.json of another format than this grizzle's, each with the format it records. */
 export const formatCommits = {
@@ -51,7 +57,9 @@ export const formatCommits = {
 	"the format after": { kind: "recorded", text: String(artifactFormat + 1) },
 	"a later format's tag": { kind: "recorded", text: String(artifactFormat + 1) },
 	"a format 3 draft": { kind: "recorded", text: "3" },
-	"a d76a61066 draft": { kind: "recorded", text: String(artifactFormat) }
+	"a d76a61066 draft": { kind: "recorded", text: String(artifactFormat) },
+	"a crossed draft": { kind: "recorded", text: jsonText(crossingFormat) },
+	"a crossed hand edit": { kind: "recorded", text: jsonText(crossingFormat) }
 } as const satisfies { readonly [C in Commit]?: RecordedFormat }
 
 /** Every case: each commit once. */
@@ -277,3 +285,24 @@ export const formatThree = (
 	manifest: string
 ): { readonly snapshot: string; readonly manifest: string } =>
 	formatDraft(snapshot, manifest, 3, 3, withoutLanguage)
+
+/**
+ * Both files as the grizzle of the oldest crossing's format drafted them (core/crossing.ts crossings): snapshot.json
+ * recording that format, manifest.json sealed under its seal domain over both files as they lie, as that grizzle seals
+ * them. The draft's record is one no crossing rewrites (it holds no compute of a deleted spelling), so a crossing reads
+ * it as the draft's own.
+ */
+export const crossedDraft = (
+	snapshot: string,
+	manifest: string
+): { readonly snapshot: string; readonly manifest: string } => {
+	const relabelled = formatted(snapshot, formatCommits["a crossed draft"])
+	const { seal: _seal, ...members } = recordOf(manifest)
+	return {
+		snapshot: relabelled,
+		manifest: jsonText({
+			...members,
+			seal: digestUnder(`manifest-${crossingFormat}`, joinedValue(relabelled, manifest))
+		})
+	}
+}

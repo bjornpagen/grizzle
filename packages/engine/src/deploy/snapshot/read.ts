@@ -1,19 +1,29 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { catchRefusal, everyProperty, type Json, toJson } from "#compiler/core/canonical.ts"
+import {
+	crossed,
+	type Crossing,
+	type CrossedRecord,
+	type CrossingOf,
+	crossingFrom
+} from "#compiler/core/crossing.ts"
 import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
-import { digest, ownedDigest } from "#compiler/core/fingerprint.ts"
+import { ownedDigest, snapshotSealAt } from "#compiler/core/fingerprint.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
 } from "#compiler/core/ids.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { isList, isRecord } from "#compiler/core/record.ts"
+import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	CommittedSnapshot,
+	DeploySnapshot,
 	EmptySnapshot,
 	InstallationState,
 	PriorSnapshot,
@@ -21,7 +31,12 @@ import type {
 	SnapshotLayout,
 	SnapshotRelation
 } from "#compiler/deploy/snapshot/types.ts"
-import { decodeFormat, decodeFormatted } from "#compiler/ir/format-codec.ts"
+import {
+	decodeFormat,
+	decodeFormattedJson,
+	parsedFormat,
+	reviveFormat
+} from "#compiler/ir/format-codec.ts"
 import { noLive } from "#compiler/live/notify.ts"
 
 /** The fingerprint of a schema's empty snapshot, which a database holds before its first migration: the source of that
@@ -82,8 +97,15 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 export const snapshotSeal = (
 	snapshot: unknown,
 	manifest: unknown
+): Result.Result<string, CompileError> => sealAt(formatOf.snapshot, snapshot, manifest)
+
+/** The seal of a committed snapshot's two files at the format `format` they record (snapshotSeal; crossSnapshot). */
+const sealAt = (
+	format: string,
+	snapshot: unknown,
+	manifest: unknown
 ): Result.Result<string, CompileError> =>
-	digest("snapshot-seal", { snapshot, manifest }, everyProperty)
+	snapshotSealAt(format, { snapshot, manifest }, everyProperty)
 
 /**
  * A JSON form's list or record written with tabs, `head` before its first line and `tail` after its last: one item or
@@ -162,8 +184,15 @@ const unsealed = (): CompileError =>
 export const openSnapshot = (
 	files: SnapshotFiles
 ): Result.Result<CommittedSnapshot, CompileError> =>
-	Result.flatMap(decodeFormatted("snapshot", files.snapshot), (runtime) =>
-		Result.flatMap(decodeFormat(files.manifest), (migration) => {
+	Result.flatMap(parsedFormat(files.snapshot), (json) => openParsed(json, files.manifest))
+
+/** A committed snapshot of snapshot.json's parsed JSON `json` and manifest.json's text (openSnapshot). */
+const openParsed = (
+	json: unknown,
+	manifestText: SnapshotFiles["manifest"]
+): Result.Result<CommittedSnapshot, CompileError> =>
+	Result.flatMap(decodeFormattedJson("snapshot", json), (runtime) =>
+		Result.flatMap(decodeFormat(manifestText), (migration) => {
 			if (!isRecord(migration)) {
 				return Result.err(unsealed())
 			}
@@ -182,8 +211,22 @@ export const openSnapshot = (
  * theory; the derived runtime facts and the report set apart from the snapshot, and the format and the seal left out.
  */
 const joined = ({ snapshot, manifest }: SnapshotLayout): CommittedSnapshot => {
-	const { format: _format, rosters, derived, ...runtime } = snapshot
-	const { seal: _seal, report, theory, ...members } = manifest
+	const { format: _format, derived, ...runtime } = snapshot
+	const { seal: _seal, report, ...members } = manifest
+	return { snapshot: installedOf(runtime, members), derived, report }
+}
+
+/**
+ * The installed snapshot two files' members lay out, snapshot.json's but its format and derived facts and
+ * manifest.json's but its seal and report (joined, crossSnapshot): manifest.json's members and snapshot.json's, which
+ * share none, each roster's codes put back into its record in the theory.
+ */
+const installedOf = (
+	runtime: Omit<SnapshotLayout["snapshot"], "format" | "derived">,
+	members: Omit<SnapshotLayout["manifest"], "seal" | "report">
+): DeploySnapshot => {
+	const { rosters, ...rest } = runtime
+	const { theory, ...manifest } = members
 	const relations = Object.fromEntries(
 		Object.entries(theory.relations).map(([name, r]): readonly [string, SnapshotRelation] =>
 			r.kind === "closed"
@@ -191,9 +234,67 @@ const joined = ({ snapshot, manifest }: SnapshotLayout): CommittedSnapshot => {
 				: [name, r]
 		)
 	)
-	return {
-		snapshot: { kind: "installed", ...members, ...runtime, theory: { ...theory, relations } },
-		derived,
-		report
-	}
+	return { kind: "installed", ...manifest, ...rest, theory: { ...theory, relations } }
 }
+
+/**
+ * How a committed snapshot's files are read where `grizzle generate` drafts from them: at this grizzle's format, the
+ * committed snapshot whole (openSnapshot); at a format a crossing reads (core/crossing.ts crossingFrom), the installed
+ * snapshot its record states once stepped to this grizzle's format, with the crossings that stepped it; its derived
+ * facts and report are the old compile's, which generate writes again from its own and so never reads.
+ */
+export type DraftedFrom =
+	| Readonly<{ kind: "current"; committed: CommittedSnapshot }>
+	| Readonly<{ kind: "crossed"; snapshot: DeploySnapshot; chain: NonEmptyReadonlyArray<Crossing> }>
+
+/**
+ * A committed snapshot's files as `grizzle generate` reads them (DraftedFrom), the one reader of a format before this
+ * grizzle's: snapshot.json's format member read first; this grizzle's opens as every command opens it
+ * (openSnapshot); one a crossing reads has both files parsed and revived, the seal manifest.json carries checked under
+ * that format's seal domain over both as read (snapshotSealAt), so a pair edited since its grizzle wrote it is refused
+ * as at its own format, then its record (CrossedRecord) stepped through every crossing from it to this grizzle's
+ * format (core/crossing.ts crossed), and laid out as installed (installedOf). Its fingerprint is the one it records,
+ * which the ledger names as the database's snapshot, so the migration drafted from it starts where the database is.
+ * Any other format is refused as openSnapshot refuses it.
+ */
+/** The crossing of a snapshot.json that records no format text: none. */
+const noCrossing: CrossingOf = { kind: "none" }
+
+export const crossSnapshot = (files: SnapshotFiles): Result.Result<DraftedFrom, CompileError> =>
+	Result.flatMap(parsedFormat(files.snapshot), (json) => {
+		const recorded = isPlainRecord(json) ? json[formatKey] : undefined
+		const crossing = typeof recorded === "string" ? crossingFrom(recorded) : noCrossing
+		if (crossing.kind === "none") {
+			return Result.map(openParsed(json, files.manifest), (committed): DraftedFrom => ({
+				kind: "current",
+				committed
+			}))
+		}
+		const from = crossing.chain[0].from
+		return Result.flatMap(reviveFormat(json), (runtime) =>
+			Result.flatMap(decodeFormat(files.manifest), (migration) => {
+				if (!isPlainRecord(runtime) || !isPlainRecord(migration)) {
+					return Result.err(unsealed())
+				}
+				const { seal, ...manifest } = migration
+				return Result.flatMap(sealAt(from, runtime, manifest), (computed) => {
+					if (computed !== seal) {
+						return Result.err(unsealed())
+					}
+					const { format: _format, derived: _derived, ...snapshot } = runtime
+					const { report: _report, ...members } = manifest
+					return Result.map(
+						crossed(crossing.chain, { snapshot, manifest: members }),
+						(record: CrossedRecord): DraftedFrom => ({
+							kind: "crossed",
+							snapshot: installedOf(
+								trusted<Omit<SnapshotLayout["snapshot"], "format" | "derived">>(record.snapshot),
+								trusted<Omit<SnapshotLayout["manifest"], "seal" | "report">>(record.manifest)
+							),
+							chain: crossing.chain
+						})
+					)
+				})
+			})
+		)
+	})

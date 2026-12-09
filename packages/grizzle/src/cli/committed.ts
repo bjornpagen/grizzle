@@ -1,7 +1,7 @@
-import { lastNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { lastNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
-import { readSnapshot } from "#adapter/boundary/snapshot.ts"
+import { readDraftedFrom, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { MetaFault } from "#adapter/migrate/errors.ts"
 import { ownMeta } from "#adapter/migrate/input.ts"
 import {
@@ -34,6 +34,8 @@ import {
 import type { FolderTimestamp, ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
 import type {
 	CommittedSnapshot,
+	Crossing,
+	DeploySnapshot,
 	EmptySnapshot,
 	PriorSnapshot,
 	SnapshotFiles
@@ -112,18 +114,67 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 		return empty
 	}
 	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshotFiles.value)
-	const root = levelsRoot(read.snapshot.levels)
-	if (root.schema !== schema.ident || root.name !== schema.root) {
-		return yield* cliError(
-			new SnapshotForeign({
-				declared: schema.declared,
-				ident: schema.ident,
-				directory: tree.directory,
-				found: { schemaName: root.name, schema: root.schema }
-			})
-		)
-	}
+	yield* ownSnapshot(schema, tree, read.snapshot)
 	return read
+})
+
+/** The refusal of a committed snapshot of another installation than `schema`: its PostgreSQL schema and declared name
+ * are the configuration's. */
+const ownSnapshot = (
+	schema: Installation,
+	tree: SchemaTree,
+	snapshot: DeploySnapshot
+): Effect.Effect<void, CliError> => {
+	const root = levelsRoot(snapshot.levels)
+	return root.schema === schema.ident && root.name === schema.root
+		? Effect.void
+		: cliError(
+				new SnapshotForeign({
+					declared: schema.declared,
+					ident: schema.ident,
+					directory: tree.directory,
+					found: { schemaName: root.name, schema: root.schema }
+				})
+			)
+}
+
+/**
+ * What `grizzle generate` drafts a schema's change from: what its directory commits (Committed), or the installed
+ * snapshot a committed snapshot of a format before this grizzle's states, crossed to this grizzle's (read.ts
+ * crossSnapshot), with the crossings that stepped it, whose derived facts and report generate writes again from its
+ * compile. generate is the one command that crosses a snapshot; every other command refuses one of another format
+ * (committedSnapshot).
+ */
+export type DraftedCommitted =
+	| Committed
+	| {
+			readonly kind: "crossed"
+			readonly snapshot: DeploySnapshot
+			readonly chain: NonEmptyReadonlyArray<Crossing>
+	  }
+
+/** What a schema's directory commits as `grizzle generate` reads it (DraftedCommitted). */
+export const draftedCommitted = Effect.fn("draftedCommitted")(function* (
+	schema: Installation,
+	tree: SchemaTree
+): Effect.fn.Return<DraftedCommitted, CliError> {
+	if (Option.isNone(tree.snapshotFiles)) {
+		const empty: DraftedCommitted = {
+			kind: "empty",
+			snapshot: emptySnapshot({ schemaName: schema.root, schema: schema.ident })
+		}
+		return empty
+	}
+	const read = yield* readDraftedFrom(tree.snapshotFiles.value).pipe(
+		Effect.fromResult,
+		Effect.mapError((error) => snapshotRefusal(schema.declared, tree.directory, error))
+	)
+	const drafted: DraftedCommitted =
+		read.kind === "current"
+			? { kind: "files", ...read.committed }
+			: { kind: "crossed", snapshot: read.snapshot, chain: read.chain }
+	yield* ownSnapshot(schema, tree, drafted.snapshot)
+	return drafted
 })
 
 /**
@@ -137,20 +188,25 @@ const committedFiles = (
 	files: SnapshotFiles
 ): Effect.Effect<Extract<Committed, { readonly kind: "files" }>, CliError> => {
 	const read = readSnapshot(files)
-	if (Result.isFailure(read)) {
-		const reason = read.failure.reason
-		return cliError(
-			reason._tag === "ArtifactFormat"
-				? new SnapshotFormat({
-						declared,
-						directory,
-						recorded: reason.recorded,
-						expected: reason.expected
-					})
-				: new SnapshotUnreadable({ declared, directory, error: read.failure })
-		)
-	}
-	return Effect.succeed({ kind: "files", ...read.success })
+	return Result.isFailure(read)
+		? Effect.fail(snapshotRefusal(declared, directory, read.failure))
+		: Effect.succeed({ kind: "files", ...read.success })
+}
+
+/** The refusal of a committed snapshot's files that do not read, of the schema `declared` in `directory`: of another
+ * format (SnapshotFormat) or unreadable. */
+const snapshotRefusal = (declared: string, directory: string, error: CompileError): CliError => {
+	const reason = error.reason
+	return cliError(
+		reason._tag === "ArtifactFormat"
+			? new SnapshotFormat({
+					declared,
+					directory,
+					recorded: reason.recorded,
+					expected: reason.expected
+				})
+			: new SnapshotUnreadable({ declared, directory, error })
+	)
 }
 
 /** A committed folder whose meta.json reads, with its name and its files' texts. */

@@ -15,7 +15,12 @@ import { fromEngine } from "#adapter/engine.ts"
 import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
-import { committedSnapshot, continuedChain, namedAmong } from "#cli/committed.ts"
+import {
+	continuedChain,
+	type DraftedCommitted,
+	draftedCommitted,
+	namedAmong
+} from "#cli/committed.ts"
 import {
 	type CliError,
 	DraftRefused,
@@ -116,6 +121,7 @@ import type { RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
+	type DeploySnapshot,
 	derivedHolds,
 	installationsOf,
 	installBasis,
@@ -1307,7 +1313,28 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 type NextTimestamp = Result.Result<FolderTimestamp, CompileError>
 
 /**
- * What a schema's draft reads of its directory: what it commits (committed.ts committedSnapshot), the timestamp its
+ * Whether a draft that changes nothing writes the snapshot's files again: one crossed from an older format, which its
+ * files record (committed.ts DraftedCommitted), or one whose derived facts or record are not the compile's
+ * (build.ts derivedHolds, recordHolds); never the empty snapshot, which is no file.
+ */
+const rewritten = (
+	committed: DraftedCommitted,
+	generated: Parameters<typeof derivedHolds>[1] & { readonly snapshot: DeploySnapshot }
+): boolean => {
+	switch (committed.kind) {
+		case "empty":
+			return false
+		case "crossed":
+			return true
+		case "files":
+			return (
+				!derivedHolds(committed, generated) || !recordHolds(committed.snapshot, generated.snapshot)
+			)
+	}
+}
+
+/**
+ * What a schema's draft reads of its directory: what it commits (committed.ts draftedCommitted), the timestamp its
  * next folder takes (NextTimestamp), and the paths of its login files. The committed folders' texts are read to hold
  * the chain to the snapshot and held no longer than that.
  */
@@ -1316,7 +1343,7 @@ const committedState = Effect.fn("committedState")(function* (
 	listing: MigrationsListing
 ) {
 	const tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))
-	const committed = yield* committedSnapshot(schema, tree)
+	const committed = yield* draftedCommitted(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
 	const next: NextTimestamp = nextTimestamp(chain.timestamps)
 	return { committed, next, logins: tree.logins }
@@ -1372,8 +1399,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 	)
 	const { served } = generated
 	if (generated.drafted.kind === "none") {
-		return committed.kind === "files" &&
-			(!derivedHolds(committed, generated) || !recordHolds(committed.snapshot, generated.snapshot))
+		return rewritten(committed, generated)
 			? ({
 					schema,
 					staging,

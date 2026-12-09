@@ -52,8 +52,17 @@ export const decodeFormatted = <F extends FormattedFile>(
 	file: F,
 	text: TextChunks
 ): Result.Result<Formatted<F>, CompileError> =>
-	Result.flatMap(parsedJson(text), (json) =>
-		Result.flatMap(formattedValue(file, json), (envelope) =>
-			Result.map(reviveFormat(envelope), (revived) => trusted<Formatted<F>>(revived))
-		)
+	Result.flatMap(parsedJson(text), (json) => decodeFormattedJson(file, json))
+
+/** A formatted file's parsed JSON read (`decodeFormatted`): refused by its envelope before any tag of it is revived. */
+export const decodeFormattedJson = <F extends FormattedFile>(
+	file: F,
+	json: unknown
+): Result.Result<Formatted<F>, CompileError> =>
+	Result.flatMap(formattedValue(file, json), (envelope) =>
+		Result.map(reviveFormat(envelope), (revived) => trusted<Formatted<F>>(revived))
 	)
+
+/** A written file's text parsed as JSON, no tag revived: what a reader reads a file's format member of first. */
+export const parsedFormat = (text: TextChunks): Result.Result<unknown, CompileError> =>
+	parsedJson(text)

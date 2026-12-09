@@ -43,6 +43,7 @@ import { baseNeed, config, schemaDir } from "#test/unit/cli/derived.fixtures.ts"
 import {
 	type Commit,
 	commitSpace,
+	crossedDraft,
 	d76a61066Draft,
 	editedDerived,
 	editedManifest,
@@ -59,7 +60,7 @@ import {
 /** A snapshot.json of another format is check's format finding, carrying the formats, which generate and names refuse at the stage format writing nothing; a seal naming no format and a hand edit read as no snapshot; and a record not the compile's is check's finding, which generate writes back drafting no folder. */
 export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEditReadsAsNoSnapshotAndARecordNotTheCompilesIsWrittenBack =
 	property.exhaust(commitSpace, {
-		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, one of them holding a later format's tag, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, manifest.json holding snapshot.json's derived facts and snapshot.json's levels moved into manifest.json under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
+		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, one of them holding a later format's tag, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, manifest.json holding snapshot.json's derived facts and snapshot.json's levels moved into manifest.json under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format, and a draft of the oldest format a crossing reads (core/crossing.ts), which check finds at its format, names refuses, and generate crosses, writing both files back as the draft's at this grizzle's format with no folder, and that draft edited under its seal, which generate refuses at the stage snapshot",
 		needs: { baseNeed },
 		situations: [
 			"format none",
@@ -117,6 +118,15 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 								return d76a61066Draft(snapshot, manifest, false)
 							case "a d76a61066 record under this format":
 								return d76a61066Draft(snapshot, manifest, true)
+							case "a crossed draft":
+								return crossedDraft(snapshot, manifest)
+							case "a crossed hand edit": {
+								const crossed = crossedDraft(snapshot, manifest)
+								return {
+									snapshot: crossed.snapshot,
+									manifest: editedManifest(crossed.snapshot, crossed.manifest, false)
+								}
+							}
 						}
 					})()
 					yield* fs.writeFileString(snapshotFile, pair.snapshot)
@@ -159,6 +169,66 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 						const manifestLeft = yield* fs.readFileString(manifestFile)
 						assert.equal(snapshotLeft, pair.snapshot, "nothing writes snapshot.json")
 						assert.equal(manifestLeft, pair.manifest, "nothing writes manifest.json")
+						return
+					}
+					if (commit === "a crossed hand edit") {
+						assert.deepEqual(
+							kinds,
+							["snapshotFormat"],
+							"check finds a crossing's format at its format, whatever it holds"
+						)
+						const refused = yield* cliOver(ws, config, ["generate", configName])
+						assert.equal(refused.code, 1, refused.stdout)
+						assert.ok(
+							Str.includes("refused at stage snapshot")(refused.stderr),
+							`generate refuses a crossed pair edited under its seal at the stage snapshot: ${refused.stderr}`
+						)
+						const snapshotLeft = yield* fs.readFileString(snapshotFile)
+						const manifestLeft = yield* fs.readFileString(manifestFile)
+						assert.equal(snapshotLeft, pair.snapshot, "generate writes nothing")
+						assert.equal(manifestLeft, pair.manifest, "generate writes nothing")
+						return
+					}
+					if (commit === "a crossed draft") {
+						assert.deepEqual(
+							Arr.map(findings, (f) =>
+								f.kind === "snapshotFormat"
+									? { kind: f.kind, recorded: f.recorded, expected: f.expected }
+									: { kind: f.kind }
+							),
+							[
+								{
+									kind: "snapshotFormat",
+									recorded: formatCommits[commit],
+									expected: formatOf.snapshot
+								}
+							],
+							"check finds a snapshot of a crossing's format as the format it records"
+						)
+						const names = yield* cliOver(ws, config, ["names", configName])
+						assert.equal(names.code, 1, names.stdout)
+						assert.ok(
+							Str.includes("refused at stage format")(names.stderr),
+							`names refuses a crossing's format at the stage format: ${names.stderr}`
+						)
+						const crossed = yield* cliOver(ws, config, ["generate", configName])
+						assert.equal(crossed.code, 0, crossed.stderr)
+						const after = yield* fs.readDirectory(`${ws}/${schemaDir}`)
+						unorderedEqual(after, entries, "generate crosses the record, drafting no folder")
+						const snapshotCrossed = yield* fs.readFileString(snapshotFile)
+						const manifestCrossed = yield* fs.readFileString(manifestFile)
+						assert.equal(
+							snapshotCrossed,
+							snapshot,
+							"snapshot.json is the draft's, at this grizzle's format"
+						)
+						assert.equal(
+							manifestCrossed,
+							manifest,
+							"manifest.json is the draft's, sealed under this grizzle's format"
+						)
+						const passed = yield* cliOver(ws, config, ["check", configName])
+						assert.equal(passed.code, 0, passed.stderr)
 						return
 					}
 					if (commit !== "a record not the compile's") {
@@ -210,35 +280,34 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/read.ts",
-				original: '\tdigest("snapshot-seal", { snapshot, manifest }, everyProperty)',
+				original: "\tsnapshotSealAt(format, { snapshot, manifest }, everyProperty)",
 				replacement:
-					'\tdigest("snapshot-seal", Object.assign({}, snapshot, manifest), everyProperty)',
+					"\tsnapshotSealAt(format, Object.assign({}, snapshot, manifest), everyProperty)",
 				why: "The seal over both files merged into one record, as it was before neon-r2 bnd-artifacts#1: a member manifest.json holds under a name snapshot.json holds, or one moved from snapshot.json into manifest.json, leaves the seal standing, so the edited pair reads as the snapshot."
 			},
 			{
-				file: "packages/engine/src/ir/format-codec.ts",
-				original:
-					"\tResult.flatMap(parsedJson(text), (json) =>\n\t\tResult.flatMap(formattedValue(file, json), (envelope) =>",
-				replacement:
-					"\tResult.flatMap(decodeFormat(text), (json) =>\n\t\tResult.flatMap(formattedValue(file, json), (envelope) =>",
+				file: "packages/engine/src/deploy/snapshot/read.ts",
+				original: "\tResult.flatMap(parsedFormat(files.snapshot), (json) => {",
+				replacement: "\tResult.flatMap(decodeFormat(files.snapshot), (json) => {",
 				why: "A formatted file revived before its format is read, as snapshot.json and meta.json were before neon-r2 bnd-artifacts#5: one of a later format holding a tag this grizzle has no reviver of is refused as an unreadable canonical text, never by its format, so check finds unreadableSnapshot, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{
 				file: "packages/grizzle/src/cli/committed.ts",
-				original: '\t\t\treason._tag === "ArtifactFormat"',
-				replacement: "\t\t\tfalse",
+				original: '\t\treason._tag === "ArtifactFormat"',
+				replacement: "\t\tfalse",
 				why: "A snapshot of another format is folded back into an unreadable one: check finds unreadableSnapshot, whose fix restores the files from git, and generate refuses at the stage snapshot."
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot}\`),`,
-				replacement: '\t"snapshot-seal": wellFormed("manifest"),',
+				original: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
+				replacement:
+					'const snapshotSealLine = (_format: string): WellFormedText => wellFormed("manifest")',
 				why: "The seal is digested under a domain that names no format, so a manifest.json sealed so reads as this format's record."
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot}\`),`,
-				replacement: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot.slice(0, formatOf.snapshot.indexOf(":"))}\`),`,
+				original: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format}\`)`,
+				replacement: `const snapshotSealLine = (format: string): WellFormedText => wellFormed(\`manifest-\${format.slice(0, format.indexOf(":"))}\`)`,
 				why: "The seal ignoring the record's shape, its domain this format's number alone: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."
 			},
 			{
@@ -247,6 +316,18 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 					"\tcanonicalEquals(recordForm(committed, asValues), recordForm(computed, asValues))",
 				replacement: "\ttrue",
 				why: "A committed record is never held to the compile's, so a resealed record no draft reads stands."
+			},
+			{
+				file: "packages/engine/src/deploy/snapshot/read.ts",
+				original: '\t\tif (crossing.kind === "none") {',
+				replacement: "\t\tif (true) {",
+				why: "generate reads the committed snapshot as every other command does, refusing a crossing's format at the stage format: an installation drafted at the format before is purged, its data lost, where the crossing carries it."
+			},
+			{
+				file: "packages/engine/src/deploy/snapshot/read.ts",
+				original: "\t\t\t\t\tif (computed !== seal) {",
+				replacement: "\t\t\t\t\tif (false) {",
+				why: "A crossing trusts its pair without its seal: a pair of a crossing's format edited by hand is drafted from as the installation."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/read.ts",

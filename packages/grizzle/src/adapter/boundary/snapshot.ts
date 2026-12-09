@@ -1,8 +1,18 @@
 import { Result } from "effect"
 import { readHost, toResult } from "#adapter/engine.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
-import { malformedArtifact, openSnapshot, servedSnapshot } from "#compiler/plan/migrate.ts"
-import type { CommittedSnapshot, ServedSnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
+import {
+	crossSnapshot,
+	malformedArtifact,
+	openSnapshot,
+	servedSnapshot
+} from "#compiler/plan/migrate.ts"
+import type {
+	CommittedSnapshot,
+	DraftedFrom,
+	ServedSnapshot,
+	SnapshotFiles
+} from "#compiler/plan/serve.ts"
 
 /** The refusal of a snapshot value whose reading throws: a snapshot is read as data, as an import of snapshot.json yields it. */
 export const snapshotUnread = (): CompileError =>
@@ -31,3 +41,8 @@ export const parseSnapshot = (
 export const readSnapshot = (
 	files: SnapshotFiles
 ): Result.Result<CommittedSnapshot, CompileError> => toResult(openSnapshot(files))
+
+/** Reads a snapshot's two files' texts as `grizzle generate` drafts from them (read.ts crossSnapshot): at this grizzle's
+ * format as readSnapshot reads them, at a format a crossing reads stepped to this grizzle's, any other refused. */
+export const readDraftedFrom = (files: SnapshotFiles): Result.Result<DraftedFrom, CompileError> =>
+	toResult(crossSnapshot(files))

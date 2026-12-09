@@ -1182,8 +1182,9 @@ grizzle is intentionally opinionated ([docs/limits.md](docs/limits.md)):
   and PgBouncer are out of scope.
 - **Explicit costs.** No silent key hashing (keys stay within PostgreSQL's 2,704-byte B-tree limit or declare an
   explicit `g.sha256` digest), no auto-increment or minted IDs, no hidden retries, and no implicit timeouts.
-- **Deterministic snapshot migrations.** Format upgrades purge and regenerate (`grizzle uninstall` at the previous pin, regenerate,
-  `grizzle migrate`) rather than carrying legacy format converters. Migrations take an exclusive ledger lock and are
+- **Deterministic snapshot migrations.** A format upgrade is crossed, never purged: `grizzle generate` steps the
+  committed snapshot through its declared crossing and drafts the migration that carries the data, and no other command
+  reads another format. Migrations take an exclusive ledger lock and are
   downtime (`stale` errors until the new served files deploy).
 
 | Drizzle | grizzle |

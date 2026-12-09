@@ -265,12 +265,16 @@ deploy.
   format, or none, is read no further: `check` reports it with the format it records and the one this grizzle reads
   and writes, and `generate`, `migrate`, `drift`, `names`, `roles` and `uninstall` refuse it at stage `format`,
   writing nothing; so is a `meta.json` of another format, or none, which `check` reports with the format it records, and every reader of
-  `meta.json` refuses, `generate` at stage `format`. No grizzle
-  reads, converts or carries forward another format's records, and no installation crosses a format: purge and
-  regenerate. Drop the installation with the grizzle that wrote it, `grizzle uninstall` at the pin before the repin,
-  since this grizzle's `uninstall` reads the committed snapshot and refuses one of another format as every command
-  does; then empty its migrations directory, run `grizzle generate`,
-  which drafts the schema afresh as one init migration in this format, and `grizzle migrate`. A served file is written
+  `meta.json` refuses, `generate` at stage `format`. One command
+  reads a format before this grizzle's, and only through its crossing: `grizzle generate` crosses a committed snapshot
+  of a format `core/crossing.ts` lists (each change of what a committed snapshot holds adds the crossing from the
+  format it leaves), its seal checked under that format, its record stepped to this one with its fingerprint kept, the
+  one the ledger names, and drafts from it the migration to what the schema compiles to now, which carries the rows
+  and which `grizzle migrate` applies and the ledger records; where the compile is the same it drafts no folder and
+  writes the two snapshot files again. An installation holding data is never purged. A format no crossing reads is a
+  newer grizzle's, or one before the cutover: run the grizzle that wrote it; only an installation holding no data may
+  instead be purged and regenerated, `grizzle uninstall` at the pin that wrote it, its migrations directory emptied,
+  `grizzle generate` and `grizzle migrate`. A served file is written
   again by `grizzle generate`, and an application refuses one, or a `snapshot.json`, of another format where it loads
   it, `ArtifactFormat`.
 - **Plain SQL you may edit**, as long as the database ends where the snapshot says, and the drift check after the apply

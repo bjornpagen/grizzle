@@ -542,6 +542,30 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   order, a decoded one in name order, under one fingerprint) and role entry lists (nothing digests RoleDesc list
   order).
 
+### Format crossings (core/crossing.ts)
+
+- **CROSSING-PROPERTY.** No property yet installs an installation at a crossing's pin with data and crosses it: the
+  witness (test/unit/cli/manifest.test.ts "a crossed draft") crosses a relabelled pair whose record no step rewrites.
+  The property, the release gate for the second joint pin to metis production: for each crossing, install at its
+  `pin` (a worktree of the commit, its CLI run as a child) a drawn walk with qti-pie-shaped and metis-shaped data,
+  drawing the old pin's own spellings (a compute of fn rem, round and trunc of no scale); repin; generate, which
+  crosses; migrate; then the catalog and every user table's rows equal a fresh install at main holding the same data
+  (T-MIGRATE-FUZZ2's freshOf, sameCatalog, storedRowsOf), check and drift pass, the crossed directory replayed from an
+  empty database reaches the same catalog, and a follow-up schema migration applies. Its walk is T-MIGRATE-FUZZ2's.
+- **CROSSING-TYPED-LAYOUTS.** A step maps an old record's JSON, and the crossed record is trusted as this format's
+  (deploy/snapshot/read.ts crossSnapshot): no type states the old layout. Neon (research/agent-raw/c-format/design):
+  a layout type per crossed format, held to its `from` by record-shape, and steps typed from one to the next.
+- **CROSSING-META.** No crossing steps a meta.json: crossing.test.ts refuses any change of its shape. Every applied
+  folder's meta.json is read again by check and migrate, and the ledger records each one's digest, so a meta step needs
+  its own design (applied folders held by their digest alone, or a checkpoint folder), before any meta.json change.
+- **CROSSING-LEDGER-ABI.** A change to the ledger's tables or columns the runner reads or writes (deploy/ledger) cannot
+  ride the crossing's ordinary folder: the runner writes the old ledger before and during that folder. None is in
+  flight (dca4d587's `started` predates 95f9bdfb). Such a change needs its own crossing step before it lands.
+- **CROSSING-CODEC.** An old pair's seal is checked under its format's domain by this grizzle's canonical writer
+  (core/fingerprint.ts snapshotSealAt): a change of the canonical text or its revivers must step the seal too.
+- **CROSSING-COMMAND.** OPEN for Bjorn (Neon finding 4): generate is the one reader of an older format, crossing as it
+  drafts; the alternative is one explicit command that crosses and refuses this grizzle's own format.
+
 ## 2. Test-suite cost with known causes
 
 - **PRIVILEGES-CASE-COST.** `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated` takes about 0.83 s of

@@ -245,17 +245,43 @@ const formatLine = wellFormed(`${canonicalFormat}\n`)
 const newline = wellFormed("\n")
 
 /** A message framed by its domain (`digest`): its frame written, the canonical text to follow. */
-const framed = (domain: DigestDomain): Sha256Messages => {
+const framed = (domain: DigestDomain): Sha256Messages => framedBy(digestDomains[domain])
+
+/** A message framed by the domain line `line`: its frame written, the canonical text to follow. */
+const framedBy = (line: WellFormedText): Sha256Messages => {
 	const message = new Sha256Messages(messageChunk)
-	writeFrame(message.out, domain)
+	writeFrameLine(message.out, line)
 	return message
 }
 
 /** A digest's frame written into `out`: the canonical format's line and its domain's (`digest`). */
-export const writeFrame = (out: Utf8Writer, domain: DigestDomain): void => {
+export const writeFrame = (out: Utf8Writer, domain: DigestDomain): void =>
+	writeFrameLine(out, digestDomains[domain])
+
+/** A frame of the domain line `line` written into `out` (writeFrame). */
+const writeFrameLine = (out: Utf8Writer, line: WellFormedText): void => {
 	out.text(formatLine)
-	out.text(digestDomains[domain])
+	out.text(line)
 	out.text(newline)
+}
+
+/** The domain line of a committed snapshot's seal at the format `format`, a snapshot.json's recorded format: the
+ * "snapshot-seal" domain's where it is this grizzle's (core/format.ts formatOf `snapshot`). */
+const snapshotSealLine = (format: string): WellFormedText => wellFormed(`manifest-${format}`)
+
+/**
+ * The seal of a committed snapshot's files at the format `format` (deploy/snapshot/read.ts snapshotSeal), the one
+ * digest of it: under the "snapshot-seal" domain where `format` is this grizzle's, and under the seal domain of a format
+ * a crossing reads (core/crossing.ts Crossing `from`) where a committed snapshot of that format is crossed
+ * (deploy/snapshot/read.ts crossSnapshot).
+ */
+export const snapshotSealAt = (
+	format: string,
+	value: unknown,
+	options: EncodeOptions
+): Result.Result<string, CompileError> => {
+	const message = framedBy(snapshotSealLine(format))
+	return Result.map(writeCanonical(message.out, value, options), () => message.hex())
 }
 
 /** SHA-256 of a canonical text framed by its domain (`digest`). */
@@ -373,7 +399,7 @@ export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"roster-live": wellFormed("roster-live"),
 	"library-function": wellFormed("library-function"),
 	"row-function": wellFormed("row-function"),
-	"snapshot-seal": wellFormed(`manifest-${formatOf.snapshot}`),
+	"snapshot-seal": snapshotSealLine(formatOf.snapshot),
 	"meta-seal": wellFormed(`meta-${formatOf.meta}`)
 }
 

@@ -7,13 +7,14 @@
  * of the files holds is a change of this format, made in the same change as its shape's.
  *
  * grizzle reads exactly this format. A file of any other format, or of none, is refused before anything of it is read,
- * never read in part or converted, and nothing of another format is carried forward: no command reads another format's
- * snapshot, manifest, meta.json or ledger, converts it or rebases an installation drafted from it. An artifact or an
- * installation of another format has one remedy, to purge it and regenerate (formatRefusal): its installation dropped
- * by the grizzle that wrote it (`grizzle uninstall` at the pin before, since this grizzle's uninstall reads the committed
- * snapshot, and so refuses one of another format, as every command does), its migrations directory emptied, and the schema drafted afresh by `grizzle generate`, one
- * init migration `grizzle migrate` installs; a served file and an OpenAPI document are written again by `grizzle
- * generate`.
+ * never read in part or converted silently, and no command but one reads another format's records: `grizzle generate`
+ * crosses a committed snapshot of a format a crossing reads (core/crossing.ts crossings), the one step that reads it,
+ * stepping its record to this format and drafting from it the migration that carries the installation and its data,
+ * which `grizzle migrate` applies and the ledger records. A change of what a committed snapshot holds adds, in the same
+ * change, the crossing from the format it leaves (core/crossing.ts), and the cutover's ruling holds every such crossing
+ * to the migration fuzzers: an installation holding data is crossed, never purged. A format no crossing reads is a newer
+ * grizzle's or one before the cutover (formatRefusal); a served file and an OpenAPI document are written again by
+ * `grizzle generate`.
  *
  * @formatConstant grizzle's artifact format: 14
  */
@@ -96,27 +97,31 @@ export const servedFileFix = "run grizzle generate, which writes the served file
 const openApiFix =
 	"run grizzle generate, which writes the login's OpenAPI document again, and import the document it wrote"
 
-/** How an installation of another format is put right, a committed snapshot's or a meta.json's: purge and regenerate. */
-const purgeAndRegenerate =
-	"purge and regenerate: drop the installation with the grizzle that wrote it (grizzle uninstall at the pin before this one, since this grizzle reads none of another format's records, uninstall's among them), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
+/** What a format this grizzle neither reads nor crosses is: a newer grizzle's, or one before the cutover; and the one
+ * remedy for an installation that holds no data. */
+const notCrossed =
+	"a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is"
 
+/** How a committed snapshot of another format is put right: crossed, where this grizzle crosses its format. */
+const crossOrRun = `if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; ${notCrossed}`
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text every formatted
  * file's envelope refuses by (core/formatted.ts formattedValue), an OpenAPI document's among them (packages/openapi
- * document.ts documentWire), and the command line prints (the shell's cli/refusals.ts): purge and regenerate. No grizzle
- * converts a committed snapshot or a meta.json of another format: its installation is dropped and drafted afresh by
- * this grizzle; a served file and an OpenAPI document are written again.
+ * document.ts documentWire), and the command line prints (the shell's cli/refusals.ts): a committed snapshot of a
+ * format a crossing reads is crossed by `grizzle generate`; a meta.json's format no crossing steps; a format this
+ * grizzle neither writes nor crosses is a newer grizzle's or one before the cutover, and only an installation holding
+ * no data is purged; a served file and an OpenAPI document are written again.
  */
 export const formatRefusal: {
 	readonly [F in FormattedFile]: Readonly<{ problem: string; fix: string }>
 } = {
 	snapshot: {
 		problem: "snapshot.json records another format than this grizzle's",
-		fix: purgeAndRegenerate
+		fix: crossOrRun
 	},
 	meta: {
 		problem: "meta.json records another format than this grizzle's",
-		fix: purgeAndRegenerate
+		fix: notCrossed
 	},
 	served: {
 		problem: "the served file records another format than this grizzle's",
