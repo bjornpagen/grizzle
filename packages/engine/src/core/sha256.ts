@@ -98,6 +98,27 @@ export const sha256ChunksHex = (chunks: TextChunks): string => {
 	return hash.digest("hex")
 }
 
+/**
+ * A SHA-256 digest of a message that arrives in blocks, as lowercase hex: each block passed to the hash as it arrives
+ * (`update`), so no message is held whole, and the digest read once it has all arrived (`hex`): sha256Hex's digest of
+ * the bytes the blocks make.
+ */
+export interface Sha256Blocks {
+	readonly update: (block: Uint8Array) => void
+	readonly hex: () => string
+}
+
+/** A digest of blocks from the first (Sha256Blocks), over a hash of its own. */
+export const sha256Blocks = (): Sha256Blocks => {
+	const hash = createHash("sha256")
+	return {
+		update: (block) => {
+			hash.update(block)
+		},
+		hex: () => hash.digest("hex")
+	}
+}
+
 /** RFC 4648's base32 alphabet, lowercase. */
 export const base32Alphabet = "abcdefghijklmnopqrstuvwxyz234567"
 

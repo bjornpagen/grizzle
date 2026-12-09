@@ -9,12 +9,19 @@ import {
 	Order,
 	Path,
 	type PlatformError,
+	Stream,
 	String as Str
 } from "effect"
 import type { DraftRequest } from "#cli/args.ts"
 import { type CliError, cliError, DraftInputUnread } from "#cli/errors.ts"
 import { visibleEntries } from "#cli/files.ts"
-import { defect, type ProjectPath, projectPath, sha256Hex } from "#compiler/plan/common.ts"
+import {
+	defect,
+	type ProjectPath,
+	projectPath,
+	sha256Blocks,
+	sha256Hex
+} from "#compiler/plan/common.ts"
 import { namedSpelling } from "#compiler/plan/migration.ts"
 
 /**
@@ -48,10 +55,13 @@ export interface DraftContext {
 	readonly node: string
 }
 
-/** One input a member reads: what names it within its member, and its bytes. */
+/**
+ * One input a member reads: what names it within its member, and its bytes' SHA-256 in hex, all the key reads of them, a
+ * file's hashed a block at a time as it is read (fileItem), so no file's bytes outlive their block.
+ */
 interface DraftItem {
 	readonly label: string
-	readonly bytes: Uint8Array
+	readonly digest: string
 }
 
 type Gathered = Effect.Effect<
@@ -119,7 +129,26 @@ const moduleLabel = (directory: string, module: string): ProjectPath => {
 
 const encoder = new TextEncoder()
 
-const text = (value: string): Uint8Array => encoder.encode(value)
+/** An input that is a text, by `label`: the SHA-256 of its UTF-8. */
+const textItem = (label: string, value: string): DraftItem => ({
+	label,
+	digest: sha256Hex(encoder.encode(value))
+})
+
+/** An input of no bytes, by `label`: a directory, whose name is an input and whose files are their own, or a file none is. */
+const emptyItem = (label: string): DraftItem => ({ label, digest: sha256Hex(new Uint8Array()) })
+
+/** The file at `path`, by `label`: the SHA-256 of its bytes, hashed a block at a time as they are read (sha256Blocks). */
+const fileItem = (
+	label: string,
+	path: string
+): Effect.Effect<DraftItem, PlatformError.PlatformError, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const hash = sha256Blocks()
+		yield* fs.stream(path).pipe(Stream.runForEach((block) => Effect.sync(() => hash.update(block))))
+		return { label, digest: hash.hex() }
+	})
 
 /**
  * A request as the key reads it: what generate makes and its folder's name (none for one named after its change), the
@@ -150,7 +179,7 @@ const everyEntry: Listing = (fs, directory) =>
 	Effect.map(fs.readDirectory(directory), (names) => Arr.sort(names, Order.String))
 
 /**
- * Every file under `directory`, by its path from `root`, with its bytes; each directory listed by `list` (everyEntry,
+ * Every file under `directory`, by its path from `root`, with its bytes' digest (fileItem); each directory listed by `list` (everyEntry,
  * or files.ts visibleEntries for the migrations directory) and walked in its order.
  */
 const filesUnder = (
@@ -171,11 +200,12 @@ const filesUnder = (
 			const label = path.relative(root, at)
 			const info = yield* fs.stat(at)
 			if (info.type === "Directory") {
-				items.push({ label: `${label}/`, bytes: new Uint8Array() })
+				items.push(emptyItem(`${label}/`))
 				const under = yield* filesUnder(root, at, list)
 				appendAll(items, under)
 			} else {
-				items.push({ label, bytes: yield* fs.readFile(at) })
+				const file = yield* fileItem(label, at)
+				items.push(file)
 			}
 		}
 		return items
@@ -222,31 +252,23 @@ export const draftInputs = {
 		documented:
 			"the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone",
 		gather: (context) =>
-			Effect.succeed([
-				{
-					label: "request",
-					bytes: text(jsonText(requestJson(context.request)))
-				}
-			])
+			Effect.succeed([textItem("request", jsonText(requestJson(context.request)))])
 	},
 	configuration: {
 		documented:
 			"the configuration: the configuration file's name, by which each served module imports its type, and its bytes, and every module its import loads but grizzle's and a package's, each by its path from the configuration file's directory and its bytes",
 		gather: (context) =>
 			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
 				const path = yield* Path.Path
 				const directory = path.dirname(context.config)
 				const own = Arr.filter(
 					context.closure,
 					(m) => m !== context.config && !isGrizzleFile(context.grizzle, m) && !isPackageFile(m)
 				)
-				const modules = yield* Effect.forEach(own, (m) =>
-					Effect.map(fs.readFile(m), (bytes) => ({ label: moduleLabel(directory, m), bytes }))
-				)
+				const modules = yield* Effect.forEach(own, (m) => fileItem(moduleLabel(directory, m), m))
 				return [
-					{ label: "configuration file name", bytes: text(path.basename(context.config)) },
-					{ label: "configuration file", bytes: yield* fs.readFile(context.config) },
+					textItem("configuration file name", path.basename(context.config)),
+					yield* fileItem("configuration file", context.config),
 					...modules
 				]
 			})
@@ -256,12 +278,11 @@ export const draftInputs = {
 			"the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package a module loads through `node_modules`, grizzle's dependencies among them",
 		gather: (context) =>
 			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
 				const path = yield* Path.Path
 				const found = yield* lockfileAbove(path.dirname(context.config))
 				return Option.isNone(found)
-					? [{ label: "none", bytes: new Uint8Array() }]
-					: [{ label: lockfileName, bytes: yield* fs.readFile(found.value) }]
+					? [emptyItem("none")]
+					: [yield* fileItem(lockfileName, found.value)]
 			})
 	},
 	migrations: {
@@ -272,7 +293,7 @@ export const draftInputs = {
 				const fs = yield* FileSystem.FileSystem
 				return (yield* fs.exists(context.migrations))
 					? yield* filesUnder(context.migrations, context.migrations, visibleEntries)
-					: [{ label: ".", bytes: text("absent") }]
+					: [textItem(".", "absent")]
 			})
 	},
 	grizzle: {
@@ -280,13 +301,12 @@ export const draftInputs = {
 			"grizzle: each of its packages' `package.json` and every file under its `src/` (text, engine, openapi and grizzle), by its path in the checkout and its bytes, which a commit of grizzle names",
 		gather: (context) =>
 			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
 				const items = yield* Effect.forEach(grizzlePackages, (p) =>
 					Effect.gen(function* () {
 						const root = `${context.grizzle}/packages/${p}`
-						const manifest = yield* fs.readFile(`${root}/package.json`)
+						const manifest = yield* fileItem(`packages/${p}/package.json`, `${root}/package.json`)
 						const sources = yield* filesUnder(context.grizzle, `${root}/src`, everyEntry)
-						return [{ label: `packages/${p}/package.json`, bytes: manifest }, ...sources]
+						return [manifest, ...sources]
 					})
 				)
 				return Arr.flatten(items)
@@ -297,7 +317,7 @@ export const draftInputs = {
 			Arr.map(nodeVariables, (v) => `\`${v}\``),
 			", "
 		)}) configure the runtime, never what a draft holds`,
-		gather: (context) => Effect.succeed([{ label: "version", bytes: text(context.node) }])
+		gather: (context) => Effect.succeed([textItem("version", context.node)])
 	}
 } as const satisfies Readonly<Record<string, DraftInputMember>>
 
@@ -332,8 +352,8 @@ export const draftKey = (
 				items,
 				Order.mapInput(Order.String, (i: DraftItem) => i.label)
 			)) {
-				digested.push([input, item.label, sha256Hex(item.bytes)])
+				digested.push([input, item.label, item.digest])
 			}
 		}
-		return sha256Hex(text(jsonText(digested)))
+		return sha256Hex(encoder.encode(jsonText(digested)))
 	})

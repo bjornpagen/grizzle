@@ -143,8 +143,7 @@ export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNa
 			},
 			{
 				file: "packages/grizzle/src/cli/draft-inputs.ts",
-				original:
-					'\t\t\t\t\t{ label: "configuration file name", bytes: text(path.basename(context.config)) },\n',
+				original: '\t\t\t\t\ttextItem("configuration file name", path.basename(context.config)),\n',
 				replacement: "",
 				why: "The key omits the configuration file's name, which each served module imports the configuration's type by: a configuration file renamed drafts another served module under the same key."
 			}
