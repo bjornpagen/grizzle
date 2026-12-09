@@ -1018,7 +1018,8 @@ export const lawChecksOf = (
 				case "TableCheck":
 					return { kind: "row", predicate: predicateTable(object.predicate) }
 				case "ClosedCheck": {
-					const fields = object.pairs.flatMap((pair) =>
+					const pairs = [...object.keyPairs, ...object.payloadPairs]
+					const fields = pairs.flatMap((pair) =>
 						pair.source.kind === "field"
 							? [
 									{
@@ -1032,7 +1033,7 @@ export const lawChecksOf = (
 						kind: "closed",
 						guard: object.guard.map((g) => predicateTable(g.predicate)),
 						pairs:
-							fields.length === object.pairs.length && isNonEmpty(fields)
+							fields.length === pairs.length && isNonEmpty(fields)
 								? { kind: "fields", pairs: fields }
 								: { kind: "law" },
 						side: {

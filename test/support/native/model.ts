@@ -237,9 +237,9 @@ export const nativeInstallation = (
 							...on,
 							kind: "ForeignKey",
 							timing: o.deferrable ? "deferred" : "immediate",
-							columns: columnReads(o.columns),
+							columns: columnReads(Arr.map(o.pairs, (p) => p.source)),
 							target: o.target.name,
-							targetColumns: columnReads(o.targetColumns)
+							targetColumns: columnReads(Arr.map(o.pairs, (p) => p.target))
 						})
 						return Option.none()
 					case "PeriodForeignKey":
@@ -248,11 +248,11 @@ export const nativeInstallation = (
 							...on,
 							kind: "PeriodForeignKey",
 							timing: o.deferrable ? "deferred" : "immediate",
-							columns: Arr.map(o.columns, columnRead),
-							range: columnRead(o.range),
+							columns: Arr.map(o.pairs, (p) => columnRead(p.source)),
+							range: columnRead(o.range.source),
 							target: o.target.name,
-							targetColumns: Arr.map(o.targetColumns, columnRead),
-							targetRange: columnRead(o.targetRange)
+							targetColumns: Arr.map(o.pairs, (p) => columnRead(p.target)),
+							targetRange: columnRead(o.range.target)
 						})
 						return Option.none()
 					case "TableCheck":

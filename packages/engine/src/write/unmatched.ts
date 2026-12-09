@@ -30,7 +30,13 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  */
 import { appendNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
-import type { LawField, NativeColumn, NativeRangeColumn, TableRelation } from "#compiler/ir/law.ts"
+import type {
+	NativePair,
+	LawField,
+	NativeColumn,
+	NativeRangeColumn,
+	TableRelation
+} from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { EmittedText, Expr, Select } from "#compiler/sql/ast.ts"
 import {
@@ -70,18 +76,15 @@ export type UnmatchedKey =
 	| {
 			readonly kind: "ForeignKey"
 			readonly relation: TableRelation
-			readonly columns: readonly [NativeColumn, ...Array<NativeColumn>]
 			readonly target: TableRelation
-			readonly targetColumns: readonly [NativeColumn, ...Array<NativeColumn>]
+			readonly pairs: readonly [NativePair, ...Array<NativePair>]
 	  }
 	| {
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
-			readonly columns: ReadonlyArray<NativeColumn>
-			readonly range: NativeRangeColumn
 			readonly target: TableRelation
-			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetRange: NativeRangeColumn
+			readonly pairs: ReadonlyArray<NativePair>
+			readonly range: NativePair<NativeRangeColumn, NativeRangeColumn>
 	  }
 
 /** The alias of the unmatched row and of the target rows it is matched against. */
@@ -111,17 +114,15 @@ export const unmatchedQueryOf = (
 	const into = key.target.name
 	const own = (c: NativeColumn): Expr => col(row, columnOf(names, from, c))
 	const theirs = (c: NativeColumn): Expr => col(matched, columnOf(names, into, c))
-	const pairs = key.columns.map((c, i) => {
-		const t = key.targetColumns[i]
-		if (t === undefined) {
-			defect(`the target column ${i} of ${constraint}`)
-		}
-		return binary("=", theirs(t), own(c))
-	})
+	/** A pair's match: the target row's column equal to the row's. */
+	const meets = (p: NativePair): Expr => binary("=", theirs(p.target), own(p.source))
 	const referencing: readonly [Expr, ...Array<Expr>] =
 		key.kind === "ForeignKey"
-			? mapNonEmpty(key.columns, own)
-			: appendNonEmpty(key.columns.map(own), own(key.range))
+			? mapNonEmpty(key.pairs, (p) => own(p.source))
+			: appendNonEmpty(
+					key.pairs.map((p) => own(p.source)),
+					own(key.range.source)
+				)
 	const targetTable = names.relation(into)
 	const unmatched: Expr =
 		key.kind === "ForeignKey"
@@ -129,12 +130,7 @@ export const unmatchedQueryOf = (
 					simpleSelect(
 						[target(lit.int(1, types.integer))],
 						[table(targetTable.schema, targetTable.name, matched)],
-						and(
-							appendNonEmpty(
-								pairs.slice(1),
-								binary("=", theirs(key.targetColumns[0]), own(key.columns[0]))
-							)
-						)
+						and(appendNonEmpty(key.pairs.slice(1).map(meets), meets(key.pairs[0])))
 					)
 				)
 			: not(
@@ -144,12 +140,17 @@ export const unmatchedQueryOf = (
 							{
 								kind: "subquery",
 								query: simpleSelect(
-									[target(call("range_agg", [theirs(key.targetRange)]))],
+									[target(call("range_agg", [theirs(key.range.target)]))],
 									[table(targetTable.schema, targetTable.name, matched)],
-									and(appendNonEmpty(pairs, binary("&&", theirs(key.targetRange), own(key.range))))
+									and(
+										appendNonEmpty(
+											key.pairs.map(meets),
+											binary("&&", theirs(key.range.target), own(key.range.source))
+										)
+									)
 								)
 							},
-							own(key.range)
+							own(key.range.source)
 						),
 						lit.bool(false)
 					])

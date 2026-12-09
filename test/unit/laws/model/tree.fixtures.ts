@@ -364,7 +364,7 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 		onRelation(model, "ForeignKey", "Node"),
 		(fk) =>
 			fk.deferrable !== Arr.isArrayNonEmpty(copies) &&
-			Arr.some(fk.targetColumns, (c) => c.kind === "field" && c.field.name === "start")
+			Arr.some(fk.pairs, ({ target }) => target.kind === "field" && target.field.name === "start")
 	)
 	const [axis, ...more] = axes
 	if (judgedInto(s)) {

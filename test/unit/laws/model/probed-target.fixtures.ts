@@ -500,7 +500,12 @@ const keyNativeSet = (o: TableNative): ReadonlyArray<readonly [string, string]> 
 const referencedSets = (installation: Installation): ReadonlyArray<readonly [string, string]> =>
 	Arr.flatMap(installation.laws.natives, (n) =>
 		n.object.kind === "ForeignKey"
-			? [[n.object.target.name, setText(Arr.map(n.object.targetColumns, columnKey))] as const]
+			? [
+					[
+						n.object.target.name,
+						setText(Arr.map(n.object.pairs, (p) => columnKey(p.target)))
+					] as const
+				]
 			: []
 	)
 

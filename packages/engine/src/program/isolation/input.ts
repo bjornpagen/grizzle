@@ -1,4 +1,3 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type {
@@ -234,14 +233,9 @@ const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Re
 			}
 			const reference: Reference = {
 				relation: object.target.name,
-				pairs: object.columns.map((column, i) => ({
-					from: columnKey(column),
-					to: columnKey(
-						defined(
-							object.targetColumns[i],
-							"a foreign key's target column for each of its columns"
-						)
-					)
+				pairs: object.pairs.map((p) => ({
+					from: columnKey(p.source),
+					to: columnKey(p.target)
 				})),
 				checked: object.deferrable ? "deferrable" : "immediate"
 			}

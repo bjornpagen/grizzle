@@ -484,18 +484,21 @@ export const foreignKeyColumns = (o: ForeignKeyObject): ForeignKeyColumns => {
 		case "ForeignKey":
 			return {
 				relation: o.relation.name,
-				columns: Arr.map(o.columns, indexedName),
+				columns: Arr.map(o.pairs, (p) => indexedName(p.source)),
 				target: o.target.name,
-				targetColumns: Arr.map(o.targetColumns, indexedName),
+				targetColumns: Arr.map(o.pairs, (p) => indexedName(p.target)),
 				period: false,
 				deferrable: o.deferrable
 			}
 		case "PeriodForeignKey":
 			return {
 				relation: o.relation.name,
-				columns: [...Arr.map(o.columns, indexedName), indexedName(o.range)],
+				columns: [...Arr.map(o.pairs, (p) => indexedName(p.source)), indexedName(o.range.source)],
 				target: o.target.name,
-				targetColumns: [...Arr.map(o.targetColumns, indexedName), indexedName(o.targetRange)],
+				targetColumns: [
+					...Arr.map(o.pairs, (p) => indexedName(p.target)),
+					indexedName(o.range.target)
+				],
 				period: true,
 				deferrable: true
 			}
@@ -540,7 +543,7 @@ const constraintsOf = (
 			return named(
 				"check",
 				object.relation.name,
-				Arr.map(object.pairs, (pair) => indexedName(pair.source))
+				Arr.map([...object.keyPairs, ...object.payloadPairs], (pair) => indexedName(pair.source))
 			)
 		case "TableCheck":
 		case "LawColumn":

@@ -50,6 +50,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import {
 	type ClosedSlot,
+	type NativePair,
 	type ClosedTheoryRelation,
 	generatedExprs,
 	generationOf,
@@ -1442,16 +1443,20 @@ export const closedMembership = (
 	]) {
 		addPlanned(b, planned, why)
 	}
-	const sourceOf = (field: string): Expr =>
+	/** The source column `pairs` meet the side's field `field` at. */
+	const sourceOf = (
+		pairs: ReadonlyArray<NativePair<NativeColumn, LawField>>,
+		field: string
+	): Expr =>
 		column(
 			defined(
-				check.pairs.find((p) => p.target.name === field),
+				pairs.find((p) => p.target.name === field),
 				`a source column for the side's field ${field}`
 			).source
 		)
 	const index = cellOfKey(
 		qualifiedKey(b.schema, namedKeyOf(plan.key)),
-		mapNonEmpty(keyFieldsOf(plan.key), (f) => sourceOf(f.field.name))
+		mapNonEmpty(keyFieldsOf(plan.key), (f) => sourceOf(check.keyPairs, f.field.name))
 	)
 	const functions = qualifiedFunctions(b.schema, namedFunctions(plan.cells))
 	const radices = plan.payload.map(radixOf)
@@ -1463,7 +1468,7 @@ export const closedMembership = (
 					index,
 					payloadCode(
 						mapNonEmpty(plan.payload, (space) => ({
-							digit: sourceOf(space.field.name),
+							digit: sourceOf(check.payloadPairs, space.field.name),
 							radix: radixOf(space)
 						}))
 					)
@@ -1480,7 +1485,7 @@ export const closedMembership = (
 										array: constantValue(functionOf(b.schema, dictionary.named)),
 										index: binary("+", code, int(1))
 									},
-							sourceOf(space.field.name)
+							sourceOf(check.payloadPairs, space.field.name)
 						)
 					})
 				)

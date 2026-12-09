@@ -67,6 +67,7 @@ import type {
 } from "#compiler/ir/family.ts"
 import {
 	type ClosedTheoryRelation,
+	type NativePair,
 	declaredKeyOf,
 	type Drawn,
 	type FamilyKey,
@@ -538,18 +539,15 @@ export type NativePlan =
 			readonly relation: RelationInfo
 			readonly target: ClosedTheoryRelation
 			readonly side: CellSide<TypedLiteral>
-			readonly pairs: NonEmptyReadonlyArray<{
-				readonly source: PlannedColumn
-				readonly target: LawField
-			}>
+			readonly keyPairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, LawField>>
+			readonly payloadPairs: ReadonlyArray<NativePair<PlannedColumn, LawField>>
 			readonly guard: ReadonlyArray<ResolvedConjunct>
 	  }
 	| {
 			readonly kind: "ForeignKey"
 			readonly relation: RelationInfo
-			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
 			readonly target: RelationInfo
-			readonly targetColumns: NonEmptyReadonlyArray<PlannedColumn>
+			readonly pairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
 			readonly deferral: ForeignKeyDeferral
 			/**
 			 * The laws it discharges, the reported one first, where it is a family axis whose pairs state several (its
@@ -568,11 +566,9 @@ export type NativePlan =
 	| {
 			readonly kind: "PeriodForeignKey"
 			readonly relation: RelationInfo
-			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly range: PlannedRangeColumn
 			readonly target: RelationInfo
-			readonly targetColumns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly targetRange: PlannedRangeColumn
+			readonly pairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
+			readonly range: NativePair<PlannedRangeColumn, PlannedRangeColumn>
 			/** The GiST index its reverse probe reads on its referencing side (`Reversed`). */
 			readonly reverse: PlannedReverse
 	  }
@@ -659,6 +655,24 @@ const sideColumns = (side: ResolvedSide): NonEmptyReadonlyArray<SideColumn> =>
 type TermColumnOf = <F extends LawField>(
 	term: TermDesc & { readonly column: F }
 ) => FieldColumn<F> | TermLawColumn<F>
+
+/**
+ * A foreign key's column pairs: each source column with the target column at its position, as a reference's sides pair
+ * term by term and an axis's bases column by column. Columns of two lengths pair nothing: a defect of the plan that
+ * built them.
+ */
+const pairColumns = (
+	source: NonEmptyReadonlyArray<PlannedColumn>,
+	target: NonEmptyReadonlyArray<PlannedColumn>,
+	what: string
+): NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>> => {
+	if (source.length !== target.length) {
+		defect(
+			`${what}, whose ${source.length} source columns pair one to one with its target's ${target.length}`
+		)
+	}
+	return mapNonEmpty(source, (c, i) => ({ source: c, target: defined(target[i], what) }))
+}
 
 /** The column each term of `side` lowers to (`sideColumns`), its guard chosen once. */
 const sideColumnOf = (side: ResolvedSide): TermColumnOf => {
@@ -2705,7 +2719,8 @@ export class Recognizer {
 				relation: fromRel,
 				target: toRel,
 				side,
-				pairs: extendNonEmpty(keyPairs, payloadPairs),
+				keyPairs,
+				payloadPairs,
 				guard: d.from.selection.conjuncts
 			}
 		])
@@ -2738,9 +2753,8 @@ export class Recognizer {
 			{
 				kind: "ForeignKey",
 				relation: fromRel,
-				columns: reference.columns,
 				target: toRel,
-				targetColumns: reference.targetColumns,
+				pairs: pairColumns(reference.columns, reference.targetColumns, containment),
 				deferral,
 				laws: undefined,
 				reverse: plannedReverse(
@@ -2830,21 +2844,20 @@ export class Recognizer {
 		const to = d.to
 		const fromRel = tableOf(from.rel)
 		const toRel = tableOf(to.rel)
-		const at = d.pairs.indexOf(pairing.pair)
-		if (at === -1) {
+		if (!d.pairs.includes(pairing.pair)) {
 			return refuse(
 				"MalformedDescription",
 				loc,
 				"a coverage law whose range pair is one of its pairs"
 			)
 		}
-		const sourceColumns = sideColumns(from)
-		const targetColumns = sideColumns(to)
-		const sourceRange = sideColumnOf(from)(pairing.from)
-		const targetRange = sideColumnOf(to)(pairing.to)
-		const sourceScalars = sourceColumns.filter((_, i) => i !== at)
-		const targetScalars = targetColumns.filter((_, i) => i !== at)
-		if (!isNonEmpty(sourceScalars) || !isNonEmpty(targetScalars)) {
+		const sourceColumn = sideColumnOf(from)
+		const targetColumn = sideColumnOf(to)
+		const range = { source: sourceColumn(pairing.from), target: targetColumn(pairing.to) }
+		const scalars = d.pairs.flatMap((p) =>
+			p === pairing.pair ? [] : [{ source: sourceColumn(p.from), target: targetColumn(p.to) }]
+		)
+		if (!isNonEmpty(scalars)) {
 			return refuse(
 				"UnsupportedLawFamily",
 				loc,
@@ -2865,20 +2878,18 @@ export class Recognizer {
 			return refuse("UnsupportedLawFamily", loc, coverageKeySentence)
 		}
 		return [
-			...lawColumns(sourceColumns),
-			...lawColumns(targetColumns),
+			...lawColumns(sideColumns(from)),
+			...lawColumns(sideColumns(to)),
 			{
 				kind: "PeriodForeignKey",
 				relation: fromRel,
-				columns: sourceScalars,
-				range: sourceRange,
 				target: toRel,
-				targetColumns: targetScalars,
-				targetRange,
+				pairs: scalars,
+				range,
 				reverse: plannedPeriodReverse(
 					this.keys,
-					sourceScalars,
-					sourceRange,
+					mapNonEmpty(scalars, (p) => p.source),
+					range.source,
 					`the index of ${fromRel.name} over the columns the coverage of ${sideText(from)} in ${sideText(to)} references from`,
 					loc
 				)
@@ -3424,9 +3435,8 @@ class FamilyPlanner {
 			foreignKey: {
 				kind: "ForeignKey",
 				relation: this.#member,
-				columns: group,
 				target: this.#owner,
-				targetColumns: holding,
+				pairs: pairColumns(group, holding, `the holding reference of ${familyText(this.#shape())}`),
 				deferral: "deferred",
 				laws: [this.#law.id],
 				reverse: plannedReverse(
@@ -3752,9 +3762,11 @@ class FamilyPlanner {
 			foreignKey: {
 				kind: "ForeignKey",
 				relation: source.relation,
-				columns,
 				target: target.relation,
-				targetColumns,
+				pairs: extendNonEmpty(
+					pairColumns(source.base, target.base, `the ${kind} axis of ${familyText(this.#shape())}`),
+					pairs.map((p) => ({ source: p.from, target: p.to }))
+				),
 				deferral,
 				laws: [own, ...laws],
 				reverse: plannedReverse(

@@ -146,10 +146,10 @@ export const checkShape = (s: Shape): void => {
 	const targetRange = "t"
 	assert.deepEqual(
 		{
-			columns: Arr.map(period.columns, (c) => text(model, period.relation, c)),
-			range: text(model, period.relation, period.range),
-			targetColumns: Arr.map(period.targetColumns, (c) => text(model, period.target, c)),
-			targetRange: text(model, period.target, period.targetRange),
+			columns: Arr.map(period.pairs, (p) => text(model, period.relation, p.source)),
+			range: text(model, period.relation, period.range.source),
+			targetColumns: Arr.map(period.pairs, (p) => text(model, period.target, p.target)),
+			targetRange: text(model, period.target, period.range.target),
 			deferrable: period.deferrable
 		},
 		{

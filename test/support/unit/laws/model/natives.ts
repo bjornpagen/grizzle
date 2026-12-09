@@ -129,8 +129,9 @@ export interface ForeignKeyShape {
 const pairsOf = (model: LawModel, fk: NativeOf<"ForeignKey">): ReadonlyArray<string> =>
 	Arr.sort(
 		Arr.map(
-			Arr.zip(fk.columns, fk.targetColumns),
-			([a, b]) => `${columnText(model, fk.relation, a)} → ${columnText(model, fk.target, b)}`
+			fk.pairs,
+			(p) =>
+				`${columnText(model, fk.relation, p.source)} → ${columnText(model, fk.target, p.target)}`
 		),
 		Order.String
 	)
@@ -396,17 +397,20 @@ export const assertWellFormed = (model: LawModel): void => {
 				break
 			}
 			case "ForeignKey": {
-				assert.equal(o.columns.length, o.targetColumns.length, "a reference pairs its columns")
-				const target = Arr.map(o.targetColumns, (c) => columnText(model, o.target, c))
+				const target = Arr.map(o.pairs, (p) => columnText(model, o.target, p.target))
 				assert.equal(
 					new Set(target).size,
 					target.length,
 					"a reference names each referenced column once"
 				)
-				for (const c of o.columns) {
-					columnText(model, o.relation, c)
+				for (const p of o.pairs) {
+					columnText(model, o.relation, p.source)
 				}
-				const set = columnSet(model, o.target, o.targetColumns)
+				const set = columnSet(
+					model,
+					o.target,
+					Arr.map(o.pairs, (p) => p.target)
+				)
 				assert.ok(
 					Arr.contains(keySets(model, o.target.name), set),
 					`a key of ${o.target.name} over exactly (${set})`
@@ -419,11 +423,9 @@ export const assertWellFormed = (model: LawModel): void => {
 				}
 				break
 			case "PeriodForeignKey":
-				for (const c of [o.range, ...o.columns]) {
-					columnText(model, o.relation, c)
-				}
-				for (const c of [o.targetRange, ...o.targetColumns]) {
-					columnText(model, o.target, c)
+				for (const p of [o.range, ...o.pairs]) {
+					columnText(model, o.relation, p.source)
+					columnText(model, o.target, p.target)
 				}
 				break
 			case "PrimaryKey":
@@ -509,11 +511,21 @@ export const breaks = (model: LawModel, o: TableNative, state: State): boolean =
 		}
 		case "ForeignKey": {
 			const targets = Arr.flatMap(rows(o.target.name), (r) => {
-				const t = tupleOf(model, o.target.name, o.targetColumns, r)
+				const t = tupleOf(
+					model,
+					o.target.name,
+					Arr.map(o.pairs, (p) => p.target),
+					r
+				)
 				return t === undefined ? [] : [t]
 			})
 			return Arr.some(rows(o.relation.name), (r) => {
-				const t = tupleOf(model, o.relation.name, o.columns, r)
+				const t = tupleOf(
+					model,
+					o.relation.name,
+					Arr.map(o.pairs, (p) => p.source),
+					r
+				)
 				return t !== undefined && !Arr.some(targets, (u) => sameTuple(t, u))
 			})
 		}

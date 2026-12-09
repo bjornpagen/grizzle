@@ -2814,18 +2814,17 @@ const compile = (
 		if (object.kind !== "ForeignKey" || object.deferrable) {
 			return []
 		}
-		const pairs = mapNonEmpty(object.columns, (from, i) => ({
-			from,
-			to: defined(object.targetColumns[i], "a foreign key's sides are of one width")
-		}))
 		return [
 			{
 				from: object.relation.name,
 				to: object.target.name,
-				pairs: mapNonEmpty(pairs, (p) => ({ from: columnKey(p.from), to: columnKey(p.to) })),
-				equates: pairs.flatMap((p) =>
-					heldFields(object.relation.name, p.from).flatMap((from) =>
-						heldFields(object.target.name, p.to).map((to) => ({ from, to }))
+				pairs: mapNonEmpty(object.pairs, (p) => ({
+					from: columnKey(p.source),
+					to: columnKey(p.target)
+				})),
+				equates: object.pairs.flatMap((p) =>
+					heldFields(object.relation.name, p.source).flatMap((from) =>
+						heldFields(object.target.name, p.target).map((to) => ({ from, to }))
 					)
 				)
 			}

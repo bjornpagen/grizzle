@@ -179,7 +179,7 @@ export const axisKey = (model: LawModel, axis: AxisKind): NativeOf<"ForeignKey">
 				return (
 					k.relation.name === "Member" &&
 					k.target.name === "Owner" &&
-					k.targetColumns[0].kind === "field"
+					k.pairs[0].target.kind === "field"
 				)
 			case "predecessor":
 				return k.relation.name === "Member" && k.target.name === "Member"

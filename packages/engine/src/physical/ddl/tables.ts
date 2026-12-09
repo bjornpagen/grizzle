@@ -886,17 +886,30 @@ const addNatives = (
 					{
 						kind: "foreignKey",
 						name,
-						columns: nativeFkColumns(b, o.relation.name, o.columns),
+						columns: nativeFkColumns(
+							b,
+							o.relation.name,
+							mapNonEmpty(o.pairs, (p) => p.source)
+						),
 						references: b.names.relation(o.target.name),
-						referencedColumns: nativeFkColumns(b, o.target.name, o.targetColumns),
+						referencedColumns: nativeFkColumns(
+							b,
+							o.target.name,
+							mapNonEmpty(o.pairs, (p) => p.target)
+						),
 						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined
 					},
 					o.lawIds,
 					[
 						b.table(o.target.name),
-						...keyObjectOf(scalarKeySet(o.target.name, o.targetColumns)),
-						...lawColumnsOf(o.relation.name, lawColumnsAmong(o.columns)),
-						...lawColumnsOf(o.target.name, lawColumnsAmong(o.targetColumns))
+						...keyObjectOf(
+							scalarKeySet(
+								o.target.name,
+								mapNonEmpty(o.pairs, (p) => p.target)
+							)
+						),
+						...lawColumnsOf(o.relation.name, lawColumnsAmong(o.pairs.map((p) => p.source))),
+						...lawColumnsOf(o.target.name, lawColumnsAmong(o.pairs.map((p) => p.target)))
 					]
 				)
 				continue
@@ -908,17 +921,33 @@ const addNatives = (
 					{
 						kind: "foreignKey",
 						name,
-						columns: periodFkColumns(b, o.relation.name, o.columns, o.range),
+						columns: periodFkColumns(
+							b,
+							o.relation.name,
+							o.pairs.map((p) => p.source),
+							o.range.source
+						),
 						references: b.names.relation(o.target.name),
-						referencedColumns: periodFkColumns(b, o.target.name, o.targetColumns, o.targetRange),
+						referencedColumns: periodFkColumns(
+							b,
+							o.target.name,
+							o.pairs.map((p) => p.target),
+							o.range.target
+						),
 						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined
 					},
 					o.lawIds,
 					[
 						b.table(o.target.name),
-						...keyObjectOf(rangeKeySet(o.target.name, o.targetColumns, o.targetRange)),
-						...lawColumnsOf(o.relation.name, lawColumnsAmong(o.columns)),
-						...lawColumnsOf(o.target.name, lawColumnsAmong(o.targetColumns))
+						...keyObjectOf(
+							rangeKeySet(
+								o.target.name,
+								o.pairs.map((p) => p.target),
+								o.range.target
+							)
+						),
+						...lawColumnsOf(o.relation.name, lawColumnsAmong(o.pairs.map((p) => p.source))),
+						...lawColumnsOf(o.target.name, lawColumnsAmong(o.pairs.map((p) => p.target)))
 					]
 				)
 				continue

@@ -325,7 +325,7 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 				? fk.target.name === "Owner" &&
 					fk.relation.name === "Member" &&
 					(Arr.isReadonlyArrayNonEmpty(s.owner)
-						? fk.targetColumns[0].kind === "field"
+						? fk.pairs[0].target.kind === "field"
 						: fk.deferrable)
 				: axis === "last"
 					? fk.relation.name === "Owner"
@@ -618,10 +618,11 @@ export const checkDisjoint = (d: Disjoint): void => {
 			(fk) =>
 				fk.relation.name === family.member.name &&
 				fk.target.name === family.member.name &&
-				Arr.some(fk.targetColumns, (x) => sameColumn(x, family.shape.index)) &&
+				Arr.some(fk.pairs, ({ target }) => sameColumn(target, family.shape.index)) &&
 				!Arr.some(
-					fk.columns,
-					(x) => x.kind === "field" && Arr.some(family.group, (g) => g.owner === x.field)
+					fk.pairs,
+					({ source }) =>
+						source.kind === "field" && Arr.some(family.group, (g) => g.owner === source.field)
 				)
 		)
 		assert.equal(

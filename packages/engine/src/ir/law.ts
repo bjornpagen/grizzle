@@ -541,6 +541,12 @@ export type NativeColumn = FieldColumn | LawColumnRef
  */
 export type NativeRangeColumn = FieldColumn<RangeField> | LawColumnRef
 
+/** A source column with the target column, or for a ClosedCheck the target field, it meets. */
+export interface NativePair<S = NativeColumn, T = NativeColumn> {
+	readonly source: S
+	readonly target: T
+}
+
 /** A native column that is a field of its relation, of a field of type `F` (a range key's range column its RangeField). */
 export interface FieldColumn<F extends LawField = LawField> {
 	readonly kind: "field"
@@ -911,28 +917,27 @@ type NativeBody =
 			/**
 			 * A containment of an open relation's side into a closed relation's: a table CHECK on `relation`, reading the
 			 * target's installed constant at the mixed-radix index of the row's columns. Each pair is a source column
-			 * and the target field it meets, the target's key fields first, in key order; every key pair's source column
-			 * is typed by its target key field's roster domain, so every digit of the index is in range. `side` is the
-			 * target's side as a closed relation of its own, which its constant encodes, and `guard` the source side's
-			 * selection, each conjunct a row predicate over `relation`, none for a side of every row.
+			 * and the target field it meets: `keyPairs` the target's key fields, in key order, and `payloadPairs` its
+			 * payload fields; every key pair's source column is typed by its target key field's roster domain, so every
+			 * digit of the index is in range. `side` is the target's side as a closed relation of its own, which its
+			 * constant encodes, and `guard` the source side's selection, each conjunct a row predicate over `relation`,
+			 * none for a side of every row.
 			 */
 			readonly kind: "ClosedCheck"
 			readonly relation: TableRelation
 			readonly target: ClosedTheoryRelation
 			readonly side: CellSide<TypedLiteral>
-			readonly pairs: NonEmptyReadonlyArray<{
-				readonly source: NativeColumn
-				readonly target: LawField
-			}>
+			readonly keyPairs: NonEmptyReadonlyArray<NativePair<NativeColumn, LawField>>
+			readonly payloadPairs: ReadonlyArray<NativePair<NativeColumn, LawField>>
 			readonly guard: ReadonlyArray<RowGuard>
 	  }
 	| {
 			/** A FOREIGN KEY ... MATCH SIMPLE: a row any of whose columns is null references nothing. */
 			readonly kind: "ForeignKey"
 			readonly relation: TableRelation
-			readonly columns: NonEmptyReadonlyArray<NativeColumn>
 			readonly target: TableRelation
-			readonly targetColumns: NonEmptyReadonlyArray<NativeColumn>
+			/** Each referencing column with the target column it references, in the key's order. */
+			readonly pairs: NonEmptyReadonlyArray<NativePair>
 			readonly deferrable: boolean
 	  }
 	| {
@@ -955,16 +960,16 @@ type NativeBody =
 	  }
 	| {
 			/**
-			 * A PERIOD foreign key from the source's scalar columns, then its range, into the target's: a selected target's
-			 * constant law column follows the source's scalar fields, matched against the target's selector field.
+			 * A PERIOD foreign key from the source's scalar columns, then its range, into the target's: each scalar pair a
+			 * source column with the target column it meets, a selected target's constant law column following the source's
+			 * scalar fields, matched against the target's selector field, and `range` the source's range with the
+			 * target's.
 			 */
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
-			readonly columns: ReadonlyArray<NativeColumn>
-			readonly range: NativeRangeColumn
 			readonly target: TableRelation
-			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetRange: NativeRangeColumn
+			readonly pairs: ReadonlyArray<NativePair>
+			readonly range: NativePair<NativeRangeColumn, NativeRangeColumn>
 			readonly deferrable: boolean
 	  }
 	| ({

@@ -761,7 +761,10 @@ export const immediateKeysOf = (
 			{
 				from: object.relation.name,
 				to: object.target.name,
-				reads: Arr.every(object.columns, (c) => c.kind === "field" && fields.includes(c.field.name))
+				reads: Arr.every(
+					object.pairs,
+					({ source }) => source.kind === "field" && fields.includes(source.field.name)
+				)
 					? "caller"
 					: "drawn"
 			}

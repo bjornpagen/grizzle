@@ -84,6 +84,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import {
+	type NativePair,
 	columnKey,
 	lawColumnGuard,
 	declaredKeyOf,
@@ -694,11 +695,11 @@ const partsKey = (
 			return keyOf(
 				object.kind,
 				object.relation.name,
-				columnNames(object.columns),
-				columnNames([object.range]),
+				columnNames(object.pairs.map((p) => p.source)),
+				columnNames([object.range.source]),
 				object.target.name,
-				columnNames(object.targetColumns),
-				columnNames([object.targetRange]),
+				columnNames(object.pairs.map((p) => p.target)),
+				columnNames([object.range.target]),
 				String(object.deferrable)
 			)
 		case "TableCheck":
@@ -724,16 +725,18 @@ const partsKey = (
 				object.relation.name,
 				object.target.name,
 				String(sideOrdinal(object.side)),
-				object.pairs.map((p) => keyOf(columnNames([p.source]), p.target.name)),
+				[...object.keyPairs, ...object.payloadPairs].map((p) =>
+					keyOf(columnNames([p.source]), p.target.name)
+				),
 				object.guard.map((g) => g.predicate.id)
 			)
 		case "ForeignKey":
 			return keyOf(
 				object.kind,
 				object.relation.name,
-				columnNames(object.columns),
+				columnNames(object.pairs.map((p) => p.source)),
 				object.target.name,
-				columnNames(object.targetColumns),
+				columnNames(object.pairs.map((p) => p.target)),
 				String(object.deferrable)
 			)
 	}
@@ -836,6 +839,12 @@ interface Deferral {
 	readonly rule: (fk: DeferralQuery) => boolean
 }
 
+/** The target fields a planned reference's pairs meet as plain columns, which the deferral rule reads (DeferralQuery). */
+const targetFieldsOf = (
+	pairs: ReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
+): ReadonlyArray<LawField> =>
+	pairs.flatMap((p) => (p.target.kind === "field" ? [p.target.field] : []))
+
 /** Whether a planned foreign key is installed deferrable: as its plan states, or as the schema-wide rule decides it. */
 const deferrable = (
 	n: Extract<NativePlan, { readonly kind: "ForeignKey" }>,
@@ -846,7 +855,7 @@ const deferrable = (
 			return deferral.rule({
 				relation: n.relation,
 				target: n.target,
-				targetFields: n.targetColumns.flatMap((c) => (c.kind === "field" ? [c.field] : []))
+				targetFields: targetFieldsOf(n.pairs)
 			})
 		case "cycle":
 			return deferral.onCycle(n.relation.name, n.target.name)
@@ -941,9 +950,8 @@ type PlacedNative =
 	| (Omit<Extract<NativePlan, { readonly kind: "TableCheck" }>, "predicate"> & {
 			readonly predicate: ScalarExpr
 	  })
-	| (Omit<NativeOf<"ClosedCheck">, "lawIds" | "pairs"> & {
-			readonly pairs: Extract<NativePlan, { readonly kind: "ClosedCheck" }>["pairs"]
-	  })
+	| (Omit<NativeOf<"ClosedCheck">, "lawIds" | "keyPairs" | "payloadPairs"> &
+			Pick<Extract<NativePlan, { readonly kind: "ClosedCheck" }>, "keyPairs" | "payloadPairs">)
 	| {
 			readonly kind: "LoweredCheck"
 			readonly relation: RelationInfo
@@ -1801,7 +1809,11 @@ class Specializer {
 					relation: n.relation,
 					target: n.target,
 					side: n.side,
-					pairs: mapNonEmpty(n.pairs, (p) => ({
+					keyPairs: mapNonEmpty(n.keyPairs, (p) => ({
+						source: this.#column(p.source),
+						target: p.target
+					})),
+					payloadPairs: n.payloadPairs.map((p) => ({
 						source: this.#column(p.source),
 						target: p.target
 					})),
@@ -1874,9 +1886,11 @@ class Specializer {
 				return {
 					kind: "ForeignKey",
 					relation: n.relation,
-					columns: mapNonEmpty(n.columns, (c) => this.#column(c)),
 					target: n.target,
-					targetColumns: mapNonEmpty(n.targetColumns, (c) => this.#column(c)),
+					pairs: mapNonEmpty(n.pairs, (p) => ({
+						source: this.#column(p.source),
+						target: this.#column(p.target)
+					})),
 					deferrable: deferrable(n, deferred),
 					lawIds
 				}
@@ -1884,11 +1898,12 @@ class Specializer {
 				return {
 					kind: "PeriodForeignKey",
 					relation: n.relation,
-					columns: n.columns.map((c) => this.#column(c)),
-					range: this.#column(n.range),
 					target: n.target,
-					targetColumns: n.targetColumns.map((c) => this.#column(c)),
-					targetRange: this.#column(n.targetRange),
+					pairs: n.pairs.map((p) => ({
+						source: this.#column(p.source),
+						target: this.#column(p.target)
+					})),
+					range: { source: this.#column(n.range.source), target: this.#column(n.range.target) },
 					deferrable: true,
 					lawIds
 				}
@@ -1977,17 +1992,38 @@ class Specializer {
 			case "ForeignKey":
 				return foreignKey(
 					object,
-					side(object.relation, this.#keyNames(object.relation, object.columns)),
-					side(object.target, this.#keyNames(object.target, object.targetColumns)),
+					side(
+						object.relation,
+						this.#keyNames(
+							object.relation,
+							object.pairs.map((p) => p.source)
+						)
+					),
+					side(
+						object.target,
+						this.#keyNames(
+							object.target,
+							object.pairs.map((p) => p.target)
+						)
+					),
 					"scalar"
 				)
 			case "PeriodForeignKey":
 				return foreignKey(
 					object,
-					side(object.relation, this.#keyNames(object.relation, [...object.columns, object.range])),
+					side(
+						object.relation,
+						this.#keyNames(object.relation, [
+							...object.pairs.map((p) => p.source),
+							object.range.source
+						])
+					),
 					side(
 						object.target,
-						this.#keyNames(object.target, [...object.targetColumns, object.targetRange])
+						this.#keyNames(object.target, [
+							...object.pairs.map((p) => p.target),
+							object.range.target
+						])
 					),
 					"period"
 				)
