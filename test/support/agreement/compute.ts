@@ -3317,7 +3317,7 @@ const verdictOf = (
 	uses: Set<Imported>
 ): Verdict => {
 	const whole = valueVerdict(spec, fields, uses)
-	const reports = new Checking(fields).reports(spec)
+	const reports = new Checking(fields).reports(spec, whole)
 	const printed = Arr.filter(reports, (v) => namedBy(v) !== undefined)
 	const named = namedBy(whole)
 	if (named !== undefined && Arr.some(printed, (v) => namedBy(v) === named)) {
@@ -3355,6 +3355,9 @@ interface Scope {
 	readonly subject: Checked<Operand>
 	readonly judge: (t: TermSpec) => Verdict
 }
+
+/** The node a call TypeScript checks stands at: a term's, a predicate's, a guard's, or an aggregate's case. */
+type Site = TermSpec | PredSpec | GuardSpec | CaseSpec
 
 /**
  * The refusals a call states of its arguments by the arguments alone, whatever the engine's verdict on it: those it
@@ -3448,6 +3451,23 @@ const checkedCall = <T>(
 	})
 }
 
+/**
+ * A node over its operands' flows: the node itself where each flow is the operand it stands for as written, so a call
+ * TypeScript checks as written stands at the case's own node (Checking).
+ */
+const over = <N, K extends keyof N>(node: N, flows: Pick<N, K>): N => {
+	for (const key in flows) {
+		if (flows[key] !== node[key]) {
+			return { ...node, ...flows }
+		}
+	}
+	return node
+}
+
+/** A list of operands' flows: the list as written where each flow is the operand it stands for (over). */
+const overEach = <L extends ReadonlyArray<unknown>>(written: L, flows: L): L =>
+	Arr.every(flows, (flow, i) => flow === written[i]) ? written : flows
+
 /** A call's report of its own verdict: none where the engine admits it, a value its domain refuses contested. */
 const reportOf = (v: Verdict): ReadonlyArray<Verdict> => {
 	if (v.kind === "admitted" || v.kind === "decided") {
@@ -3467,6 +3487,14 @@ const outQuery = (world: World, out: (r: RuleValue) => unknown): Result.Result<u
 		})
 	)
 
+/** The fields of Cell a parameter of which the engine compiles, each field's compiled once: the field's alone. */
+const parameterFields: ReadonlySet<FieldName> = new Set(
+	Arr.filter(allFields, (field) => {
+		const param = outQuery(written, (r) => r.param("q", Cell.fields[field]))
+		return Result.isSuccess(param) && compileTemplate(param.success, undefined, testCompile).ok
+	})
+)
+
 /**
  * The engine's refusal of a constant at its own Type.literal, where it refuses no parameter of the constant's field and
  * the refusal is no decision of its own (decidedBy), a domain's predicate's, nor of a value whose class the types admit
@@ -3474,11 +3502,7 @@ const outQuery = (world: World, out: (r: RuleValue) => unknown): Result.Result<u
  * uuid's "2.50".
  */
 const constantRefusal = (field: FieldName, l: Lit): Option.Option<Verdict> => {
-	if (Option.isSome(standInAt(l, field))) {
-		return Option.none()
-	}
-	const param = outQuery(written, (r) => r.param("q", Cell.fields[field]))
-	if (Result.isFailure(param) || !compileTemplate(param.success, undefined, testCompile).ok) {
+	if (Option.isSome(standInAt(l, field)) || !parameterFields.has(field)) {
 		return Option.none()
 	}
 	const refused = (thrown: unknown): Option.Option<Verdict> =>
@@ -3521,10 +3545,10 @@ const constantChecked = (o: Extract<Operand, { readonly kind: "typed" }>): Check
  * source of no string or of no pattern's grammar, which TypeScript refuses by the source's type alone (PatternValidate),
  * its type a Pattern as ever, which flows on as a pattern the engine builds; and otherwise the source as written.
  */
-const patternChecked = (l: Lit): Checked<Operand> => {
-	const made = Result.try(() => computeCore.pattern(l.value))
+const patternChecked = (o: Extract<Operand, { readonly kind: "literal" }>): Checked<Operand> => {
+	const made = Result.try(() => computeCore.pattern(o.lit.value))
 	return Result.isSuccess(made)
-		? { flow: Option.some<Operand>({ kind: "literal", lit: l }), reports: [] }
+		? { flow: Option.some<Operand>(o), reports: [] }
 		: {
 				flow: Option.some<Operand>({ kind: "literal", lit: litAt('"x"') }),
 				reports: [
@@ -3542,33 +3566,41 @@ const patternChecked = (l: Lit): Checked<Operand> => {
  * refusal (checkedCall). A conditional's branches are each checked on their own, a when's branch under its guard's
  * subject, and every call over the subject judged inside the branch (branchVerdict), where the types type the subject
  * by the guard; every other call is judged as a case of its own, by the engine's verdict on it as the types read its
- * values (valueVerdict).
+ * values (valueVerdict), but the case's own call as written, whose verdict is the case's.
  */
 class Checking {
 	readonly #fields: ReadonlySet<FieldName>
 	readonly #top: Scope
+	/**
+	 * The verdicts known before TypeScript checks their calls, by the node each stands at: the case's verdict at the
+	 * case's own node, where its own call stands as written (over), so the engine judges no call twice.
+	 */
+	readonly #known = new Map<Site, Verdict>()
 
 	constructor(fields: ReadonlySet<FieldName>) {
 		this.#fields = fields
 		this.#top = {
 			subject: { flow: Option.some<Operand>({ kind: "guarded" }), reports: [] },
-			judge: (t) => this.#judged(termCase(t))
+			judge: (t) => this.#judged(t, termCase)
 		}
 	}
 
-	/** The refusals TypeScript reports inside a case, in the order it checks them. */
-	reports(spec: CaseSpec): ReadonlyArray<Verdict> {
+	/** The refusals TypeScript reports inside a case whose verdict is `whole`, in the order it checks them. */
+	reports(spec: CaseSpec, whole: Verdict): ReadonlyArray<Verdict> {
 		switch (spec.kind) {
 			case "term":
+				this.#known.set(spec.term, whole)
 				return this.#term(spec.term, this.#top).reports
 			case "predicate":
+				this.#known.set(spec.pred, whole)
 				return this.#pred(spec.pred, this.#top).reports
 			case "aggregate": {
+				this.#known.set(spec, whole)
 				const of = this.#operand(spec.of, this.#top)
 				return checkedCall(
 					[of],
-					Option.map(of.flow, (flow): CaseSpec => ({ ...spec, of: flow })),
-					(call) => this.#judged(call),
+					Option.map(of.flow, (flow) => over(spec, { of: flow })),
+					(call) => this.#judged(call, (c) => c),
 					statesNone
 				).reports
 			}
@@ -3582,9 +3614,12 @@ class Checking {
 		}
 	}
 
-	/** The engine's verdict on a call as a case of its own, as the types read its values. */
-	#judged(spec: CaseSpec): Verdict {
-		return valueVerdict(spec, this.#fields, new Set())
+	/**
+	 * The engine's verdict on a call, as the types read its values: the one known at its node (known), else its verdict
+	 * as a case of its own, the case `caseAt` makes of its node.
+	 */
+	#judged<S extends Site>(site: S, caseAt: (site: S) => CaseSpec): Verdict {
+		return this.#known.get(site) ?? valueVerdict(caseAt(site), this.#fields, new Set())
 	}
 
 	#operand(o: Operand, scope: Scope): Checked<Operand> {
@@ -3596,13 +3631,13 @@ class Checking {
 			case "heading":
 				return { flow: Option.some(o), reports: [] }
 			case "guarded":
-				return scope.subject
+				return { flow: Option.as(scope.subject.flow, o), reports: scope.subject.reports }
 			case "typed":
 				return constantChecked(o)
 			case "term": {
 				const checked = this.#term(o.term, scope)
 				return {
-					flow: Option.map(checked.flow, (term): Operand => ({ kind: "term", term })),
+					flow: Option.map(checked.flow, (term) => over(o, { term })),
 					reports: checked.reports
 				}
 			}
@@ -3616,10 +3651,9 @@ class Checking {
 				const args = Arr.map(t.args, (a) => this.#operand(a, scope))
 				return checkedCall(
 					args,
-					Option.map(Option.all(Arr.map(args, (a) => a.flow)), (flows): TermSpec => ({
-						...t,
-						args: flows
-					})),
+					Option.map(Option.all(Arr.map(args, (a) => a.flow)), (flows): TermSpec =>
+						over(t, { args: overEach(t.args, flows) })
+					),
 					judge,
 					statesNone
 				)
@@ -3628,7 +3662,7 @@ class Checking {
 				const x = this.#operand(t.x, scope)
 				return checkedCall(
 					[x],
-					Option.map(x.flow, (flow): TermSpec => ({ ...t, x: flow })),
+					Option.map(x.flow, (flow): TermSpec => over(t, { x: flow })),
 					judge,
 					statesNone
 				)
@@ -3637,7 +3671,7 @@ class Checking {
 				const s = this.#operand(t.s, scope)
 				return checkedCall(
 					[s],
-					Option.map(s.flow, (flow): TermSpec => ({ ...t, s: flow })),
+					Option.map(s.flow, (flow): TermSpec => over(t, { s: flow })),
 					judge,
 					statesNone
 				)
@@ -3650,14 +3684,14 @@ class Checking {
 					[p, whenTrue, otherwise],
 					Option.map(
 						Option.all({ p: p.flow, whenTrue: whenTrue.flow, otherwise: otherwise.flow }),
-						(flows): TermSpec => ({ ...t, ...flows })
+						(flows): TermSpec => over(t, flows)
 					),
 					judge,
 					statesNone
 				)
 			}
 			case "when": {
-				const guard = this.#guard(t.guard, scope)
+				const guard = this.#guard(t.guard, scope, (g) => this.#judged(g, guardCase))
 				const body = this.#term(
 					t.body,
 					readsSubject(t.body) ? this.#branch(guard.flow, t.otherwise) : this.#top
@@ -3667,7 +3701,7 @@ class Checking {
 					[guard, body, otherwise],
 					Option.map(
 						Option.all({ guard: guard.flow, body: body.flow, otherwise: otherwise.flow }),
-						(flows): TermSpec => ({ ...t, ...flows })
+						(flows): TermSpec => over(t, flows)
 					),
 					judge,
 					statesNone
@@ -3676,15 +3710,15 @@ class Checking {
 		}
 	}
 
-	#guard(g: GuardSpec, scope: Scope): Checked<GuardSpec> {
-		const judge = (guard: GuardSpec): Verdict => this.#judged(guardCase(guard))
+	/** A guard's check, `judge` the engine's verdict on it over its flows, as a when's guard or as a predicate. */
+	#guard(g: GuardSpec, scope: Scope, judge: (guard: GuardSpec) => Verdict): Checked<GuardSpec> {
 		switch (g.kind) {
 			case "test":
 			case "within": {
 				const x = this.#operand(g.x, scope)
 				return checkedCall(
 					[x],
-					Option.map(x.flow, (flow): GuardSpec => ({ ...g, x: flow })),
+					Option.map(x.flow, (flow): GuardSpec => over(g, { x: flow })),
 					judge,
 					statesNone
 				)
@@ -3692,15 +3726,12 @@ class Checking {
 			case "matches": {
 				const x = this.#operand(g.x, scope)
 				const pattern =
-					g.pattern.kind === "literal"
-						? patternChecked(g.pattern.lit)
-						: this.#operand(g.pattern, scope)
+					g.pattern.kind === "literal" ? patternChecked(g.pattern) : this.#operand(g.pattern, scope)
 				return checkedCall(
 					[x, pattern],
-					Option.map(Option.all({ x: x.flow, pattern: pattern.flow }), (flows): GuardSpec => ({
-						...g,
-						...flows
-					})),
+					Option.map(Option.all({ x: x.flow, pattern: pattern.flow }), (flows): GuardSpec =>
+						over(g, flows)
+					),
 					judge,
 					{
 						typed: [],
@@ -3715,17 +3746,14 @@ class Checking {
 	}
 
 	#pred(p: PredSpec, scope: Scope): Checked<PredSpec> {
-		const judge = (pred: PredSpec): Verdict => this.#judged(predCase(pred))
+		const judge = (pred: PredSpec): Verdict => this.#judged(pred, predCase)
 		switch (p.kind) {
 			case "compare": {
 				const a = this.#operand(p.a, scope)
 				const b = this.#operand(p.b, scope)
 				return checkedCall(
 					[a, b],
-					Option.map(Option.all({ a: a.flow, b: b.flow }), (flows): PredSpec => ({
-						...p,
-						...flows
-					})),
+					Option.map(Option.all({ a: a.flow, b: b.flow }), (flows): PredSpec => over(p, flows)),
 					judge,
 					booleanStated(booleanLiteral(p.b))
 				)
@@ -3736,9 +3764,8 @@ class Checking {
 				const high = this.#operand(p.high, scope)
 				return checkedCall(
 					[a, low, high],
-					Option.map(
-						Option.all({ a: a.flow, low: low.flow, high: high.flow }),
-						(flows): PredSpec => ({ ...p, ...flows })
+					Option.map(Option.all({ a: a.flow, low: low.flow, high: high.flow }), (flows): PredSpec =>
+						over(p, flows)
 					),
 					judge,
 					booleanStated(booleanLiteral(p.low) || booleanLiteral(p.high))
@@ -3748,7 +3775,7 @@ class Checking {
 				const a = this.#operand(p.a, scope)
 				return checkedCall(
 					[a],
-					Option.map(a.flow, (flow): PredSpec => ({ ...p, a: flow })),
+					Option.map(a.flow, (flow): PredSpec => over(p, { a: flow })),
 					judge,
 					{
 						typed: booleanStated(Arr.some(p.values, (l) => typeof l.value === "boolean")).typed,
@@ -3757,9 +3784,9 @@ class Checking {
 				)
 			}
 			case "guard": {
-				const guard = this.#guard(p.guard, scope)
+				const guard = this.#guard(p.guard, scope, (g) => judge(over(p, { guard: g })))
 				return {
-					flow: Option.map(guard.flow, (flow): PredSpec => ({ kind: "guard", guard: flow })),
+					flow: Option.map(guard.flow, (flow): PredSpec => over(p, { guard: flow })),
 					reports: guard.reports
 				}
 			}
@@ -3831,7 +3858,7 @@ class Checking {
 		}
 		return Option.match(Arr.head(others), {
 			onNone: () => admittedUntyped,
-			onSome: (other) => this.#judged(termCase({ ...read, otherwise: other }))
+			onSome: (other) => this.#judged({ ...read, otherwise: other }, termCase)
 		})
 	}
 }
