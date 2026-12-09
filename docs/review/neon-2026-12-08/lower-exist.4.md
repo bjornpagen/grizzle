@@ -23,6 +23,8 @@ Call `lower-exist.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ADAPTED** (S-LOWER, small, P2). The `plain` test in lower/shapes/region/index.ts:1277-1287 checks only the FROM/WHERE shape, not whether the targets hold an aggregate, window, set-returning or volatile expression, so an ungrouped aggregate occurrence can pass as plain and get a WHERE pushed into it (an empty input then yields a count-0 row wrongly, or 42803). The classification already exists: sql/pull-up.ts:160 simpleQuery with flattenable/substitutable (181-212), which also builds the column map. Reuse it here instead of Neon's new parser. At `packages/engine/src/lower/shapes/region/index.ts:1277`.
 
+> **Status:** fixed bb935056 — a fenced step is read in place only through sql/pull-up.ts simpleColumns (region readInPlace), its targets parsed once, each column one target's and none an aggregate, window, set-returning or VOLATILE call; no DAG reaches such a target there today (a Group is lowered with its GROUP BY, group/index.ts groupingOf), so no witness is red at main and the fix is the representation.
+
 2. **Per-column `!holds` filtering before `amongOnce` causes unsound tuple splitting (wrong results), redundant `DISTINCT` driving scans, duplicate self-equated/`correlationValued` memberships, and `O(C^2 * O)` cubic runtime (`packages/engine/src/lower/shapes/region/index.ts`, `restrictedParts` & `amongOnce`, lines 1479–1604)**
    - **Why it matters:** `restrictedParts` treats `equal` (independent per-column scalar equality) and `among` (atomic per-`rows` tuple membership) uniformly in one flat array and filters `!holds(p, { column: b.column, value: e.value })` per column before `amongOnce`. This creates five distinct bugs:
      1. **Soundness bug (wrong results):** If occurrence `p` binds `(a, b)` for `among(R, ...)` and already `holds` `a` (e.g. from a `RowSite` or partial sub-region restriction) but not `b`, `!holds` drops `a` and keeps `b`. `amongOnce` emits only `p.b ∈ π_b(R)` instead of `(p.a, p.b) ∈ R`, weakening tuple membership to independent marginals and admitting cross-product rows `(a, b) ∉ R`.
@@ -131,6 +133,8 @@ Call `lower-exist.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **What it deletes & prevents:** Deletes `within`, `stepOf`, `inside`, `amongAt` closures, the duplicate `stepOf(t)` call, and the impossible `placed[stepOf(t)]?.read` optional chain. Cuts placement cost from `O((T + M) * P^2)` to `O(P + sum(|reads|))`.
 
 > **Verdict: ACCEPTED** (S-LOWER, small, P4). Each chain step rescans every term and membership for its own, and stepOf is evaluated twice for one term with `placed[stepOf(t)]?.read` at lower/shapes/region/index.ts:1447. Bucket terms and memberships by step once before the loop, as Neon says. At `packages/engine/src/lower/shapes/region/index.ts:1447`.
+
+> **Status:** fixed bb935056 — each step's terms and memberships bucketed once by step (stepAt, termsAt, amongAt), stepOf once per term, the impossible `placed[stepOf(t)]?.read` gone.
 
 7. **`chainSelect` validates then discards proof (`defined(read[i])`), picks target columns in arbitrary region order instead of chain order, lowers before pure checks, and duplicates `chainedParts` (`packages/engine/src/lower/shapes/region/index.ts`, `chainSelect`, lines 1626–1675)**
    - **Why it matters:** Violates SKILL.md #2 (parse, don't validate) and causes suboptimal SQL:
