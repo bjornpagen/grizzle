@@ -181,9 +181,25 @@ export const renamedPaths = property.explore(
 				reason:
 					"the rotating case 381 (seed 0x089c4285): a roster with a patterned payload renamed to SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie, whose conversion is the identifier's 63 bytes, so its payload relation's name takes 71 and the rename is no rename of it",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.3.2.0.0.2.0.0.0.0.0.1.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the full suite's case 127 at 52c5b953 (seed 0x6589e65d): B moves R1's one reference into R0's key b from its field a to a new q0, every removal a drop, so the draft carries q0 from the row of R0 that a named, 1 (deploy/diff/diff.ts carryOf: a foreign key of one pair, R0 immutable, whose other pairs are none), where the carry model held the reviewer's value, 0",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original:
+					"\t\t\t\t\tothers.every(([from, to]) => before.some(([f, r]) => f === from && r === to)) &&\n",
+				replacement:
+					"\t\t\t\t\tothers.some(([from, to]) => before.some(([f, r]) => f === from && r === to)) &&\n",
+				why: "A foreign key carries a column only beside another pair its previous foreign key holds, so a reference of one pair moved into a column the migration adds is the reviewer's, not the parent row it named (the full suite's case 127 at 52c5b953, seed 0x6589e65d)."
+			},
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
 				original: `\tconst payloadFits = !payloadDeclared || converted(\`\${name}Payload\`) !== undefined\n`,

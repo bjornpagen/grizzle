@@ -308,6 +308,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 2's setup renames R0 to Q0 and R1 to Q1, and each key of theirs through its aside name to its target's, a RENAME CONSTRAINT that renames the key's index with it; its validate checks Q1's containment in Q0 over the stored rows again, reading Q0 and Q1 with every index of each, each key's under the name its last rename gave it, which a catalog leaving a renamed key's index under no name counts none of: the file held 26 locks past the 25 such a count stated (lane S-PHYS, a fuzz of that kill at main 07048682)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.1.0.0.3.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.1.3.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.xpn.0.0.0.0.1.0.0.0.0"
+			),
+			reason:
+				"B respells R2's key a, contained in the mutable R1, to Bool, undeclared, so the draft drops a and adds Bool at the reviewer's value, 0: a containment into a mutable relation is held by its own row triggers' probes, no foreign key of it installed, and a migration carries a field over a foreign key alone (deploy/diff/diff.ts carryOf), where a carry model that carried over every containment held R2's row at Bool 1 and loaded it, and step 2's structure refused its law check (lane N-DIFF, rotating seed 0x37122e6e, case 81)",
+			since: "2026-12-09"
 		}
 	],
 	kills: [

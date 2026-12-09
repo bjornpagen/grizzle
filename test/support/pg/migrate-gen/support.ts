@@ -97,6 +97,7 @@ import {
 	type GenRelation,
 	type GenSchema,
 	keyIndices,
+	rangeCoverage,
 	resolveSchema,
 	type SchemaLimits,
 	type SchemaSketch,
@@ -147,8 +148,9 @@ import { upTo } from "#test/support/up-to.ts"
  *
  * The facts a migration carries, as the drafted rules say: a relation of both A and B keeps each of its rows; a field
  * both declare with one type keeps its value, a closed handle B's roster removed taking the roster's first; a field B
- * adds, or retypes, holds the reviewer's value, here the typed default of its B type; a field B removes is dropped and
- * leaves B's heading; a chosen rename, or a rename to
+ * adds, or retypes, holds the reviewer's value, here the typed default of its B type, unless B's foreign key pairs the
+ * added field with a field of the row A's foreign key named, whose value it then takes (carriedFields); a field B
+ * removes is dropped and leaves B's heading; a chosen rename, or a rename to
  * an alias, carries the relation's rows or the field's values under the new name. A relation only B declares starts
  * empty. Rows whose carried form would break a law of B fail the migration's validation, which is a reviewed data
  * step, so the model loads into A only the facts whose carried forms are lawful in B, and the rows of A they need: the
@@ -2459,35 +2461,30 @@ const columnWas = (
 }
 
 /**
- * The row of `a` carried into `b`; none where it holds a handle B's roster removed, a hole B's domain refuses, which no
- * reviewed data step keeps.
+ * The row of `a` carried into `b`: a field of A at its value, one retyped at the reviewer's, and one `b` adds at
+ * `added`'s; none where it holds a handle B's roster removed, a hole B's domain refuses, which no reviewed data step
+ * keeps, or where `added` gives none.
  */
 const carriedRow = (
 	a: GenRelation,
 	b: GenRelation,
 	row: LiteralRow,
-	renames: Renames
+	renames: Renames,
+	added: (field: GenColumn, at: number) => TypedLiteral | undefined
 ): LiteralRow | undefined => {
-	const image = Arr.map(b.columns, (bc): TypedLiteral | undefined => {
-		/** The column of A the field is, where it keeps that column's type, and the row's value in it. */
-		const kept = columnWas(a, b, bc, renames).pipe(
-			Option.map((at) => ({
-				at,
-				was: defined(a.columns[at], `column ${at} of ${a.name}`)
-			})),
-			Option.filter(({ was }) => sameType(was, bc)),
-			Option.flatMap(({ at, was }) => Option.map(Arr.get(row, at), (value) => ({ was, value })))
-		)
-		const handles = rosterOf(bc.type)?.handles
-		if (
-			Option.isSome(kept) &&
-			kept.value.value.kind === "handle" &&
-			handles !== undefined &&
-			!handles.includes(kept.value.value.handle)
-		) {
-			return undefined
+	const image = Arr.map(b.columns, (bc, i): TypedLiteral | undefined => {
+		const at = columnWas(a, b, bc, renames)
+		if (Option.isNone(at)) {
+			return added(bc, i)
 		}
-		return Option.isSome(kept) ? kept.value.value : typedDefault(bc.type)
+		if (!sameType(defined(a.columns[at.value], `column ${at.value} of ${a.name}`), bc)) {
+			return typedDefault(bc.type)
+		}
+		const value = defined(row[at.value], `the value of a row of ${a.name} at ${at.value}`)
+		const handles = rosterOf(bc.type)?.handles
+		return value.kind === "handle" && handles !== undefined && !handles.includes(value.handle)
+			? undefined
+			: value
 	})
 	const carried: Array<TypedLiteral> = []
 	for (const v of image) {
@@ -2520,13 +2517,114 @@ const contains = (
 	return Arr.some(kept[target.value.name] ?? [], (t) => literalRowKey(t, toCols) === key)
 }
 
+/** A field of B's relation a containment carries (carriedFields), by position in its heading: each row takes the value
+ * at `value` of the row of `source` that A's containment named, from the row's values at `from` to its source's A
+ * row's at `to`. */
+interface CarriedField {
+	readonly at: number
+	/** The relation of B the value is read from, and the relation of A whose rows it carries. */
+	readonly source: { readonly a: string; readonly b: string }
+	readonly value: number
+	readonly from: ReadonlyArray<number>
+	readonly to: ReadonlyArray<number>
+}
+
+/**
+ * Whether the installation holds `c`, a containment of `schema`, by its foreign key, the one object a migration carries a
+ * field over (deploy/diff/diff.ts carryOf): a range coverage's PERIOD foreign key wherever it points, and any other into
+ * a relation no write changes; one into a mutable relation is held by its own row triggers' probes, no foreign key of it
+ * installed (laws/model/plan.ts targetDischarge), so the field it pairs takes the reviewer's value.
+ */
+const heldByForeignKey = (schema: GenSchema, c: GenContainment): boolean =>
+	rangeCoverage(schema, c) || Option.exists(relationOf(schema, c.to.relation), (r) => !r.mutable)
+
+/**
+ * The fields of B's relation `br`, whose rows are A's `ar`'s, that a containment carries, as the draft carries them
+ * (deploy/diff/diff.ts carryOf): each field `br` adds that B's containment from it pairs with a field of B's relation
+ * `s`, whose rows are A's `sa`'s (`sourceOf`), where A's containment from `ar` is into `sa`, holds every other pair of
+ * B's, and stands through the backfill, each of its fields dropped or kept at its type, none retyped by the reviewer's
+ * value, both containments held by their foreign keys (heldByForeignKey). Each row of `br` takes there the value of the
+ * row of `s` that A's containment named.
+ */
+const carriedFields = (p: {
+	readonly a: GenSchema
+	readonly b: GenSchema
+	readonly ar: GenRelation
+	readonly br: GenRelation
+	readonly renames: Renames
+	readonly sourceOf: (name: string) => Option.Option<GenRelation>
+}): ReadonlyArray<CarriedField> => {
+	const target = containmentFrom(p.b, p.br.name)
+	const previous = containmentFrom(p.a, p.ar.name)
+	const s = Option.flatMap(target, (c) => relationOf(p.b, c.to.relation))
+	const sa = Option.flatMap(s, (r) => p.sourceOf(r.name))
+	if (
+		Option.isNone(target) ||
+		Option.isNone(previous) ||
+		Option.isNone(s) ||
+		Option.isNone(sa) ||
+		sa.value.name !== previous.value.to.relation ||
+		!heldByForeignKey(p.b, target.value) ||
+		!heldByForeignKey(p.a, previous.value)
+	) {
+		return []
+	}
+	/** Whether B's relation `to`'s field at `field` is A's `from`'s at `at`. */
+	const is = (from: GenRelation, to: GenRelation, field: number, at: number): boolean =>
+		Option.exists(
+			columnWas(from, to, defined(to.columns[field], `field ${field} of ${to.name}`), p.renames),
+			(was) => was === at
+		)
+	/** Whether A's `from`'s field at `at` stands through the backfill: `to` drops it or keeps it at its type. */
+	const stands = (from: GenRelation, to: GenRelation, at: number): boolean =>
+		Arr.every(
+			to.columns,
+			(bc, i) =>
+				!is(from, to, i, at) ||
+				sameType(defined(from.columns[at], `field ${at} of ${from.name}`), bc)
+		)
+	const before = Arr.zip(
+		keyIndices(p.ar, previous.value.from.fields),
+		keyIndices(sa.value, previous.value.to.fields)
+	)
+	const after = Arr.zip(
+		keyIndices(p.br, target.value.from.fields),
+		keyIndices(s.value, target.value.to.fields)
+	)
+	if (!Arr.every(before, ([f, r]) => stands(p.ar, p.br, f) && stands(sa.value, s.value, r))) {
+		return []
+	}
+	return Arr.flatMap(after, ([c, value]) =>
+		Option.isNone(
+			columnWas(p.ar, p.br, defined(p.br.columns[c], `field ${c} of ${p.br.name}`), p.renames)
+		) &&
+		Arr.every(
+			after,
+			([x, w]) =>
+				x === c || Arr.some(before, ([f, r]) => is(p.ar, p.br, x, f) && is(sa.value, s.value, w, r))
+		)
+			? [
+					{
+						at: c,
+						source: { a: sa.value.name, b: s.value.name },
+						value,
+						from: Arr.map(before, ([f]) => f),
+						to: Arr.map(before, ([, r]) => r)
+					}
+				]
+			: []
+	)
+}
+
 /** The carry model of the header: removes rows of A until every carried form is lawful in B and A is lawful. A
  * chosen rename carries the renamed relation's rows, or the renamed field's values, and the relation of A a rename takes
  * to another name leaves its own name to a relation afresh; any other relation of B carries the rows of A's relation of
  * its name, which the draft keeps and changes in place, since a draft renames only what is declared, a field it adds
- * holding the reviewer's value.
+ * holding the value of the row A's containment named where a containment carries it (carriedFields), and the
+ * reviewer's value elsewhere.
  *
- * A's containments, in declaration order: a target precedes its source. */
+ * A's containments, in declaration order: a target precedes its source, as in B, whose relation is carried after the
+ * one it reads a carried field from. */
 export const carry = (
 	av: GenVersion,
 	bv: GenVersion,
@@ -2544,6 +2642,16 @@ export const carry = (
 	const renamedAway = new Set(
 		Arr.flatMap([...renames.relations], ([to, was]) => (to === was ? [] : [was]))
 	)
+	/** The relation of A whose rows B's relation `name` carries: the one a chosen rename names, else A's of its name,
+	 * unless a rename takes that one away. */
+	const sourceOf = (name: string): Option.Option<GenRelation> => {
+		const from = renames.relations.get(name)
+		return from !== undefined
+			? relationOf(a, from)
+			: renamedAway.has(name)
+				? Option.none()
+				: relationOf(a, name)
+	}
 	for (;;) {
 		let removed = false
 		for (const r of a.relations) {
@@ -2557,13 +2665,7 @@ export const carry = (
 		const expected: Record<string, Array<LiteralRow>> = {}
 		const sources = new Map<string, string>()
 		for (const br of b.relations) {
-			const from = renames.relations.get(br.name)
-			const carried =
-				from !== undefined
-					? relationOf(a, from)
-					: renamedAway.has(br.name)
-						? Option.none()
-						: relationOf(a, br.name)
+			const carried = sourceOf(br.name)
 			const out: Array<LiteralRow> = []
 			expected[br.name] = out
 			if (Option.isNone(carried)) {
@@ -2571,10 +2673,37 @@ export const carry = (
 			}
 			const ar = carried.value
 			sources.set(br.name, ar.name)
+			const drawn = carriedFields({ a, b, ar, br, renames, sourceOf })
 			const rows = loaded[ar.name] ?? []
 			const keep: Array<LiteralRow> = []
 			for (const row of rows) {
-				const image = carriedRow(ar, br, row, renames)
+				/** A field B adds: the value of the row of its source A's containment named, none where that row is not
+				 * kept, where a containment carries it; else the reviewer's. */
+				const added = (field: GenColumn, at: number): TypedLiteral | undefined =>
+					Option.match(
+						Arr.findFirst(drawn, (d) => d.at === at),
+						{
+							onNone: () => typedDefault(field.type),
+							onSome: (d) => {
+								const key = literalRowKey(row, d.from)
+								return Option.match(
+									Arr.findFirstIndex(
+										loaded[d.source.a] ?? [],
+										(r) => literalRowKey(r, d.to) === key
+									),
+									{
+										onNone: () => undefined,
+										onSome: (i) =>
+											defined(
+												expected[d.source.b]?.[i]?.[d.value],
+												`the value of row ${i} of ${d.source.b} at ${d.value}`
+											)
+									}
+								)
+							}
+						}
+					)
+				const image = carriedRow(ar, br, row, renames, added)
 				if (image === undefined) {
 					removed = true
 					continue
