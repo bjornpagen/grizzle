@@ -87,6 +87,14 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 				reason:
 					"a derivation read by its key through a step: share/keys.ts #readAt keeps the step's reader's keys, so the derivation beneath it is computed at the key the read carries; where a step kept none, its scan bound none of it (the Step kill's witness, REDS10's attribution of key-sets' surviving kills)",
 				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/key-reach.test.ts#aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation:-:1.0.0.0.1.0.0.0.1.0.1.1.1.1.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.0"
+				),
+				reason:
+					"read2's Owner read at its key, then a fenced derived table of M1's rows at k_0, joined to the Owner's doc: no key of M1 bound at doc and k_0, it was derived whole beside the Owner's one row, M1 read at k_0 alone, where that row bound it at doc (N-LAWS-REPR's census at 2e3f41e8, red since 58614ef9; sql/bind.ts derivedEntry `once`)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [

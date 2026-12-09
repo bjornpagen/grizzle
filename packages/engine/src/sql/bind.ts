@@ -3291,10 +3291,13 @@ interface Equated {
  * fixed so far (`fixedRead`), at that value where it fixes the column (`fixesAt`), its conjunct the fix's, until no `=`
  * fixes another, so an `=` of two columns, one of them fixed, fixes the other at the same value, as PostgreSQL reads an
  * equivalence class holding a constant (equivclass.c generate_base_implied_equalities_const), where a fenced derived
- * table or a probe hides the class from it. A column held so at two values (`exprText`), `e = $1 AND e = $2`, holds
- * both at every row the level reaches, either standing for it, so only the order of the conjuncts would pick one: it
- * is fixed at none, nor is a column an `=` equates with it, directly or through others (`e = $1 AND b = e AND b = $2`,
- * b held at $1 through e), each condition of them stated as written.
+ * table or a probe hides the class from it. A column `fixed` fixes is a fact before the conjuncts, a derived table's
+ * output its own query fixes (`outputFixes`): no `=` fixes it again, each read through its fix, so a reader's
+ * `g.c = $1` over an output its query fixes at an earlier entry's column `s.k` reads `s.k = $1`, binding that entry,
+ * never a second value of g.c that would leave both unfixed. A column the conjuncts hold at two values (`exprText`),
+ * `e = $1 AND e = $2`, holds both at every row the level reaches, either standing for it, so only the order of the
+ * conjuncts would pick one: it is fixed at none, nor is a column an `=` equates with it, directly or through others
+ * (`e = $1 AND b = e AND b = $2`, b held at $1 through e), each condition of them stated as written.
  */
 const equalityFixes = (
 	fixed: Fixes,
@@ -3313,7 +3316,11 @@ const equalityFixes = (
 		] as const
 		return sides.flatMap(([side, other]) => {
 			const ref = columnOf(side)
-			return ref === undefined || !fixable.has(ref.table) ? [] : [{ by: c, ref, other }]
+			return ref === undefined ||
+				!fixable.has(ref.table) ||
+				fixed.get(ref.table)?.has(ref.column) === true
+				? []
+				: [{ by: c, ref, other }]
 		})
 	})
 	const valueOf = (e: Equated, fixes: Fixes): Expr | undefined => {
@@ -3445,6 +3452,15 @@ interface BoundEntry {
 	 */
 	readonly appended: ReadonlyArray<PlanItem<AccessIndexRequest>>
 }
+
+/**
+ * Whether a bound entry reads one row at most of what it reads, by a unique key its bindings hold whole: a read through
+ * a key lookup (IndexSearch `keyed`), or a probe at its key (ProbeBy `key`).
+ */
+const readsOneRow = (read: BoundEntry): boolean =>
+	read.source.kind === "probe"
+		? read.source.by.kind === "key"
+		: (read.item.scan.kind === "index" || read.item.scan.kind === "bitmap") && read.item.scan.keyed
 
 /** A level's FROM, one join chain: its first entry, every other a step, each joined as it states. */
 const fromOf = (entries: ReadonlyArray<BoundEntry>): ReadonlyArray<FromItem> => {
@@ -5743,6 +5759,12 @@ class Binder {
 	readonly #catalog: ReadCatalog
 	readonly #reads: BinderReads
 	readonly #levels: Array<PlanLevel<AccessIndexRequest>> = []
+	/**
+	 * The aliases of the entries bound so far that read one row at most (`readsOneRow`): a key lookup, a key probe. A
+	 * derived table every entry before which is one is read per row at the conjuncts joining it to them (`derivedEntry`):
+	 * once at most, at the row's key, never its whole rows.
+	 */
+	readonly #oneRow = new Set<Alias>()
 	#needs: Needs = { named: new Map(), read: new Map() }
 	#whole = false
 	/** Whether an asked binding (BinderReads `asked`) left a PL/pgSQL block of whole reads unbound. */
@@ -6591,6 +6613,9 @@ class Binder {
 				ordering
 			)
 			bound.push(read)
+			if (readsOneRow(read)) {
+				this.#oneRow.add(alias)
+			}
 			if (read.item.alias !== alias) {
 				viewed.add(read.item.alias)
 			}
@@ -8020,11 +8045,13 @@ class Binder {
 	}
 
 	/**
-	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), binds a whole unique key of a
-	 * stored read of its own level (`holdsKey`) by equalities of values that read no item of that level, a parameter, a
-	 * literal or a reader's column among them (`btreeBindings`): read per row before it, it reads one row at most at
-	 * each, a probe. An index that merely matches the equalities proves no bound on the rows each reads, which a nested
-	 * loop multiplies by the rows before it, so no other query is read per row.
+	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches one row at most for each
+	 * row its reader reads it at: every item of its own level is a stored read whose `=` bindings (`btreeBindings`, of
+	 * its WHERE and its joins' ONs) hold a whole unique key (`holdsKey`) at values that read only what its level fixes,
+	 * a parameter, a literal or a reader's column, or the items already proven so, as a chain's step is read at its
+	 * parent's key. An item of any other kind (a derived table, a CTE's scan, a function's rows) proves no bound, nor
+	 * does an index that merely matches the equalities: a nested loop multiplies the rows each read reaches by the rows
+	 * before it, so no other query is read per row.
 	 */
 	#bindsKey(q: OperandSelect): boolean {
 		const body = q.body
@@ -8033,25 +8060,36 @@ class Binder {
 		}
 		const entries = entriesOf(body.from)
 		const items = writtenAliases(entries)
-		const where = [...conjunctsOf(body.where)]
-		const fixed = fixedBy((a) => !items.has(a))
-		return entries.some(({ source }) => {
-			if (source.kind !== "table") {
-				return false
-			}
-			const table = this.#stored(source.table)?.table
-			return (
-				table !== undefined &&
-				holdsKey(
-					table,
-					new Set(
-						btreeBindings(where, source.alias, table)
-							.filter((b) => b.op === "=" && fixed(b.value))
-							.map((b) => b.column)
+		const conditions = [...conjunctsOf(body.where), ...entries.flatMap(onConjuncts)]
+		const one = new Set<string>()
+		const fixed = fixedBy((a) => !items.has(a) || one.has(a))
+		for (let grew = true; grew;) {
+			grew = false
+			for (const { source } of entries) {
+				const table =
+					source.kind === "table" && !one.has(source.alias)
+						? this.#stored(source.table)?.table
+						: undefined
+				if (
+					source.kind === "table" &&
+					table !== undefined &&
+					holdsKey(
+						table,
+						new Set(
+							btreeBindings(conditions, source.alias, table)
+								.filter((b) => b.op === "=" && fixed(b.value))
+								.map((b) => b.column)
+						)
 					)
-				)
-			)
-		})
+				) {
+					one.add(source.alias)
+					grew = true
+				}
+			}
+		}
+		return (
+			[...items].every((a) => one.has(a)) && entries.every((e) => writtenOf(e.source) !== undefined)
+		)
 	}
 
 	/**
@@ -8104,10 +8142,13 @@ class Binder {
 		}
 		const perRow = pushing(earlier)
 		const joining = perRow.pushed.filter((c) => [...qualifiersOf(c)].some(earlier))
+		/** Whether every entry before the table reads one row at most, so it is read once at most per row. */
+		const once = [...here.relations].every(([a, d]) => !earlier(a) || this.#oneRow.has(d.alias))
 		const lateral =
 			source.lateral !== false
 				? source.lateral
-				: joining.length > 0 && (this.#bindsKey(perRow.query) || !joining.some(this.#hashes))
+				: joining.length > 0 &&
+					(once || this.#bindsKey(perRow.query) || !joining.some(this.#hashes))
 		const { query, pushed } = lateral === false ? pushing(() => false) : perRow
 		for (const c of pushed) {
 			pool.splice(pool.indexOf(c), 1)

@@ -62,6 +62,14 @@ export const aBindingStatedByAWhereCarriesEveryColumnItBindsIntoEveryScan = prop
 				reason:
 					"an Owner read by its id, one row, beside a stored derived relation D2 read at its k0, a column no key of D2 leads with, and at the Owner's document: the semi-join's right side drove, D2 scanned by k0 alone through __d_2_ix_k_0 and the Owner read per DISTINCT document, where the Owner's key leads and D2 is tested at (doc, k0), its key (census 3, cte-policy leftLeads)",
 				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/where-reach.test.ts#aBindingStatedByAWhereCarriesEveryColumnItBindsIntoEveryScan:-:1.1.0.0.0.0.0.2.0.1.0.0.0.0.0.0.0.1.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0"
+				),
+				reason:
+					"read5's grouped reads of M0 at k_0 beneath a LATERAL over the row in hand, its doc equated with that row's beside a fenced read whose query fixes its doc at the groups': the reader's equality was a second value of the fixed output, so the groups read every row of k_0 for each row in hand, doc unbound (S-LOWER2's census of main 7f53010b; sql/bind.ts equalityFixes)",
+				since: "2026-12-09"
 			}
 		],
 		kills: []

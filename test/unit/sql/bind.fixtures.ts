@@ -3702,6 +3702,44 @@ export const castWorldRead = (
 	}
 }
 
+/** The value a reader's equality fixes an output at (`throughOutputStatement`): a placeholder, or a literal. */
+export type ThroughOutput = "placeholder" | "literal"
+
+/** Each value a reader fixes the output at. */
+export const throughOutputs: Arr.NonEmptyReadonlyArray<ThroughOutput> = ["placeholder", "literal"]
+
+/**
+ * A reader's equality of an output its LATERAL derived table's query fixes at an earlier entry's column: d, T's groups
+ * by b, then l, T's rows at d's b fenced (OFFSET 0), whose b its query fixes at d.b, the level equating l.b with a value
+ * it fixes, `$1` or 7. Read through l's fix, the equality is d.b's, which binds d's read of T at b.
+ */
+export const throughOutputStatement = (value: ThroughOutput): Select => {
+	const groups: OperandSelect = operandSelect(
+		grouped(core([target(col("t", "b"))], [table("app", "t", "t")], undefined), [col("t", "b")])
+	)
+	const rows: OperandSelect = {
+		...operandSelect(
+			keyedRead(
+				[target(col("u", "a")), target(col("u", "b"))],
+				[table("app", "t", "u")],
+				eq(col("u", "b"), col("d", "b"))
+			)
+		),
+		offset: lit.int(0, types.bigint)
+	}
+	return select(
+		keyedSet(
+			[target(col("l", "a"))],
+			[derived(groups, "d", false), derived(rows, "l", true)],
+			eq(
+				col("l", "b"),
+				value === "placeholder" ? param(1, types.integer) : lit.int(7, types.integer)
+			),
+			"a read of T's rows at its groups' b, the reader fixing their b"
+		)
+	)
+}
+
 /**
  * Where a join pairs two items at T's vector v through pgvector's `=`, which no hash class serves: T's rows joined to
  * T's groups by v (`groups`), no key of T holding v; or two scans of a MATERIALIZED CTE of T's v (`scans`).
@@ -3781,6 +3819,74 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			]
 		}
 	}
+}
+
+/**
+ * How a derived table's second read of T meets its first (`pairStatement`): at T's key a, by the first read's b
+ * (`keyed`), one row for each of the first's; or at b, no key (`unkeyed`), every row at the first's b.
+ */
+export type PairJoin = "keyed" | "unkeyed"
+
+/** Each way the second read meets the first. */
+export const pairJoins: Arr.NonEmptyReadonlyArray<PairJoin> = ["keyed", "unkeyed"]
+
+/**
+ * A read of S joined at g.a = s.k to g, two reads of T behind a fence (OFFSET 0), which PostgreSQL pulls up no query
+ * past: t, which the join binds at its key a, and u, at its key a or at b by t's b (PairJoin).
+ */
+export const pairStatement = (join: PairJoin): Select => {
+	const pair: OperandSelect = {
+		...operandSelect(
+			keyedSet(
+				[target(col("t", "a")), targetAs(col("u", "a"), "ua")],
+				[table("app", "t", "t"), table("app", "t", "u")],
+				eq(col("u", join === "keyed" ? "a" : "b"), col("t", "b")),
+				"two reads of T, the second at the first's b"
+			)
+		),
+		offset: lit.int(0, types.bigint)
+	}
+	return select(
+		keyedSet(
+			[target(col("g", "ua"))],
+			[table("app", "s", "s"), derived(pair, "g", false)],
+			eq(col("g", "a"), col("s", "k")),
+			"a read of S joined to two reads of T"
+		)
+	)
+}
+
+/** How S is read before T's groups (`afterOneRowStatement`): at its key k (`key`), one row, or whole (`whole`). */
+export type DriverRead = "key" | "whole"
+
+/** Each way S is read before the groups. */
+export const driverReads: Arr.NonEmptyReadonlyArray<DriverRead> = ["key", "whole"]
+
+/**
+ * A read of S, at its key k = $1 or whole (DriverRead), joined to T's groups by b, no key of T, at g.b = s.w.
+ */
+export const afterOneRowStatement = (driver: DriverRead): Select => {
+	const groups: OperandSelect = operandSelect(
+		grouped(
+			core(
+				[target(col("t", "b")), targetAs(countStar(), "n")],
+				[table("app", "t", "t")],
+				undefined
+			),
+			[col("t", "b")]
+		)
+	)
+	return select(
+		keyedSet(
+			[target(col("g", "n"))],
+			[table("app", "s", "s"), derived(groups, "g", false)],
+			and([
+				eq(col("g", "b"), col("s", "w")),
+				...(driver === "key" ? [eq(col("s", "k"), param(1, types.integer))] : [])
+			]),
+			"a read of S joined to T's groups by b"
+		)
+	)
 }
 
 /**
