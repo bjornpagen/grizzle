@@ -1488,7 +1488,7 @@ stored checked, an import read by its name where its canonical relation is store
 
 Every other derived relation is live: it stores nothing, and every query that matches it and every rule over it reads
 its definition. `grizzle generate` records each live one in snapshot.json, under `derived.liveDerived`, with why:
-`notUnitLocal`, naming the condition it lacks (`inPlace`, `unitKey`, `split`, `negation`, `aggregate`, `recursion`,
+`notUnitLocal`, naming the condition it lacks (`unitKey`, `split`, `negation`, `aggregate`, `recursion`,
 `shape`, `hidden`, `noUnit`, `call`, `borrow` or `reference`) and where, or `unrepresentable`, naming why no table could
 hold its rows.
 

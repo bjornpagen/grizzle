@@ -1632,27 +1632,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			mutable: r.mutable,
 			digests: textDigestsOf(declared),
 			inserts: r.inserts,
-			inPlace: this.#inPlace(r, declared, primaryFields),
 			generated: generatedReadsOf(declared),
 			unit: this.owned.unitOf.get(name)?.fields ?? [],
 			determined: this.#determined.get(name) ?? [],
 			level: r.level,
 			loc
 		}
-	}
-
-	/**
-	 * The fields of `r` a write changes in place on a row it keeps (law.ts RelationInfo `inPlace`), its fields `fields`
-	 * and its primary key's `primary`: of a mutable relation, every field outside its primary key; of an immutable one,
-	 * none: a closed member carries copies only of a closed owner's columns (laws/model/plan.ts `#ownerCopies`), which
-	 * never change.
-	 */
-	#inPlace(
-		r: OwnedOrdinary,
-		fields: NonEmptyReadonlyArray<LawField>,
-		primary: NonEmptyReadonlyArray<LawField>
-	): ReadonlyArray<string> {
-		return r.mutable ? fields.flatMap((f) => (primary.includes(f) ? [] : [f.name])) : []
 	}
 
 	/**
@@ -1871,7 +1856,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			keys: [],
 			primaryFields,
 			keyFields: [],
-			mutable: false,
 			digests: noDigests,
 			level: r.level,
 			loc,

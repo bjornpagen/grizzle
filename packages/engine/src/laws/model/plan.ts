@@ -948,26 +948,16 @@ const sideReadsAlike = (side: ResolvedSide): boolean =>
 
 /**
  * Whether a containment's target side can lose, after a source row met it, the fact the row met: some served write
- * deletes a row of its relation or changes in place a field the side reads (law.ts RelationInfo `inPlace`), as every
- * write of a mutable relation but an insert may, and as an immutable family member's accumulated copies of a mutable
- * owner's columns are rewritten. A foreign key into such a target runs PostgreSQL's own RESTRICT check at each such
- * write, the referencing rows read by a query its RI code plans and names `x`, which no advice grizzle carries can name,
- * so its plan, and its pages, are the planner's in every statistics state (a counted-empty table's 10,463 buffers for a
- * read whose bound is 2). A target no write changes meets its foreign key only at a source row's insert or update,
- * PostgreSQL 19's direct probe of the referenced key's index (ri_FastPathCheck), which no planner chooses.
+ * deletes a row of its relation or changes in place a field the side reads, as every write of a mutable relation
+ * (law.ts RelationInfo `mutable`) but an insert may, and no write of an immutable one does: a closed member copies
+ * only a closed owner's columns (`#ownerCopies`). A foreign key into such a target runs PostgreSQL's own RESTRICT
+ * check at each such write, the referencing rows read by a query its RI code plans and names `x`, which no advice
+ * grizzle carries can name, so its plan, and its pages, are the planner's in every statistics state (a counted-empty
+ * table's 10,463 buffers for a read whose bound is 2). A target no write changes meets its foreign key only at a source
+ * row's insert or update, PostgreSQL 19's direct probe of the referenced key's index (ri_FastPathCheck), which no
+ * planner chooses.
  */
-const targetChanges = (to: ResolvedSide): boolean => {
-	const rel = to.rel
-	if (rel.kind !== "relation") {
-		return false
-	}
-	return (
-		rel.mutable ||
-		[...to.terms.map((t) => t.column), ...to.selection.conjuncts.flatMap((c) => c.reads)].some(
-			(f) => rel.inPlace.includes(f.name)
-		)
-	)
-}
+const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" && to.rel.mutable
 
 /**
  * The discharge of the scalar containment `d`, the detail of `law` (`ContainmentDischarge`), from what the schema

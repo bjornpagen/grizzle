@@ -11,8 +11,7 @@
  *   recursion carrying it, so a fact of it is derived from the rows of one unit alone, which every writer of them holds
  *   exclusively, a closed relation's inserts and an open one's updates and deletes alike, and its upkeep there is exact
  *   at READ COMMITTED;
- * - every declared function it calls is immutable throughout, and no field it reads is one grizzle rewrites in place, a
- *   fold's accumulator, so no change of its rows escapes its unit's writes;
+ * - every declared function it calls is immutable throughout, so no change of its rows escapes its unit's writes;
  * - its upkeep costs what the delta that runs it bounds (`deltaBounded`): its unit narrower than its declared unit, its
  *   key wider than the declared unit's, so a write re-derives the stored rows at the keys it touched alone, never the
  *   rest of the unit it borrows, and its definition rooted there (analysis/theory/unit.ts unitRooted), one holder's rows
@@ -547,7 +546,6 @@ const storedRelationOf = (
 				named: identity.derivedKey(a.name, a.ident, k.fields)
 			}))
 		],
-		mutable: false,
 		level,
 		loc: a.loc,
 		unit,

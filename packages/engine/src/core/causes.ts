@@ -205,8 +205,6 @@ export type KeyFault =
  * The conditions of unit-locality (analysis/theory/unit.ts), each a way a query's facts can leave one unit, which a
  * derived relation's definition must meet for the installation to store it (analysis/derived/storage.ts LiveReason
  * `notUnitLocal`):
- * - `inPlace`: it reads a field grizzle rewrites in place on an immutable relation's row it keeps, a fold's
- *   accumulator through its owner axis (ir/law.ts RelationInfo `inPlace`);
  * - `unitKey`: a relation it reads leads its primary key with no fields of the unit's types;
  * - `split`: a match binds a relation's unit fields to other variables than its rule's unit, or to none;
  * - `negation`: a negation, or an existence, is not correlated at the unit;
@@ -223,7 +221,6 @@ export type KeyFault =
  *   containment the schema states, so a later founding there could change its rows at a unit no write touched.
  */
 export type UnitLocalityCondition =
-	| "inPlace"
 	| "unitKey"
 	| "split"
 	| "negation"

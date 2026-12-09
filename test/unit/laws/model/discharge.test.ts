@@ -234,8 +234,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t\t\t"condition" in\n',
-				replacement: '\t\t\t\ttrue ||\n\t\t\t\t"condition" in\n',
+				original: '\t\t\t"condition" in\n',
+				replacement: '\t\t\ttrue ||\n\t\t\t"condition" in\n',
 				why: "A containment over a mutable relation is native, as before, its declared unit unread: the selected containment with B mutable inside the group's unit is native, its law columns, UNIQUE and index restored; its discharge fails."
 			},
 			{
@@ -246,8 +246,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\trel.mutable ||\n",
-				replacement: "\t\tfalse ||\n",
+				original: 'boolean => to.rel.kind === "relation" && to.rel.mutable\n',
+				replacement: 'boolean => to.rel.kind === "relation" && false\n',
 				why: "A mutable target counts as one no write changes, where its rows are deleted and changed in place: the plain containment into a mutable B is its foreign key; its discharge fails."
 			},
 			{
@@ -352,8 +352,8 @@ export const aMigrationChecksAContainmentsRowsOnlyWhereNoPreviousInstallationHel
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\t(all.some((r) => r.mutable) &&",
-				replacement: "\t\t\t(false &&",
+				original: "\t\t\tall.some((r) => r.mutable) &&\n",
+				replacement: "\t\t\tfalse &&\n",
 				why: "A containment over mutable relations of two units is judged, its borrows unread: the native version is judged, so a containment added native is checked over every row as one added judged is; absent then native fails."
 			},
 			{

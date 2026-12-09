@@ -1881,8 +1881,8 @@ const witnessesOf = (
  * fact's unit is the region's, through a row gained at that last occurrence or a row lost at one before it. Otherwise e
  * stood before the transaction at the fields the occurrence reads, F_E among them, in a committed state, where the
  * containment held: a row n0 of N stood with n0[F_N] = e[F_E] = n[F_N], and so at n's values of the fields G the
- * witness names, no field of N `r` reads being changed in place (law.ts RelationInfo `inPlace`, which wholeRule admits
- * none of and N's immutability guard holds against every UPDATE, physical/ddl/immutable.ts):
+ * witness names, no field of N `r` reads being changed in place, N immutable, which its immutability guard holds
+ * against every UPDATE (physical/ddl/immutable.ts):
  *
  * - G = F_N, a key of N among them: N holds at most one row at those values, so the transaction removed n0, which its
  *   delta of the rows N lost holds, at n's values of F_N;
@@ -2252,36 +2252,16 @@ const unitAt = (
 }
 
 /**
- * The first read of `found` at a field an immutable relation's rows change in place (law.ts RelationInfo `inPlace`), if
- * any: grizzle's own rewrites, a fold's accumulator through its owner axis, which no write of the relation itself
- * makes. A mutable relation's every field changes in place by its own writes, which a whole rule and a stored relation
- * read under their unit's exclusive borrow (`wholeRule`, `storedUnit`), each update captured as any write is.
- */
-const inPlaceRead = (
-	found: UnitFound,
-	stored: ReadonlyArray<HolderRelation>
-): { readonly relation: string; readonly column: string } | undefined => {
-	for (const r of found.reads) {
-		const relation = stored.find((s) => s.name === r.relation && !s.mutable)
-		const column = r.columns.find((c) => relation?.inPlace.includes(c) === true)
-		if (column !== undefined) {
-			return { relation: r.relation, column }
-		}
-	}
-	return undefined
-}
-
-/**
  * The whole rule of `law`, whose violation query is `violation`, where it is unit-local (see the header), decided once
- * when the schema compiles: no field it reads one an immutable relation's rows change in place (law.ts RelationInfo
- * `inPlace`), and every stored relation it reads immutable, so every row it reads holds the values it was inserted with
- * until it is deleted, which its immutability guard holds against every UPDATE (physical/ddl/immutable.ts), or, where
- * it reads a mutable one, every relation it reads sitting in one declared unit whose key leads its own, the admission a
- * stored relation's definition passes (`declaredOf`): every write of their rows, a mutable relation's updates and
- * deletes among them, borrows that unit exclusively, so the rows the judge reads at a unit its transaction wrote are
- * that transaction's alone until it commits, and an update of a column the rule reads is captured as any write of its
- * side is (query.ts wholeTouches), the unit written; at the widest unit key its joins allow, its violation restricted
- * to the units a transaction wrote (`restrictToUnits`); none where it is not unit-local, which its probes judge.
+ * when the schema compiles: every stored relation it reads immutable, so every row it reads holds the values it was
+ * inserted with until it is deleted, which its immutability guard holds against every UPDATE
+ * (physical/ddl/immutable.ts), or, where it reads a mutable one, every relation it reads sitting in one declared unit
+ * whose key leads its own, the admission a stored relation's definition passes (`declaredOf`): every write of their
+ * rows, a mutable relation's updates and deletes among them, borrows that unit exclusively, so the rows the judge reads
+ * at a unit its transaction wrote are that transaction's alone until it commits, and an update of a column the rule
+ * reads is captured as any write of its side is (query.ts wholeTouches), the unit written; at the widest unit key its
+ * joins allow, its violation restricted to the units a transaction wrote (`restrictToUnits`); none where it is not
+ * unit-local, which its probes judge.
  */
 export const wholeRule = (
 	law: RuleLaw<LawSide>,
@@ -2302,12 +2282,11 @@ export const wholeRule = (
 			continue
 		}
 		if (
-			inPlaceRead(found, all) !== undefined ||
-			(all.some((r) => r.mutable) &&
-				"condition" in
-					declaredOf(found.unit, headNonEmpty(found.unit.holders).fields, (relation) =>
-						facts.members.get(relation)
-					))
+			all.some((r) => r.mutable) &&
+			"condition" in
+				declaredOf(found.unit, headNonEmpty(found.unit.holders).fields, (relation) =>
+					facts.members.get(relation)
+				)
 		) {
 			return undefined
 		}
@@ -2624,15 +2603,15 @@ export interface UnitFacts {
 
 /**
  * The unit of a stored derived relation's definition, read live (ir/unit.ts StoredUnit), decided once when the schema
- * compiles, by the one walk a whole rule's discharge reads: unit-local, no field it reads one an immutable relation's
- * rows change in place, every relation it reads sitting in one declared unit whose key leads its own (`declaredOf`), so
+ * compiles, by the one walk a whole rule's discharge reads: unit-local, every relation it reads sitting in one declared
+ * unit whose key leads its own (`declaredOf`), so
  * every write of its rows, a mutable relation's updates and deletes among them, is a write of that unit, which the
  * judge borrows exclusively at the written keys before its upkeep at COMMIT reads them (physical/ddl/rules.ts
  * judgeBorrow), every declared function it calls anywhere, its head's among them,
  * immutable throughout (`unfit` names why one is not, none where it is), at the widest unit whose key its head delivers,
  * so its rows at one unit are replaced by that unit's key; or the condition it lacks (core/causes.ts UnitLocality): its
  * unit and its calls first, then, of the narrowest unit, one field wide, the first the walk meets in the definition's
- * order, then its fields changed in place, its head, its declared unit, and last the keys it reads its references at.
+ * order, then its head, its declared unit, and last the keys it reads its references at.
  * A unit the head hides but determines, every outermost rule binding it, is the unit at its width as one it delivers
  * is, hidden (`HiddenUnit`), which its admission stores with the unit's fields beside the head. An immutable function's
  * value at one argument tuple is the same at every state, and a call's Description carries the digest of the whole
@@ -2680,13 +2659,6 @@ export const storedUnit = (
 				return found.lacks
 			}
 			continue
-		}
-		const changing = inPlaceRead(found, all)
-		if (changing !== undefined) {
-			return {
-				condition: "inPlace",
-				detail: `it reads ${changing.relation}.${changing.column}, which grizzle rewrites in place`
-			}
 		}
 		const delivered = found.delivered
 		if (delivered.kind === "at" && new Set(delivered.fields).size < delivered.fields.length) {
@@ -3940,8 +3912,7 @@ const storedReads = (
 							kind: "relation",
 							name: r.name,
 							primaryFields: r.primaryFields,
-							mutable: false,
-							inPlace: []
+							mutable: false
 						}
 					]
 				: []
@@ -3953,4 +3924,4 @@ const storedReads = (
  * stored derived relation, immutable, whose rows only the judge's phase A deletes and inserts, so none changes in place
  * and its primary key leads with its unit's fields (analysis/theory/theory.ts storedRelationOf).
  */
-type HolderRelation = Pick<RelationInfo, "kind" | "name" | "primaryFields" | "mutable" | "inPlace">
+type HolderRelation = Pick<RelationInfo, "kind" | "name" | "primaryFields" | "mutable">

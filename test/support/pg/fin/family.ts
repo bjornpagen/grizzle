@@ -137,8 +137,9 @@ const rewrittenInPlace = (shape: Shape): ReadonlyArray<readonly [string, string]
 
 /**
  * Each shape's schema held to the families model's writes: every field it rewrites in place (rewrittenInPlace) is one
- * the schema changes in place (ir/law.ts RelationInfo `inPlace`), or the seat is refused, naming it, where a write would
- * meet the immutability guard's 42501 instead of the family's laws.
+ * the schema changes in place, a field outside the primary key of a mutable relation (ir/law.ts RelationInfo
+ * `mutable`), or the seat is refused, naming it, where a write would meet the immutability guard's 42501 instead of the
+ * family's laws.
  */
 const heldSchema = (shape: Shape) => {
 	const relations = succeeded(
@@ -146,8 +147,11 @@ const heldSchema = (shape: Shape) => {
 		`the ${shape} family's schema`
 	).derived.schema.relations
 	for (const [relation, field] of rewrittenInPlace(shape)) {
-		const { inPlace } = defined(relations.get(relation), `the ${shape} family's ${relation}`)
-		if (!Arr.contains(inPlace, field)) {
+		const { mutable, primaryFields } = defined(
+			relations.get(relation),
+			`the ${shape} family's ${relation}`
+		)
+		if (!mutable || Arr.some(primaryFields, (f) => f.name === field)) {
 			throw new Error(
 				`the ${shape} family's ${relation}.${field} is rewritten in place, which its schema holds fixed`
 			)

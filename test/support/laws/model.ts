@@ -294,7 +294,8 @@ const reaches = (schema: HostSchema, to: string, from: string): boolean => {
 /**
  * Whether a containment into `target` is judged at COMMIT by its rule's probes, never a native object: its target is
  * mutable, a relation a write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges;
- * an immutable relation's rows change in place at no field, analysis/schema.ts `#inPlace`), whose foreign key
+ * an immutable relation's rows change in place at no field, its immutability guard holding against every UPDATE,
+ * packages/engine/src/physical/ddl/immutable.ts), whose foreign key
  * PostgreSQL would check by its planned RI query, so it installs no foreign key and no UNIQUE or generated column the
  * key would reference; a family's owner axis into its owner among them (#holdingAxis). The first rung of
  * `containmentDischarge`.

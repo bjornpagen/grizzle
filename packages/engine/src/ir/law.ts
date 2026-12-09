@@ -257,7 +257,6 @@ interface StoredRelationOf<
 	readonly primaryFields: NonEmptyReadonlyArray<LawField>
 	/** The handles of each additional candidate key's fields, as `keys` lists them. */
 	readonly keyFields: ReadonlyArray<NonEmptyReadonlyArray<LawField>>
-	readonly mutable: boolean
 	/**
 	 * Each text field of its heading with the field that holds its SHA-256, one per text: an ordinary relation's
 	 * generated digests (`textDigestsOf`), a stored derived relation's carried by lineage (ir/digest-lineage.ts
@@ -287,14 +286,14 @@ export interface RelationInfo extends StoredRelationOf<"relation">, TableRelatio
 	readonly keyNames: NonEmptyReadonlyArray<KeyName>
 	readonly inserts: Inserts
 	/**
-	 * The fields a write changes in place on a row it keeps, in field order, decided once where the checked schema types
-	 * the relation (analysis/schema.ts): a mutable relation's every field outside its primary key, which a put updates;
-	 * an immutable one's none, since a closed member copies only a closed owner's columns. Every field of an immutable
-	 * relation holds the value its row was inserted with: the premise a unit-local
-	 * rule's judge reads the fields it reads under (analysis/theory/unit.ts wholeRule), and what the relation's
-	 * immutability guard holds against every UPDATE, the owner's included (physical/ddl/immutable.ts).
+	 * Whether a write changes its rows in place, as ownership declared it (schema/own.ts): a mutable relation's put
+	 * updates every field outside its primary key; every field of an immutable one holds the value its row was inserted
+	 * with, since a closed member copies only a closed owner's columns (laws/model/plan.ts #ownerCopies), the premise a
+	 * unit-local rule's judge reads the fields it reads under (analysis/theory/unit.ts wholeRule) and what its
+	 * immutability guard holds against every UPDATE, the owner's included (physical/ddl/immutable.ts). Only an ordinary
+	 * relation has one: no write changes a closed relation, and only the judge's phase A writes a stored derived one.
 	 */
-	readonly inPlace: ReadonlyArray<string>
+	readonly mutable: boolean
 	/**
 	 * Its generated fields whose generation determines them, each with the fields it reads, in field order (ir/keys.ts
 	 * GeneratedRead): every generated field but one whose generation reads a float. Decided once where the checked schema

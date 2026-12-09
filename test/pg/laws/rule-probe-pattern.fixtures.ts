@@ -1,14 +1,11 @@
 /** What the properties of rule-probe-pattern.test.ts read: its spaces, models and helpers. */
 
-import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Data, Formatter } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 
 const Tag = str.regex("^[a-z]{1,4}$")
@@ -146,33 +143,17 @@ export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
 	"an update of an immutable Item refused by its guard"
 ]
 
-/** Item's fields a write changes in place under each standing, as the schema decides them (ir/law.ts RelationInfo
- * `inPlace`): the fields its immutability guard leaves free, every other field outside its key held fixed. */
-const inPlaceOf = (standing: Standing): ReadonlyArray<string> =>
-	defined(
-		succeeded(
-			testArtifacts(ruleProbePattern(standing), testCompile),
-			"the rule's schema compiles"
-		).derived.schema.relations.get("Item"),
-		"Item"
-	).inPlace
-
-const IN_PLACE: Readonly<Record<Standing, ReadonlyArray<string>>> = {
-	immutable: inPlaceOf("immutable"),
-	mutable: inPlaceOf("mutable")
-}
-
 /**
  * Whether a write's UPDATE changes a field of a stored Item its standing holds fixed, which its immutability guard
- * refuses (42501) before any rule judges the state: an update of Item 1 to another tag where Item's `tag` is not among
- * the fields its standing changes in place (`IN_PLACE`). An update to the tag it holds changes no field, and one of an
- * absent Item no row.
+ * refuses (42501) before any rule judges the state: an update of Item 1 to another tag where Item is immutable, whose
+ * guard holds every field fixed (physical/ddl/immutable.ts); a mutable Item's put changes every field outside its key
+ * in place, its `tag` among them. An update to the tag it holds changes no field, and one of an absent Item no row.
  */
 export const guarded = (s: Sketch): boolean =>
 	s.write.kind === "update item" &&
 	s.state.item !== undefined &&
 	s.state.item !== s.write.tag &&
-	!Arr.contains(IN_PLACE[s.standing], "tag")
+	s.standing === "immutable"
 
 export class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
 
