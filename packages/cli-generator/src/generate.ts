@@ -103,21 +103,21 @@ export interface GenerateResult {
 }
 
 /** The author config cannot be used. */
-export class ConfigRefused extends Data.TaggedError("ConfigRefused") {
+class ConfigRefused extends Data.TaggedError("ConfigRefused") {
 	override get message(): string {
 		return "the author config cannot be used"
 	}
 }
 
 /** The document is refused, at document scope. */
-export class DocumentRefused extends Data.TaggedError("DocumentRefused") {
+class DocumentRefused extends Data.TaggedError("DocumentRefused") {
 	override get message(): string {
 		return "the document is refused"
 	}
 }
 
 /** `--strict` met a refusal. */
-export class StrictRefused extends Data.TaggedError("StrictRefused") {
+class StrictRefused extends Data.TaggedError("StrictRefused") {
 	override get message(): string {
 		return "--strict met a refusal"
 	}

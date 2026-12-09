@@ -43,7 +43,7 @@ interface GeneratedFile {
 }
 
 /** Two files of the plan are one path, compared folded. */
-export class DuplicatePath extends Data.TaggedError("DuplicatePath") {
+class DuplicatePath extends Data.TaggedError("DuplicatePath") {
 	override get message(): string {
 		return "two files of the plan are one path"
 	}
@@ -59,21 +59,21 @@ export class WriteIo extends Data.TaggedError("WriteIo")<{
 }
 
 /** The output directory exists and is no directory. */
-export class OutputNotDirectory extends Data.TaggedError("OutputNotDirectory") {
+class OutputNotDirectory extends Data.TaggedError("OutputNotDirectory") {
 	override get message(): string {
 		return "the output is no directory"
 	}
 }
 
 /** The output directory is missing, and so is the directory that would hold it. */
-export class OutputParentMissing extends Data.TaggedError("OutputParentMissing") {
+class OutputParentMissing extends Data.TaggedError("OutputParentMissing") {
 	override get message(): string {
 		return "the output directory's parent is missing"
 	}
 }
 
 /** A path passes through a file, or a file of the plan stands where a directory is. */
-export class PathConflict extends Data.TaggedError("PathConflict") {
+class PathConflict extends Data.TaggedError("PathConflict") {
 	override get message(): string {
 		return "a path passes through a file or names a directory"
 	}

@@ -14,28 +14,28 @@ import {
 } from "effect"
 
 /** A non-empty pointer that does not start with `/`. */
-export class MissingLeadingSlash extends Data.TaggedError("MissingLeadingSlash") {
+class MissingLeadingSlash extends Data.TaggedError("MissingLeadingSlash") {
 	override get message(): string {
 		return "a non-empty pointer starts with /"
 	}
 }
 
 /** A `~` not followed by `0` or `1`. */
-export class InvalidEscape extends Data.TaggedError("InvalidEscape") {
+class InvalidEscape extends Data.TaggedError("InvalidEscape") {
 	override get message(): string {
 		return "a ~ is followed by 0 or 1"
 	}
 }
 
 /** A fragment whose percent-encoding does not decode. */
-export class InvalidPercentEscape extends Data.TaggedError("InvalidPercentEscape") {
+class InvalidPercentEscape extends Data.TaggedError("InvalidPercentEscape") {
 	override get message(): string {
 		return "the fragment's percent-encoding does not decode"
 	}
 }
 
 /** A fragment pointer that does not start with `#`. */
-export class MissingHash extends Data.TaggedError("MissingHash") {
+class MissingHash extends Data.TaggedError("MissingHash") {
 	override get message(): string {
 		return "a fragment pointer starts with #"
 	}
