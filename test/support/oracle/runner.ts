@@ -40,7 +40,7 @@ import {
 } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
-import { assembled, cellKindOf, deliveryOf } from "#compiler/codec/delivery.ts"
+import { assembled, cellKindOf, type Delivery, deliveryOf } from "#compiler/codec/delivery.ts"
 import { canonicalTag, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -629,27 +629,64 @@ export const slotValue = (
 	}
 }
 
+/** How a part's output cells travel (codec/delivery.ts deliveryOf): its heading's cells, and a fused attachment's text. */
+const partDelivery = (part: DeliveredPart): Delivery => {
+	const output = statementOutput(part.role, part.heading, part.fused)
+	return deliveryOf([
+		...Arr.map(output.heading, (c) => cellKindOf(c.type)),
+		...Arr.map(output.fused, () => "text" as const)
+	])
+}
+
 /**
  * A part's run as the runtime assembles it (codec/delivery.ts assembled), by the delivery its output's cells take: each
  * text cell as sent, and a bytes value as its hex text, the text PostgreSQL's output function writes for it.
  */
-const partTexts = (part: DeliveredPart, run: ReadonlyArray<RawRow>): ReadonlyArray<RawRow> => {
-	const output = statementOutput(part.role, part.heading, part.fused)
-	const delivery = deliveryOf([
-		...Arr.map(output.heading, (c) => cellKindOf(c.type)),
-		...Arr.map(output.fused, () => "text" as const)
-	])
-	return Arr.map(assembled(delivery, outputRows(run)), (row) =>
+const partTexts = (part: DeliveredPart, run: ReadonlyArray<RawRow>): ReadonlyArray<RawRow> =>
+	Arr.map(assembled(partDelivery(part), outputRows(run)), (row) =>
 		Arr.map(row, (cell) => (typeof cell === "string" ? cell : `\\x${cell.toHex()}`))
 	)
+
+/**
+ * Whether a capture under `bound` reads every row it admits of `program`'s statement: every row, or at most a count of
+ * result rows, which counts delivered rows only where each result row is one, so a bounded program whose part
+ * delivers a bytes column, one result row per chunk of its longest value (codec/delivery.ts Delivery chunked), is
+ * refused before it runs: a capture cut there could drop a delivered row's chunks or an over-delivery's rows and
+ * assemble an answer the reference's.
+ */
+const readable = (
+	program: { readonly roots: StatementRoots<DeliveredPart> },
+	bound: RowBound
+): Result.Result<void, RawCaptureError> => {
+	switch (bound.kind) {
+		case "every":
+			return Result.void
+		case "atMost":
+			return Option.match(
+				Arr.findFirst(
+					labeledStatements(program.roots),
+					(labeled) => partDelivery(labeled.statement).kind === "chunked"
+				),
+				{
+					onNone: () => Result.void,
+					onSome: (labeled) =>
+						Result.fail(
+							new RawCaptureError({
+								reason: `${labeled.label}: a bytes column, delivered a result row per chunk, which a bound of ${bound.rows} result rows does not count as delivered rows`,
+								at: { kind: "result" }
+							})
+						)
+				}
+			)
+	}
 }
 
 /**
  * Each delivered relation of `program`, labeled, and its rows as one execution of the statement of text `text` the
  * program sends delivers them, its placeholders `params`: every cell its text as sent (captureTexts), at most what
- * `bound` reads, the rows divided into its parts' runs as the runtime divides them (adapter/reader/execution.ts
- * partRuns), and each relation's its part's run assembled (partTexts), a relation another's part feeds reading that
- * part's run.
+ * `bound` reads of a program it can read so (readable), the rows divided into its parts' runs as the runtime divides
+ * them (adapter/reader/execution.ts partRuns), and each relation's its part's run assembled (partTexts), a relation
+ * another's part feeds reading that part's run.
  */
 export const sentRows = (
 	session: QueryRunner,
@@ -661,26 +698,32 @@ export const sentRows = (
 	ReadonlyArray<{ readonly labeled: Labeled<DeliveredPart>; readonly rows: ReadonlyArray<RawRow> }>,
 	SqlError | RawCaptureError
 > =>
-	Effect.flatMap(captureTexts(session, text, params, bound), (rows) => {
-		const runs = partRuns(program.parts, outputRows(rows))
-		const out: Array<{
-			readonly labeled: Labeled<DeliveredPart>
-			readonly rows: ReadonlyArray<RawRow>
-		}> = []
-		for (const labeled of labeledStatements(program.roots)) {
-			const run = runs[labeled.statement.answer]
-			if (run === undefined) {
-				return Effect.fail(
-					new RawCaptureError({
-						reason: `${labeled.label}: no part answers ${labeled.statement.answer}`,
-						at: { kind: "result" }
-					})
-				)
+	Effect.flatMap(
+		Effect.andThen(
+			Effect.fromResult(readable(program, bound)),
+			captureTexts(session, text, params, bound)
+		),
+		(rows) => {
+			const runs = partRuns(program.parts, outputRows(rows))
+			const out: Array<{
+				readonly labeled: Labeled<DeliveredPart>
+				readonly rows: ReadonlyArray<RawRow>
+			}> = []
+			for (const labeled of labeledStatements(program.roots)) {
+				const run = runs[labeled.statement.answer]
+				if (run === undefined) {
+					return Effect.fail(
+						new RawCaptureError({
+							reason: `${labeled.label}: no part answers ${labeled.statement.answer}`,
+							at: { kind: "result" }
+						})
+					)
+				}
+				out.push({ labeled, rows: partTexts(labeled.statement, run) })
 			}
-			out.push({ labeled, rows: partTexts(labeled.statement, run) })
+			return Effect.succeed(out)
 		}
-		return Effect.succeed(out)
-	})
+	)
 
 /**
  * `program`, unless a part of it carries a fused attachment, which fails `side` before anything runs: the runner
