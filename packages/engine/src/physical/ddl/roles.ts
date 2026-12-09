@@ -732,22 +732,21 @@ interface WritePlan {
 }
 
 /** Whether a role holds column UPDATE on a head field of its writable entry over a mutable T: only on a free one. A key
- * field is the identity an update matches by, a family's is grizzle's, which a role that writes the family's member
- * holds UPDATE on as its member writer, and a claim-fixed one holds the claim's value in every fact of the world, so the
- * privilege set enforces the world beside the policy's WITH CHECK. */
+ * field is the identity an update matches by, a written one is grizzle's family's, which a role that writes the family's
+ * member holds UPDATE on as its member writer, or the database's, which PostgreSQL computes or the insert stamps, and a
+ * claim-fixed one holds the claim's value in every fact of the world, so the privilege set enforces the world beside the
+ * policy's WITH CHECK. */
 const takesUpdate: Readonly<Record<HeadStanding, boolean>> = {
 	free: true,
-	family: false,
+	written: false,
 	claimFixed: false,
 	keyed: false
 }
 
 /** The fields of the table a query entry writes that its role may update by its write list, which names an open
- * relation alone: each head field that takes UPDATE (`takesUpdate`) and that PostgreSQL does not compute. */
+ * relation alone: each head field that takes UPDATE (`takesUpdate`). */
 const updatableFields = (writable: CheckedEntry): ReadonlyArray<LawField> =>
-	[...writable.head.values()].flatMap((h) =>
-		takesUpdate[h.kind] && h.field.writing.kind !== "generated" ? [h.field] : []
-	)
+	[...writable.head.values()].flatMap((h) => (takesUpdate[h.kind] ? [h.field] : []))
 
 /** What a role's write of one entry holds on the table it writes, in the order a GRANT names them: SELECT and INSERT,
  * then UPDATE and DELETE, which only an entry of the write list holds. */

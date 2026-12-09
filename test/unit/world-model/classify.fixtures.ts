@@ -306,6 +306,7 @@ export const allowedBy = (
 				? ["key-not-determined", "field-not-fixed", "head-term-not-own-field"]
 				: ["field-not-fixed", "head-term-not-own-field"]
 		case "bindingNotVariableOrLiteral":
+		case "fixesWrittenField":
 		case "filterReadsFamily":
 		case "keyHoldsFamily":
 		case "keyHoldsGeneration":

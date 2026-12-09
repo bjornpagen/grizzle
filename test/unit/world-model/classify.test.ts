@@ -27,7 +27,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
-import { writableEntry } from "#compiler/schema/entry.ts"
+import { fixedFields, writableEntry } from "#compiler/schema/entry.ts"
 import { definitionOf } from "#test/support/worlds/execute/describe.ts"
 import { classifyEntry } from "#test/support/worlds/model/host.ts"
 import {
@@ -90,7 +90,7 @@ export const theWritableEntryRuleClassifiesEveryEntryOfTheSmallSpaceAsGrizzlesWr
 								)
 							),
 							fills: Rec.fromEntries(
-								Arr.map(w.fixed, (f) => [f.field, fillOfFixed(f.value)] as const)
+								Arr.map(fixedFields(w), (f) => [f.field, fillOfFixed(f.value)] as const)
 							)
 						},
 						`the rule writes the entry as the analysis does: ${what}`

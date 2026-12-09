@@ -4,7 +4,8 @@
  * every fact, each case's role declared and its write compiled and bound with no PostgreSQL, as db.apply does.
  *
  * The oracle is the box's specification: a role is refused when it is declared exactly when its entry's filter reads a
- * family field, as `filterReadsFamily` naming it; through every other role, an insert and a put of a fact stating the
+ * family field, as `fixesWrittenField` naming it where a literal fixes the count and `filterReadsFamily` where the
+ * filter reads it otherwise; through every other role, an insert and a put of a fact stating the
  * entry's own fields compile and bind, a put being the owner's put in place, which sets the entry's free label alone
  * and never deletes the owner from under its members; a fact stating the count is refused, at bind, as no fact of the
  * entry; and a delete of any fact is refused when it compiles (UnsupportedOperation, at the delete), since a delete of
@@ -60,7 +61,10 @@ export const aFamilysOwnerWrittenThroughAQueryEntryDeclaresExactlyTheRolesWhoseE
 						{
 							kind: "writeUnwritable",
 							entry: name,
-							why: { kind: "filterReadsFamily", field: defined(read, "the field read") }
+							why: {
+								kind: c.filter === "count fixed" ? "fixesWrittenField" : "filterReadsFamily",
+								field: defined(read, "the field read")
+							}
 						}
 					)
 					run.note(`refused when declared: its filter reads ${defined(read, "the field read")}`)

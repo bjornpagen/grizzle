@@ -440,18 +440,7 @@ const checkedEntryOf = (
 		target,
 		head: new Map(
 			[...owned.head].map(([head, h]) => [head, { field: field(h.field), kind: h.kind }] as const)
-		),
-		fixed: owned.fixed.map((f) => {
-			const at = field(f.field)
-			const value = f.value
-			return {
-				field: at,
-				value:
-					value.kind === "literal"
-						? { kind: "literal" as const, value: entryLiteral(value.value, at) }
-						: value
-			}
-		})
+		)
 	}
 	switch (owned.kind) {
 		case "unfiltered":
@@ -460,6 +449,17 @@ const checkedEntryOf = (
 			return {
 				...entry,
 				kind: "filtered",
+				fixed: owned.fixed.map((f) => {
+					const at = field(f.field)
+					const value = f.value
+					return {
+						field: at,
+						value:
+							value.kind === "literal"
+								? { kind: "literal" as const, value: entryLiteral(value.value, at) }
+								: value
+					}
+				}),
 				filter: { ...owned.filter, fields: owned.filter.fields.map(field) }
 			}
 	}

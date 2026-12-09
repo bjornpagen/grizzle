@@ -343,6 +343,7 @@ export type WritabilityReason =
 	| { readonly kind: "noSupplyingOccurrence"; readonly candidates: number }
 	| { readonly kind: "headFieldsShareAField"; readonly fields: ReadonlyArray<string> }
 	| { readonly kind: "fieldNotFixed"; readonly field: string }
+	| { readonly kind: "fixesWrittenField"; readonly field: string }
 	| { readonly kind: "bindingNotVariableOrLiteral"; readonly field: string }
 	| { readonly kind: "filterReadsFamily"; readonly field: string }
 	| { readonly kind: "keyHoldsFamily"; readonly field: string }
@@ -584,6 +585,8 @@ const unwritableText = (reason: WritabilityReason): string => {
 			return `its head fields ${reason.fields.join(", ")} share one field of the written relation`
 		case "fieldNotFixed":
 			return `the written relation's field ${reason.field} is neither in the head nor fixed to a literal or a context field`
+		case "fixesWrittenField":
+			return `the written relation's field ${reason.field} is written by grizzle or the database, never by a write's facts, so neither a literal nor a context field fixes it: leave it out of the occurrence, or bind it to a head variable`
 		case "bindingNotVariableOrLiteral":
 			return `the written relation's field ${reason.field} is bound to neither a variable nor a literal`
 		case "keyHoldsFamily":

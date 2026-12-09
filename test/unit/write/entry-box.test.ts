@@ -134,7 +134,7 @@ export const theWriteFrontEndOverItsSmallBoxBuildsCompilesAndBindsEveryInsertOfT
 			{
 				file: "packages/engine/src/schema/entry.ts",
 				original:
-					'\t\tif (binding === undefined) {\n\t\t\tif (family(target, field)) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn refused(name, { kind: "fieldNotFixed", field })\n\t\t}',
+					'\t\tif (binding === undefined) {\n\t\t\tif (writer === "caller") {\n\t\t\t\treturn refused(name, { kind: "fieldNotFixed", field })\n\t\t\t}\n\t\t\tcontinue\n\t\t}',
 				replacement: "\t\tif (binding === undefined) {\n\t\t\tcontinue\n\t\t}",
 				why: "A field the entry's head leaves unnamed is no longer refused at build, where the model refuses the role (fieldNotFixed)."
 			}

@@ -18,7 +18,7 @@ import type { LawField } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { HostChecks, HostKeyField } from "#compiler/runtime/write/normalize.ts"
 import type { EntryKey, WitnessEntry } from "#compiler/runtime/write/witness.ts"
-import type { WritableEntry } from "#compiler/schema/entry.ts"
+import { fixedFields, type WritableEntry } from "#compiler/schema/entry.ts"
 import type { SlotFacts } from "#compiler/write/frontend/compile.ts"
 
 /** A fill's relation parameter, its declared name: the front end substitutes the sources that fill the fill for it
@@ -36,7 +36,7 @@ const fixedContexts = <Target, F, Literal>(
 	entry: WritableEntry<Target, F, Literal>
 ): ReadonlyMap<string, ContextDesc> => {
 	const out = new Map<string, ContextDesc>()
-	for (const f of entry.fixed) {
+	for (const f of fixedFields(entry)) {
 		if (f.value.kind === "context") {
 			out.set(f.value.context.name, f.value.context)
 		}
@@ -47,7 +47,9 @@ const fixedContexts = <Target, F, Literal>(
 /** The fields of an entry's target it fixes to a claim, which no fact of the entry states: its fill reads each from its
  * context as the statement writes the row, so no row the host fills holds one. */
 export const claimedFields = (entry: CheckedEntry): ReadonlyArray<LawField> =>
-	entry.fixed.filter((f) => f.value.kind === "context").map((f) => f.field)
+	fixedFields(entry)
+		.filter((f) => f.value.kind === "context")
+		.map((f) => f.field)
 
 /** Whether every context an entry's fixed fields read holds a fact under `claims`. */
 export const entryFillable = (entry: CheckedEntry, claims: EntryClaims): boolean =>
@@ -110,7 +112,7 @@ export const fillQuery = (entry: CheckedEntry, input: Heading, loc: SourceLoc): 
 		string,
 		{ readonly context: ContextDesc; readonly bindings: Map<string, string> }
 	>()
-	for (const fixed of entry.fixed) {
+	for (const fixed of fixedFields(entry)) {
 		const value = fixed.value
 		if (value.kind === "literal") {
 			head.push([fixed.field.name, { kind: "literal", value: value.value.desc }])
@@ -182,7 +184,7 @@ export const claimsKeyOf = (membership: ClaimsMembership): EntryKey => ({
  * key (`entryKeyOf`), and each literal-fixed target field with its literal, typed when the entry was checked. */
 const witnessEntry = (entry: CheckedEntry): WitnessEntry => ({
 	...entryKeyOf(entry),
-	fixed: entry.fixed.flatMap((fixed) =>
+	fixed: fixedFields(entry).flatMap((fixed) =>
 		fixed.value.kind === "literal"
 			? [{ field: fixed.field.name, type: fixed.field.type, literal: fixed.value.value.typed }]
 			: []

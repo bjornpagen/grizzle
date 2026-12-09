@@ -17,7 +17,8 @@ import {
 	type RelationDesc,
 	type RuleDesc,
 	type SchemaDesc,
-	type SourceDesc
+	type SourceDesc,
+	type Writing
 } from "#compiler/ir/desc.ts"
 import { queryUses, unnamed } from "#compiler/schema/walk.ts"
 
@@ -40,14 +41,32 @@ export interface FixedField<F, Literal> {
 }
 
 /**
+ * Who writes a field of T, by its writing (ir/desc.ts Writing): its caller, through the facts a write through the entry
+ * states (`caller`); grizzle's family, an owner's count or end or an accumulated copy, which grizzle writes on the host
+ * and no fact states (`family`: drawn, accumulated); or the database, on the insert that adds its row (`database`:
+ * generated, instant, place). A field its caller writes is in the head or fixed; any other is in the head or nowhere,
+ * since neither a literal nor a context's field fills it.
+ */
+type FieldWriter = "caller" | "family" | "database"
+
+const writerOf: Readonly<Record<Writing["kind"], FieldWriter>> = {
+	caller: "caller",
+	drawn: "family",
+	accumulated: "family",
+	generated: "database",
+	instant: "database",
+	place: "database"
+}
+
+/**
  * How an UPDATE in place of T's row stands toward a head field. `keyed`: a field of a key of T, its primary key or a
- * candidate key, the identity an UPDATE matches by and never sets. `family`: outside every key, a field T's family
- * draws, an owner's count or end, which grizzle writes on the host and no fact of the entry states, so no UPDATE through
- * the entry sets it. `claimFixed`: outside every key, its head variable bound by a field of a positive context match of
+ * candidate key, the identity an UPDATE matches by and never sets. `written`: outside every key, a field its caller does
+ * not write (FieldWriter): grizzle's family or the database writes it, and no fact of the entry states it, so no UPDATE
+ * through the entry sets it. `claimFixed`: outside every key, its head variable bound by a field of a positive context match of
  * the rule (`owner: Session.sub`), so every fact of a Db's world holds the claim's value there and no UPDATE sets it; a
  * field bound to the claim only through a join is not. `free`: any other, which an UPDATE in place may set.
  */
-export type HeadStanding = "free" | "family" | "claimFixed" | "keyed"
+export type HeadStanding = "free" | "written" | "claimFixed" | "keyed"
 
 /** A head field of a writable entry: the field of T it writes, as `F` refers to it, and its standing. */
 interface HeadField<F> {
@@ -103,7 +122,7 @@ export interface EntryFilter<F> {
  * T is `Target`, each of its fields `F` and each fixed field's literal `Literal`: ownership's analysis names them and
  * holds each literal as the definition states it (`writableEntry`), and a role's checked schema holds the base's handles
  * for them, each literal typed at its field (analysis/schema.ts CheckedEntry), which every write and the installation
- * read.
+ * read. A fixed field is in the filter, a literal's binding or a context's variable, so only a filtered entry fixes one.
  */
 export type WritableEntry<Target, F, Literal> = {
 	/** The entry's name in its role. */
@@ -112,12 +131,27 @@ export type WritableEntry<Target, F, Literal> = {
 	readonly target: Target
 	/** Each head field of the entry, the field of T it writes and its standing, in the entry's canonical field order. */
 	readonly head: ReadonlyMap<string, HeadField<F>>
-	/** Every field of T outside the head with its fill, in T's canonical field order. */
-	readonly fixed: ReadonlyArray<FixedField<F, Literal>>
 } & (
 	| { readonly kind: "unfiltered" }
-	| { readonly kind: "filtered"; readonly filter: EntryFilter<F> }
+	| {
+			readonly kind: "filtered"
+			/** Every field of T outside the head its caller writes, with its fill, in T's canonical field order. */
+			readonly fixed: ReadonlyArray<FixedField<F, Literal>>
+			readonly filter: EntryFilter<F>
+	  }
 )
+
+/** The fixed fields of a writable entry: a filtered entry's, and none of an unfiltered one, whose filter reads none. */
+export const fixedFields = <Target, F, Literal>(
+	entry: WritableEntry<Target, F, Literal>
+): ReadonlyArray<FixedField<F, Literal>> => {
+	switch (entry.kind) {
+		case "unfiltered":
+			return []
+		case "filtered":
+			return entry.fixed
+	}
+}
 
 export interface WritabilityRefused {
 	readonly entry: string
@@ -183,10 +217,10 @@ const sourceVars = (source: SourceDesc, into: Set<string>): void => {
 	}
 }
 
-/** Whether T's family draws a field of T: an owner's count or end, which grizzle writes on the host. */
+/** Whether T's family writes a field of T: an owner's count or end, or a copy, which grizzle writes on the host. */
 const family = (target: OrdinaryDesc, field: string): boolean => {
-	const writing = target.fields[field]?.writing.kind
-	return writing === "drawn" || writing === "accumulated"
+	const decl = target.fields[field]
+	return decl !== undefined && writerOf[decl.writing.kind] === "family"
 }
 
 /** The variables a rule reads outside its head: its matches, its predicates and its interiors' arms. */
@@ -212,6 +246,18 @@ const ruleVars = (
 		}
 	}
 }
+
+/** Whether T's caller writes a field of T (FieldWriter `caller`). */
+const callerWrites = (target: OrdinaryDesc, field: string): boolean => {
+	const decl = target.fields[field]
+	return decl !== undefined && writerOf[decl.writing.kind] === "caller"
+}
+
+/** A context-bound variable's fill: the context field that binds it, or none for a variable no context binds. */
+const contextFill = (
+	bound: { readonly context: ContextDesc; readonly field: string } | undefined
+): FixedValue<LiteralDesc> | undefined =>
+	bound === undefined ? undefined : { kind: "context", ...bound }
 
 /** The context a match reads, when its source is a context. */
 const contextOf = (source: SourceDesc): ContextDesc | undefined => {
@@ -239,18 +285,32 @@ const contextOf = (source: SourceDesc): ContextDesc | undefined => {
 /** An ordinary relation of the base. */
 type OrdinaryDesc = Extract<RelationDesc, { readonly kind: "relation" }>
 
-/** An occurrence of an ordinary relation that binds every head variable to one of its declared fields. */
+/** A head field of the entry and the variable it is, with the field of T the supplying occurrence binds it to. */
+interface SuppliedHead {
+	readonly head: string
+	readonly variable: string
+	readonly field: string
+}
+
+/**
+ * An occurrence of an ordinary relation that binds every head variable to one of its declared fields: each head field
+ * with the first field of T, in T's canonical field order, its variable is bound to.
+ */
 interface Supplier {
 	readonly at: number
 	readonly match: MatchDesc
 	readonly target: OrdinaryDesc
+	readonly heads: ReadonlyArray<SuppliedHead>
 }
 
-/** Every occurrence of an ordinary relation that binds each head variable to a declared field of its own. */
+/**
+ * Every occurrence of an ordinary relation that binds each head variable to a declared field of its own, `heads` each
+ * head field with its variable, in the entry's field order.
+ */
 const suppliers = (
 	matches: ReadonlyArray<MatchDesc>,
 	relations: ReadonlyMap<string, RelationDesc>,
-	headVars: ReadonlySet<string>
+	heads: ReadonlyArray<{ readonly head: string; readonly variable: string }>
 ): ReadonlyArray<Supplier> =>
 	matches.flatMap((match, at): ReadonlyArray<Supplier> => {
 		const source = match.source
@@ -261,13 +321,18 @@ const suppliers = (
 		if (target?.kind !== "relation") {
 			return []
 		}
-		const bound = new Set<string>()
-		for (const [field, e] of Object.entries(match.bindings)) {
-			if (e.kind === "var" && Object.hasOwn(target.fields, field)) {
-				bound.add(e.var)
+		const bound = new Map<string, string>()
+		for (const field of Object.keys(target.fields).toSorted(compareStrings)) {
+			const e = match.bindings[field]
+			if (e?.kind === "var" && !bound.has(e.var)) {
+				bound.set(e.var, field)
 			}
 		}
-		return [...headVars].every((x) => bound.has(x)) ? [{ at, match, target }] : []
+		const supplied = heads.flatMap(({ head, variable }) => {
+			const field = bound.get(variable)
+			return field === undefined ? [] : [{ head, variable, field }]
+		})
+		return supplied.length === heads.length ? [{ at, match, target, heads: supplied }] : []
 	})
 
 /**
@@ -300,9 +365,10 @@ export const writableEntry = (
 		}
 		headVars.set(term.var, field)
 	}
+	const heads = [...headVars].map(([variable, head]) => ({ head, variable }))
 
 	const relations = relationsOf(base)
-	const candidates = suppliers(arm.matches, relations, new Set(headVars.keys()))
+	const candidates = suppliers(arm.matches, relations, heads)
 	const [supplying] = candidates
 	if (supplying === undefined || candidates.length !== 1) {
 		return refused(name, { kind: "noSupplyingOccurrence", candidates: candidates.length })
@@ -347,62 +413,62 @@ export const writableEntry = (
 		return refused(name, { kind: "keyHoldsGeneration", field: generatedKey })
 	}
 	/**
-	 * Every field of T: written by a head variable, which binds no other field of T, or fixed; one context field may
-	 * fix several. A field T's family draws is in the head or nowhere: the filter below refuses one it reads.
+	 * Every field of T, by who writes it (FieldWriter): written by a head variable, which binds no other field of T, or,
+	 * for a field its caller writes, fixed, one context field fixing several; a field grizzle's family or the database
+	 * writes is in the head or nowhere, never fixed, since no literal or context fills it. The filter below refuses one
+	 * T's family writes that it reads.
 	 */
-	const fields = Object.keys(target.fields).toSorted(compareStrings)
+	const bySupplied = new Map(supplying.heads.map((h) => [h.variable, h.field] as const))
+	const fields = Object.entries(target.fields).toSorted(([a], [b]) => compareStrings(a, b))
 	const fixed: Array<FixedField<string, LiteralDesc>> = []
-	const fieldOfVar = new Map<string, string>()
-	for (const field of fields) {
+	for (const [field, decl] of fields) {
+		const writer = writerOf[decl.writing.kind]
 		const binding = occurrence.bindings[field]
 		if (binding === undefined) {
-			if (family(target, field)) {
-				continue
+			if (writer === "caller") {
+				return refused(name, { kind: "fieldNotFixed", field })
 			}
-			return refused(name, { kind: "fieldNotFixed", field })
-		}
-		if (binding.kind === "literal") {
-			fixed.push({ field, value: { kind: "literal", value: binding.value } })
 			continue
 		}
-		if (binding.kind !== "var") {
+		if (binding.kind !== "var" && binding.kind !== "literal") {
 			return refused(name, { kind: "bindingNotVariableOrLiteral", field })
 		}
-		if (headVars.has(binding.var)) {
-			const bound = fieldOfVar.get(binding.var)
-			if (bound !== undefined) {
-				return refused(name, { kind: "headFieldsShareAField", fields: [bound, field] })
+		const supplied = binding.kind === "var" ? bySupplied.get(binding.var) : undefined
+		if (supplied !== undefined) {
+			if (supplied !== field) {
+				return refused(name, { kind: "headFieldsShareAField", fields: [supplied, field] })
 			}
-			fieldOfVar.set(binding.var, field)
 			continue
 		}
-		const context = contextBound.get(binding.var)
-		if (context === undefined) {
-			if (family(target, field)) {
-				continue
+		const fill: FixedValue<LiteralDesc> | undefined =
+			binding.kind === "literal"
+				? { kind: "literal", value: binding.value }
+				: contextFill(contextBound.get(binding.var))
+		if (fill === undefined) {
+			if (writer === "caller") {
+				return refused(name, { kind: "fieldNotFixed", field })
 			}
-			return refused(name, { kind: "fieldNotFixed", field })
+			continue
 		}
-		fixed.push({ field, value: { kind: "context", ...context } })
+		if (writer !== "caller") {
+			return refused(name, { kind: "fixesWrittenField", field })
+		}
+		fixed.push({ field, value: fill })
 	}
 	/**
-	 * Each head variable is bound to a declared field (suppliers), so it writes one; in the entry's field order, each
-	 * keyed when its field is in a key of T, else family when T's family draws it, else claim-fixed when a context match
+	 * Each head field writes the field of T its supplier binds its variable to, in the entry's field order: keyed when
+	 * that field is in a key of T, else written when its caller does not write it, else claim-fixed when a context match
 	 * binds its variable.
 	 */
 	const head = new Map<string, HeadField<string>>()
-	for (const [x, headField] of [...headVars].toSorted(([, a], [, b]) => compareStrings(a, b))) {
-		const field = fieldOfVar.get(x)
-		if (field === undefined) {
-			return refused(name, { kind: "noSupplyingOccurrence", candidates: 0 })
-		}
+	for (const { head: headField, variable, field } of supplying.heads) {
 		head.set(headField, {
 			field,
 			kind: keyed.has(field)
 				? "keyed"
-				: family(target, field)
-					? "family"
-					: contextBound.has(x)
+				: !callerWrites(target, field)
+					? "written"
+					: contextBound.has(variable)
 						? "claimFixed"
 						: "free"
 		})
@@ -414,10 +480,9 @@ export const writableEntry = (
 	const kept: Record<string, ExprDesc> = {}
 	const heading: Record<string, FieldDesc> = {}
 	const filterFields: Array<string> = []
-	for (const field of fields) {
+	for (const [field, decl] of fields) {
 		const binding = occurrence.bindings[field]
-		const decl = target.fields[field]
-		if (binding === undefined || decl === undefined) {
+		if (binding === undefined) {
 			continue
 		}
 		if (binding.kind === "var" && !read.has(binding.var)) {
@@ -432,7 +497,7 @@ export const writableEntry = (
 	}
 	const filtersNothing = others.length === 0 && arm.where.length === 0 && arm.interiors.length === 0
 	if (filterFields.length === 0 && filtersNothing) {
-		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head, fixed })
+		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head })
 	}
 	const row: ReadonlyArray<MatchDesc> =
 		filterFields.length === 0
