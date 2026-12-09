@@ -106,7 +106,9 @@ export {
 	namedAbove,
 	namedGenerated,
 	namedLaw,
-	namedLaws
+	namedLaws,
+	type RefusalVerdict,
+	refusedBy
 } from "#compiler/runtime/law-entry.ts"
 export type { Advice } from "#compiler/core/advice.ts"
 export type { WriteText } from "#compiler/runtime/write/parted.ts"

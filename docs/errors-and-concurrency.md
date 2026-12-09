@@ -183,6 +183,18 @@ that states it, as grizzle spells it. One rule takes one entry: two declarations
 refused as `MalformedDescription`, and so is `law(...)` of a `mutable` or `race`, which states no rule, of a value that
 declares none, or of a declaration already given one.
 
+The names are types too. `law(...)`'s copy states its name (`LawNamed<N>`), and `LawNameOf<typeof S>` is every name the
+schema's levels declare, at each place above, a listed fragment's and a level below's included. A Db's refusals name
+its own rules by them: a declared entry's `name` is one of its schema's `LawNameOf`, so a comparison with a name no
+level declares fails to compile, and a derived entry's is any text. `namedLaws(refused)`, from
+`@bjornpagen/grizzle/runtime`, lists every rule a refusal names, a refusal by a level above's first, then an `above`
+refusal's own where its `own` is `every`. `refusedBy(refused, name)` says what the refusal says of the Db's own rules of
+that name, the name one of its schema's: `"broken"` where grizzle decided the write broke one (an `every` refusal's, an
+`above` one's own where it judged them, or a `first` refusal of one rule), `"possible"` where it is one of the rules one
+object discharges, at least one of which the write broke (a `some` refusal's, or a `first` one's of several), and
+`"unnamed"` otherwise. `lawIdOf(schema)(rule)`, from `@bjornpagen/grizzle/compile`, is the `id` `lawsOf` lists beside the
+rule a value states, whatever entry it carries; `derivedLaw(rule)` is the rule with the entry grizzle derives.
+
 `lawsOf(schema)`, from `@bjornpagen/grizzle/compile` as `lawsByStatement`, `constraintNamesOf` and `rowEvaluator` are,
 lists every rule the schema states, each once, as `{ law, id }`: `law` exactly as an outcome names
 it, its entry included, so every rule an outcome over the schema names is one of them, and `id` the one a refusal names it by, a refused

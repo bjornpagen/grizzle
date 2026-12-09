@@ -54,7 +54,7 @@ import {
 	type HostRelation,
 	type HostSchema,
 	type HostState,
-	refusedBy,
+	immediateViolations,
 	sameState,
 	sameValues,
 	sortedStateRows,
@@ -548,7 +548,7 @@ type Expected =
 
 const expectedOf = (host: HostSchema, before: HostState, ops: ReadonlyArray<HostOp>): Expected => {
 	const after = transition(host, before, ops)
-	const refused = refusedBy(violations(host, after))
+	const refused = immediateViolations(violations(host, after))
 	return Arr.isReadonlyArrayNonEmpty(refused)
 		? { kind: "refused", violations: refused }
 		: { kind: "applied", state: after, changed: !sameState(host, before, after) }

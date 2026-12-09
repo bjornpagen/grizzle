@@ -1039,7 +1039,7 @@ const orderOf = (schema: HostSchema, ops: ReadonlyArray<HostOp>): StratumOrder =
  * The laws a stratum is refused by, each with the facts its witness may name; none when it commits: the immediate laws
  * its final state breaks, raised at their statements before any deferred law, and otherwise every law it breaks.
  */
-export const refusedBy = (all: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
+export const immediateViolations = (all: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
 	const immediate = Arr.filter(all, (v) => v.immediate)
 	return Arr.isReadonlyArrayNonEmpty(immediate) ? immediate : all
 }
@@ -1059,7 +1059,7 @@ const judgedOps = (schema: HostSchema, state: HostState, ops: ReadonlyArray<Host
 		return { kind: "unorderable", order }
 	}
 	const next = transition(keyedSchema(schema), state, ops)
-	const refused = refusedBy(violations(schema, next))
+	const refused = immediateViolations(violations(schema, next))
 	return Arr.isReadonlyArrayNonEmpty(refused)
 		? { kind: "invariant-rejected", violations: refused }
 		: { kind: "commits", state: next }

@@ -77,6 +77,7 @@ export {
 } from "#compiler/core/identity.ts"
 export { schemaNameOf, wholeSchemaNameOf } from "#compiler/program/names.ts"
 export type { DerivedNamingInput } from "#compiler/schema/relation.ts"
+export type { LawNamed } from "#compiler/core/phantom.ts"
 export { login } from "#compiler/program/workload/login.ts"
 export {
 	insertableNamesOf,
@@ -190,6 +191,7 @@ export type {
 	FragmentsIn,
 	FragmentsOf,
 	KeysOf,
+	LawNameOf,
 	LawsOf,
 	LevelsOf,
 	RelationOf,

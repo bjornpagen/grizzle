@@ -36,6 +36,7 @@ const DICTIONARY_MINTS = [
 	"test/types/api/fields.dictionary.ts",
 	"test/types/api/handle.dictionary.ts",
 	"test/types/api/names.dictionary.ts",
+	"test/types/api/law-names.dictionary.ts",
 	"test/types/api/results.dictionary.ts",
 	"test/types/api/surface.dictionary.ts",
 	"test/types/api/untyped.dictionary.ts",

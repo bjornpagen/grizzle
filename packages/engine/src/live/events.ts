@@ -130,9 +130,9 @@ export type EventPayload = { readonly [member: string]: EventSlot }
  * (CredentialReason); why no session could be had for now (UnavailableReason); and the parameter a pattern refused a
  * value at (core/identity.ts ParamPlace). No CallError holds an event's slot, a row, a key or another CallError.
  */
-export interface ErrorSlotValues {
+export interface ErrorSlotValues<N extends string = string> {
 	readonly text: string
-	readonly refused: BrokenLaws
+	readonly refused: BrokenLaws<N>
 	readonly witness: Witness
 	readonly transientReason: TransientTag
 	readonly credentialReason: CredentialReason
@@ -212,25 +212,28 @@ export type EventPayloadOf<P extends EventPayload, Row, Outcome, Failure> = {
 	readonly [M in keyof P]: EventSlotValues<Row, Outcome, Failure>[P[M]]
 }
 
-/** The members of a CallError's payload, each typed by its slot. */
-export type ErrorPayloadOf<P extends ErrorPayload> = {
-	readonly [M in keyof P]: ErrorSlotValues[P[M]]
+/** The members of a CallError's payload, each typed by its slot, a refusal's own laws named by one of N. */
+export type ErrorPayloadOf<P extends ErrorPayload, N extends string = string> = {
+	readonly [M in keyof P]: ErrorSlotValues<N>[P[M]]
 }
 
 /**
  * The error of kind K: its kind as its `_tag`, so Effect's catchTag selects it (`Effect.catchTag("refused", ...)`), the
- * retry the classification gives it, and its payload.
+ * retry the classification gives it, and its payload: a refusal's own laws' declared entries each named by one of N, the
+ * names the Db's levels declare (types/schema LawNameOf), any text where its type states none.
  */
-export type CallErrorOf<K extends CallErrorKind> = {
+export type CallErrorOf<K extends CallErrorKind, N extends string = string> = {
 	readonly _tag: K
 	readonly retry: (typeof callErrors)[K]["retry"]
-} & ErrorPayloadOf<(typeof callErrors)[K]["payload"]>
+} & ErrorPayloadOf<(typeof callErrors)[K]["payload"], N>
 
-/** The errors of the kinds K, each of its own kind (CallErrorOf). */
-export type CallErrorIn<K extends CallErrorKind> = { readonly [k in K]: CallErrorOf<k> }[K]
+/** The errors of the kinds K, each of its own kind (CallErrorOf), a refusal's own laws named by one of N. */
+export type CallErrorIn<K extends CallErrorKind, N extends string = string> = {
+	readonly [k in K]: CallErrorOf<k, N>
+}[K]
 
-/** Every failure a call ends with (callErrors). */
-export type CallError = CallErrorIn<CallErrorKind>
+/** Every failure a call ends with (callErrors), a refusal's own laws named by one of N. */
+export type CallError<N extends string = string> = CallErrorIn<CallErrorKind, N>
 
 /**
  * The member a runtime value's arm is told by, Effect's `_tag`, on the wire and in the wire's JSON Schema alike: a
@@ -297,8 +300,11 @@ export type FailureSource = keyof typeof failures
 /** The kinds of CallError the sources S read their failures as. */
 export type FailureKind<S extends FailureSource> = (typeof failures)[S][number]
 
-/** The CallErrors the sources S read their failures as. */
-export type FailureOf<S extends FailureSource> = CallErrorIn<FailureKind<S>>
+/** The CallErrors the sources S read their failures as, a refusal's own laws named by one of N. */
+export type FailureOf<S extends FailureSource, N extends string = string> = CallErrorIn<
+	FailureKind<S>,
+	N
+>
 
 /**
  * What a member's answer is, each with the sources of the failures its calls meet (failures): a live read's, its run's
@@ -314,8 +320,11 @@ export const answers = {
 /** The kind of a member's answer (answers). */
 export type AnswerKind = keyof typeof answers
 
-/** The CallErrors a member's calls of the answers A end with. */
-export type AnswerFailure<A extends AnswerKind> = FailureOf<(typeof answers)[A][number]>
+/** The CallErrors a member's calls of the answers A end with, a refusal's own laws named by one of N. */
+export type AnswerFailure<A extends AnswerKind, N extends string = string> = FailureOf<
+	(typeof answers)[A][number],
+	N
+>
 
 /** The sources every call over HTTP meets before its member runs, beside its answer's: its door, then its Db's opening. */
 export const servedSources = [
@@ -381,25 +390,37 @@ export interface ShapeAnswers {
 	readonly write: "change"
 }
 
-/** The CallErrors an answer of shape S ends with: its answers' (AnswerFailure). */
-export type ShapeFailure<S extends Shape> = AnswerFailure<ShapeAnswers[S]>
+/** The CallErrors an answer of shape S ends with: its answers' (AnswerFailure), a refusal's own laws named by one of N. */
+export type ShapeFailure<S extends Shape, N extends string = string> = AnswerFailure<
+	ShapeAnswers[S],
+	N
+>
 
 /**
  * The event `name` of shape S over Row and Outcome: its name as `_tag`, and its payload's members, an error of the
  * kinds the shape's answers end with (ShapeFailure).
  */
-type EventNamed<S extends Shape, Name extends keyof (typeof events)[S], Row, Outcome> = {
+type EventNamed<
+	S extends Shape,
+	Name extends keyof (typeof events)[S],
+	Row,
+	Outcome,
+	N extends string
+> = {
 	readonly _tag: Name
-} & EventPayloadOf<DescribedPayload<S, Name>, Row, Outcome, ShapeFailure<S>>
+} & EventPayloadOf<DescribedPayload<S, Name>, Row, Outcome, ShapeFailure<S, N>>
 
 type DescribedPayload<
 	S extends Shape,
 	Name extends keyof (typeof events)[S]
 > = (typeof events)[S][Name] extends { readonly payload: infer P extends EventPayload } ? P : never
 
-/** Every event of an answer of shape S, over its rows Row and a write's Outcome. */
-export type EventOfShape<S extends Shape, Row, Outcome> = {
-	readonly [Name in keyof (typeof events)[S]]: EventNamed<S, Name, Row, Outcome>
+/**
+ * Every event of an answer of shape S, over its rows Row and a write's Outcome, its error's refusal's own laws named by
+ * one of N.
+ */
+export type EventOfShape<S extends Shape, Row, Outcome, N extends string = string> = {
+	readonly [Name in keyof (typeof events)[S]]: EventNamed<S, Name, Row, Outcome, N>
 }[keyof (typeof events)[S]]
 
 /** The roles of the events a call's value is made of: its items, and the event that makes the value whole. */
@@ -416,7 +437,7 @@ type ValueEventName<S extends Shape> = {
 
 /** The events of an answer of shape S its value is made of (ValueRole), over its rows Row and a write's Outcome. */
 export type ValueEventOfShape<S extends Shape, Row, Outcome> = {
-	readonly [Name in ValueEventName<S>]: EventNamed<S, Name, Row, Outcome>
+	readonly [Name in ValueEventName<S>]: EventNamed<S, Name, Row, Outcome, string>
 }[ValueEventName<S>]
 
 /** A read's events its value is made of: its reset, upserts, removes and ready. */

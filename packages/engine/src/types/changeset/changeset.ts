@@ -2074,7 +2074,8 @@ export type DrawnBy = "clock" | "place" | "call"
 
 /**
  * Which laws an `invariant-rejected` outcome names, each with its identity and the object that refused it (RefusedLaw),
- * and how grizzle decided them. Every list of them leaves the database in one order, its laws' identities in code point
+ * and how grizzle decided them, each own law's declared entry named by one of N, the names the Db's levels declare
+ * (types/schema LawNameOf). Every list of them leaves the database in one order, its laws' identities in code point
  * order, pg_c_utf8's (Bjorn's canonical-order ruling; adapter/witness/classify.ts canonicalRefusal), whatever order
  * PostgreSQL reported or the host judged them in. `every`, `first` and `some` name only laws of the Db's own levels,
  * PostgreSQL having named one of them, and a table's CHECKs are its own levels' CHECKs, whatever a level above installs
@@ -2104,17 +2105,24 @@ export type DrawnBy = "clock" | "place" | "call"
  *   one of them; `unjudged`, nothing is said of them: a refusal at COMMIT, by a foreign key or a rule over a query
  *   above, a row the ChangeSet does not state, or a CHECK the host cannot evaluate there. Only `every` holds `laws`.
  */
-export type BrokenLaws =
-	| { readonly kind: "every" | "first"; readonly laws: readonly [RefusedLaw, ...Array<RefusedLaw>] }
+export type BrokenLaws<N extends string = string> =
+	| {
+			readonly kind: "every" | "first"
+			readonly laws: readonly [RefusedLaw<OwnLaw<N>>, ...Array<RefusedLaw<OwnLaw<N>>>]
+	  }
 	| {
 			readonly kind: "some"
-			readonly laws: readonly [RefusedLaw, RefusedLaw, ...Array<RefusedLaw>]
+			readonly laws: readonly [
+				RefusedLaw<OwnLaw<N>>,
+				RefusedLaw<OwnLaw<N>>,
+				...Array<RefusedLaw<OwnLaw<N>>>
+			]
 	  }
 	| {
 			readonly kind: "above"
 			readonly own: "every"
 			readonly above: readonly [AboveRefusedLaw, ...Array<AboveRefusedLaw>]
-			readonly laws: readonly [RefusedLaw, ...Array<RefusedLaw>]
+			readonly laws: readonly [RefusedLaw<OwnLaw<N>>, ...Array<RefusedLaw<OwnLaw<N>>>]
 	  }
 	| {
 			readonly kind: "above"
@@ -2252,15 +2260,20 @@ export type StatedLaw =
  * - `derived`: the schema's author states none, and grizzle derives both from the law's declaration as its statement
  *   states it (runtime/law-entry.ts derivedEntry): `name` the law as grizzle names it, a check and a domain by their
  *   own names, and `source` the statement that states it, as grizzle spells it.
+ *
+ * N is the names the schema declares (types/schema LawNameOf), which a declared entry's name is one of, so a law read
+ * off a Db's refusal is compared with a name its schema declares alone; a derived entry's name is grizzle's, any text.
  */
-export interface LawEntry {
-	readonly kind: "declared" | "derived"
-	readonly name: string
+export type LawEntry<N extends string = string> =
+	| DeclaredEntry<N>
+	| { readonly kind: "derived"; readonly name: string; readonly source: string }
+
+/** A catalog entry the schema's author declares (LawEntry `declared`), its name one of N. */
+export interface DeclaredEntry<N extends string = string> {
+	readonly kind: "declared"
+	readonly name: N
 	readonly source: string
 }
-
-/** A catalog entry the schema's author declares (LawEntry `declared`). */
-export type DeclaredEntry = LawEntry & { readonly kind: "declared" }
 
 /**
  * What a statement's author states of the catalog entry (types/changeset LawEntry) of the laws it states: the entry,
@@ -2278,7 +2291,7 @@ export type StatedEntry = DeclaredEntry | { readonly kind: "derived" }
  * Every law of a schema S is one of `lawsOf(S)`, with the same entry. A Db over S names these as its own; a law of a
  * level above S, it names as an AboveLaw.
  */
-export type OwnLaw = StatedLaw & { readonly entry: LawEntry }
+export type OwnLaw<N extends string = string> = StatedLaw & { readonly entry: LawEntry<N> }
 
 /**
  * A law as grizzle's artifacts record it, snapshot.json's level laws and a served file's key laws: what it states, with
@@ -2300,5 +2313,8 @@ export interface AboveLaw<L extends RecordedLaw = OwnLaw> {
 	readonly law: L
 }
 
-/** A law an outcome names: one of the Db's own levels' (OwnLaw), or one of a level above them (AboveLaw). */
-export type Law = OwnLaw | AboveLaw
+/**
+ * A law an outcome names: one of the Db's own levels' (OwnLaw), its declared entry named by one of N, or one of a level
+ * above them (AboveLaw).
+ */
+export type Law<N extends string = string> = OwnLaw<N> | AboveLaw

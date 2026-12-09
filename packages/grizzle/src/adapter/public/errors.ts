@@ -20,4 +20,4 @@ export {
 	VerifierUnavailable
 } from "#adapter/errors/failures.ts"
 
-export { derivedLaw, namedLaws } from "#compiler/plan/runtime.ts"
+export { derivedLaw, namedLaws, type RefusalVerdict, refusedBy } from "#compiler/plan/runtime.ts"

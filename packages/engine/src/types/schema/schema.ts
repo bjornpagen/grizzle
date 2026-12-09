@@ -1,4 +1,4 @@
-import type { Built, Phantom, phantom } from "#compiler/core/phantom.ts"
+import type { Built, lawNamed, Phantom, phantom } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { Identical } from "#compiler/types/core/identical.ts"
 import type {
@@ -69,8 +69,9 @@ export interface Schema<
 	Base extends AnySchema = never,
 	Fragments extends AnyFragment = never,
 	Below extends ReadonlyArray<Statement> = StatementsBelow<Base>,
-	SpelledOver = Relations
-> extends Phantom<{ readonly extends: Base; readonly fragments: Fragments }> {
+	SpelledOver = Relations,
+	Laws extends string = never
+> extends Phantom<{ readonly extends: Base; readonly fragments: Fragments; readonly laws: Laws }> {
 	readonly kind: "schema"
 	readonly name: Name
 	readonly relations: Relations
@@ -85,7 +86,11 @@ export interface Schema<
  * fragment reads and writes its relations alone, and is a program of every schema that lists it (LevelsOf). Its
  * relations are held by name and its statements by name read back whole, as a schema holds its own (Schema).
  */
-export interface Fragment<Relations, Named extends ReadonlyArray<Statement>> extends Built {
+export interface Fragment<
+	Relations,
+	Named extends ReadonlyArray<Statement>,
+	Laws extends string = never
+> extends Phantom<{ readonly laws: Laws }> {
 	readonly kind: "fragment"
 	readonly relations: Relations
 	readonly statements: readonly [...StatementsFromNames<Named, Relations>]
@@ -269,6 +274,43 @@ type StatementSpelled<St, Rs, To extends Spelling> = St extends unknown
 	: never
 
 /**
+ * The name law(...) declares at X (LawNamed), read by key: none where it declares none. Each member of a union its own.
+ */
+export type LawNameAt<X> = X extends unknown
+	? typeof lawNamed extends keyof X
+		? Extract<X[typeof lawNamed], string>
+		: never
+	: never
+
+/**
+ * LawNameOf<S>: every name law({ name, source }, declaration) declares for a law of the schema S, at any of its levels or
+ * the fragments they list: a statement's, which each level holds as its builder read it (StatementLawNames), and a
+ * relation's for its primary key and a field's type's or generated field's, read by key where each states it
+ * (LawNamed). The names a refusal's own laws' declared entries carry (types/changeset
+ * LawEntry), so comparing one with a name S does not declare fails to compile; never for a schema that declares none.
+ */
+export type LawNameOf<S extends AnySchema> = StatementLawNames<S> | RelationLawNames<S["relations"]>
+
+/**
+ * The names law(...) declares at the statements of the level S and the levels below it, and of the fragments each
+ * lists, each level's held once where its builder read its statements as written (Schema `laws`, Fragment `laws`).
+ */
+type StatementLawNames<S> =
+	| Stated<PhantomOf<S>, "laws">
+	| Stated<PhantomOf<Stated<PhantomOf<S>, "fragments">>, "laws">
+	| ([Stated<PhantomOf<S>, "extends">] extends [never]
+			? never
+			: StatementLawNames<Stated<PhantomOf<S>, "extends">>)
+
+/** The names law(...) declares at the relations of a record Rs: each relation's own and its fields'. */
+type RelationLawNames<Rs> = {
+	readonly [K in keyof Rs]: LawNameAt<Rs[K]> | FieldLawNames<Stated<Rs[K], "fields">>
+}[keyof Rs]
+
+/** The names law(...) declares at the fields of a record F: each field's type's or generated field's. */
+type FieldLawNames<F> = { readonly [K in keyof F]: LawNameAt<F[K]> }[keyof F]
+
+/**
  * A statement St of the kind Kind spelled, read by key, each part spelled alone and passed to the statement's
  * constructor (Constructed); a family's kinds as FamilySpelledAs spells them. The kind is a parameter of its own, read once,
  * and each test of it a test of a literal. A part that holds no relation, a name, a side's terms, is bound by `infer`
@@ -432,7 +474,8 @@ export type Extension<
 	Base,
 	FragmentsIn<Relations>,
 	Base["statements"],
-	SpelledOver
+	SpelledOver,
+	LawNameAt<Statements[number]>
 >
 
 /**

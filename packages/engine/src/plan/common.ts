@@ -264,7 +264,7 @@ export type {
 	Unevaluated,
 	ValueRefused
 } from "#compiler/types/schema/evaluation.ts"
-export type { AnySchema, LevelsOf } from "#compiler/types/schema/schema.ts"
+export type { AnySchema, LawNameOf, LevelsOf } from "#compiler/types/schema/schema.ts"
 export type { CandidateKey, KeyValues } from "#compiler/types/schema/statements.ts"
 export type {
 	AnyLogin,

@@ -63,7 +63,9 @@ import type {
 	Extension,
 	Fragment,
 	FragmentsIn,
+	LawNameAt,
 	Schema,
+	StatementsBelow,
 	StatementsByName,
 	StatementsReadBack
 } from "#compiler/types/schema/schema.ts"
@@ -784,7 +786,10 @@ const rootSchema = <
 	Declared<Relations>,
 	StatementsByName<Statements, Declared<Relations>>,
 	never,
-	FragmentsIn<Relations>
+	FragmentsIn<Relations>,
+	StatementsBelow<never>,
+	Declared<Relations>,
+	LawNameAt<Statements[number]>
 > => {
 	const admitted = admitSchema(name, relations, statements, extra)
 	const read: StatementsReadBack<Statements, Declared<Relations>> = statements
@@ -990,7 +995,11 @@ export const fragmentBuilder = <
 	relations: Relations,
 	statements: Statements & StatementsReadBack<Statements, Declared<Relations>>,
 	extra: ReadonlyArray<unknown>
-): Fragment<Declared<Relations>, StatementsByName<Statements, Declared<Relations>>> => {
+): Fragment<
+	Declared<Relations>,
+	StatementsByName<Statements, Declared<Relations>>,
+	LawNameAt<Statements[number]>
+> => {
 	const admitted = admitFragment(relations, statements, extra)
 	const read: StatementsReadBack<Statements, Declared<Relations>> = statements
 	return ownValue({

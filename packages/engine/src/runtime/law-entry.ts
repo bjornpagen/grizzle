@@ -182,11 +182,11 @@ export const namedAbove = (above: AboveLaw<RecordedLaw>): AboveLaw =>
  * the refusal's order: an `every`, `first` or `some` refusal's laws; an `above` refusal's laws of the levels above
  * first, then, where its `own` is `every`, its own. How each was decided is the refusal's `kind` (types/changeset
  * BrokenLaws), which this list keeps nothing of: a law of a `some` refusal is one of the laws at least one of which the
- * write broke, never a law it is known to break.
+ * write broke, never a law it is known to break; refusedBy reads that.
  */
-export const namedLaws = (
-	refused: BrokenLaws
-): readonly [RefusedLaw<Law>, ...Array<RefusedLaw<Law>>] => {
+export const namedLaws = <N extends string>(
+	refused: BrokenLaws<N>
+): readonly [RefusedLaw<Law<N>>, ...Array<RefusedLaw<Law<N>>>] => {
 	switch (refused.kind) {
 		case "every":
 		case "first":
@@ -194,5 +194,40 @@ export const namedLaws = (
 			return refused.laws
 		case "above":
 			return refused.own === "every" ? [...refused.above, ...refused.laws] : refused.above
+	}
+}
+
+/**
+ * What a refusal says of one of the Db's own laws (refusedBy): `broken`, the write broke it, which grizzle decided; or
+ * `possible`, it is one of the laws of the object that refused the write, at least one of which the write broke, and
+ * nothing decides which; or `unnamed`, the refusal names it not.
+ */
+export type RefusalVerdict = "broken" | "possible" | "unnamed"
+
+/**
+ * refusedBy(refused, name): what the refusal `refused` says of the Db's own laws named `name`, each law whose entry
+ * carries that name (types/changeset LawEntry), one of the names the Db's levels declare where its schema's type states
+ * them (types/schema LawNameOf), so a name no level declares fails to compile. `broken` where an `every` refusal, an
+ * `above` one whose `own` is `every`, or a `first` one of one law names it: the host judged the row against it, or
+ * PostgreSQL's one rule of the CHECK it tried first is it. `possible` where a `some` refusal, or a `first` one of several
+ * laws, names it: one object discharges them all, and the write broke at least one. `unnamed` otherwise, every `above`
+ * refusal that judged none of the Db's own among them. Laws of the levels above are no law of the Db's own, and are
+ * never read here.
+ */
+export const refusedBy = <N extends string>(
+	refused: BrokenLaws<N>,
+	name: NoInfer<N>
+): RefusalVerdict => {
+	const names = (laws: ReadonlyArray<RefusedLaw<OwnLaw<N>>>): boolean =>
+		laws.some((l) => l.law.entry.name === name)
+	switch (refused.kind) {
+		case "every":
+			return names(refused.laws) ? "broken" : "unnamed"
+		case "first":
+			return names(refused.laws) ? (refused.laws.length === 1 ? "broken" : "possible") : "unnamed"
+		case "some":
+			return names(refused.laws) ? "possible" : "unnamed"
+		case "above":
+			return refused.own === "every" && names(refused.laws) ? "broken" : "unnamed"
 	}
 }

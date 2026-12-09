@@ -3,6 +3,7 @@ import type {
 	FunctionNullInput,
 	FunctionVolatility
 } from "#compiler/core/function.ts"
+import type { LawNamed } from "#compiler/core/phantom.ts"
 import { bodyBuilder, fnBuilder, rowBuilder, rowsBuilder } from "#compiler/schema/function.ts"
 import { lawBuilder } from "#compiler/schema/law-entries.ts"
 import {
@@ -94,12 +95,14 @@ import type {
 	Extended,
 	Fragment,
 	FragmentsIn,
+	LawNameAt,
 	LeastOf,
 	LeastRecord,
 	LeastStated,
 	LevelsOf,
 	MutablesUnder,
 	Schema,
+	StatementsBelow,
 	StatementsByName,
 	StatementsOf,
 	StatementsReadBack,
@@ -462,7 +465,10 @@ const rootSchema = <
 	Declared<Relations>,
 	StatementsByName<Statements, Declared<Relations>>,
 	never,
-	FragmentsIn<Relations>
+	FragmentsIn<Relations>,
+	StatementsBelow<never>,
+	Declared<Relations>,
+	LawNameAt<Statements[number]>
 > => schemaBuilder<Name, Relations, Statements>(name, relations, statements, extra)
 
 /**
@@ -630,8 +636,11 @@ export const fragment = <
 			StatementsWithin<Statements, Declared<Relations>>
 		>,
 	...extra: ReadonlyArray<never>
-): Fragment<Declared<Relations>, StatementsByName<Statements, Declared<Relations>>> =>
-	fragmentBuilder<Relations, Statements>(relations, statements, extra)
+): Fragment<
+	Declared<Relations>,
+	StatementsByName<Statements, Declared<Relations>>,
+	LawNameAt<Statements[number]>
+> => fragmentBuilder<Relations, Statements>(relations, statements, extra)
 
 /**
  * key(side): no two of the side's facts share its terms, UNIQUE NULLS DISTINCT. Over a whole relation and its fields
@@ -915,18 +924,20 @@ export const fold = <
  * relation's primary key's law; a generated(type, term) field's law; a str.regex, str.and or str.bytes type's pattern law
  * at every stored field it types, one entry for the type; and a domain's law. `name` and `source` are any nonempty
  * texts: a catalog's name for the law, say, and the specification section it reads. The entry is no part of the law's
- * identity, so a changed entry is no migration. One law takes one entry.
+ * identity, so a changed entry is no migration. One law takes one entry. Its type states the name (LawNamed), which
+ * the schema's laws are named by (LawNameOf), so a refusal's law is compared with a name its schema declares alone.
  */
 export const law = <
+	const N extends string,
 	const S extends
 		| Exclude<Statement, Mutable<unknown> | Race<unknown>>
 		| AnyRelation
 		| GeneratedField<FieldBase>
 		| FieldBase
 >(
-	entry: { readonly name: string; readonly source: string },
+	entry: { readonly name: N; readonly source: string },
 	declaration: S
-): S => lawBuilder<S>(entry, declaration)
+): S & LawNamed<N> => lawBuilder<S>(entry, declaration)
 
 /** The closed set of monoids a fold combines by: count, sum, or, twos (two planes) and max. */
 export const Monoid: { readonly [M in MonoidName]: MonoidOf<M> } = monoids

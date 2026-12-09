@@ -654,9 +654,22 @@ type Worst<V> = "absent" extends V ? "absent" : "type" extends V ? "type" : "hel
 /** Any mirrors statement, whatever its sides. */
 export type MirrorsBase = Mirrors<unknown, unknown>
 
-/** Every statement is covariant in what it names, so `unknown` there admits every statement of its kind. */
+/**
+ * Any key statement, read by its members: a key's records (Delivering) are its source's, which `unknown` there does not
+ * state, so Key<unknown> holds no key whose type is read member by member, as an intersection's is (a key with the name
+ * law(...) declares beside it, LawNamed).
+ */
+export interface AnyKey {
+	readonly kind: "key"
+	readonly side: unknown
+}
+
+/**
+ * Every statement is covariant in what it names, so `unknown` there admits every statement of its kind; a key is any
+ * key (AnyKey).
+ */
 export type Statement =
-	| Key<unknown>
+	| AnyKey
 	| Mutable<unknown>
 	| Race<unknown>
 	| Check<string, unknown>

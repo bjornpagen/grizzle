@@ -16,7 +16,8 @@ import {
 	on,
 	relation,
 	schema,
-	select
+	select,
+	type Statement
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -181,9 +182,6 @@ const visitHost = (k: Encoding): Rel =>
 /** A point's laws, stated to the host over the law names of its schema. */
 type HostLaws = (laws: LawNames) => ReadonlyArray<HostLaw>
 
-/** A statement of a point's schema. */
-type PointStatement = Parameters<typeof schema>[2][number]
-
 /**
  * One point: its traits, its relations' values by name, its law statements, and the host's relations and laws. Its
  * schema is its relations and statements with the `mutable` statements of the relations its BoxParams declare mutable,
@@ -193,7 +191,7 @@ interface Point {
 	readonly name: string
 	readonly traits: ReadonlyArray<string>
 	readonly values: Readonly<Record<string, AnyRelation & Openable<FieldBase>>>
-	readonly statements: ReadonlyArray<PointStatement>
+	readonly statements: ReadonlyArray<Statement>
 	readonly relations: ReadonlyArray<Rel>
 	readonly laws: HostLaws
 }

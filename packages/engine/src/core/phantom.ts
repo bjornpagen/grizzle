@@ -70,6 +70,18 @@ export interface Languaged<out L> {
 	readonly [language]?: L | undefined
 }
 
+/** The key the name law(...) declares for a declaration's laws rides under: a phantom, as `domain` is. */
+export declare const lawNamed: unique symbol
+
+/**
+ * What a declaration law({ name, source }, declaration) returns states beside it: the name N its laws' catalog entry
+ * declares, which a schema's laws are named by at the type level (types/schema LawNameOf), as its value carries the
+ * entry at run time (schema/law-entries.ts).
+ */
+export interface LawNamed<out N extends string> {
+	readonly [lawNamed]?: N | undefined
+}
+
 /** The key a JavaScript value's stated domain in a head rides under (types/core/phantom.ts Retyped). */
 export declare const retyped: unique symbol
 

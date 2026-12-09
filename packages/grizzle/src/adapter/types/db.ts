@@ -18,9 +18,11 @@ import type {
 import type { AnyChangeSet, BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type {
 	AnyRole,
+	AnySchema,
 	AttestedFactsOf,
 	Clocked,
 	Invariant,
+	LawNameOf,
 	Phantom,
 	ReadsAttested,
 	ReadsToken
@@ -96,8 +98,19 @@ export interface DbOf<R, P> {
  * no handle of another schema's.
  */
 export type WorkloadHandles<R, P> = {
-	readonly [K in keyof P]: MemberHandle<P[K]> & Phantom<{ readonly schema: Invariant<R> }>
+	readonly [K in keyof P]: MemberHandle<P[K], LawNamesOfRole<R>> &
+		Phantom<{ readonly schema: Invariant<R> }>
 }
+
+/**
+ * The names the levels of role R's base declare for their laws (LawNameOf), which a refusal of a call of the Db's names
+ * its own laws by: read by key, any text where R states no base schema.
+ */
+export type LawNamesOfRole<R> = "base" extends keyof R
+	? R["base" & keyof R] extends infer B extends AnySchema
+		? LawNameOf<B>
+		: string
+	: string
 
 /**
  * The calls of a served member of program X, whatever login serves X and whatever role it runs on: exactly `once` and
@@ -114,7 +127,7 @@ export type WorkloadHandles<R, P> = {
  * - `once(input)`: watch taken to `ready`, folded (live/fold.ts): a read's value (ValueOf: its KeyedList, in its
  *   order), or a write's outcome; the CallError that ended it is its error.
  */
-export type MemberHandle<X> = MemberCalls<X> &
+export type MemberHandle<X, N extends string = string> = MemberCalls<X, N> &
 	ExplainOf<X> &
 	Phantom<{ readonly program: Invariant<X> }>
 
@@ -124,14 +137,15 @@ export type MemberHandle<X> = MemberCalls<X> &
  * (live/program.ts InputCheck): its params, its facts and a paged member's window, each refused where the runtime
  * refuses it.
  */
-export type MemberCalls<X> = CallsOf<
+export type MemberCalls<X, N extends string = string> = CallsOf<
 	ServedShape<X>,
 	ServedInput<X>,
 	ServedArrays<X>,
 	ServedParams<X>,
 	KeyRead<X>,
 	ServedValue<X>,
-	EventOfShape<ServedShape<X>, ServedRow<X>, ServedOutcome<X>>
+	EventOfShape<ServedShape<X>, ServedRow<X>, ServedOutcome<X>, N>,
+	N
 >
 
 /**
@@ -142,13 +156,18 @@ export type MemberCalls<X> = CallsOf<
  * the calls are over X's parts alone; and the shape is a parameter of its own, since a tuple of an alias over X,
  * `[ShapeOf<X>] extends [...]`, is a reference the checker resolves later, holding X.
  */
-type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev> = [Sh] extends ["answeredList"]
-	? OnceCall<In, A, Ps, Key, V>
-	: OnceCall<In, A, Ps, Key, V> & WatchCall<In, A, Ps, Key, Ev>
+type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh] extends [
+	"answeredList"
+]
+	? OnceCall<In, A, Ps, Key, V, N>
+	: OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev>
 
-/** A served member's once: its events taken to ready, folded, the value V or the CallError that ended them. */
-interface OnceCall<In, A, Ps, Key extends boolean, V> {
-	once<const I>(input: I & NoInfer<InputCheckOf<I, In, A, Ps, Key>>): Effect.Effect<V, CallError>
+/**
+ * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them, a refusal's
+ * own laws named by one of N.
+ */
+interface OnceCall<In, A, Ps, Key extends boolean, V, N extends string> {
+	once<const I>(input: I & NoInfer<InputCheckOf<I, In, A, Ps, Key>>): Effect.Effect<V, CallError<N>>
 }
 
 /** A served member's watch: its events Ev, a read's live after its ready. */
