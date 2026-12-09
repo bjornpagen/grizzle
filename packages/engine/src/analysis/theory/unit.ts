@@ -1680,9 +1680,10 @@ export interface ContainmentFacts {
  * keys. */
 export interface RegionFacts extends ContainmentFacts {
 	/**
-	 * Each ordinary relation, by name, with its keys over every row: its primary key, then each candidate key a statement
-	 * states of it (ir/law.ts relationKeyNames), each once. A lookup bound at every field of one reads one row at most,
-	 * and one row stands at each of its values at a time.
+	 * Each stored relation, by name, with its keys over every row (ir/law.ts relationKeyNames), each once: an ordinary
+	 * relation's primary key, then each candidate key a statement states of it; a closed relation's key; a stored derived
+	 * relation's primary key, then each other key its definition proves, each a unique index of its table. A lookup bound
+	 * at every field of one reads one row at most, and one row stands at each of its values at a time.
 	 */
 	readonly keys: ReadonlyMap<string, NonEmptyReadonlyArray<NonEmptyReadonlyArray<string>>>
 	/**
@@ -1718,8 +1719,8 @@ export const regionFacts = (
 
 /**
  * The region facts of a schema whose containments are `contained` (`containmentFactsOf`), over `relations`, the theory's,
- * and `members`: each ordinary relation with its keys (RegionFacts `keys`), its primary key, then each candidate key not
- * already held as a set of its fields.
+ * and `members`: each relation with its keys (RegionFacts `keys`), whatever its kind, its primary key, then each other
+ * key not already held as a set of its fields.
  */
 export const regionFactsOf = (
 	contained: ContainmentFacts,
@@ -1728,10 +1729,7 @@ export const regionFactsOf = (
 ): RegionFacts => ({
 	...contained,
 	keys: new Map(
-		[...relations.values()].flatMap((r) => {
-			if (r.kind !== "relation") {
-				return []
-			}
+		[...relations.values()].map((r) => {
 			const [primary, ...others] = relationKeyNames(r)
 			const held: [NonEmptyReadonlyArray<string>, ...Array<NonEmptyReadonlyArray<string>>] = [
 				primary
@@ -1741,7 +1739,7 @@ export const regionFactsOf = (
 					held.push(key)
 				}
 			}
-			return [[r.name, held] as const]
+			return [r.name, held] as const
 		})
 	),
 	members
