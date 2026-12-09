@@ -446,8 +446,31 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
 				kind: "specification",
 				name: "each faithful rewrite admitted, printing as it declares"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/sql/audit.test.ts#aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrintsAsTheRewriteDeclares@small-stack:-:1.8.1.0.0.1.1.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1b73.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"A semi-join of R0's grouped region by a take of R0's rows, LIMIT 2, ordered by a derived table's column whose target is the constant 0: the print pulls the derived tables up and reads the ORDER BY's column as that constant (sql/pull-up.ts), which it leaves out (sql/print.ts queryOrder), so the ORDER BY removed prints as the statement it rewrote, where the rewrite's guard read the item as written, a column, and declared a different print (main a4ee281e, seed 0x2cd38c7d, case 38).",
+					since: "2026-12-08"
+				}
+			],
 			kills: [
+				{
+					file: "test/unit/sql/audit/operators.ts",
+					original:
+						"\t\tArr.some(printed.body.where.query.orderBy, (item) => !isConstant(item.expr))\n",
+					replacement: "\t\tArr.some(q.orderBy, (item) => !isConstant(item.expr))\n",
+					why: "The ORDER BY removal's guard reads a query's items as written, before the print pulls its sub-queries up: a column of a derived table whose target is a constant is a term to it, the print leaves the constant out, and the kept case fails."
+				},
+				{
+					file: "packages/engine/src/sql/print.ts",
+					original:
+						"\t\tif (!isConstant(item.expr)) {\n\t\t\treturn [printOrderItem(item)]\n\t\t}\n",
+					replacement: "\t\tif (!isConstant(item.expr)) {\n\t\t\treturn []\n\t\t}\n",
+					why: "The print leaves a query's ORDER BY terms out as it leaves its constants out: a query's ORDER BY removed prints as the statement it rewrote, and the property fails."
+				},
 				{
 					file: "packages/engine/src/sql/transform.ts",
 					original: "\t\treturn query === c.query ? c : { ...c, query }",

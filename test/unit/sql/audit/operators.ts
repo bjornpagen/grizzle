@@ -41,6 +41,7 @@ import {
 	and,
 	asc,
 	cUtf8Collation,
+	distinctCore,
 	eq,
 	exists,
 	lit,
@@ -57,6 +58,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 import { printType, spellingOf } from "#compiler/sql/print.ts"
+import { pulledUpStatement } from "#compiler/sql/pull-up.ts"
 import type { ScopeEscape } from "#compiler/sql/scope.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 import type { Holes, WildOperator } from "#test/support/kernel/sqlgen.ts"
@@ -2009,6 +2011,24 @@ const lateralRewrite: FaithfulRewrite<"a later derived FROM entry made LATERAL, 
 const isConstant = (e: Expr): boolean =>
 	e.kind === "literal" || (e.kind === "negate" && isConstant(e.expr))
 
+/**
+ * Whether a query's ORDER BY orders by a term as it prints: an item that is no constant once the print has pulled the
+ * query's sub-queries up (sql/pull-up.ts pulledUpStatement), which reads a flattened derived table's column as the
+ * target it names, a constant among them, and then leaves the constant out (sql/print.ts queryOrder). The query is
+ * pulled up as the EXISTS of a statement of its own, where no alias of the statement that holds it pins a sub-query of
+ * it, so it flattens at least as far as there, and an item no constant here, where a constant stays one however far
+ * the flatten reads through, is no constant there.
+ */
+const ordersByTerm = (q: OperandSelect): boolean => {
+	const printed = pulledUpStatement(select(distinctCore([target(lit.bool(true))], [], exists(q))))
+	return (
+		printed.kind === "select" &&
+		printed.body.kind === "core" &&
+		printed.body.where?.kind === "exists" &&
+		Arr.some(printed.body.where.query.orderBy, (item) => !isConstant(item.expr))
+	)
+}
+
 /** The constant a rewrite adds to a query's clause: an integer, which PostgreSQL would read bare as a position. */
 const clauseConstant = lit.int(1, types.integer)
 
@@ -2020,10 +2040,7 @@ const rewriteTable = <const N extends string>(
 const requiredRewriteTable = rewriteTable([
 	cleared("a query ORDER BY's items removed", {
 		...noHoles,
-		select: (q) =>
-			Arr.some(q.orderBy, (item) => !isConstant(item.expr)) && orderWithoutParams(q.orderBy)
-				? [{ ...q, orderBy: [] }]
-				: []
+		select: (q) => (ordersByTerm(q) && orderWithoutParams(q.orderBy) ? [{ ...q, orderBy: [] }] : [])
 	}),
 	{
 		name: "a constant ORDER BY item added, which orders nothing",
