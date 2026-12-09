@@ -42,9 +42,18 @@ type Feature =
 	| "two puts' members each a query of its own"
 	| "an insert beside a share"
 
-/** A carrier a fill statement fills, as a message names it: a share's, of its copies, or a member's, of its relation. */
-const filled = (fill: CarrierFill): string =>
-	fill.kind === "share" ? `share of ${fill.share.copies.length} copies` : `member ${fill.relation}`
+/** A carrier a fill statement fills, as a message names it: a share's, held or not, of its copies, or a member's, of its
+ * relation. */
+const filled = (fill: CarrierFill): string => {
+	switch (fill.kind) {
+		case "share":
+			return `share of ${fill.share.copies.length} copies`
+		case "heldShare":
+			return `held share of ${fill.share.copies.length} copies`
+		case "member":
+			return `member ${fill.relation}`
+	}
+}
 
 export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadOnce =
 	property.exhaust(finite(drawnGen), {
@@ -73,7 +82,7 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 				assert.equal(fills.length, 1, `${name}: the stratum's fill statements`)
 				for (const fill of fills) {
 					const expected: ReadonlyArray<string> = [
-						...(sharing ? ["share of 2 copies"] : []),
+						...(sharing ? ["held share of 2 copies"] : []),
 						"member Mail",
 						...(drawn.post === "none" ? [] : ["member Post"]),
 						...(drawn.insert ? ["member Person"] : [])
@@ -81,13 +90,7 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 					assertThat(
 						Arr.map(fill.fills, filled),
 						multisetOf(expected),
-						`${name}: the carriers the stratum's fill statement fills`
-					)
-					const shares = Arr.flatMap(fill.fills, (f) => (f.kind === "share" ? [f.share] : []))
-					assert.ok(
-						fill.held.length === shares.length &&
-							Arr.every(fill.held, (share, i) => share === shares[i]),
-						`${name}: the fill statement holds every share it fills, ${fill.held.length} of ${shares.length}`
+						`${name}: the carriers the stratum's fill statement fills, every share of them held`
 					)
 				}
 				assert.deepEqual(
@@ -113,16 +116,16 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\t\t\t? [fill.share]\n",
-				replacement: "\t\t\t? []\n",
+				original: '\t\t\t? { ...fill, kind: "heldShare" }\n',
+				replacement: "\t\t\t? fill\n",
 				why: "No share is held: the fill statement fills the share and the members reading copies of it, each member's copy lowered again rather than read from the share's one evaluation, and it holds none of the shares it fills."
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, held: heldShares(fills), fills })\n',
+					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, fills: heldShares(fills) })\n',
 				replacement:
-					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, held: [], fills: [fill] })\n',
+					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, fills: [fill] })\n',
 				why: "Each carrier filled from the stratum's start is a statement of its own: the puts' members, copies of one share, are each re-cast from the share's carrier by a statement of their own, admitStudent's statements 3 and 4, two round trips past the stratum's one fill statement."
 			},
 			{

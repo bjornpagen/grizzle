@@ -221,7 +221,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				Arr.map(input.node.heading, (c) => ({ name: c.name, type: c.type })),
 				nodeRows([input.node], `relation parameter ${input.param}`)
 			)
-			carry(carrier, { kind: "member", node: input.node }, s, castsNothing)
+			carry(carrier, { kind: "node", node: input.node }, s, castsNothing)
 			bound.set(input.param, carrierRows(carrier))
 		}
 		const check = (input: WriteInput, entryCheck: EntryCheck) =>
@@ -260,7 +260,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 					readHeading(action.op, factHeading(fields)),
 					nodeRows([reads.node], "a member")
 				)
-				carry(carrier, { kind: "member", node: reads.node }, s, {
+				carry(carrier, { kind: "node", node: reads.node }, s, {
 					kind: "member",
 					relations: [info.relation.name],
 					stratum: s

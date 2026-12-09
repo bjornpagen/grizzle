@@ -142,8 +142,8 @@ export type PlannedWrite = {
  *   last stratum's where none at or after its own writes, or before the first statement that reads it where one before
  *   does (see `planWrite`), every reader's InputSet of it reading that carrier;
  * - `fill`, one statement filling carriers of the stratum from the state it is in, `fills` (CarrierFill), none of which
- *   reads a carrier the statement fills: each share a later fill of it reads a copy of is `held`, evaluated once as a
- *   MATERIALIZED CTE of the statement, which its own fill and every later one read in its carrier's place
+ *   reads a carrier the statement fills: each share a later fill of it reads a copy of is held (`heldShare`), evaluated
+ *   once as a MATERIALIZED CTE of the statement, which its own fill and every later one read in its carrier's place
  *   (`sequentialSteps`);
  * - a write action's statement;
  * - `single`, a stratum's write actions as one statement over one snapshot (see `planWrite`): each sub-query several of
@@ -164,8 +164,6 @@ export type PlanStep =
 	| {
 			readonly kind: "fill"
 			readonly stratum: StratumAt
-			/** The shares of `fills` a later fill reads a copy of, in fill order, each a CTE of the statement. */
-			readonly held: ReadonlyArray<CarriedShare>
 			readonly fills: NonEmptyReadonlyArray<CarrierFill>
 	  }
 	| PlannedWrite
@@ -239,11 +237,12 @@ export interface MemberFill {
 }
 
 /** A carrier a fill statement fills: a member's (MemberFill), or the carrier of a sub-query several statements of the
- * stratum read, filled from the share's copy, or from the statement's CTE of it where the share is held (PlanStep
- * `fill`). */
+ * stratum read, `share`, filled from the share's copy, or `heldShare`, one a later fill of the statement reads a copy of,
+ * from the statement's CTE of it, which that fill reads in the carrier's place (PlanStep `fill`, `heldShares`). */
 export type CarrierFill =
 	| MemberFill
 	| { readonly kind: "share"; readonly carrier: WriteCarrier; readonly share: CarriedShare }
+	| { readonly kind: "heldShare"; readonly carrier: WriteCarrier; readonly share: CarriedShare }
 
 /**
  * One side of a relation's delta carried out of the one statement that makes it whole, for the read-backs after the
@@ -739,7 +738,6 @@ const familyStepsOf = (
 			{
 				kind: "fill",
 				stratum,
-				held: [],
 				fills: [{ kind: "member", carrier, node, relation: c.relation.name }]
 			},
 			{ kind: "check", stratum, input, check }
@@ -773,16 +771,6 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
 	return false
 }
 
-/** The nodes a fill evaluates: a member's; or the copy of a share its carrier holds and, where it holds the share at
- * its keys, the nodes its key set reads (keys.ts keySetReads), which the fill's statement computes the key set from. */
-const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
-	fill.kind === "member"
-		? [fill.node]
-		: [
-				fill.share.node,
-				...(fill.share.restriction.kind === "keys" ? keySetReads(fill.share.restriction) : [])
-			]
-
 /** The nodes a share's statement evaluates for it: its copy and, where it holds the share at its keys, the nodes its
  * key set reads (keys.ts keySetReads). */
 const shareReads = (share: CarriedShare): ReadonlyArray<RelNode> => [
@@ -790,22 +778,29 @@ const shareReads = (share: CarriedShare): ReadonlyArray<RelNode> => [
 	...(share.restriction.kind === "keys" ? keySetReads(share.restriction) : [])
 ]
 
+/** The nodes a fill evaluates: a member's; or a share's (`shareReads`), which the fill's statement computes its key set
+ * from. */
+const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
+	fill.kind === "member" ? [fill.node] : shareReads(fill.share)
+
 /**
- * The shares a fill statement of `fills`, in their order, holds as MATERIALIZED CTEs of its own (PlanStep `fill`): each a
- * fill after its own reads a copy of, its key set's reads among what it reads (`fillReads`), which that fill could not
- * read from the carrier the statement fills.
+ * The fills `fills` of one statement, in their order, each share the statement holds as a MATERIALIZED CTE of its own
+ * marked held (CarrierFill `heldShare`): each share a fill after its own reads a copy of, its key set's reads among what
+ * it reads (`fillReads`), which that fill could not read from the carrier the statement fills.
  */
-const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedShare> =>
-	fills.flatMap((fill, i) => {
-		if (fill.kind !== "share") {
-			return []
+const heldShares = (
+	fills: NonEmptyReadonlyArray<CarrierFill>
+): NonEmptyReadonlyArray<CarrierFill> =>
+	mapNonEmpty(fills, (fill, i): CarrierFill => {
+		if (fill.kind === "member") {
+			return fill
 		}
 		const copies = new Set(fill.share.copies)
 		return fills
 			.slice(i + 1)
 			.some((later) => fillReads(later).some((node) => readsCarried(node, copies)))
-			? [fill.share]
-			: []
+			? { ...fill, kind: "heldShare" }
+			: fill
 	})
 
 /**
@@ -897,7 +892,7 @@ const sequentialSteps = (
 	const steps: Array<PlanStep> = []
 	const fills = [...shareFills, ...memberFills]
 	if (isNonEmpty(fills)) {
-		steps.push({ kind: "fill", stratum, held: heldShares(fills), fills })
+		steps.push({ kind: "fill", stratum, fills: heldShares(fills) })
 	}
 	const familyPlaced = new Set<FamilyAt>()
 	const familySteps = (upTo: number): ReadonlyArray<PlanStep> =>

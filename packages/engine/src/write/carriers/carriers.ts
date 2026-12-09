@@ -377,7 +377,8 @@ export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
 		: { name: column, type, collation: undefined, generated: undefined }
 
 /**
- * What fills a carrier: a described member's rows, its node lowered through its statement's dispatch; a shared
+ * What fills a carrier: a node's rows, lowered through its statement's dispatch, a described member's, a bound input's
+ * query, or a share's copy its statement holds as a CTE, which that dispatch reads (write/program/compile.ts); a shared
  * sub-query's copy, lowered through `dispatch`, the dispatch of a statement filling the share's carrier
  * (lower/shapes/share/statements.ts StatementSharing filling), so its own copies are lowered, not read from the carrier
  * it fills; or, for a carrier of a relation's facts (`relationCarrier`), the relation's stored facts, or their
@@ -388,7 +389,7 @@ export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
  * position by position.
  */
 export type CarrierSource =
-	| { readonly kind: "member"; readonly node: RelNode }
+	| { readonly kind: "node"; readonly node: RelNode }
 	| { readonly kind: "share"; readonly node: RelNode; readonly dispatch: NodeDispatch }
 	| { readonly kind: "relation"; readonly relation: RelationInfo; readonly names: PhysicalNames }
 	| {
@@ -511,7 +512,7 @@ export const memberRows = (w: WriteContext, heading: Heading, node: RelNode): Se
 
 const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource): Select => {
 	switch (source.kind) {
-		case "member":
+		case "node":
 			return memberRows(w, carrier.heading, source.node)
 		case "share":
 			return memberRows(

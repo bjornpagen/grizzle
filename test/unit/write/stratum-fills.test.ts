@@ -84,9 +84,9 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, held: heldShares(fills), fills })\n',
+					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, fills: heldShares(fills) })\n',
 				replacement:
-					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, held: [], fills: [fill] })\n',
+					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, fills: [fill] })\n',
 				why: "Each carrier filled from the stratum's start is a statement of its own: a member carried beside a put's adds a statement, past the stratum's budget."
 			},
 			{

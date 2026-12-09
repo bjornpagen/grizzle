@@ -1515,7 +1515,7 @@ const optimizedPlacement = (
 					() =>
 						buildFillCarriers(
 							w,
-							[{ carrier, source: { kind: "member", node: input.node } }],
+							[{ carrier, source: { kind: "node", node: input.node } }],
 							() => []
 						),
 					() => ({
@@ -1540,19 +1540,22 @@ const optimizedPlacement = (
 				break
 			}
 			case "fill": {
-				const { fills, held } = step
+				const { fills } = step
 				/** The relations whose types the members' fills cast into, each once. */
 				const relations = [
 					...new Set(fills.flatMap((f) => (f.kind === "member" ? [f.relation] : [])))
 				]
-				const holds = new Set(held)
 				/**
 				 * Each held share evaluated once, a MATERIALIZED CTE of the statement, lowering its own copies rather than
-				 * reading itself, which its own fill and every fill after it read in its carrier's place from now on (plan.ts
-				 * heldShares): its columns in its copy's heading order.
+				 * reading itself, which its own fill and every fill after it read in its carrier's place until the statement
+				 * is built (plan.ts heldShares): its columns in its copy's heading order.
 				 */
 				const leading = (): ReadonlyArray<Cte> =>
-					held.map((share): Cte => {
+					fills.flatMap((f): ReadonlyArray<Cte> => {
+						if (f.kind !== "heldShare") {
+							return []
+						}
+						const { share } = f
 						const heading = share.node.heading.map((c) => ({ name: c.name, type: c.type }))
 						const rows = memberRows(
 							{ ...w, cx: w.cx.withDispatch(sharing.filling(share)) },
@@ -1563,21 +1566,24 @@ const optimizedPlacement = (
 						const name = w.cx.relationAlias(origin)
 						const columns = w.cx.supply.columns(heading.map(() => origin))
 						sharing.carry(share, { kind: "enclosing", name, columns })
-						return { name, materialized: "MATERIALIZED", query: namedQuery(rows, columns) }
+						return [{ name, materialized: "MATERIALIZED", query: namedQuery(rows, columns) }]
 					})
 				/**
-				 * What fills each carrier: a member's node, or a share's copy, which a share no fill after it reads lowers
-				 * itself rather than reading the carrier it fills, and a held share reads from its CTE.
+				 * What fills each carrier: a member's node; a share's copy, which lowers itself rather than reading the carrier
+				 * it fills; a held share's copy, lowered through the statement's dispatch, which reads the statement's CTE of
+				 * it (`leading`).
 				 */
 				const sources = mapNonEmpty(fills, (f): CarrierFilling => {
-					if (f.kind === "member") {
-						return { carrier: f.carrier, source: { kind: "member", node: f.node } }
-					}
-					return {
-						carrier: f.carrier,
-						source: holds.has(f.share)
-							? { kind: "member", node: f.share.node }
-							: { kind: "share", node: f.share.node, dispatch: sharing.filling(f.share) }
+					switch (f.kind) {
+						case "member":
+							return { carrier: f.carrier, source: { kind: "node", node: f.node } }
+						case "share":
+							return {
+								carrier: f.carrier,
+								source: { kind: "share", node: f.share.node, dispatch: sharing.filling(f.share) }
+							}
+						case "heldShare":
+							return { carrier: f.carrier, source: { kind: "node", node: f.share.node } }
 					}
 				})
 				placed(
@@ -1592,13 +1598,18 @@ const optimizedPlacement = (
 					})
 				)
 				for (const f of fills) {
-					if (f.kind === "share") {
-						sharing.carry(f.share, {
-							kind: "carrier",
-							carrier: f.carrier.name,
-							table: f.carrier.declaration.columns,
-							columns: carrierColumns(f.carrier)
-						})
+					switch (f.kind) {
+						case "member":
+							break
+						case "share":
+						case "heldShare":
+							sharing.carry(f.share, {
+								kind: "carrier",
+								carrier: f.carrier.name,
+								table: f.carrier.declaration.columns,
+								columns: carrierColumns(f.carrier)
+							})
+							break
 					}
 				}
 				break
@@ -1616,7 +1627,6 @@ const optimizedPlacement = (
 				const buildParts = (): BuiltParts => {
 					const names = new NameCursor(ownStatement)
 					const shares: Array<SharedPart> = []
-					sharing.clearEvaluations()
 					/** A part of its own, of `width` columns, its query `lower`'s in a statement whose names start past the
 					 * parts before it, at `start`: the CTE every part after it reads it from. */
 					const part = (width: number, lower: (start: NameSupplyStart) => Select) => {
