@@ -10,7 +10,6 @@
  * Runtime-free and browser-safe, as live/wire.ts is: an Option is built and read through the caller's vocabulary
  * (WireOptions), so the engine loads no Effect.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { naturals } from "@bjornpagen/grizzle-text/regex/words"
 import type { Option } from "effect"
@@ -28,7 +27,8 @@ import {
 	servedSources,
 	type Shape,
 	type ShapeAnswers,
-	type Slot,
+	type ErrorSlot,
+	type EventSlot,
 	unavailableCauses,
 	wireTag
 } from "#compiler/live/events.ts"
@@ -643,16 +643,8 @@ const refusedSchema: WireSchema = withGaps(
 	["lawShape"]
 )
 
-/** The schemas of every slot but a CallError's, which a CallError's payload is spelled by. */
-type PayloadSchemas = { readonly [S in Exclude<Slot, "error">]: WireSchema }
-
-/** The schema of a payload member's slot: none is a CallError, which no CallError's payload holds. */
-const payloadSlot = (slot: Slot, schemas: PayloadSchemas): WireSchema => {
-	if (slot === "error") {
-		defect("a CallError's payload holds no CallError")
-	}
-	return schemas[slot]
-}
+/** The schemas of a CallError's slots, which its payload is spelled by (live/events.ts ErrorSlotValues). */
+type ErrorSchemas = { readonly [S in ErrorSlot]: WireSchema }
 
 /** The answer of each read shape (live/events.ts ShapeAnswers): a read's live, an answered one's its own. */
 const readAnswers: { readonly [S in Exclude<Shape, "write">]: ShapeAnswers[S] } = {
@@ -677,7 +669,7 @@ const servedKinds = <L>(member: MemberShape<L>): ReadonlySet<string> =>
  * The JSON Schema of a CallError of the kinds `kinds`: one object per kind (live/events.ts callErrors), in their
  * order, its retry the classification's.
  */
-const errorSchema = (kinds: ReadonlySet<string>, schemas: PayloadSchemas): WireSchema => ({
+const errorSchema = (kinds: ReadonlySet<string>, schemas: ErrorSchemas): WireSchema => ({
 	oneOf: Object.entries(callErrors)
 		.filter(([kind]) => kinds.has(kind))
 		.map(([kind, error]) =>
@@ -686,7 +678,7 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: PayloadSchemas): WireS
 				["retry", { const: error.retry }],
 				...Object.entries(error.payload).map(([member, slot]): readonly [string, WireSchema] => [
 					member,
-					payloadSlot(slot, schemas)
+					schemas[slot]
 				])
 			])
 		)
@@ -732,18 +724,18 @@ const paramPlaceSchema: WireSchema = {
 const noValue: WireSchema = { not: {} }
 
 /**
- * The JSON Schema of each slot's values for one member of a role whose refusals' witness schema is `witness` (its
- * role's witnessSchema, built once for the role) (live/events.ts SlotValues): a read's rows, keys and key fields, or a
- * write's outcome, and the slots every answer may carry, its texts, its refusal's laws and witness and its errors, of
- * exactly the kinds its call over HTTP may end with (servedKinds). A slot no event of the member's shape carries admits
- * no value.
+ * The JSON Schema of each event slot's values for one member of a role whose refusals' witness schema is `witness` (its
+ * role's witnessSchema, built once for the role) (live/events.ts EventSlotValues): a read's rows, keys and key fields,
+ * or a write's outcome, and its errors, of exactly the kinds its call over HTTP may end with (servedKinds), each
+ * spelled by its CallError slots' schemas, its texts, its refusal's laws and witness, its reasons and its place. A slot
+ * no event of the member's shape carries admits no value.
  */
 export const slotSchemas = <L>(
 	member: MemberShape<L>,
 	witness: WireSchema,
 	leaf: (l: L) => WireSchema
-): { readonly [S in Slot]: WireSchema } => {
-	const common = {
+): { readonly [S in EventSlot]: WireSchema } => {
+	const error = errorSchema(servedKinds(member), {
 		text: { type: "string" },
 		refused: refusedSchema,
 		witness,
@@ -751,26 +743,24 @@ export const slotSchemas = <L>(
 		credentialReason: { type: "string", enum: [...credentialReasons] },
 		unavailableReason: unavailableReasonSchema,
 		paramPlace: paramPlaceSchema
-	}
+	})
 	if (member.shape === "write") {
-		const schemas: PayloadSchemas = {
-			...common,
+		return {
 			fields: noValue,
 			row: noValue,
 			key: noValue,
 			after: noValue,
-			outcome: outcomeSchema(member.outcome, leaf)
+			outcome: outcomeSchema(member.outcome, leaf),
+			error
 		}
-		return { ...schemas, error: errorSchema(servedKinds(member), schemas) }
 	}
 	const key = keySchema(member.key, leaf)
-	const schemas: PayloadSchemas = {
-		...common,
+	return {
 		fields: { const: [...member.fields] },
 		row: recordSchema(member.record, leaf),
 		key,
 		after: { anyOf: [key, nullSchema] },
-		outcome: noValue
+		outcome: noValue,
+		error
 	}
-	return { ...schemas, error: errorSchema(servedKinds(member), schemas) }
 }

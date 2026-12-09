@@ -1,9 +1,9 @@
 import type {
 	CallError,
 	events,
+	EventSlot,
+	EventSlotValues,
 	ListEvent,
-	Slot,
-	SlotValues,
 	WriteEvent
 } from "#compiler/live/index.ts"
 import type { WireJson } from "#compiler/plan/runtime.ts"
@@ -11,14 +11,14 @@ import type { WireJson } from "#compiler/plan/runtime.ts"
 /**
  * A call's events as their SSE lines carry them (sse.ts SseEvent): each event's kind names it, and its data holds each
  * member of its payload (live/events.ts events) as JSON, encoded by the slot that types it (live/wire.ts
- * slotEncoders): a row, a key, an outcome and an error by the member's wire, the rest as their slots spell them. Every
+ * slotEncoders): a row, a key, an outcome and an error by the member's wire, and reset's key fields as they are. Every
  * frame's data is typed by its event's payload, so a frame that leaves out a member, or holds one the payload does not,
  * is no frame of it; an event with no payload carries `{}`.
  */
 
-/** Each slot's JSON encoder, as a member's wire builds them (live/wire.ts slotEncoders). */
+/** Each event slot's JSON encoder, as a member's wire builds them (live/codec.ts slotEncoders). */
 export type SlotEncoders = {
-	readonly [S in Slot]: (value: SlotValues<unknown, unknown>[S]) => WireJson
+	readonly [S in EventSlot]: (value: EventSlotValues<unknown, unknown, CallError>[S]) => WireJson
 }
 
 /** The descriptors of each shape's events. */

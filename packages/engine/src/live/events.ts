@@ -106,20 +106,32 @@ export type UnavailableReason =
 	| { readonly _tag: "otherSocketCode"; readonly code: string }
 
 /**
- * What one payload member holds, by the slot that types it: a text; reset's key fields; a row; a key; the key a row
- * follows, null for the first; a write's outcome; a CallError, of the kinds its answer may end with
- * (Failure); a refusal's laws and witness; which concurrent refusal a transient error met (core/errors.ts
- * TransientTag); why a connection was not authenticated (CredentialReason); why no session could be had for now
- * (UnavailableReason); and the parameter a pattern refused a value at (core/identity.ts ParamPlace).
+ * What one member of an event's payload holds, by the slot that types it: reset's key fields; a row; a key; the key a
+ * row follows, null for the first; a write's outcome; and a CallError, of the kinds its answer may end with (Failure).
  */
-export interface SlotValues<Row, Outcome, Failure = CallError> {
-	readonly text: string
+export interface EventSlotValues<Row, Outcome, Failure> {
 	readonly fields: KeyFields
 	readonly row: Row
 	readonly key: RowKey
 	readonly after: RowKey | null
 	readonly outcome: Outcome
 	readonly error: Failure
+}
+
+/** The slots a member of an event's payload is typed by. */
+export type EventSlot = keyof EventSlotValues<unknown, unknown, unknown>
+
+/** An event's payload: each member's name, with the slot that types it. */
+export type EventPayload = { readonly [member: string]: EventSlot }
+
+/**
+ * What one member of a CallError's payload holds, by the slot that types it: a text; a refusal's laws and witness;
+ * which concurrent refusal a transient error met (core/errors.ts TransientTag); why a connection was not authenticated
+ * (CredentialReason); why no session could be had for now (UnavailableReason); and the parameter a pattern refused a
+ * value at (core/identity.ts ParamPlace). No CallError holds an event's slot, a row, a key or another CallError.
+ */
+export interface ErrorSlotValues {
+	readonly text: string
 	readonly refused: BrokenLaws
 	readonly witness: Witness
 	readonly transientReason: TransientTag
@@ -128,11 +140,11 @@ export interface SlotValues<Row, Outcome, Failure = CallError> {
 	readonly paramPlace: ParamPlace
 }
 
-/** The slots a payload member is typed by. */
-export type Slot = keyof SlotValues<unknown, unknown, unknown>
+/** The slots a member of a CallError's payload is typed by. */
+export type ErrorSlot = keyof ErrorSlotValues
 
-/** A payload: each member's name, with the slot that types it. */
-export type Payload = { readonly [member: string]: Slot }
+/** A CallError's payload: each member's name, with the slot that types it. */
+export type ErrorPayload = { readonly [member: string]: ErrorSlot }
 
 /**
  * Whether running the same call again is safe: `safe`, nothing committed and the failure is not the call's own, so the
@@ -189,15 +201,20 @@ export const callErrors = {
 	commitUnknown: { retry: "never", payload: { message: "text" } },
 	failed: { retry: "never", payload: { message: "text" } }
 } as const satisfies {
-	readonly [kind: string]: { readonly retry: Retry; readonly payload: Payload }
+	readonly [kind: string]: { readonly retry: Retry; readonly payload: ErrorPayload }
 }
 
 /** The errors' kinds. */
 export type CallErrorKind = keyof typeof callErrors
 
-/** The members of a payload, each typed by its slot, an error as Failure, the kinds its answer may end with. */
-export type PayloadOf<P extends Payload, Row, Outcome, Failure> = {
-	readonly [M in keyof P]: SlotValues<Row, Outcome, Failure>[P[M]]
+/** The members of an event's payload, each typed by its slot, an error as Failure, the kinds its answer may end with. */
+export type EventPayloadOf<P extends EventPayload, Row, Outcome, Failure> = {
+	readonly [M in keyof P]: EventSlotValues<Row, Outcome, Failure>[P[M]]
+}
+
+/** The members of a CallError's payload, each typed by its slot. */
+export type ErrorPayloadOf<P extends ErrorPayload> = {
+	readonly [M in keyof P]: ErrorSlotValues[P[M]]
 }
 
 /**
@@ -207,7 +224,7 @@ export type PayloadOf<P extends Payload, Row, Outcome, Failure> = {
 export type CallErrorOf<K extends CallErrorKind> = {
 	readonly _tag: K
 	readonly retry: (typeof callErrors)[K]["retry"]
-} & PayloadOf<(typeof callErrors)[K]["payload"], never, never, never>
+} & ErrorPayloadOf<(typeof callErrors)[K]["payload"]>
 
 /** The errors of the kinds K, each of its own kind (CallErrorOf). */
 export type CallErrorIn<K extends CallErrorKind> = { readonly [k in K]: CallErrorOf<k> }[K]
@@ -228,7 +245,7 @@ export const wireTag = "_tag" as const satisfies keyof CallError &
 /** The error of kind `kind` with its payload, its retry the classification's. */
 export const callError = <K extends CallErrorKind>(
 	kind: K,
-	payload: PayloadOf<(typeof callErrors)[K]["payload"], never, never, never>
+	payload: ErrorPayloadOf<(typeof callErrors)[K]["payload"]>
 ): CallErrorOf<K> => ({ _tag: kind, retry: callErrors[kind].retry, ...payload })
 
 /**
@@ -329,7 +346,7 @@ export type Role = "item" | "ready" | "error" | "end"
  */
 export interface EventDescriptor {
 	readonly role: Role
-	readonly payload: Payload
+	readonly payload: EventPayload
 	readonly next?: "end"
 }
 
@@ -373,12 +390,12 @@ export type ShapeFailure<S extends Shape> = AnswerFailure<ShapeAnswers[S]>
  */
 type EventNamed<S extends Shape, Name extends keyof (typeof events)[S], Row, Outcome> = {
 	readonly _tag: Name
-} & PayloadOf<EventPayload<S, Name>, Row, Outcome, ShapeFailure<S>>
+} & EventPayloadOf<DescribedPayload<S, Name>, Row, Outcome, ShapeFailure<S>>
 
-type EventPayload<
+type DescribedPayload<
 	S extends Shape,
 	Name extends keyof (typeof events)[S]
-> = (typeof events)[S][Name] extends { readonly payload: infer P extends Payload } ? P : never
+> = (typeof events)[S][Name] extends { readonly payload: infer P extends EventPayload } ? P : never
 
 /** Every event of an answer of shape S, over its rows Row and a write's Outcome. */
 export type EventOfShape<S extends Shape, Row, Outcome> = {

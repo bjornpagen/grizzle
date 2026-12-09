@@ -26,8 +26,9 @@ import {
 	callError,
 	callErrors,
 	credentialReasons,
-	type Slot,
-	type SlotValues,
+	type ErrorSlot,
+	type EventSlot,
+	type EventSlotValues,
 	type UnavailableCause,
 	type UnavailableReason,
 	unavailableCauses,
@@ -901,16 +902,20 @@ const readOf = (wire: MemberWire): Exclude<MemberWire, { readonly shape: "write"
 	return wire
 }
 
-/** One slot's encoder (live/events.ts SlotValues). */
-type SlotEncoders = { readonly [S in Slot]: (value: SlotValues<unknown, unknown>[S]) => WireJson }
+/** One event slot's encoder (live/events.ts EventSlotValues). */
+type SlotEncoders = {
+	readonly [S in EventSlot]: (value: EventSlotValues<unknown, unknown, CallError>[S]) => WireJson
+}
 
-/** One slot's decoder (live/events.ts SlotValues). */
-type SlotDecoders = { readonly [S in Slot]: (json: WireJson) => SlotValues<unknown, unknown>[S] }
+/** One event slot's decoder (live/events.ts EventSlotValues). */
+type SlotDecoders = {
+	readonly [S in EventSlot]: (json: WireJson) => EventSlotValues<unknown, unknown, CallError>[S]
+}
 
 /** The JSON of a payload member of a CallError, by its slot: a text, a refusal's laws or its witness. */
 const encodeErrorMember = (
 	witness: RoleWitness<WireScalar>,
-	slot: Slot,
+	slot: ErrorSlot,
 	value: unknown,
 	options: WireOptions
 ): WireJson => {
@@ -938,13 +943,6 @@ const encodeErrorMember = (
 			return encodeUnavailableReason(value)
 		case "paramPlace":
 			return encodeParamPlace(value)
-		case "fields":
-		case "row":
-		case "key":
-		case "after":
-		case "outcome":
-		case "error":
-			defect("a CallError's payload holds texts, laws, a witness, a reason and a place alone")
 	}
 }
 
@@ -1045,27 +1043,20 @@ const encodeError = (
 }
 
 /**
- * Each slot's encoder for one member's events (live/events.ts SlotValues), the member of a role whose refusals name
- * `witness`: the server's frames walk an event's payload and encode each member by its slot's.
+ * Each event slot's encoder for one member's events (live/events.ts EventSlotValues), the member of a role whose
+ * refusals name `witness`: the server's frames walk an event's payload and encode each member by its slot's.
  */
 export const slotEncoders = (
 	wire: MemberWire,
 	witness: RoleWitness<WireScalar>,
 	options: WireOptions
 ): SlotEncoders => ({
-	text: (value) => value,
 	fields: (value) => [...value],
 	row: (value) => encodeRecord(readOf(wire).record, value, options),
 	key: (value) => encodeKey(readOf(wire).key, value),
 	after: (value) => (value === null ? null : encodeKey(readOf(wire).key, value)),
 	outcome: (value) => encodeOutcome(wire, value, options),
-	error: (value) => encodeError(witness, value, options),
-	refused: (value) => plainJson(value),
-	witness: (value) => encodeWitness(witness, value, options),
-	transientReason: (value) => value,
-	credentialReason: (value) => value,
-	unavailableReason: encodeUnavailableReason,
-	paramPlace: encodeParamPlace
+	error: (value) => encodeError(witness, value, options)
 })
 
 /** A CallError's message from the server's own JSON. */
@@ -1138,25 +1129,18 @@ const decodeError = (
 }
 
 /**
- * Each slot's decoder for one member's events, the member of a role whose refusals name `witness`, the client's: each
- * payload member of a frame from the server's own JSON, trusted.
+ * Each event slot's decoder for one member's events, the member of a role whose refusals name `witness`, the client's:
+ * each payload member of a frame from the server's own JSON, trusted.
  */
 export const slotDecoders = (
 	wire: MemberWire,
 	witness: RoleWitness<WireScalar>,
 	options: WireOptions
 ): SlotDecoders => ({
-	text: trustedString,
 	fields: (json): KeyFields => trustedArray(json).map(trustedString),
 	row: (json) => decodeRecord(readOf(wire).record, json, options),
 	key: (json) => decodeKey(readOf(wire).key, json),
 	after: (json) => (json === null ? null : decodeKey(readOf(wire).key, json)),
 	outcome: (json) => decodeOutcome(wire, json, options),
-	error: (json) => decodeError(witness, json, options),
-	refused: (json) => trusted<BrokenLaws>(json),
-	witness: (json) => decodeWitness(witness, json, options),
-	transientReason: (json) => trusted<TransientTag>(trustedString(json)),
-	credentialReason: (json) => trusted<CredentialReason>(trustedString(json)),
-	unavailableReason: decodeUnavailableReason,
-	paramPlace: decodeParamPlace
+	error: (json) => decodeError(witness, json, options)
 })
