@@ -383,9 +383,9 @@ export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKe
 				why: "A child whose correlation holds a key of a relation it reads beside a match no key prefix binds is derived whole: its key's binding is a hash join's outside it, and the lookup of its text alone is refused."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t\t\t\t\tnew Set(constant),\n",
-				replacement: "\t\t\t\t\t\tnew Set(),\n",
+				file: "packages/engine/src/ir/unit-bound.ts",
+				original: "\t\t\t\t\t\tconstant: new Set(constant),\n",
+				replacement: "\t\t\t\t\t\tconstant: new Set(),\n",
 				why: "A key held by the parent's field beside a literal reads as held by no constant: U's (k, g) at k alone holds none, the child is derived whole beside O, and the lookup of U's text is refused."
 			},
 			{
@@ -408,9 +408,9 @@ export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKe
 				why: "A text whose relation declares its digest reads as undigested: the child is read per key, where derived whole it seeks the text's digest for every parent at once, the binding owing it wherever the text is bound by equality."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t\t\t\t\tnew Set([...constant, ...equated.map((b) => b.column)])\n",
-				replacement: "\t\t\t\t\t\tnew Set(constant)\n",
+				file: "packages/engine/src/ir/unit-bound.ts",
+				original: "\t\t\t\t\t\tfixed: new Set([...constant, ...equated.map((b) => b.column)])\n",
+				replacement: "\t\t\t\t\t\tfixed: new Set(constant)\n",
 				why: "A text bound to a keyed match's text reads as bound by no equality: the child is derived whole, its relation joined to S at the text alone, and the lookup of the text is refused."
 			}
 		]

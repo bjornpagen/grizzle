@@ -45,7 +45,13 @@ import {
 	type HeadingColumn
 } from "#compiler/ir/rel.ts"
 import { baseOf, fewValued, type ScalarType, textBoundsOf, textOf } from "#compiler/ir/scalar.ts"
-import { closedUnder, coversUnit, unitBound } from "#compiler/ir/unit-bound.ts"
+import {
+	closedUnder,
+	coversUnit,
+	type HeldRead,
+	passageOf,
+	unitBound
+} from "#compiler/ir/unit-bound.ts"
 import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
@@ -1241,20 +1247,15 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
 }
 
 /**
- * Whether a read of a stored relation can be stated only at each value of its `bound` fields: they hold one of its
- * declared keys wholly (keyCovered) beside its `constant` fields, which alone hold none, and one of `fixed`, the fields
- * it holds equal to a value or to another match's field apart from the bound ones, is a text of no byte bound and no
- * digest (`undigested`). Read at every value of the bound fields at once, it looks that text up beside no key, which
- * no B-tree entry holds and the index engine refuses (physical/indexes/engine.ts refusedUndigested, docs/limits.md
- * "Keys and indexes"); at each, it seeks the key's one row and rechecks the text there. A read whose texts are bounded
- * or sought by their digests is stated at every value at once all the same.
+ * Whether a read of a stored relation (ir/unit-bound.ts HeldRead) can be stated only at each value of its `bound`
+ * fields: they hold one of its declared keys wholly (keyCovered) beside its `constant` fields, which alone hold none,
+ * and one of its `fixed` fields, held equal to a value or to another match's field apart from the bound ones, is a text
+ * of no byte bound and no digest (`undigested`). Read at every value of the bound fields at once, it looks that text up
+ * beside no key, which no B-tree entry holds and the index engine refuses (physical/indexes/engine.ts
+ * refusedUndigested, docs/limits.md "Keys and indexes"); at each, it seeks the key's one row and rechecks the text
+ * there. A read whose texts are bounded or sought by their digests is stated at every value at once all the same.
  */
-const keyHeldAt = (
-	base: NodeOf<"Base">,
-	bound: ReadonlySet<string>,
-	constant: ReadonlySet<string>,
-	fixed: ReadonlySet<string>
-): boolean =>
+const keyHeldAt = ({ base, bound, constant, fixed }: HeldRead): boolean =>
 	keyCovered(base, closedUnder(base, bound, constant)) &&
 	!keyCovered(base, closedUnder(base, new Set(), constant)) &&
 	base.heading.some((c) => fixed.has(c.name) && undigested(base, c))
@@ -1279,81 +1280,14 @@ const undigested = (base: NodeOf<"Base">, field: HeadingColumn): boolean =>
 
 /**
  * Whether `node` can be stated only at each value of `columns` because some stored relation its rows read can
- * (`keyHeldAt`), as ir/unit-bound.ts unitBound holds a key at its unit: some arm of a union's; a projection's, a
- * filter's, a step's input at the columns it keeps; a fold's input at its grouping keys among them; an existence test's
- * left side; an attachment's parent; a region's occurrence of a stored relation, bound at its bindings in the classes the
- * columns bind, fixed at its constants and at each other binding a class shares with another. A stored relation read
- * alone fixes nothing beside the columns. A read of `node` at one value of them seeks that relation's row by its key and
- * rechecks the text on it, where a read of every value at once is refused.
+ * (`keyHeldAt`), through its kind's passage (ir/unit-bound.ts passageOf), as unitBound holds a key at its unit: a stored
+ * relation it reads itself, at the fields the columns fix, or some input it reads them through, some arm of a union's.
+ * A read of `node` at one value of them seeks that relation's row by its key and rechecks the text on it, where a read
+ * of every value at once is refused.
  */
 const keyHeld = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
-	switch (node.kind) {
-		case "Union":
-			return unionArms(node.groups).some((arm) => keyHeld(arm, columns))
-		case "ProjectSet":
-			return keyHeld(
-				node.input,
-				columns.flatMap((c) => {
-					const e = node.out.find((o) => o.name === c)?.expr
-					return e?.kind === "column" && e.column.node === node.input.id ? [e.column.name] : []
-				})
-			)
-		case "Group":
-			return keyHeld(
-				node.input,
-				columns.filter((c) => node.keys.includes(c))
-			)
-		case "Step":
-		case "Filter":
-			return keyHeld(node.input, columns)
-		case "SemiJoin":
-		case "AntiJoin":
-			return keyHeld(node.left, columns)
-		case "Attach":
-			return keyHeld(node.parent, columns)
-		case "MatchRegion": {
-			const classOf = regionVarClasses(node)
-			const held = new Set(
-				columns.flatMap((c) => node.vars.filter((v) => v.name === c).map((v) => classOf(v)))
-			)
-			const bindings = node.occurrences.flatMap((o) => o.bindings)
-			return node.occurrences.some((o) => {
-				const constant = o.constants.map((c) => c.column)
-				const equated = o.bindings.filter(
-					(b) =>
-						!held.has(classOf(b.var)) &&
-						bindings.some((c) => c !== b && classOf(c.var) === classOf(b.var))
-				)
-				return (
-					o.source.kind === "Base" &&
-					keyHeldAt(
-						o.source,
-						new Set(o.bindings.flatMap((b) => (held.has(classOf(b.var)) ? [b.column] : []))),
-						new Set(constant),
-						new Set([...constant, ...equated.map((b) => b.column)])
-					)
-				)
-			})
-		}
-		case "ApproximateNearest":
-		case "Base":
-		case "Call":
-		case "Closed":
-		case "Context":
-		case "Delta":
-		case "Difference":
-		case "Forbid":
-		case "InputSet":
-		case "Intersect":
-		case "OrderedResult":
-		case "OrderedSetAggregate":
-		case "Produce":
-		case "Recursive":
-		case "SelfRef":
-		case "Take":
-		case "Window":
-			return false
-	}
+	const { held, through } = passageOf(node, columns)
+	return held.some(keyHeldAt) || through.some((t) => keyHeld(t.node, t.columns))
 }
 
 /** Each node's restriction by the statement's own values (restrictedByValues), for as long as the node lives. */
