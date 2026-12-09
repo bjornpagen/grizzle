@@ -94,6 +94,8 @@ Call `tests-oracle.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ACCEPTED** (S-TEST, small, P4). RunnerSide is Lowering | ReferenceSide distinguished by 'reference' in side over a boolean sentinel (test/support/oracle/runner.ts:186-195), an unsound structural predicate. Tag both arms with kind and switch on it; the sixteen or so Lowering literals in the suites gain the tag. At `test/support/oracle/runner.ts:195`.
 
+> **Status:** fixed fc144986 — Lowering and the reference side carry kind ("lowering", "reference"), activeCase switches on it, and every Lowering literal states its kind; isReference and the reference: true sentinel are deleted.
+
 5. **`LoweringInput` exposes runtime `facts` and argument values to compile-time query lowerings (`test/support/oracle/runner.ts`: `LoweringInput`, `conservativeProgram`)**
    - **Why it matters:** `LoweringInput` passes `{ readonly case: QueryCase; readonly names: PhysicalNames }` to `Lowering.lower`, handing every compiler lowering the database's stored rows (`c.facts`) and runtime parameter values, and forcing each lowering to recompute `genParamDecls(c.query)`. By SKILL.md Insight 8 ("A type signature is an enforced specification" / Wadler's parametricity), a lowering's signature should make fact- or argument-dependent compilation unrepresentable and statically prove that a program compiled once is valid across both the first reading and the restored second reading.
    - **Concrete change:** Restrict `LoweringInput` to compile-time artifacts only:
