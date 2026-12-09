@@ -64,7 +64,8 @@ export interface LawField extends HeadingColumn {
 	/** The descriptor ownership owned it with, which its type is typed from. */
 	readonly desc: FieldDesc
 	readonly column: ColumnIdent
-	/** Its position in its relation's fields and heading, the order a closed relation's facts hold their values in. */
+	/** Its index in its relation's `fields`, their declared order, the order a closed relation's facts hold their values
+	 * in and its `values` are indexed by: never its place in `heading`, whose order is canonical. */
 	readonly position: number
 	/** How the field is written. */
 	readonly writing: FieldWriting
@@ -693,15 +694,23 @@ export interface LawIndexRequest {
 		| { readonly kind: "enforcement"; readonly of: string }
 }
 
-/** The fields of native columns when every one is a field, which a declared key's columns are; undefined when one is
- * a law column. */
-export const plainFields = (
-	columns: ReadonlyArray<
-		{ readonly kind: "field"; readonly field: LawField } | { readonly kind: "law" }
-	>
-): NonEmptyReadonlyArray<LawField> | undefined => {
-	const fields = columns.flatMap((c) => (c.kind === "field" ? [c.field] : []))
-	return isNonEmpty(fields) && fields.length === columns.length ? fields : undefined
+/** The fields of native columns, in their order, when every one is a field, which a declared key's columns are;
+ * undefined when one is a law column. */
+export const plainFields = <F extends LawField>(
+	columns: NonEmptyReadonlyArray<FieldColumn<F> | { readonly kind: "law" }>
+): NonEmptyReadonlyArray<F> | undefined => {
+	const [first, ...rest] = columns
+	if (first.kind === "law") {
+		return undefined
+	}
+	const fields: [F, ...Array<F>] = [first.field]
+	for (const c of rest) {
+		if (c.kind === "law") {
+			return undefined
+		}
+		fields.push(c.field)
+	}
+	return fields
 }
 
 /**
@@ -833,8 +842,9 @@ type NativeBody =
 	  }
 	| {
 			/**
-			 * A declared domain, by the domain's name: the installation names the domain by its definition, which
-			 * domains of one definition share, so the native holds the domain and never the domain's name.
+			 * A declared domain, one native for each, by its declared name: the installation names the domain it creates
+			 * by its definition (physical/ddl/names.ts InstallNames.domainNamed), which domains of one definition share,
+			 * so the native holds the declared name and never the installed one.
 			 */
 			readonly kind: "Domain"
 			readonly name: DeclaredName
