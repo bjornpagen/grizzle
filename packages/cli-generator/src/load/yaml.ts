@@ -1,4 +1,5 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
+import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Option, Predicate, Record } from "effect"
 import { isAlias, isScalar, isSeq, LineCounter, parseAllDocuments } from "yaml"
 import type {
@@ -10,6 +11,8 @@ import type {
 	YAMLMap,
 	YAMLSeq
 } from "yaml"
+import { isUnsafeNumber, itemMode, memberMode, rootMode } from "#load/numbers.ts"
+import type { ValueMode } from "#load/numbers.ts"
 import { byteOffset } from "#load/offset.ts"
 import { refuse, wholeInput } from "#load/read.ts"
 import type { LoadCode, LoadRefusal, Position } from "#load/read.ts"
@@ -43,10 +46,21 @@ const isJsonScalar = Predicate.or(
 	Predicate.or(Predicate.isBoolean, Predicate.isNull)
 )
 
+/**
+ * An anchored node once built: its value, which every alias of it shares, the node, and the modes its subtree has
+ * been walked in, since a literal's verdict turns on the mode it is read in (load/numbers.ts) and an alias reads its
+ * anchor's subtree in the alias's own.
+ */
+interface Anchored {
+	readonly built: Json
+	readonly modes: Set<ValueMode>
+	readonly node: ParsedNode
+}
+
 interface Walk {
 	readonly active: Set<object>
 	readonly doc: YamlDocument.Parsed
-	readonly memo: Map<object, Json>
+	readonly memo: Map<object, Anchored>
 	readonly path: string[]
 	failure: Failure | undefined
 }
@@ -60,13 +74,49 @@ const fail = (walk: Walk, code: LoadCode, node: ParsedNode | null): void => {
 
 const hasJsonTag = (tag: string | undefined): boolean => tag === undefined || jsonTags.has(tag)
 
-const scalarOf = (walk: Walk, node: Scalar.Parsed): Json => {
+/** A YAML 1.2 core schema integer in base 16 or 8, which JSON spells in base 10. */
+const radixInteger = regex("^0(?:x[0-9a-fA-F]+|o[0-7]+)$", "u")
+
+/** A YAML 1.2 core schema decimal: an optional sign, digits on either side of an optional point, an exponent. */
+const decimalNumber = regex(
+	"^(?<sign>[-+]?)(?<whole>[0-9]*)(?:\\.(?<fraction>[0-9]*))?(?<exponent>[eE][-+]?[0-9]+)?$",
+	"u"
+)
+
+/**
+ * The JSON number literal a YAML number's source spells, digit for digit: a radix integer in base 10, a decimal with
+ * no `+`, a digit before its point and none after a bare one. None for a source no core schema number spells.
+ */
+const jsonLexeme = (source: string): Option.Option<string> => {
+	if (radixInteger.test(source)) {
+		return Option.some(BigInt(source).toString())
+	}
+
+	return Option.map(Option.fromUndefinedOr(decimalNumber.exec(source)?.groups), (groups) => {
+		const fraction = groups.fraction ?? ""
+		const whole = groups.whole === "" ? "0" : groups.whole
+
+		return `${groups.sign === "-" ? "-" : ""}${whole}${fraction === "" ? "" : `.${fraction}`}${groups.exponent ?? ""}`
+	})
+}
+
+/**
+ * A number read in `data` mode that its JSON twin would refuse as unsafe (load/numbers.ts): its source spells a
+ * literal that does not survive parsing, or no literal the loader can read digit for digit.
+ */
+const isUnsafeData = (node: Scalar.Parsed, mode: ValueMode): boolean =>
+	mode === "data" &&
+	Option.match(jsonLexeme(node.source), { onNone: () => true, onSome: isUnsafeNumber })
+
+const scalarOf = (walk: Walk, node: Scalar.Parsed, mode: ValueMode): Json => {
 	const { value } = node
 
 	if (!hasJsonTag(node.tag)) {
 		fail(walk, "DOC-14/yaml-non-json-tag", node)
 	} else if (Predicate.isNumber(value) && !Number.isFinite(value)) {
 		fail(walk, "DOC-14/yaml-non-finite", node)
+	} else if (Predicate.isNumber(value) && isUnsafeData(node, mode)) {
+		fail(walk, "DOC-14/unsafe-integer", node)
 	} else if (Predicate.isNumber(value) || isJsonScalar(value)) {
 		return value
 	} else {
@@ -86,29 +136,38 @@ const keyOf = (walk: Walk, key: ParsedNode | null): string => {
 	return ""
 }
 
-const aliasOf = (walk: Walk, node: Alias.Parsed): Json => {
+/**
+ * An alias's value: its anchor's own. An anchor's subtree is walked once in each mode an alias reads it in, so a
+ * literal its anchor's place left unjudged is judged where the alias puts it, as in the JSON twin that copies it there;
+ * the value stays the anchor's, never a copy.
+ */
+const aliasOf = (walk: Walk, node: Alias.Parsed, mode: ValueMode): Json => {
 	const target = node.resolve(walk.doc)
-	const built = target === undefined ? undefined : walk.memo.get(target)
+	const anchored = target === undefined ? undefined : walk.memo.get(target)
 
 	if (target !== undefined && walk.active.has(target)) {
 		fail(walk, "DOC-14/yaml-alias-cycle", node)
-	} else if (built === undefined) {
+	} else if (anchored === undefined) {
 		fail(walk, "DOC-14/invalid-yaml", node)
 	} else {
-		return built
+		if (!anchored.modes.has(mode)) {
+			build(walk, anchored.node, mode)
+		}
+
+		return anchored.built
 	}
 
 	return null
 }
 
-type Child = (node: ParsedNode | null) => Json
+type Child = (node: ParsedNode | null, mode: ValueMode) => Json
 
-const buildSeq = (walk: Walk, node: YAMLSeq.Parsed, child: Child): Json => {
+const buildSeq = (walk: Walk, node: YAMLSeq.Parsed, mode: ValueMode, child: Child): Json => {
 	const items: Json[] = []
 
 	for (const [index, item] of node.items.entries()) {
 		walk.path.push(String(index))
-		items.push(child(item))
+		items.push(child(item, itemMode(mode)))
 		walk.path.pop()
 
 		if (walk.failure !== undefined) {
@@ -119,14 +178,14 @@ const buildSeq = (walk: Walk, node: YAMLSeq.Parsed, child: Child): Json => {
 	return items
 }
 
-const buildMap = (walk: Walk, node: YAMLMap.Parsed, child: Child): Json => {
+const buildMap = (walk: Walk, node: YAMLMap.Parsed, mode: ValueMode, child: Child): Json => {
 	const entries: [string, Json][] = []
 
 	for (const pair of node.items) {
 		const key = keyOf(walk, pair.key)
 
 		walk.path.push(key)
-		entries.push([key, child(pair.value)])
+		entries.push([key, child(pair.value, memberMode(mode, key))])
 		walk.path.pop()
 
 		if (walk.failure !== undefined) {
@@ -137,23 +196,29 @@ const buildMap = (walk: Walk, node: YAMLMap.Parsed, child: Child): Json => {
 	return Record.fromEntries(entries)
 }
 
-const buildCollection = (walk: Walk, node: YAMLMap.Parsed | YAMLSeq.Parsed, child: Child): Json => {
+const buildCollection = (
+	walk: Walk,
+	node: YAMLMap.Parsed | YAMLSeq.Parsed,
+	mode: ValueMode,
+	child: Child
+): Json => {
 	if (!hasJsonTag(node.tag)) {
 		fail(walk, "DOC-14/yaml-non-json-tag", node)
 
 		return null
 	}
 
-	return isSeq(node) ? buildSeq(walk, node, child) : buildMap(walk, node, child)
+	return isSeq(node) ? buildSeq(walk, node, mode, child) : buildMap(walk, node, mode, child)
 }
 
 /**
- * Builds the JSON value of one node. Anchored nodes are memoized by identity, so an alias shares its target's value
- * and is never walked again (design 3.1): an alias bomb is as many references to one value, never as many copies.
+ * Builds the JSON value of one node read in `mode`. Anchored nodes are memoized by identity, so an alias shares its
+ * target's value and walks it again only in a mode it was not yet walked in, at most once per mode (design 3.1): an
+ * alias bomb is as many references to one value, never as many copies.
  */
-const build = (walk: Walk, node: ParsedNode | null): Json => {
+const build = (walk: Walk, node: ParsedNode | null, mode: ValueMode): Json => {
 	if (isAlias(node)) {
-		return aliasOf(walk, node)
+		return aliasOf(walk, node, mode)
 	}
 
 	if (node === null || walk.failure !== undefined) {
@@ -166,12 +231,20 @@ const build = (walk: Walk, node: ParsedNode | null): Json => {
 		walk.active.add(node)
 	}
 
-	const child: Child = (next) => build(walk, next)
-	const built = isScalar(node) ? scalarOf(walk, node) : buildCollection(walk, node, child)
+	const child: Child = (next, nextMode) => build(walk, next, nextMode)
+	const built = isScalar(node)
+		? scalarOf(walk, node, mode)
+		: buildCollection(walk, node, mode, child)
 
 	if (anchored) {
 		walk.active.delete(node)
-		walk.memo.set(node, built)
+		const known = walk.memo.get(node)
+
+		if (known === undefined) {
+			walk.memo.set(node, { built, modes: new Set([mode]), node })
+		} else {
+			known.modes.add(mode)
+		}
 	}
 
 	return built
@@ -219,7 +292,7 @@ const interpret = (documents: readonly YamlDocument.Parsed[]): Outcome => {
 		memo: new Map(),
 		path: []
 	}
-	const value = build(walk, first.contents)
+	const value = build(walk, first.contents, rootMode)
 
 	return walk.failure === undefined ? { value } : { failure: walk.failure }
 }

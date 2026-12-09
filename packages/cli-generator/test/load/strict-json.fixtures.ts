@@ -11,7 +11,7 @@ import {
 	oneOf,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Cause, Effect, Exit, Option, Record, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Exit, Formatter, Option, Record, String as Str } from "effect"
 import { loadBytes } from "#load/index.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -52,6 +52,8 @@ const KEYS: Arr.NonEmptyReadonlyArray<string> = [
 	"properties",
 	"schemas",
 	"parameters",
+	"webhooks",
+	"additionalOperations",
 	"type",
 	"a",
 	"b",
@@ -239,7 +241,13 @@ const DATA_KEYS: ReadonlyArray<string> = ["const", "default", "enum"]
 
 const OPAQUE_KEYS: ReadonlyArray<string> = ["example", "examples"]
 
-const NAME_MAP_KEYS: ReadonlyArray<string> = ["properties", "schemas", "parameters"]
+const NAME_MAP_KEYS: ReadonlyArray<string> = [
+	"properties",
+	"schemas",
+	"parameters",
+	"webhooks",
+	"additionalOperations"
+]
 
 /** The place of a member's value, from the place of its object and its key. */
 const memberPlace = (object: Place, key: string): Place => {
@@ -546,3 +554,88 @@ export const featuresOf = (
 		? ["a multi-byte character before a finding" as const]
 		: [])
 ]
+
+const flowValue = (node: Node): string => {
+	switch (node.kind) {
+		case "null":
+			return "null"
+		case "boolean":
+			return node.value ? "true" : "false"
+		case "number":
+			return node.literal.text
+		case "string":
+			return Formatter.formatJson(textOf(node.chars))
+		case "array":
+			return `[${Arr.join(Arr.map(node.items, flowValue), ", ")}]`
+		case "object":
+			return flowObject(node.members)
+	}
+}
+
+const flowObject = (members: ReadonlyArray<Member>): string =>
+	`{${Arr.join(
+		Arr.map(
+			members,
+			(member) => `${Formatter.formatJson(textOf(member.key))}: ${flowValue(member.value)}`
+		),
+		", "
+	)}}`
+
+/**
+ * The document's YAML twin: its tree as one YAML flow mapping after a document marker (so the loader reads it as YAML),
+ * its keys and strings in double quotes with JSON's escapes, which YAML's double-quoted scalars read alike, and its
+ * numbers as the JSON text writes them.
+ */
+const yamlTwin = (doc: Document): string => `--- ${flowObject(doc.root)}\n`
+
+/** What a document's load gives that its YAML twin must give too: its value, or an unsafe number's code and pointer. */
+export type TwinOutcome =
+	| Readonly<{ kind: "loaded"; value: Json }>
+	| Readonly<{ kind: "refused"; code: string; pointer: string }>
+
+/**
+ * The outcome the YAML twin must share with the JSON text, where the two have one: the JSON text loads or is refused
+ * for an unsafe number, and no key repeats (YAML's parser refuses a repeat before any value is judged). None for a
+ * document whose JSON refusal is its syntax, its encoding or a repeated key.
+ */
+export const twinExpected = (doc: Document, rendered: Rendered): Option.Option<TwinOutcome> => {
+	const outcome = expected(doc, rendered)
+	const repeats = Arr.some(rendered.events, (event) => event.kind === "key" && event.repeated)
+	if (repeats || outcome.kind === "defect") {
+		return Option.none()
+	}
+	if (outcome.kind === "loaded") {
+		return Option.some({ kind: "loaded", value: outcome.value })
+	}
+	return outcome.code === "DOC-14/unsafe-integer"
+		? Option.some({ kind: "refused", code: outcome.code, pointer: outcome.pointer })
+		: Option.none()
+}
+
+/** What loading the YAML twin gave, in the twin's terms. */
+export const twinActual = (doc: Document) =>
+	Effect.map(
+		Effect.exit(loadBytes(encoder.encode(yamlTwin(doc)), { document: twinDocument })),
+		(exit): Option.Option<TwinOutcome> =>
+			Exit.match(exit, {
+				onSuccess: (loaded) => Option.some({ kind: "loaded", value: loaded.value }),
+				onFailure: (cause) =>
+					Option.map(Cause.findErrorOption(cause), (refusal) => ({
+						kind: "refused",
+						code: refusal.diagnostic.code,
+						pointer: refusal.diagnostic.pointer
+					}))
+			})
+	)
+
+const twinDocument = fixedDocumentUri("file:///suite/openapi.yaml")
+
+export type TwinFeature = "a twin loaded" | "a twin refused for an unsafe number"
+
+export const twinFeatures = (outcome: Option.Option<TwinOutcome>): ReadonlyArray<TwinFeature> =>
+	Option.match(outcome, {
+		onNone: () => [],
+		onSome: (shared) => [
+			shared.kind === "loaded" ? "a twin loaded" : "a twin refused for an unsafe number"
+		]
+	})

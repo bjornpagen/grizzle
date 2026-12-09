@@ -1,6 +1,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, Result, String as Str } from "effect"
+import { isUnsafeNumber, itemMode, memberMode, rootMode } from "#load/numbers.ts"
+import type { ValueMode } from "#load/numbers.ts"
 import { byteOffset } from "#load/offset.ts"
 import { refuse, wholeInput } from "#load/read.ts"
 import type { LoadRefusal, Position } from "#load/read.ts"
@@ -8,32 +9,6 @@ import type { DocumentUri } from "#model/brands.ts"
 import { isJson } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { parseJson } from "#runtime/json.ts"
-
-const nameMapKeys: ReadonlySet<string> = new Set([
-	"$defs",
-	"callbacks",
-	"definitions",
-	"dependentSchemas",
-	"encoding",
-	"headers",
-	"links",
-	"mediaTypes",
-	"parameters",
-	"patternProperties",
-	"pathItems",
-	"properties",
-	"requestBodies",
-	"responses",
-	"schemas",
-	"securitySchemes",
-	"variables"
-])
-
-const dataKeys: ReadonlySet<string> = new Set(["const", "default", "enum"])
-
-const opaqueKeys: ReadonlySet<string> = new Set(["example", "examples"])
-
-const largestSafeValue = 2 ** 53
 
 /**
  * The JSON value of a text, or none where `JSON.parse` refuses it.
@@ -52,79 +27,23 @@ const unescapeKey = (raw: string): string =>
 		() => raw
 	)
 
-const numberToken = regex(
-	"^-?(?<int>[0-9]+)(?:\\.(?<frac>[0-9]+))?(?:[eE](?<exp>[+-]?[0-9]+))?$",
-	"u"
-)
-
-const leadingZeros = regex("^0+", "u")
-
-const trailingZeros = regex("0+$", "u")
-
-interface Numeric {
-	readonly digits: string
-	readonly exponent: number
-}
-
-/**
- * The value as `digits * 10^exponent` with no leading or trailing zeros in `digits`; sign ignored.
- */
-const decimalOf = (token: string): Numeric | undefined => {
-	const groups = numberToken.exec(token)?.groups
-
-	if (groups === undefined) {
-		return undefined
-	}
-
-	const fraction = groups.frac ?? ""
-	const all = Str.replace(leadingZeros, "")(`${groups.int}${fraction}`)
-	const digits = Str.replace(trailingZeros, "")(all)
-	const exponent = Number(groups.exp ?? "0") - fraction.length + (all.length - digits.length)
-
-	return Str.isEmpty(digits) ? { digits: "", exponent: 0 } : { digits, exponent }
-}
-
-const sameDecimal = (left: Numeric, right: Numeric): boolean =>
-	left.digits === right.digits && left.exponent === right.exponent
-
-/**
- * A number literal that does not survive `JSON.parse`: not finite, an integer beyond 2^53,
- * or a decimal whose digits differ from the shortest decimal of the double it parses to.
- */
-const isUnsafeNumber = (token: string): boolean => {
-	const written = decimalOf(token)
-
-	if (written === undefined) {
-		return false
-	}
-
-	const value = Math.abs(Number(token))
-	const parsed = decimalOf(String(value))
-
-	return (
-		!Number.isFinite(value) ||
-		value > largestSafeValue ||
-		parsed === undefined ||
-		!sameDecimal(written, parsed)
-	)
-}
-
-interface Frame {
-	readonly array: boolean
-	readonly data: boolean
-	readonly nameMap: boolean
-	readonly opaque: boolean
+/** An open object: its mode, its keys so far, whether a key comes next, and the key whose value is being read. */
+interface ObjectFrame {
+	readonly kind: "object"
 	readonly keys: Set<string>
+	readonly mode: ValueMode
 	expectKey: boolean
-	index: number
 	key: string
 }
 
-interface Context {
-	readonly data: boolean
-	readonly nameMap: boolean
-	readonly opaque: boolean
+/** An open array: its mode and the index of the item being read. */
+interface ArrayFrame {
+	readonly kind: "array"
+	readonly mode: ValueMode
+	index: number
 }
+
+type Frame = ArrayFrame | ObjectFrame
 
 interface Finding {
 	readonly code: "DOC-14/duplicate-key" | "DOC-14/unsafe-integer"
@@ -132,25 +51,17 @@ interface Finding {
 	readonly pointer: string
 }
 
-const rootContext: Context = { data: false, nameMap: false, opaque: false }
-
-const valueContext = (frame: Frame | undefined): Context => {
+/** The mode of the value read next: the root's, an array item's, or the value of the member whose key was read. */
+const valueMode = (frame: Frame | undefined): ValueMode => {
 	if (frame === undefined) {
-		return rootContext
+		return rootMode
 	}
 
-	if (frame.array || frame.nameMap) {
-		return { data: frame.data, nameMap: false, opaque: frame.opaque }
-	}
-
-	const data = frame.data || (!frame.opaque && dataKeys.has(frame.key))
-	const opaque = !data && (frame.opaque || opaqueKeys.has(frame.key))
-
-	return { data, nameMap: !data && !opaque && nameMapKeys.has(frame.key), opaque }
+	return frame.kind === "array" ? itemMode(frame.mode) : memberMode(frame.mode, frame.key)
 }
 
 const pointerOf = (frames: readonly Frame[]): string =>
-	formatPointer(Arr.map(frames, (frame) => (frame.array ? `${frame.index}` : frame.key)))
+	formatPointer(Arr.map(frames, (frame) => (frame.kind === "array" ? `${frame.index}` : frame.key)))
 
 const stringEnd = (text: string, start: number): number => {
 	let end = start + 1
@@ -183,27 +94,24 @@ const record = (state: State, code: Finding["code"], index: number): void => {
 	state.finding ??= { code, index, pointer: pointerOf(state.frames) }
 }
 
-const open = (state: State, char: string): void => {
-	state.frames.push({
-		...valueContext(state.frames.at(-1)),
-		array: char === "[",
-		expectKey: char === "{",
-		index: 0,
-		key: "",
-		keys: new Set()
-	})
+const open = (state: State, char: "[" | "{"): void => {
+	const mode = valueMode(state.frames.at(-1))
+
+	state.frames.push(
+		char === "["
+			? { index: 0, kind: "array", mode }
+			: { expectKey: true, key: "", keys: new Set(), kind: "object", mode }
+	)
 	state.cursor += 1
 }
 
-const separator = (state: State, char: string): void => {
+const separator = (state: State, char: "," | ":"): void => {
 	const top = state.frames.at(-1)
 
-	if (top !== undefined && char === ":") {
-		top.expectKey = false
-	} else if (top?.array === true) {
+	if (top?.kind === "array" && char === ",") {
 		top.index += 1
-	} else if (top !== undefined) {
-		top.expectKey = true
+	} else if (top?.kind === "object") {
+		top.expectKey = char === ","
 	}
 
 	state.cursor += 1
@@ -213,7 +121,7 @@ const string = (state: State): void => {
 	const top = state.frames.at(-1)
 	const end = stringEnd(state.text, state.cursor)
 
-	if (top !== undefined && !top.array && top.expectKey) {
+	if (top?.kind === "object" && top.expectKey) {
 		const raw = Str.slice(state.cursor + 1, end)(state.text)
 
 		top.key = Str.includes("\\")(raw) ? unescapeKey(raw) : raw
@@ -232,7 +140,7 @@ const token = (state: State): void => {
 	const end = tokenEnd(state.text, state.cursor)
 
 	if (
-		valueContext(state.frames.at(-1)).data &&
+		valueMode(state.frames.at(-1)) === "data" &&
 		isUnsafeNumber(Str.slice(state.cursor, end)(state.text))
 	) {
 		record(state, "DOC-14/unsafe-integer", state.cursor)

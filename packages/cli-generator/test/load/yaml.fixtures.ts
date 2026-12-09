@@ -517,6 +517,18 @@ export type Hazard =
 	| Readonly<{ kind: "unclosed flow" }>
 	| Readonly<{ kind: "unclosed nesting"; depth: number }>
 	| Readonly<{ kind: "empty stream" }>
+	| Readonly<{ kind: "aliased unsafe number"; text: string }>
+
+/** A number literal JSON parsing rounds: an integer past 2^53, written in base 10 or 16. */
+const unsafeLiteral: Gen<string> = oneOf<string>([
+	map(int(1, 1000), (above) => String(BigInt(2 ** 53) + BigInt(above))),
+	map(int(1, 1000), (above) => `0x${(BigInt(2 ** 53) + BigInt(above)).toString(16)}`)
+])
+
+const aliasedUnsafe: Gen<Hazard> = map(unsafeLiteral, (text): Hazard => ({
+	kind: "aliased unsafe number",
+	text
+}))
 
 const hazardGen: Gen<Hazard> = oneOf<Hazard>([
 	constant<Hazard>({ kind: "duplicate key" }),
@@ -541,7 +553,8 @@ const hazardGen: Gen<Hazard> = oneOf<Hazard>([
 	),
 	constant<Hazard>({ kind: "unclosed flow" }),
 	map(int(2000, 5000), (depth): Hazard => ({ kind: "unclosed nesting", depth })),
-	constant<Hazard>({ kind: "empty stream" })
+	constant<Hazard>({ kind: "empty stream" }),
+	aliasedUnsafe
 ])
 
 /** A document with one hazard planted after its entries. */
@@ -613,6 +626,7 @@ export const planted: Steered<Planted, HazardFeature> = steeredAt(
 			[]
 		),
 		"an empty stream": plantedOf(constant<Hazard>({ kind: "empty stream" }), boolean, []),
+		"an unsafe number aliased into a data site": plantedOf(aliasedUnsafe, boolean, []),
 		"a byte order mark before the hazard": plantedOf(locatedHazard, constant(true), []),
 		"a wide character before the hazard": plantedOf(locatedHazard, boolean, [wideEntry])
 	}
@@ -644,6 +658,8 @@ const hazardLines = (doc: YamlDocument, hazard: Hazard): ReadonlyArray<string> =
 			return [`deep: ${Str.repeat(hazard.depth)("[")}`]
 		case "empty stream":
 			return []
+		case "aliased unsafe number":
+			return [`example: &unsafe [${hazard.text}]`, "default: *unsafe"]
 	}
 }
 
@@ -734,6 +750,13 @@ export const expectedRefusal = (plant: Planted, text: string): Refused => {
 		case "unclosed nesting":
 		case "empty stream":
 			return { code: "DOC-14/invalid-yaml", ...unknown }
+		case "aliased unsafe number":
+			return {
+				code: "DOC-14/unsafe-integer",
+				...unknown,
+				pointer: Option.some("/default/0"),
+				line: Option.some(line)
+			}
 	}
 }
 
@@ -769,6 +792,7 @@ export type HazardFeature =
 	| "an unclosed flow"
 	| "an unclosed nesting thousands deep"
 	| "an empty stream"
+	| "an unsafe number aliased into a data site"
 	| "a byte order mark before the hazard"
 	| "a wide character before the hazard"
 
@@ -800,6 +824,8 @@ export const hazardFeatures = (plant: Planted, text: string): ReadonlyArray<Haza
 				return "an unclosed nesting thousands deep"
 			case "empty stream":
 				return "an empty stream"
+			case "aliased unsafe number":
+				return "an unsafe number aliased into a data site"
 		}
 	})()
 	const located = hazard.kind === "duplicate key" || hazard.kind === "non-finite"

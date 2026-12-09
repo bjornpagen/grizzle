@@ -5,7 +5,9 @@
  * nothing, and every alias of an anchored collection is that collection itself, never a copy. A planted hazard is
  * refused with its code: a repeated key at its line, column and byte offset (a byte order mark and wide characters
  * counted in bytes), a second document, an alias inside its own anchor, a key that is no scalar, a tag JSON has no value
- * for at the tagged value's line, a non-finite number at its pointer and position, and a flow left open, a nesting
+ * for at the tagged value's line, a non-finite number at its pointer and position, an unsafe number its anchor's
+ * `example` left unjudged at the data site an alias puts it (as the JSON twin, which copies it there, is refused), and a
+ * flow left open, a nesting
  * thousands deep left open (refused, never a crash) and an empty stream as invalid YAML.
  */
 
@@ -66,7 +68,7 @@ export const yamlValue = property.explore(documents, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/yaml.ts",
-			original: "walk.memo.set(node, built)",
+			original: "walk.memo.set(node, { built, modes: new Set([mode]), node })",
 			replacement: "{}",
 			why: "An anchored node's value is never kept, so every alias of it is refused as invalid instead of sharing it; the property fails (CATCH's evidence, mutant 9532850800)."
 		},
@@ -105,6 +107,7 @@ export const yamlHazard = property.explore(planted, {
 		"an unclosed flow",
 		"an unclosed nesting thousands deep",
 		"an empty stream",
+		"an unsafe number aliased into a data site",
 		"a byte order mark before the hazard",
 		"a wide character before the hazard"
 	] satisfies ReadonlyArray<Reached<HazardFeature>>,
@@ -140,6 +143,12 @@ export const yamlHazard = property.explore(planted, {
 			original: "} else if (Predicate.isNumber(value) && !Number.isFinite(value)) {",
 			replacement: "} else if (false && Predicate.isNumber(value) && !Number.isFinite(value)) {",
 			why: "A non-finite number loads as a JSON value JSON cannot hold instead of being refused; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/load/yaml.ts",
+			original: "\t\t\tbuild(walk, anchored.node, mode)",
+			replacement: "\t\t\tvoid mode",
+			why: "An alias shares its anchor's value without reading its subtree where the alias stands, so an unsafe number an `example` anchors loads at the `default` that aliases it; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/load/offset.ts",
