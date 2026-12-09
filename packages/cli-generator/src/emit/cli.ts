@@ -12,16 +12,18 @@ import {
 	String as Str
 } from "effect"
 import {
+	bodySelection,
 	buildsParameter,
 	encodesByKey,
 	formParts,
 	inputKeys,
+	isRange,
 	isScalarArraySchema,
 	mixedParts,
 	scalarTypeOf,
 	takesJsonContent
 } from "#emit/api.ts"
-import type { FormPart, NestedFormPart, PartHeader } from "#emit/api.ts"
+import type { BodySelection, FormPart, NestedFormPart, PartHeader } from "#emit/api.ts"
 import { operationHelp } from "#emit/help.ts"
 import type { HelpBodyField, HelpFlag, HelpPartOption } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
@@ -181,11 +183,6 @@ const flags = path("flags")
  * and `cli/root.ts`). The names plan refuses them first (`TAG-02/reserved-segment`).
  */
 const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
-
-const essence = (mediaType: string): string =>
-	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(mediaType, ";"))))
-
-const isRange = (mediaType: string): boolean => Str.endsWith("/*")(essence(mediaType))
 
 const isWholeBody = (flag: PlannedFlag): boolean =>
 	flag.source._tag === "Body" &&
@@ -1020,12 +1017,21 @@ const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandCont
 
 const flagValue = (key: string) => memberName(key).pipe(Effect.map((name) => member(flags, name)))
 
-interface BodyPlan {
-	readonly args: readonly Entry[]
+/**
+ * One alternative's body as the handler builds it before the builder call: `head` piped through
+ * `steps` is the effect that yields it, which the handler binds to `parameter`; `domain` names the
+ * schemas it reads.
+ */
+interface AlternativePlan {
 	readonly domain: readonly string[]
 	readonly head: Expr
 	readonly parameter: string
 	readonly steps: readonly Expr[]
+}
+
+/** The command's body: its effect, and the builder's input entries that read its value. */
+interface BodyPlan extends AlternativePlan {
+	readonly args: readonly Entry[]
 }
 
 const wholeBody = (
@@ -1043,75 +1049,109 @@ const wholeBody = (
 		}
 	)
 
-/**
- * Bodies sent as the operator's bytes from `--body-file`: binary, and XML, which is never built
- * from its XML Object (design 6.3).
- */
-const isOpaque = (alternative: MediaAlternative): boolean =>
-	alternative.codec === "binary" || alternative.codec === "xml"
-
-/**
- * Bodies sent as the operator's bytes, as given: `--body` text or a `--body-file` stream, never
- * parsed or framed (design 6.3 Sequential uploads).
- */
-const isVerbatim = (alternative: MediaAlternative): boolean =>
-	alternative.codec === "ndjson" || alternative.codec === "jsonseq" || alternative.codec === "text"
-
-/** Bodies the command hands to the builder as an `HttpBody`, not a JSON value. */
-const isLoaded = (alternative: MediaAlternative): boolean =>
-	isOpaque(alternative) || isVerbatim(alternative)
-
-/**
- * A form-urlencoded body is merged from the JSON body sources into the value the `api/` builder
- * encodes (`Input.structuredBody`). A text or sequential body is `Input.sequentialBody`; the
- * builder's `Serialize.body` sets its media type as `Content-Type`. A multipart body is
- * `formBody`'s, and an SSE body is refused. A secret-file field flag stays a path string at parse,
- * which the runtime reads, bounded, and scrubs from every error path (m3-pw2); an encoded field's
- * flag stays a path string at parse, which the runtime reads and encodes (m2-b64a).
- */
-const alternativeBody = (
-	command: PlannedCommand,
-	alternative: MediaAlternative,
-	required: boolean,
-	context: CommandContext
-) =>
-	Effect.gen(function* body() {
-		const sources: Entry[] = [
+/** `--body` and `--body-file`: the operator's whole body, as given or beneath the field flags. */
+const bodySources = (command: PlannedCommand) =>
+	Effect.gen(function* sources() {
+		const entries: readonly Entry[] = [
 			["body", yield* wholeBody(command, "body")],
 			["bodyFile", yield* wholeBody(command, "body-file")]
 		]
-		if (isOpaque(alternative)) {
-			/** MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload. */
-			const limit =
-				alternative.codec === "binary" && alternative.schema !== undefined
-					? fieldSchema(context, alternative.schema.key, "", false).maxLength
-					: Option.none()
-			const bound = Option.toArray(Option.map(limit, (bytes): Entry => ["maxBytes", num(bytes)]))
 
-			return {
-				domain: [],
-				value: fn("Input.binaryBody", obj([...sources, ...bound, ["required", bool(required)]]))
-			}
-		}
+		return entries
+	})
 
-		if (isVerbatim(alternative)) {
-			return {
-				domain: [],
-				value: fn("Input.sequentialBody", obj([...sources, ["required", bool(required)]]))
-			}
-		}
+/**
+ * A body sent as the operator's bytes, never parsed or framed (design 6.3), which the builder takes
+ * as an `HttpBody`: `Input.binaryBody` for binary, and for XML, which is never built from its XML
+ * Object; `Input.sequentialBody` for text and sequential uploads, whose media type the builder's
+ * `Serialize.body` sets as `Content-Type`. `bound` is a binary body's byte limit.
+ */
+const loadedBody = (
+	command: PlannedCommand,
+	builder: "Input.binaryBody" | "Input.sequentialBody",
+	bound: readonly Entry[],
+	required: boolean
+) =>
+	Effect.map(bodySources(command), (sources): AlternativePlan => ({
+		domain: [],
+		head: fn(builder, obj([...sources, ...bound, ["required", bool(required)]])),
+		parameter: "loaded",
+		steps: []
+	}))
 
-		const structured = alternative.codec === "form"
-		if (alternative.codec !== "json" && !structured) {
-			return yield* refuse("unsupported-body", `${alternative.codec}:${alternative.mediaType}`)
-		}
+/** MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload. */
+const byteBound = (alternative: MediaAlternative, context: CommandContext): readonly Entry[] =>
+	alternative.schema === undefined
+		? []
+		: Option.toArray(
+				Option.map(
+					fieldSchema(context, alternative.schema.key, "", false).maxLength,
+					(bytes): Entry => ["maxBytes", num(bytes)]
+				)
+			)
 
-		const schemaRef = alternative.schema
-		const schemaName = schemaRef === undefined ? undefined : context.domain.get(schemaRef.key)
-		if (schemaRef === undefined || schemaName === undefined) {
-			return yield* refuse("unresolved-schema", alternative.mediaType)
-		}
+/**
+ * The schema a JSON or form body is asserted against (design 4.5): its domain schema, or none when
+ * its media type declares no schema, so any JSON value passes.
+ */
+type BodySchema =
+	| { readonly _tag: "Declared"; readonly key: string; readonly name: Identifier }
+	| { readonly _tag: "Undeclared" }
 
+const bodySchemaOf = (
+	alternative: MediaAlternative,
+	context: CommandContext
+): Effect.Effect<BodySchema, CliEmitError> => {
+	const { schema } = alternative
+	if (schema === undefined) {
+		return Effect.succeed({ _tag: "Undeclared" })
+	}
+
+	const name = context.domain.get(schema.key)
+
+	return name === undefined
+		? Effect.fail(refuse("unresolved-schema", alternative.mediaType))
+		: Effect.map(identifier(name), (declared): BodySchema => ({
+				_tag: "Declared",
+				key: schema.key,
+				name: declared
+			}))
+}
+
+/** The reader the merged body is asserted by: the domain schema's, or `Read.anything`. */
+const readerOf = (schema: BodySchema): Expr =>
+	schema._tag === "Declared" ? ident(schema.name) : path("Read.anything")
+
+/**
+ * The text encoding of an encoded field, from the body's schema; none for a body that declares no
+ * schema, whose flags the walk never makes fields.
+ */
+const fieldEncoding = (
+	schema: BodySchema,
+	wireName: string,
+	context: CommandContext
+): FieldEncoding | undefined =>
+	schema._tag === "Declared"
+		? fieldSchema(context, schema.key, wireName, false).encoding
+		: undefined
+
+/**
+ * A JSON or form-urlencoded body, merged from the JSON body sources and the field flags into the
+ * value the `api/` builder sends (`Input.mergeBody`) or encodes (`Input.structuredBody`), asserted
+ * against its schema. A secret-file field flag stays a path string at parse, which the runtime
+ * reads, bounded, and scrubs from every error path (m3-pw2); an encoded field's flag stays a path
+ * string at parse, which the runtime reads and encodes (m2-b64a).
+ */
+const mergedBody = (
+	command: PlannedCommand,
+	alternative: MediaAlternative,
+	required: boolean,
+	context: CommandContext,
+	builder: "Input.mergeBody" | "Input.structuredBody"
+) =>
+	Effect.gen(function* merged() {
+		const sources = yield* bodySources(command)
+		const schema = yield* bodySchemaOf(alternative, context)
 		const fields: Entry[] = []
 		for (const flag of Arr.filter(command.flags, isFieldFlag)) {
 			const { source } = flag
@@ -1145,7 +1185,7 @@ const alternativeBody = (
 				continue
 			}
 
-			const { encoding } = fieldSchema(context, schemaRef.key, source.wireName, false)
+			const encoding = fieldEncoding(schema, source.wireName, context)
 			if (encoding === undefined) {
 				return yield* refuse("unsupported-flag", flag.name)
 			}
@@ -1169,29 +1209,31 @@ const alternativeBody = (
 			])
 		}
 
-		const schema = yield* identifier(schemaName)
+		const head = fn(
+			builder,
+			obj([
+				...sources,
+				[
+					"constants",
+					obj(
+						Arr.map(bodyConstantsOf(context, alternative), (constant) => [
+							constant.pointer,
+							str(jsonText(constant.value))
+						])
+					)
+				],
+				["fields", obj(fields)],
+				["required", bool(required)],
+				["schema", readerOf(schema)]
+			])
+		)
 
 		return {
-			domain: [schemaName],
-			value: fn(
-				structured ? "Input.structuredBody" : "Input.mergeBody",
-				obj([
-					...sources,
-					[
-						"constants",
-						obj(
-							Arr.map(bodyConstantsOf(context, alternative), (constant) => [
-								constant.pointer,
-								str(jsonText(constant.value))
-							])
-						)
-					],
-					["fields", obj(fields)],
-					["required", bool(required)],
-					["schema", ident(schema)]
-				])
-			)
-		}
+			domain: schema._tag === "Declared" ? [schema.name] : [],
+			head,
+			parameter: "merged",
+			steps: []
+		} satisfies AlternativePlan
 	})
 
 /**
@@ -1440,12 +1482,11 @@ const formBody = (
 			choices.length === 0 ? [] : [fn("Effect.flatMap", fn("Serialize.chooseParts", obj(choices)))]
 
 		return {
-			args: [["body", path("parts")]],
 			domain: assertion.domain,
 			head: check ?? values,
 			parameter: "parts",
 			steps: [...(check === undefined ? [] : ordered), ...assertion.steps, ...split]
-		} satisfies BodyPlan
+		} satisfies AlternativePlan
 	})
 
 /** The media alternatives a body or part option flag applies to; a parameter applies to none. */
@@ -1479,14 +1520,19 @@ const positionalBody = (
 		const source = path("source")
 		const sources = yield* flagValue(flag.value.identifier)
 
-		return fn(
-			"Effect.forEach",
-			sources,
-			arrow(
-				[{ name: fixedIdentifier("source") }],
-				fn("Multipart.fileBody", str(flag.value.name), source)
-			)
-		)
+		return {
+			domain: [],
+			head: fn(
+				"Effect.forEach",
+				sources,
+				arrow(
+					[{ name: fixedIdentifier("source") }],
+					fn("Multipart.fileBody", str(flag.value.name), source)
+				)
+			),
+			parameter: "parts",
+			steps: []
+		} satisfies AlternativePlan
 	})
 
 /**
@@ -1525,83 +1571,70 @@ const foreignFlags = (command: PlannedCommand, alternative: MediaAlternative) =>
 		return entries
 	})
 
-/** One alternative's unevaluated body effect in the `Input.selectBody` table. */
-const choiceEntry = (
+/**
+ * One alternative's body, by its codec: the operator's bytes for binary, XML, text and sequential
+ * bodies; the merged JSON value for JSON and form bodies; a positional `multipart/mixed` body's
+ * opened parts, or another multipart body's part values. An SSE body is refused.
+ */
+const alternativePlan = (
 	command: PlannedCommand,
 	alternative: MediaAlternative,
 	required: boolean,
 	context: CommandContext
-) =>
-	Effect.gen(function* entry() {
-		if (alternative.codec !== "multipart") {
-			return yield* alternativeBody(command, alternative, required, context)
+): Effect.Effect<AlternativePlan, CliEmitError> => {
+	switch (alternative.codec) {
+		case "binary": {
+			return loadedBody(command, "Input.binaryBody", byteBound(alternative, context), required)
 		}
-
-		if (isPositionalBody(alternative)) {
-			return { domain: [], value: yield* positionalBody(command, alternative, context) }
+		case "xml": {
+			return loadedBody(command, "Input.binaryBody", [], required)
 		}
-
-		const form = yield* formBody(command, alternative, context)
-
-		return { domain: form.domain, value: pipe(form.head, form.steps) }
-	})
+		case "jsonseq":
+		case "ndjson":
+		case "text": {
+			return loadedBody(command, "Input.sequentialBody", [], required)
+		}
+		case "json": {
+			return mergedBody(command, alternative, required, context, "Input.mergeBody")
+		}
+		case "form": {
+			return mergedBody(command, alternative, required, context, "Input.structuredBody")
+		}
+		case "multipart": {
+			return isPositionalBody(alternative)
+				? positionalBody(command, alternative, context)
+				: formBody(command, alternative, context)
+		}
+		case "sse": {
+			return Effect.fail(
+				refuse("unsupported-body", `${alternative.codec}:${alternative.mediaType}`)
+			)
+		}
+	}
+}
 
 /**
- * A lone alternative is built directly. Several, or a range key, go into the `Input.selectBody`
- * table with each key's foreign flags; the builder takes the whole choice when it encodes per key
- * (`encodesByKey`), else the chosen body and its `Content-Type`.
+ * The `Input.selectBody` table: each alternative's unevaluated body under its key, with each key's
+ * foreign flags; the builder takes the whole choice when it encodes per key (`encodesByKey`), else
+ * the chosen body and its `Content-Type`.
  */
-const bodyPlan = (
+const selectPlan = (
 	command: PlannedCommand,
 	meta: Expr,
-	choosesType: boolean,
+	alternatives: Arr.NonEmptyReadonlyArray<MediaAlternative>,
+	required: boolean,
 	context: CommandContext
-): Effect.Effect<Option.Option<BodyPlan>, CliEmitError> =>
-	Effect.gen(function* plan() {
-		const { body } = command.operation
-		const [first] = body?.alternatives ?? []
-		if (body === undefined || first === undefined) {
-			return Option.none()
-		}
-
-		if (!choosesType && isPositionalBody(first)) {
-			return Option.some({
-				args: [["body", path("parts")]],
-				domain: [],
-				head: yield* positionalBody(command, first, context),
-				parameter: "parts",
-				steps: []
-			})
-		}
-
-		if (!choosesType && first.codec === "multipart") {
-			const form = yield* formBody(command, first, context)
-
-			return Option.some(form)
-		}
-
-		if (!choosesType) {
-			const single = yield* alternativeBody(command, first, body.required, context)
-			const parameter = isLoaded(first) ? "loaded" : "merged"
-
-			return Option.some({
-				args: [["body", ident(fixedIdentifier(parameter))]],
-				domain: single.domain,
-				head: single.value,
-				parameter,
-				steps: []
-			})
-		}
-
-		const alternatives: Entry[] = []
+) =>
+	Effect.gen(function* select() {
+		const table: Entry[] = []
 		const domain: string[] = []
 		const foreign: Entry[] = []
-		for (const alternative of body.alternatives) {
-			const built = yield* choiceEntry(command, alternative, body.required, context)
+		for (const alternative of alternatives) {
+			const built = yield* alternativePlan(command, alternative, required, context)
 			const wrapper = isRange(alternative.mediaType) ? "Input.rangeBody" : "Input.exactBody"
-			alternatives.push([
+			table.push([
 				alternative.mediaType,
-				fn(wrapper, str(alternative.mediaType), built.value)
+				fn(wrapper, str(alternative.mediaType), pipe(built.head, built.steps))
 			])
 			for (const name of built.domain) {
 				domain.push(name)
@@ -1615,7 +1648,7 @@ const bodyPlan = (
 
 		const selected = path("selected")
 		const options: Entry[] = [
-			["alternatives", obj(alternatives)],
+			["alternatives", obj(table)],
 			["chosen", path("flags.contentType")],
 			["media", member(meta, fixedMemberName("media"))]
 		]
@@ -1623,8 +1656,8 @@ const bodyPlan = (
 			options.push(["foreign", obj(foreign)])
 		}
 
-		return Option.some({
-			args: encodesByKey(body.alternatives)
+		return {
+			args: encodesByKey(alternatives)
 				? [["body", selected]]
 				: [
 						["body", member(selected, fixedMemberName("body"))],
@@ -1634,8 +1667,38 @@ const bodyPlan = (
 			head: fn("Input.selectBody", obj(options)),
 			parameter: "selected",
 			steps: []
-		})
+		} satisfies BodyPlan
 	})
+
+/** The command's body by its selection: none, a lone alternative built directly, or the table. */
+const bodyPlan = (
+	command: PlannedCommand,
+	meta: Expr,
+	selection: BodySelection,
+	context: CommandContext
+): Effect.Effect<Option.Option<BodyPlan>, CliEmitError> => {
+	switch (selection._tag) {
+		case "None": {
+			return Effect.succeedNone
+		}
+		case "Single": {
+			return Effect.asSome(
+				Effect.map(
+					alternativePlan(command, selection.alternative, selection.required, context),
+					(plan): BodyPlan => ({
+						...plan,
+						args: [["body", ident(fixedIdentifier(plan.parameter))]]
+					})
+				)
+			)
+		}
+		case "Select": {
+			return Effect.asSome(
+				selectPlan(command, meta, selection.alternatives, selection.required, context)
+			)
+		}
+	}
+}
 
 interface CommandParts {
 	readonly domain: readonly string[]
@@ -1869,7 +1932,6 @@ const distinct = (values: readonly string[]): readonly string[] => [...new Set(v
 
 interface Choices {
 	readonly accepts: boolean
-	readonly choosesType: boolean
 	readonly follows: boolean
 }
 
@@ -1901,7 +1963,6 @@ const followsOf = (operation: Operation): boolean =>
 	)
 
 const choicesOf = (operation: Operation): Choices => {
-	const requestTypes = Arr.map(operation.body?.alternatives ?? [], (item) => item.mediaType)
 	const responseTypes = distinct(
 		Arr.flatMap(operation.responses, (response) =>
 			Arr.map(response.alternatives, (alternative) => alternative.mediaType)
@@ -1910,13 +1971,20 @@ const choicesOf = (operation: Operation): Choices => {
 
 	return {
 		accepts: responseTypes.length > 1,
-		choosesType: requestTypes.length > 1 || Arr.some(requestTypes, isRange),
 		follows: followsOf(operation)
 	}
 }
 
-/** The command's config object: arguments, flags, then the negotiation flags it needs. */
-const configOf = (command: PlannedCommand, choices: Choices, context: CommandContext) =>
+/**
+ * The command's config object: arguments, flags, then the negotiation flags it needs, `--content-type`
+ * when the operator chooses the body's alternative.
+ */
+const configOf = (
+	command: PlannedCommand,
+	choices: Choices,
+	selection: BodySelection,
+	context: CommandContext
+) =>
 	Effect.gen(function* config() {
 		const { operation } = command
 		const positionals = yield* Effect.forEach(command.positionals, (positional, index) =>
@@ -1927,7 +1995,7 @@ const configOf = (command: PlannedCommand, choices: Choices, context: CommandCon
 		)
 		const entries: Entry[] = [...positionals, ...named]
 
-		if (choices.choosesType) {
+		if (selection._tag === "Select") {
 			entries.push(["contentType", path("Negotiate.contentTypeFlag")])
 		}
 
@@ -2060,8 +2128,9 @@ const commandStatement = (
 		const metaName = yield* memberName(`${target.identifier}Meta`)
 		const meta = member(namespace, metaName)
 		const choices = choicesOf(command.operation)
-		const config = yield* configOf(command, choices, context)
-		const body = yield* bodyPlan(command, meta, choices.choosesType, context)
+		const selection = bodySelection(command.operation)
+		const config = yield* configOf(command, choices, selection, context)
+		const body = yield* bodyPlan(command, meta, selection, context)
 		const inputs: Entry[] = [
 			...Option.match(body, { onNone: () => [], onSome: (plan) => plan.args }),
 			...(yield* parameterInputs(command, context))

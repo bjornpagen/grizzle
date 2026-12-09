@@ -10,11 +10,12 @@
  * - `patternProperties` is not asserted (SCH-15): a pattern-matched key passes whatever its value, and an object closed
  *   by `additionalProperties: false` beside `patternProperties` is opened, so any key passes; its declared properties
  *   stay typed.
+ * - A media type that declares no schema constrains nothing: any JSON value passes.
  *
- * One package with five JSON-body operations: a `$ref` with a sibling `maximum`, a closed object with a closed nested
- * object, an open patterned object, a closed patterned object, and an object with a closed patterned member. A
- * property draws a body for one of them, sometimes made to reach one situation, written compact or spaced, and gives
- * it by `--body`. Oracle: a reference check of the body against each schema's rules above; a passing body arrives as
+ * One package with six JSON-body operations: a `$ref` with a sibling `maximum`, a closed object with a closed nested
+ * object, an open patterned object, a closed patterned object, an object with a closed patterned member, and a media
+ * type with no schema. A property draws a body for one of them, sometimes made to reach one situation, written compact
+ * or spaced, and gives it by `--body`. Oracle: a reference check of the body against each schema's rules above; a passing body arrives as
  * one request carrying exactly the text given, and a failing one is exit 2 with no connection.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -89,6 +90,12 @@ export const jsonBodySchemas = property.explore(cases, {
 				'\t\t\t} else if (keyword === "additionalProperties" && patterned && constrainsKeys(value)) {',
 			replacement: "\t\t\t} else if (false) {",
 			why: "An object closed beside `patternProperties` stays closed, so a pattern-matched key the schema leaves unasserted (SCH-15) is refused; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: '\t\treturn Effect.succeed({ _tag: "Undeclared" })',
+			replacement: '\t\treturn Effect.fail(refuse("unresolved-schema", alternative.mediaType))',
+			why: "A JSON body whose media type declares no schema fails the whole package as an unresolved schema, where any JSON value passes; the fixture does not open and the property fails."
 		}
 	]
 })

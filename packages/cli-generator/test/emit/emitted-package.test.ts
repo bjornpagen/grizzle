@@ -179,10 +179,9 @@ export const emittedPackage = property.explore(packageSpace, {
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original:
-				'\talternative.codec === "ndjson" || alternative.codec === "jsonseq" || alternative.codec === "text"',
-			replacement:
-				'\talternative.codec === "ndjson" || alternative.codec === "jsonseq" || alternative.codec !== "text"',
-			why: "Every body alternative but text is taken for a verbatim stream, so a JSON or form body is emitted as raw bytes its builder's types refuse; the property fails (CATCH's evidence, mutant eda74e9a4e)."
+				'\t\t\treturn mergedBody(command, alternative, required, context, "Input.structuredBody")',
+			replacement: '\t\t\treturn loadedBody(command, "Input.sequentialBody", [], required)',
+			why: "A form body is taken for a verbatim stream, so it is emitted as raw bytes its builder's types refuse; the property fails (CATCH's evidence, mutant eda74e9a4e, which mutated the verbatim test this codec switch replaced)."
 		}
 	]
 })

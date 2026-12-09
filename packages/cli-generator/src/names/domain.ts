@@ -18,8 +18,15 @@ export const packageImports: readonly (readonly [string, string])[] = [
 ]
 
 /**
+ * The one namespace `domain/schemas.ts` imports, as [name, module path]: the runtime's reader library, whose
+ * combinators its readers are built of. The domain emitter writes the import from it and the names plan reserves it.
+ */
+export const domainNamespace = ["Read", "../runtime/read.ts"] as const
+
+/**
  * The runtime namespaces a cli module imports, as [name, module path]: the one list the cli
- * emitter writes its imports from and the names plan reserves from.
+ * emitter writes its imports from and the names plan reserves from. A body that declares no
+ * schema is asserted by the reader library's `Read.anything`.
  */
 export const runtimeNamespaces: readonly (readonly [string, string])[] = [
 	["Auth", "../runtime/auth.ts"],
@@ -29,6 +36,7 @@ export const runtimeNamespaces: readonly (readonly [string, string])[] = [
 	["Multipart", "../runtime/multipart.ts"],
 	["Negotiate", "../runtime/negotiate.ts"],
 	["Output", "../runtime/output.ts"],
+	domainNamespace,
 	["Serialize", "../runtime/serialize.ts"],
 	["Sse", "../runtime/sse.ts"]
 ]
@@ -79,21 +87,11 @@ export const rootModuleNames: ReadonlySet<string> = new Set([
 export const groupModuleNames: ReadonlySet<string> = new Set(["group"])
 
 /**
- * The one namespace `domain/schemas.ts` imports, as [name, module path]: the runtime's reader library, whose
- * combinators its readers are built of. The domain emitter writes the import from it and the names plan reserves it.
+ * `domain/schemas.ts` imports `domainNamespace`, one of the fixed namespaces; a cli module imports
+ * the fixed namespaces beside the domain names it reads, and `cli/root.ts` also its own names.
+ * Keywords, predefined types and globals never get here: the fold suffixes them with `_`.
  */
-export const domainNamespace = ["Read", "../runtime/read.ts"] as const
-
-/**
- * `domain/schemas.ts` imports `domainNamespace`; a cli module imports the fixed namespaces beside the
- * domain names it reads, and `cli/root.ts` also its own names. Keywords, predefined types and
- * globals never get here: the fold suffixes them with `_`.
- */
-const reserved: ReadonlySet<string> = new Set([
-	domainNamespace[0],
-	...fixedNamespaces,
-	...rootModuleNames
-])
+const reserved: ReadonlySet<string> = new Set([...fixedNamespaces, ...rootModuleNames])
 
 /** The base of a key with no letters or digits to fold. */
 const unnamed = fixedSafeIdentifier("Definition")

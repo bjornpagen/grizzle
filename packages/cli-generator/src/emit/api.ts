@@ -295,7 +295,40 @@ const eventTableImport: Import = {
 const essence = (mediaType: string): string =>
 	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(";")(mediaType))))
 
-const isRange = (mediaType: string): boolean => Str.endsWith("/*")(essence(mediaType))
+/** Whether a media key is a range (`image/*`), under which the operator names the type sent. */
+export const isRange = (mediaType: string): boolean => Str.endsWith("/*")(essence(mediaType))
+
+/**
+ * How a command's request body is chosen (design 6.6): none; a lone alternative under a concrete
+ * media type, sent as it is; or several, or one under a range key, chosen by `--content-type`.
+ * The `api/` builder's input and the `cli/` command's body both follow it.
+ */
+export type BodySelection =
+	| { readonly _tag: "None" }
+	| {
+			readonly _tag: "Select"
+			readonly alternatives: Arr.NonEmptyReadonlyArray<MediaAlternative>
+			readonly required: boolean
+	  }
+	| {
+			readonly _tag: "Single"
+			readonly alternative: MediaAlternative
+			readonly required: boolean
+	  }
+
+export const bodySelection = (operation: Operation): BodySelection => {
+	const { body } = operation
+	if (body === undefined || !Arr.isReadonlyArrayNonEmpty(body.alternatives)) {
+		return { _tag: "None" }
+	}
+
+	const { alternatives, required } = body
+	const [only, ...more] = alternatives
+
+	return more.length === 0 && !isRange(only.mediaType)
+		? { _tag: "Single", alternative: only, required }
+		: { _tag: "Select", alternatives, required }
+}
 
 const mediaTypes = (alternatives: readonly MediaAlternative[]) =>
 	Arr.map(alternatives, (alternative) => alternative.mediaType)
@@ -1790,44 +1823,50 @@ const bodyParts = (
 	media: Identifier
 ): Effect.Effect<BodyParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
-		const { body } = command.operation
-		if (body === undefined || !Arr.isReadonlyArrayNonEmpty(body.alternatives)) {
-			return { declarations: [], fields: [] }
-		}
-
-		const { alternatives } = body
-		const context: EncoderContext = { command, defs, media, required: bool(body.required) }
-		if (encodesByKey(alternatives)) {
-			return yield* chosenParts(context, alternatives, bodies, formName)
-		}
-
-		const first = Arr.headNonEmpty(alternatives)
+		const selection = bodySelection(command.operation)
 		const input = ident(fixedIdentifier("input"))
 		const value = member(input, fixedMemberName("body"))
-		if (alternatives.length === 1 && !isRange(first.mediaType)) {
-			const found = yield* encoderOf(context, first, formName)
-			const encoder = Option.getOrElse(found, () => bytesEncoder)
-
-			return {
-				declarations: encoder.declarations,
-				entry: ["body", encoder.encode(value, str(first.mediaType))],
-				fields: [{ key: "body", optional: false, type: encoder.type }]
+		switch (selection._tag) {
+			case "None": {
+				return { declarations: [], fields: [] }
 			}
-		}
+			case "Single": {
+				const { alternative, required } = selection
+				const context: EncoderContext = { command, defs, media, required: bool(required) }
+				const found = yield* encoderOf(context, alternative, formName)
+				const encoder = Option.getOrElse(found, () => bytesEncoder)
 
-		const types = mediaTypes(alternatives)
-		const contentType: Field = {
-			key: "contentType",
-			optional: false,
-			type: Arr.some(types, isRange)
-				? typeKeyword("string")
-				: typeUnion(Arr.map(types, (type) => typeLiteral(type)))
-		}
+				return {
+					declarations: encoder.declarations,
+					entry: ["body", encoder.encode(value, str(alternative.mediaType))],
+					fields: [{ key: "body", optional: false, type: encoder.type }]
+				}
+			}
+			case "Select": {
+				const { alternatives, required } = selection
+				const context: EncoderContext = { command, defs, media, required: bool(required) }
+				if (encodesByKey(alternatives)) {
+					return yield* chosenParts(context, alternatives, bodies, formName)
+				}
 
-		return {
-			declarations: [],
-			entry: ["body", bytesEncoder.encode(value, member(input, fixedMemberName("contentType")))],
-			fields: [{ key: "body", optional: false, type: bytesEncoder.type }, contentType]
+				const types = mediaTypes(alternatives)
+				const contentType: Field = {
+					key: "contentType",
+					optional: false,
+					type: Arr.some(types, isRange)
+						? typeKeyword("string")
+						: typeUnion(Arr.map(types, (type) => typeLiteral(type)))
+				}
+
+				return {
+					declarations: [],
+					entry: [
+						"body",
+						bytesEncoder.encode(value, member(input, fixedMemberName("contentType")))
+					],
+					fields: [{ key: "body", optional: false, type: bytesEncoder.type }, contentType]
+				}
+			}
 		}
 	})
 

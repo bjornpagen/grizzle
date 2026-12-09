@@ -31,14 +31,15 @@ import { valuesOf, type WireRequest } from "#test/support/http.ts"
 /** What the JSON body schemas property (json-body-schemas.test.ts) draws and its fixture: the box's bodies. */
 
 /** An operation of the box, named by its path. */
-type Operation = "ref-siblings" | "closed" | "open" | "closed-patterned" | "nested"
+type Operation = "ref-siblings" | "closed" | "open" | "closed-patterned" | "nested" | "schemaless"
 
 const OPERATIONS: Arr.NonEmptyReadonlyArray<Operation> = [
 	"ref-siblings",
 	"closed",
 	"open",
 	"closed-patterned",
-	"nested"
+	"nested",
+	"schemaless"
 ]
 
 /** Each operation's pointer. */
@@ -47,7 +48,8 @@ const POINTERS: Readonly<Record<Operation, string>> = {
 	closed: "/paths/~1closed/post",
 	open: "/paths/~1open/post",
 	"closed-patterned": "/paths/~1closed-patterned/post",
-	nested: "/paths/~1nested/post"
+	nested: "/paths/~1nested/post",
+	schemaless: "/paths/~1schemaless/post"
 }
 
 /** The operations whose body is an object. */
@@ -62,42 +64,51 @@ const STRING = { type: "string" } as const
 
 const INTEGER = { type: "integer" } as const
 
-/** Each operation's body schema. */
-const SCHEMAS: Readonly<Record<Operation, Json>> = {
-	"ref-siblings": { $ref: "#/components/schemas/Count", maximum: 5 },
+/** Each operation's `application/json` Media Type Object: its body schema, or none for `schemaless`. */
+const MEDIA: Readonly<Record<Operation, Json>> = {
+	"ref-siblings": { schema: { $ref: "#/components/schemas/Count", maximum: 5 } },
 	closed: {
-		type: "object",
-		additionalProperties: false,
-		properties: {
-			a: STRING,
-			inner: { type: "object", additionalProperties: false, properties: { b: INTEGER } }
+		schema: {
+			type: "object",
+			additionalProperties: false,
+			properties: {
+				a: STRING,
+				inner: { type: "object", additionalProperties: false, properties: { b: INTEGER } }
+			}
 		}
 	},
 	open: {
-		type: "object",
-		properties: { name: STRING },
-		patternProperties: { "^x-": STRING }
+		schema: {
+			type: "object",
+			properties: { name: STRING },
+			patternProperties: { "^x-": STRING }
+		}
 	},
 	"closed-patterned": {
-		type: "object",
-		additionalProperties: false,
-		properties: { name: STRING },
-		patternProperties: { "^x-": INTEGER }
+		schema: {
+			type: "object",
+			additionalProperties: false,
+			properties: { name: STRING },
+			patternProperties: { "^x-": INTEGER }
+		}
 	},
 	nested: {
-		type: "object",
-		properties: {
-			meta: {
-				type: "object",
-				additionalProperties: false,
-				patternProperties: { "^[a-z]+$": { type: "number" } }
-			},
-			name: STRING
+		schema: {
+			type: "object",
+			properties: {
+				meta: {
+					type: "object",
+					additionalProperties: false,
+					patternProperties: { "^[a-z]+$": { type: "number" } }
+				},
+				name: STRING
+			}
 		}
-	}
+	},
+	schemaless: {}
 }
 
-/** Five POSTs, each with a required JSON body of its schema. */
+/** Six POSTs, each with a required JSON body of its media type. */
 const spec = jsonText({
 	openapi: "3.1.0",
 	info: { title: "JSON body schemas", version: "1.0.0" },
@@ -110,7 +121,7 @@ const spec = jsonText({
 					operationId: operation,
 					requestBody: {
 						required: true,
-						content: { "application/json": { schema: SCHEMAS[operation] } }
+						content: { "application/json": MEDIA[operation] }
 					},
 					responses: { "204": { description: "Done." } }
 				}
@@ -228,6 +239,8 @@ const passes = (operation: Operation, body: Value): boolean => {
 			return (
 				isObject(body) && whenPresent(body, "meta", isObject) && whenPresent(body, "name", isString)
 			)
+		case "schemaless":
+			return true
 	}
 }
 
@@ -284,6 +297,7 @@ export type Feature =
 	| "a nested patterned object sent"
 	| "a body that is not an object"
 	| "a spaced body sent as given"
+	| "a body with no schema sent as given"
 
 export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
 	"a ref value within both bounds",
@@ -299,7 +313,8 @@ export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
 	"a key no pattern matches in a closed patterned object",
 	"a nested patterned object sent",
 	"a body that is not an object",
-	"a spaced body sent as given"
+	"a spaced body sent as given",
+	"a body with no schema sent as given"
 ]
 
 /** A feature when it holds, none otherwise. */
@@ -318,6 +333,7 @@ const PATTERN_TYPE: Readonly<Record<"open" | "closed-patterned", (value: Value) 
 const mistyped = (operation: Operation, body: Value): boolean => {
 	switch (operation) {
 		case "ref-siblings":
+		case "schemaless":
 			return false
 		case "closed":
 			return (
@@ -333,20 +349,37 @@ const mistyped = (operation: Operation, body: Value): boolean => {
 	}
 }
 
+/** The features of a case's body against its operation's schema as a whole. */
+const shapeFeatures = (
+	operation: Operation,
+	body: Value,
+	sent: boolean
+): ReadonlyArray<Feature> => {
+	switch (operation) {
+		case "ref-siblings":
+			return Arr.flatten<ReadonlyArray<ReadonlyArray<Feature>>>([
+				when(sent, "a ref value within both bounds"),
+				when(body.kind === "integer" && body.value > 5, "a ref value above the sibling maximum"),
+				when(body.kind === "integer" && body.value < 1, "a ref value below the target minimum"),
+				when(body.kind !== "integer", "a ref value that is not an integer")
+			])
+		case "schemaless":
+			return ["a body with no schema sent as given"]
+		case "closed":
+		case "open":
+		case "closed-patterned":
+		case "nested":
+			return when(!isObject(body), "a body that is not an object")
+	}
+}
+
 /** The features a case reaches. */
 export const caseFeatures = (c: Case): ReadonlyArray<Feature> => {
 	const sent = passes(c.operation, c.body)
 	const { operation, body } = c
 	const patternedKeys = Arr.filter(keysOf(body), isPatterned)
 	return Arr.flatten<ReadonlyArray<ReadonlyArray<Feature>>>([
-		operation === "ref-siblings"
-			? Arr.flatten<ReadonlyArray<ReadonlyArray<Feature>>>([
-					when(sent, "a ref value within both bounds"),
-					when(body.kind === "integer" && body.value > 5, "a ref value above the sibling maximum"),
-					when(body.kind === "integer" && body.value < 1, "a ref value below the target minimum"),
-					when(body.kind !== "integer", "a ref value that is not an integer")
-				])
-			: when(!isObject(body), "a body that is not an object"),
+		shapeFeatures(operation, body, sent),
 		when(operation === "closed" && sent, "a closed body sent"),
 		when(
 			operation === "closed" && isObject(body) && !onlyDeclared(body, ["a", "inner"]),
@@ -511,7 +544,8 @@ const BODIES: Readonly<Record<Operation, Gen<Value>>> = {
 	closed: mostly(CLOSED_BODY, NOT_AN_OBJECT),
 	open: mostly(PATTERNED_BODY, NOT_AN_OBJECT),
 	"closed-patterned": mostly(PATTERNED_BODY, NOT_AN_OBJECT),
-	nested: mostly(NESTED_BODY, NOT_AN_OBJECT)
+	nested: mostly(NESTED_BODY, NOT_AN_OBJECT),
+	schemaless: ANY
 }
 
 const caseOf =
@@ -620,6 +654,8 @@ const caseFor = (focus: Option.Option<Feature>): Gen<Case> => {
 					]),
 				constant(true)
 			)
+		case "a body with no schema sent as given":
+			return caseOf(constant("schemaless"), () => ANY, boolean)
 	}
 }
 
@@ -697,5 +733,6 @@ export const cases = steeredAt(unsteered, {
 	),
 	"a nested patterned object sent": caseFor(Option.some("a nested patterned object sent")),
 	"a body that is not an object": caseFor(Option.some("a body that is not an object")),
-	"a spaced body sent as given": caseFor(Option.some("a spaced body sent as given"))
+	"a spaced body sent as given": caseFor(Option.some("a spaced body sent as given")),
+	"a body with no schema sent as given": caseFor(Option.some("a body with no schema sent as given"))
 })
