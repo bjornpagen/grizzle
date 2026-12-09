@@ -527,16 +527,27 @@ const extrasSketchGen: Gen<ExtrasSketch> = (source) => ({
 	unread: source.draw(array(pickGen, { min: 0, max: 1 }))
 })
 
+/** One successor of a path's sketch: the edits it applies to its predecessor's sketch and extras, and the renames it
+ * makes as a user renames. */
+interface StepSketch {
+	/** The facts written at the predecessor's installation before this step's migration. */
+	readonly facts: FactsSketch
+	readonly edits: ReadonlyArray<Edit>
+	readonly extraEdits: ReadonlyArray<ExtraEdit>
+	readonly renames: ReadonlyArray<RenameEdit>
+	/** Whether this step's names chain on its predecessor's renames, or start from its own first names (the
+	 * predecessor's renames undone: renamed back). */
+	readonly chained: boolean
+	/** On a chain, whether this step renames what its predecessor renamed once more. */
+	readonly again: boolean
+}
+
 export interface PathSketch {
 	readonly swarm: Swarm<PathKind>
 	readonly a: SchemaSketch
 	readonly donor: SchemaSketch
-	readonly toB: ReadonlyArray<Edit>
-	readonly toC: ReadonlyArray<Edit>
 	readonly extras: ExtrasSketch
-	readonly extrasToB: ReadonlyArray<ExtraEdit>
-	readonly extrasToC: ReadonlyArray<ExtraEdit>
-	readonly facts: FactsSketch
+	readonly steps: Arr.NonEmptyReadonlyArray<StepSketch>
 }
 
 /** Between `min` and two more changes, each of a kind the swarm chooses among `kinds`. */
@@ -546,20 +557,49 @@ const changesGen = <K extends PathKind>(
 	min: number
 ): Gen<ReadonlyArray<Change<K>>> => array(changeGen(drawn, kinds), { min, max: min + 2 })
 
-/** A path's sketch: its swarm first, which every change's kind is chosen under. */
-const pathSketchGen: Gen<PathSketch> = (source) => {
+/** No facts written. */
+const noFacts: FactsSketch = []
+
+/** The facts written at one version's installation: a few rows a relation. */
+const versionFactsGen: Gen<FactsSketch> = factsSketchGen({ maxRows: 4 }, pathLimits.maxRelations)
+
+/** One successor's sketch, its kinds chosen under the path's swarm: the facts written before its migration, at least
+ * one edit, so every step changes the schema, and renames, at least `renamesAtLeast`. */
+const stepSketchGen =
+	(drawn: Swarm<PathKind>, renamesAtLeast: number): Gen<StepSketch> =>
+	(source) => ({
+		facts: source.draw(versionFactsGen),
+		edits: source.draw(changesGen(drawn, editKinds, 1)),
+		extraEdits: source.draw(changesGen(drawn, extraKinds, 0)),
+		renames: source.draw(changesGen(drawn, renameKinds, renamesAtLeast)),
+		chained: source.draw(boolean),
+		again: source.draw(boolean)
+	})
+
+/** The successors a walk draws: two to five, a consumer's schema evolving over several migrations, with the
+ * application writing before each. */
+const walkSteps = { min: 2, max: 5 } as const
+
+/** A walk's sketch: its swarm, A, the donor and A's extras, then its steps, the first renaming at least once. */
+const walkSketchGen: Gen<RenamedSketch> = (source) => {
 	const drawn = source.draw(swarm(pathKinds))
+	const a = source.draw(schemaSketchGen(pathLimits))
+	const donor = source.draw(schemaSketchGen(pathLimits))
+	const extras = source.draw(extrasSketchGen)
+	const first = source.draw(stepSketchGen(drawn, 1))
+	const rest = source.draw(
+		array(stepSketchGen(drawn, 0), { min: walkSteps.min - 1, max: walkSteps.max - 1 })
+	)
 	return {
-		swarm: drawn,
-		a: source.draw(schemaSketchGen(pathLimits)),
-		donor: source.draw(schemaSketchGen(pathLimits)),
-		toB: source.draw(changesGen(drawn, editKinds, 1)),
-		toC: source.draw(changesGen(drawn, editKinds, 1)),
-		extras: source.draw(extrasSketchGen),
-		extrasToB: source.draw(changesGen(drawn, extraKinds, 0)),
-		extrasToC: source.draw(changesGen(drawn, extraKinds, 0)),
-		facts: source.draw(factsSketchGen({ maxRows: 4 }, pathLimits.maxRelations))
+		path: { swarm: drawn, a, donor, extras, steps: [first, ...rest] },
+		choose: source.draw(boolean)
 	}
+}
+
+/** The letters fresh names take, one for each step a walk may draw (walkSteps): B's `q`, C's `p`, and on down the
+ * alphabet. */
+const stepPrefixes = ["q", "p", "o", "n", "m"] as const satisfies {
+	readonly length: (typeof walkSteps)["max"]
 }
 
 export interface GenVersion {
@@ -572,14 +612,15 @@ export interface GenVersion {
 	readonly desc: SchemaDesc
 }
 
-interface MigrationPath {
-	readonly a: GenVersion
-	readonly b: GenVersion
-	readonly c: GenVersion
-	/** A's generated facts, before the carry model selects the ones lawful in B. */
-	readonly facts: ValueFacts
+/** A path's versions as its edits make them, before its renames: the first, and each successor beside its step's
+ * sketch. */
+interface EditedPath {
+	readonly first: GenVersion
+	readonly successors: Arr.NonEmptyReadonlyArray<{
+		readonly version: GenVersion
+		readonly step: StepSketch
+	}>
 	readonly spelling: Spelling
-	readonly edits: { readonly toB: ReadonlyArray<Edit>; readonly toC: ReadonlyArray<Edit> }
 	/** The kinds the path's swarm left on. */
 	readonly kinds: ReadonlyArray<PathKind>
 }
@@ -839,67 +880,35 @@ const withFirstInstalled = (sketch: SchemaSketch): SchemaSketch => ({
 })
 
 const resolvePath =
-	(drawn: PathSketch): Gen<MigrationPath> =>
+	(drawn: PathSketch): Gen<EditedPath> =>
 	(source) => {
 		/** A's rosters, and every roster a later version adds from the donor, as their first migration installs them. */
-		const sketch: PathSketch = {
-			...drawn,
-			a: withFirstInstalled(drawn.a),
-			donor: withFirstInstalled(drawn.donor)
-		}
+		const a = withFirstInstalled(drawn.a)
+		const donor = withFirstInstalled(drawn.donor)
 		const spelling: Spelling = { mode: "drawn", edge: false }
-		const b = applyEdits(sketch.a, sketch.donor, sketch.a, pathLimits, sketch.toB)
-		const c = applyEdits(b, sketch.donor, sketch.a, pathLimits, sketch.toC)
-		const extrasA = initialExtras(sketch.swarm, sketch.extras)
-		const extrasB = Arr.reduce(sketch.extrasToB, extrasA, applyExtraEdit)
-		const extrasC = Arr.reduce(sketch.extrasToC, extrasB, applyExtraEdit)
-		const a = source.draw(version(sketch.a, spelling, extrasA))
+		const extrasA = initialExtras(drawn.swarm, drawn.extras)
+		const [, successors] = Arr.mapAccum(
+			drawn.steps,
+			{ sketch: a, extras: extrasA },
+			(before, step) => {
+				const next = {
+					sketch: applyEdits(before.sketch, donor, a, pathLimits, step.edits),
+					extras: Arr.reduce(step.extraEdits, before.extras, applyExtraEdit)
+				}
+				return [next, { version: source.draw(version(next.sketch, spelling, next.extras)), step }]
+			}
+		)
 		return {
-			a,
-			b: source.draw(version(b, spelling, extrasB)),
-			c: source.draw(version(c, spelling, extrasC)),
-			facts: factValues(resolveFacts(a.schema, sketch.facts, spelling, fullDataSwarm)),
+			first: source.draw(version(a, spelling, extrasA)),
+			successors,
 			spelling,
-			edits: { toB: sketch.toB, toC: sketch.toC },
-			kinds: Arr.filter(pathKinds, (k) => kindOn(sketch.swarm, k))
+			kinds: Arr.filter(pathKinds, (k) => kindOn(drawn.swarm, k))
 		}
 	}
 
-/** A path stated by its three schemas and their extras: a finding the generated paths made once, kept by value. Its
- * kinds are the kinds of its edits. */
-interface StatedPath {
-	readonly a: GenSchema
-	readonly b: GenSchema
-	readonly c: GenSchema
-	readonly extras: StatedExtras
-	readonly facts: ValueFacts
-	readonly spelling: Spelling
-	readonly edits: MigrationPath["edits"]
-}
-
-/** The extras of a stated path's three versions. */
-interface StatedExtras {
-	readonly a: Extras
-	readonly b: Extras
-	readonly c: Extras
-}
-
-/** A stated path whose versions carry no extras. */
-const noStatedExtras: StatedExtras = { a: noExtras, b: noExtras, c: noExtras }
-
-const statedPath = (p: StatedPath): MigrationPath => ({
-	...installedVersions(p, p.extras),
-	facts: p.facts,
-	spelling: p.spelling,
-	edits: p.edits,
-	kinds: Arr.filter(pathKinds, (k) =>
-		Arr.some([...p.edits.toB, ...p.edits.toC], (e) => e.kind === k)
-	)
-})
-
 /** Where each relation and field of a version came from: the name it had in the path's first schema, which renames
  * carry along. Two versions' names of one origin are one relation or field, renamed when the names differ. */
-export interface Origins {
+interface Origins {
 	readonly relations: ReadonlyMap<string, string>
 	/** `<relation>.<field>` to the origin relation and field, `<relation>.<field>`. */
 	readonly columns: ReadonlyMap<string, string>
@@ -1394,65 +1403,113 @@ const renamedAll = (
 	removed: Removed
 ): TracedSchema => Arr.reduce(edits, t, (x, e) => renamed(x, e, prefix, removed))
 
-/** A path whose B makes a few renames, and whose C makes a few of its own, either on top of B's (a chain: each
- * relation or field renamed twice) or on C's first names (B's renames undone: renamed back); the reviewer keeps every
- * candidate rename as its two operations, or chooses each candidate of a rename the path made. */
-export interface RenamedPath {
-	readonly path: MigrationPath
-	readonly origins: { readonly a: Origins; readonly b: Origins; readonly c: Origins }
-	readonly choose: boolean
-	readonly chained: boolean
-	/** The renames each successor made, resolved. */
-	readonly renames: {
-		readonly toB: ReadonlyArray<RenameKind>
-		readonly toC: ReadonlyArray<RenameKind>
-	}
+/** A version of a path with where its relations' and fields' names came from. */
+export interface TracedVersion {
+	readonly version: GenVersion
+	readonly origins: Origins
 }
 
-/** A renamed path as the generator draws it: a path's sketch, the renames B and C make, whether C's chain on B's, whether
- * C renames what B renamed once more, and whether the reviewer chooses. */
+/** A successor of a path: its version traced, the facts written at its predecessor's installation before its
+ * migration, as drawn (carryWalk keeps the ones lawful along the rest of the path), and the renames it made. */
+interface Successor extends TracedVersion {
+	readonly facts: ValueFacts
+	readonly renames: ReadonlyArray<RenameKind>
+}
+
+/** A path: a first version and its successors, each making a few renames, either on top of its predecessor's (a chain:
+ * each relation or field renamed again) or on its own first names (the predecessor's renames undone: renamed back);
+ * the reviewer keeps every candidate rename as its two operations, or chooses each candidate of a rename the path
+ * made. */
+export interface RenamedPath {
+	readonly first: TracedVersion
+	readonly successors: Arr.NonEmptyReadonlyArray<Successor>
+	readonly spelling: Spelling
+	/** The kinds the path's swarm left on. */
+	readonly kinds: ReadonlyArray<PathKind>
+	readonly choose: boolean
+}
+
+/** A path's versions in order, the first among them. */
+export const versionsOf = (p: RenamedPath): Arr.NonEmptyReadonlyArray<TracedVersion> => [
+	p.first,
+	...p.successors
+]
+
+/** The last version of a path. */
+export const lastOf = (p: RenamedPath): Successor => Arr.lastNonEmpty(p.successors)
+
+/** A renamed path as the generator draws it: a path's sketch, whose steps hold their renames, and whether the reviewer
+ * chooses. */
 interface RenamedSketch {
 	readonly path: PathSketch
-	readonly toB: ReadonlyArray<RenameEdit>
-	readonly toC: ReadonlyArray<RenameEdit>
-	readonly chained: boolean
-	/** On a chain, whether C renames what B renamed once more. */
-	readonly again: boolean
 	readonly choose: boolean
 }
 
-/** A renamed path's sketch: the path's, then renames whose kinds its swarm chooses. */
+/**
+ * A renamed path's sketch, drawn in the order its cases have always drawn it, so every kept case's tape reads the same
+ * sketch: the swarm, A, the donor, B's and C's edits, A's extras, B's and C's extra edits, A's facts, then B's and C's
+ * renames, whether C chains on B's and renames B's again, and whether the reviewer chooses. B has no predecessor's
+ * renames to chain on, and nothing is written at B before C's migration: a path of three versions writes at A alone.
+ */
 export const renamedSketchGen: Gen<RenamedSketch> = (source) => {
-	const path = source.draw(pathSketchGen)
+	const drawn = source.draw(swarm(pathKinds))
+	const a = source.draw(schemaSketchGen(pathLimits))
+	const donor = source.draw(schemaSketchGen(pathLimits))
+	const editsB = source.draw(changesGen(drawn, editKinds, 1))
+	const editsC = source.draw(changesGen(drawn, editKinds, 1))
+	const extras = source.draw(extrasSketchGen)
+	const extraB = source.draw(changesGen(drawn, extraKinds, 0))
+	const extraC = source.draw(changesGen(drawn, extraKinds, 0))
+	const facts = source.draw(versionFactsGen)
+	const renamesB = source.draw(changesGen(drawn, renameKinds, 1))
+	const renamesC = source.draw(changesGen(drawn, renameKinds, 0))
+	const chained = source.draw(boolean)
+	const again = source.draw(boolean)
 	return {
-		path,
-		toB: source.draw(array(changeGen(path.swarm, renameKinds), { min: 1, max: 3 })),
-		toC: source.draw(array(changeGen(path.swarm, renameKinds), { min: 0, max: 2 })),
-		chained: source.draw(boolean),
-		again: source.draw(boolean),
+		path: {
+			swarm: drawn,
+			a,
+			donor,
+			extras,
+			steps: [
+				{
+					facts,
+					edits: editsB,
+					extraEdits: extraB,
+					renames: renamesB,
+					chained: false,
+					again: false
+				},
+				{ facts: noFacts, edits: editsC, extraEdits: extraC, renames: renamesC, chained, again }
+			]
+		},
 		choose: source.draw(boolean)
 	}
 }
 
 /**
- * `c` with every handle B removed from a roster of A removed from that roster in C too, while it keeps a handle: a
- * removed handle's code is a hole no handle takes again, so C declaring it back would give it a new code after B and
- * its old one straight from A, and no catalog of C would be one whichever path led to it.
+ * `v` with every handle an earlier migration of `history` removed from a roster removed from that roster in `v` too,
+ * while it keeps a handle: a removed handle's code is a hole no handle takes again, so a later version declaring it back
+ * would give it a new code there and its old one on the direct migration from the first version, and no catalog of the
+ * last version would be one whichever path led to it.
  */
-const removalsKept = (a: GenSchema, b: GenSchema, c: GenSchema): GenSchema => {
+const removalsKept = (history: ReadonlyArray<GenSchema>, v: GenSchema): GenSchema => {
 	const named = (s: GenSchema, name: string) => Arr.findFirst(s.closed, (x) => x.name === name)
-	return Arr.reduce(c.closed, c, (schema, rc) => {
-		const was = named(a, rc.name)
-		const now = named(b, rc.name)
-		if (Option.isNone(was) || Option.isNone(now)) {
-			return schema
-		}
-		const gone = new Set(Arr.filter(was.value.handles, (h) => !now.value.handles.includes(h)))
-		const kept = Arr.filter(rc.handles, (h) => !gone.has(h))
-		return Arr.isReadonlyArrayNonEmpty(kept) && kept.length < rc.handles.length
-			? handlesRemoved(schema, rc, kept)
-			: schema
-	})
+	const pairs = Arr.zip(history, Arr.drop(history, 1))
+	return Arr.reduce(pairs, v, (current, [before, after]) =>
+		Arr.reduce(current.closed, current, (schema, rc) => {
+			const was = named(before, rc.name)
+			const now = named(after, rc.name)
+			if (Option.isNone(was) || Option.isNone(now)) {
+				return schema
+			}
+			const gone = new Set(Arr.filter(was.value.handles, (h) => !now.value.handles.includes(h)))
+			const kept = Arr.filter(rc.handles, (h) => !gone.has(h))
+			return Arr.isReadonlyArrayNonEmpty(kept) && kept.length < rc.handles.length
+				? handlesRemoved(schema, rc, kept)
+				: schema
+		})
+	)
 }
 
 /** `schema` with the roster `closed` holding only `handles`: each removed handle's code a hole, its payload row gone,
@@ -1511,81 +1568,157 @@ const continuedCodes = (before: ReadonlyArray<GenClosed>, after: GenSchema): Gen
 })
 
 /**
- * C as the direct migration from A drafts it: C's declaration, each roster's codes continued from A's rather than B's,
- * since a code is history (continuedCodes), so a handle B added and C no longer holds leaves no hole on the direct path.
+ * The last version as the direct migration from the first drafts it: the last's declaration, each roster's codes
+ * continued from the first's rather than its predecessor's, since a code is history (continuedCodes), so a handle an
+ * intermediate version added and the last no longer holds leaves no hole on the direct path.
  */
-export const directVersion = (path: MigrationPath): GenVersion =>
-	versionOf(continuedCodes(path.a.schema.closed, path.c.schema), path.c.extras)
+export const directVersion = (path: RenamedPath): GenVersion =>
+	versionOf(
+		continuedCodes(path.first.version.schema.closed, lastOf(path).version.schema),
+		lastOf(path).version.extras
+	)
+
+/** One version of a path before its migrations draft its codes: its schema, its extras and its names' origins. */
+interface StatedVersion {
+	readonly schema: GenSchema
+	readonly extras: Extras
+	readonly origins: Origins
+}
+
+/** A successor before its migration drafts its codes: its version, the facts written before its migration, and the
+ * renames it made. */
+interface StatedSuccessor extends StatedVersion {
+	readonly facts: ValueFacts
+	readonly renames: ReadonlyArray<RenameKind>
+}
 
 /**
- * A path's three versions as its migrations install them: each roster's codes continued from the version before
- * (continuedCodes), A's from none. A path states no codes: a code is history, and no step declares a roster renamed
- * (declarationsOf), so a roster under a new name is a new roster, installed fresh, whatever codes its schema carried.
+ * A path's versions as its migrations install them: each roster's codes continued from the version before
+ * (continuedCodes), the first's from none. A path states no codes: a code is history, and no step declares a roster
+ * renamed (declarationsOf), so a roster under a new name is a new roster, installed fresh, whatever codes its schema
+ * carried.
  */
-const installedVersions = (
-	schemas: { readonly a: GenSchema; readonly b: GenSchema; readonly c: GenSchema },
-	extras: StatedExtras
-): Pick<MigrationPath, "a" | "b" | "c"> => {
-	const a = continuedCodes([], schemas.a)
-	const b = continuedCodes(a.closed, schemas.b)
+const installedPath = (
+	first: StatedVersion,
+	successors: Arr.NonEmptyReadonlyArray<StatedSuccessor>,
+	spelling: Spelling,
+	kinds: ReadonlyArray<PathKind>,
+	choose: boolean
+): RenamedPath => {
+	const a = continuedCodes([], first.schema)
+	const [, installed] = Arr.mapAccum(successors, a, (before, s): [GenSchema, Successor] => {
+		const schema = continuedCodes(before.closed, s.schema)
+		return [
+			schema,
+			{
+				version: versionOf(schema, s.extras),
+				origins: s.origins,
+				facts: s.facts,
+				renames: s.renames
+			}
+		]
+	})
 	return {
-		a: versionOf(a, extras.a),
-		b: versionOf(b, extras.b),
-		c: versionOf(continuedCodes(b.closed, schemas.c), extras.c)
+		first: { version: versionOf(a, first.extras), origins: first.origins },
+		successors: installed,
+		spelling,
+		kinds,
+		choose
 	}
 }
 
+/** The letter a path's step gives fresh names by: B's `q`, C's `p`, and on down the alphabet, one a step. */
+const stepPrefix = (step: number): string => defined(stepPrefixes[step], "a step's prefix")
+
+/** One step's renames as a version's names apply them: its edits, the prefix its fresh names take, and the names the
+ * migration before it removed. */
+interface RenameSegment {
+	readonly edits: ReadonlyArray<RenameEdit>
+	readonly prefix: string
+	readonly removed: Removed
+}
+
+/** Where a path's renaming stands after a step: the versions so far, as installed, the segments a chained successor
+ * applies again, and the last step's own renames, which a successor renames once more on `again`. */
+interface Renaming {
+	readonly history: Arr.NonEmptyReadonlyArray<GenSchema>
+	readonly segments: ReadonlyArray<RenameSegment>
+	readonly previous: ReadonlyArray<RenameEdit>
+}
+
 const resolveRenamed =
-	({
-		path,
-		toB: renamesB,
-		toC: renamesC,
-		chained,
-		again,
-		choose
-	}: RenamedSketch): Gen<RenamedPath> =>
+	({ path, choose }: RenamedSketch): Gen<RenamedPath> =>
 	(source) => {
 		const p = source.draw(resolvePath(path))
-		const b = renamedAll(
-			{ schema: p.b.schema, origins: ownOrigins(p.b.schema) },
-			renamesB,
-			"q",
-			noRemoved
-		)
-		/** C's own names first, then, on a chain, B's renames, then C's, and maybe B's once more under new names. A
-		 * rename of C onto a removed name takes one A had and B does not, which B's migration dropped. */
-		const removed = removedOf(p.a.schema, b.schema)
-		const cFirst = { schema: p.c.schema, origins: ownOrigins(p.c.schema) }
-		const c = chained
-			? renamedAll(
-					renamedAll(cFirst, renamesB, "q", noRemoved),
-					[...renamesC, ...(again ? renamesB : [])],
-					"p",
+		/**
+		 * Each successor's names: its own first names, then, on a chain, its predecessor's segments and its own, and maybe
+		 * its predecessor's once more under new names; otherwise its own alone. A rename onto a removed name takes one
+		 * the version before its predecessor had and its predecessor does not, which the predecessor's migration dropped.
+		 * Every handle an earlier migration removed stays removed (removalsKept).
+		 */
+		const start: Renaming = { history: [p.first.schema], segments: [], previous: [] }
+		const [, renamed] = Arr.mapAccum(
+			p.successors,
+			start,
+			(before, s, i): [Renaming, StatedSuccessor] => {
+				const history = before.history
+				const removed =
+					history.length < 2
+						? noRemoved
+						: removedOf(
+								defined(history[history.length - 2], "the version before the predecessor"),
+								Arr.lastNonEmpty(history)
+							)
+				const prefix = stepPrefix(i)
+				const own: RenameSegment = {
+					edits: [...s.step.renames, ...(s.step.chained && s.step.again ? before.previous : [])],
+					prefix,
 					removed
+				}
+				const segments = s.step.chained ? [...before.segments, own] : [own]
+				const t = Arr.reduce(
+					segments,
+					{ schema: s.version.schema, origins: ownOrigins(s.version.schema) },
+					(x, seg) => renamedAll(x, seg.edits, seg.prefix, seg.removed)
 				)
-			: renamedAll(cFirst, renamesC, "p", removed)
-		return {
-			path: {
-				...p,
-				...installedVersions(
-					{ a: p.a.schema, b: b.schema, c: removalsKept(p.a.schema, b.schema, c.schema) },
-					{ a: p.a.extras, b: p.b.extras, c: p.c.extras }
-				)
+				const schema = removalsKept(history, t.schema)
+				return [
+					{
+						history: Arr.append(history, schema),
+						segments: [...segments.slice(0, -1), { ...own, edits: s.step.renames }],
+						previous: s.step.renames
+					},
+					{
+						schema,
+						extras: s.version.extras,
+						origins: t.origins,
+						facts: factValues(
+							resolveFacts(Arr.lastNonEmpty(history), s.step.facts, p.spelling, fullDataSwarm)
+						),
+						renames: Arr.map(s.step.renames, (r) => r.kind)
+					}
+				]
+			}
+		)
+		return installedPath(
+			{
+				schema: p.first.schema,
+				extras: p.first.extras,
+				origins: ownOrigins(p.first.schema)
 			},
-			origins: { a: ownOrigins(p.a.schema), b: b.origins, c: c.origins },
-			choose,
-			chained,
-			renames: { toB: Arr.map(renamesB, (r) => r.kind), toC: Arr.map(renamesC, (r) => r.kind) }
-		}
+			renamed,
+			p.spelling,
+			p.kinds,
+			choose
+		)
 	}
 
 /** A renamed path stated by value: a finding the generated renamed paths made once. */
 interface StatedRenamedPath {
-	readonly path: StatedPath
-	readonly origins: RenamedPath["origins"]
+	readonly first: StatedVersion
+	readonly successors: Arr.NonEmptyReadonlyArray<StatedSuccessor>
+	readonly spelling: Spelling
 	readonly choose: boolean
-	readonly chained: boolean
-	readonly renames: RenamedPath["renames"]
 }
 
 /** A renamed path as a suite draws it: a drawn sketch, resolved, a joint rename's sketch (jointDrawGen), or a stated
@@ -1595,10 +1728,25 @@ export type RenamedDraw =
 	| { readonly kind: "joint"; readonly sketch: JointSketch }
 	| { readonly kind: "stated"; readonly path: StatedRenamedPath }
 
+/** A walk as a suite draws it: two to five migrations, the application writing before each (walkSketchGen). */
+export const walkDrawGen: Gen<RenamedDraw> = map(walkSketchGen, (sketch): RenamedDraw => ({
+	kind: "drawn",
+	sketch
+}))
+
 export const renamedDrawGen: Gen<RenamedDraw> = map(renamedSketchGen, (sketch): RenamedDraw => ({
 	kind: "drawn",
 	sketch
 }))
+
+/** `sketch` with its first step, B, also making the rename `edit`, after its own. */
+const firstRenamesAlso = (sketch: RenamedSketch, edit: RenameEdit): RenamedSketch => {
+	const [first, ...rest] = sketch.path.steps
+	return {
+		...sketch,
+		path: { ...sketch.path, steps: [{ ...first, renames: [...first.renames, edit] }, ...rest] }
+	}
+}
 
 /**
  * A renamed path whose B also renames a relation or a closed roster to the name of a PostgreSQL type, whatever the
@@ -1607,7 +1755,7 @@ export const renamedDrawGen: Gen<RenamedDraw> = map(renamedSketchGen, (sketch): 
 export const catalogRenamedDrawGen: Gen<RenamedDraw> = (source) => {
 	const sketch = source.draw(renamedSketchGen)
 	const catalog = source.draw(changeGen(sketch.path.swarm, ["catalog"]))
-	return { kind: "drawn", sketch: { ...sketch, toB: [...sketch.toB, catalog] } }
+	return { kind: "drawn", sketch: firstRenamesAlso(sketch, catalog) }
 }
 
 /** Where pg_catalog's text stands among the catalog-type names: the name a relation takes to shadow it. */
@@ -1627,21 +1775,17 @@ export const textRenamedDrawGen: Gen<RenamedDraw> = (source) => {
 		...catalog,
 		picks: { ...catalog.picks, second: pickOf(textName, catalogTypeNames.length), flag: false }
 	}
-	return { kind: "drawn", sketch: { ...sketch, toB: [...sketch.toB, aimed] } }
+	return { kind: "drawn", sketch: firstRenamesAlso(sketch, aimed) }
 }
 
 /** Whether a version holds a relation whose table is `text`, its row type shadowing pg_catalog's text. */
 export const holdsTextRelation = (v: GenVersion): boolean =>
 	Arr.some(v.schema.relations, (r) => converted(r.name) === "text")
 
-/** A stated renamed path as the suites take it. */
-const statedRenamed = (stated: StatedRenamedPath): RenamedPath => ({
-	path: statedPath(stated.path),
-	origins: stated.origins,
-	choose: stated.choose,
-	chained: stated.chained,
-	renames: stated.renames
-})
+/** A stated renamed path as the suites take it: its codes as its migrations draft them, its kinds none, since a stated
+ * path draws no edit. */
+const statedRenamed = (stated: StatedRenamedPath): RenamedPath =>
+	installedPath(stated.first, stated.successors, stated.spelling, [], stated.choose)
 
 /** A renamed path a suite draws, resolved: a drawn sketch resolves its schemas from the case's tape, which under the
  * full data swarm draws nothing, so a kept case replays with no property draws; a joint rename and a stated path are
@@ -1696,12 +1840,6 @@ const movedRelations = (from: GenVersion, to: GenVersion): ReadonlySet<string> =
 				: []
 		})
 	)
-}
-
-/** A version traced: its relations' and fields' origins beside it. */
-interface TracedVersion {
-	readonly version: GenVersion
-	readonly origins: Origins
 }
 
 /** Whether the draft pairs a removed relation with an added one as a candidate this model chooses: one heading, or one
@@ -2028,27 +2166,49 @@ const containedIn = (
 	to: { relation: to, fields: [statedFieldName(toField)] }
 })
 
+/** A stated path of three versions, A, B and C, as its findings name them: each version's schema, extras and origins,
+ * A's facts, written before B's migration, and the renames B and C make. */
+interface ThreeVersions<A> {
+	readonly a: A
+	readonly b: A
+	readonly c: A
+}
+
+/** The extras of a stated path's three versions. */
+type StatedExtras = ThreeVersions<Extras>
+
+/** A stated path whose versions carry no extras. */
+const noStatedExtras: StatedExtras = { a: noExtras, b: noExtras, c: noExtras }
+
+/** The renames a three-version finding's B and C make. */
+interface ThreeRenames {
+	readonly toB: ReadonlyArray<RenameKind>
+	readonly toC: ReadonlyArray<RenameKind>
+}
+
 const plantedRenameWith = (
-	versions: { readonly a: GenSchema; readonly b: GenSchema; readonly c: GenSchema },
+	versions: ThreeVersions<GenSchema>,
 	extras: StatedExtras,
 	facts: ValueFacts,
-	origins: StatedRenamedPath["origins"],
+	origins: ThreeVersions<Origins>,
 	choose: boolean,
-	renames: StatedRenamedPath["renames"]
+	renames: ThreeRenames
 ): StatedRenamedPath => ({
-	path: { ...versions, extras, facts, spelling: firstSpellings, edits: { toB: [], toC: [] } },
-	origins,
-	choose,
-	chained: false,
-	renames
+	first: { schema: versions.a, extras: extras.a, origins: origins.a },
+	successors: [
+		{ schema: versions.b, extras: extras.b, origins: origins.b, facts, renames: renames.toB },
+		{ schema: versions.c, extras: extras.c, origins: origins.c, facts: {}, renames: renames.toC }
+	],
+	spelling: firstSpellings,
+	choose
 })
 
 const plantedRename = (
-	versions: { readonly a: GenSchema; readonly b: GenSchema; readonly c: GenSchema },
+	versions: ThreeVersions<GenSchema>,
 	facts: ValueFacts,
-	origins: StatedRenamedPath["origins"],
+	origins: ThreeVersions<Origins>,
 	choose: boolean,
-	renames: StatedRenamedPath["renames"]
+	renames: ThreeRenames
 ): StatedRenamedPath => plantedRenameWith(versions, noStatedExtras, facts, origins, choose, renames)
 
 /** A joint rename: B renames R0, which R1's containment references, and R1, both chosen, and converts the referenced
@@ -2753,46 +2913,202 @@ export const carry = (
 /** A row's text, every column: two rows of one relation are one fact exactly when their texts are one. */
 const rowText = (row: LiteralRow): string => literalRowKey(row, indices(row.length))
 
-/** The carry model of a chain of two migrations, A to B to C, and A to C directly: removes rows of A until every carried
- * form is lawful in B, its image in B carried on to C is lawful in C, and A's rows carried to C directly are lawful in C,
- * each migration's validation being a reviewed data step. `renames` holds each migration's chosen renames. The result is
- * the A to B carry of the rows so kept. */
-export const carryChain = (
-	versions: { readonly a: GenVersion; readonly b: GenVersion; readonly c: GenVersion },
-	facts: ValueFacts,
-	renames: { readonly ab: Renames; readonly bc: Renames; readonly ac: Renames }
-): Carry => {
-	let loaded: ValueFacts = facts
+/** Where a row a path's installation holds came from: the step whose facts wrote it, its relation there and its text. */
+interface RowOrigin {
+	readonly step: number
+	readonly relation: string
+	readonly text: string
+}
+
+/** A row an installation holds, beside where it came from. */
+interface HeldRow {
+	readonly row: LiteralRow
+	readonly origin: RowOrigin
+}
+
+type Held = Readonly<Record<string, ReadonlyArray<HeldRow>>>
+
+const factsOfHeld = (held: Held): ValueFacts => Rec.map(held, (rows) => Arr.map(rows, (h) => h.row))
+
+/** The rows of `given` that `kept`, a subsequence of their rows the carry model left in order, holds, and the rest. */
+const keptOf = (
+	given: ReadonlyArray<HeldRow>,
+	kept: ReadonlyArray<LiteralRow>
+): { readonly kept: ReadonlyArray<HeldRow>; readonly dropped: ReadonlyArray<HeldRow> } => {
+	const texts = Arr.map(kept, rowText)
+	const [, marks] = Arr.mapAccum(given, 0, (at, h): [number, boolean] =>
+		texts[at] === rowText(h.row) ? [at + 1, true] : [at, false]
+	)
+	return {
+		kept: Arr.filter(given, (_, i) => marks[i] === true),
+		dropped: Arr.filter(given, (_, i) => marks[i] !== true)
+	}
+}
+
+/** The rows of every relation of `v` that `held` holds, a carry's `loaded` for it, each with its origin, and the ones it
+ * dropped. */
+const keptIn = (
+	v: GenVersion,
+	held: Held,
+	loaded: ValueFacts
+): { readonly kept: Held; readonly dropped: ReadonlyArray<HeldRow> } => {
+	const split = Arr.map(
+		v.schema.relations,
+		(r) => [r.name, keptOf(held[r.name] ?? [], loaded[r.name] ?? [])] as const
+	)
+	return {
+		kept: Rec.fromEntries(Arr.map(split, ([name, k]) => [name, k.kept])),
+		dropped: Arr.flatMap(split, ([, k]) => k.dropped)
+	}
+}
+
+/** One step of a walked path. */
+interface WalkStep {
+	/** The facts written at the predecessor's installation before the step's migration: the drawn ones lawful there,
+	 * whose carried forms stay lawful along the rest of the path. */
+	readonly written: ValueFacts
+	/** The facts of the step's version right after its migration, before any later write. */
+	readonly expected: ValueFacts
+}
+
+/** A path walked by the carry model: each step's writes and the rows its migration leaves. */
+export interface Walk {
+	readonly steps: Arr.NonEmptyReadonlyArray<WalkStep>
+}
+
+/** One pass of the walk over the facts `written`, one a step: the walk, or the rows whose writes must go because some
+ * carried form of them is unlawful. */
+type WalkPass =
+	| { readonly kind: "walked"; readonly walk: Walk }
+	| { readonly kind: "removed"; readonly removed: Arr.NonEmptyReadonlyArray<RowOrigin> }
+
+const walkPass = (
+	p: RenamedPath,
+	written: Arr.NonEmptyReadonlyArray<ValueFacts>,
+	renamesOf: (from: TracedVersion, to: TracedVersion) => Renames
+): WalkPass => {
+	const versions = versionsOf(p)
+	const steps: Array<WalkStep> = []
+	let held: Held = {}
+	let firstWrites: Held = {}
+	for (const [k, next] of p.successors.entries()) {
+		const at = defined(versions[k], "a step's predecessor")
+		const given: Held = Rec.fromEntries(
+			Arr.map(at.version.schema.relations, (r) => [
+				r.name,
+				[
+					...(held[r.name] ?? []),
+					...Arr.map(defined(written[k], "a step's writes")[r.name] ?? [], (row) => ({
+						row,
+						origin: { step: k, relation: r.name, text: rowText(row) }
+					}))
+				]
+			])
+		)
+		const admitted = keptIn(
+			at.version,
+			given,
+			carry(at.version, at.version, factsOfHeld(given), noRenames).loaded
+		)
+		const migrated = carry(
+			at.version,
+			next.version,
+			factsOfHeld(admitted.kept),
+			renamesOf(at, next)
+		)
+		const carried = keptIn(at.version, admitted.kept, migrated.loaded)
+		const dropped = [...admitted.dropped, ...carried.dropped]
+		if (Arr.isReadonlyArrayNonEmpty(dropped)) {
+			return { kind: "removed", removed: Arr.map(dropped, (h) => h.origin) }
+		}
+		if (k === 0) {
+			firstWrites = admitted.kept
+		}
+		steps.push({
+			written: Rec.map(admitted.kept, (rows) =>
+				Arr.flatMap(rows, (h) => (h.origin.step === k ? [h.row] : []))
+			),
+			expected: migrated.expected
+		})
+		held = Rec.fromEntries(
+			Arr.map([...migrated.sources], ([b, a]) => [
+				b,
+				Arr.map(migrated.expected[b] ?? [], (row, i) => ({
+					row,
+					origin: defined(carried.kept[a]?.[i], `the row ${i} of ${a} carried to ${b}`).origin
+				}))
+			])
+		)
+	}
+	/** The rows written before the first migration, carried straight to the last version, lawful there too. */
+	const direct = keptIn(
+		p.first.version,
+		firstWrites,
+		carry(
+			p.first.version,
+			lastOf(p).version,
+			factsOfHeld(firstWrites),
+			renamesOf(p.first, lastOf(p))
+		).loaded
+	)
+	if (Arr.isReadonlyArrayNonEmpty(direct.dropped)) {
+		return { kind: "removed", removed: Arr.map(direct.dropped, (h) => h.origin) }
+	}
+	return { kind: "walked", walk: { steps: nonEmptyList(steps, "a walked step") } }
+}
+
+/** The rows a walked path's installation holds as its migration `i` runs, the first version's install being migration
+ * 0: those the migration before it left, and those written since. */
+export const heldBefore = (walk: Walk, i: number): ValueFacts => {
+	const left = walk.steps[i - 2]?.expected ?? {}
+	const written = walk.steps[i - 1]?.written ?? {}
+	return Rec.fromEntries(
+		Arr.map(Arr.dedupe([...Rec.keys(left), ...Rec.keys(written)]), (r) => [
+			r,
+			[...(left[r] ?? []), ...(written[r] ?? [])]
+		])
+	)
+}
+
+/** `written` with the write of each of `removed` taken out, one row of its text a removal. */
+const withoutWrites = (
+	written: Arr.NonEmptyReadonlyArray<ValueFacts>,
+	removed: ReadonlyArray<RowOrigin>
+): Arr.NonEmptyReadonlyArray<ValueFacts> =>
+	Arr.map(written, (facts, step) =>
+		Rec.map(facts, (rows, relation) => {
+			const gone = Arr.filter(removed, (o) => o.step === step && o.relation === relation)
+			const [, kept] = Arr.mapAccum(
+				rows,
+				gone,
+				(left, row): [ReadonlyArray<RowOrigin>, ReadonlyArray<LiteralRow>] => {
+					const at = Arr.findFirstIndex(left, (o) => o.text === rowText(row))
+					return Option.isSome(at) ? [Arr.remove(left, at.value), []] : [left, [row]]
+				}
+			)
+			return Arr.flatten(kept)
+		})
+	)
+
+/**
+ * The carry model of a path of several migrations, with facts written before each: removes written rows until every
+ * one is lawful where it is written beside the rows the installation holds, every carried form of it is lawful in each
+ * later version, and the rows written before the first migration, carried straight to the last version, are lawful
+ * there too, each migration's validation being a reviewed data step. `renamesOf` gives each migration's chosen renames.
+ * A row that breaks a law anywhere along its carry is removed from the write that made it, and the walk starts over,
+ * until no write loses a row.
+ */
+export const carryWalk = (
+	p: RenamedPath,
+	renamesOf: (from: TracedVersion, to: TracedVersion) => Renames
+): Walk => {
+	let written: Arr.NonEmptyReadonlyArray<ValueFacts> = Arr.map(p.successors, (s) => s.facts)
 	for (;;) {
-		const ab = carry(versions.a, versions.b, loaded, renames.ab)
-		const bc = carry(versions.b, versions.c, ab.expected, renames.bc)
-		const ac = carry(versions.a, versions.c, ab.loaded, renames.ac)
-		/** Each row of A kept: carried to C directly, and its image in B, if it has one, carried on to C. */
-		const next: Record<string, Array<LiteralRow>> = {}
-		let removed = false
-		for (const [relation, rows] of Rec.toEntries(ab.loaded)) {
-			const direct = new Set(Arr.map(ac.loaded[relation] ?? [], rowText))
-			const imageOf = Arr.findFirst(ab.sources, ([, from]) => from === relation)
-			const images = Option.isNone(imageOf) ? undefined : (ab.expected[imageOf.value[0]] ?? [])
-			const onward = Option.isNone(imageOf)
-				? undefined
-				: new Set(Arr.map(bc.loaded[imageOf.value[0]] ?? [], rowText))
-			const kept = Arr.filter(rows, (row, i) => {
-				const image = images?.[i]
-				return (
-					direct.has(rowText(row)) &&
-					(onward === undefined || (image !== undefined && onward.has(rowText(image))))
-				)
-			})
-			next[relation] = kept
-			if (kept.length !== rows.length) {
-				removed = true
-			}
+		const pass = walkPass(p, written, renamesOf)
+		if (pass.kind === "walked") {
+			return pass.walk
 		}
-		if (!removed) {
-			return ab
-		}
-		loaded = next
+		written = withoutWrites(written, pass.removed)
 	}
 }
 
@@ -3349,21 +3665,14 @@ const legalIntentPath = (
 		? { ...c, t: renameField(c.t, r.relation, r.field, dropped.field) }
 		: c
 	return {
-		path: {
-			path: {
-				a: hazardBase,
-				b: bDropped.t.schema,
-				c: cTaken.t.schema,
-				extras: { a: extrasA, b: bDropped.extras, c: cTaken.extras },
-				facts: hazardFacts,
-				spelling: firstSpellings,
-				edits: { toB: [], toC: [] }
-			},
-			origins: { a: a.origins, b: bDropped.t.origins, c: cTaken.t.origins },
-			choose: sketch.choose,
-			chained: true,
-			renames: { toB: renameKindsOf(sketch.toB), toC: renameKindsOf(sketch.toC) }
-		},
+		path: plantedRenameWith(
+			{ a: hazardBase, b: bDropped.t.schema, c: cTaken.t.schema },
+			{ a: extrasA, b: bDropped.extras, c: cTaken.extras },
+			hazardFacts,
+			{ a: a.origins, b: bDropped.t.origins, c: cTaken.t.origins },
+			sketch.choose,
+			{ toB: renameKindsOf(sketch.toB), toC: renameKindsOf(sketch.toC) }
+		),
 		intents: [...sketch.toB, ...sketch.toC]
 	}
 }
@@ -3497,17 +3806,36 @@ export const movedKeyDrawGen: Gen<RenamedDraw> = constant({
 	path: movedKeyUnderDataStep
 })
 
-/** Whether a path's B moves a relation's primary key to other fields under its own name, the relation kept. */
+/** Each successor of a path beside its predecessor. */
+const transitionsOf = (
+	p: RenamedPath
+): ReadonlyArray<readonly [before: TracedVersion, after: Successor]> =>
+	Arr.zip(versionsOf(p), p.successors)
+
+/** The relation of `before` that `after`'s relation `name` continues: the one of its origin. */
+const continued = (
+	before: TracedVersion,
+	after: TracedVersion,
+	name: string
+): Option.Option<GenRelation> => {
+	const origin = after.origins.relations.get(name) ?? name
+	return Arr.findFirst(
+		before.version.schema.relations,
+		(x) => (before.origins.relations.get(x.name) ?? x.name) === origin
+	)
+}
+
+/** Whether a successor of a path moves a relation's primary key to other fields under its own name, the relation
+ * kept. */
 export const movesAKey = (p: RenamedPath): boolean =>
-	Arr.some(p.path.b.schema.relations, (r) =>
-		Option.exists(
-			Arr.findFirst(
-				p.path.a.schema.relations,
-				(x) => x.name === (p.origins.b.relations.get(r.name) ?? r.name)
-			),
-			(was) =>
-				converted(was.name) === converted(r.name) &&
-				Arr.join(was.primaryKey, "\u0000") !== Arr.join(r.primaryKey, "\u0000")
+	Arr.some(transitionsOf(p), ([before, after]) =>
+		Arr.some(after.version.schema.relations, (r) =>
+			Option.exists(
+				continued(before, after, r.name),
+				(was) =>
+					converted(was.name) === converted(r.name) &&
+					Arr.join(was.primaryKey, "\u0000") !== Arr.join(r.primaryKey, "\u0000")
+			)
 		)
 	)
 
@@ -3519,10 +3847,14 @@ export const aliasedKeyDrawGen: Gen<RenamedDraw> = constant({
 
 /** Whether a path's B names a relation anew under a name converting to its own table, which it keeps. */
 export const aliasesOntoItsTable = (p: RenamedPath): boolean =>
-	Arr.some(p.path.b.schema.relations, (r) => {
-		const was = p.origins.b.relations.get(r.name)
-		return was !== undefined && was !== r.name && converted(was) === converted(r.name)
-	})
+	Arr.some(transitionsOf(p), ([before, after]) =>
+		Arr.some(after.version.schema.relations, (r) =>
+			Option.exists(
+				continued(before, after, r.name),
+				(was) => was.name !== r.name && converted(was.name) === converted(r.name)
+			)
+		)
+	)
 
 /**
  * The renamed paths the generated paths found once, each stated by value (StatedRenamedPath): the findings a suite's

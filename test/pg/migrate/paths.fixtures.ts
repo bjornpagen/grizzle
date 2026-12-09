@@ -1,6 +1,5 @@
 /** What the properties of paths.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { weighted, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
@@ -13,19 +12,13 @@ import {
 	ambientSessionGen,
 	grizzleFirstSession
 } from "#test/support/ambient.ts"
-import { filledSql } from "#test/support/compile.ts"
 import { installedSchemas } from "#test/support/install-migrate.ts"
-import { messageOf } from "#test/support/message.ts"
 import type { ValueFacts } from "#test/support/oracle/gen/facts.ts"
-import { factStatements } from "#test/support/oracle/install/load.ts"
-import { transaction } from "#test/support/oracle/install/transaction.ts"
-import { PropertyFailed } from "#test/support/oracle/runner.ts"
 import {
 	aliasedKeyDrawGen,
 	aliasesOntoItsTable,
 	movedKeyDrawGen,
 	movesAKey,
-	carryChain,
 	catalogRenamedDrawGen,
 	directVersion,
 	holdsCatalogName,
@@ -40,31 +33,38 @@ import {
 	type RenamedPath,
 	statedRenamedDrawGen,
 	textRenamedDrawGen,
-	type GenVersion
+	walkDrawGen,
+	lastOf,
+	versionsOf
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	apply,
-	carried,
 	directory,
 	drafted,
-	factSetOf,
 	noFurther,
 	openMigrator,
-	sameCatalog,
-	storedRowsOf,
-	type Traced
+	sameCatalog
 } from "#test/support/pg/migrate/support.ts"
+import {
+	draftedWalk,
+	fixturesAt,
+	freshOf,
+	heldAtStep,
+	writeAt,
+	written
+} from "#test/support/pg/migrate/walk.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 const featureNames = [
 	"a step applied",
 	"facts carried",
+	"facts written between two migrations",
 	"the path's renames declared",
 	"every removal declared a drop",
-	"a relation renamed in B",
-	"a field renamed in B",
-	"a field retyped in B",
-	"a handle removed in C"
+	"a relation renamed",
+	"a field renamed",
+	"a field retyped",
+	"a handle removed after an earlier step"
 ] as const
 
 export type Feature =
@@ -76,69 +76,66 @@ export type Feature =
 	| "a relation aliased onto its table"
 	| "a primary key moved under its name"
 
-const failed = (report: string) => Effect.fail(new PropertyFailed({ report: report }))
-
-/** Fails with the report of a structural difference. */
-const same = (
-	actual: unknown,
-	expected: unknown,
-	what: string
-): Effect.Effect<void, PropertyFailed> =>
-	Effect.try({
-		try: () => assert.deepEqual(actual, expected),
-		catch: (error) => new PropertyFailed({ report: `${what}: ${messageOf(error)}` })
-	})
-
-/** The rename kinds a path made, by successor, as features. */
+/** The rename kinds a path's steps made, as features. */
 const noteRenames = (c: Case<Feature>, p: RenamedPath): void => {
-	const b = new Set(p.renames.toB)
-	if (b.has("relation") || b.has("relationRetyped")) {
-		c.note("a relation renamed in B")
-	}
-	if (b.has("column")) {
-		c.note("a field renamed in B")
-	}
-	if (b.has("retyped") || b.has("relationRetyped")) {
-		c.note("a field retyped in B")
-	}
-	const k = new Set(p.renames.toC)
-	if (k.has("removeHandle")) {
-		c.note("a handle removed in C")
+	for (const [i, step] of p.successors.entries()) {
+		const made = new Set(step.renames)
+		if (made.has("relation") || made.has("relationRetyped")) {
+			c.note("a relation renamed")
+		}
+		if (made.has("column")) {
+			c.note("a field renamed")
+		}
+		if (made.has("retyped") || made.has("relationRetyped")) {
+			c.note("a field retyped")
+		}
+		if (i > 0 && made.has("removeHandle")) {
+			c.note("a handle removed after an earlier step")
+		}
 	}
 }
 
-/** A path's property, its migrations started under the ambient session `ambient`. */
+/** Whether any of `facts` holds a row. */
+const holdsRows = (facts: ValueFacts): boolean =>
+	Arr.some(Record.values(facts), (rows) => rows.length > 0)
+
+/**
+ * A path's property, its migrations started under the ambient session `ambient`.
+ *
+ * X: the first version installed, then each successor in turn: the facts the carry walk keeps written at the
+ * installation as it stands, as an application writes between two deploys, then the step's migration, after which
+ * (a) the installation holds a fresh install's catalog of the step's version and (b) its rows are the walk's, against
+ * a fresh install of the version loaded with them. Y: the first version, its facts, then the last version directly,
+ * (c) holding a fresh install's catalog of it, its rosters' codes the direct migration's.
+ */
 export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Feature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
 			const x = yield* substrate.schema({ create: false, label: "paths_x" })
 			const y = yield* substrate.schema({ create: false, label: "paths_y" })
+			const versions = versionsOf(p)
+			const direct = directVersion(p)
 			const login = yield* ambientOwner(
 				ambient,
 				Arr.dedupe(
-					Arr.appendAll(installedSchemas(planOf(p.path.a, x).installation), [
-						...installedSchemas(planOf(p.path.b, x).installation),
-						...installedSchemas(planOf(p.path.c, x).installation),
-						...installedSchemas(planOf(p.path.a, y).installation),
-						...installedSchemas(planOf(p.path.c, y).installation)
+					Arr.appendAll(installedSchemas(planOf(p.first.version, y).installation), [
+						...Arr.flatMap(versions, (v) => installedSchemas(planOf(v.version, x).installation)),
+						...installedSchemas(planOf(direct, y).installation)
 					])
 				)
 			)
 			const m = yield* openMigrator(substrate, login.credentials)
-			const a: Traced = { version: p.path.a, origins: p.origins.a }
-			const b: Traced = { version: p.path.b, origins: p.origins.b }
-			const c: Traced = { version: p.path.c, origins: p.origins.c }
 			for (const feature of ambientFeatures(ambient)) {
 				notes.note(feature)
 			}
-			if (Arr.some([p.path.a, p.path.b, p.path.c], holdsCatalogName)) {
+			if (Arr.some(versions, (v) => holdsCatalogName(v.version))) {
 				notes.note("catalog-type name")
 				for (const feature of ambientFeatures(ambient)) {
 					notes.pair(feature, "catalog-type name")
 				}
 			}
-			if (Arr.some([p.path.a, p.path.b, p.path.c], holdsTextRelation)) {
+			if (Arr.some(versions, (v) => holdsTextRelation(v.version))) {
 				notes.note("a relation named text")
 				for (const feature of ambientFeatures(ambient)) {
 					notes.pair(feature, "a relation named text")
@@ -152,83 +149,55 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 			}
 			noteRenames(notes, p)
 			notes.note(p.choose ? "the path's renames declared" : "every removal declared a drop")
-			/** The facts A holds: those whose carried forms are lawful through both chains, A to B to C and A to C. */
-			const model = carryChain({ a: p.path.a, b: p.path.b, c: p.path.c }, p.path.facts, {
-				ab: carried(a, b, p.choose),
-				bc: carried(b, c, p.choose),
-				ac: carried(a, c, p.choose)
-			})
-			const load = (schema: string, v: GenVersion, facts: ValueFacts) =>
-				Effect.gen(function* () {
-					const statements = factStatements(planOf(v, schema), factSetOf(v, facts))
-					if (!statements.ok) {
-						return yield* failed(statements.error.message)
-					}
-					yield* transaction(substrate.admin, statements.value)
-				})
-			if (Arr.some(Record.values(model.expected), (rows) => rows.length > 0)) {
+			const w = yield* draftedWalk(p, x)
+			if (Arr.some(w.walk.steps, (s) => holdsRows(s.expected))) {
 				notes.note("facts carried")
 			}
-			/** (a): the migrated schema `migrated` holds the catalog of a fresh installation of `v`. */
-			const fresh = (migrated: string, v: GenVersion, what: string) =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const f = yield* substrate.schema({ create: false, label: "paths_fresh" })
-						const freshPlan = planOf(v, f)
-						yield* transaction(substrate.admin, filledSql(freshPlan.drafted, substrate.database))
-						yield* sameCatalog(planOf(v, migrated).installation, freshPlan.installation, what)
-					})
-				)
+			if (Arr.some(Arr.drop(w.walk.steps, 1), (s) => holdsRows(s.written))) {
+				notes.note("facts written between two migrations")
+			}
+			yield* apply(m, directory(w.steps, 0), noFurther)
+			yield* fixturesAt(w, 0)
+			for (const k of p.successors.keys()) {
+				yield* writeAt(w, k)
+				yield* apply(m, directory(w.steps, k + 1), noFurther)
+				yield* fixturesAt(w, k + 1)
+				notes.note("a step applied")
+				yield* heldAtStep(w, k, m)
+			}
 
-			/** X: A, its facts, B, then C. (a) at every apply. */
-			const dx = yield* Effect.fromResult(drafted([a, b, c], x, p.choose))
-			yield* apply(m, directory(dx, 0), noFurther)
-			yield* load(x, p.path.a, model.loaded)
-			yield* apply(m, directory(dx, 1), noFurther)
-			notes.note("a step applied")
-			yield* fresh(x, p.path.b, "(a) A to B")
-			/** (b) against a fresh installation of B holding the model's rows. */
-			const freshRows = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const f = yield* substrate.schema({ create: false, label: "paths_fresh" })
-					yield* transaction(
-						substrate.admin,
-						filledSql(planOf(p.path.b, f).drafted, substrate.database)
-					)
-					yield* load(f, p.path.b, model.expected)
-					return yield* storedRowsOf(m, planOf(p.path.b, f), p.path.b, f)
-				})
-			)
-			const migratedRows = yield* storedRowsOf(m, planOf(p.path.b, x), p.path.b, x)
-			yield* same(
-				migratedRows,
-				freshRows,
-				"(b) the facts B holds after the migration are not the carry model's"
-			)
-			yield* apply(m, directory(dx, 2), noFurther)
-			yield* fresh(x, p.path.c, "(a) A to B to C")
-
-			/** (c) Y: A, then C directly, its rosters' codes the direct migration's (directVersion). */
-			const direct = directVersion(p.path)
+			/** (c) Y: the first version, then the last directly, its rosters' codes the direct migration's. */
 			const dy = yield* Effect.fromResult(
-				drafted([a, { version: direct, origins: p.origins.c }], y, p.choose)
+				drafted([p.first, { version: direct, origins: lastOf(p).origins }], y, p.choose)
 			)
 			yield* apply(m, directory(dy, 0), noFurther)
-			yield* load(y, p.path.a, model.loaded)
+			yield* fixturesAt({ ...w, schema: y }, 0)
+			yield* written(y, p.first.version, Arr.headNonEmpty(w.walk.steps).written)
 			yield* apply(m, directory(dy, 1), noFurther)
-			yield* fresh(y, direct, "(c) A to C")
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const fresh = yield* freshOf(direct, {})
+					yield* sameCatalog(
+						planOf(direct, y).installation,
+						fresh.plan.installation,
+						"(c) the first version to the last directly"
+					)
+				})
+			)
 		})
 	)
 
 /**
- * A renamed path: the generator's; or, one time in four of those, one whose B also takes a catalog type's name; or, one
- * time in nine, a path the generated paths found once, stated by value (statedRenamedDrawGen), the arm its kept
- * findings are drawn by.
+ * A renamed path: most often a walk of two to five migrations with writes before each (walkDrawGen); else a path of
+ * three versions, the generator's (renamedDrawGen), one whose B also takes a catalog type's name, or a path the
+ * generated paths found once, stated by value (statedRenamedDrawGen), the arm its kept findings are drawn by. The walk
+ * is the last option, so every kept tape's choice of option reads as it was drawn.
  */
 const pathDrawGen = weighted<RenamedDraw>([
-	[6, renamedDrawGen],
+	[3, renamedDrawGen],
 	[2, catalogRenamedDrawGen],
-	[1, statedRenamedDrawGen]
+	[1, statedRenamedDrawGen],
+	[6, walkDrawGen]
 ])
 
 /** A renamed path's case: the path as drawn, and the ambient session its migrations start under. */

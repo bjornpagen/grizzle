@@ -63,22 +63,14 @@ import {
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
-import { factStatements } from "#test/support/oracle/install/load.ts"
-import { transaction } from "#test/support/oracle/install/transaction.ts"
 import {
-	carryChain,
-	planOf,
+	heldBefore,
 	renamedDrawGen,
-	resolveRenamedDraw
+	resolveRenamedDraw,
+	versionsOf
 } from "#test/support/pg/migrate-gen/support.ts"
-import {
-	apply,
-	carried,
-	directory,
-	drafted,
-	factSetOf,
-	noFurther
-} from "#test/support/pg/migrate/support.ts"
+import { apply, directory, drafted, noFurther } from "#test/support/pg/migrate/support.ts"
+import { draftedWalk, fixturesAt, writeAt } from "#test/support/pg/migrate/walk.ts"
 import { testSql } from "#test/support/sql.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
@@ -114,26 +106,22 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 					tapped.signIns,
 					ran
 				)
-				const a = { version: p.path.a, origins: p.origins.a }
-				const b = { version: p.path.b, origins: p.origins.b }
-				const c = { version: p.path.c, origins: p.origins.c }
-				const model = carryChain({ a: p.path.a, b: p.path.b, c: p.path.c }, p.path.facts, {
-					ab: carried(a, b, p.choose),
-					bc: carried(b, c, p.choose),
-					ac: carried(a, c, p.choose)
-				})
-				const steps = yield* Effect.fromResult(drafted([a, b, c], x, p.choose))
+				const w = yield* draftedWalk(p, x)
+				const steps = w.steps
 				for (const [i, step] of steps.entries()) {
+					/** The rows the installation holds as step i migrates: those its previous migration left, and those
+					 * written at it since. */
+					const holding = heldBefore(w.walk, i)
+					if (i > 0) {
+						yield* writeAt(w, i - 1)
+					}
 					if (step.generated.change === "none") {
 						continue
 					}
 					ran.length = 0
 					yield* apply(m, directory(steps, i), noFurther)
-					if (i === 0) {
-						const loaded = factStatements(planOf(p.path.a, x), factSetOf(p.path.a, model.loaded))
-						yield* transaction(sub.admin, succeeded(loaded, "A's facts"))
-					}
-					notes.note(i === 0 ? "a fresh install" : migrationOver(model.loaded))
+					yield* fixturesAt(w, i)
+					notes.note(i === 0 ? "a fresh install" : migrationOver(holding))
 					const meta = succeeded(readMeta(step.generated.folder.metaText), "the folder's meta")
 					const previous = installedState(
 						steps[i - 1]?.generated.snapshot ??
@@ -466,17 +454,7 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 			(_, notes: Case<Exclude<Feature, "a migration over rows">>) =>
 			([, p]) =>
 				Effect.gen(function* () {
-					const steps = yield* Effect.fromResult(
-						drafted(
-							[
-								{ version: p.path.a, origins: p.origins.a },
-								{ version: p.path.b, origins: p.origins.b },
-								{ version: p.path.c, origins: p.origins.c }
-							],
-							"comment_locks",
-							p.choose
-						)
-					)
+					const steps = yield* Effect.fromResult(drafted(versionsOf(p), "comment_locks", p.choose))
 					for (const [i, step] of steps.entries()) {
 						if (step.generated.change === "none") {
 							continue

@@ -341,8 +341,12 @@ const aimedAt =
 const rowAhead =
 	(path: PathSketch): Gen<PathSketch> =>
 	(source) => {
-		const [first = [], ...rest] = path.facts
-		return { ...path, facts: [[source.draw(rowSketchGen), ...first], ...rest] }
+		const [step, ...later] = path.steps
+		const [first = [], ...rest] = step.facts
+		return {
+			...path,
+			steps: [{ ...step, facts: [[source.draw(rowSketchGen), ...first], ...rest] }, ...later]
+		}
 	}
 
 /** The palette pick of unbounded text (oracle/gen/domain.ts allTypeSpecs), its values TOAST-sized but for three. */

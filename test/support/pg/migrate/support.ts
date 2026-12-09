@@ -84,10 +84,10 @@ import {
 	codedFacts,
 	declarationsAlong,
 	noRenames,
-	type Origins,
 	planOf,
 	type Renames,
 	rowsSql,
+	type TracedVersion,
 	typedValue,
 	type GenVersion,
 	versionLogins
@@ -688,14 +688,8 @@ export const sameCatalog = (
 		sameImage(actualImage, expectedImage, what)
 	}).pipe(Effect.scoped)
 
-/** A version of a generated path with where its names came from. */
-export interface Traced {
-	readonly version: GenVersion
-	readonly origins: Origins
-}
-
 /** The renames the carry model carries: every alias, and the path's renames when the draft declares them. */
-export const carried = (from: Traced, to: Traced, choose: boolean): Renames => {
+export const carried = (from: TracedVersion, to: TracedVersion, choose: boolean): Renames => {
 	const declared = choose ? chosenRenames(from, to) : noRenames
 	return bothRenames(aliasRenames(from, to, declared), declared)
 }
@@ -736,7 +730,7 @@ const installationOf = (
  * refused is a failure of the property.
  */
 export const drafted = (
-	versions: ReadonlyArray<Traced>,
+	versions: ReadonlyArray<TracedVersion>,
 	schema: string,
 	choose: boolean
 ): Result.Result<ReadonlyArray<Step>, PropertyFailed> => {
@@ -789,7 +783,18 @@ export const directory = (steps: ReadonlyArray<Step>, i: number): TextTarget => 
 }
 
 /** A version's facts as the loader's records, with the coded pair's fixed rows when the path draws it. */
-export const factSetOf = (v: GenVersion, facts: ValueFacts): FactSet => {
+export const factSetOf = (v: GenVersion, facts: ValueFacts): FactSet => ({
+	...factRowsOf(v, facts),
+	...fixturesOf(v)
+})
+
+/** The coded pair's fixed rows, where the version holds the pair: the rows its installation is given once, where the
+ * pair is first installed. */
+export const fixturesOf = (v: GenVersion): FactSet =>
+	v.extras.coded.kind === "present" ? codedFacts : {}
+
+/** A version's facts as the loader's records, its fixtures (fixturesOf) aside: what one write adds. */
+export const factRowsOf = (v: GenVersion, facts: ValueFacts): FactSet => {
 	const out: Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>> = {}
 	for (const r of v.schema.relations) {
 		out[r.name] = Arr.map(facts[r.name] ?? [], (row) =>
@@ -804,7 +809,7 @@ export const factSetOf = (v: GenVersion, facts: ValueFacts): FactSet => {
 			)
 		)
 	}
-	return v.extras.coded.kind === "present" ? { ...out, ...codedFacts } : out
+	return out
 }
 
 /** The rows of a version's relations, by relation, each a multiset in a canonical order (`rowsSql`), as PostgreSQL reads

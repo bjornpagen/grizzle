@@ -1,29 +1,27 @@
 /**
  * Generated migration paths on PostgreSQL 19, applied by the real runner, with PostgreSQL's own catalog as the oracle.
  *
- * A path is a schema A, its successor B and B's successor C, drawn two ways: the renamed paths of the generator
- * (`renamedDrawGen`: random oracle schemas with the renames a user makes), and the
- * adversarial rename intents over the hazard base (`legalIntentSketchGen`: swaps, chains, renames of a
- * referenced relation and of its key, keys over retyped fields, a field renamed with its type changed, a relation and
- * its field renamed together, a roster renamed, its handle removed or renamed, its field retyped, a name hopping across
- * the relation and type namespaces, and a name B dropped taken in C). Each step is drafted by
- * generateMigration from the snapshot before under the renames and drops it declares (`--rename`, `--drop`): the
- * path's own renames when the path declares them, and every removal a drop otherwise, so the draft guesses nothing. It
- * is reviewed by the one reviewer, each placeholder given the typed value the carry model gives, and applied by the
- * runner as `grizzle migrate` applies it,
- * as the migration identity, with A's facts loaded after A. Properties, for every path:
+ * A path is a first schema and its successors, drawn three ways: walks of two to five migrations, the application
+ * writing facts at every version before its next migration (`walkDrawGen`); paths of three versions A, B and C, their
+ * facts written at A, with the renames a user makes (`renamedDrawGen`); and the adversarial rename intents over the
+ * hazard base (`legalIntentSketchGen`: swaps, chains, renames of a referenced relation and of its key, keys over retyped
+ * fields, a field renamed with its type changed, a relation and its field renamed together, a roster renamed, its handle
+ * removed or renamed, its field retyped, a name hopping across the relation and type namespaces, and a name B dropped
+ * taken in C). Each step is drafted by generateMigration from the snapshot before under the renames and drops it declares
+ * (`--rename`, `--drop`): the path's own renames when the path declares them, and every removal a drop otherwise, so the
+ * draft guesses nothing. It is reviewed by the one reviewer, each placeholder given the typed value the carry model
+ * gives, and applied by the runner as `grizzle migrate` applies it, as the migration identity (walk.ts). Properties, for
+ * every path:
  *
- * (a) every apply succeeds, and the runner's own check after it holds, so no statement
- *     fails where PostgreSQL refuses it (an order the drafter got wrong: 42830, 2BP01, 42P07, 42710, 42804, 23514);
- *     and after B and after C the migrated schema holds the catalog a fresh installation of that version holds, both
- *     read by the test kernel from PostgreSQL's catalog (`sameCatalog`), never through
- *     grizzle's own snapshot, whatever renames, conversions and rebuilds led there;
- * (b) the facts are carried as the drafted rules say (`carryChain`, A's facts those lawful through both
- *     chains, each migration's validation being a reviewed data step): after B, A's facts stand in B's relations
- *     exactly as the model's rows, loaded into a fresh installation of B and read back by PostgreSQL, compare;
- * (c) A to C directly, from A's snapshot, applies and passes (a) too, so the catalog of C is the same whichever path
- *     led to it, but for its rosters' codes, which are each path's history (a handle B added and C no longer holds is
- *     a hole after B, and no code at all on the direct path).
+ * (a) every apply succeeds, and the runner's own check after it holds, so no statement fails where PostgreSQL refuses it
+ *     (an order the drafter got wrong: 42830, 2BP01, 42P07, 42710, 42804, 23514); and after every migration the
+ *     installation holds the catalog a fresh installation of that version holds, both read by the test kernel from
+ *     PostgreSQL's catalog (`sameCatalog`), never through grizzle's own snapshot;
+ * (b) after every migration the facts stand as the carry walk says (`carryWalk`: every fact written at any earlier
+ *     version, carried through each migration as the drafted rules say, each migration's validation being a reviewed data
+ *     step), against a fresh installation of the version loaded with the walk's rows and read back by PostgreSQL;
+ * (c) the first version to the last directly, from the first's snapshot, applies and passes (a) too, so the last catalog
+ *     is the same whichever path led to it, but for its rosters' codes, which are each path's history.
  *
  * Every path runs under a drawn ambient session (test/support/ambient.ts): the defaults of the path's own owner login,
  * which every migration session starts under, its search path PostgreSQL's own or the installation's schemas first. A
@@ -76,7 +74,7 @@ const renamedSituations: ReadonlyArray<Reached<Feature>> = [
 	"a primary key moved under its name"
 ] as const
 
-/** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
+/** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried after every migration, the first version to the last directly as along the walk. */
 export const renamedPaths = property.explore(
 	steered((steering: Option.Option<Pending<Feature>>) =>
 		followed(renamedCaseSteered(steering), (c) => resolveRenamedDraw(c.draw))
@@ -99,7 +97,7 @@ export const renamedPaths = property.explore(
 				),
 		oracle: {
 			kind: "postgresql",
-			name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back; A to C as A to B to C"
+			name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back after every migration; the first version to the last directly as along the walk"
 		},
 		kept: [
 			{
@@ -259,7 +257,7 @@ export const intentPaths = property.explore(steered(intentsCaseSteered), {
 			),
 	oracle: {
 		kind: "postgresql",
-		name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back; A to C as A to B to C"
+		name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back after every migration; the first version to the last directly as along the walk"
 	},
 	kept: [
 		{
