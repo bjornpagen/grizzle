@@ -1,12 +1,12 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
-import { fieldReads } from "#compiler/ir/expr.ts"
-import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
+import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Action, PutAction } from "#compiler/ir/write.ts"
-import { type PrimaryKeyObject, readFields } from "#compiler/laws/model/uniques.ts"
+import type { PrimaryKeyObject } from "#compiler/laws/model/uniques.ts"
+import { type RowLayout, rowLayout } from "#compiler/write/family/statements.ts"
 import {
 	type ActionInfo,
 	type Counterpart,
@@ -14,11 +14,10 @@ import {
 	type MemberSlot,
 	type OutsideWrite,
 	stratumIn,
-	type WriteFrontend,
-	type WrittenRelation
+	type WriteFrontend
 } from "#compiler/write/frontend/compile.ts"
 import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
-import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
 /** Why a put is the DELETE-then-insert pair (see `choosePutTargets`). */
@@ -68,6 +67,8 @@ export type PutChoice = {
 			readonly moved: NonEmptyReadonlyArray<LawField>
 	  }
 	| {
+			/** A put of a mutable owner: a closed relation's facts are never changed, and a closed owner's put is refused by
+			 * the front end, so the relation every ownerPut writes holds UPDATE and DELETE for its writer. */
 			readonly target: "ownerPut"
 			readonly reason: "owner"
 			/** Which of its statements writes the payload its facts carry over a stored row (`OwnerPayload`). */
@@ -79,6 +80,11 @@ export type PutChoice = {
  * Which statement writes the payload an owner's put sets over a stored row (frontend/targets.ts inPlaceOf):
  * - `none`: none, its facts carrying nothing outside its key, or nothing its role's query entry lets it set;
  * - `inPlace`: its own UPDATE, before its insert protocol's put half, the recount of its families a later statement's;
+ * - `replaced`: where a row may move a unique value (`moved`, targets.ts movingFields), the re-placement of every stored
+ *   row whose moved fields differ from its fact's first, one statement that deletes those rows and inserts them again
+ *   with the fact's payload and every other stored column as it was (write/put/statement.ts buildReplace), so a swap of
+ *   unique values between two owners meets no row of the other holding its value, and an owner axis, immediate, finds
+ *   each owner's key again at the statement's end; then its own UPDATE of the rest, before its put half;
  * - `recount`: the one family additions that recounts the owner in its stratum, in the same write as its counts and ends
  *   (frontend/schedule.ts FoldedPut), so the row is written once, with its final value, and a check over the payload and
  *   a count never meets it holding the one changed and not the other.
@@ -86,6 +92,15 @@ export type PutChoice = {
 export type OwnerPayload =
 	| { readonly kind: "none" }
 	| { readonly kind: "inPlace"; readonly inPlace: InPlace }
+	| {
+			readonly kind: "replaced"
+			readonly inPlace: InPlace
+			readonly moved: NonEmptyReadonlyArray<LawField>
+			/** The owner's row as its table stores it (write/family/statements.ts RowLayout), every column the
+			 * re-placement inserts again: its key, every field but a generated one, and the law columns its families draw on
+			 * it, each but the payload's as the stored row holds it. */
+			readonly layout: RowLayout
+	  }
 	| { readonly kind: "recount" }
 
 /**
@@ -131,28 +146,6 @@ export interface ChosenTargets {
 	readonly strata: ReadonlyArray<ChosenStratum>
 	/** Every put's choice, in stratum and action order. */
 	readonly choices: ReadonlyArray<PutChoice>
-}
-
-/** The fields of the payload `payload`, those an update in place sets, that decide a value of a non-deferrable unique
- * object of the relation outside its primary key, in payload order: each such field the object reads, and each a
- * generated field it reads is computed from (law.ts generationOf, fieldReads), which PostgreSQL computes again from the
- * row the update leaves. An update in place that changed one could move a unique value from one fact to another, or,
- * through a partial index's predicate, move one fact into the index while another of the same compared values still
- * occupies it; a field the update leaves as it stands, a key field or one grizzle draws, accumulates or stamps, moves
- * none. Each is a field a fact carries, so the split's displacing deletion compares a fact at its input's column. */
-const movingFields = (
-	relation: WrittenRelation,
-	payload: NonEmptyReadonlyArray<LawField>
-): ReadonlyArray<LawField> => {
-	const decided = new Set(
-		relation.uniques.others.flatMap((u) =>
-			readFields(u).flatMap((f) => {
-				const generation = generationOf(f)
-				return generation === undefined ? [f.name] : fieldReads([generation])
-			})
-		)
-	)
-	return payload.filter((f) => decided.has(f.name))
 }
 
 /** Choosing each put's statement.
@@ -272,19 +265,54 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 					const pair = (reason: PairReason): ChosenAction =>
 						chosen({ ...place, target: "deleteThenInsert", reason })
 					const payload = payloadOf(relation)
+					const others = stratum.actions.flatMap((b, j) =>
+						j !== a && b.relation === action.relation ? [{ index: j, action: b }] : []
+					)
+					const deletions = others.flatMap((o) => (o.action.op === "delete" ? [o] : []))
+					const reads = info.reads
+					/** The fields of `set` at which a row of the put may move a unique value (targets.ts movingFields): none
+					 * where existingKeysProof proves every row carries a stored fact's key and, from that same fact, every
+					 * such field, a described put in a stratum that deletes nothing of the relation. */
+					const movedOf = (set: ReadonlyArray<LawField>): ReadonlyArray<LawField> => {
+						const moved = movingFields(relation, set)
+						return isNonEmpty(moved) &&
+							(reads.kind === "slot" ||
+								deletions.length > 0 ||
+								!existingKeysProof(
+									reads.node,
+									relation,
+									moved.map((f) => f.name)
+								))
+							? moved
+							: []
+					}
 					if (relation.mutable && ownsFamily(frontend, relation.name)) {
 						const set = inPlaceOf(info.entry, payload)
+						const moved = movedOf(set)
 						return chosen({
 							...place,
 							target: "ownerPut",
 							reason: "owner",
 							payload:
-								info.reads.kind === "slot" &&
-								foldedPut(stratum.family, relation.name, info.reads.slot.slot) !== undefined
+								reads.kind === "slot" &&
+								foldedPut(stratum.family, relation.name, reads.slot.slot) !== undefined
 									? { kind: "recount" }
-									: isNonEmpty(set)
-										? { kind: "inPlace", inPlace: Object.freeze({ payload: set }) }
-										: { kind: "none" }
+									: !isNonEmpty(set)
+										? { kind: "none" }
+										: isNonEmpty(moved)
+											? {
+													kind: "replaced",
+													inPlace: Object.freeze({ payload: set }),
+													moved,
+													layout: rowLayout(
+														defined(
+															frontend.laws.relations.get(relation.name),
+															`the owner ${relation.name}'s laws`
+														).relation,
+														frontend.laws.families
+													)
+												}
+											: { kind: "inPlace", inPlace: Object.freeze({ payload: set }) }
 						})
 					}
 					if (info.entry.kind === "entry") {
@@ -304,19 +332,8 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 						: severalStrata(action.relation)
 							? "netting"
 							: undefined
-					const others = stratum.actions.flatMap((b, j) =>
-						j !== a && b.relation === action.relation ? [{ index: j, action: b }] : []
-					)
-					const deletions = others.flatMap((o) => (o.action.op === "delete" ? [o] : []))
-					const reads = info.reads
-					const moved = movingFields(relation, inPlace.payload)
-					const kept = moved.map((f) => f.name)
-					if (
-						isNonEmpty(moved) &&
-						(reads.kind === "slot" ||
-							deletions.length > 0 ||
-							!existingKeysProof(reads.node, relation, kept))
-					) {
+					const moved = movedOf(inPlace.payload)
+					if (isNonEmpty(moved)) {
 						return primary.kind === "key" && !deltaRead.has(action.relation)
 							? chosen({ ...place, target: "uniqueSplit", reason: "candidateKey", inPlace, moved })
 							: pair("candidateKey")
@@ -335,7 +352,14 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 									})
 								: pair("rangeKey")
 					}
-					if (deletions.length === 0 && existingKeysProof(reads.node, relation, kept)) {
+					if (
+						deletions.length === 0 &&
+						existingKeysProof(
+							reads.node,
+							relation,
+							movingFields(relation, inPlace.payload).map((f) => f.name)
+						)
+					) {
 						return chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })
 					}
 					return pair("unproved")

@@ -30,6 +30,7 @@ import {
 } from "#compiler/write/carriers/carriers.ts"
 import { type DeleteAnchor, deleteAnchor } from "#compiler/write/delete/anchor.ts"
 import { type FamilySource, familyInput } from "#compiler/write/delete/unit.ts"
+import type { RowLayout } from "#compiler/write/family/statements.ts"
 import {
 	type ClaimsCheck,
 	type MemberCheck,
@@ -129,6 +130,12 @@ type WriteOpStep =
 			readonly arbiter: KeyArbiter
 	  }
 	| { readonly op: "updateFrom"; readonly inPlace: InPlace }
+	| {
+			readonly op: "replace"
+			readonly inPlace: InPlace
+			readonly moved: NonEmptyReadonlyArray<LawField>
+			readonly layout: RowLayout
+	  }
 
 /** A write action's statement in a stratum. */
 export type PlannedWrite = {
@@ -432,6 +439,7 @@ const plannedWrite = (
 		case "displace":
 		case "upsert":
 		case "updateFrom":
+		case "replace":
 			return { kind: "write", ...at, ...step }
 	}
 }
@@ -461,6 +469,7 @@ const statementStep = (
 		case "displace":
 		case "upsert":
 		case "updateFrom":
+		case "replace":
 			return plannedWrite(draft, step, input, except)
 	}
 }
@@ -623,6 +632,12 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 				case "inPlace": {
 					const update = { op: "updateFrom", inPlace: choice.payload.inPlace } as const
 					return admitted([update, insert], [...precheckOf(put), update, insert])
+				}
+				case "replaced": {
+					const { inPlace, moved, layout } = choice.payload
+					const replace = { op: "replace", inPlace, moved, layout } as const
+					const update = { op: "updateFrom", inPlace } as const
+					return admitted([replace, update, insert], [...precheckOf(put), replace, update, insert])
 				}
 				case "recount":
 					return [...precheckOf(put), { ...insert, payload: "recount" }]
@@ -1273,6 +1288,7 @@ const opSides = (write: PlannedWrite): ReadonlyArray<DeltaSide> => {
 		case "displace":
 			return ["removed"]
 		case "updateFrom":
+		case "replace":
 			return ["added", "removed"]
 	}
 }

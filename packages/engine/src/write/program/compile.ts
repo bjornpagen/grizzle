@@ -228,7 +228,12 @@ import {
 } from "#compiler/write/program/single.ts"
 import { withStagedSlots } from "#compiler/write/program/slot-carriers.ts"
 import { choosePutTargets, type ChosenTargets, type PutChoice } from "#compiler/write/put/choose.ts"
-import { buildUpdateFrom, buildUpsert, type PutStatement } from "#compiler/write/put/statement.ts"
+import {
+	buildReplace,
+	buildUpdateFrom,
+	buildUpsert,
+	type PutStatement
+} from "#compiler/write/put/statement.ts"
 import {
 	carriedNames,
 	carriedStash,
@@ -2027,6 +2032,14 @@ const buildWriteOp = <T extends StatementText>(
 			})
 		case "updateFrom":
 			return buildUpdateFrom(w, { relation, input, inPlace: step.inPlace })
+		case "replace":
+			return buildReplace(w, {
+				relation,
+				input,
+				inPlace: step.inPlace,
+				moved: step.moved,
+				layout: step.layout
+			})
 	}
 }
 

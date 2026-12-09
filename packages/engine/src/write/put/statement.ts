@@ -1,5 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	concatNonEmpty,
 	isNonEmpty,
@@ -8,7 +8,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
-import { fieldNames, type LawField } from "#compiler/ir/law.ts"
+import { changesThrough } from "#compiler/ir/copies.ts"
+import { type ColumnKey, fieldColumnKey, fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
@@ -30,8 +31,10 @@ import {
 	and,
 	asc,
 	col,
+	countStar,
 	cte,
 	cteRef,
+	cteRefAs,
 	join,
 	lit,
 	provedCore,
@@ -45,7 +48,9 @@ import {
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
-import { type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
+import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
+import { written } from "#compiler/write/family/keyset.ts"
+import { layoutColumns, type RowColumn, type RowLayout } from "#compiler/write/family/statements.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
 	inputGuarantees,
@@ -77,7 +82,7 @@ import {
 	factHeading
 } from "#compiler/write/insert/statement.ts"
 import { buildProbe, ownRefusal, probeArms, unseenAt } from "#compiler/write/insert/unique.ts"
-import { joinedAtKey } from "#compiler/write/probe.ts"
+import { installed, joinedAtKey } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
 
@@ -611,6 +616,286 @@ export const buildUpdateFrom = <T extends StatementText>(
 					targetAs(lit.bool(false), c9)
 				],
 				[cteRef(r2)],
+				undefined
+			),
+			sameKeyArm(w, head, check, [fresh, old])
+		])
+		const ast = guardedPut(
+			w,
+			supply,
+			ctes,
+			body,
+			(rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)],
+			text
+		)
+		return { ast, result, ...shared }
+	})
+}
+
+/** A re-placement's spec: a put of an owner whose rows may move a unique value at `moved` (put/choose.ts OwnerPayload
+ * `replaced`), and the owner's row as its table stores it, every column it inserts again. */
+interface ReplaceSpec extends PutSpec {
+	readonly moved: NonEmptyReadonlyArray<LawField>
+	readonly layout: RowLayout
+}
+
+/**
+ * The re-placement of the stored owners a put may move a unique value of (put/choose.ts OwnerPayload `replaced`): one
+ * statement that deletes every stored row at the input's key whose moved fields differ from its fact's, and inserts each
+ * again with the fact's payload and every other column as the deleted row held it, its counts, ends, stamps and the
+ * law columns its families draw, never recomputed; a generated field PostgreSQL computes again from the row.
+ *
+ *   WITH "r1"(...) AS (<input>), ["r4" AS (<same-key check>),]
+ *   "r2" AS (DELETE FROM "s"."o" AS "r3" USING "r1" WHERE "r3"."k" = "r1"."c1" AND ("r3"."m", ...) <> ("r1"."cm", ...)
+ *            [AND NOT EXISTS (SELECT 1 FROM "r4")] RETURNING "r3".<every stored column>),
+ *   "r5" AS (SELECT count(*) FROM "r2"),
+ *   "r6" AS (INSERT INTO "s"."o" AS "r7" (<every stored column>)
+ *            SELECT <payload from r1, every other column from r2> FROM "r2" JOIN "r1" ON <key> CROSS JOIN "r5" ORDER BY <key>
+ *            RETURNING <the new fact>),
+ *   "r8" AS (SELECT <the new fact>, <the old fact> FROM "r6" JOIN "r2" ON <key>)
+ *   SELECT "r8".…::text ... FROM "r8"
+ *
+ * Every row it inserts reads the one row of the deletion's count, so PostgreSQL finishes the DELETE before it inserts
+ * any row: no inserted row meets a deleted one at a unique object, so two owners swapping a unique value are re-placed
+ * by one statement, where an UPDATE checks each row at once and raises 23505 (put/choose.ts movingFields). The DELETE
+ * and the INSERT are one statement, so an owner axis, immediate, finds each deleted owner's key again at its end. Its
+ * stored members' copies of the payload are written in the same statement (write/family/copies.ts), from the rows as it
+ * leaves them. Each returned row is the new fact and the old one, an update's (`PutResult` `update`); a same-key pair
+ * within its input is refused as the update refuses one.
+ */
+export const buildReplace = <T extends StatementText>(
+	w: StatementWriting<T>,
+	spec: ReplaceSpec
+): PutStatement<T> => {
+	const { relation, input, moved, layout } = spec
+	const at = `put re-place ${relation.name}`
+	return buildPut(w, (supply) => {
+		const head = putHead(w, spec, supply, at)
+		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
+		const check = sameKeyCheck(input, supply, head)
+		const columns = layoutColumns(layout)
+		const payloadAt = new Map(payload.map((f) => [fieldColumnKey(f), f] as const))
+		const generated = all.filter((f) => f.writing.kind === "generated")
+		/** The DELETE's returned columns: every stored column the row layout holds, and each generated field. */
+		const deleted = new Map<ColumnKey, string>(
+			[...columns.map((c) => c.key), ...generated.map(fieldColumnKey)].map((key) => [
+				key,
+				supply.column(internal("re-placed stored column"))
+			])
+		)
+		const deletedAt = (key: ColumnKey): string => defined(deleted.get(key), `the column ${key}`)
+		const storedColumn = (t: string, key: ColumnKey): Expr => {
+			const c = columns.find((x) => x.key === key)
+			return col(
+				t,
+				c === undefined
+					? column(
+							defined(
+								generated.find((f) => fieldColumnKey(f) === key),
+								`the field ${key}`
+							)
+						)
+					: installed(w, relation.name, c.column)
+			)
+		}
+		/** The stored rows at the input's keys whose moved fields differ from their facts'. */
+		const reach = (t: string): Expr =>
+			and(
+				concatNonEmpty(
+					joinedAtKey(
+						w,
+						supply,
+						relation.name,
+						t,
+						{ name: r1, at: r1 },
+						mapNonEmpty(pk, (field) => ({ field, column: head.inputs.of(field) }))
+					),
+					[
+						factNe(
+							{
+								fields: moved,
+								typeOf: (f) => f.type,
+								left: (f) => col(t, column(f)),
+								right: inCol
+							},
+							w.names
+						),
+						...(check === undefined ? [] : [noSharedKey(check.r4)])
+					]
+				)
+			)
+		ctes.push(
+			cte(r2, {
+				kind: "delete",
+				with: undefined,
+				table: w.names.relation(relation.name),
+				alias: r3,
+				using: [cteRef(r1)],
+				where: reach(r3),
+				returning: [...deleted].map(([key, c]) => targetAs(storedColumn(r3, key), c))
+			})
+		)
+		const barrier = supply.relation(internal("deletions finished"))
+		ctes.push(
+			cte(
+				barrier,
+				select(
+					provedCore(
+						"oneRow",
+						[targetAs(countStar(), supply.column(internal("deletions")))],
+						[cteRef(r2)],
+						undefined
+					)
+				)
+			)
+		)
+		const d = supply.relation(internal("re-placed row"))
+		const into = supply.relation(internal(`re-inserted ${relation.name}`))
+		const inserted = supply.relation(internal("re-insert"))
+		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
+		const old = fieldColumns(all, () => supply.column(internal("old column")))
+		/** A re-inserted row's value at a stored column: the fact's at a payload field, the deleted row's elsewhere. */
+		const value = (c: RowColumn): Expr => {
+			const f = payloadAt.get(c.key)
+			return f === undefined ? col(d, deletedAt(c.key)) : written(w, inCol(f), c.type)
+		}
+		const keyEq = (
+			left: string,
+			leftCol: (f: LawField) => string,
+			right: string,
+			rightCol: (f: LawField) => string
+		) =>
+			and(
+				mapNonEmpty(pk, (f) =>
+					typedEq(f.type, col(left, leftCol(f)), col(right, rightCol(f)), w.names)
+				)
+			)
+		ctes.push(
+			cte(inserted, {
+				kind: "insert",
+				with: undefined,
+				table: w.names.relation(relation.name),
+				alias: into,
+				onConflict: undefined,
+				columns: columns.map((c) => installed(w, relation.name, c.column)),
+				source: keyOrderedSource(
+					supply,
+					select(
+						provedCore(
+							"keyed",
+							columns.map((c) => target(value(c))),
+							[
+								{
+									kind: "joins",
+									first: cteRefAs(r2, d),
+									steps: [
+										{
+											kind: "on",
+											source: cteRef(r1),
+											on: keyEq(d, (f) => deletedAt(fieldColumnKey(f)), r1, head.inputs.of)
+										},
+										{
+											kind: "cross",
+											source: cteRefAs(barrier, supply.relation(internal("after deletions")))
+										}
+									]
+								}
+							],
+							undefined
+						)
+					),
+					mapNonEmpty(pk, (f) => asc(col(d, deletedAt(fieldColumnKey(f)))))
+				),
+				returning: fresh.pairs.map((p) => targetAs(col(into, column(p.field)), p.column))
+			})
+		)
+		ownerCopies(
+			w,
+			supply,
+			ctes,
+			relation,
+			changesThrough(relation, (c) => c.kind === "field" && payloadAt.has(fieldColumnKey(c.field))),
+			[],
+			(t) => ({
+				at: (key) => {
+					const f = payloadAt.get(key)
+					return f === undefined ? undefined : inCol(f)
+				},
+				reach: () => ({ from: [cteRef(r1)], where: reach(t) })
+			})
+		)
+		const both = supply.relation(internal("re-placed facts"))
+		ctes.push(
+			cte(
+				both,
+				select(
+					provedCore(
+						"keyed",
+						[
+							...fresh.pairs.map((p) => targetAs(col(inserted, p.column), p.column)),
+							...old.pairs.map((p) =>
+								targetAs(col(r2, deletedAt(fieldColumnKey(p.field))), p.column)
+							)
+						],
+						[
+							{
+								kind: "joins",
+								first: cteRef(inserted),
+								steps: [
+									{
+										kind: "on",
+										source: cteRef(r2),
+										on: keyEq(inserted, fresh.of, r2, (f) => deletedAt(fieldColumnKey(f)))
+									}
+								]
+							}
+						],
+						undefined
+					)
+				)
+			)
+		)
+		const text = (alias: string) =>
+			[...fresh.pairs, ...old.pairs].map((p) =>
+				returnedColumn(col(alias, p.column), p.field.type, p.column)
+			)
+		const result: PutResult = {
+			kind: "update",
+			relation: relation.name,
+			columns: [...factHeading(all), ...factHeading(all)],
+			fields: fieldNames(all),
+			key: fieldNames(pk),
+			old: all.length
+		}
+		const shared = {
+			needs: inputNeeds(input),
+			returning: {
+				cte: both,
+				kind: "both",
+				added: { columns: fresh, conditions: [] },
+				removed: { columns: old, conditions: [] }
+			}
+		} as const
+		if (check === undefined) {
+			return {
+				ast: {
+					...returnedRows("keyed", text(both), [cteRef(both)], undefined),
+					with: { ctes, recursive: false }
+				},
+				result,
+				...shared
+			}
+		}
+		const c9 = supply.column(internal("same-key marker"))
+		/** The verdict rows: every new fact with the old one it displaced, then the same-key pair. */
+		const body: Select["body"] = unionAll("disjoint", [
+			provedCore(
+				"keyed",
+				[
+					...[...fresh.columns, ...old.columns].map((c) => targetAs(col(both, c), c)),
+					targetAs(lit.bool(false), c9)
+				],
+				[cteRef(both)],
 				undefined
 			),
 			sameKeyArm(w, head, check, [fresh, old])

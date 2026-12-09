@@ -173,7 +173,7 @@ import {
 	type Schedule,
 	scheduleStratum
 } from "#compiler/write/frontend/schedule.ts"
-import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { entryInput, type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
 import { isCarried, keyFirst, factHeading, readHeading } from "#compiler/write/insert/statement.ts"
 import {
@@ -3488,7 +3488,9 @@ const compile = (
 		/**
 		 * The puts whose payload the additions statement over `members` writes (schedule.ts FoldedPut): each owner it
 		 * recounts, no other additions statement recounting it and no family statement writing it as a member or a rider,
-		 * whose one action in the stratum is a put by a slot whose facts carry a payload (targets.ts inPlaceOf). The removals
+		 * whose one action in the stratum is a put by a slot whose facts carry a payload (targets.ts inPlaceOf) that moves
+		 * no unique value (targets.ts movingFields): this statement's UPDATE of the owner would check such an object at
+		 * each row, as any update in place does, so that put re-places its moved rows itself. The removals
 		 * leave its rows at the put's keys to the additions (write/family/removals.ts Deferring `owners`), so this
 		 * statement's write of them is the stratum's one. Any other put of an owner sets its payload by its own UPDATE
 		 * (write/put/choose.ts OwnerPayload).
@@ -3514,7 +3516,7 @@ const compile = (
 					return []
 				}
 				const payload = inPlaceOf(only.info.entry, payloadOf(only.info.relation))
-				return isNonEmpty(payload)
+				return isNonEmpty(payload) && !isNonEmpty(movingFields(only.info.relation, payload))
 					? [{ relation: only.info.relation.name, slot: only.info.reads.slot.slot, payload }]
 					: []
 			})
