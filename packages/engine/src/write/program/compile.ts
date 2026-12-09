@@ -1386,6 +1386,8 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 				? { kind: "relation", heading: decl.heading }
 				: defect(`a key bound to the ${decl.kind} parameter ${parameter} as an input`)
 		},
+		generated: (relationName) =>
+			defined(frontend.laws.relations.get(relationName), `the laws of ${relationName}`).relation,
 		context: (context) => {
 			const read = frontend.schema.world
 			if (read.kind !== "role") {

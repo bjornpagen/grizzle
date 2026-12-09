@@ -35,9 +35,12 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import {
-	bindingText,
+	borrowInstallation,
+	memberBorrows,
+	keyValueText
+} from "#compiler/analysis/isolation/borrows.ts"
+import {
 	type FieldAssigned,
 	type FieldBinding,
 	type MemberFacts,
@@ -233,7 +236,7 @@ const borrowText = (b: Borrow): string =>
 								Arr.map(key, (f) =>
 									f.source.kind === "found"
 										? `${f.field}=found`
-										: `${f.field}=${bindingText(f.source)}`
+										: `${f.field}=${keyValueText(f.source)}`
 								),
 								","
 							)

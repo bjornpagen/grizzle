@@ -119,11 +119,32 @@ const fnRef = (name: string): QualifiedFunctionRef => ({
 /** A column of the row a generation expression reads: a column of no table. */
 const input = (column: string): Expr => ({ kind: "column", table: undefined, column })
 
+/** The field each column of W's table holds. */
+const W_FIELDS: ReadonlyMap<string, string> = new Map([
+	["c_a", "a"],
+	["c_b", "b"],
+	["c_g", "g"],
+	["c_h", "h"],
+	["c_i", "i"]
+])
+
 /** W's generated columns: c_g = app.f(c_a), c_h = app.f2(c_a, c_a), c_i = c_a. */
 const GENERATIONS: ReadonlyArray<Generation> = [
-	{ column: "c_g", expr: qualifiedCall(fnRef("f"), [input("c_a")]) },
-	{ column: "c_h", expr: qualifiedCall(fnRef("f2"), [input("c_a"), input("c_a")]) },
-	{ column: "c_i", expr: input("c_a") }
+	{
+		relation: "W",
+		field: "g",
+		column: "c_g",
+		expr: qualifiedCall(fnRef("f"), [input("c_a")]),
+		fields: W_FIELDS
+	},
+	{
+		relation: "W",
+		field: "h",
+		column: "c_h",
+		expr: qualifiedCall(fnRef("f2"), [input("c_a"), input("c_a")]),
+		fields: W_FIELDS
+	},
+	{ relation: "W", field: "i", column: "c_i", expr: input("c_a"), fields: W_FIELDS }
 ]
 
 const P1 = param(1, types.integer)
@@ -166,16 +187,7 @@ export const sideStatement = (side: Side): SqlStatement => {
 /** The names the statement is read by: app.w is W, its columns its fields, every function reads no table. */
 export const SIDE_NAMES: ExtractNames = {
 	relationOf: (t) => (t.schema === "app" && t.name === "w" ? "W" : undefined),
-	fieldOf: (relation, column) =>
-		relation === "W"
-			? new Map([
-					["c_a", "a"],
-					["c_b", "b"],
-					["c_g", "g"],
-					["c_h", "h"],
-					["c_i", "i"]
-				]).get(column)
-			: undefined,
+	fieldOf: (relation, column) => (relation === "W" ? W_FIELDS.get(column) : undefined),
 	callOf: () => ({ kind: "nothing" }),
 	policyOf: () => undefined,
 	definitionOf: () => undefined,
@@ -192,23 +204,22 @@ export const expectedOf = (
 	side: Side
 ): { readonly field: string; readonly by: ReadBinding } | undefined => {
 	const p1: ReadBinding = { kind: "param", name: "p1" }
-	const g = printExpr(GENERATIONS[0]?.expr ?? THREE)
-	const h = printExpr(GENERATIONS[1]?.expr ?? THREE)
 	switch (side) {
 		case "f over a parameter":
 			return {
 				field: "g",
-				by: { kind: "computed", spelled: g, inputs: [{ column: "c_a", by: p1 }] }
+				by: { kind: "computed", relation: "W", field: "g", inputs: [{ field: "a", by: p1 }] }
 			}
 		case "f over a literal":
 			return {
 				field: "g",
 				by: {
 					kind: "computed",
-					spelled: g,
+					relation: "W",
+					field: "g",
 					inputs: [
 						{
-							column: "c_a",
+							field: "a",
 							by: {
 								kind: "constant",
 								spelled: printExpr(THREE),
@@ -222,7 +233,7 @@ export const expectedOf = (
 		case "f2 over one parameter twice":
 			return {
 				field: "h",
-				by: { kind: "computed", spelled: h, inputs: [{ column: "c_a", by: p1 }] }
+				by: { kind: "computed", relation: "W", field: "h", inputs: [{ field: "a", by: p1 }] }
 			}
 		case "f over the read's own column":
 		case "another function over a parameter":

@@ -56,10 +56,13 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	borrowInstallation,
+	memberBorrows,
+	keyValueText
+} from "#compiler/analysis/isolation/borrows.ts"
 import {
 	armsOf,
-	bindingText,
 	type FieldBinding,
 	type MemberFacts,
 	type ReadBinding,
@@ -244,7 +247,7 @@ const keysText = (site: KeySite): ReadonlyArray<string> =>
 		Arr.join(
 			Arr.map(
 				key,
-				(f) => `${f.field}=${f.source.kind === "found" ? "found" : bindingText(f.source)}`
+				(f) => `${f.field}=${f.source.kind === "found" ? "found" : keyValueText(f.source)}`
 			),
 			","
 		)

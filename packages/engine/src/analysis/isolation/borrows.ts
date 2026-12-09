@@ -112,6 +112,7 @@ import {
 	type CteUse,
 	type FieldBinding,
 	type MemberFacts,
+	type ReadBinding,
 	type ReadFact,
 	type FamilyGroup,
 	type FieldAssigned,
@@ -152,12 +153,15 @@ import type {
 	BorrowFault,
 	BorrowLock,
 	FoundKey,
+	GeneratedInput,
+	GeneratedKey,
 	GroupRead,
 	JoinedField,
 	KeyField,
 	KeySite,
 	KeySource,
 	KeyTuples,
+	KeyValue,
 	LockOrder,
 	LookupSite,
 	BorrowsAt,
@@ -794,6 +798,43 @@ const standingAt = (
 ): Standing => ({ reads, by, seen, lane, frame: { base: "site", uses: [] } })
 
 /**
+ * The value a stored generated field's binding holds (facts.ts ReadBinding `computed`) as a key field's (GeneratedKey):
+ * its generation over each input the call holds by itself, a binding before its first snapshot (KeySource) or such a
+ * generated value in turn; none where an input is any other, a stored row's field or a UNION's column among them.
+ */
+const generatedKey = (
+	b: Extract<ReadBinding, { readonly kind: "computed" }>
+): GeneratedKey | undefined => {
+	const inputs = b.inputs.flatMap((i): ReadonlyArray<GeneratedInput> => {
+		const value = heldValue(i.by)
+		return value === undefined ? [] : [{ field: i.field, value }]
+	})
+	return isNonEmpty(inputs) && inputs.length === b.inputs.length
+		? { kind: "generated", relation: b.relation, field: b.field, inputs }
+		: undefined
+}
+
+/** A binding as a value the call holds by itself (GeneratedInput `value`): a source, or a generated value over such;
+ * none for any other. */
+const heldValue = (by: ReadBinding): KeySource | GeneratedKey | undefined => {
+	switch (by.kind) {
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+			return by
+		case "computed":
+			return generatedKey(by)
+		case "union":
+		case "own":
+		case "proposed":
+		case "stored":
+		case "placed":
+			return undefined
+	}
+}
+
+/**
  * What one field a read binds holds the unit key field at, from the body the read stands in (`reads`): a binding the call
  * holds before its first snapshot (KeySource) or a constant, a stored row's field bound to one included, as the
  * equality makes it the same value; the field of the row another read of the statement finds (`lookup`), in its body
@@ -802,7 +843,7 @@ const standingAt = (
  * as a parameter's value does.
  */
 type FieldAt =
-	| { readonly kind: "source"; readonly source: KeySource }
+	| { readonly kind: "source"; readonly source: KeySource | GeneratedKey }
 	| { readonly kind: "lookup"; readonly lookup: SiteRead; readonly field: string }
 	| UnionAt
 
@@ -921,9 +962,15 @@ const fieldAts = (reach: Reach, standing: Standing): ReadonlyArray<FieldAt> => {
 				})
 				return
 			}
+			case "computed": {
+				const generated = generatedKey(one)
+				if (generated !== undefined) {
+					sources.push({ kind: "source", source: generated })
+				}
+				return
+			}
 			case "own":
 			case "proposed":
-			case "computed":
 				return
 		}
 	}
@@ -1228,7 +1275,7 @@ const keyValues = (reach: Reach, standing: Standing, choice: Choice, sitesOf: Si
 
 /** A value the call holds a field at (keyValues), and the choice of arms (Choice) of the rows it is read from. */
 interface Chosen {
-	readonly value: KeySource | FoundKey
+	readonly value: KeyValue
 	readonly choice: Choice
 }
 
@@ -1243,7 +1290,7 @@ const keyValue = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
 	path: ReadonlySet<ReadFact>
-): KeySource | FoundKey | undefined => {
+): KeyValue | undefined => {
 	const [one, ...more] =
 		keyValues(reach, standingAt(reads, by, path, ""), new Map(), (lookup, columns) => ({
 			kind: "decided",
@@ -1252,8 +1299,9 @@ const keyValue = (
 	return isNonEmpty(more) || one === undefined || !oneValue(one.value) ? undefined : one.value
 }
 
-/** Whether a value the call holds is one: a source, or the column of the rows a lookup finds at one key of such. */
-const oneValue = (value: KeySource | FoundKey): boolean =>
+/** Whether a value the call holds is one: a source, a generated field's over sources, or the column of the rows a
+ * lookup finds at one key of such. */
+const oneValue = (value: KeyValue): boolean =>
 	value.kind !== "found" ||
 	(value.site.keys.length === 1 && value.site.keys[0].every((k) => oneValue(k.source)))
 
@@ -1464,8 +1512,8 @@ const heldValues = (
 	at: BorrowInstallation,
 	reach: Reach,
 	site: SiteRead
-): ReadonlyMap<string, KeySource | FoundKey> => {
-	const values = new Map<string, KeySource | FoundKey>()
+): ReadonlyMap<string, KeyValue> => {
+	const values = new Map<string, KeyValue>()
 	for (const b of site.read.group?.bound ?? []) {
 		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]))
 		if (value !== undefined) {
@@ -1492,7 +1540,7 @@ const heldValues = (
 const determinedSite = (
 	at: BorrowInstallation,
 	relation: string,
-	values: ReadonlyMap<string, KeySource | FoundKey>,
+	values: ReadonlyMap<string, KeyValue>,
 	place: KeyPlace,
 	from: "itself" | "contained"
 ): LookupSite | undefined => {
@@ -2383,6 +2431,24 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			})
 		)
 	}
+	/**
+	 * The keys write `w` of statement `statement` binds at `through`, a place as its row `row` (WrittenRow) holds it in
+	 * its own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields
+	 * bind there (writtenKey), but at a read of a CTE where the row is one it makes, which finds no row it inserts.
+	 */
+	const rowSites = (
+		statement: number,
+		w: WriteFact,
+		row: WrittenRow,
+		through: KeyPlace
+	): ReadonlyArray<KeySite> =>
+		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+			if (row.kind !== "removed" && p.at.cte !== undefined) {
+				return []
+			}
+			const key = writtenKey(p, writtenRow(at, row, siteOf(member, p), heldBy(through)), through)
+			return key.kind === "site" ? key.sites : []
+		})
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
 			writtenIn.set(w, statement)
@@ -2398,11 +2464,13 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			/**
 			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, borrowed
 			 * exclusively at the group of each row the write makes or changes: an insert's rows at the fields it sets them
-			 * to (madeKey); and the rows its reads find, at the key its reads bind there (writtenKey), or the keys the rows
+			 * to (madeKey); the rows its reads find, at the key its reads bind there (writtenKey), or the keys the rows
 			 * its reads find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as
 			 * a write of a unit's rows finds them below, for an update, a delete, or an insert of a relation a role
-			 * changes, whose arbitration's occupant an upsert changes. An insert whose row binds no group key, or a write
-			 * whose reads bind none, is a fault.
+			 * changes, whose arbitration's occupant an upsert changes; and an update's rows at the group of the row it
+			 * makes (rowSites over madeRow, writtenRow), which an update setting a group field, or a field a stored
+			 * generated one reads, moves the row into. An insert whose row binds no group key, or a write whose reads bind
+			 * none, is a fault.
 			 */
 			const groupedPlaces = groupPlaces(at, w.relation)
 			for (const grouped of groupedPlaces) {
@@ -2416,7 +2484,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				const found = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => writtenLookup(p, heldBy(grouped)) ?? [])
-				const sites = [...(made?.kind === "site" ? made.sites : []), ...found]
+				const remade = w.op === "update" ? madeRow(w) : undefined
+				const moved = remade === undefined ? [] : rowSites(statement, w, remade, grouped)
+				const sites = [...(made?.kind === "site" ? made.sites : []), ...found, ...moved]
 				if (made?.kind !== "missing" && isNonEmpty(sites)) {
 					for (const site of sites) {
 						take(grouped.lock, "exclusive", site)
@@ -2721,24 +2791,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	)) {
 		fault(f)
 	}
-	/**
-	 * The keys write `w` of statement `statement` binds at `through`, a place as its row `row` (WrittenRow) holds it in
-	 * its own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields
-	 * bind there (writtenKey), but at a read of a CTE where the row is one it makes, which finds no row it inserts.
-	 */
-	const rowSites = (
-		statement: number,
-		w: WriteFact,
-		row: WrittenRow,
-		through: KeyPlace
-	): ReadonlyArray<KeySite> =>
-		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-			if (row.kind !== "removed" && p.at.cte !== undefined) {
-				return []
-			}
-			const key = writtenKey(p, writtenRow(at, row, siteOf(member, p), heldBy(through)), through)
-			return key.kind === "site" ? key.sites : []
-		})
 	/**
 	 * Whether the call holds the unit `o` sits in at `o`'s key from the row `row` of write `w`, the occurrence `written`,
 	 * borrowing it shared there (WitnessAt `borrowed`), as a foreign key check of a changed unit's row borrows its unit:
@@ -3058,12 +3110,25 @@ const keysText = (keys: KeyTuples): string => keys.map(keyText).join(" | ")
 
 /** A key's canonical text. */
 const keyText = (key: ReadonlyArray<KeyField>): string =>
-	key
-		.map(
-			({ field, source }) =>
-				`${field}=${source.kind === "found" ? `found ${siteText(source.site)}.${source.column}` : bindingText(source)}`
-		)
-		.join(",")
+	key.map(({ field, source }) => `${field}=${keyValueText(source)}`).join(",")
+
+/**
+ * A key field's value's canonical text (KeyValue): a binding's (facts.ts bindingText), a found column's by its site's,
+ * a generated field's by its relation's field and each input's.
+ */
+export const keyValueText = (value: KeyValue): string => {
+	switch (value.kind) {
+		case "found":
+			return `found ${siteText(value.site)}.${value.column}`
+		case "generated":
+			return `generated ${value.relation}.${value.field} [${value.inputs.map((i) => `${i.field} ${keyValueText(i.value)}`).join(", ")}]`
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+			return bindingText(value)
+	}
+}
 
 /** A lock's name, which orders the locks of a member and breaks the ties of LockOrder. */
 export const lockName = (lock: BorrowLock): string => {

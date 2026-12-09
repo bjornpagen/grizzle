@@ -103,12 +103,37 @@ export const inputField = (parameter: ParamId, rows: InputRows, field: string): 
 })
 
 /**
- * One field of a key with what the call holds it by: the field by its name, and its source, a binding (KeySource) or a
- * column of the row a lookup finds (FoundKey).
+ * One field of a key with what the call holds it by: the field by its name, and its source (KeyValue): a binding
+ * (KeySource), a column of the row a lookup finds (FoundKey), or a generated field's value over such bindings
+ * (GeneratedKey).
  */
 export interface KeyField {
 	readonly field: string
-	readonly source: KeySource | FoundKey
+	readonly source: KeyValue
+}
+
+/** What a call holds a key field at (KeyField `source`). */
+export type KeyValue = KeySource | FoundKey | GeneratedKey
+
+/**
+ * A key field's value as the stored generated field `field` of `relation` computes it over `inputs`, each a field its
+ * generation reads, in field order, with the value the call holds it at, a binding or such a value in turn: PostgreSQL
+ * computes a stored generated column from the row it writes by its generation expression, immutable, so the call holds
+ * the field at that function's value of its inputs', which its borrow statement computes as the write's own row does
+ * (write/borrow/plan.ts, write/insert/statement.ts requestedValue): a key of a digest field, `Crypto.sha256(row.text)`,
+ * is borrowed at the digest of the text the call writes.
+ */
+export interface GeneratedKey {
+	readonly kind: "generated"
+	readonly relation: string
+	readonly field: string
+	readonly inputs: NonEmptyReadonlyArray<GeneratedInput>
+}
+
+/** One input of a generated key field's value (GeneratedKey `inputs`): a field its generation reads, and its value. */
+export interface GeneratedInput {
+	readonly field: string
+	readonly value: KeySource | GeneratedKey
 }
 
 /**

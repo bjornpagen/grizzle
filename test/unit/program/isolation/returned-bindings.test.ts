@@ -57,7 +57,22 @@ interface Shape {
 /** W's column c_b is stored, generated from its c_a. */
 const GENERATED: ExtractNames = {
 	...NAMES,
-	generatedOf: (relation) => (relation === "W" ? [{ column: "c_b", expr: tableCol("c_a") }] : [])
+	generatedOf: (relation) =>
+		relation === "W"
+			? [
+					{
+						relation: "W",
+						field: "b",
+						column: "c_b",
+						expr: tableCol("c_a"),
+						fields: new Map([
+							["c_id", "id"],
+							["c_a", "a"],
+							["c_b", "b"]
+						])
+					}
+				]
+			: []
 }
 
 const returnedOf = (s: Shape): Expr =>

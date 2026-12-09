@@ -22,7 +22,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	borrowInstallation,
+	memberBorrows,
+	keyValueText
+} from "#compiler/analysis/isolation/borrows.ts"
 import {
 	type ReadBinding,
 	bindingText,
@@ -146,7 +150,7 @@ const borrowText = (b: Borrow): string =>
 								Arr.map(key, (f) =>
 									f.source.kind === "found"
 										? `${f.field}=found`
-										: `${f.field}=${bindingText(f.source)}`
+										: `${f.field}=${keyValueText(f.source)}`
 								),
 								","
 							)

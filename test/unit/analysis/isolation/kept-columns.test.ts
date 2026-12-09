@@ -33,12 +33,12 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import {
-	bindingText,
-	type MemberFacts,
-	type RelationFacts
-} from "#compiler/analysis/isolation/facts.ts"
+	borrowInstallation,
+	memberBorrows,
+	keyValueText
+} from "#compiler/analysis/isolation/borrows.ts"
+import { type MemberFacts, type RelationFacts } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow, KeyField, KeyTuples } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
@@ -160,7 +160,7 @@ const memberOf = (c: Case): MemberFacts => ({
 })
 
 const fieldText = (f: KeyField): string =>
-	`${f.field}=${f.source.kind === "found" ? `found ${f.source.column}` : bindingText(f.source)}`
+	`${f.field}=${f.source.kind === "found" ? `found ${f.source.column}` : keyValueText(f.source)}`
 
 /** A site's keys as the comparison reads them: each tuple's fields, the tuples apart. */
 const keysText = (keys: KeyTuples): string =>

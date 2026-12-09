@@ -234,10 +234,11 @@ export interface WriteFact extends Joined {
 	/**
 	 * Each field the write sets in the rows it makes, with what the value it sets there is bound to (AssignedValue): an
 	 * INSERT's every column it proposes (a MERGE's WHEN NOT MATCHED INSERT's too), as its arbitration's values carry them,
-	 * and each field an update assigns (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT DO UPDATE's),
-	 * and each stored generated field its assignments change, at its generation over the row it makes (ReadBinding
-	 * `computed`, program/isolation/extract.ts regeneratedBinding). The row it makes holds that value there, whatever the
-	 * row it updates held; a field it sets nothing in keeps the updated row's. None for a delete.
+	 * and each field an update assigns (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT DO UPDATE's);
+	 * and each stored generated field of the row it makes, at its generation over that row (ReadBinding `computed`,
+	 * program/isolation/extract.ts regeneratedBinding): an INSERT's every one, over the values it proposes, an update's
+	 * each its assignments change. The row it makes holds that value there, whatever the row it updates held; a field it
+	 * sets nothing in keeps the updated row's. None for a delete.
 	 */
 	readonly sets: ReadonlyArray<FieldAssigned>
 	/**
@@ -388,8 +389,9 @@ export type ReadBinding =
 	| { readonly kind: "proposed"; readonly column: string }
 	| {
 			readonly kind: "computed"
-			readonly spelled: string
-			readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: ReadBinding }>
+			readonly relation: string
+			readonly field: string
+			readonly inputs: ReadonlyArray<{ readonly field: string; readonly by: ReadBinding }>
 	  }
 	| { readonly kind: "stored"; readonly at: NonEmptyReadonlyArray<StoredField> }
 	| {
@@ -549,7 +551,7 @@ export const bindingText = (b: ReadBinding): string => {
 			return only !== undefined && !isNonEmpty(more) ? only : `union [${texts.join(", ")}]`
 		}
 		case "computed":
-			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
+			return `computed ${b.relation}.${b.field} [${b.inputs.map((i) => `${i.field} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":
 			return `read ${storedText(b.at)}`
 		case "placed":

@@ -5,6 +5,7 @@
  */
 
 import { Array as Arr } from "effect"
+import { keyValueText } from "#compiler/analysis/isolation/borrows.ts"
 import type { BorrowFault, KeyField, KeySite, KeyTuples } from "#compiler/core/certificate.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -126,6 +127,8 @@ const keyText = (key: ReadonlyArray<KeyField>): string =>
 					return `${field}=context.${source.context}.${source.field}`
 				case "constant":
 					return `${field}=${source.spelled}`
+				case "generated":
+					return `${field}=${keyValueText(source)}`
 			}
 		}),
 		","

@@ -326,13 +326,24 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 	const generatedReads = { names, lawColumnsOf: () => new Map() }
 	const generations = new Map<string, ReadonlyArray<Generation>>()
 	for (const { relation } of artifacts.laws.relations.values()) {
+		const fields = new Map(
+			relation.fields.map((f) => [names.column(relation.name, f.name), f.name])
+		)
 		generations.set(
 			relation.name,
 			relation.fields.flatMap((field): ReadonlyArray<Generation> => {
 				const generation = fieldGeneration(generatedReads, relation, field)
 				return generation === undefined
 					? []
-					: [{ column: names.column(relation.name, field.name), expr: generation.expr }]
+					: [
+							{
+								relation: relation.name,
+								field: field.name,
+								column: names.column(relation.name, field.name),
+								expr: generation.expr,
+								fields
+							}
+						]
 			})
 		)
 	}

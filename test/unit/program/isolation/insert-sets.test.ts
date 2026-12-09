@@ -132,10 +132,9 @@ export const anInsertsWriteSetsEachColumnItProposesAtWhatItsValueIsBoundTo = pro
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\tthis.#sets(at[0], new Map(s.columns.map((column) => [column, values.get(column)] as const)))\n",
+				original: "\t\t\t\t...proposed,\n",
 				replacement: "",
-				why: "An INSERT sets nothing, as before: the row it makes reads as its arbitration's conflict columns alone, and every case fails."
+				why: "An INSERT sets none of the columns it proposes, as before: the row it makes reads as its arbitration's conflict columns alone, and every case fails."
 			}
 		]
 	}

@@ -130,12 +130,25 @@ export type CallReads =
 	| { readonly kind: "opaque" }
 
 /**
- * A stored generated column of a table (ExtractNames `generatedOf`): its name, and its generation expression as the
- * table's DDL states it, over the columns of the row it reads, each a column of no table (`expr`).
+ * A stored generated column of a table (ExtractNames `generatedOf`): its name, the field of its relation it stores
+ * (`relation`, `field`), its generation expression as the table's DDL states it, over the columns of the row it reads,
+ * each a column of no table (`expr`), and the field each column of the relation's table holds (`fields`), by the column.
  */
 export interface Generation {
+	readonly relation: string
+	readonly field: string
 	readonly column: string
 	readonly expr: Expr
+	readonly fields: ReadonlyMap<string, string>
+}
+
+/** The field a column a generation reads holds (Generation `fields`). */
+const generationField = (g: Generation, column: string): string => {
+	const field = g.fields.get(column)
+	if (field === undefined) {
+		return defect(`the field ${g.relation} holds at ${column}, which ${g.field}'s generation reads`)
+	}
+	return field
 }
 
 /** A view's definition (ExtractNames `definitionOf`): its query, and the view's column each of its targets is, in order. */
@@ -255,8 +268,9 @@ type CallBinding =
 /** A stored generated column's value over inputs each bound to a CallBinding (ReadBinding `computed`). */
 interface CallComputed {
 	readonly kind: "computed"
-	readonly spelled: string
-	readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: CallBinding }>
+	readonly relation: string
+	readonly field: string
+	readonly inputs: ReadonlyArray<{ readonly field: string; readonly by: CallBinding }>
 }
 
 /**
@@ -408,7 +422,7 @@ const rebasedUnion = (by: ReadBinding, uses: ReadonlyArray<number>): ReadBinding
 		case "computed":
 			return {
 				...by,
-				inputs: by.inputs.map((i) => ({ column: i.column, by: rebasedUnion(i.by, uses) }))
+				inputs: by.inputs.map((i) => ({ field: i.field, by: rebasedUnion(i.by, uses) }))
 			}
 		case "param":
 		case "context":
@@ -1276,7 +1290,7 @@ const atSource = (by: CallBinding, source: FromSource): CallBinding => {
 		case "computed":
 			return {
 				...by,
-				inputs: by.inputs.map((i) => ({ column: i.column, by: atSource(i.by, source) }))
+				inputs: by.inputs.map((i) => ({ field: i.field, by: atSource(i.by, source) }))
 			}
 		case "param":
 		case "context":
@@ -1401,7 +1415,7 @@ const carriedThrough = (by: BoundTo, source: FromSource): BoundTo => {
 		case "computed":
 			return {
 				...by,
-				inputs: by.inputs.map((i) => ({ column: i.column, by: callThrough(i.by, source) }))
+				inputs: by.inputs.map((i) => ({ field: i.field, by: callThrough(i.by, source) }))
 			}
 		case "param":
 		case "context":
@@ -1428,7 +1442,7 @@ const callThrough = (by: CallBinding, source: FromSource): CallBinding => {
 		case "computed":
 			return {
 				...by,
-				inputs: by.inputs.map((i) => ({ column: i.column, by: callThrough(i.by, source) }))
+				inputs: by.inputs.map((i) => ({ field: i.field, by: callThrough(i.by, source) }))
 			}
 		case "param":
 		case "context":
@@ -2190,12 +2204,13 @@ const sameBoundTo = (a: BoundTo, b: BoundTo): boolean => {
 		case "computed":
 			return (
 				b.kind === "computed" &&
-				a.spelled === b.spelled &&
+				a.relation === b.relation &&
+				a.field === b.field &&
 				a.inputs.length === b.inputs.length &&
 				a.inputs.every((input, i) => {
 					const other = b.inputs[i]
 					return (
-						other !== undefined && input.column === other.column && sameBoundTo(input.by, other.by)
+						other !== undefined && input.field === other.field && sameBoundTo(input.by, other.by)
 					)
 				})
 			)
@@ -2504,15 +2519,16 @@ type SetBinding = BoundTo | KeyedSet | Regenerated
 
 /**
  * A stored generated column an update changes (regeneratedBy), which PostgreSQL computes again from the row it makes:
- * its generation expression's value (`spelled`, sql/print.ts printExpr) over each column it reads (`inputs`,
- * generationReads), bound to what the update assigns there, or, where it assigns nothing there, to the updated row's own
- * column, which the row it makes keeps (facts.ts ReadBinding `computed`, once its inputs resolve in the statement's
- * body).
+ * the value of its relation's generated field (`relation`, `field`) over each field its generation reads (`inputs`,
+ * generationReads, in field order), bound to what the update assigns there, or, where it assigns nothing there, to the
+ * updated row's own column, which the row it makes keeps (facts.ts ReadBinding `computed`, once its inputs resolve in
+ * the statement's body).
  */
 interface Regenerated {
 	readonly kind: "regenerated"
-	readonly spelled: string
-	readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: BoundTo }>
+	readonly relation: string
+	readonly field: string
+	readonly inputs: ReadonlyArray<{ readonly field: string; readonly by: BoundTo }>
 }
 
 /**
@@ -2598,14 +2614,21 @@ const regeneratedBinding = (
 			: target === undefined
 				? undefined
 				: carriedAt(scope, target, column)
-		return by === undefined || by.kind === "keyed" ? [] : [{ column, by }]
+		return by === undefined || by.kind === "keyed"
+			? []
+			: [{ field: generationField(g, column), by }]
 	})
 	if (inputs.length < reads.length) {
 		return undefined
 	}
 	return g.expr.kind === "column"
 		? inputs[0]?.by
-		: { kind: "regenerated", spelled: printExpr(g.expr), inputs }
+		: {
+				kind: "regenerated",
+				relation: g.relation,
+				field: g.field,
+				inputs: inputs.toSorted((a, b) => compareStrings(a.field, b.field))
+			}
 }
 
 /** The values a MERGE's WHEN clause assigns. */
@@ -2953,7 +2976,17 @@ export class Walk<Top extends Arrival> {
 			}
 		})
 		const values = insertValues(s, inner.ctes, this.#statement)
-		this.#sets(at[0], new Map(s.columns.map((column) => [column, values.get(column)] as const)))
+		const proposed = new Map(s.columns.map((column) => [column, values.get(column)] as const))
+		const relation = this.#statement.names.relationOf(s.table)
+		this.#sets(
+			at[0],
+			new Map<string, SetBinding | undefined>([
+				...proposed,
+				...(relation === undefined ? [] : this.#statement.names.generatedOf(relation)).map(
+					(g) => [g.column, regeneratedBinding(g, proposed, undefined, scope)] as const
+				)
+			])
+		)
 		this.#certain(at[0], oneRowOf(s))
 		if (typeof s.table !== "string") {
 			this.#statement.arbitrations.push({
@@ -4440,13 +4473,14 @@ const computedBinding = (
 			continue
 		}
 		const held = [...inputs]
+			.map(([column, input]) => [generationField(g, column), input] as const)
 			.toSorted(([a], [b]) => compareStrings(a, b))
-			.flatMap(([column, input]) => {
+			.flatMap(([field, input]) => {
 				const by = bound(input)
-				return by === undefined ? [] : [{ column, by }]
+				return by === undefined ? [] : [{ field, by }]
 			})
 		if (held.length === inputs.size) {
-			return { kind: "computed", spelled: printExpr(g.expr), inputs: held }
+			return { kind: "computed", relation: g.relation, field: g.field, inputs: held }
 		}
 	}
 	return undefined
@@ -4549,9 +4583,10 @@ const laterOf = (
 		case "computed":
 			return {
 				kind: "computed",
-				spelled: by.spelled,
+				relation: by.relation,
+				field: by.field,
 				inputs: by.inputs.map((i) => ({
-					column: i.column,
+					field: i.field,
 					by: laterOf(i.by, position, carrier, unions)
 				}))
 			}
@@ -4735,8 +4770,9 @@ const statementFacts = (
 			case "computed":
 				return {
 					kind: "computed",
-					spelled: by.spelled,
-					inputs: by.inputs.map((i) => ({ column: i.column, by: statedCall(body, i.by) }))
+					relation: by.relation,
+					field: by.field,
+					inputs: by.inputs.map((i) => ({ field: i.field, by: statedCall(body, i.by) }))
 				}
 			case "param":
 			case "context":
@@ -5247,13 +5283,13 @@ const statementFacts = (
 		if (by.kind !== "regenerated") {
 			return resolved(walk, by)
 		}
-		const inputs = by.inputs.flatMap(({ column, by: input }) => {
+		const inputs = by.inputs.flatMap(({ field, by: input }) => {
 			const binding = resolved(walk, input)
-			return binding === undefined ? [] : [{ column, by: binding }]
+			return binding === undefined ? [] : [{ field, by: binding }]
 		})
 		return inputs.length < by.inputs.length
 			? undefined
-			: { kind: "computed", spelled: by.spelled, inputs }
+			: { kind: "computed", relation: by.relation, field: by.field, inputs }
 	}
 	/** Where each place of the statement's walk and of each query CTE's walk stands (Standing), by the walk. */
 	const standings = new Map<Walked, ReadonlyMap<string, Standing>>()

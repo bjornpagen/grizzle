@@ -1,26 +1,28 @@
 /**
- * An update's write states each stored generated column its assignments change, at its generation over the row it
- * makes (program/isolation/extract.ts regeneratedBy, regeneratedBinding; analysis/isolation/facts.ts WriteFact `sets`,
- * ReadBinding `computed`): PostgreSQL computes the column again from the row it writes, so a borrow keyed at it, a
- * foreign key check's or a law's, is keyed at that generation, never at the value the row it found held. Before (Neon
- * borrows.4, beside finding 1), a write stated only the columns it assigns, so the row it makes kept the found row's
- * generated column: a described put of R(b, p, h = p) assigning p, whose h is contained in T, borrowed T's unit shared at
- * the h a lookup of R at b finds, the row's before the update, and so held none of the T row the update's h names.
+ * A write states each stored generated column of the row it makes, at its generation over that row (program/isolation/
+ * extract.ts regeneratedBy, regeneratedBinding; analysis/isolation/facts.ts WriteFact `sets`, ReadBinding `computed`):
+ * an update's that its assignments change, which PostgreSQL computes again from the row it writes, and an insert's every
+ * one, over the values it proposes; and a borrow keyed at one, a foreign key check's or a law's, is taken at that
+ * generated value (core/certificate.ts GeneratedKey, analysis/isolation/borrows.ts generatedKey), never at the value
+ * the row the update found held. Before (Neon borrows.4, beside finding 1), a write stated only the columns it assigns,
+ * so the row it makes kept the found row's generated column: a described put of R(b, p, h = p) assigning p, whose h is
+ * contained in T, borrowed T's unit shared at the h a lookup of R at b finds, the row's before the update, and so held
+ * none of the T row the update's h names; and a binding at a generated value keyed no unit, so an insert or a put of a
+ * digest-keyed text, h = Crypto.sha256(p), was refused at compile (`law`).
  *
  * The box, extracted: UPDATE app.w AS t SET c_a = <value> WHERE t.c_id = $1, W's c_g generated as app.f(c_a), c_h as
  * app.f2(c_a, c_b) and c_i a copy of c_a, the value $2, t.c_b, a value bound to nothing, or c_a kept with c_b assigned
  * $2: 4 cases. And compiled, as generate compiles it: R(b, p, h = p) keyed (b) in a unit at b, h contained in T(x) under
  * a unit at x, one role putting R by a rule that reads it at :b, its p :p: 1 case. And its digest: R's p a text, h its
-SHA-256 (Crypto.sha256), T's x a digest, R put so or inserted at :b and :p: 1 case.
+ * SHA-256 (Crypto.sha256), T's x a digest, R put so or inserted at :b and :p: 1 case.
  *
  * Oracle: a model: W's write sets each column it assigns as it assigns it, and each generated column its assignments
  * change at that column's generation over its inputs, each assigned or kept by the row the update finds, none where an
- * input binds nothing, a copy's as its input's binding; and the put borrows T's unit shared at :p, faulting nothing; and
-the digest's put faults as the insert of the row it makes does: a computed binding keys no unit (analysis/isolation/
-borrows.ts), so both are refused at compile, the same law at the same occurrence, the update no longer borrowing at
-the found row's old digest.
+ * input binds nothing, a copy's as its input's binding; the put borrows T's unit shared at :p, faulting nothing; and the
+ * digest's insert and put each borrow T's unit shared at R's h generated over :p, faulting nothing.
+ * test/schedules/write/digest-borrows.test.ts holds that lock against PostgreSQL.
  *
- * Features: each value, and the put.
+ * Features: each value, the put, and the digest's.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -28,11 +30,8 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
-import {
-	type AssignedValue,
-	bindingText,
-	type ReadBinding
-} from "#compiler/analysis/isolation/facts.ts"
+import { keyValueText } from "#compiler/analysis/isolation/borrows.ts"
+import { type AssignedValue, type ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import {
 	type ExtractNames,
@@ -67,7 +66,6 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
-import { printExpr } from "#compiler/sql/print.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 type Value =
@@ -101,27 +99,27 @@ const input = (column: string): Expr => ({ kind: "column", table: undefined, col
 const F = qualifiedCall(fnRef("f"), [input("c_a")])
 const F2 = qualifiedCall(fnRef("f2"), [input("c_a"), input("c_b")])
 
+/** The field each column of W's table holds. */
+const W_FIELDS: ReadonlyMap<string, string> = new Map([
+	["c_id", "id"],
+	["c_a", "a"],
+	["c_b", "b"],
+	["c_g", "g"],
+	["c_h", "h"],
+	["c_i", "i"]
+])
+
 /** W's generated columns: c_g = app.f(c_a), c_h = app.f2(c_a, c_b), c_i = c_a. */
 const GENERATIONS: ReadonlyArray<Generation> = [
-	{ column: "c_g", expr: F },
-	{ column: "c_h", expr: F2 },
-	{ column: "c_i", expr: input("c_a") }
+	{ relation: "W", field: "g", column: "c_g", expr: F, fields: W_FIELDS },
+	{ relation: "W", field: "h", column: "c_h", expr: F2, fields: W_FIELDS },
+	{ relation: "W", field: "i", column: "c_i", expr: input("c_a"), fields: W_FIELDS }
 ]
 
 /** The names the statement is read by: app.w is W, its columns its fields. */
 const W_NAMES: ExtractNames = {
 	relationOf: (t) => (t.schema === "app" && t.name === "w" ? "W" : undefined),
-	fieldOf: (relation, column) =>
-		relation === "W"
-			? new Map([
-					["c_id", "id"],
-					["c_a", "a"],
-					["c_b", "b"],
-					["c_g", "g"],
-					["c_h", "h"],
-					["c_i", "i"]
-				]).get(column)
-			: undefined,
+	fieldOf: (relation, column) => (relation === "W" ? W_FIELDS.get(column) : undefined),
 	callOf: () => ({ kind: "nothing" }),
 	policyOf: () => undefined,
 	definitionOf: () => undefined,
@@ -169,19 +167,19 @@ const expectedOf = (
 	})
 	const bound = (binding: ReadBinding): AssignedValue => ({ kind: "bound", binding })
 	const computed = (
-		e: Expr,
-		inputs: ReadonlyArray<{ readonly column: string; readonly by: ReadBinding }>
-	): AssignedValue => bound({ kind: "computed", spelled: printExpr(e), inputs })
+		field: string,
+		inputs: ReadonlyArray<{ readonly field: string; readonly by: ReadBinding }>
+	): AssignedValue => bound({ kind: "computed", relation: "W", field, inputs })
 	switch (v) {
 		case "c_a assigned a parameter":
 			return [
 				{ field: "a", by: bound(p2) },
-				{ field: "g", by: computed(F, [{ column: "c_a", by: p2 }]) },
+				{ field: "g", by: computed("g", [{ field: "a", by: p2 }]) },
 				{
 					field: "h",
-					by: computed(F2, [
-						{ column: "c_a", by: p2 },
-						{ column: "c_b", by: own("b") }
+					by: computed("h", [
+						{ field: "a", by: p2 },
+						{ field: "b", by: own("b") }
 					])
 				},
 				{ field: "i", by: bound(p2) }
@@ -189,12 +187,12 @@ const expectedOf = (
 		case "c_a assigned the target's own c_b":
 			return [
 				{ field: "a", by: bound(own("b")) },
-				{ field: "g", by: computed(F, [{ column: "c_a", by: own("b") }]) },
+				{ field: "g", by: computed("g", [{ field: "a", by: own("b") }]) },
 				{
 					field: "h",
-					by: computed(F2, [
-						{ column: "c_a", by: own("b") },
-						{ column: "c_b", by: own("b") }
+					by: computed("h", [
+						{ field: "a", by: own("b") },
+						{ field: "b", by: own("b") }
 					])
 				},
 				{ field: "i", by: bound(own("b")) }
@@ -211,9 +209,9 @@ const expectedOf = (
 				{ field: "b", by: bound(p2) },
 				{
 					field: "h",
-					by: computed(F2, [
-						{ column: "c_a", by: own("a") },
-						{ column: "c_b", by: p2 }
+					by: computed("h", [
+						{ field: "a", by: own("a") },
+						{ field: "b", by: p2 }
 					])
 				}
 			]
@@ -303,12 +301,6 @@ const digestLogin = (form: "put" | "insert") => {
 	return login(S, "app", [admin, writer], { workload: [workload(writer, { act })] })
 }
 
-/** The writer's faults of a login's members. */
-const writerFaults = (l: ReturnType<typeof digestLogin>) => {
-	const writers = Arr.filter(compiledMembers(changeLogin(l)), (m) => m.role === "writer")
-	return Arr.flatMap(writers, ({ entry }) => entry.compiled.locks.faults)
-}
-
 /** A borrow as the comparison reads it: its unit, its mode and each bound site's keys' fields with what binds them. */
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.kind} ${b.mode} ${Arr.join(
@@ -320,7 +312,7 @@ const borrowText = (b: Borrow): string =>
 								Arr.map(key, (f) =>
 									f.source.kind === "found"
 										? `${f.field}=found`
-										: `${f.field}=${bindingText(f.source)}`
+										: `${f.field}=${keyValueText(f.source)}`
 								),
 								","
 							)
@@ -346,8 +338,8 @@ const drawnGen: Gen<Drawn> = (source) =>
 		])
 	)
 
-/** An update's write sets each generated column its assignments change at its generation over the row it makes. */
-export const anUpdatesWriteSetsEachGeneratedColumnItsAssignmentsChangeAtItsGenerationOverTheRowItMakes =
+/** A write sets each generated column of the row it makes at its generation over that row, and a borrow keyed at one is taken at that value. */
+export const aWriteSetsEachGeneratedColumnOfTheRowItMakesAtItsGenerationAndABorrowKeyedAtOneIsTakenThere =
 	property.exhaust(finite(drawnGen), {
 		box: "UPDATE app.w AS t SET c_a = $2 | t.c_b | $2 + 1, or c_b = $2, WHERE t.c_id = $1, c_g = app.f(c_a), c_h = app.f2(c_a, c_b), c_i = c_a; and a put of R(b, p, h = p) at :b, h contained in T; and h = sha256(p), put or inserted",
 		needs: {},
@@ -360,11 +352,28 @@ export const anUpdatesWriteSetsEachGeneratedColumnItsAssignmentsChangeAtItsGener
 			Effect.sync(() => {
 				if (drawn.kind === "digest") {
 					c.note("a put of a digest's input beside its insert")
-					assert.deepEqual(
-						writerFaults(digestLogin("put")),
-						writerFaults(digestLogin("insert")),
-						"the digest's put faults as its insert does"
-					)
+					for (const form of ["put", "insert"] as const) {
+						const writers = Arr.filter(
+							compiledMembers(changeLogin(digestLogin(form))),
+							(m) => m.role === "writer"
+						)
+						assert.deepEqual(
+							Arr.flatMap(writers, ({ entry }) => entry.compiled.locks.faults),
+							[],
+							`the digest's ${form}'s faults`
+						)
+						assert.deepEqual(
+							Arr.flatMap(writers, ({ entry }) =>
+								Arr.filterMap(entry.compiled.locks.borrows, (b) =>
+									b.lock.kind === "unit" && b.lock.unit === "Ts"
+										? Result.succeed(borrowText(b))
+										: Result.failVoid
+								)
+							),
+							["Ts shared x=generated R.h [p :p]"],
+							`the digest's ${form} borrows T's unit at the digest of the text it writes`
+						)
+					}
 					return
 				}
 				if (drawn.kind === "compiled") {
@@ -421,13 +430,25 @@ export const anUpdatesWriteSetsEachGeneratedColumnItsAssignmentsChangeAtItsGener
 				original:
 					"\t\t\t\t...regenerated.map(\n\t\t\t\t\t(g) => [g.column, regeneratedBinding(g, assigned, target, scope)] as const\n\t\t\t\t)\n",
 				replacement: "",
-				why: "An update's write states no generated column its assignments change, as before: the row it makes keeps the found row's h, the put borrows T at the h a lookup of R at :b finds, and every extracted case but the one bound to nothing fails, and the digest's put borrows T at the old digest, faulting nothing where its insert faults `law`."
+				why: "An update's write states no generated column its assignments change, as before: the row it makes keeps the found row's h, the put borrows T at the h a lookup of R at :b finds, and every extracted case but the one bound to nothing fails, and the digest's put faults `law`, its h bound to nothing."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: "\t\t\t\t: carriedAt(scope, target, column)\n",
 				replacement: "\t\t\t\t: undefined\n",
 				why: "A generated column's input the update keeps binds nothing, so every generation over a kept column reads as bound to nothing: c_h, over c_a and c_b, is unbound wherever one alone is assigned."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\tconst generated = generatedKey(one)\n",
+				replacement: "\t\t\t\tconst generated = undefined\n",
+				why: "A binding at a generated field's value keys no unit, as before: the digest's insert and put fault `law` at R(h) in T(x), refused at compile though lawful."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\tconst relation = this.#statement.names.relationOf(s.table)\n",
+				replacement: "\t\tconst relation = undefined\n",
+				why: "An insert's write states no stored generated column of the row it makes: the digest's insert binds no h, and faults `law` at R(h) in T(x)."
 			}
 		]
 	})

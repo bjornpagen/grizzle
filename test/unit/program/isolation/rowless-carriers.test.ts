@@ -25,7 +25,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { bindingText } from "#compiler/analysis/isolation/facts.ts"
+import { keyValueText } from "#compiler/analysis/isolation/borrows.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -123,7 +123,7 @@ const borrowText = (b: Borrow): string =>
 								Arr.map(key, (f) =>
 									f.source.kind === "found"
 										? `${f.field}=found`
-										: `${f.field}=${bindingText(f.source)}`
+										: `${f.field}=${keyValueText(f.source)}`
 								),
 								","
 							)

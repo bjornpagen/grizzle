@@ -57,10 +57,10 @@ import { lockName } from "#compiler/analysis/isolation/borrows.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import {
 	type Borrow,
-	type FoundKey,
+	type GeneratedKey,
 	type KeyField,
 	type KeySite,
-	type KeySource,
+	type KeyValue,
 	type KeyTuples,
 	type LockOrder,
 	type LookupSite,
@@ -70,6 +70,7 @@ import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -81,6 +82,7 @@ import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
 	and,
 	arrays,
+	cast,
 	col,
 	core,
 	derived,
@@ -101,10 +103,11 @@ import {
 	buildGuard,
 	type GuardArm
 } from "#compiler/write/borrow/statement.ts"
-import type {
-	BorrowResult,
-	StatementWriting,
-	WriteStatement
+import {
+	type BorrowResult,
+	requestedValue,
+	type StatementWriting,
+	type WriteStatement
 } from "#compiler/write/insert/statement.ts"
 
 /** The write context the borrow statements are built in: a compilation's, each statement printed whole. */
@@ -148,6 +151,9 @@ export interface KeyBindings {
 	readonly context: (context: string) => NonEmptyReadonlyArray<HeadingColumn>
 	/** Where a lookup of `relation` reads it (LookupSource). */
 	readonly lookup: (relation: string) => LookupSource
+	/** A relation a key is generated at (core/certificate.ts GeneratedKey), as the write's laws hold it: one the write
+	 * writes, whose stored generated field computes the key. */
+	readonly generated: (relation: string) => RelationInfo
 }
 
 /**
@@ -194,7 +200,7 @@ const fieldOf = (read: InputRead, field: string): Expr =>
 interface ArmReader {
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: ReadonlyArray<Expr>
-	readonly value: (source: KeySource | FoundKey) => Expr
+	readonly value: (source: KeyValue) => Expr
 	readonly keys: (keys: KeyTuples) => NonEmptyReadonlyArray<Expr>
 	/** A site's keys as a set (`keySet`): the columns of one derived table of its distinct keys, each read by an arm of
 	 * its own, UNION. */
@@ -308,8 +314,23 @@ const keyReader = (
 			from.push(derived(namedQuery(operandSelect(setOp("UNION", arms)), names), alias, false))
 			return mapNonEmpty(names, (n) => col(alias, n))
 		}
-		const value = (source: KeySource | FoundKey): Expr => {
+		const value = (source: KeyValue): Expr => {
 			switch (source.kind) {
+				case "generated": {
+					const relation = bindings.generated(source.relation)
+					const field = defined(
+						relation.fields.find((f) => f.name === source.field),
+						`the generated field ${source.relation}.${source.field} a key is generated at`
+					)
+					const byField = new Map(source.inputs.map((i) => [i.field, i.value] as const))
+					const generated = requestedValue(
+						w,
+						relation,
+						relation.fields.filter((f) => byField.has(f.name)),
+						(f) => value(defined(byField.get(f.name), `the input ${f.name} of ${source.field}`))
+					)
+					return cast(generated(field), cx.baseTypeRef(field.type))
+				}
 				case "param": {
 					const p = bindings.param(source.name)
 					return cx.scalarValue(p, p.type, cx.baseTypeRef(p.type))
@@ -580,10 +601,22 @@ const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, Readon
 				case "found":
 					visit(source.site.keys)
 					break
+				case "generated":
+					visitGenerated(source)
+					break
 				case "param":
 				case "context":
 				case "constant":
 					break
+			}
+		}
+	}
+	const visitGenerated = (key: GeneratedKey): void => {
+		for (const { value } of key.inputs) {
+			if (value.kind === "input") {
+				read.getOrInsertComputed(value.parameter, () => new Set()).add(value.field)
+			} else if (value.kind === "generated") {
+				visitGenerated(value)
 			}
 		}
 	}
