@@ -141,8 +141,9 @@ export const aCallTakesItsLocksInTheOrderOfTheirIdsEachOnceAtTheStrongestModeItB
 			},
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: '\t\t\t\t\t\t\t\t\tbody: [lockAt("pg_advisory_xact_lock")]',
-				replacement: '\t\t\t\t\t\t\t\t\tbody: [lockAt("pg_advisory_xact_lock_shared")]',
+				original: '\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])',
+				replacement:
+					'\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])',
 				why: "The borrow function takes an exclusive borrow's lock shared: two calls that borrow one unit exclusively hold it at once."
 			},
 			{

@@ -7,14 +7,16 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  * triggers, referential actions and row checks of the relations they write, and so on from each of those.
  *
  * pg_stat_statements keys an entry by its user, its database, its query id and whether it ran at the top level
- * (REL_19_0 contrib/pg_stat_statements pgssHashKey, `toplevel`), and records one at its first planning, execution or
- * normalized parse in a backend. So a call's entries are, on a session's first call, as a Db sends them
- * (adapter wire/batch.ts, apply/stand-up.ts, wire/pool.ts):
+ * (REL_19_0 contrib/pg_stat_statements pgssHashKey, `toplevel`), and counts each execution of it as a call. The bound
+ * counts the entries a call executes, those its calls count, never one its planning alone makes: a statement planned
+ * as one user and run as another, a PL/pgSQL simple expression (physical/planned/graph.ts `executed`), which runs
+ * outside the executor. So a call's entries are, on a session's first call, as a Db sends them (adapter wire/batch.ts,
+ * apply/stand-up.ts, wire/pool.ts):
  *
  * - its session's read of its reap window and its seal (deploy/ledger/ledger.ts sealQuery), as the login's own user, the
  *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
  * - BEGIN, the ledger's fence and the exclusion's LOCK, as the login, before its prologue enters the role; the prologue's
- *   statement, planned as the login and run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
+ *   statement, run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
  *   role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
  *   stand-up's transaction sends the same texts; and a
  *   refused write's diagnosis (adapter apply/run.ts diagnosedWitness), its statements again, its witness query and the
@@ -74,9 +76,10 @@ export interface PlannedOutcomes {
 }
 
 /**
- * The bound of one call's pg_stat_statements entries: `bounded`, a session's first call's (`first`), which sends the
- * session's reap window's read and its seal before its own transaction, and every later call's (`warm`), which sends
- * neither, the hot path, each by its outcome (PlannedOutcomes); or `declared`, where it reaches an application's
+ * The bound of one call's pg_stat_statements entries: `bounded`, a member's first call on a session (`first`), which
+ * counts the session's reap window's read and its seal, sent at its first lease, and the first run of each prepared
+ * utility statement it sends, and each later call of the member on the session (`warm`), which counts none of them,
+ * the hot path, each by its outcome (PlannedOutcomes); or `declared`, where it reaches an application's
  * declared functions, by their printed names, whose bodies' queries grizzle cannot count.
  */
 export type PlannedQueries =
@@ -100,10 +103,19 @@ export interface PlannedCall {
  * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
 const sessionFrame = ["the reap window's read", "the seal"] as const
 
-/** The statements every call's frame sends at the top level as the login: BEGIN, the fence and the prologue's planning.
+/**
+ * The prepared utility statements a call's frame sends at the top level as the login, each counted at its first run in
+ * the session alone: pg_stat_statements zeroes the query id of a utility statement's cached plan as it first runs it
+ * and never restores it (REL_19_0 contrib/pg_stat_statements/pg_stat_statements.c pgss_ProcessUtility), so a later run
+ * of the prepared statement stores no call. The fence, the ledger's lock (the shell's wire/batch.ts prologue `fence`).
+ */
+const preparedLoginFrame = ["the fence"] as const
+
+/** The statements every call's frame runs at the top level as the login, each a simple query parsed afresh each time:
+ * BEGIN; its prologue is planned as the login, which makes no call of it there, and runs as the role (`roleFrame`).
  * A read sends no ROLLBACK: its one flight ends at COMMIT, which a failed statement's transaction answers ROLLBACK
  * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
-const loginFrame = ["BEGIN", "the fence", "the prologue's planning"] as const
+const loginFrame = ["BEGIN"] as const
 
 /** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its failed
  * flight ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
@@ -119,21 +131,23 @@ const refusedFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as cons
 /** A call's outcome (PlannedOutcomes). */
 type Outcome = keyof PlannedOutcomes
 
-/** Which call of a session a bound is of: its first, which leases it first, or any later one. */
+/** Which call of a member on a session a bound is of: its first, or any later one (PlannedQueries `first`, `warm`). */
 type CallOf = "first" | "warm"
 
 /**
- * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s,
- * a session's first call's `sessionFrame`'s and a refused write's `refusedLoginFrame`'s; as the role, `roleFrame`'s,
- * a write's SET CONSTRAINTS IMMEDIATE where it sends one, and a refused write's `refusedFrame`'s. A read's, and a write's
- * that succeeds, are exactly the statements it sends.
+ * The top-level entries a call's frame makes, one a statement it runs whose run pg_stat_statements counts (see the
+ * header): as the login, `loginFrame`'s, a first call's `sessionFrame`'s and `preparedLoginFrame`'s, and a refused
+ * write's `refusedLoginFrame`'s; as the role, `roleFrame`'s, a write's first call's SET CONSTRAINTS IMMEDIATE where it
+ * sends one, a prepared utility statement counted at its first run alone as the fence is, and a refused write's
+ * `refusedFrame`'s.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"],
 	of: CallOf,
 	outcome: Outcome
 ): { readonly login: number; readonly role: number } => {
-	const login = loginFrame.length + (of === "first" ? sessionFrame.length : 0)
+	const first = of === "first"
+	const login = loginFrame.length + (first ? sessionFrame.length + preparedLoginFrame.length : 0)
 	switch (frame.kind) {
 		case "read":
 			return { login, role: roleFrame.length }
@@ -141,7 +155,10 @@ const frameEntries = (
 			const refused = outcome === "refused"
 			return {
 				login: login + (refused ? refusedLoginFrame.length : 0),
-				role: roleFrame.length + (frame.immediate ? 1 : 0) + (refused ? refusedFrame.length : 0)
+				role:
+					roleFrame.length +
+					(first && frame.immediate ? 1 : 0) +
+					(refused ? refusedFrame.length : 0)
 			}
 		}
 	}

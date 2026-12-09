@@ -521,22 +521,25 @@ own transaction makes no relation: the plans a brand-new backend's first call ma
 
 `plannedQueriesOf(login, snapshot, workloads)`, from
 `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot` as `compileServed` does and returns, under each role
-and then each member of its workload, the most `pg_stat_statements` entries one call of the member makes, its
-stand-ups included, in two forms: `{ kind: "bounded", first, warm }`, `first` a session's first call's, which sends the
-session's reap window's read and its seal before its own transaction, and `warm` every later call's, which sends
-neither, the hot path. Each holds two outcomes, `{ succeeds, refused }`: a call that succeeds runs no RAISE and sends
+and then each member of its workload, the most `pg_stat_statements` entries one call of the member executes (those
+whose `calls` count it, never an entry its planning alone makes), its stand-ups included, in two forms:
+`{ kind: "bounded", first, warm }`, `first` the member's first call on a session, which counts the session's reap
+window's read and its seal, sent at its first lease, and the first run of each prepared utility statement it sends
+(the ledger's fence, a write's SET CONSTRAINTS IMMEDIATE), which `pg_stat_statements` counts at its first run in a
+session alone, and `warm` each later call of the member on the session, which counts none of them, the hot path. Each holds two outcomes, `{ succeeds, refused }`: a call that succeeds runs no RAISE and sends
 no refusal's statements, and a refused one plans the options of the one RAISE that ends it and, a write's, sends its
 failed flight's ROLLBACK and its diagnosis. Each outcome is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
 own; `role`, the role it enters; `owner`, the installation's, every function and trigger of grizzle's) and whether it
 runs at the top level, as `pg_stat_statements` keys them. A test that measures a call by
-`pg_stat_statements` (track `all`, track_planning on), resetting it before the call, sets `pg_stat_statements.max` to
-its largest member's bound and loses no entry. The bound counts every statement the call sends, by the user it runs as,
-and every query PostgreSQL plans behind them, which `snapshot.json` records of the installation (`derived.planned`):
-each SPI query and expression of every PL/pgSQL body the call reaches, a trigger's for the event that fires it (the
+`pg_stat_statements` (track `all`), resetting it before the call, reads the entries of `calls > 0` against it: a read
+that succeeds makes exactly its bound's. The bound counts every statement the call runs, by the user it runs as,
+and every query PostgreSQL executes behind them, which `snapshot.json` records of the installation (`derived.planned`):
+each SPI query and each expression holding a sub-query of every PL/pgSQL body the call reaches (a simple expression
+runs outside the executor and makes no call), a trigger's for the event that fires it (the
 rule judge's captures, its parts, the upkeeps of stored relations, the stand-ups and the closures they make), a row
 function's, the queries of each foreign key's NO ACTION check of a referenced row the call
-removes or re-keys, and a PERIOD key's check of a row it writes (a plain key's probes its index and plans none), and
-one RAISE's options, since the first RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
+removes or re-keys, and a PERIOD key's check of a row it writes (a plain key's probes its index and plans none),  and,
+a refused call's, one RAISE's options that hold a sub-query, since the first RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
 is no part of one, a relation read by its alias alone is none of its name. It is an upper bound: it counts every branch
 a call may take, a refusal's, a judge's TRUNCATE of a delta past the pages its emptying keeps and the forms a single
 statement's batched executions may send among them. A member whose call reaches a declared function, whose body

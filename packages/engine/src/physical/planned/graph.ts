@@ -1,6 +1,7 @@
 /**
- * The queries PostgreSQL plans behind an installation's statements: every SPI query and expression a PL/pgSQL body
- * plans, every query a referential action plans, and what reaches each, as data a served compile walks from a call's
+ * The queries PostgreSQL executes behind an installation's statements: every SPI query a PL/pgSQL body runs and every
+ * expression of it that holds a sub-query (`executed`; a simple expression runs outside the executor), every query a
+ * referential action plans, and what reaches each, as data a served compile walks from a call's
  * own statements (program/planned.ts) to bound the pg_stat_statements entries one call makes, read off the installation's
  * own statements (physical/install/compile.ts Installation `statements`), never off a printed text.
  *
@@ -60,6 +61,7 @@ import {
 import { domainPredicate } from "#compiler/sql/build.ts"
 import { printedFunction } from "#compiler/sql/print-once.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
+import { holdsSubquery } from "#compiler/sql/pull-up.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
 import { generationColumns, identityHooks, Transform } from "#compiler/sql/transform.ts"
 
@@ -150,6 +152,15 @@ export interface PlannedGraph {
 	readonly relations: Readonly<Record<string, PlannedRelation>>
 	readonly domains: Readonly<Record<string, PlannedReachKey>>
 }
+
+/**
+ * Whether PL/pgSQL runs expression `e` through the executor, which pg_stat_statements counts a call of: one that holds a
+ * sub-query at its own level. Every other expression a body evaluates is a simple expression (REL_19_0
+ * src/pl/plpgsql/src/pl_exec.c exec_simple_check_plan, exec_eval_simple_expr), evaluated outside the executor, so it
+ * makes no call, only its planning's entry, which the bound does not count (program/planned.ts): a variable, a
+ * constant, an operator or a function call over them, FOUND, a RAISE's literal option.
+ */
+const executed = (e: Expr): boolean => holdsSubquery(e)
 
 /**
  * A literal in place of `value` that prints as a constant of the same type: PostgreSQL's parse of a printed literal
@@ -434,7 +445,9 @@ const outlineOf = (fn: PlFunction): Outline => {
 							condition: branch.condition,
 							conditionRun: {
 								kind: "run",
-								queries: [bodyQuery("expr", (t) => t.expr(branch.condition), false)],
+								queries: executed(branch.condition)
+									? [bodyQuery("expr", (t) => t.expr(branch.condition), false)]
+									: [],
 								raises: [],
 								reach: new ReachOf().expr(branch.condition).reach()
 							},
@@ -444,14 +457,16 @@ const outlineOf = (fn: PlFunction): Outline => {
 					})
 					return
 				case "assign":
-					ownQuery(`assign ${s.target}`, (t) => t.expr(s.value))
+					if (executed(s.value)) {
+						ownQuery(`assign ${s.target}`, (t) => t.expr(s.value))
+					}
 					reach.expr(s.value)
 					return
 				case "return":
-					if (s.value.kind !== "plVar" && s.value.kind !== "plSpecial") {
+					if (executed(s.value)) {
 						query("expr", (t) => t.expr(s.value))
-						reach.expr(s.value)
 					}
+					reach.expr(s.value)
 					return
 				case "forQuery":
 					query("select", (t) => t.setQuery(s.query))
@@ -472,20 +487,23 @@ const outlineOf = (fn: PlFunction): Outline => {
 				case "whenFound":
 					query("found probe", (t) => t.select(s.query))
 					reach.query(s.query)
-					ownQuery("found", () => "FOUND")
 					return statements(s.body)
 				case "wholeReads":
 					return statements(s.body)
 				case "case": {
 					const at = cases
 					cases += 1
-					query("expr", (t) => t.expr(s.operand))
+					if (executed(s.operand)) {
+						query("expr", (t) => t.expr(s.operand))
+					}
 					reach.expr(s.operand)
 					for (const when of s.whens) {
-						ownQuery(`case ${String(at)} when`, (t) => [
-							t.expr(s.operand),
-							when.values.map((v) => t.expr(v))
-						])
+						if (executed(s.operand) || when.values.some(executed)) {
+							ownQuery(`case ${String(at)} when`, (t) => [
+								t.expr(s.operand),
+								when.values.map((v) => t.expr(v))
+							])
+						}
 						for (const v of when.values) {
 							reach.expr(v)
 						}
@@ -495,7 +513,9 @@ const outlineOf = (fn: PlFunction): Outline => {
 				}
 				case "raise":
 					raises.push(
-						s.using.map((option) => bodyQuery("expr", (t) => t.expr(option.value), false))
+						s.using.flatMap((option) =>
+							executed(option.value) ? [bodyQuery("expr", (t) => t.expr(option.value), false)] : []
+						)
 					)
 					for (const option of s.using) {
 						reach.expr(option.value)

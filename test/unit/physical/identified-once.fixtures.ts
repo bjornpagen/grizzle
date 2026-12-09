@@ -12,7 +12,16 @@ import { Array as Arr, Order } from "effect"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Expr, ObjectName, PlFunction, PlStatement, SqlStatement } from "#compiler/sql/ast.ts"
-import { core, eq, lit, objectName, qualifiedCall, target, types } from "#compiler/sql/build.ts"
+import {
+	core,
+	eq,
+	lit,
+	objectName,
+	operandSelect,
+	qualifiedCall,
+	target,
+	types
+} from "#compiler/sql/build.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 
 /** An event a sketched trigger fires on. */
@@ -168,6 +177,13 @@ const callOf = (c: Called): Expr =>
 		c.row ? [newC] : []
 	)
 
+/** A call read through a sub-query, `(SELECT <call>)`: an expression PL/pgSQL runs through the executor, so a call of
+ * its body makes its entry (physical/planned/graph.ts `executed`), where the bare call is a simple expression. */
+const executedOf = (c: Called): Expr => ({
+	kind: "subquery",
+	query: operandSelect(core([target(callOf(c))], [], undefined))
+})
+
 const statementOf = (s: Stmt): PlStatement => {
 	switch (s.kind) {
 		case "perform":
@@ -186,7 +202,7 @@ const statementOf = (s: Stmt): PlStatement => {
 				message: "refused",
 				using: Arr.map(s.options, (o, i) => ({
 					option: i === 0 ? "DETAIL" : "HINT",
-					value: callOf(o)
+					value: executedOf(o)
 				}))
 			}
 	}
@@ -197,7 +213,7 @@ const conditionOf = (condition: Condition): Expr => {
 		case "tgOp":
 			return eq({ kind: "plSpecial", name: "TG_OP" }, lit.text(tgOps[condition.event], types.text))
 		case "call":
-			return callOf(condition.call)
+			return executedOf(condition.call)
 	}
 }
 
@@ -316,14 +332,19 @@ const sum = (counts: ReadonlyArray<number>): number => Arr.reduce(counts, 0, (a,
 /** The pieces of a statement: a PERFORM's query, a RAISE's options'. */
 const stmtPieces = (s: Stmt): number => (s.kind === "perform" ? 1 : s.options.length)
 
-/** The pieces of a body: its statements', and its IF's, each condition one. */
+/** The pieces of a body: its statements', and its IF's, each condition of a call one, a test of TG_OP, a simple
+ * expression, none. */
 const piecesOf = (b: Block): number =>
 	sum(Arr.map(b.before, stmtPieces)) +
 	sum(Arr.map(b.after, stmtPieces)) +
 	(b.branching === undefined
 		? 0
-		: sum(Arr.map(b.branching.branches, (branch) => 1 + piecesOf(branch.body))) +
-			piecesOf(b.branching.else))
+		: sum(
+				Arr.map(
+					b.branching.branches,
+					(branch) => (branch.condition.kind === "call" ? 1 : 0) + piecesOf(branch.body)
+				)
+			) + piecesOf(b.branching.else))
 
 /** Whether a body states anything a walk could meet. */
 const stated = (b: Block): boolean =>
@@ -377,8 +398,6 @@ const walkOf = (
 	const test = (condition: Condition, place: string): boolean | undefined => {
 		switch (condition.kind) {
 			case "tgOp":
-				met.push({ place, row: false, table })
-				queries.add("expr TG_OP")
 				return event === undefined ? undefined : condition.event === event
 			case "call":
 				queries.add(meet(place, "expr", condition.call))
@@ -478,7 +497,6 @@ export const modelOf = (sketch: Sketch): Modeled => {
 				)
 	if (routine !== undefined) {
 		reached.add("a routine")
-		met.push({ place: "routine return", row: false, table: undefined })
 	}
 	for (const k of sketch.triggers.keys()) {
 		const on = Arr.filter(
@@ -513,13 +531,10 @@ export const modelOf = (sketch: Sketch): Modeled => {
 	}
 	return {
 		tables,
-		routine:
-			routine === undefined
-				? undefined
-				: { ...routine, queries: new Set([...routine.queries, "expr true"]) },
+		routine,
 		pieces:
 			sum(Arr.map(sketch.triggers, piecesOf)) +
-			(sketch.routine === undefined ? 0 : piecesOf(sketch.routine) + 1),
+			(sketch.routine === undefined ? 0 : piecesOf(sketch.routine)),
 		identities: sum(Arr.map([...places.values()], (place) => (place.row ? place.tables.size : 1))),
 		reached
 	}

@@ -12,8 +12,9 @@ export const taggedArmsRaces = raceSuite(
 	[
 		{
 			file: "packages/engine/src/write/borrow/function.ts",
-			original: '\t\t\t\t\t\t\t\t\tbody: [lockAt("pg_advisory_xact_lock")]\n',
-			replacement: '\t\t\t\t\t\t\t\t\tbody: [lockAt("pg_advisory_xact_lock_shared")]\n',
+			original: '\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])\n',
+			replacement:
+				'\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])\n',
 			why: "Every borrow is taken shared, the borrow function's exclusive branch taking pg_advisory_xact_lock_shared, so a write of a run and a write of an arm's payment at it, each borrowing the run's unit at the run's id, no longer exclude each other: each judges the arm's containments under READ COMMITTED before the other commits, and both commit a payment beside a run at a stage its arm does not hold, or a run at an armed stage without its payment."
 		}
 	]

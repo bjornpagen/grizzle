@@ -17,6 +17,7 @@ import type {
 	Expr,
 	FunctionName,
 	FunctionParam,
+	PlStatement,
 	Revoke
 } from "#compiler/sql/ast.ts"
 import {
@@ -62,11 +63,32 @@ const atWalk = (array: FunctionParam): Expr => ({
 	index: v(at)
 })
 
-/** PERFORM <lock>(ids[at]). */
-const lockAt = (lock: "pg_advisory_xact_lock" | "pg_advisory_xact_lock_shared") => ({
-	kind: "perform" as const,
+/**
+ * PERFORM CASE WHEN exclusive[at] THEN pg_advisory_xact_lock(ids[at]) ELSE pg_advisory_xact_lock_shared(ids[at]) END:
+ * the id's lock in its mode, one query whatever the mode, so every call of the function runs each query of its body,
+ * the one statement a call's planned bound counts of it (program/planned.ts), where an IF on the mode ran one of two
+ * PERFORMs and the bound counted both.
+ */
+const lockAt = (): PlStatement => ({
+	kind: "perform",
 	query: {
-		body: core([target(call(lock, [atWalk(idsParam)]))], [], undefined),
+		body: core(
+			[
+				target({
+					kind: "case",
+					operand: undefined,
+					whens: [
+						{
+							when: atWalk(exclusiveParam),
+							result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
+						}
+					],
+					else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
+				})
+			],
+			[],
+			undefined
+		),
 		orderBy: [],
 		limit: undefined,
 		offset: undefined
@@ -113,18 +135,7 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 						),
 						orderBy: [asc(col("r1", "c1"))]
 					},
-					body: [
-						{
-							kind: "if",
-							branches: [
-								{
-									condition: atWalk(exclusiveParam),
-									body: [lockAt("pg_advisory_xact_lock")]
-								}
-							],
-							else: [lockAt("pg_advisory_xact_lock_shared")]
-						}
-					]
+					body: [lockAt()]
 				}
 			]
 		}

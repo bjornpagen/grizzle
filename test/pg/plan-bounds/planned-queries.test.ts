@@ -69,12 +69,12 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 									[call.warm, bound.warm, "a warm call"]
 								] as const) {
 									const entries = outcomes[made.outcome]
-									/** A read's first call that succeeds sends exactly what its bound counts: every statement it
-									 * sends plans, and every query its bodies reach runs, its first time in the session. */
-									const exact =
-										call.kind === "read" &&
-										which === "a session's first call" &&
-										made.outcome === "succeeds"
+									/**
+									 * A read that succeeds executes exactly what its bound counts, first or warm: every query its
+									 * bodies reach runs on every call. A write's bound is held as an upper bound: a rule judge's and
+									 * a capture's bodies branch on the rows a call wrote, every branch of which the bound counts.
+									 */
+									const exact = call.kind === "read" && made.outcome === "succeeds"
 									const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
 									const total = Arr.reduce([...made.entries.values()], 0, (sum, n) => sum + n)
 									assert.ok(
@@ -110,6 +110,18 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				replacement:
 					'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkOutline(outline, event, shape.table), identities: [], raises: [] }\n\t\t\t\t\t\t: walkOutline(outline, event, shape.table)\n',
 				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
+			},
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: "const executed = (e: Expr): boolean => holdsSubquery(e)\n",
+				replacement: "const executed = (_: Expr): boolean => true\n",
+				why: "Every PL/pgSQL expression counted as a query a call runs: a simple expression, the guard's test of its verdict among them, runs outside the executor and makes no call, so a read's bound counts entries it never makes, past its exact count."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: "(first ? sessionFrame.length + preparedLoginFrame.length : 0)",
+				replacement: "(first ? sessionFrame.length : 0) + preparedLoginFrame.length",
+				why: "A warm call's fence counted: a prepared utility statement makes a call at its first run in a session alone, so a warm read's bound counts one entry as the login it never makes, past its exact count."
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",

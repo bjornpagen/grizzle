@@ -382,7 +382,7 @@ export const measured = (
 									)
 								)
 						const rows = yield* statistics.query(
-							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid",
+							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",
 							[dbid]
 						)
 						return { outcome, ...entriesOf(rows, loginRole) }
