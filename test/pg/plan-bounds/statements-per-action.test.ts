@@ -1,12 +1,11 @@
 /**
  * C6, statements per action bounded by its shape: a call sends its Db's prologue (the ledger's fence and the snapshot's
- * guard), a write's borrow statement and its guard where the borrow has a site learned by a lookup held under a borrow,
- * one statement per stratum its program orders and one fill per binding it carries past its stratum, a read one
+ * guard), a write's borrow statement, one statement per stratum its program orders and one fill per binding it carries past its stratum, a read one
  * statement in all, and nothing else (wire-laws.ts statementsPerAction): no stand-up past a session's first call of a
  * write, no carrier emptying, no delta bookkeeping (edullm's start, 130 top-level statements against a shape of 18),
  * and no fill of a member's facts for its borrow alone, whose statement binds its keys' arrays and nothing more
  * (wire-laws.ts borrowArrays). The bound is the shape's, computed from the program (wire-laws.ts borrowCount,
- * guardCount, strataCount, carriedCount), never measured.
+ * strataCount, carriedCount), never measured.
  *
  * Oracle: the wire (test/support/wire-tap.ts), every statement a write's second call on its session executes.
  *
@@ -76,7 +75,7 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 				boundCase(
 					s,
 					c.note,
-					(shape, o) => [...statementsPerAction(shape, o), ...borrowArrays(shape, o)],
+					(shape, o) => [...statementsPerAction(o), ...borrowArrays(shape, o)],
 					"each call sends what its shape needs"
 				).pipe(
 					Effect.scoped,
@@ -119,12 +118,6 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 					"\t\t\t\t\t\t\tconst emptied = Arr.isReadonlyArrayNonEmpty(j.settings)\n\t\t\t\t\t\t\t\t? [oneShotStatement(nothingRecorded(j.settings), [])]\n\t\t\t\t\t\t\t\t: []\n",
 				replacement: "\t\t\t\t\t\t\tconst emptied = Arr.empty()\n",
 				why: "The plans' frame sets nothing a flight's statements record for later ones (runtime/explain.ts nothingRecorded): a statement reading one back, planned where none of its flight ran, reads it unset (SQLSTATE 42704), or as the empty text an earlier frame's transaction left it at on the session, which no array's text is (22P02)."
-			},
-			{
-				file: "test/pg/plan-bounds/wire-laws.ts",
-				original: "\t\t\t\t\tguardCount(s, call.program) +\n",
-				replacement: "",
-				why: "The bound counts no guard: a write whose borrow learns a site by a lookup held under a borrow sends its guard past its shape's bound."
 			},
 			{
 				file: "packages/engine/src/write/program/slot-carriers.ts",
