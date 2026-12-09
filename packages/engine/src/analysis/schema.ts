@@ -34,7 +34,10 @@ import { foundedAt } from "#compiler/analysis/theory/frozen.ts"
 import { headingOf, liveReading } from "#compiler/analysis/theory/query.ts"
 import {
 	type DeclaredMember,
-	regionFactsOf,
+	containmentFactsOf,
+	type ContainmentFacts,
+	type ReachedKeys,
+	reachedHeadsOf,
 	type UnitFacts,
 	withUnitHeads
 } from "#compiler/analysis/theory/unit.ts"
@@ -813,6 +816,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	readonly holdings: ReadonlyMap<string, DerivedHolding>
 	/**
+	 * The containments the schema's statements and definitions state and compose (analysis/theory/unit.ts
+	 * containmentFactsOf), decided once for the schema: what a stored relation's admission reads a read by reference's
+	 * reach by, and what the theory's region facts hold (analysis/theory/theory.ts).
+	 */
+	readonly regionContainments: ContainmentFacts
+	/**
 	 * Each canonical relation of the schema (analysis/derived/canonical.ts) by its form's digest, in admission order,
 	 * every one a derived relation's definition is or one of them imports under an empty bind map: a role's are its
 	 * base's.
@@ -981,6 +990,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#imports = read.base.#imports
 			this.#served = read.base.#served
 			this.#importForms = read.base.#importForms
+			this.regionContainments = read.base.regionContainments
 			/** A role reads a derived relation's definition over its own relations, each by its name, checked when a read
 			 * of the role first names the relation (`relation`): a definition reading a relation the role holds none of is
 			 * refused there, as a read of that relation is (OutsideRole). Each check's answer is kept, its refusal too. */
@@ -1199,6 +1209,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#imports = imports
 			this.#served = served
 			this.#importForms = installation.#importForms
+			this.regionContainments = installation.regionContainments
 			this.canonical = canonical
 			this.#canonicalNamed = canonicalNamed
 			this.holdings = holdings
@@ -1243,28 +1254,32 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		 * and closed ones, and each stored derived relation admitted so far, each one a definition reads before it. */
 		const known = new Map<string, TheoryRelation>(stored.map((r) => [r.name, r] as const))
 		const members = new Map<string, DeclaredMember>()
+		this.regionContainments = containmentFactsOf(
+			owned.statements,
+			known,
+			new Map(
+				ownedRelations.flatMap((o) =>
+					o.kind === "derived" ? [[o.name, o.desc.query] as const] : []
+				)
+			)
+		)
 		/** What admission reads of the units (storage.ts HoldingInput `units`): each relation's declared unit, an ordinary
 		 * relation's by the unit statements and a stored derived relation's by its admission so far; whether a unit is
-		 * sealed; and the containments the schema's statements and definitions state, which a read by reference of a
-		 * sealed unit's relation stands on, none where no unit is sealed, since no definition reads one by reference; and each
-		 * stored derived relation's definition as its admission read it, once it is admitted. */
+		 * sealed; the containments the schema's statements and definitions state (`regionContainments`), which a read by
+		 * reference of a sealed unit's relation stands on; and the keys of sealed units each stored derived relation's
+		 * definition, as its admission read it, reaches at its head, read once for the schema where a reader asks. */
 		const storedDefinitions = new Map<string, InferredQuery>()
+		const reached = new Map<string, ReachedKeys>()
 		const units: UnitFacts = {
-			storedDefinition: (relation) => storedDefinitions.get(relation),
+			reachedAt: (relation) => {
+				const definition = storedDefinitions.get(relation)
+				return definition === undefined
+					? undefined
+					: reached.getOrInsertComputed(relation, () => reachedHeadsOf(definition, units, known))
+			},
 			memberOf: (relation) => owned.unitOf.get(relation) ?? members.get(relation),
 			sealed: (unit) => foundedAt(owned, unit),
-			containments: [...owned.units.values()].some((u) => u.sealed)
-				? regionFactsOf(
-						owned.statements,
-						known,
-						new Map(
-							ownedRelations.flatMap((o) =>
-								o.kind === "derived" ? [[o.name, o.desc.query] as const] : []
-							)
-						),
-						owned.unitOf
-					).containments
-				: []
+			containments: this.regionContainments
 		}
 		const definitions = new Map<string, DerivedDefinition>()
 		this.#definitions = definitions

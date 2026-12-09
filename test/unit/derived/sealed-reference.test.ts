@@ -144,7 +144,7 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\tfor (const [unit, ...fields] of reachedHeads(query)) {\n",
+				original: "\t\t\tfor (const [unit, ...fields] of at) {\n",
 				replacement:
 					"\t\t\tfor (const [unit, ...fields] of new TupleSet<ReadonlyArray<string>>()) {\n",
 				why: "A stored relation's head read as reaching no key: each attempted item's maximum live, though its attempted items, a stored import read by its name, are every one an item a founding wrote."

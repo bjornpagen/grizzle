@@ -1374,10 +1374,14 @@ export interface FieldContainment {
 	readonly selection: ReadonlyArray<ExprDesc>
 }
 
-/** What a whole rule's region reads of the schema's laws (`regionOf`): each containment over the rows of its source its
- * selection admits, and each tree's root fields by its relation (`witnessesOf`); and what navigation orders a chain by
- * (analysis/theory/navigate.ts Navigation `narrower`), those containments and each stored relation's keys. */
-export interface RegionFacts {
+/**
+ * The containments a schema's statements and definitions state and compose (`containmentFactsOf`), each over the rows
+ * of its source its selection admits, indexed once per schema by target and by source, and each tree's root fields by
+ * its relation: decided once where the schema is checked (analysis/schema.ts CheckedSchema `containments`), read by a
+ * stored relation's admission (UnitFacts `containments`, a read by reference's reach) and by the theory's region facts
+ * alike (RegionFacts).
+ */
+export interface ContainmentFacts {
 	readonly containments: ReadonlyArray<FieldContainment>
 	/**
 	 * The containments by their target, each target's in their order among `containments`: what an occurrence's proof
@@ -1394,16 +1398,31 @@ export interface RegionFacts {
 	 */
 	readonly over: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
 	/**
-	 * Each stored relation's keys over every row, by the relation: its primary key, then each candidate key a statement
-	 * of the schema states of it, each once. A lookup bound at every field of one reads one row at most.
+	 * Every containment by its source, each source's in their order among `containments`: what a read by reference's
+	 * reach reads (`unreachedReference`), each containment out of a relation the rule matches whose selection the
+	 * match's conditions imply, indexed once with the facts where each stored relation's admission grouped every
+	 * containment of the schema again.
 	 */
-	readonly keys: ReadonlyMap<string, NonEmptyReadonlyArray<NonEmptyReadonlyArray<string>>>
+	readonly outOf: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
 	/**
 	 * Each relation a tree statement states the tree of, `tree(on(T, parent, at), fin(T, n), { root: [r…] })`, with its
 	 * root fields r…, which its primary key (r…, start) leads with (analysis/theory/families.ts treeShape): its rows at
 	 * one value of r… are one tree, its every row but its root a member of its parent at one slot below its count.
 	 */
 	readonly roots: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
+}
+
+/** What a whole rule's region reads of the schema's laws (`regionOf`): each containment over the rows of its source its
+ * selection admits, and each tree's root fields by its relation (`witnessesOf`, ContainmentFacts); and what navigation
+ * orders a chain by (analysis/theory/navigate.ts Navigation `narrower`), those containments and each stored relation's
+ * keys. */
+export interface RegionFacts extends ContainmentFacts {
+	/**
+	 * Each ordinary relation, by name, with its keys over every row: its primary key, then each candidate key a statement
+	 * states of it (ir/law.ts relationKeyNames), each once. A lookup bound at every field of one reads one row at most,
+	 * and one row stands at each of its values at a time.
+	 */
+	readonly keys: ReadonlyMap<string, NonEmptyReadonlyArray<NonEmptyReadonlyArray<string>>>
 	/**
 	 * Each stored relation that sits in a declared unit, by name, with the unit and the fields its primary key leads
 	 * with (schema/own.ts unitOf): every write of its rows borrows that unit at their key exclusively, so its rows at a
@@ -1413,22 +1432,57 @@ export interface RegionFacts {
 }
 
 /**
- * Region facts of `parts`, their containments indexed by target and, over every row, by source (RegionFacts `into`,
- * `over`), each index derived here of the containments it indexes, so no facts value holds an index of other
- * containments than its own.
+ * Containment facts of `parts`, their containments indexed by target, by source and, over every row, by source
+ * (ContainmentFacts `into`, `outOf`, `over`), each index derived here of the containments it indexes, so no facts value
+ * holds an index of other containments than its own.
  */
-export const regionFacts = (
-	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members">
-): RegionFacts => ({
+const containmentFacts = (
+	parts: Pick<ContainmentFacts, "containments" | "roots">
+): ContainmentFacts => ({
 	containments: parts.containments,
 	into: Map.groupBy(parts.containments, (c) => c.to),
 	over: Map.groupBy(
 		parts.containments.filter((c) => c.selection.length === 0),
 		(c) => c.from
 	),
-	keys: parts.keys,
-	roots: parts.roots,
-	members: parts.members
+	outOf: Map.groupBy(parts.containments, (c) => c.from),
+	roots: parts.roots
+})
+
+/** Region facts of `parts`: its containments indexed (`containmentFacts`), beside its keys and its members. */
+export const regionFacts = (
+	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members">
+): RegionFacts => ({ ...containmentFacts(parts), keys: parts.keys, members: parts.members })
+
+/**
+ * The region facts of a schema whose containments are `contained` (`containmentFactsOf`), over `relations`, the theory's,
+ * and `members`: each ordinary relation with its keys (RegionFacts `keys`), its primary key, then each candidate key not
+ * already held as a set of its fields.
+ */
+export const regionFactsOf = (
+	contained: ContainmentFacts,
+	relations: ReadonlyMap<string, TheoryRelation>,
+	members: ReadonlyMap<string, DeclaredMember>
+): RegionFacts => ({
+	...contained,
+	keys: new Map(
+		[...relations.values()].flatMap((r) => {
+			if (r.kind !== "relation") {
+				return []
+			}
+			const [primary, ...others] = relationKeyNames(r)
+			const held: [NonEmptyReadonlyArray<string>, ...Array<NonEmptyReadonlyArray<string>>] = [
+				primary
+			]
+			for (const key of others) {
+				if (!held.some((k) => k.length === key.length && key.every((f) => k.includes(f)))) {
+					held.push(key)
+				}
+			}
+			return [[r.name, held] as const]
+		})
+	),
+	members
 })
 
 /**
@@ -1570,16 +1624,14 @@ const pairedKey = (c: FieldContainment): string =>
  * a pred term holds only of the rows whose predecessor is defined, a condition none of its field pairs states, so it
  * states no fact a region reads. A containment of a relation into itself at its own fields
  * states nothing and is not held. In statement order, then each composition in the order the closure meets it, each
- * containment once. Beside them, each tree statement's stored relation with its root fields (RegionFacts `roots`),
- * and each stored relation's keys, its primary key and each candidate key a statement states of it (RegionFacts
- * `keys`).
+ * containment once. Beside them, each tree statement's stored relation with its root fields (ContainmentFacts
+ * `roots`).
  */
-export const regionFactsOf = (
+export const containmentFactsOf = (
 	statements: ReadonlyArray<StatedStatement>,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	definitions: ReadonlyMap<string, QueryDesc>,
-	members: ReadonlyMap<string, DeclaredMember>
-): RegionFacts => {
+	definitions: ReadonlyMap<string, QueryDesc>
+): ContainmentFacts => {
 	const stored = (name: string): RelationInfo | undefined => {
 		const r = relations.get(name)
 		return r?.kind === "relation" ? r : undefined
@@ -1631,31 +1683,7 @@ export const regionFactsOf = (
 				: []
 		)
 	)
-	const candidates = Map.groupBy(
-		statements.flatMap(({ statement: s }) =>
-			s.kind === "key" && s.key.kind === "candidate"
-				? [[s.side.relation, s.key.key.fields] as const]
-				: []
-		),
-		([relation]) => relation
-	)
-	const keys = new Map(
-		[...relations.values()].flatMap((r) => {
-			if (r.kind !== "relation") {
-				return []
-			}
-			const held: [NonEmptyReadonlyArray<string>, ...Array<NonEmptyReadonlyArray<string>>] = [
-				mapNonEmpty(r.primary.fields, (f) => f.name)
-			]
-			for (const [, key] of candidates.get(r.name) ?? []) {
-				if (!held.some((k) => k.length === key.length && key.every((f) => k.includes(f)))) {
-					held.push(key)
-				}
-			}
-			return [[r.name, held] as const]
-		})
-	)
-	return regionFacts({ containments, roots, keys, members })
+	return containmentFacts({ containments, roots })
 }
 
 /** E ⊆ N from E ⊆ M (`first`) and M ⊆ N (`second`), a containment over every row of M (`regionFactsOf` reads each
@@ -2641,16 +2669,22 @@ const hiddenAt = (
  * What a stored relation's admission reads of the schema's units (`storedUnit`): the declared unit each relation's rows
  * sit under, an ordinary relation's by the schema's unit statements and a stored derived relation's by its admission
  * (ir/unit.ts StoredUnit `declared`); whether a declared unit is sealed (analysis/theory/frozen.ts foundedAt); the
- * containments the schema states and composes (RegionFacts `containments`), which hold in every committed state; and
- * the definition each stored derived relation was admitted over, read live, whose rows its table holds at every COMMIT,
- * so a key its definition reaches at its head is reached at its reader's binding of its fields, as an import's is.
+ * containments the schema states and composes (ContainmentFacts, the schema's one value), which hold in every committed
+ * state; and the keys of sealed units each admitted stored derived relation's definition reaches at its head
+ * (`reachedHeadsOf`, each relation's read once for the schema), its table holding its definition's rows at every
+ * COMMIT, so a key its definition reaches at its head is reached at its reader's binding of its fields, as an import's
+ * is.
  */
 export interface UnitFacts {
 	readonly memberOf: (relation: string) => DeclaredMember | undefined
 	readonly sealed: (unit: string) => boolean
-	readonly containments: ReadonlyArray<FieldContainment>
-	readonly storedDefinition: (relation: string) => InferredQuery | undefined
+	readonly containments: ContainmentFacts
+	readonly reachedAt: (relation: string) => ReachedKeys | undefined
 }
+
+/** Keys of sealed units a query reaches at its head (`reachedHeadsOf`), each the unit's name and then the head fields
+ * holding its key fields, in order. */
+export type ReachedKeys = TupleSet<ReadonlyArray<string>>
 
 /**
  * The unit of a stored derived relation's definition, read live (ir/unit.ts StoredUnit), decided once when the schema
@@ -2792,7 +2826,7 @@ const allDefined = <T>(xs: ReadonlyArray<T | undefined>): xs is ReadonlyArray<T>
  *   states or composes (UnitFacts `containments`) holds H(f…) within a relation M under P at M's fields holding P's key,
  *   over every row of H the match's conditions admit (`implies`): each row of H names a key some row of M stands at, so
  *   one P's founding wrote;
- * - or the rule matches an imported query, or a stored derived relation (UnitFacts `storedDefinition`), named or an
+ * - or the rule matches an imported query, or a stored derived relation (UnitFacts `reachedAt`), named or an
  *   import read by its name, whose every outermost rule, of the query or of its definition, reaches the key at the head
  *   fields the match binds to v… (`reachedHeads`): its rows are those rules' facts;
  * - or the rule delivers v… at head fields its reader binds to a key reached in the reader's rule, the import's read of
@@ -2812,81 +2846,7 @@ const unreachedReference = (
 	if (references.size === 0) {
 		return undefined
 	}
-	const from = Map.groupBy(units.containments, (c) => c.from)
-	/** The sealed unit `relation` sits under, with the fields that hold its key, where it sits under a sealed one. */
-	const sealedMember = (relation: string): DeclaredMember | undefined => {
-		const member = units.memberOf(relation)
-		return member !== undefined && units.sealed(member.unit) ? member : undefined
-	}
-	/** The keys reached at each imported query's head (`reachedHeads`), each query's read once. */
-	const heads = new WeakMap<InferredQuery, TupleSet<ReadonlyArray<string>>>()
-	/** The keys `rule` reaches itself, each its unit's name and then the variables holding its key fields in order. */
-	const reachedIn = (rule: InferredRule): TupleSet<ReadonlyArray<string>> => {
-		const out = new TupleSet<ReadonlyArray<string>>()
-		/** The keys the rules of `query`, read at `m`, reach at the head fields `m` binds. */
-		const throughHeads = (query: InferredQuery, m: InferredMatch): void => {
-			for (const [unit, ...fields] of reachedHeads(query)) {
-				const vars = fields.map((f) => varAt(m.bindings, f))
-				if (unit !== undefined && allDefined(vars)) {
-					out.add([unit, ...vars])
-				}
-			}
-		}
-		for (const m of rule.matches) {
-			const s = m.source
-			if (s.kind === "relation" && sealedMember(s.name) === undefined) {
-				const stored = units.storedDefinition(s.name)
-				if (stored !== undefined) {
-					throughHeads(stored, m)
-				}
-				const conditions = rowConditions(m.bindings, knownConditions(rule, relations))
-				for (const c of from.get(s.name) ?? []) {
-					const target = sealedMember(c.to)
-					const vars = target?.fields.map((k) => {
-						const pair = c.pairs.find((p) => p.to === k)
-						return pair === undefined ? undefined : varAt(m.bindings, pair.from)
-					})
-					if (
-						target !== undefined &&
-						vars !== undefined &&
-						allDefined(vars) &&
-						c.selection.every((conjunct) => implies(conditions, conjunct))
-					) {
-						out.add([target.unit, ...vars])
-					}
-				}
-			} else if (s.kind === "query") {
-				throughHeads(s.query, m)
-			}
-		}
-		return out
-	}
-	/** The keys every outermost rule of `query` reaches at its head, each its unit's name and then the head fields. */
-	const reachedHeads = (query: InferredQuery): TupleSet<ReadonlyArray<string>> => {
-		const known = heads.get(query)
-		if (known !== undefined) {
-			return known
-		}
-		const atHead = (ownRules(query.stage) ?? []).map((rule) => {
-			const out = new TupleSet<ReadonlyArray<string>>()
-			for (const [unit, ...vars] of reachedIn(rule)) {
-				const fields = vars.map((v) => headFieldOf(rule, v))
-				if (unit !== undefined && allDefined(fields)) {
-					out.add([unit, ...fields])
-				}
-			}
-			return out
-		})
-		const [first, ...rest] = atHead
-		const out = new TupleSet<ReadonlyArray<string>>()
-		for (const key of first ?? []) {
-			if (rest.every((r) => r.has(key))) {
-				out.add(key)
-			}
-		}
-		heads.set(query, out)
-		return out
-	}
+	const { reachedIn } = headReach(units, relations)
 	/** The first read of a reference in `rules` at a key unreached, its reader giving the keys `given` names reached at
 	 * their head fields. */
 	const unreachedInRules = (
@@ -2907,7 +2867,7 @@ const unreachedReference = (
 				bindings: Readonly<Record<string, InferredExpr>>
 			): string | undefined => {
 				if (source.kind === "relation" && references.has(source.name)) {
-					const member = defined(sealedMember(source.name), "a reference's sealed unit")
+					const member = defined(sealedMemberOf(units, source.name), "a reference's sealed unit")
 					const vars = member.fields.map((f) => varAt(bindings, f))
 					return allDefined(vars) && reached(member.unit, vars)
 						? undefined
@@ -2960,6 +2920,105 @@ const unreachedReference = (
 	}
 	return unreachedIn(definition, () => false)
 }
+
+/** The sealed unit `relation` sits under, with the fields that hold its key, where it sits under a sealed one. */
+const sealedMemberOf = (units: UnitFacts, relation: string): DeclaredMember | undefined => {
+	const member = units.memberOf(relation)
+	return member !== undefined && units.sealed(member.unit) ? member : undefined
+}
+
+/**
+ * How the rules of a definition reach keys of sealed units (`unreachedReference`), over the schema's containments and
+ * each stored relation's reached heads (UnitFacts): `reachedIn`, the keys a rule reaches itself, each its unit's name and
+ * then the variables holding its key fields in order; `reachedHeads`, the keys every outermost rule of a query reaches
+ * at its head (ReachedKeys), each query's read once for the reach.
+ */
+const headReach = (
+	units: UnitFacts,
+	relations: ReadonlyMap<string, TheoryRelation>
+): {
+	readonly reachedIn: (rule: InferredRule) => ReachedKeys
+	readonly reachedHeads: (query: InferredQuery) => ReachedKeys
+} => {
+	const heads = new WeakMap<InferredQuery, ReachedKeys>()
+	const reachedIn = (rule: InferredRule): ReachedKeys => {
+		const out: ReachedKeys = new TupleSet<ReadonlyArray<string>>()
+		/** The keys `at` reaches at its head fields, read at `m`, at the variables `m` binds them to. */
+		const throughHeads = (at: ReachedKeys, m: InferredMatch): void => {
+			for (const [unit, ...fields] of at) {
+				const vars = fields.map((f) => varAt(m.bindings, f))
+				if (unit !== undefined && allDefined(vars)) {
+					out.add([unit, ...vars])
+				}
+			}
+		}
+		for (const m of rule.matches) {
+			const s = m.source
+			if (s.kind === "relation" && sealedMemberOf(units, s.name) === undefined) {
+				const stored = units.reachedAt(s.name)
+				if (stored !== undefined) {
+					throughHeads(stored, m)
+				}
+				const conditions = rowConditions(m.bindings, knownConditions(rule, relations))
+				for (const c of units.containments.outOf.get(s.name) ?? []) {
+					const target = sealedMemberOf(units, c.to)
+					const vars = target?.fields.map((k) => {
+						const pair = c.pairs.find((p) => p.to === k)
+						return pair === undefined ? undefined : varAt(m.bindings, pair.from)
+					})
+					if (
+						target !== undefined &&
+						vars !== undefined &&
+						allDefined(vars) &&
+						c.selection.every((conjunct) => implies(conditions, conjunct))
+					) {
+						out.add([target.unit, ...vars])
+					}
+				}
+			} else if (s.kind === "query") {
+				throughHeads(reachedHeads(s.query), m)
+			}
+		}
+		return out
+	}
+	const reachedHeads = (query: InferredQuery): ReachedKeys => {
+		const known = heads.get(query)
+		if (known !== undefined) {
+			return known
+		}
+		const atHead = (ownRules(query.stage) ?? []).map((rule) => {
+			const out = new TupleSet<ReadonlyArray<string>>()
+			for (const [unit, ...vars] of reachedIn(rule)) {
+				const fields = vars.map((v) => headFieldOf(rule, v))
+				if (unit !== undefined && allDefined(fields)) {
+					out.add([unit, ...fields])
+				}
+			}
+			return out
+		})
+		const [first, ...rest] = atHead
+		const out = new TupleSet<ReadonlyArray<string>>()
+		for (const key of first ?? []) {
+			if (rest.every((r) => r.has(key))) {
+				out.add(key)
+			}
+		}
+		heads.set(query, out)
+		return out
+	}
+	return { reachedIn, reachedHeads }
+}
+
+/**
+ * The keys of sealed units every outermost rule of a stored relation's definition, read live, reaches at its head
+ * (ReachedKeys, `headReach`): what its readers reach at their binding of its fields (UnitFacts `reachedAt`), read once
+ * for the schema where each stored relation's admission read the definitions it matched again.
+ */
+export const reachedHeadsOf = (
+	definition: InferredQuery,
+	units: UnitFacts,
+	relations: ReadonlyMap<string, TheoryRelation>
+): ReachedKeys => headReach(units, relations).reachedHeads(definition)
 
 /**
  * The occurrences of the holders `definition` reads at `unit`, at either polarity and in every query it imports, each

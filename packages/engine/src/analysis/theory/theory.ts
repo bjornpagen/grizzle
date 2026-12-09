@@ -496,9 +496,8 @@ class Builder {
 		this.owned = checked.owned
 		this.sides = sidesEnvOf(checked)
 		this.regionFacts = regionFactsOf(
-			checked.owned.statements,
+			checked.regionContainments,
 			this.sides.relations,
-			this.definitions,
 			new Map([
 				...checked.owned.unitOf,
 				...[...this.sides.relations].flatMap(([name, r]) =>
