@@ -3,11 +3,15 @@ import * as Option from "effect/Option"
 import {
 	type ApplyError,
 	ExecutionFailure,
-	deadlockRefusal,
 	TransientFailure,
 	transientReason
 } from "#adapter/errors/execution.ts"
-import { ParamRejected, type ServerError, UnseenOccupant } from "#adapter/errors/failures.ts"
+import {
+	Deadlock,
+	ParamRejected,
+	type ServerError,
+	UnseenOccupant
+} from "#adapter/errors/failures.ts"
 import type { ApplyOutcome, ApplyOutcomeConstructor } from "#adapter/types/db.ts"
 import {
 	canonicalRefusal,
@@ -18,6 +22,7 @@ import {
 import type {
 	BrokenLaws,
 	CarrierScope,
+	OwnStep,
 	StatementAt,
 	Witness,
 	WriteStep
@@ -51,7 +56,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *   which row security refuses with a 42501, and the write's diagnosis flight reads the fact at the precheck, the key's
  *   law's refusal (`hiddenOccupantAt`, apply/run.ts hiddenOccupant). Any other 42501 is a privilege refusal, an
  *   ExecutionFailure like any other.
- * - SQLSTATEs (errors/execution.ts deadlockRefusal, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
+ * - SQLSTATEs (`deadlockRefusal`, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
  *   transaction runs SERIALIZABLE, so none meets 40001; and a 23505 or 23P01 an insert's INSERT raises at an object its
  *   statement gates it on is a TransientFailure UnseenOccupant, a fact committed after the statement's snapshot. Every
  *   other server error goes to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one
@@ -97,13 +102,14 @@ export type Classified =
 
 /**
  * Where in a write's flight the server raised what is classified, by its statement's index in it: the write statement
- * at `index`, an execution of its step; a read-back statement, which follows the write statements; or the COMMIT.
+ * at `index`, an execution of its step, which is the write's own (OwnStep), never a read-back; a read-back statement,
+ * which follows the write statements; or the COMMIT.
  */
 export type FailureOrigin =
 	| {
 			readonly kind: "statement"
 			readonly index: number
-			readonly step: WriteStep
+			readonly step: OwnStep
 			/** Which execution of its step it is: 0 for a step sent once, else its place among its batched executions
 			 * (runtime/write/bind.ts batchedExecutions). */
 			readonly chunk: number
@@ -142,8 +148,8 @@ const carrierAt = (scope: CarrierScope): StatementAt => {
  * What the statement at `origin` states, as the host reads it: a write statement's action, a single statement's parts'
  * actions, at its stratum; a family statement's relations; the fill of an action's member's carrier, which casts the
  * facts the action writes into its relation's types (CarrierScope `member`); a query entry's precheck, which casts the
- * entry's facts into its target's types; nothing for another carrier's statement, the admission, whose refusal names a
- * parameter's domain, a read-back, or the COMMIT.
+ * entry's facts into its target's types; nothing for another carrier's statement, the borrow statement and its guard,
+ * a read-back, or the COMMIT.
  */
 const statementAt = (origin: FailureOrigin): StatementAt => {
 	if (origin.kind !== "statement") {
@@ -169,7 +175,6 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 			return { kind: "precheck", stratum: step.stratum, entry: step.entry }
 		case "carrier":
 			return carrierAt(step.scope)
-		case "readBack":
 		case "borrow":
 			return unstated
 	}
@@ -180,7 +185,7 @@ const writtenAt = (context: ClassifyContext): WrittenAt =>
 	context.statement(statementAt(context.origin))
 
 /** What a write's step does, as a defect names the statement that raised it. */
-const stepText = (step: WriteStep): string => {
+const stepText = (step: OwnStep): string => {
 	switch (step.kind) {
 		case "write":
 			return `a write of ${step.relation}`
@@ -191,8 +196,6 @@ const stepText = (step: WriteStep): string => {
 			)}`
 		case "carrier":
 			return `the fill of carriers ${Arr.join(step.carriers, ", ")}`
-		case "readBack":
-			return `read-back ${step.name}`
 		case "borrow":
 			return step.statement === "borrow" ? "the borrow statement" : "the borrow statement's guard"
 		case "check":
@@ -244,12 +247,21 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
 		case "familyWrite":
 			return Arr.map(step.parts, (p) => p.result)
 		case "carrier":
-		case "readBack":
 		case "check":
 		case "borrow":
 			return []
 	}
 }
+
+/**
+ * A deadlock's refusal of a call's transaction as its TransientFailure, from the server's report: 40P01, this
+ * transaction and a concurrent one each waited for a lock the other held; undefined for any other report. No
+ * transaction runs SERIALIZABLE, so none meets 40001.
+ */
+export const deadlockRefusal = (error: ServerError): TransientFailure | undefined =>
+	error.sqlstate === sqlstates.deadlockDetected
+		? new TransientFailure({ reason: new Deadlock(), error })
+		: undefined
 
 /**
  * An unseen occupant's refusal of a call's transaction as its TransientFailure, from the server's report: a 23505 or

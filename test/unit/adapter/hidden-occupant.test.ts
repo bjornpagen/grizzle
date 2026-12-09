@@ -61,7 +61,6 @@ const arbitratedRelations = (s: Sketch): ReadonlyArray<RelationAt> => {
 		case "an entry's precheck":
 		case "a member's carrier fill":
 		case "a borrow":
-		case "a read-back step":
 		case "a read-back past the statements":
 		case "the COMMIT":
 			return []

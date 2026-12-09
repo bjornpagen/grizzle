@@ -1445,7 +1445,7 @@ const directObserved = (i: RaceInstall, result: TxnResult): Observed | string =>
 }
 
 /**
- * Whether each transient reason is a concurrent transaction's work (adapter/errors/execution.ts transientReason): a
+ * Whether each transient reason is a concurrent transaction's work (adapter/outcomes classifyServerError): a
  * transaction rollback of class 40, a deadlock's 40P01 or grizzle's concurrent-change code a write statement or a borrow
  * statement's guard raises (PutTargetConflict, LookupMoved), or
  * a unique or exclusion object's own 23505 or 23P01 at an object the insert's statement gates in its snapshot, an

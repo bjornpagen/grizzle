@@ -1651,7 +1651,7 @@ export type ValueFault = (typeof valueFaultWords)[number]
 export type CodecFault = ValueFault | "nullValue"
 /**
  * The engine's classification of a transient refusal, which the shell turns into the reason class of its
- * TransientFailure (adapter/errors/execution.ts transientReason): a concurrent transaction's work met the attempt. Each
+ * TransientFailure (adapter/outcomes classifyServerError): a concurrent transaction's work met the attempt. Each
  * carries the facts every occurrence of it has, the relation and the constraint involved where it has them. Every write
  * runs READ COMMITTED, borrow-checked (analysis/isolation/borrows.ts), and no transaction runs SERIALIZABLE, so none
  * meets 40001.

@@ -8,7 +8,6 @@ import {
 	ConnectionEnvironmentRefused,
 	ConnectionLost,
 	DbConfigRefused,
-	Deadlock,
 	DriverFailure,
 	type ExpiryRefused,
 	InputRejected,
@@ -20,7 +19,6 @@ import {
 	ParamRejected,
 	type PayloadRefused,
 	PutTargetConflict,
-	UnseenOccupant,
 	RoleOutsideLayers,
 	ServedLoginRefused,
 	ServerError,
@@ -32,13 +30,9 @@ import {
 	type VerifierUnavailable
 } from "#adapter/errors/failures.ts"
 import type { Retry } from "#compiler/live/index.ts"
+import type { ConcurrentChange } from "#compiler/plan/change.ts"
+import type { CompileError, EncodingFailure } from "#compiler/plan/common.ts"
 import { SchemaFingerprint, sqlstates } from "#compiler/plan/runtime.ts"
-
-import type {
-	CompileError,
-	EncodingFailure,
-	TransientReason as EngineTransientReason
-} from "#compiler/plan/common.ts"
 
 /**
  * The execution errors: exactly what the public API's error channels name, each a Data.TaggedError carried in
@@ -247,29 +241,18 @@ export class TransientFailure<R extends TransientReason = TransientReason> exten
 	}
 }
 
-/** The shell's reason of the engine's classification of a transient refusal. */
-export const transientReason = (reason: EngineTransientReason): TransientReason => {
+/**
+ * The shell's reason of a concurrent change a write statement detected itself and raised (engine
+ * runtime/write/refusal.ts ConcurrentChange): a row it read to key its locks moved, or a put's target taken.
+ */
+export const transientReason = (reason: ConcurrentChange): LookupMoved | PutTargetConflict => {
 	switch (reason._tag) {
-		case "Deadlock":
-			return new Deadlock()
 		case "LookupMoved":
 			return new LookupMoved({ relation: reason.relation })
 		case "PutTargetConflict":
 			return new PutTargetConflict({ relation: reason.relation })
-		case "UnseenOccupant":
-			return new UnseenOccupant({ relation: reason.relation, constraint: reason.constraint })
 	}
 }
-
-/**
- * A deadlock's refusal of a call's transaction as its TransientFailure, from the server's report: 40P01, this
- * transaction and a concurrent one each waited for a lock the other held; undefined for any other report. No
- * transaction runs SERIALIZABLE, so none meets 40001.
- */
-export const deadlockRefusal = (error: ServerError): TransientFailure | undefined =>
-	error.sqlstate === sqlstates.deadlockDetected
-		? new TransientFailure({ reason: new Deadlock(), error })
-		: undefined
 
 /**
  * The database does not hold the snapshot this Db was admitted at, so the call ran nothing: the fence every transaction

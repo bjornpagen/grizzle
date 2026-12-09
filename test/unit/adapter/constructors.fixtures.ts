@@ -24,11 +24,8 @@ import * as Failures from "#adapter/errors/failures.ts"
 import { literalBound, messageBound } from "#adapter/errors/failures.ts"
 import { type FenceStep } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
-import {
-	type TransientReason as EngineReason,
-	type LiteralBound,
-	type MessageBound
-} from "#compiler/plan/common.ts"
+import type { ConcurrentChange } from "#compiler/plan/change.ts"
+import { type LiteralBound, type MessageBound } from "#compiler/plan/common.ts"
 import { CompileError, EncodingFailure, Sqlstate } from "#compiler/public/errors.ts"
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
 import * as Public from "#index.ts"
@@ -236,7 +233,7 @@ type CountEntry = {
 
 type Case =
 	| { readonly kind: "report"; readonly report: Report; readonly snapshot: string }
-	| { readonly kind: "transient"; readonly reason: EngineReason }
+	| { readonly kind: "transient"; readonly reason: ConcurrentChange }
 	| { readonly kind: "bound"; readonly bound: MessageBound | LiteralBound }
 	| {
 			readonly kind: "committed"
@@ -388,25 +385,16 @@ const witnessGen: Gen<Public.Witness> = oneOf<Public.Witness>([
 	)
 ])
 
-const transientGen: Gen<EngineReason> = (source) => {
+const transientGen: Gen<ConcurrentChange> = (source) => {
 	const relation = source.draw(nameGen)
 	const reason = source.draw(
-		element<EngineReason["_tag"]>([
-			"Deadlock",
-			"LookupMoved",
-			"PutTargetConflict",
-			"UnseenOccupant"
-		])
+		element<ConcurrentChange["_tag"]>(["LookupMoved", "PutTargetConflict"])
 	)
 	switch (reason) {
-		case "Deadlock":
-			return { _tag: "Deadlock" }
 		case "LookupMoved":
 			return { _tag: "LookupMoved", relation }
 		case "PutTargetConflict":
 			return { _tag: "PutTargetConflict", relation }
-		case "UnseenOccupant":
-			return { _tag: "UnseenOccupant", relation, constraint: source.draw(nameGen) }
 	}
 }
 
@@ -543,20 +531,15 @@ export const staleOf = (
 	}
 }
 
-/** The public reason of an engine reason, its facts carried as drawn. */
-export const publicReason = (reason: EngineReason): Failures.TransientReason => {
+/** The public reason of a concurrent change a write statement raised, its facts carried as drawn. */
+export const publicReason = (
+	reason: ConcurrentChange
+): Failures.LookupMoved | Failures.PutTargetConflict => {
 	switch (reason._tag) {
-		case "Deadlock":
-			return new Failures.Deadlock()
 		case "LookupMoved":
 			return new Failures.LookupMoved({ relation: reason.relation })
 		case "PutTargetConflict":
 			return new Failures.PutTargetConflict({ relation: reason.relation })
-		case "UnseenOccupant":
-			return new Failures.UnseenOccupant({
-				relation: reason.relation,
-				constraint: reason.constraint
-			})
 	}
 }
 
@@ -595,7 +578,7 @@ export type Feature =
 	| "report field given"
 	| "report deadlock"
 	| "report stale"
-	| `transient ${EngineReason["_tag"]}`
+	| `transient ${ConcurrentChange["_tag"]}`
 	| `bound ${(MessageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
 	| "outcome no-change"
@@ -609,10 +592,8 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report field given",
 	"report deadlock",
 	"report stale",
-	"transient Deadlock",
 	"transient LookupMoved",
 	"transient PutTargetConflict",
-	"transient UnseenOccupant",
 	"bound MessageBound",
 	"bound LiteralBound",
 	"outcome accepted",

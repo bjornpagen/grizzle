@@ -1,6 +1,6 @@
 import { Array as Arr, Duration, Effect, Fiber, Number as Num, Schedule } from "effect"
-import { deadlockRefusal } from "#adapter/errors/execution.ts"
 import type { TransientReason } from "#adapter/errors/failures.ts"
+import { deadlockRefusal } from "#adapter/outcomes/index.ts"
 import { elapsed, type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	type FailedOutcome,
@@ -26,7 +26,7 @@ import { nothingReported, serverError } from "#test/support/server-error.ts"
  * grizzle writer retry alike:
  * - a grizzle attempt is transient when it failed with TransientFailure, whose reason it reports;
  * - a hand-written attempt is transient when its SQLSTATE is one grizzle's own classification reads as a
- *   TransientFailure (packages/grizzle/src/adapter/errors/execution.ts deadlockRefusal): a deadlock's 40P01.
+ *   TransientFailure (packages/grizzle/src/adapter/outcomes/index.ts deadlockRefusal): a deadlock's 40P01.
  * Any other failure ends the operation, and so does the last attempt the policy allows; the last outcome stands,
  * never an error, because a load tallies outcomes. Each discarded attempt is kept whole (its reason and, when the
  * server raised one, where it failed, at which statement, its SQLSTATE and constraint) with, when the gate supplies a

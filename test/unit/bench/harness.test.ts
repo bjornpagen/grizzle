@@ -99,7 +99,7 @@ export const outcomesRetriesAndLoadsRetryExactlyWhatGrizzleClassifiesAsATransien
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/errors/execution.ts",
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
 				original: "\t\t? new TransientFailure({ reason: new Deadlock(), error })\n",
 				replacement: "\t\t? undefined\n",
 				why: "A deadlock's 40P01 is read as no TransientFailure: the harness ends an operation at its deadlock where the model retries it, and the property fails."

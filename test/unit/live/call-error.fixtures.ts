@@ -20,7 +20,6 @@ import {
 	ExecutionFailure,
 	type ReadError,
 	ReadFailure,
-	deadlockRefusal,
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import {
@@ -44,6 +43,7 @@ import {
 } from "#adapter/errors/failures.ts"
 import { applyCallError, readCallError, sourceCallError } from "#adapter/live/call-error.ts"
 import { LeaderFailed, SecretUnreadable } from "#adapter/live/leader.ts"
+import { deadlockRefusal } from "#adapter/outcomes/index.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"

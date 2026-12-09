@@ -2,9 +2,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { deadlockRefusal, transientReason } from "#adapter/errors/execution.ts"
+import { transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
-import { applyOutcome } from "#adapter/outcomes/index.ts"
+import { applyOutcome, deadlockRefusal } from "#adapter/outcomes/index.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { fenceReason } from "#adapter/wire/batch.ts"
 import {
@@ -178,7 +178,7 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 				why: "An empty report field is kept as one that says something."
 			},
 			{
-				file: "packages/grizzle/src/adapter/errors/execution.ts",
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
 				original: "\t\t? new TransientFailure({ reason: new Deadlock(), error })\n",
 				replacement: "\t\t? undefined\n",
 				why: "40P01 is read as no transient failure: a deadlock's victim fails as a server error the caller does not retry."

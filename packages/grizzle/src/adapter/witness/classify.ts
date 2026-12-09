@@ -132,7 +132,7 @@ type ViolationFields = Pick<
  * statement raises when an attachment breaks the delivered type its evidence proved (write/refusal.ts): the database's
  * answer contradicting a proof, before COMMIT, so the write commits nothing and fails with the server's report, as a
  * read fails with it (wire/batch.ts asReadFailure). A deadlock PostgreSQL raises itself (40P01) is decided before this
- * classifier is consulted (packages/grizzle/src/adapter/errors/execution.ts deadlockRefusal), and so is a 23505 or 23P01
+ * classifier is consulted (packages/grizzle/src/adapter/outcomes/index.ts deadlockRefusal), and so is a 23505 or 23P01
  * an insert's INSERT raises at an object its statement gates it on, an unseen occupant
  * (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal).
  *

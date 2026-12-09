@@ -32,7 +32,7 @@ import type { ConstraintLaw, ConstraintLawOf, DomainUse } from "#compiler/laws/m
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { type SchemaArtifacts, schemaArtifacts } from "#compiler/program/schema.ts"
 import { changeTag, type ConcurrentChangeTag, keyTag } from "#compiler/runtime/write/refusal.ts"
-import type { WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import type { Refuser, StatementAt } from "#compiler/runtime/write/witness.ts"
 import { own } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -183,7 +183,6 @@ type OriginKind =
 	| "a single statement"
 	| "a family write"
 	| "a member's carrier fill"
-	| "a read-back step"
 	| "an entry's precheck"
 	| "a read-back past the statements"
 	| "the COMMIT"
@@ -276,7 +275,6 @@ const originGen: Gen<OriginSketch> = (source) => ({
 			"a single statement",
 			"a family write",
 			"a member's carrier fill",
-			"a read-back step",
 			"an entry's precheck",
 			"a read-back past the statements",
 			"the COMMIT"
@@ -499,7 +497,7 @@ export const originOf = (
 	const relationAt = (n: number): StoredRelationName =>
 		defined(relations[n % relations.length], "a relation")
 	const first = relationAt(defined(o.relations[0], "a drawn relation"))
-	const statement = (step: WriteStep, written: ReadonlyArray<StoredRelationName>) => ({
+	const statement = (step: OwnStep, written: ReadonlyArray<StoredRelationName>) => ({
 		origin: { kind: "statement" as const, index: 1, step, chunk: 0 },
 		written
 	})
@@ -568,8 +566,6 @@ export const originOf = (
 				},
 				[first]
 			)
-		case "a read-back step":
-			return statement({ kind: "readBack", name: "read" }, [])
 		case "an entry's precheck":
 			return statement(
 				{

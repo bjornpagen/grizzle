@@ -10,7 +10,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { always } from "#compiler/ir/needs.ts"
 import { actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
-import type { WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import type { OwnLaw, RefusedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { InsertResult, InsertVariant } from "#compiler/write/insert/statement.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
@@ -53,7 +53,6 @@ type OriginKind =
 	| "an entry's precheck"
 	| "a member's carrier fill"
 	| "a borrow"
-	| "a read-back step"
 	| "a read-back past the statements"
 	| "the COMMIT"
 
@@ -153,7 +152,6 @@ export const sketchGen = (source: Source): Sketch => ({
 					"an entry's precheck",
 					"a member's carrier fill",
 					"a borrow",
-					"a read-back step",
 					"a read-back past the statements",
 					"the COMMIT"
 				])
@@ -278,7 +276,7 @@ const precheckOf = (stratum: StratumSketch): Extract<WriteStep, { readonly kind:
 	needs: always
 })
 
-const statementAt = (index: number, step: WriteStep): FailureOrigin => ({
+const statementAt = (index: number, step: OwnStep): FailureOrigin => ({
 	kind: "statement",
 	index,
 	step,
@@ -324,8 +322,6 @@ export const originOf = (s: Sketch): FailureOrigin => {
 			})
 		case "a borrow":
 			return statementAt(index, { kind: "borrow", statement: "borrow" })
-		case "a read-back step":
-			return statementAt(index, { kind: "readBack", name: "read" })
 		case "a read-back past the statements":
 			return { kind: "readBack", index: index + 1 }
 		case "the COMMIT":
