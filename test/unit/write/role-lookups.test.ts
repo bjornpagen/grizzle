@@ -36,8 +36,8 @@
  * Property, per case: the write compiles, its borrow statements naming each relation they read by the names the
  * specification gives: none for an insert of a note or of Item, which looks nothing up, nor for a document's put or
  * delete, its sealed read of Share borrowing nothing and its own exclusive borrow of Docs at the key it binds naming
- * no relation; the role's whole view of Note (`__notes.note`, `__seen.note`) for a put or a delete under the whole
- * holding, and of Item (`__crews.item`) for a crew's insert under it; or the write is refused under the narrowed and
+ * no relation; the role's whole view of Note (`note` in Notes's or Seen's schema of whole views, as the naming door mints it) for a
+ * put or a delete under the whole holding, and of Item (`item` in Crews's) for a crew's insert under it; or the write is refused under the narrowed and
  * named holdings, OutsideRole of role member, a lookup of Note at (no), of the seen note at (doc, no) or of Item at
  * (h, id), its message naming the remedy, the relation held whole in role member. Oracle: specification, a lookup
  * reads every row of its relation or is refused, a written relation is never looked up at its probe's key, and a read
@@ -54,10 +54,12 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { RoleAccess } from "#compiler/core/errors.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { changeLogin, membersOrRefused } from "#test/support/change-login.ts"
+import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { type LookupCase, lookupGen, loginOf } from "#test/unit/write/role-lookups.fixtures.ts"
 
 type Feature =
@@ -127,6 +129,15 @@ const outcomeOf = (c: LookupCase): Outcome => {
 	return { kind: "compiled", named: Arr.flatMap(borrows, relationsNamed) }
 }
 
+/** The whole view `name` of the level `schema` installs as, in its schema of whole views, as the naming door mints
+ * it (core/identity.ts identity.wholeSchema), never spelled. */
+const wholeView = (schema: string, name: string): ObjectName => ({
+	schema: identifierOf(
+		identity.wholeSchema(identifierOf(identity.schema(parsedSchemaName(schema))))
+	),
+	name
+})
+
 /** What the specification gives a case (the module's property). */
 const expectedOf = (c: LookupCase): Outcome => {
 	if (c.world === "items" || c.world === "shares") {
@@ -136,10 +147,7 @@ const expectedOf = (c: LookupCase): Outcome => {
 		return c.holding === "whole"
 			? {
 					kind: "compiled",
-					named: [
-						{ schema: "__crews", name: "item" },
-						{ schema: "__crews", name: "item" }
-					]
+					named: [wholeView("Crews", "item"), wholeView("Crews", "item")]
 				}
 			: {
 					kind: "refused",
@@ -152,10 +160,7 @@ const expectedOf = (c: LookupCase): Outcome => {
 		return c.holding === "whole"
 			? {
 					kind: "compiled",
-					named: [
-						{ schema: "__seen", name: "note" },
-						{ schema: "__seen", name: "note" }
-					]
+					named: [wholeView("Seen", "note"), wholeView("Seen", "note")]
 				}
 			: {
 					kind: "refused",
@@ -170,10 +175,7 @@ const expectedOf = (c: LookupCase): Outcome => {
 	return c.holding === "whole"
 		? {
 				kind: "compiled",
-				named: [
-					{ schema: "__notes", name: "note" },
-					{ schema: "__notes", name: "note" }
-				]
+				named: [wholeView("Notes", "note"), wholeView("Notes", "note")]
 			}
 		: {
 				kind: "refused",
