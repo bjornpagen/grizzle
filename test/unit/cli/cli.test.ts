@@ -91,6 +91,7 @@ import {
 	loadingSpace,
 	meaningOf,
 	migrationsOf,
+	optionsTaken,
 	modelSchemas,
 	namedBy,
 	nextOf,
@@ -161,10 +162,18 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 						: reason._tag === "ArgumentsRefused" && reason.fault.kind === f.kind,
 					`${literal} is refused for ${f.kind}, not: ${refusal.message}`
 				)
+				const taken = optionsTaken(defined(f.argv[0], "the command line's command"))
+				assert.ok(
+					f.kind !== "unknownOption" ||
+						(Arr.isReadonlyArrayNonEmpty(taken)
+							? Arr.every(taken, (option) => Str.includes(option)(refusal.message))
+							: Str.includes("takes no option")(refusal.message)),
+					`${literal}: the refusal names every option its command takes (${Arr.join(taken, ", ")}), not: ${refusal.message}`
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the fault each injection plants into a line of the grammar"
+			name: "the fault each injection plants into a line of the grammar, and the options the usage gives its command"
 		},
 		budget: { floor: 75, steered: 0 },
 		kept: [],
@@ -174,6 +183,14 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 				original: `\t\tconst value = arg === \`--\${flag}\` ? rest[++i] : Str.slice(\`--\${flag}=\`.length)(arg)\n\t\tif (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {\n\t\t\treturn malformed({ kind: "flagWithoutValue", flag })`,
 				replacement: `\t\tconst value = arg === \`--\${flag}\` ? rest[++i] : Str.slice(\`--\${flag}=\`.length)(arg)\n\t\tif (value === undefined || value.length === (-1) || Str.startsWith("-")(value)) {\n\t\t\treturn malformed({ kind: "flagWithoutValue", flag })`,
 				why: "Operator mutant (bound) at packages/grizzle/src/cli/args.ts:206 in scan: `0` becomes `(-1)`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			},
+			{
+				file: "packages/grizzle/src/cli/errors.ts",
+				original:
+					"\t\t\t\treturn Arr.match(optionsOf(commandFlags[fault.command]), {\n\t\t\t\t\tonEmpty: () =>",
+				replacement:
+					'\t\t\t\treturn Arr.match(optionsOf(commandFlags[fault.command === "generate" ? "generate" : "migrate"]), {\n\t\t\t\t\tonEmpty: () =>',
+				why: "The unknown option's refusal names generate's options alone and says every other command takes none, as before N-CLI-GENERATE: draft-key's and check's refusals deny the flags they take."
 			}
 		]
 	})

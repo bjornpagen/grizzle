@@ -55,7 +55,7 @@ import { servedDirectory } from "#compiler/plan/migrate.ts"
  * A configuration with its installations read: its settings, and its configured schemas, in configured order.
  */
 export interface LoadedConfig extends ResolvedConfig {
-	readonly schemas: ReadonlyArray<ConfiguredSchema>
+	readonly schemas: Arr.NonEmptyReadonlyArray<ConfiguredSchema>
 }
 
 /** A login of the configuration: its index in `logins`, which a refusal names, and the login value, read. */
@@ -239,7 +239,7 @@ export const loadedWith = (
 	const { file, migrations, rolePrefixBytes } = config
 	const schemaValues = Predicate.hasProperty(module, "schemas") ? module.schemas : undefined
 	const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
-	if (!isList(schemaValues) || schemaValues.length === 0) {
+	if (!isList(schemaValues)) {
 		return malformedSetting("schemas")
 	}
 	/** Each configured schema as it is read; its logins are attached once the list is read. */
@@ -280,6 +280,9 @@ export const loadedWith = (
 			directory: path.join(migrations, ident),
 			configModule: moduleSpecifier(path, path.join(migrations, ident, servedDirectory), file)
 		})
+	}
+	if (!Arr.isArrayNonEmpty(schemas)) {
+		return malformedSetting("schemas")
 	}
 	if (!isList(loginValues)) {
 		return malformedSetting("logins")

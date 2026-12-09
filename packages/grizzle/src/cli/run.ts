@@ -209,7 +209,7 @@ const commandRan = Effect.fn("commandRan")(function* (
 	)
 	const command = line.command
 	switch (command.kind) {
-		case "draftKey":
+		case "draft-key":
 		case "check":
 		case "generate":
 			return yield* Effect.flatMap(

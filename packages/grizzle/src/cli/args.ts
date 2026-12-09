@@ -4,7 +4,8 @@ import {
 	type CliError,
 	type CommandName,
 	cliError,
-	generateFlags,
+	commandFlags,
+	commandNames,
 	MigrationNameRefused,
 	type RepeatedFlag,
 	type SwitchFlag,
@@ -67,10 +68,10 @@ export interface DraftRequest {
 	readonly declared: Declarations
 }
 
-/** What a command does with the configuration it reads. */
+/** What a command does with the configuration it reads, its kind the command's own name (errors.ts CommandName). */
 type Command =
 	| ({ readonly kind: "generate" } & DraftRequest)
-	| ({ readonly kind: "draftKey" } & DraftRequest)
+	| ({ readonly kind: "draft-key" } & DraftRequest)
 	| { readonly kind: "check" }
 	| { readonly kind: "migrate" }
 	| { readonly kind: "drift" }
@@ -95,42 +96,40 @@ export type CommandLine =
 const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliError> =>
 	Result.fail(cliError(new ArgumentsRefused({ fault })))
 
-/** The flags a command takes: switches, flags that take a value once, and flags that take one each time. */
-interface Flags {
-	readonly switches: ReadonlyArray<SwitchFlag>
-	readonly valued: ReadonlyArray<ValuedFlag>
-	readonly repeated: ReadonlyArray<RepeatedFlag>
-}
+/** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
+type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 
-const noFlags: Flags = { switches: [], valued: [], repeated: [] }
-
-/** The flags of `grizzle check`: `--phases` alone. */
-const checkFlags: Flags = { switches: ["phases"], valued: [], repeated: [] }
+/** The commands besides, each over its configuration alone. */
+type PlainCommand = Exclude<CommandName, DraftingCommand>
 
 /**
- * A command's arguments as they read: its configuration file, and the flags it was given, a repeated flag's values in
- * the order given.
+ * A command's arguments as they read: its configuration file, and each of generate's flags as given: whether a switch
+ * is, a valued flag's value if it is, and a repeated flag's values in the order given, none when it is not. A flag the
+ * command does not take is refused where it stands (scan), so it reads as not given.
  */
 interface Scanned {
 	readonly config: string
-	readonly switches: ReadonlySet<SwitchFlag>
-	readonly values: ReadonlyMap<ValuedFlag, string>
-	readonly repeated: ReadonlyMap<RepeatedFlag, ReadonlyArray<string>>
+	readonly switches: { readonly [F in SwitchFlag]: boolean }
+	readonly values: { readonly [F in ValuedFlag]: Option.Option<string> }
+	readonly repeated: { readonly [F in RepeatedFlag]: ReadonlyArray<string> }
 }
 
 /**
- * The arguments after `command`, which takes `flags`: exactly one configuration file, each switch and valued flag at
- * most once, and a repeated flag as often as it is given.
+ * The arguments after `command`, which takes its flags (errors.ts commandFlags): exactly one configuration file, each
+ * switch and valued flag at most once, and a repeated flag as often as it is given.
  */
 const scan = (
 	command: CommandName,
-	rest: ReadonlyArray<string>,
-	flags: Flags
+	rest: ReadonlyArray<string>
 ): Result.Result<Scanned, CliError> => {
+	const flags = commandFlags[command]
 	let config = Option.none<string>()
-	const switches = new Set<SwitchFlag>()
-	const values = new Map<ValuedFlag, string>()
-	const repeated = new Map<RepeatedFlag, Array<string>>()
+	const switches: { [F in SwitchFlag]: boolean } = { custom: false, phases: false }
+	const values: { [F in ValuedFlag]: Option.Option<string> } = {
+		name: Option.none(),
+		schema: Option.none()
+	}
+	const repeated: { [F in RepeatedFlag]: Array<string> } = { rename: [], drop: [], writes: [] }
 	for (let i = 0; i < rest.length; i++) {
 		const arg = rest[i]
 		if (arg === undefined) {
@@ -148,10 +147,10 @@ const scan = (
 		}
 		const switched = Arr.findFirst(flags.switches, (f) => arg === `--${f}`)
 		if (Option.isSome(switched)) {
-			if (switches.has(switched.value)) {
+			if (switches[switched.value]) {
 				return malformed({ kind: "repeatedFlag", flag: switched.value })
 			}
-			switches.add(switched.value)
+			switches[switched.value] = true
 			continue
 		}
 		const again = Arr.findFirst(
@@ -164,8 +163,7 @@ const scan = (
 			if (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {
 				return malformed({ kind: "flagWithoutValue", flag })
 			}
-			const given = repeated.getOrInsertComputed(flag, () => [])
-			given.push(value)
+			repeated[flag].push(value)
 			continue
 		}
 		const valued = Arr.findFirst(
@@ -176,14 +174,14 @@ const scan = (
 			return malformed({ kind: "unknownOption", command, option: arg })
 		}
 		const flag = valued.value
-		if (values.has(flag)) {
+		if (Option.isSome(values[flag])) {
 			return malformed({ kind: "repeatedFlag", flag })
 		}
 		const value = arg === `--${flag}` ? rest[++i] : Str.slice(`--${flag}=`.length)(arg)
 		if (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {
 			return malformed({ kind: "flagWithoutValue", flag })
 		}
-		values.set(flag, value)
+		values[flag] = Option.some(value)
 	}
 	return Option.match(config, {
 		onNone: () => malformed({ kind: "noConfig", command }),
@@ -196,35 +194,35 @@ const scan = (
  * name of a folder name's shape, or the refusal of a custom folder without a name or of a name of no folder's shape.
  */
 const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> => {
-	const custom = scanned.switches.has("custom")
-	const name = scanned.values.get("name")
-	if (name === undefined) {
-		return custom
-			? malformed({ kind: "unnamedCustom" })
-			: Result.succeed({ kind: "draft", naming: { kind: "derived" } })
-	}
-	const parsed = parseMigrationName(name)
-	if (parsed === undefined) {
-		return Result.fail(cliError(new MigrationNameRefused({ migration: name })))
-	}
-	return Result.succeed(
-		custom
-			? { kind: "custom", name: parsed }
-			: { kind: "draft", naming: { kind: "named", name: parsed } }
-	)
+	const custom = scanned.switches.custom
+	return Option.match(scanned.values.name, {
+		onNone: () =>
+			custom
+				? malformed({ kind: "unnamedCustom" })
+				: Result.succeed({ kind: "draft", naming: { kind: "derived" } }),
+		onSome: (name) => {
+			const parsed = parseMigrationName(name)
+			if (parsed === undefined) {
+				return Result.fail(cliError(new MigrationNameRefused({ migration: name })))
+			}
+			return Result.succeed(
+				custom
+					? { kind: "custom", name: parsed }
+					: { kind: "draft", naming: { kind: "named", name: parsed } }
+			)
+		}
+	})
 }
 
 /**
- * The declarations `--rename` and `--drop` give, read (renames.ts parseDeclarations): none when neither is given, and
- * the refusal of either beside `--custom`, whose folder drafts nothing.
+ * The declarations `--rename`, `--drop` and `--writes` give, read (renames.ts parseDeclarations): none when none is
+ * given, and the refusal of any beside `--custom`, whose folder drafts nothing.
  */
 const declaredOf = (
 	scanned: Scanned,
 	mode: GenerateMode
 ): Result.Result<Declarations, CliError> => {
-	const renames = scanned.repeated.get("rename") ?? []
-	const drops = scanned.repeated.get("drop") ?? []
-	const writes = scanned.repeated.get("writes") ?? []
+	const { rename: renames, drop: drops, writes } = scanned.repeated
 	if (renames.length === 0 && drops.length === 0 && writes.length === 0) {
 		return Result.succeed(noDeclarations)
 	}
@@ -236,56 +234,60 @@ const declaredOf = (
 
 /** A command that drafts, generate or draft-key, over the request generate's flags make (DraftRequest). */
 const parseDrafting = (
-	command: "generate" | "draft-key",
+	command: DraftingCommand,
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
-	Result.flatMap(scan(command, rest, generateFlags), (scanned) =>
+	Result.flatMap(scan(command, rest), (scanned) =>
 		Result.flatMap(modeOf(scanned), (mode) =>
 			Result.map(declaredOf(scanned, mode), (declared): CommandLine => ({
 				kind: "run",
 				config: scanned.config,
-				command: {
-					kind: command === "generate" ? "generate" : "draftKey",
-					mode,
-					schema: Option.fromUndefinedOr(scanned.values.get("schema")),
-					declared
-				},
-				phases: scanned.switches.has("phases")
+				command: { kind: command, mode, schema: scanned.values.schema, declared },
+				phases: scanned.switches.phases
 			}))
 		)
 	)
 
+/** A command over its configuration alone, with `--phases` where it takes it (check). */
 const parsePlain = (
-	command: Exclude<CommandName, "generate" | "draft-key">,
+	command: PlainCommand,
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
-	Result.map(
-		scan(command, rest, command === "check" ? checkFlags : noFlags),
-		(scanned): CommandLine => ({
-			kind: "run",
-			config: scanned.config,
-			command: { kind: command },
-			phases: scanned.switches.has("phases")
-		})
-	)
+	Result.map(scan(command, rest), (scanned): CommandLine => ({
+		kind: "run",
+		config: scanned.config,
+		command: { kind: command },
+		phases: scanned.switches.phases
+	}))
 
+/** How each command's arguments read, keyed by the command, so every command is read, and one way. */
+const parsers: {
+	readonly [C in CommandName]: (rest: ReadonlyArray<string>) => Result.Result<CommandLine, CliError>
+} = {
+	generate: (rest) => parseDrafting("generate", rest),
+	"draft-key": (rest) => parseDrafting("draft-key", rest),
+	check: (rest) => parsePlain("check", rest),
+	migrate: (rest) => parsePlain("migrate", rest),
+	drift: (rest) => parsePlain("drift", rest),
+	names: (rest) => parsePlain("names", rest),
+	roles: (rest) => parsePlain("roles", rest),
+	uninstall: (rest) => parsePlain("uninstall", rest)
+}
+
+/**
+ * A command line, read: the usage, or its first word read as one of the commands (errors.ts commandNames) and the rest
+ * as that command's arguments.
+ */
 export const parseArgs = (argv: ReadonlyArray<string>): Result.Result<CommandLine, CliError> => {
-	const [command, ...rest] = argv
-	if (command === undefined || helpAsked(argv)) {
+	const [word, ...rest] = argv
+	if (word === undefined || helpAsked(argv)) {
 		return Result.succeed({ kind: "help" })
 	}
-	switch (command) {
-		case "check":
-		case "migrate":
-		case "drift":
-		case "names":
-		case "roles":
-		case "uninstall":
-			return parsePlain(command, rest)
-		case "generate":
-		case "draft-key":
-			return parseDrafting(command, rest)
-		default:
-			return malformed({ kind: "unknownCommand", command })
-	}
+	return Option.match(
+		Arr.findFirst(commandNames, (name) => name === word),
+		{
+			onNone: () => malformed({ kind: "unknownCommand", command: word }),
+			onSome: (command) => parsers[command](rest)
+		}
+	)
 }

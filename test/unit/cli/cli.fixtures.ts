@@ -293,7 +293,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 		kind: "run",
 		config: line.config,
 		command: {
-			kind: line.command === "generate" ? "generate" : "draftKey",
+			kind: line.command,
 			mode,
 			schema: line.schema,
 			declared: noDeclarations
@@ -388,6 +388,20 @@ const flagNames: Arr.NonEmptyReadonlyArray<string> = [
 	...generateFlags.valued,
 	...generateFlags.repeated
 ]
+
+/** The drafting commands' names, as a word of a command line reads them. */
+const draftingNames: ReadonlyArray<string> = draftingCommands
+
+/**
+ * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
+ * flags for the drafting commands, `--phases` alone for check, and none for the rest.
+ */
+export const optionsTaken = (command: string): ReadonlyArray<string> =>
+	Arr.contains(draftingNames, command)
+		? Arr.map(flagNames, (f) => `--${f}`)
+		: command === "check"
+			? ["--phases"]
+			: []
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
@@ -1270,7 +1284,7 @@ export const namedBy = (e: CliError): Expected => {
 }
 
 /** A resolved schema as the model states it: its declared name, PostgreSQL schema, directory and logins' indices. */
-export const resolvedSchemas = (c: LoadedConfig) =>
+export const resolvedSchemas = (c: LoadedConfig): ReadonlyArray<ModelSchema> =>
 	Arr.map(c.schemas, (x) => ({
 		index: x.index,
 		declared: x.declared,
@@ -1279,7 +1293,16 @@ export const resolvedSchemas = (c: LoadedConfig) =>
 		logins: Arr.map(x.logins, (l) => l.index)
 	}))
 
-export const modelSchemas = (s: ConfigSketch) => {
+/** A configured schema as the model and the command line's reading of the configuration each state it. */
+interface ModelSchema {
+	readonly index: number
+	readonly declared: string
+	readonly ident: string
+	readonly directory: string
+	readonly logins: ReadonlyArray<number>
+}
+
+export const modelSchemas = (s: ConfigSketch): ReadonlyArray<ModelSchema> => {
 	const migrations = migrationsOf(s.migrations).resolved
 	return Arr.map(s.schemas, (e, index) => {
 		const ident = identOf(e)

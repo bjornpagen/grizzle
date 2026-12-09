@@ -14,7 +14,7 @@ import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { atRole, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
-import type { GenerateMode } from "#cli/args.ts"
+import type { DraftRequest, GenerateMode } from "#cli/args.ts"
 import { committedSnapshot, continuedChain } from "#cli/committed.ts"
 import {
 	type CliError,
@@ -132,10 +132,15 @@ import {
 	readingWithin
 } from "#compiler/plan/serve.ts"
 
+/**
+ * A generate the command line asks for, read against the configuration as the command starts (chosenSchemas): what
+ * it makes, the configured schemas it drafts, in configured order, the declared renames and drops, and where its
+ * phases are reported.
+ */
 interface GenerateOptions {
 	readonly mode: GenerateMode
-	/** A declared schema name or PostgreSQL schema identifier of the configuration, or none for every schema. */
-	readonly schema: Option.Option<string>
+	/** The configured schemas the draft applies to: the one `--schema` names, or every one (chosenSchemas). */
+	readonly schemas: Arr.NonEmptyReadonlyArray<ConfiguredSchema>
 	/** The draft's declared renames and drops (renames.ts), each the one chosen schema's. */
 	readonly declared: Declarations
 	/** What the run's phases are reported to (`--phases`), or silentPhases. */
@@ -230,37 +235,41 @@ const draftRefused =
 const refuseChoice = (fault: SchemaChoiceRefused["fault"]): Result.Result<never, CliError> =>
 	Result.fail(cliError(new SchemaChoiceRefused({ fault })))
 
-/** The configured schemas the command applies to. */
-const selectSchemas = (
+/**
+ * The configured schemas a drafting command line's request applies to (args.ts DraftRequest), read once as generate or
+ * draft-key starts (compile-commands.ts): the one `--schema` names, by its declared name or PostgreSQL schema
+ * identifier, or every one; refused (SchemaChoiceRefused) where `--schema` is given beside one configured schema or
+ * names none, or where several are configured and a custom folder or a declaration, each one schema's, names none.
+ */
+export const chosenSchemas = (
 	config: LoadedConfig,
-	options: Pick<GenerateOptions, "schema" | "mode" | "declared">
-): Result.Result<ReadonlyArray<ConfiguredSchema>, CliError> => {
+	request: DraftRequest
+): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> => {
 	const schemas = Arr.map(config.schemas, (s) => ({ declared: s.declared, ident: s.ident }))
-	if (Option.isSome(options.schema)) {
-		const named = options.schema.value
-		if (config.schemas.length === 1) {
-			return refuseChoice({ kind: "single" })
-		}
-		const found = Arr.filter(config.schemas, (s) => s.declared === named || s.ident === named)
-		if (found.length === 0) {
-			return refuseChoice({ kind: "unknown", named, schemas })
-		}
-		return Result.succeed(found)
-	}
-	if (config.schemas.length > 1) {
-		if (options.mode.kind === "custom") {
-			return refuseChoice({ kind: "unchosen", by: "custom", schemas })
-		}
-		if (
-			options.declared.renames.length > 0 ||
-			options.declared.drops.length > 0 ||
-			options.declared.writes.length > 0
-		) {
-			return refuseChoice({ kind: "unchosen", by: "declarations", schemas })
-		}
-	}
-	return Result.succeed(config.schemas)
+	const several = Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))
+	return Option.match(request.schema, {
+		onSome: (named) =>
+			several
+				? Arr.match(
+						Arr.filter(config.schemas, (s) => s.declared === named || s.ident === named),
+						{
+							onEmpty: () => refuseChoice({ kind: "unknown", named, schemas }),
+							onNonEmpty: (found) => Result.succeed(found)
+						}
+					)
+				: refuseChoice({ kind: "single" }),
+		onNone: () =>
+			several && request.mode.kind === "custom"
+				? refuseChoice({ kind: "unchosen", by: "custom", schemas })
+				: several && declares(request.declared)
+					? refuseChoice({ kind: "unchosen", by: "declarations", schemas })
+					: Result.succeed(config.schemas)
+	})
 }
+
+/** Whether a request declares a rename, a drop or a data step's write. */
+const declares = (declared: Declarations): boolean =>
+	declared.renames.length > 0 || declared.drops.length > 0 || declared.writes.length > 0
 
 /**
  * What a draft does to a schema's directory of one kind of login file: the file of each login, by its declared name,
@@ -1524,13 +1533,12 @@ export const generateMigrations = Effect.fn("generate")(function* (
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > {
-	const schemas = yield* Effect.fromResult(selectSchemas(config, options))
 	const listing = yield* listMigrations(config.migrations)
 	const abandoned = yield* abandonedSchemas(config, listing)
 	return yield* Effect.scoped(
 		Effect.gen(function* () {
 			const drafts: Array<StagedDraft> = []
-			for (const s of schemas) {
+			for (const s of options.schemas) {
 				const draft = yield* phasedEffect(
 					options.phases,
 					{ name: "schema", of: [s.declared] },

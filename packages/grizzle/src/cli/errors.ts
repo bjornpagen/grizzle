@@ -182,16 +182,21 @@ const schemaListText = (schemas: ReadonlyArray<SchemaNames>): string =>
 		", "
 	)
 
-/** The commands of the command line. */
-export type CommandName =
-	| "generate"
-	| "draft-key"
-	| "check"
-	| "migrate"
-	| "drift"
-	| "names"
-	| "roles"
-	| "uninstall"
+/**
+ * The commands of the command line, in the usage's order: the one list of them, which the parse reads a command line's
+ * first word against (args.ts parseArgs) and a refusal of any other word names.
+ */
+export const commandNames = [
+	"generate",
+	"draft-key",
+	"check",
+	"migrate",
+	"drift",
+	"names",
+	"roles",
+	"uninstall"
+] as const
+export type CommandName = (typeof commandNames)[number]
 
 /**
  * The flags of `grizzle generate`: its switches, the flags that take a value once, and the flags that take one each
@@ -207,6 +212,42 @@ export type SwitchFlag = (typeof generateFlags.switches)[number]
 export type ValuedFlag = (typeof generateFlags.valued)[number]
 export type RepeatedFlag = (typeof generateFlags.repeated)[number]
 type Flag = SwitchFlag | ValuedFlag
+
+/** The flags a command takes, each one of generate's: switches, flags that take a value once, and flags that take one each time. */
+interface Flags {
+	readonly switches: ReadonlyArray<SwitchFlag>
+	readonly valued: ReadonlyArray<ValuedFlag>
+	readonly repeated: ReadonlyArray<RepeatedFlag>
+}
+
+const noFlags: Flags = { switches: [], valued: [], repeated: [] }
+
+/**
+ * The flags each command takes, keyed by the command, which the parse admits (args.ts scan) and a refusal of any other
+ * option names: generate's, which draft-key takes exactly, as it digests the draft they ask for (draft-inputs.ts);
+ * `--phases` alone for check; and none for the commands that only read the committed files.
+ */
+export const commandFlags: { readonly [C in CommandName]: Flags } = {
+	generate: generateFlags,
+	"draft-key": generateFlags,
+	check: { switches: ["phases"], valued: [], repeated: [] },
+	migrate: noFlags,
+	drift: noFlags,
+	names: noFlags,
+	roles: noFlags,
+	uninstall: noFlags
+}
+
+/** The options `flags` spell, `--` before each: the switches, then the valued flags, then the repeated ones. */
+const optionsOf = (flags: Flags): ReadonlyArray<string> =>
+	Arr.map([...flags.switches, ...flags.valued, ...flags.repeated], (flag) => `--${flag}`)
+
+/** `words` as a sentence lists them: the one word, or the rest joined by commas and the last after "and". */
+const listText = (words: Arr.NonEmptyReadonlyArray<string>): string =>
+	Arr.match(Arr.initNonEmpty(words), {
+		onEmpty: () => Arr.headNonEmpty(words),
+		onNonEmpty: (rest) => `${Arr.join(rest, ", ")} and ${Arr.lastNonEmpty(words)}`
+	})
 
 /**
  * How a command line fails to parse: its command is none of them; a command is given no configuration file, or an
@@ -234,17 +275,22 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 		const fault = this.fault
 		switch (fault.kind) {
 			case "unknownCommand":
-				return `unknown command ${Formatter.format(fault.command)}; the commands are generate, check, migrate, drift and names`
+				return `unknown command ${Formatter.format(fault.command)}; the commands are ${listText(commandNames)}`
 			case "noConfig":
 				return `grizzle ${fault.command} needs the configuration file as its argument: grizzle ${fault.command} <config>`
-			case "unexpectedArgument":
-				return fault.command === "generate"
-					? `grizzle generate takes one argument, the configuration file, not also ${Formatter.format(fault.argument)}; name the migration with --name`
-					: `grizzle ${fault.command} takes one argument, the configuration file, not also ${Formatter.format(fault.argument)}`
+			case "unexpectedArgument": {
+				const refused = `grizzle ${fault.command} takes one argument, the configuration file, not also ${Formatter.format(fault.argument)}`
+				return Arr.contains(commandFlags[fault.command].valued, "name")
+					? `${refused}; name the migration with --name`
+					: refused
+			}
 			case "unknownOption":
-				return fault.command === "generate"
-					? `unknown option ${Formatter.format(fault.option)}; grizzle generate takes --custom, --name, --schema, --rename and --drop`
-					: `grizzle ${fault.command} takes no option, not ${Formatter.format(fault.option)}`
+				return Arr.match(optionsOf(commandFlags[fault.command]), {
+					onEmpty: () =>
+						`grizzle ${fault.command} takes no option, not ${Formatter.format(fault.option)}`,
+					onNonEmpty: (options) =>
+						`unknown option ${Formatter.format(fault.option)}; grizzle ${fault.command} takes ${listText(options)}`
+				})
 			case "repeatedFlag":
 				return `--${fault.flag} is given twice`
 			case "flagWithoutValue":

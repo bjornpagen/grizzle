@@ -138,8 +138,8 @@ export const everyPhaseIsReportedAtItsStartAndEndInOrderAndTheFlagChangesNothing
 			},
 			{
 				file: "packages/grizzle/src/cli/args.ts",
-				original: '\t\t\tcommand: { kind: command },\n\t\t\tphases: scanned.switches.has("phases")',
-				replacement: "\t\t\tcommand: { kind: command },\n\t\t\tphases: false",
+				original: "\t\tcommand: { kind: command },\n\t\tphases: scanned.switches.phases",
+				replacement: "\t\tcommand: { kind: command },\n\t\tphases: false",
 				why: "check accepts --phases and reports nothing; every case fails on check's lines."
 			}
 		]
