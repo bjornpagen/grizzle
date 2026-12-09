@@ -10,11 +10,15 @@
  * The box, extracted: UPDATE app.w AS t SET c_a = <value> WHERE t.c_id = $1, W's c_g generated as app.f(c_a), c_h as
  * app.f2(c_a, c_b) and c_i a copy of c_a, the value $2, t.c_b, a value bound to nothing, or c_a kept with c_b assigned
  * $2: 4 cases. And compiled, as generate compiles it: R(b, p, h = p) keyed (b) in a unit at b, h contained in T(x) under
- * a unit at x, one role putting R by a rule that reads it at :b, its p :p: 1 case.
+ * a unit at x, one role putting R by a rule that reads it at :b, its p :p: 1 case. And its digest: R's p a text, h its
+SHA-256 (Crypto.sha256), T's x a digest, R put so or inserted at :b and :p: 1 case.
  *
  * Oracle: a model: W's write sets each column it assigns as it assigns it, and each generated column its assignments
  * change at that column's generation over its inputs, each assigned or kept by the row the update finds, none where an
- * input binds nothing, a copy's as its input's binding; and the put borrows T's unit shared at :p, faulting nothing.
+ * input binds nothing, a copy's as its input's binding; and the put borrows T's unit shared at :p, faulting nothing; and
+the digest's put faults as the insert of the row it makes does: a computed binding keys no unit (analysis/isolation/
+borrows.ts), so both are refused at compile, the same law at the same occurrence, the update no longer borrowing at
+the found row's old digest.
  *
  * Features: each value, and the put.
  */
@@ -36,7 +40,8 @@ import {
 	memberFacts
 } from "#compiler/program/isolation/extract.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { generated, int4 } from "#compiler/public/fields.ts"
+import { Crypto } from "#compiler/public/compute.ts"
+import { generated, int4, sha256 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
 import {
 	contained,
@@ -48,6 +53,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { Assignment, Expr, QualifiedFunctionRef, Update } from "#compiler/sql/ast.ts"
 import {
@@ -70,7 +76,10 @@ type Value =
 	| "c_a assigned a value bound to nothing"
 	| "c_b assigned a parameter"
 
-type Feature = Value | "a put of a generated field's input"
+type Feature =
+	| Value
+	| "a put of a generated field's input"
+	| "a put of a digest's input beside its insert"
 
 const values = [
 	"c_a assigned a parameter",
@@ -252,6 +261,54 @@ const putLogin = () => {
 	return login(S, "app", [admin, writer], { workload: [workload(writer, { act })] })
 }
 
+/** A text of no bound: R's p, which the digest keys by. */
+const Path = str.regex("^.*$", "su")
+
+/**
+ * The digest: R(b, p, h = sha256(p)) keyed (b), in a unit at b, h contained in T(x) under a unit at x, both mutable,
+ * one role putting R by the rule `putLogin`'s does, or inserting a row at :b and :p.
+ */
+const digestLogin = (form: "put" | "insert") => {
+	const T = relation("T", { x: sha256 }, ["x"])
+	const R = relation.generated("R", { b: int4, p: Path }, ["b"], (row) => ({
+		h: generated(sha256, Crypto.sha256(row.p))
+	}))
+	const S = schema(
+		"RegeneratedSets",
+		[T, R],
+		[
+			contained(on(R, "h"), on(T, "x")),
+			unit("Ts", { x: sha256 }),
+			unit("Bs", { b: int4 }),
+			mutable(T),
+			mutable(R)
+		]
+	)
+	const admin = role(S, "admin", { T }, { write: ["T"] })
+	const writer = role(S, "writer", { R, T }, { write: ["R"] })
+	const act =
+		form === "put"
+			? ChangeSet.empty(writer).put(
+					writer.relations.R,
+					query(writer).rule((r) =>
+						r
+							.match(R, { b: r.param("b", int4) })
+							.find({ b: r.param("b", int4), p: r.param("p", Path) })
+					)
+				)
+			: ChangeSet.empty(writer).insert(
+					writer.relations.R,
+					query(writer).rule((r) => r.find({ b: r.param("b", int4), p: r.param("p", Path) }))
+				)
+	return login(S, "app", [admin, writer], { workload: [workload(writer, { act })] })
+}
+
+/** The writer's faults of a login's members. */
+const writerFaults = (l: ReturnType<typeof digestLogin>) => {
+	const writers = Arr.filter(compiledMembers(changeLogin(l)), (m) => m.role === "writer")
+	return Arr.flatMap(writers, ({ entry }) => entry.compiled.locks.faults)
+}
+
 /** A borrow as the comparison reads it: its unit, its mode and each bound site's keys' fields with what binds them. */
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.kind} ${b.mode} ${Arr.join(
@@ -275,26 +332,41 @@ const borrowText = (b: Borrow): string =>
 		";"
 	)}`
 
-type Drawn = { readonly kind: "extracted"; readonly value: Value } | { readonly kind: "compiled" }
+type Drawn =
+	| { readonly kind: "extracted"; readonly value: Value }
+	| { readonly kind: "compiled" }
+	| { readonly kind: "digest" }
 
 const drawnGen: Gen<Drawn> = (source) =>
 	source.draw(
 		element<Drawn>([
 			...Arr.map(values, (value): Drawn => ({ kind: "extracted", value })),
-			{ kind: "compiled" }
+			{ kind: "compiled" },
+			{ kind: "digest" }
 		])
 	)
 
 /** An update's write sets each generated column its assignments change at its generation over the row it makes. */
 export const anUpdatesWriteSetsEachGeneratedColumnItsAssignmentsChangeAtItsGenerationOverTheRowItMakes =
 	property.exhaust(finite(drawnGen), {
-		box: "UPDATE app.w AS t SET c_a = $2 | t.c_b | $2 + 1, or c_b = $2, WHERE t.c_id = $1, c_g = app.f(c_a), c_h = app.f2(c_a, c_b), c_i = c_a; and a put of R(b, p, h = p) at :b, h contained in T",
+		box: "UPDATE app.w AS t SET c_a = $2 | t.c_b | $2 + 1, or c_b = $2, WHERE t.c_id = $1, c_g = app.f(c_a), c_h = app.f2(c_a, c_b), c_i = c_a; and a put of R(b, p, h = p) at :b, h contained in T; and h = sha256(p), put or inserted",
 		needs: {},
-		situations: [...values, "a put of a generated field's input"] satisfies ReadonlyArray<
-			Reached<Feature>
-		>,
+		situations: [
+			...values,
+			"a put of a generated field's input",
+			"a put of a digest's input beside its insert"
+		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawn: Drawn) =>
 			Effect.sync(() => {
+				if (drawn.kind === "digest") {
+					c.note("a put of a digest's input beside its insert")
+					assert.deepEqual(
+						writerFaults(digestLogin("put")),
+						writerFaults(digestLogin("insert")),
+						"the digest's put faults as its insert does"
+					)
+					return
+				}
 				if (drawn.kind === "compiled") {
 					c.note("a put of a generated field's input")
 					const writers = Arr.filter(
@@ -349,7 +421,7 @@ export const anUpdatesWriteSetsEachGeneratedColumnItsAssignmentsChangeAtItsGener
 				original:
 					"\t\t\t\t...regenerated.map(\n\t\t\t\t\t(g) => [g.column, regeneratedBinding(g, assigned, target, scope)] as const\n\t\t\t\t)\n",
 				replacement: "",
-				why: "An update's write states no generated column its assignments change, as before: the row it makes keeps the found row's h, the put borrows T at the h a lookup of R at :b finds, and every extracted case but the one bound to nothing fails."
+				why: "An update's write states no generated column its assignments change, as before: the row it makes keeps the found row's h, the put borrows T at the h a lookup of R at :b finds, and every extracted case but the one bound to nothing fails, and the digest's put borrows T at the old digest, faulting nothing where its insert faults `law`."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
