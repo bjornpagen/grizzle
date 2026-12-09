@@ -217,7 +217,8 @@ const unnested = (array: Expr, alias: string): FromSource => ({
 	call: call("unnest", [array]),
 	alias,
 	columns: { kind: "named", names: [], ordinality: false },
-	lateral: false
+	lateral: false,
+	rows: "operand"
 })
 
 /**
@@ -404,7 +405,8 @@ export const loggedRows = (
 				call: call("unnest", [col("r2", side.delta.name)]),
 				alias: "r3",
 				columns: { kind: "named", names: [], ordinality: false },
-				lateral: true
+				lateral: true,
+				rows: "operand"
 			}
 		],
 		and([eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))]),
@@ -1041,7 +1043,8 @@ const fromArray = (
 		names: of.delta.columns.map((_, at) => `c${at + 1}`),
 		ordinality: false
 	},
-	lateral: false
+	lateral: false,
+	rows: "operand"
 })
 
 /** `source` as a read of a delta `selections` holds (`HeldRead`), none where it reads none. */

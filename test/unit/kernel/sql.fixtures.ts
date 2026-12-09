@@ -792,7 +792,8 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 			]),
 			alias: "r2",
 			columns: { kind: "named", names: [], ordinality: false },
-			lateral: false
+			lateral: false,
+			rows: "operand"
 		}
 	]),
 	"arrays of no column": deleteTag(undefined, [

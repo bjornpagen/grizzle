@@ -91,8 +91,9 @@ export const travellingArray = (definition: ColumnDef): TypeRef => {
 /**
  * The rows of the carrier `carrier`, whose columns are `columns`, as a statement reads them under `alias`: each
  * column's setting read as an array of its type, the arrays unnested in lockstep, one row per index, each column under
- * its own name; of a carrier of no column, one row of no column per row its count holds. The one way a statement reads
- * a carrier.
+ * its own name; of a carrier of no column, one row of no column per row its count holds, a set, since every fill of a
+ * carrier is one (write/carriers/carriers.ts memberRows) and a set of no column holds one row at most. The one way a
+ * statement reads a carrier.
  */
 export const carrierReading = (
 	carrier: CarrierName,
@@ -108,7 +109,8 @@ export const carrierReading = (
 			]),
 			alias,
 			columns: { kind: "named", names: [], ordinality: false },
-			lateral: false
+			lateral: false,
+			rows: "set"
 		}
 	}
 	return arrays(

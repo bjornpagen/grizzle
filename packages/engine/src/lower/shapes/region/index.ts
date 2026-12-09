@@ -91,6 +91,8 @@ import {
 	conjunction,
 	core,
 	cteRefAs,
+	definedCte,
+	definedRefAs,
 	derived,
 	distinctCore,
 	keyedRead,
@@ -1400,22 +1402,25 @@ const chainedSelect = (
 			const carried = from.flatMap((f) =>
 				f.columns.map((c) => ({ alias: f.alias, column: c, as: cx.supply.column(origin) }))
 			)
+			const heldQuery = operandSelect(
+				withAmong(
+					keyedRead(
+						carried.map((c) => target(col(c.alias, c.column))),
+						from.map((f) => renameItem(f.item)),
+						conjunction(pending.map(rename))
+					),
+					pendingAmong.map((a) => amongColumnsMapped(a, rename))
+				)
+			)
+			const heldCte = definedCte(
+				held,
+				carried.map((c) => c.as),
+				heldQuery
+			)
 			keySet.holding.ctes.add({
 				name: held,
 				materialized: "MATERIALIZED",
-				query: namedQuery(
-					operandSelect(
-						withAmong(
-							keyedRead(
-								carried.map((c) => target(col(c.alias, c.column))),
-								from.map((f) => renameItem(f.item)),
-								conjunction(pending.map(rename))
-							),
-							pendingAmong.map((a) => amongColumnsMapped(a, rename))
-						)
-					),
-					carried.map((c) => c.as)
-				)
+				query: namedQuery(heldQuery, heldCte.columns)
 			})
 			/** Each carried column's new place, and every column read through one before it moved on with it. */
 			const moved = new TupleMap<readonly [string, string], readonly [string, string]>()
@@ -1463,7 +1468,7 @@ const chainedSelect = (
 					keySet.keys.map((k) => k.as)
 				)
 			})
-			from = [{ item: cteRefAs(held, alias), alias, columns: carried.map((c) => c.as) }]
+			from = [{ item: definedRefAs(heldCte, alias), alias, columns: heldCte.columns }]
 			pending = []
 			pendingAmong = []
 		}

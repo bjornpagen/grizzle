@@ -218,7 +218,8 @@ export const headStampsCte = (
 							),
 							alias: stamped,
 							columns: { kind: "named", names: [], ordinality: false },
-							lateral: true
+							lateral: true,
+							rows: "operand"
 						}
 					],
 					undefined

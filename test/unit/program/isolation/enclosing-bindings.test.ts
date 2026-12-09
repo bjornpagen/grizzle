@@ -190,7 +190,8 @@ const DRIVERS: ReadonlyArray<Driver> = [
 			call: call("generate_series", [lit.int(1, types.integer), lit.int(2, types.integer)]),
 			alias: "g",
 			columns: { kind: "named", names: ["v"], ordinality: false },
-			lateral: false
+			lateral: false,
+			rows: "operand"
 		},
 		bound: { kind: "own", alias: "d", column: "x", rows: "many" }
 	}

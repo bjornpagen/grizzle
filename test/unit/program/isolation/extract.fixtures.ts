@@ -1615,7 +1615,8 @@ const fromSource = (
 						call: call("generate_series", [lit.int(1, types.integer), lit.int(2, types.integer)]),
 						alias: p.alias,
 						columns: { kind: "named", names: [OWN_COLUMN], ordinality: false },
-						lateral: false
+						lateral: false,
+						rows: "operand"
 					}
 				case "context":
 					return {

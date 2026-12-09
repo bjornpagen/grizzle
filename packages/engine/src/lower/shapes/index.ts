@@ -947,7 +947,7 @@ export class OptimizedDelivery<
 	 * its WITH, defined here, after every CTE `query` reads, which a part and every part under it read in place of
 	 * computing them again. Its name and columns.
 	 */
-	#hold(query: OperandSelect, width: number, origin: NameOrigin): Omit<DefinedCte, "set"> {
+	#hold(query: OperandSelect, width: number, origin: NameOrigin): Omit<DefinedCte, "rows"> {
 		const name = this.cx.relationAlias(origin)
 		const columns = this.cx.supply.columns(Array.from({ length: width }, () => origin))
 		this.state.log.ctes.add({
@@ -995,7 +995,7 @@ export class OptimizedDelivery<
 	/** The rows `query` delivers, `width` columns, held once (`#hold`). */
 	#held(query: OperandSelect, width: number, origin: NameOrigin): HeldRows {
 		const held = this.#hold(query, width, origin)
-		return { rows: () => cteRead(this.cx.relationAlias(origin), { ...held, set: true }) }
+		return { rows: () => cteRead(this.cx.relationAlias(origin), { ...held, rows: "set" }) }
 	}
 
 	/**
@@ -1011,12 +1011,12 @@ export class OptimizedDelivery<
 	): HeldPairs {
 		const held = this.#hold(query, keyWidth + childWidth, origin)
 		return {
-			rows: () => cteRead(this.cx.relationAlias(origin), { ...held, set: true }),
+			rows: () => cteRead(this.cx.relationAlias(origin), { ...held, rows: "set" }),
 			children: () =>
 				cteRead(this.cx.relationAlias(origin), {
 					name: held.name,
 					columns: held.columns.slice(keyWidth),
-					set: fixed !== undefined
+					rows: fixed === undefined ? "operand" : "set"
 				})
 		}
 	}

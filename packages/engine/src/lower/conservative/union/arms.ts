@@ -11,8 +11,7 @@ import {
 	columnIn,
 	type Env,
 	type InputSource,
-	type LowerContext,
-	readsSet
+	type LowerContext
 } from "#compiler/lower/conservative/context.ts"
 import { deliveredOver, installedColumns } from "#compiler/lower/conservative/delivered-types.ts"
 import type { Expr, Select, SelectCore, Target } from "#compiler/sql/ast.ts"
@@ -20,6 +19,7 @@ import {
 	cast,
 	core,
 	provedCore,
+	readsSet,
 	sameTypeRef,
 	select,
 	setBodyOf,

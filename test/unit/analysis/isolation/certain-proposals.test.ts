@@ -194,7 +194,8 @@ const seriesRows: FromItem = {
 	call: series,
 	alias: "g",
 	columns: { kind: "named", names: ["x"], ordinality: false },
-	lateral: false
+	lateral: false,
+	rows: "operand"
 }
 
 /** The insert of `source` into app.w. */

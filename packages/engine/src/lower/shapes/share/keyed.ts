@@ -97,8 +97,9 @@ import {
 	conjunction,
 	core,
 	cteRead,
-	cteRefAs,
 	type DefinedCte,
+	definedCte,
+	definedRefAs,
 	derived,
 	firstNonNull,
 	keyedRead,
@@ -520,7 +521,7 @@ export class KeyedLowering {
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(targets.map(() => origin))
 		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
-		const cte = { name, columns, set: isSetQuery(query) }
+		const cte = definedCte(name, columns, query)
 		carriers.set(driving, { kind: "defined", cte })
 		return cte
 	}
@@ -606,7 +607,7 @@ export class KeyedLowering {
 		}
 		const alias = scope.statement.relationAlias(origin)
 		return {
-			item: cteRefAs(cte.name, alias),
+			item: definedRefAs(cte, alias),
 			alias,
 			named: keys.columns.map((name, i) => ({
 				name,
@@ -649,7 +650,7 @@ export class KeyedLowering {
 				return {
 					name: cte.name,
 					columns,
-					set: true
+					rows: "set"
 				}
 			}
 		}
@@ -661,7 +662,7 @@ export class KeyedLowering {
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(keys.columns.map(() => origin))
 		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
-		return { name, columns, set: true }
+		return { name, columns, rows: "set" }
 	}
 
 	/** A key set's one source's rows (#keySetCte), each key once: as they are where they prove its keys (#sourceKeys). */

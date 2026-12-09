@@ -2349,7 +2349,8 @@ const gatedBinding = (
 								call: call("unnest", [b.value]),
 								alias: elements,
 								columns: { kind: "named", names: ["e"], ordinality: false },
-								lateral: false
+								lateral: false,
+								rows: "operand"
 							}
 						],
 						gate(element)
@@ -6714,7 +6715,7 @@ class Binder {
 				const name = here.ctes.get(source.name)
 				return name === undefined
 					? defect(`a CTE ${source.name} a WITH in reach binds`)
-					: rows({ kind: "cte", name, alias }, "set")
+					: rows({ ...source, name, alias }, "set")
 			}
 			case "probe":
 				return this.statedProbe(source, here, alias, step())

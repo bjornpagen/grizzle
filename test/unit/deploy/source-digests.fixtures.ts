@@ -141,7 +141,8 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 										call: reader("__reader_news_instance"),
 										alias: "r1956",
 										columns: { kind: "named", names: ["c12"], ordinality: false },
-										lateral: false
+										lateral: false,
+										rows: "operand"
 									}
 								],
 								undefined

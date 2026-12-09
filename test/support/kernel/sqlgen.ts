@@ -1064,7 +1064,8 @@ const unitFunctionEntry = (d: Draw): Entry => {
 		call: call("range_minus_multi", [int4Range(), int4Range()]),
 		alias,
 		columns: { kind: "named", names: [], ordinality: false },
-		lateral: false
+		lateral: false,
+		rows: "operand"
 	}
 	return { items: [pieces], rels: [{ alias, columns: [] }] }
 }

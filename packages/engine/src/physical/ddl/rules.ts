@@ -1953,7 +1953,8 @@ export const addRules = (
 									call: call("unnest", [{ kind: "plVar", name: takenVariable.name }]),
 									alias: "r1",
 									columns: { kind: "named", names: [], ordinality: false },
-									lateral: false
+									lateral: false,
+									rows: "operand"
 								}
 							],
 							gt(col("r1", count), lit.int(0, types.bigint))
@@ -2375,7 +2376,8 @@ export const addRules = (
 							call: call("unnest", [{ kind: "plVar", name: selection.variable }]),
 							alias: "r2",
 							columns: { kind: "named", names: [], ordinality: false },
-							lateral: false
+							lateral: false,
+							rows: "operand"
 						}
 					],
 					and(mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), col("r2", c))))
@@ -3205,7 +3207,8 @@ export const addRules = (
 											call: call("unnest", [variable(judgeNames.due)]),
 											alias: "r1",
 											columns: { kind: "named", names: ["c1"], ordinality: false },
-											lateral: false
+											lateral: false,
+											rows: "operand"
 										}
 									],
 									and([
@@ -3272,7 +3275,8 @@ export const addRules = (
 								call: call("unnest", [variable(judgeNames.tids)]),
 								alias: walkedAlias,
 								columns: { kind: "named", names: ["c1"], ordinality: false },
-								lateral: false
+								lateral: false,
+								rows: "operand"
 							},
 							{ kind: "table", table: log.table, alias: rowAlias },
 							{
@@ -3280,7 +3284,8 @@ export const addRules = (
 								call: call("unnest", [col(rowAlias, judgeLogColumns.locks)]),
 								alias: idAlias,
 								columns: { kind: "named", names: ["c1"], ordinality: false },
-								lateral: true
+								lateral: true,
+								rows: "operand"
 							}
 						],
 						where: eq(col(rowAlias, "ctid"), col(walkedAlias, "c1")),
@@ -3729,7 +3734,7 @@ const walked = (
 									"keyed",
 									row("r4"),
 									[
-										{ kind: "cte", name: "r1", alias: "r3" },
+										{ kind: "cte", name: "r1", alias: "r3", rows: "operand" },
 										{ kind: "table", table: log.table, alias: "r4" }
 									],
 									and([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])
@@ -3758,7 +3763,7 @@ const walked = (
 					alias: undefined
 				}
 			],
-			[{ kind: "cte", name: "r1", alias: "r5" }],
+			[{ kind: "cte", name: "r1", alias: "r5", rows: "operand" }],
 			undefined
 		),
 		orderBy: [],
@@ -3817,7 +3822,8 @@ const walked = (
 										call: call("unnest", [variable(into.tags)]),
 										alias: "r1",
 										columns: { kind: "named", names: ["c1"], ordinality: false },
-										lateral: false
+										lateral: false,
+										rows: "operand"
 									}
 								],
 								undefined
@@ -3857,7 +3863,8 @@ const claimDeleted = (log: JudgeLog): PlStatement => ({
 				]),
 				alias: "r2",
 				columns: { kind: "named", names: ["c1"], ordinality: false },
-				lateral: false
+				lateral: false,
+				rows: "operand"
 			}
 		],
 		where: eq(col("r1", "ctid"), col("r2", "c1")),
@@ -3958,7 +3965,8 @@ const logged = (
 			call: call("unnest", [variable(side.delta.name)]),
 			alias: "r1",
 			columns: { kind: "named", names: [], ordinality: false },
-			lateral: false
+			lateral: false,
+			rows: "operand"
 		})
 		const arm = (side: JudgedSide): SetOperand =>
 			core([targetAs(lockOf("r1"), "c1")], [from(side)], undefined)

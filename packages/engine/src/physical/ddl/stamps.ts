@@ -379,7 +379,8 @@ const stampFunction = (
 								call: call("unnest", [argument(first)]),
 								alias: unnested,
 								columns: { kind: "named", names: [element, position], ordinality: true },
-								lateral: false
+								lateral: false,
+								rows: "operand"
 							}
 						],
 						undefined

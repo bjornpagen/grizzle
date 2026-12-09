@@ -104,7 +104,8 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 										]),
 										alias: "r1",
 										columns: { kind: "named", names: ["c1"], ordinality: false },
-										lateral: false
+										lateral: false,
+										rows: "operand"
 									}
 								],
 								undefined

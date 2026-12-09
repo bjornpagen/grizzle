@@ -52,6 +52,7 @@ import type {
 	SetCore,
 	SetOperand,
 	SetOperation,
+	SourceRows,
 	Target,
 	ValuePlaceholder,
 	WindowSpec
@@ -785,10 +786,21 @@ export const table = (schema: string, name: string, alias: string): FromSource =
 	alias
 })
 
-export const cteRef = (name: string): FromSource => ({ kind: "cte", name, alias: undefined })
+/** A CTE under its own name, its rows unproven: rows that may repeat (definedRefAs reads one as its definition states). */
+export const cteRef = (name: string): FromSource => ({
+	kind: "cte",
+	name,
+	alias: undefined,
+	rows: "operand"
+})
 
-/** A CTE under a fresh alias. */
-export const cteRefAs = (name: string, alias: string): FromSource => ({ kind: "cte", name, alias })
+/** A CTE under a fresh alias, its rows unproven (cteRef). */
+export const cteRefAs = (name: string, alias: string): FromSource => ({
+	kind: "cte",
+	name,
+	alias,
+	rows: "operand"
+})
 
 /**
  * A derived table, (SELECT ...) AS "alias"(columns), LATERAL or not (sql/ast.ts Lateral): its columns are `query`'s
@@ -1219,7 +1231,7 @@ export const continued = (
 }
 
 /** Whether a FROM source's rows are a set: a derived table's whose query is one, and every other source's. */
-const readsSet = (source: FromSource): boolean =>
+export const readsSet = (source: FromSource): boolean =>
 	source.kind !== "derived" || isSetQuery(source.query)
 
 /** Whether every source of FROM items reads a set, a join chain's each. */
@@ -1257,12 +1269,27 @@ export const keyedSet = (
 	return provedCore("keyed", targets, from, where)
 }
 
-/** A CTE a statement defines once and reads by name: its columns, and whether its rows are a set. */
+/** A CTE a statement defines once and reads by name: its columns, and its rows, a set where its query's are (definedCte). */
 export interface DefinedCte {
 	readonly name: string
 	readonly columns: ReadonlyArray<string>
-	readonly set: boolean
+	readonly rows: SourceRows
 }
+
+/** The CTE `name` of `columns` defined as `query`: its rows a set where the query's are (sql/ast.ts isSetQuery). */
+export const definedCte = (
+	name: string,
+	columns: ReadonlyArray<string>,
+	query: OperandSelect
+): DefinedCte => ({ name, columns, rows: isSetQuery(query) ? "set" : "operand" })
+
+/** The CTE `defined` under a fresh alias, its rows as its definition states them. */
+export const definedRefAs = (defined: DefinedCte, alias: string): FromSource => ({
+	kind: "cte",
+	name: defined.name,
+	alias,
+	rows: defined.rows
+})
 
 /**
  * Every column of the CTE `defined`, read under `alias`: a set, keyed by its whole heading, when the CTE's rows are one,
@@ -1270,10 +1297,13 @@ export interface DefinedCte {
  */
 export const cteRead = (alias: string, defined: DefinedCte): OperandSelect => {
 	const targets = defined.columns.map((c) => target(col(alias, c)))
-	const from = [cteRefAs(defined.name, alias)]
-	return defined.set
-		? select(provedCore("keyed", targets, from, undefined))
-		: operandSelect(core(targets, from, undefined))
+	const from = [definedRefAs(defined, alias)]
+	switch (defined.rows) {
+		case "set":
+			return select(provedCore("keyed", targets, from, undefined))
+		case "operand":
+			return operandSelect(core(targets, from, undefined))
+	}
 }
 
 /** Two or more arms combined by the set-making `op`, left to right: a set whatever its arms repeat. */

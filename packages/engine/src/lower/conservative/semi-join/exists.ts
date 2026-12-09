@@ -43,6 +43,7 @@ import {
 	conjunction,
 	cteRefAs,
 	type DefinedCte,
+	definedRefAs,
 	derived,
 	distinctCore,
 	exists,
@@ -388,7 +389,7 @@ const heldRead = (
 		name,
 		column: defined(cte.columns[at], "a column of a held CTE for each of its heading's")
 	}))
-	return { item: cteRefAs(cte.name, alias), alias, map: namedMap(alias, named) }
+	return { item: definedRefAs(cte, alias), alias, map: namedMap(alias, named) }
 }
 
 /**

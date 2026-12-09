@@ -77,7 +77,6 @@ import {
 	type Expr,
 	type FromItem,
 	type FromSource,
-	isSetQuery,
 	type Lateral,
 	type OperandSelect,
 	type Select,
@@ -95,6 +94,7 @@ import {
 	cteRead,
 	cteRefAs,
 	type DefinedCte,
+	definedCte,
 	derived,
 	distinctCore,
 	keyedRead,
@@ -103,6 +103,7 @@ import {
 	operandUnionAll,
 	positionalValue,
 	provedSelect,
+	readsSet,
 	sameTypeRef,
 	select,
 	setBodyOf,
@@ -936,7 +937,7 @@ export const definedAtFirstUse = <K>(
 		[...outputNames(cx.narrowing.heading(node)), ...carried].map(() => origin)
 	)
 	table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
-	const cte = { name, columns, set: isSetQuery(query) }
+	const cte = definedCte(name, columns, query)
 	table.defined.set(key, cte)
 	return cte
 }
@@ -2121,13 +2122,6 @@ export const factSetSelect = (
 	map: ColumnMap,
 	from: ReadonlyArray<FromItem>
 ): Select => select(factSetCore(headingFacts(heading, map), from, undefined))
-
-/**
- * Whether a source's rows are a set: a derived table whose query is one (sql/ast.ts isSetQuery), deduplicated or a
- * core under its proof, as every node a lowering deduplicates or proves is, or any other source.
- */
-export const readsSet = (source: FromSource): boolean =>
-	source.kind !== "derived" || isSetQuery(source.query)
 
 /**
  * The rows of `node` over the sources `from` where `where` holds, delivered by `targets`, which hold every column of

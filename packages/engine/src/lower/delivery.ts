@@ -231,7 +231,8 @@ export const deliveredRows = (
 		call: call("generate_series", [lit.int(0, types.integer), last]),
 		alias: g,
 		columns: { kind: "named", names: [i], ordinality: false },
-		lateral: true
+		lateral: true,
+		rows: "set"
 	}
 	return {
 		kind: "select",

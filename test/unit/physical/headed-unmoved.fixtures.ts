@@ -119,7 +119,10 @@ const statementOf = (w: Where): OperandSelect =>
 	operandSelect(
 		core(
 			[targetAs(col("r1", "c1"), "c1")],
-			[{ kind: "cte", name: deltaName, alias: "r1" }, table("headed_unmoved", "s", "r2")],
+			[
+				{ kind: "cte", name: deltaName, alias: "r1", rows: "operand" },
+				table("headed_unmoved", "s", "r2")
+			],
 			exprOf(w)
 		)
 	)

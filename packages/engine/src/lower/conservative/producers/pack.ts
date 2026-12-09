@@ -108,7 +108,8 @@ export const packQuery = (
 		call: call("unnest", [col(groupAlias, groupCoverageColumn)]),
 		alias: componentAlias,
 		columns: { kind: "named", names: [component], ordinality: false },
-		lateral: true
+		lateral: true,
+		rows: "set"
 	}
 	return producedQuery(
 		form.produced,

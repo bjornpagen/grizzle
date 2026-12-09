@@ -937,7 +937,17 @@ export type FromSource =
 			readonly columns: NonEmptyReadonlyArray<DrivenColumn>
 			readonly alias: string
 	  }
-	| { readonly kind: "cte"; readonly name: string; readonly alias: string | undefined }
+	| {
+			/**
+			 * A CTE of its statement read by its name, under `alias` or its own name: its rows a set (`set`) where its
+			 * definition's query is one, as the read of a defined CTE states (sql/build.ts definedRefAs), and otherwise, or
+			 * where its reader states nothing of them, rows that may repeat (`operand`, sql/build.ts cteRefAs).
+			 */
+			readonly kind: "cte"
+			readonly name: string
+			readonly alias: string | undefined
+			readonly rows: SourceRows
+	  }
 	| {
 			/**
 			 * A transition table of the statement trigger whose function reads it (CreateTransitionTrigger): the rows the
@@ -960,12 +970,18 @@ export type FromSource =
 			readonly lateral: Lateral
 	  }
 	| {
-			/** A function's rows, its columns as the call names or defines them (FunctionColumns). */
+			/**
+			 * A function's rows, its columns as the call names or defines them (FunctionColumns): a set (`set`) where its
+			 * builder proves no two of them equal (a call of one row or none, rows WITH ORDINALITY numbers, a series of
+			 * distinct values, a multirange's ranges), and otherwise rows that may repeat (`operand`), an array's elements
+			 * among them.
+			 */
 			readonly kind: "function"
 			readonly call: Call
 			readonly alias: string
 			readonly columns: FunctionColumns
 			readonly lateral: boolean
+			readonly rows: SourceRows
 	  }
 	| {
 			/**
@@ -993,6 +1009,13 @@ export type FromSource =
 			readonly columns: NonEmptyReadonlyArray<string>
 	  }
 	| ContextSource
+
+/**
+ * What a FROM source states of its rows where nothing else in it shows it, a CTE's and a function's: `set`, no two of
+ * them equal, or `operand`, rows that may repeat, as a core's `operand` (CoreProjection), which a keyed read over the
+ * source is no set of (sql/build.ts keyedRead).
+ */
+export type SourceRows = "set" | "operand"
 
 /**
  * The columns of a function's rows as its FROM item states them: `named`, the column alias list of a function whose

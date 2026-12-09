@@ -182,7 +182,8 @@ const adviceLoaded = (alias: string): Expr =>
 						names: loadedModuleColumns.map((_, at) => `c${at + 1}`),
 						ordinality: false
 					},
-					lateral: false
+					lateral: false,
+					rows: "operand"
 				}
 			],
 			eq(col(alias, "c1"), lit.text(planAdviceModule, types.text))

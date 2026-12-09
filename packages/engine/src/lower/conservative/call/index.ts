@@ -47,7 +47,15 @@ import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { collapsedText } from "#compiler/lower/conservative/expr/ops.ts"
 import { provedEmpty } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { srcsetCandidateRegex } from "#compiler/scalar/regex/srcset.ts"
-import type { Call, Cte, Expr, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
+import type {
+	Call,
+	Cte,
+	Expr,
+	FromSource,
+	OperandSelect,
+	Select,
+	SourceRows
+} from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
 	binary,
@@ -56,7 +64,9 @@ import {
 	col,
 	composite,
 	conjunction,
-	cteRefAs,
+	type DefinedCte,
+	definedCte,
+	definedRefAs,
 	derived,
 	eq,
 	keyedSet,
@@ -75,7 +85,8 @@ const originOf = (node: NodeOf<"Call">) => ({ kind: "node", node: node.id }) as 
 /**
  * A declared function's call at its arguments, as its FROM item, `<level>.<function>(<args>) AS <alias>(<columns>)`,
  * `count` fresh columns renaming its result's columns positionally, a row's attributes or a set's columns in its row
- * type's order.
+ * type's order; `itemRows` what its rows are, a set where it returns one row, a row's, and rows that may repeat where
+ * it returns a set's, which nothing proves it returns each once.
  *
  * Each argument is passed in the function's parameters' order, its arguments' names' code point order: a value cast to
  * its declared type's base, the type the function takes it at; rows as the array of the heading's row type
@@ -91,6 +102,7 @@ const calledItem = (
 	node: NodeOf<"Call">,
 	name: string,
 	count: number,
+	itemRows: SourceRows,
 	cx: LowerContext,
 	env: Env
 ): { readonly item: FromSource; readonly columns: ReadonlyArray<Expr> } => {
@@ -126,7 +138,8 @@ const calledItem = (
 			call: qualifiedCall(fn.ref, args),
 			alias,
 			columns: { kind: "named", names: columns, ordinality: false },
-			lateral: false
+			lateral: false,
+			rows: itemRows
 		},
 		columns: columns.map((c) => col(alias, c))
 	}
@@ -206,7 +219,7 @@ const lowerDeclared = (
 	env: Env
 ): OperandSelect => {
 	return cx.evaluationOf(node, env, () => {
-		const { item, columns } = calledItem(node, called.name, node.heading.length, cx, env)
+		const { item, columns } = calledItem(node, called.name, node.heading.length, "operand", cx, env)
 		if (!isNonEmpty(columns)) {
 			defect("a call's heading, its result's fields, of at least one field")
 		}
@@ -239,7 +252,7 @@ const evaluationOf = (
 	readonly attributes: NonEmptyReadonlyArray<Expr>
 	readonly check: Expr
 } => {
-	const { item, columns } = calledItem(node, called.name, called.row.length, cx, env)
+	const { item, columns } = calledItem(node, called.name, called.row.length, "set", cx, env)
 	if (!isNonEmpty(columns)) {
 		defect(`the row of ${called.name}, of at least one field`)
 	}
@@ -317,10 +330,7 @@ export const readsOnlyParameters = (cx: LowerContext, read: NodeOf<"Call">): boo
  * no statement's to hold.
  */
 export const statementEvaluations = (ctes: Set<Cte>, root: LowerContext): EvaluationLookup => {
-	const held = new Map<
-		string,
-		{ readonly name: string; readonly columns: NonEmptyReadonlyArray<string> }
-	>()
+	const held = new Map<string, HeldEvaluation>()
 	return (read, key, cx) => {
 		if (!readsOnlyParameters(cx, read)) {
 			return undefined
@@ -328,7 +338,7 @@ export const statementEvaluations = (ctes: Set<Cte>, root: LowerContext): Evalua
 		const cte = held.getOrInsertComputed(key, () => definedEvaluation(read, root, ctes))
 		const alias = cx.relationAlias(originOf(read))
 		return {
-			from: [{ kind: "cte", name: cte.name, alias }],
+			from: [definedRefAs(cte, alias)],
 			attributes: mapNonEmpty(cte.columns, (c) => col(alias, c))
 		}
 	}
@@ -387,7 +397,7 @@ export const parentEvaluations = (
 			}
 			defect(`the parent's column ${name} in the environment of a read of its evaluation`)
 		}
-		const from = cteRefAs(evaluation.name, at)
+		const from = definedRefAs(evaluation, at)
 		const query = select(
 			keyedSet(
 				evaluation.attributes.map((c) => target(col(at, c))),
@@ -407,11 +417,10 @@ export const parentEvaluations = (
 }
 
 /**
- * A call's evaluation for each parent key (parentEvaluations): its CTE's name, its parent key columns, each the parent's
- * column `name` of `type`, and its attributes' columns, one per field of the call's row.
+ * A call's evaluation for each parent key (parentEvaluations): its CTE, a set of one row per key, its parent key
+ * columns, each the parent's column `name` of `type`, and its attributes' columns, one per field of the call's row.
  */
-interface ParentEvaluation {
-	readonly name: string
+interface ParentEvaluation extends DefinedCte {
 	readonly keys: ReadonlyArray<{
 		readonly name: string
 		readonly type: ScalarType
@@ -457,13 +466,14 @@ const definedParentEvaluation = (
 	if (first === undefined) {
 		defect("a call's row, of at least one field")
 	}
+	const columns = [...keyColumns, first, ...rest]
 	ctes.add({
 		name,
 		materialized: "MATERIALIZED",
-		query: namedQuery(query, [...keyColumns, first, ...rest])
+		query: namedQuery(query, columns)
 	})
 	return {
-		name,
+		...definedCte(name, columns, query),
 		keys: demand.map((c, i) => ({
 			name: c.name,
 			type: c.type,
@@ -473,15 +483,18 @@ const definedParentEvaluation = (
 	}
 }
 
+/** A call's evaluation a statement holds (definedEvaluation): its CTE, of one column per attribute of the call's row. */
+type HeldEvaluation = DefinedCte & { readonly columns: NonEmptyReadonlyArray<string> }
+
 /**
  * A call's evaluation as a MATERIALIZED CTE of `ctes` (evaluationQuery), its body lowered in `cx`, entered after every
- * entry its body defines: its name and columns, one per attribute of the call's row.
+ * entry its body defines: its name and columns, one per attribute of the call's row, and its one row, a set.
  */
 const definedEvaluation = (
 	read: NodeOf<"Call">,
 	cx: LowerContext,
 	ctes: Set<Cte>
-): { readonly name: string; readonly columns: NonEmptyReadonlyArray<string> } => {
+): HeldEvaluation => {
 	const query = evaluationQuery(read, cx, emptyEnv)
 	const origin = originOf(read)
 	const name = cx.relationAlias(origin)
@@ -493,7 +506,7 @@ const definedEvaluation = (
 	}
 	const columns: NonEmptyReadonlyArray<string> = [first, ...rest]
 	ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
-	return { name, columns }
+	return { ...definedCte(name, columns, query), columns }
 }
 
 /**
@@ -556,7 +569,8 @@ const fieldRows = (
 		call: call("unnest", [array]),
 		alias,
 		columns: { kind: "named", names: columns, ordinality: false },
-		lateral: evaluated.from.length > 0
+		lateral: evaluated.from.length > 0,
+		rows: "operand"
 	}
 	const noNullRow = refusingNull(
 		cx,
@@ -591,7 +605,10 @@ const splitColumns = (node: NodeOf<"Call">, count: number, cx: LowerContext) => 
 	}
 }
 
-/** A split's FROM item: `fn`'s rows under its columns, numbered by a last one where `ordinality` holds. */
+/**
+ * A split's FROM item: `fn`'s rows under its columns, numbered by a last one where `ordinality` holds, a set: each
+ * split's rows are numbered so, or are one row at most, as each split states.
+ */
 const splitItem = (
 	fn: Call,
 	columns: { readonly alias: string; readonly names: ReadonlyArray<string> },
@@ -601,7 +618,8 @@ const splitItem = (
 	call: fn,
 	alias: columns.alias,
 	columns: { kind: "named", names: columns.names, ordinality },
-	lateral: false
+	lateral: false,
+	rows: "set"
 })
 
 /** A split's rows: each column of its heading as `delivered` reads it, from `item`, where `where` holds. */
@@ -1025,7 +1043,8 @@ const lowerSeries = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 		call: call("generate_series", [end(seriesArguments.low), end(seriesArguments.high)]),
 		alias,
 		columns: { kind: "named", names: [element], ordinality: false },
-		lateral: false
+		lateral: false,
+		rows: "set"
 	}
 	const [column, ...more] = node.heading
 	if (column?.name !== seriesHeading.at || more.length > 0) {

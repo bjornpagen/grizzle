@@ -66,7 +66,7 @@ export const aSubQueryEveryRuleReadsAtItsRowIsComputedOnceForEachTouchedRowSoThe
 				original:
 					'\t\t\tquery: cteRead(cx.relationAlias({ kind: "node", node: driving.driver.id }), cte),\n',
 				replacement:
-					'\t\t\tquery: ((at: string, inner: string, width: number) => operandSelect(core([...cte.columns.slice(0, width).map((c) => target(col(at, c))), ...cte.columns.slice(width).map((c) => target({ kind: "subquery", query: operandSelect(core([target(col(inner, c))], [cteRefAs(cte.name, inner)], conjunction(cte.columns.slice(0, width).map((k) => ({ kind: "binary", op: "=", left: col(inner, k), right: col(at, k), schema: undefined }))))) }))], [cteRefAs(cte.name, at)], undefined)))(cx.relationAlias({ kind: "node", node: driving.driver.id }), cx.relationAlias({ kind: "node", node: driving.driver.id }), driving.driver.heading.length),\n',
+					'\t\t\tquery: ((at: string, inner: string, width: number) => operandSelect(core([...cte.columns.slice(0, width).map((c) => target(col(at, c))), ...cte.columns.slice(width).map((c) => target({ kind: "subquery", query: operandSelect(core([target(col(inner, c))], [definedRefAs(cte, inner)], conjunction(cte.columns.slice(0, width).map((k) => ({ kind: "binary", op: "=", left: col(inner, k), right: col(at, k), schema: undefined }))))) }))], [definedRefAs(cte, at)], undefined)))(cx.relationAlias({ kind: "node", node: driving.driver.id }), cx.relationAlias({ kind: "node", node: driving.driver.id }), driving.driver.heading.length),\n',
 				why: "Each driver row reads its copies' arrays from the one evaluation at its own values, a CTE no index reads, as each site read it at 242459f67: the evaluation scanned whole for each touched sitting, each budget adding more than the one before it."
 			}
 		]
