@@ -12,7 +12,7 @@ import {
 	runProgram,
 	took
 } from "@bjornpagen/testing/commands"
-import { constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
+import { boolean, constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
@@ -157,11 +157,11 @@ const guardRelations = [
  * head holds. The pages are a second call's, its statement planned by the first, so what they count is the read alone,
  * never the planner's look at an index's metapage, as every Db's session calls the guard again under its cached plan.
  */
-const guardCall = (r: System, fingerprint: string) =>
+const guardCall = (schema: string, fingerprint: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const admin = yield* (yield* Substrate).admin.pin
-			const qualified = (name: string) => `${quoteIdent(r.schema)}.${quoteIdent(name)}`
+			const qualified = (name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`
 			const fetched = Arr.map(
 				guardRelations,
 				(_, i) =>
@@ -213,8 +213,8 @@ const expectGuard = (r: System, model: Model) =>
 		}
 		const latest = defined(r.gs[Math.max(model.recorded, 1) - 1]).snapshot.fingerprint
 		const another = r.foreign.snapshot.fingerprint
-		const atLatest = yield* guardCall(r, latest)
-		const atAnother = yield* guardCall(r, another)
+		const atLatest = yield* guardCall(r.schema, latest)
+		const atAnother = yield* guardCall(r.schema, another)
 		if (Option.isSome(model.partial)) {
 			assert.deepEqual(
 				atLatest,
@@ -1451,3 +1451,160 @@ export const ledgerSpace = (shape: ChainShape) => {
 		}
 	)
 }
+
+/** How a case's custom folder ends: every file of it runs, or its last file's statement fails. */
+type Ending = "every file runs" | "the last file fails"
+
+/** A case of the head's rule: the ordinals of a custom folder's files, strictly increasing, and how the folder ends. */
+interface OrdinalsCase {
+	readonly ordinals: Arr.NonEmptyReadonlyArray<number>
+	readonly ending: Ending
+}
+
+/** The situations of the head's rule a case reaches. */
+export type OrdinalsFeature =
+	| "a folder whose ordinals run from 1 without a gap, recorded whole"
+	| "a folder whose ordinals skip some, recorded whole"
+	| "a folder whose ordinals skip some, stopped at its last file"
+
+/** Ordinals strictly increasing, `count` of them: the first drawn by `first`, each after it `step` past the one before. */
+const ordinalsOf =
+	(
+		first: Gen<number>,
+		step: Gen<number>,
+		count: Gen<number>
+	): Gen<Arr.NonEmptyReadonlyArray<number>> =>
+	(s) => {
+		const out: [number, ...Array<number>] = [s.draw(first)]
+		const n = s.draw(count)
+		while (out.length < n) {
+			out.push(Arr.lastNonEmpty(out) + s.draw(step))
+		}
+		return out
+	}
+
+/** Ordinals that skip some, `count` of them: the first past 1, or each after the first past the one before and one. */
+const skipping =
+	(count: Gen<number>): Gen<Arr.NonEmptyReadonlyArray<number>> =>
+	(s) =>
+		s.draw(boolean)
+			? s.draw(ordinalsOf(int(2, 4), int(1, 3), count))
+			: s.draw(ordinalsOf(constant(1), int(2, 4), count))
+
+export const ordinalsCase: Gen<OrdinalsCase> = (s) => ({
+	ordinals: s.draw(ordinalsOf(int(1, 3), int(1, 3), int(1, 4))),
+	ending: s.draw(boolean) ? "the last file fails" : "every file runs"
+})
+
+/** The cases each situation is aimed at while it is pending (aimed). */
+export const ordinalsAims = {
+	"a folder whose ordinals run from 1 without a gap, recorded whole": (s) => ({
+		ordinals: s.draw(ordinalsOf(constant(1), constant(1), int(1, 3))),
+		ending: "every file runs"
+	}),
+	"a folder whose ordinals skip some, recorded whole": (s) => ({
+		ordinals: s.draw(skipping(int(1, 3))),
+		ending: "every file runs"
+	}),
+	"a folder whose ordinals skip some, stopped at its last file": (s) => ({
+		ordinals: s.draw(skipping(int(2, 3))),
+		ending: "the last file fails"
+	})
+} as const satisfies { readonly [F in OrdinalsFeature]: Gen<OrdinalsCase> }
+
+/** A file's name of `ordinal`, as a reviewer adds one: `NN-step.sql`. */
+const stepName = (ordinal: number): string => `${Str.padStart(2, "0")(String(ordinal))}-step.sql`
+
+/**
+ * One case of the head's rule: a schema's first drafted folder (Books v1), then a custom folder over its snapshot whose
+ * files take the case's ordinals, each `SELECT 1`, the last the failing statement where the case stops, the two applied
+ * together; the ledger and the snapshot guard at the target read back. The folder is complete exactly when every file
+ * of it is recorded: whole, the ledger records both folders complete and the guard admits a Db at the target; stopped
+ * past its first file, the ledger holds it partial, its files before the last recorded, and the guard refuses every
+ * Db; stopped at its one file, nothing of it is recorded and the guard admits a Db at the drafted folder's target.
+ */
+export const walkOrdinals = (c: OrdinalsCase, note: (feature: OrdinalsFeature) => void) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const allocated = yield* substrate.schema({ create: false, label: "ordinals" })
+		const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+		const drafted = defined(
+			draftChain(
+				[
+					{
+						desc: books1,
+						options: { schema: atName(allocated), logins: [], extensions: [], codes: firstCodes },
+						declared: noDeclarations
+					}
+				],
+				fromEmpty
+			)[0]
+		)
+		const { snapshot } = drafted
+		const last = Arr.lastNonEmpty(c.ordinals)
+		const stops = c.ending === "the last file fails"
+		const custom = succeeded(
+			customMigration({ snapshot, name: parsedMigrationName("ordinals"), timestamp: draftedAt(2) })
+		)
+		const folders = [
+			reviewedSource(drafted, kept),
+			{
+				name: custom.name,
+				metaText: custom.metaText,
+				files: Arr.map(c.ordinals, (n) => ({
+					name: stepName(n),
+					text: chunked(stops && n === last ? `${failingStatement};\n` : "SELECT 1;\n")
+				}))
+			}
+		]
+		const m = yield* openMigrator(substrate, substrate.owner)
+		if (stops) {
+			const e = yield* refusal(apply(m, { snapshot, folders }, noFurther))
+			assert.ok(e.stage === "statement", e.message)
+			const place = e.place
+			assert.ok(
+				(place.kind === "file" || place.kind === "statement") && place.file === stepName(last),
+				"the failing file, the custom folder's last"
+			)
+		} else {
+			yield* apply(m, { snapshot, folders }, noFurther)
+		}
+		const ledger = yield* readLedger(m, schema, statements(schema))
+		const atTarget = yield* guardCall(schema, snapshot.fingerprint)
+		const recorded = stops ? c.ordinals.slice(0, -1) : c.ordinals
+		const unfinished = stops && recorded.length > 0
+		assert.equal(ledger.latest, snapshot.fingerprint, "the ledger's latest target")
+		assert.deepEqual(
+			ledger.partial === undefined
+				? undefined
+				: { folder: ledger.partial.folder, done: [...completedFiles(ledger.partial)] },
+			unfinished ? { folder: custom.name, done: [...recorded] } : undefined,
+			"the ledger's partial folder: the custom folder stopped past its first file, its files before the last recorded"
+		)
+		assert.deepEqual(
+			Arr.map(ledger.complete, (f) => f.folder),
+			stops ? [drafted.folder.name] : [drafted.folder.name, custom.name],
+			"the folders the ledger records complete"
+		)
+		if (unfinished) {
+			assert.deepEqual(
+				atTarget,
+				{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
+				"the guard refuses a Db while the custom folder is unfinished, whichever ordinals its files take"
+			)
+		} else if (atTarget.kind !== "admitted") {
+			assert.fail(
+				`the guard admits a Db at the target, every recorded folder complete, not ${atTarget.sqlstate}`
+			)
+		}
+		const gapless = Arr.every(c.ordinals, (n, i) => n === i + 1)
+		if (gapless && !stops) {
+			note("a folder whose ordinals run from 1 without a gap, recorded whole")
+		}
+		if (!gapless && !stops) {
+			note("a folder whose ordinals skip some, recorded whole")
+		}
+		if (!gapless && unfinished) {
+			note("a folder whose ordinals skip some, stopped at its last file")
+		}
+	})

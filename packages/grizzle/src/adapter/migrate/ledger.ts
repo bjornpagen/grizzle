@@ -17,6 +17,7 @@ import {
 	countParam,
 	emitCatalog,
 	emptyFingerprint,
+	folderOrdinal,
 	ledgerState,
 	ledgerStatements,
 	ledgerTableName,
@@ -173,16 +174,21 @@ export const redraftParams = (folder: ParsedFolder, record: Redraft): ReadonlyAr
 	textParam(record.meta)
 ]
 
+/** The ordinal of a folder's last row: its last file's, its files in ordinal order (input.ts), or the folder row's
+ * (folderOrdinal) of a folder of no file. A reviewer's file may skip ordinals (`NN-<words>.sql`, render/folder.ts), so
+ * the last is no count of the files. */
+const lastOrdinal = (folder: ParsedFolder): number => folder.files.at(-1)?.ordinal ?? folderOrdinal
+
 /**
  * The ledger's head as the transaction recording the row of `ordinal` of `folder` leaves it (LedgerStatements
- * `recordHead`): $1 folder, $2 its target, $3 the ordinal, $4 its file count, so its folder is complete exactly when the
- * ordinal recorded is its last file's, or is the folder row's of a folder of no file.
+ * `recordHead`): $1 folder, $2 its target, $3 the ordinal, $4 the folder's last (lastOrdinal), so its folder is complete
+ * exactly when the ordinal recorded is its last file's, or is the folder row's of a folder of no file.
  */
 export const headParams = (folder: ParsedFolder, ordinal: number): ReadonlyArray<ParamText> => [
 	textParam(folder.name),
 	textParam(metaTarget(folder.meta)),
 	countParam(ordinal),
-	countParam(folder.files.length)
+	countParam(lastOrdinal(folder))
 ]
 
 /** A file's transaction's advice set (LedgerStatements `advise`): $1 the advice its statements next run under. */

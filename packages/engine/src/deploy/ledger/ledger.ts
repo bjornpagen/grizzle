@@ -576,7 +576,8 @@ export interface LedgerStatements {
 	/**
 	 * The ledger's head as the transaction that records a row of the folder $1 leaves it (headTable), its one row
 	 * inserted or replaced: the folder $1, its target $2, complete where $3, the ordinal the transaction records, is $4,
-	 * the folder's file count. Every transaction that records a row of the ledger runs it last.
+	 * the folder's last: its last file's, or the folder row's of a folder of no file, never its file count, since a
+	 * reviewer's file may skip ordinals. Every transaction that records a row of the ledger runs it last.
 	 */
 	readonly recordHead: EmittedSql
 	/** Every row as its seven columns in ledgerColumns order, the integers as text, by folder and ordinal. */

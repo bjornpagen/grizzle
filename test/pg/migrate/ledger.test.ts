@@ -39,9 +39,19 @@
  * multiset of places, since a file may record several.
  *
  * Features: every command kind, each reached by a generated program.
+ *
+ * A second property pins the head's rule over the ordinals a folder's files take. A reviewer's file may skip ordinals
+ * (`NN-<words>.sql`, render/folder.ts), so a folder is complete once its last file is recorded, not once the ordinal
+ * recorded reaches its file count. A case drafts a schema's first folder, then a custom folder over its snapshot whose
+ * files take drawn ordinals, the two applied together, the custom folder whole or stopped at its last file; the ledger
+ * and the guard at the target are read back. Oracle: the rule restated, a folder is complete exactly when every file
+ * of it is recorded, so the ledger reads it complete and the guard admits a Db at its target then, and while it is
+ * unfinished the ledger holds it partial and the guard refuses every Db. Features: a folder whose ordinals run from 1
+ * without a gap, recorded whole; one whose ordinals skip some, recorded whole; and one stopped at its last file.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -49,7 +59,11 @@ import {
 	type Feature,
 	ledgerShape,
 	ledgerSpace,
-	runOn
+	ordinalsAims,
+	ordinalsCase,
+	type OrdinalsFeature,
+	runOn,
+	walkOrdinals
 } from "#test/pg/migrate/ledger.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -109,3 +123,39 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		}
 	]
 })
+
+/** A folder is complete once its last file is recorded, whichever ordinals its files take: the ledger reads it so, and the snapshot guard admits a Db at its target then and refuses every Db while it is unfinished. */
+export const aFolderIsCompleteOnceItsLastFileIsRecordedWhicheverOrdinalsItsFilesTake =
+	property.explore(aimed(ordinalsCase, ordinalsAims), {
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		/** Every situation is aimed at by a case constructed to reach it (ordinalsAims), so its steered phase is one case
+		 * per situation, derived. */
+		budget: { floor: 3 },
+		check:
+			({ substrate }, cx: Case<OrdinalsFeature>) =>
+			(c) =>
+				Effect.provideServiceEffect(
+					Effect.scoped(walkOrdinals(c, cx.note)),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "a folder is complete exactly when every file of it is recorded: the ledger reads it so, and the guard admits a Db at its target then and refuses every Db while it is unfinished"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/migrate/ledger.ts",
+				original: "\tcountParam(lastOrdinal(folder))\n]",
+				replacement: "\tcountParam(folder.files.length)\n]",
+				why: "The head's folder complete where the ordinal recorded is the folder's file count: a folder whose ordinals skip one, recorded whole, stays unfinished in the head, so the guard refuses every Db after it, the ledger reading it complete."
+			},
+			{
+				file: "packages/engine/src/deploy/ledger/ledger.ts",
+				original: "\t\t\t\t\teq(param(3, types.integer), param(4, types.integer))\n",
+				replacement: "\t\t\t\t\tlit.bool(true)\n",
+				why: "The head's folder complete at every file's transaction: a folder stopped past its first file reads complete in the head, so the guard admits a Db mid-migration, the ledger holding it partial."
+			}
+		]
+	})
