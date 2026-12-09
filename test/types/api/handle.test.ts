@@ -29,6 +29,12 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 	kept: [],
 	kills: [
 		{
+			file: "packages/grizzle/src/adapter/public/db.ts",
+			original: "\tOutcomeOf,\n\tRowKey,\n\tRowOf,\n",
+			replacement: "\tRowKey,\n",
+			why: "The runtime entry exports no RowOf and no OutcomeOf, so an application states a member's row and outcome again by hand; the header's two lines fail."
+		},
+		{
 			file: "packages/engine/src/live/program.ts",
 			original: '\t\t\t? AnsweredShapeOf<ShapeOfRead<X["answered" & keyof X]>>',
 			replacement: '\t\t\t? ShapeOfRead<X["answered" & keyof X]>',

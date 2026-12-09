@@ -3,7 +3,14 @@
  * program imports these alone, each through this module.
  */
 export type { Effect } from "effect"
-export type { CallError, Db, MemberHandle } from "#adapter/public/db.ts"
+export type {
+	CallError,
+	Db,
+	KeyedList,
+	MemberHandle,
+	OutcomeOf,
+	RowOf
+} from "#adapter/public/db.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { int4, int8, uuid } from "#compiler/public/fields.ts"
 export { query, v } from "#compiler/public/query.ts"

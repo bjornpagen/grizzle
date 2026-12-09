@@ -241,6 +241,9 @@ const handleHeader: ReadonlyArray<string> = [
 	"/** Whether a handle H is one a function over MemberHandle<X> takes. */",
 	'export type Takes<X, H> = [H] extends [MemberHandle<X>] ? "admitted" : "refused"',
 	"export declare const atLevel: Db<typeof level, typeof served.programs>",
+	"/** A served read's row and a served write's outcome, by their public names, are what its once answers. */",
+	"export type rowOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.query0.once>>, KeyedList<RowOf<typeof query0>>>>",
+	"export type outcomeOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.change0.once>>, OutcomeOf<typeof change0>>>",
 	"export declare const atExtension: Db<typeof extension, typeof served.programs>",
 	...Arr.map(
 		kinds,
