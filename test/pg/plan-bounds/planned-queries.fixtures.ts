@@ -9,13 +9,19 @@
  * the first member's fact its children reference refused by their foreign key.
  */
 
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
-import { plannedQueriesOf, type PlannedQueries } from "#adapter/public/compile.ts"
+import {
+	plannedQueriesOf,
+	type PlannedQueries,
+	realizedQueriesOf
+} from "#adapter/public/compile.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { PlannedOutcomes, PlannedRealization } from "#compiler/plan/migration.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { contained, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -30,7 +36,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
-import type { SqlError } from "#test/support/pg.ts"
+import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
@@ -269,10 +275,58 @@ interface Entries {
 	readonly texts: ReadonlyArray<string>
 }
 
-/** One call measured: its outcome and its entries. */
+/** One call measured: its outcome, its entries, and its count as it ran (realizedQueriesOf). */
 interface Call extends Entries {
 	readonly outcome: PlannedOutcome
+	readonly realized: PlannedOutcomes | NonEmptyReadonlyArray<string>
 }
+
+/**
+ * Each table of `schemas` that has a primary key as a call's writes are read off it (`writesOf`): its printed name, as
+ * the planned graph names a write's relation, and each row's key and xmin, the transaction that wrote its version.
+ */
+const tableRows = (
+	admin: PgConnection,
+	schemas: ReadonlyArray<string>
+): Effect.Effect<ReadonlyMap<string, ReadonlyMap<string, string>>, SqlError> =>
+	Effect.gen(function* () {
+		const tables = yield* admin.queryValues(
+			"SELECT n.nspname::text, c.relname::text, (SELECT pg_catalog.string_agg(pg_catalog.quote_ident(a.attname), ', ' ORDER BY k.o) FROM pg_catalog.pg_index AS i CROSS JOIN LATERAL pg_catalog.unnest(i.indkey) WITH ORDINALITY AS k(attnum, o) JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE i.indrelid = c.oid AND i.indisprimary) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = ANY ($1::text[])",
+			[schemas]
+		)
+		const keyed = Arr.flatMap(tables, ([schema, name, key]) =>
+			typeof key === "string" ? [[`"${String(schema)}"."${String(name)}"`, key] as const] : []
+		)
+		const out = new Map<string, Map<string, string>>()
+		for (const [table, key] of keyed) {
+			const rows = yield* admin.queryValues(
+				`SELECT ROW(${key})::text, xmin::text FROM ${table}`,
+				[]
+			)
+			out.set(table, new Map(Arr.map(rows, ([k, x]) => [String(k), String(x)] as const)))
+		}
+		return out
+	})
+
+/** The writes a call made (PlannedRealization `writes`), from its tables' rows before and after it (`tableRows`): a
+ * key it added an insert, one it removed a delete, one whose version it replaced an update. */
+const writesOf = (
+	before: ReadonlyMap<string, ReadonlyMap<string, string>>,
+	after: ReadonlyMap<string, ReadonlyMap<string, string>>
+): PlannedRealization["writes"] =>
+	Arr.flatMap([...after], ([relation, rows]) => {
+		const was = before.get(relation) ?? new Map<string, string>()
+		const keys = [...rows.keys()]
+		return [
+			...(Arr.some(keys, (k) => !was.has(k)) ? [{ relation, event: "insert" as const }] : []),
+			...(Arr.some([...was.keys()], (k) => !rows.has(k))
+				? [{ relation, event: "delete" as const }]
+				: []),
+			...(Arr.some(keys, (k) => was.has(k) && was.get(k) !== rows.get(k))
+				? [{ relation, event: "update" as const }]
+				: [])
+		]
+	})
 
 /** One member measured: a session's first call's entries and a later call's on the same session (`warm`), and its
  * bound. */
@@ -349,6 +403,17 @@ export const measured = (
 			)
 		)
 		const bounds = defined(planned.get("app"), "the bound of the full world's role")
+		const realizing = defined(
+			(yield* Effect.orDie(
+				realizedQueriesOf(
+					login,
+					snapshotValue(installed.snapshot, installed.installation),
+					login.workload
+				)
+			)).get("app"),
+			"the realized counts of the full world's role"
+		)
+		const schemas = [...installed.installation.names.installed]
 		const loginRole = installed.as(login).role
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, {}))
 		const loaded = yield* Effect.orDie(db.load(b.programs))
@@ -363,26 +428,43 @@ export const measured = (
 						pool: { max: 1 }
 					})
 					const calls = memberCalls({ ...db.ctx, pool }, member(loaded, call.program))
-					/** The call's entries, the database's reset before it. */
-					const once = Effect.gen(function* () {
-						yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
-						const outcome: PlannedOutcome = yield* call.kind === "read"
-							? readOnce(calls)({ params: call.params, facts: call.facts }).pipe(
-									Effect.orDie,
-									Effect.as("succeeds" as const)
-								)
-							: writeOnce(calls)({ params: call.params, facts: call.facts }).pipe(
-									Effect.as("succeeds" as const),
-									Effect.catchIf(isRefusal, () => Effect.succeed("refused" as const)),
-									Effect.orDie
-								)
-						const rows = yield* statistics.query(
-							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",
-							[dbid]
-						)
-						return { outcome, ...entriesOf(rows, loginRole) }
-					})
-					return [yield* once, yield* once] as const
+					/** The call's entries, the database's reset before it, and its count as it ran. */
+					const once = (of: "first" | "warm") =>
+						Effect.gen(function* () {
+							const before = yield* tableRows(substrate.admin, schemas)
+							yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [
+								dbid
+							])
+							const outcome: PlannedOutcome = yield* call.kind === "read"
+								? readOnce(calls)({ params: call.params, facts: call.facts }).pipe(
+										Effect.orDie,
+										Effect.as("succeeds" as const)
+									)
+								: writeOnce(calls)({ params: call.params, facts: call.facts }).pipe(
+										Effect.as("succeeds" as const),
+										Effect.catchIf(isRefusal, () => Effect.succeed("refused" as const)),
+										Effect.orDie
+									)
+							const rows = yield* statistics.query(
+								"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",
+								[dbid]
+							)
+							const after = yield* tableRows(substrate.admin, schemas)
+							const measured = entriesOf(rows, loginRole)
+							const realize = defined(
+								realizing.get(call.program),
+								`the realized count of ${call.program}`
+							)
+							return {
+								outcome,
+								...measured,
+								realized: realize(of, {
+									writes: outcome === "refused" ? "attempted" : writesOf(before, after),
+									role: measured.entries.get("role top") ?? 0
+								})
+							}
+						})
+					return [yield* once("first"), yield* once("warm")] as const
 				})
 			)
 			Arr.forEach(call.reaches, note)

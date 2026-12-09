@@ -9,7 +9,12 @@ import {
 	snapshotCompiler
 } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
-import { type PlannedLogin, plannedLogin } from "#adapter/served/planned.ts"
+import {
+	type PlannedLogin,
+	plannedLogin,
+	type RealizedLogin,
+	realizedLogin
+} from "#adapter/served/planned.ts"
 import { served } from "#adapter/served/served.ts"
 import type { ServedLogin } from "#adapter/types/layer.ts"
 import {
@@ -28,7 +33,12 @@ import {
 import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 
 export type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
-export type { PlannedLogin, PlannedQueries } from "#adapter/served/planned.ts"
+export type {
+	PlannedLogin,
+	PlannedQueries,
+	RealizedLogin,
+	RealizedQueries
+} from "#adapter/served/planned.ts"
 export type { PhysicalReason as IndexReason } from "#compiler/plan/common.ts"
 export type {
 	SnapshotIndexKey,
@@ -66,6 +76,11 @@ export interface ServedCompiler {
 	readonly plannedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<PlannedLogin, ServedRefusal>
+	/** Each program's count of one call as it ran (adapter/served/planned.ts realizedLogin), which a test holds a call's
+	 * measured entries equal to, beside its bound (`plannedQueriesOf`). */
+	readonly realizedQueriesOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<RealizedLogin, ServedRefusal>
 }
 
 /**
@@ -125,7 +140,9 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 		compileServedMoved: (own, workloads) =>
 			servedLogin("compileServedMoved", own, workloads, movedClock),
 		plannedQueriesOf: (workloads) =>
-			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin)
+			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin),
+		realizedQueriesOf: (workloads) =>
+			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin)
 	}
 }
 
@@ -187,6 +204,20 @@ export const plannedQueriesOf = (
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<PlannedLogin, ServedRefusal> =>
 	servedCompiler(login, snapshot).plannedQueriesOf(workloads)
+
+/**
+ * realizedQueriesOf(login, snapshot, workloads): each program's count of one call of it as it ran (adapter/served/
+ * planned.ts RealizedLogin), by role and member as plannedQueriesOf gives its bound: given whether the call is a
+ * session's first and the writes and texts it made (engine program/planned.ts PlannedRealization), the entries it
+ * makes by its outcome, exactly where the snapshot's planned queries decide every branch the call meets. It compiles
+ * the login under the snapshot as compileServed does, and is refused where compileServed is.
+ */
+export const realizedQueriesOf = (
+	login: AnyLogin,
+	snapshot: unknown,
+	workloads: ReadonlyArray<AnyWorkload>
+): Effect.Effect<RealizedLogin, ServedRefusal> =>
+	servedCompiler(login, snapshot).realizedQueriesOf(workloads)
 
 /**
  * indexesOf(snapshot): every index the installation holds, by the declared name of the relation whose table holds

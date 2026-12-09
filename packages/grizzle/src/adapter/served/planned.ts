@@ -8,6 +8,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	dedupeNonEmpty,
 	extendNonEmpty,
+	type NonEmptyReadonlyArray,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr, Order } from "effect"
@@ -16,10 +17,16 @@ import { servableRoles, variantsEntries } from "#compiler/plan/change.ts"
 import type { SqlStatement } from "#compiler/plan/common.ts"
 import {
 	enterQuery,
+	type CallOf,
 	type PlannedCall,
 	type PlannedEntries,
+	type PlannedGraph,
+	type PlannedOutcomes,
 	type PlannedQueries,
+	type PlannedRealization,
+	type PlannedSession,
 	plannedQueries,
+	realizedQueries,
 	readCall,
 	sealQuery,
 	writeCall
@@ -68,20 +75,24 @@ const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 }
 
 /**
- * The bound of each program of `compiled`, a login compiled under its snapshot alone (served/compile.ts
- * snapshotCompiled), by role and member: a read's one statement, each of its forms reached; a paged read's bound and
- * page statements, a call sending either; a change member's greatest over its variants.
+ * Each program of `compiled` as `of` reads its calls, by role and member: a read's one statement, each of its forms
+ * reached; a paged read's bound and page statements, a call sending either; a change member's every variant, whose
+ * greatest `of` reads (`greater`).
  */
-export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
+const membersOf = <A>(
+	compiled: SnapshotCompiled,
+	of: (graph: PlannedGraph, session: PlannedSession, call: PlannedCall) => A,
+	greatest: (a: A, b: A) => A
+): ReadonlyMap<string, ReadonlyMap<string, A>> => {
 	const graph = compiled.snapshot.derived.planned
 	const changes = servableRoles(compiled.changes)
 	return new Map(
 		Arr.map(compiled.roles, (role) => {
 			const schema = role.artifacts.names.schema
 			const session = { seal: sealQuery(schema), prologue: enterQuery(schema) }
-			const bound = (call: PlannedCall): PlannedQueries => plannedQueries(graph, session, call)
+			const bound = (call: PlannedCall): A => of(graph, session, call)
 			const members = changes.get(role.role.name)?.members
-			const planned = Arr.map(role.workload, (form): readonly [string, PlannedQueries] => {
+			const planned = Arr.map(role.workload, (form): readonly [string, A] => {
 				switch (form.kind) {
 					case "read":
 					case "key":
@@ -109,7 +120,7 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 						return [
 							form.name,
 							Arr.reduce(rest, bound(writeCall(head.compiled)), (most, entry) =>
-								greater(most, bound(writeCall(entry.compiled)))
+								greatest(most, bound(writeCall(entry.compiled)))
 							)
 						]
 					}
@@ -119,3 +130,53 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 		})
 	)
 }
+
+/**
+ * The bound of each program of `compiled`, a login compiled under its snapshot alone (served/compile.ts
+ * snapshotCompiled), by role and member (`membersOf`), a change member's greatest over its variants.
+ */
+export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin =>
+	membersOf(compiled, plannedQueries, greater)
+
+/**
+ * One call of a member as it ran, counted (engine program/planned.ts realizedQueries): a session's first call or a
+ * later one, and the writes and texts it made; the declared functions it reaches where it reaches any.
+ */
+export type RealizedQueries = (
+	of: CallOf,
+	realization: PlannedRealization
+) => PlannedOutcomes | NonEmptyReadonlyArray<string>
+
+/** Each role of a login, by its name, each member of its workload by its name with its realized count. */
+export type RealizedLogin = ReadonlyMap<string, ReadonlyMap<string, RealizedQueries>>
+
+/** The greater of two realized counts, outcome by outcome: a declared function's on either side is no count. */
+const greaterRealized =
+	(a: RealizedQueries, b: RealizedQueries): RealizedQueries =>
+	(of, realization) => {
+		const x = a(of, realization)
+		const y = b(of, realization)
+		if (!("succeeds" in x)) {
+			return x
+		}
+		if (!("succeeds" in y)) {
+			return y
+		}
+		return {
+			succeeds: x.succeeds.queries >= y.succeeds.queries ? x.succeeds : y.succeeds,
+			refused: x.refused.queries >= y.refused.queries ? x.refused : y.refused
+		}
+	}
+
+/**
+ * The realized count of each program of `compiled` (RealizedQueries), by role and member (`membersOf`): what a call of
+ * it counts as it ran, which a test holds its measured entries equal to.
+ */
+export const realizedLogin = (compiled: SnapshotCompiled): RealizedLogin =>
+	membersOf(
+		compiled,
+		(graph, session, call): RealizedQueries =>
+			(of, realization) =>
+				realizedQueries(graph, session, call, of, realization),
+		greaterRealized
+	)

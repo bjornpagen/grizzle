@@ -179,11 +179,17 @@ export { servedMembers } from "#compiler/write/program/served-members.ts"
 export { servedMatchers } from "#compiler/served/matchers.ts"
 export { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
 export {
+	type CallOf,
 	type PlannedCall,
 	type PlannedEntries,
+	type PlannedOutcomes,
 	type PlannedQueries,
+	type PlannedRealization,
+	type PlannedSession,
 	plannedQueries,
+	realizedQueries,
 	readCall,
 	writeCall
 } from "#compiler/program/planned.ts"
 export { enterQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
+export type { PlannedGraph } from "#compiler/physical/planned/graph.ts"

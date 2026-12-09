@@ -28,7 +28,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, String as Str } from "effect"
 import {
 	measured,
 	type PlannedFeature,
@@ -67,35 +67,49 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 							[call.warm, bound.warm, "a warm call"]
 						] as const) {
 							const entries = outcomes[made.outcome]
-							/**
-							 * A call that succeeds executes exactly what its bound counts where its bound decides every
-							 * branch it reaches: a read's, first or warm; a write's of one member and no rule over a query,
-							 * its captures' log chaining decided by their firings (program/planned.ts Walk `may`), first or
-							 * warm; and a session's first lawful insert of one member under a rule over a query, its
-							 * judge's tests decided by the deltas its writes fill. Every other call is held to its bound
-							 * as an upper bound: a checked join's put, delete and repeated insert branch on the rows the
-							 * judge reads, a join's upkeeps on the rows of more than one member, and a call of several
-							 * members sends one of the forms its bound counts.
-							 */
-							const checked = s.join.kind === "join" && s.join.checked
-							const exact =
-								made.outcome === "succeeds" &&
-								(call.kind === "read" ||
-									(s.members.length === 1 &&
-										(!checked ||
-											(call.program === "insertAll" && which === "a session's first call"))))
 							const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
 							const total = Num.sumAll(made.entries.values())
+							const texts = Arr.join(made.texts, "; ")
 							assert.ok(
-								exact ? total === entries.queries : total <= entries.queries,
-								`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${Arr.join(made.texts, "; ")}`
+								total <= entries.queries,
+								`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${texts}`
+							)
+							/**
+							 * The call as it ran, the writes it made and its frame's and texts' top-level entries
+							 * (realizedQueriesOf): its count is exactly its entries, total and at every user and level, so
+							 * the graph decides every branch the call met: a read's, a warm call's that succeeds, and the
+							 * first lawful call's of one member or of no rule over a query and no join, but an insert of
+							 * several members' and a delete under a rule over a query. A rule judge's and an upkeep's
+							 * bodies over the rows of several members, a delete's netting under a rule, and a row probe's
+							 * recheck of a candidate violation (`IF FOUND THEN IF EXISTS`) branch on rows no realization
+							 * states; a refused call stops at its RAISE, which the count of every statement it reaches
+							 * does not: each is held to its count as it ran as an upper bound.
+							 */
+							const realized = made.realized
+							assert.ok("succeeds" in realized, `${call.program} is counted as it ran`)
+							const exact = realized[made.outcome]
+							const checked = s.join.kind === "join" && s.join.checked
+							const exactly =
+								made.outcome === "succeeds" &&
+								(call.kind === "read" ||
+									which === "a warm call" ||
+									(s.members.length === 1 &&
+										!(checked && Str.startsWith("delete")(call.program))) ||
+									(s.join.kind === "none" && call.program !== "insertAll"))
+							assert.ok(
+								exactly ? total === exact.queries : total <= exact.queries,
+								`${call.program}, ${form}, made ${String(total)} entries where its count as it ran is ${String(exact.queries)}: ${texts}`
 							)
 							for (const user of ["login", "role", "owner"] as const) {
 								for (const level of ["top", "nested"] as const) {
 									const at = made.entries.get(`${user} ${level}`) ?? 0
 									assert.ok(
-										exact ? at === entries.by[user][level] : at <= entries.by[user][level],
-										`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${Arr.join(made.texts, "; ")}`
+										at <= entries.by[user][level],
+										`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${texts}`
+									)
+									assert.ok(
+										exactly ? at === exact.by[user][level] : at <= exact.by[user][level],
+										`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level where its count as it ran is ${String(exact.by[user][level])}: ${texts}`
 									)
 								}
 							}
@@ -124,8 +138,8 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: "\t\t\tif (this.may(guarded.when) !== false) {\n",
-				replacement: "\t\t\tif (this.may(guarded.when) === true) {\n",
+				original: "\t\t\tif (this.may(branch.when) !== false) {\n",
+				replacement: "\t\t\tif (this.may(branch.when) === true) {\n",
 				why: "A branch the judge's deltas guard is walked only where its test surely holds, which no write makes it: the judge's parts and probes and the captures' logging leave the bound, and a write of a judged table makes more entries as the owner than its bound."
 			},
 			{
@@ -133,6 +147,14 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				original: "\t\t\t\treturn firing >= when.atLeast\n",
 				replacement: "\t\t\t\treturn true\n",
 				why: "A capture's every place among its transaction's firings is one it reaches: its log chaining's branches for a second and a later firing are counted for a call that fires it once, past the exact count of a write of one member over a stored join."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original:
+					'\t\t\t\tthis.keyed(trigger.reach, "owner", trigger.fires === "deferred", rows)\n',
+				replacement:
+					'\t\t\t\tthis.keyed(trigger.reach, "owner", trigger.fires === "deferred", true)\n',
+				why: "A capture fired by a write of no row takes its delta's guard as though its event wrote rows: an upsert's insert, which met its row stored and updated it, logs nothing, yet its count as it ran counts the insert branch's log, one owner entry past the put's exact count."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
@@ -160,15 +182,15 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\t\t\tw.reach(sealReach, "login", false, sealReach)\n',
+				original: '\t\t\tw.reach(sealReach, "login", false, sealReach, true)\n',
 				replacement: "",
 				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past a session's first call's bound."
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\t\tw.reach(prologueReach, "role", false, prologueReach)\n',
+				original: '\t\tw.reach(prologueReach, "role", false, prologueReach, true)\n',
 				replacement:
-					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach)\n\t\t}\n',
+					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach, true)\n\t\t}\n',
 				why: "A warm call's prologue plans nothing: the claims entry's check of the session's secret and its setting of the claims, which every transaction runs, are two entries as the installation's owner past the warm bound, the hot path's budget."
 			}
 		]

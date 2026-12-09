@@ -133,7 +133,7 @@ const refusedFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as cons
 type Outcome = keyof PlannedOutcomes
 
 /** Which call of a member on a session a bound is of: its first, or any later one (PlannedQueries `first`, `warm`). */
-type CallOf = "first" | "warm"
+export type CallOf = "first" | "warm"
 
 /**
  * The top-level entries a call's frame makes, one a statement it runs whose run pg_stat_statements counts (see the
@@ -335,26 +335,29 @@ class Walk {
 	}
 
 	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`), walked as `reach` walks it. */
-	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean): void {
+	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guarded: boolean): void {
 		this.reach(
 			defined(this.#graph.reaches[key], `the planned reach ${key} the graph's table holds`),
 			user,
 			top,
-			key
+			key,
+			guarded
 		)
 	}
 
 	/**
 	 * `reach`, its own queries run as `user` at the top level where `top`, everything they reach below it, once for each
-	 * user and level, by `by`, its key in the graph, or itself.
+	 * user and level, by `by`, its key in the graph, or itself; its guarded branches where `guarded`, none of a rule
+	 * capture fired by a write of no row, whose deltas hold none (`write`).
 	 */
 	reach(
 		reach: PlannedReach,
 		user: PlannedUser,
 		top: boolean,
-		by: PlannedReach | PlannedReachKey
+		by: PlannedReach | PlannedReachKey,
+		guarded: boolean
 	): void {
-		const at = `${user} ${String(top)}`
+		const at = `${user} ${String(top)} ${String(guarded)}`
 		const walked = this.#walked.get(by) ?? new Set<string>()
 		if (walked.has(at)) {
 			return
@@ -375,21 +378,21 @@ class Walk {
 		for (const name of reach.reads) {
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
-				this.keyed(relation.read, user, false)
+				this.keyed(relation.read, user, false, true)
 			}
 		}
 		for (const name of reach.types) {
 			const domain = this.#graph.domains[name]
 			if (domain !== undefined) {
-				this.keyed(domain, user, false)
+				this.keyed(domain, user, false, true)
 			}
 		}
 		for (const write of reach.writes) {
-			this.write(write.relation, write.event, user)
+			this.write(write.relation, write.event, user, true)
 		}
-		for (const guarded of reach.guarded) {
-			if (this.may(guarded.when) !== false) {
-				this.keyed(guarded.reach, user, top)
+		for (const branch of guarded ? reach.guarded : []) {
+			if (this.may(branch.when) !== false) {
+				this.keyed(branch.reach, user, top, true)
 			}
 		}
 	}
@@ -405,32 +408,53 @@ class Walk {
 				this.declared.add(name)
 				return
 			case "definer":
-				return this.keyed(fn.reach, "owner", false)
+				return this.keyed(fn.reach, "owner", false, true)
 			case "invoker":
-				return this.keyed(fn.reach, caller, false)
+				return this.keyed(fn.reach, caller, false, true)
 		}
 	}
 
 	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
-	write(relation: string, event: WriteEvent, writer: PlannedUser): void {
-		this.filled.add(sideKey(relation, "added"))
-		this.filled.add(sideKey(relation, "removed"))
+	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
+		if (rows) {
+			this.filled.add(sideKey(relation, "added"))
+			this.filled.add(sideKey(relation, "removed"))
+		}
 		const planned = this.#graph.relations[relation]
 		if (planned === undefined) {
 			return
 		}
-		if (event.kind === "insert" || event.kind === "update") {
-			this.keyed(planned.row, writer, false)
+		if (rows && (event.kind === "insert" || event.kind === "update")) {
+			this.keyed(planned.row, writer, false, true)
 		}
 		for (const trigger of planned.triggers) {
-			if (fires(trigger, event) && trigger.capture) {
+			if (rows && fires(trigger, event) && trigger.capture) {
 				this.firings += 1
 			}
-			if (fires(trigger, event)) {
-				this.keyed(trigger.reach, "owner", trigger.fires === "deferred")
+			if (fires(trigger, event) && (rows || trigger.capture)) {
+				this.keyed(trigger.reach, "owner", trigger.fires === "deferred", rows)
 			}
 		}
 	}
+}
+
+/**
+ * A call as it ran (`realizedQueries`): each event its own statements wrote rows of a table at, by the table's printed
+ * name as a write names it (PlannedWrite `relation`), or `attempted`, every write of them, for a refused call, whose
+ * rows its rollback leaves no trace of; and its top-level entries as the role, the frame's and its own texts', which
+ * the forms its facts select fix; its frame's as the login are its form's (`frameEntries`). Its statements' every other write wrote no
+ * row: a statement-level trigger of it fires all the same (a rule capture, PlannedTrigger `capture`), every row-level
+ * one and every row check none. What the graph's guards decide, every entry below the top level and every one as the
+ * owner, is counted of the realization alone.
+ */
+export interface PlannedRealization {
+	readonly writes:
+		| ReadonlyArray<{
+				readonly relation: string
+				readonly event: "insert" | "update" | "delete"
+		  }>
+		| "attempted"
+	readonly role: number
 }
 
 /** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
@@ -450,7 +474,8 @@ const entriesOf = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	call: PlannedCall,
-	of: CallOf
+	of: CallOf,
+	realization: PlannedRealization | undefined
 ):
 	| { readonly kind: "entries"; readonly entries: PlannedOutcomes }
 	| Extract<PlannedQueries, { readonly kind: "declared" }> => {
@@ -462,12 +487,31 @@ const entriesOf = (
 		const w = new Walk(graph, holding, firings)
 		if (of === "first") {
 			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
-			w.reach(sealReach, "login", false, sealReach)
+			w.reach(sealReach, "login", false, sealReach, true)
 		}
 		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
-		w.reach(prologueReach, "role", false, prologueReach)
-		const callReach = plannedOf(call.reach)
-		w.reach(callReach, "role", false, callReach)
+		w.reach(prologueReach, "role", false, prologueReach, true)
+		if (realization === undefined) {
+			const callReach = plannedOf(call.reach)
+			w.reach(callReach, "role", false, callReach, true)
+			return w
+		}
+		/** The call's own statements as they ran: each write of them wrote rows where the realization says so. */
+		const writes = realization.writes
+		const ran =
+			writes === "attempted"
+				? undefined
+				: new Set(writes.map((x) => `${x.event}\u0000${x.relation}`))
+		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
+		w.reach(callReach, "role", false, callReach, true)
+		for (const write of call.reach.writes) {
+			w.write(
+				write.relation,
+				write.event,
+				"role",
+				ran === undefined || ran.has(`${write.event.kind}\u0000${write.relation}`)
+			)
+		}
 		return w
 	}
 	/**
@@ -508,9 +552,12 @@ const entriesOf = (
 			)
 		}
 		const by = {
-			login: { top: frame.login + reached("login", "top"), nested: reached("login", "nested") },
+			login: {
+				top: frame.login + reached("login", "top"),
+				nested: reached("login", "nested")
+			},
 			role: {
-				top: frame.role + call.texts + reached("role", "top"),
+				top: realization?.role ?? frame.role + call.texts + reached("role", "top"),
 				nested: reached("role", "nested")
 			},
 			owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
@@ -532,13 +579,29 @@ export const plannedQueries = (
 	session: PlannedSession,
 	call: PlannedCall
 ): PlannedQueries => {
-	const first = entriesOf(graph, session, call, "first")
+	const first = entriesOf(graph, session, call, "first", undefined)
 	if (first.kind === "declared") {
 		return first
 	}
-	const warm = entriesOf(graph, session, call, "warm")
+	const warm = entriesOf(graph, session, call, "warm", undefined)
 	if (warm.kind === "declared") {
 		return warm
 	}
 	return { kind: "bounded", first: first.entries, warm: warm.entries }
+}
+
+/**
+ * The entries of one call as it ran (`realization`), its `of` of a session, by its outcome (PlannedOutcomes): what
+ * `plannedQueries` counts of the call, under the writes and the texts it made alone, so the count is exact where the
+ * graph decides every branch the call met. `plannedQueries` is its greatest over every realization, the budget.
+ */
+export const realizedQueries = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall,
+	of: CallOf,
+	realization: PlannedRealization
+): PlannedOutcomes | NonEmptyReadonlyArray<string> => {
+	const walked = entriesOf(graph, session, call, of, realization)
+	return walked.kind === "declared" ? walked.functions : walked.entries
 }

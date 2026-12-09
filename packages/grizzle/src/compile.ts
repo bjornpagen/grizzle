@@ -4,7 +4,8 @@
  * login `grizzle generate`'s served module would serve for them, typed as the login, which DbLayer.make serves;
  * compileServedMoved compiles
  * it for a moved clock, whose roles a test opens with Db.openMoved to read the database's clock at an instant it
- * states; plannedQueriesOf bounds the pg_stat_statements entries one call of each of its programs makes; indexesOf
+ * states; plannedQueriesOf bounds the pg_stat_statements entries one call of each of its programs makes, and
+ * realizedQueriesOf counts them for one call as it ran; indexesOf
  * reads each index a plan names, its key columns and why the installation holds it, from the snapshot. The host's
  * readings of a schema, each compiling it, are here too: lawsOf, lawsByStatement and constraintNamesOf, which read its
  * laws and their installed names, installedIdentifiersOf, every PostgreSQL identifier its installation names an object
@@ -27,6 +28,9 @@ export {
 	type PlannedLogin,
 	type PlannedQueries,
 	plannedQueriesOf,
+	type RealizedLogin,
+	type RealizedQueries,
+	realizedQueriesOf,
 	type ServedRefusal,
 	type SnapshotIndex,
 	type WorkloadPlace
