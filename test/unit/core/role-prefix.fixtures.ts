@@ -5,7 +5,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, codePoint, element, type Gen, int, string } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { rolePrefixOf } from "#adapter/served/served.ts"
 import {
 	conversionOf,
@@ -15,8 +15,11 @@ import {
 	roleInSpace
 } from "#compiler/core/identity.ts"
 
-/** A lowercase PostgreSQL identifier segment led by a letter: the characters a prefix is written in. */
-const identifierSegment = regex("^[a-z][a-z0-9_]*$")
+/**
+ * Words of lowercase letters and digits joined by single underscores, led by a letter: the shape of a prefix, so no
+ * `_` is doubled or last.
+ */
+const joinedWords = regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 /**
  * The most bytes a role prefix takes by the specification: the longest hashed role name the naming door mints,
@@ -26,8 +29,7 @@ const prefixBudget = 63 - "__".length - "__aside_".length - 10
 
 /** Whether `text` is a role prefix by the specification. */
 const specified = (text: string): boolean =>
-	identifierSegment.test(text) &&
-	!Str.includes("__")(text) &&
+	joinedWords.test(text) &&
 	text !== "pg" &&
 	!Str.startsWith("pg_")(text) &&
 	utf8Length(text) <= prefixBudget
@@ -37,7 +39,7 @@ interface Valid {
 	readonly stem: string
 }
 
-export type ValidFeature = "a digit inside a word" | "a trailing underscore"
+export type ValidFeature = "a digit inside a word" | "several words"
 
 const wordGen: Gen<string> = string(codePoint(0x61, 0x7a), { min: 1, max: 5 })
 
@@ -52,14 +54,13 @@ export const validGen: Gen<Valid> = (source) => {
 			array(string(element(["a", "b", "z", "0", "8", "9"]), { min: 1, max: 4 }), { min: 0, max: 2 })
 		)
 	]
-	const trail = source.draw(boolean) ? "_" : ""
 	const stem = `${source.draw(wordGen)}__${source.draw(wordGen)}`
-	return { prefix: `${Arr.join(segments, "_")}${trail}`, stem }
+	return { prefix: Arr.join(segments, "_"), stem }
 }
 
 const validNotes = (v: Valid): ReadonlyArray<ValidFeature> => [
 	...(regex("[a-z][0-9]|[0-9][a-z]").test(v.prefix) ? (["a digit inside a word"] as const) : []),
-	...(Str.endsWith("_")(v.prefix) ? (["a trailing underscore"] as const) : [])
+	...(Str.includes("_")(v.prefix) ? (["several words"] as const) : [])
 ]
 
 export const validCase = (v: Valid, c: Case<ValidFeature>) =>
@@ -89,6 +90,7 @@ export type RefusedFeature =
 	| "a leading digit"
 	| "a leading underscore"
 	| "a double underscore"
+	| "a trailing underscore"
 	| "pg_ first"
 	| "pg alone"
 	| "empty"
@@ -98,10 +100,14 @@ export type RefusedFeature =
 
 /**
  * A text a connection might give as a prefix: drawn characters, perhaps led by `pg_`, perhaps past 63 bytes; `pg`
- * itself; a word led by `_`, which only its lead refuses; or a run of `q` at the budget or one byte past it, which a draw of characters all but never spells.
+ * itself; a word led by `_`, which only its lead refuses; a word ended by `_`, which only its end refuses; or a run of
+ * `q` at the budget or one byte past it, which a draw of characters all but never spells.
  */
 export const textGen: Gen<string> = (source) => {
-	const shape = source.draw(int(0, 5))
+	const shape = source.draw(int(0, 6))
+	if (shape === 6) {
+		return `${source.draw(wordGen)}_`
+	}
 	if (shape === 0) {
 		return Str.repeat(prefixBudget + source.draw(int(0, 1)))("q")
 	}
@@ -135,6 +141,7 @@ const refusedNotes = (text: string): ReadonlyArray<RefusedFeature> => {
 		...(regex("^[0-9]").test(text) ? (["a leading digit"] as const) : []),
 		...(Str.startsWith("_")(text) ? (["a leading underscore"] as const) : []),
 		...(Str.includes("__")(text) ? (["a double underscore"] as const) : []),
+		...(Str.endsWith("_")(text) ? (["a trailing underscore"] as const) : []),
 		...(Str.startsWith("pg_")(text) ? (["pg_ first"] as const) : []),
 		...(text === "pg" ? (["pg alone"] as const) : []),
 		...(utf8Length(text) > prefixBudget ? (["too long"] as const) : [])
@@ -159,6 +166,70 @@ export const refusedCase = (text: string, c: Case<RefusedFeature>) =>
 			parsed.ok ? Result.succeed(parsed.value) : Result.fail(parsed.error),
 			"the runtime entry's rolePrefixOf states the one rule"
 		)
+	})
+
+/**
+ * Two texts a connection might give as prefixes, drawn about one word so they collide where a rule could let them: the
+ * word, the word with a `_`, a digit or another word after it, or a `_` and a word, or the word ended by `_` or `__`;
+ * and a stem, two words joined by `__`, as every stem is.
+ */
+export const pairGen: Gen<Pairing> = (source) => {
+	const word = source.draw(wordGen)
+	const next = (): string =>
+		`${word}${source.draw(element(["", "_", "__", "_7", "7", "_a", "a"]))}${source.draw(boolean) ? `_${source.draw(wordGen)}` : ""}`
+	return { first: next(), second: next(), stem: `${source.draw(wordGen)}__${source.draw(wordGen)}` }
+}
+
+interface Pairing {
+	readonly first: string
+	readonly second: string
+	readonly stem: string
+}
+
+export type PairingFeature =
+	| "two prefixes"
+	| "one prefix"
+	| "a prefix and its extension"
+	| "a refused text"
+
+/** The prefix a role name reads as: its text before its first `__`. */
+const leadOf = (role: string): string =>
+	Option.match(Str.indexOf("__")(role), {
+		onNone: () => role,
+		onSome: (at) => Str.slice(0, at)(role)
+	})
+
+/**
+ * Every prefix parseRolePrefix admits leads each role it installs (roleInSpace) as itself, the role's text before its
+ * first `__`, so no other prefix, admitted beside it, leads that role: two installations' roles part at their leads.
+ */
+export const pairingCase = (p: Pairing, c: Case<PairingFeature>) =>
+	Effect.sync(() => {
+		const admitted = Arr.filterMap([p.first, p.second], (text) => {
+			const parsed = parseRolePrefix(text)
+			return parsed.ok ? Result.succeed(parsed.value) : Result.failVoid
+		})
+		c.note(
+			admitted.length === 2
+				? p.first === p.second
+					? "one prefix"
+					: Str.startsWith(p.first)(p.second) || Str.startsWith(p.second)(p.first)
+						? "a prefix and its extension"
+						: "two prefixes"
+				: "a refused text"
+		)
+		for (const prefix of admitted) {
+			const role = roleInSpace({ kind: "prefixed", prefix }, p.stem)
+			if (!role.ok) {
+				continue
+			}
+			const own: string = prefix
+			assert.equal(
+				leadOf(role.value),
+				own,
+				`${role.value} leads with its own prefix ${own}, so it reads as no other prefix's role`
+			)
+		}
 	})
 
 /** A drawn schema name led by `pg` in some case, then nothing, `_` and a word, a capitalized word or a lowercase word. */

@@ -527,16 +527,17 @@ const rolePrefixOf = nominal<string, RolePrefix>()
 /**
  * Why a text is no role prefix: not a string; empty; a character outside lowercase ASCII letters, digits and `_`; a
  * first character that is no letter, a digit or a `_`, which would lead `<prefix>__<stem>` as a hashed name's `__` does;
- * a `__`, the separator a prefix must not forge; `pg` or `pg_` first, which leads its roles with `pg_`, PostgreSQL's
- * own (reservedLead); or longer than maxRolePrefixBytes, past which the decoder login or a role set aside would not fit
- * under it.
+ * an `_` at `at` that stands between no two letters or digits, a `__` or a last `_`, either of which moves the first
+ * `__` of `<prefix>__<stem>` off the prefix's end, so the role would read as another prefix's; `pg` or `pg_` first, which
+ * leads its roles with `pg_`, PostgreSQL's own (reservedLead); or longer than maxRolePrefixBytes, past which the decoder
+ * login or a role set aside would not fit under it.
  */
 export type RolePrefixFault =
 	| { readonly kind: "notText" }
 	| { readonly kind: "empty" }
 	| { readonly kind: "character"; readonly at: number; readonly character: string }
 	| { readonly kind: "notLetterFirst" }
-	| { readonly kind: "separator" }
+	| { readonly kind: "underscore"; readonly at: number }
 	| { readonly kind: "reserved" }
 	| { readonly kind: "length"; readonly bytes: number; readonly limit: number }
 
@@ -551,8 +552,8 @@ export const rolePrefixFaultText = (fault: RolePrefixFault): string => {
 			return `lowercase ASCII letters, digits and _ alone, not ${JSON.stringify(fault.character)} at ${fault.at}`
 		case "notLetterFirst":
 			return "a letter first, not a digit or _"
-		case "separator":
-			return "no __, the separator of a prefix and its role's stem"
+		case "underscore":
+			return `each _ between two letters or digits, not the _ at ${fault.at}, so the __ that parts a prefix from its role's stem is the first of the role`
 		case "reserved":
 			return "a first segment other than pg, which would lead every role with pg_, PostgreSQL's own"
 		case "length":
@@ -560,15 +561,32 @@ export const rolePrefixFaultText = (fault: RolePrefixFault): string => {
 	}
 }
 
+/**
+ * The index of the first `_` of `prefix`, a text of prefix units led by a letter, that stands between no two letters or
+ * digits: one before another `_` or last; undefined where every `_` joins two words.
+ */
+const strayUnderscore = (prefix: string): number | undefined => {
+	for (let at = 0; at < prefix.length; at++) {
+		if (
+			prefix.charCodeAt(at) === 0x5f &&
+			(at === prefix.length - 1 || prefix.charCodeAt(at + 1) === 0x5f)
+		) {
+			return at
+		}
+	}
+	return undefined
+}
+
 /** Whether `code` is a lowercase ASCII letter, a digit or `_`: a character of a lowercase PostgreSQL identifier. */
 const isPrefixUnit = (code: number): boolean =>
 	(code >= 0x61 && code <= 0x7a) || isAsciiDigit(code) || code === 0x5f
 
 /**
- * The rule a role prefix keeps, used verbatim, never converted: a lowercase PostgreSQL identifier segment led by a
- * letter, `[a-z][a-z0-9_]*`, holding no `__`, so `<prefix>__<stem>` parts at its first `__` past the prefix, leading no
- * role with `pg_` (reservedLead), and within maxRolePrefixBytes, so the hashed role names fit under it. Each role it leads is held to
- * maxIdentifierBytes with its name (roleInSpace). The prefix, as given, or the fault it breaks the rule by.
+ * The rule a role prefix keeps, used verbatim, never converted: words of lowercase ASCII letters and digits joined by
+ * single `_`s, led by a letter, `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so its last character is no `_` and it holds no `__`, and
+ * `<prefix>__<stem>` parts at its first `__`, the prefix's end; leading no role with `pg_` (reservedLead); and within
+ * maxRolePrefixBytes, so the hashed role names fit under it. Each role it leads is held to maxIdentifierBytes with its
+ * name (roleInSpace). The prefix, as given, or the fault it breaks the rule by.
  */
 export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RolePrefixFault> => {
 	if (prefix === "") {
@@ -583,8 +601,9 @@ export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RoleP
 	if (!lowerUnit(prefix.charCodeAt(0))) {
 		return Result.err({ kind: "notLetterFirst" })
 	}
-	if (prefix.includes("__")) {
-		return Result.err({ kind: "separator" })
+	const loose = strayUnderscore(prefix)
+	if (loose !== undefined) {
+		return Result.err({ kind: "underscore", at: loose })
 	}
 	if (reservedLead(prefix)) {
 		return Result.err({ kind: "reserved" })
@@ -599,8 +618,9 @@ export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RoleP
  * Where an installation's roles live in the cluster, whose roles every database shares: at their stems, the names a
  * login's or role's identity spells (`loginIdentity`, `roleIdentity`), which `grizzle generate` commits; or each under
  * the installation's role prefix, verbatim, `<prefix>__<stem>`. A stem is two conversions joined by its one `__`, a
- * letter first, and a prefix holds no `__`, so two prefixes part before the first `__` of either name and no prefixed
- * name is a stem: the roles of two installations of distinct role spaces are disjoint.
+ * letter first, and a prefix holds no `__` and ends in a letter or a digit (parseRolePrefix), so a prefixed role's first
+ * `__` is its prefix's end, two prefixes part before the first `__` of either name, and no prefixed name is a stem: the
+ * roles of two installations of distinct role spaces are disjoint, and a role's lead names its installation.
  */
 export type RoleSpace =
 	| { readonly kind: "stems" }

@@ -6,22 +6,30 @@
  *
  * Properties, each against the specification spelled here apart from the code under test (arkregex over the text):
  * - Verbatim: for a drawn valid prefix, lowercase words and digit runs joined by single underscores, led by a letter,
- *   perhaps ended by one, and a drawn stem, two conversions joined by `__`, that fit 63 bytes together, the prefix parses to
+ *   and a drawn stem, two conversions joined by `__`, that fit 63 bytes together, the prefix parses to
  *   itself and the installed role is exactly `prefix + "__" + stem`.
  * - Refused: a drawn text over lowercase and uppercase letters, digits, `_`, `-` and a space, of zero to 70
  *   characters, perhaps led by `pg_`, `pg` itself, or a run of `q` exactly at the budget or one byte past it, parses
- *   exactly when the specification admits it: `[a-z][a-z0-9_]*`, no `__`, neither `pg` nor led by `pg_` (either leads
+ *   exactly when the specification admits it: `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, neither `pg` nor led by `pg_` (either leads
  *   every role with `pg_`, PostgreSQL's own), and short enough that the longest
  *   hashed role name, `__aside_` and a ten-character digest, fits under it in 63 bytes (`<prefix>__<name>`), so at most
  *   63 - 2 - 18 = 43 bytes; every other text is refused.
  *
- * Features: a digit inside a word, a trailing underscore; refused for a character, a leading digit, a leading
- * underscore, a `__`, `pg_`, `pg` alone, emptiness and length; a prefix at the budget, and one byte past it.
+ * - Parted: for two texts drawn about one word (the word, with `_`, `__`, a digit or a word after it), every one
+ *   parseRolePrefix admits leads each role it installs as itself, the role's text before its first `__`, so two
+ *   installations' roles never share a lead and a sweep of roles by `<prefix>__` reaches its own installation's alone.
+ *
+ * Features: a digit inside a word, several words; refused for a character, a leading digit, a leading underscore, a
+ * `__`, a trailing underscore, `pg_`, `pg` alone, emptiness and length; a prefix at the budget, and one byte past it;
+ * parted for two prefixes, one prefix, a prefix and its extension, and a refused text.
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
+	pairGen,
+	pairingCase,
+	type PairingFeature,
 	refusedCase,
 	type RefusedFeature,
 	schemaNameCase,
@@ -38,7 +46,7 @@ export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSing
 	property.explore(validGen, {
 		needs: {},
 		budget: { floor: 64, steered: 32 },
-		situations: ["a digit inside a word", "a trailing underscore"] satisfies ReadonlyArray<
+		situations: ["a digit inside a word", "several words"] satisfies ReadonlyArray<
 			Reached<ValidFeature>
 		>,
 		check: (_, c: Case<ValidFeature>) => (value) => validCase(value, c),
@@ -65,6 +73,7 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 			"a leading digit",
 			"a leading underscore",
 			"a double underscore",
+			"a trailing underscore",
 			"pg_ first",
 			"pg alone",
 			"empty",
@@ -75,7 +84,7 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 		check: (_, c: Case<RefusedFeature>) => (value) => refusedCase(value, c),
 		oracle: {
 			kind: "specification",
-			name: "[a-z][a-z0-9_]*, no __, neither pg nor led by pg_, at most 63 - 2 - |__aside_<digest>| bytes"
+			name: "[a-z][a-z0-9]*(_[a-z0-9]+)*, neither pg nor led by pg_, at most 63 - 2 - |__aside_<digest>| bytes"
 		},
 		kept: [],
 		kills: [
@@ -91,6 +100,42 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 				original: "\tif (!lowerUnit(prefix.charCodeAt(0))) {",
 				replacement: "\tif (isAsciiDigit(prefix.charCodeAt(0))) {",
 				why: "A prefix led by _ is admitted, whose roles _ and __ lead, the hashed names' lead; the refused property fails at a leading underscore."
+			}
+		]
+	})
+
+/**
+ * The role prefix, parted: every prefix parseRolePrefix admits leads each role it installs as itself, the role's text
+ * before its first `__`, so no two installations' roles share a lead.
+ */
+export const theRolePrefixPartedEveryAdmittedPrefixLeadsEachRoleItInstallsAsItselfSoNoTwoInstallationsRolesShareALead =
+	property.explore(pairGen, {
+		needs: {},
+		budget: { floor: 64, steered: 32 },
+		situations: [
+			"two prefixes",
+			"one prefix",
+			"a prefix and its extension",
+			"a refused text"
+		] satisfies ReadonlyArray<Reached<PairingFeature>>,
+		check: (_, c: Case<PairingFeature>) => (pairing) => pairingCase(pairing, c),
+		oracle: {
+			kind: "specification",
+			name: "a role's lead, its text before its first __, is the prefix that installed it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: "(at === prefix.length - 1 || prefix.charCodeAt(at + 1) === 0x5f)",
+				replacement: "prefix.charCodeAt(at + 1) === 0x5f",
+				why: "A prefix ended by _ is admitted, so a___web__x of prefix a_ leads with a, another installation's prefix, and a sweep of a__ roles reaches both; the parted property fails."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: "(at === prefix.length - 1 || prefix.charCodeAt(at + 1) === 0x5f)",
+				replacement: "at === prefix.length - 1",
+				why: "A prefix holding __ is admitted, so its roles lead with the text before its first __, another prefix; the parted property fails."
 			}
 		]
 	})

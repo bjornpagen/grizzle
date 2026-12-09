@@ -185,8 +185,8 @@ const stemmed = <L>(named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin): 
 
 /**
  * rolePrefixOf(text): `text` as an installation's role prefix, used verbatim, the one rule every prefix keeps
- * (core/identity.ts parseRolePrefix): a lowercase PostgreSQL identifier segment led by a letter, `[a-z][a-z0-9_]*`,
- * holding no `__`, leading no role with `pg_` and within maxRolePrefixBytes, so the installation's hashed roles fit
+ * (core/identity.ts parseRolePrefix): words of lowercase letters and digits joined by single `_`s, led by a letter,
+ * `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, leading no role with `pg_` and within maxRolePrefixBytes, so the installation's hashed roles fit
  * under it; or the RolePrefixFault it breaks the rule by, which rolePrefixFaultText states. roleSpace reads a
  * connection's prefix by this rule, so a name an application checks here is one migrate and the layer admit.
  */
