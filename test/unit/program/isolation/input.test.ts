@@ -84,9 +84,10 @@ export const relationFactsGiveOneFactForEveryRelationItsTriggerLawsTheirBuilders
 			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
-				original: '\t\t\t\t})),\n\t\t\t\tchecked: object.deferrable ? "deferrable" : "immediate"',
+				original:
+					'\t\t\t\t})),\n\t\t\t\tchecked: object.kind === "ForeignKey" && !object.deferrable ? "immediate" : "deferrable"',
 				replacement:
-					'\t\t\t\t})).filter((p) => !p.to.startsWith("__")),\n\t\t\t\tchecked: object.deferrable ? "deferrable" : "immediate"',
+					'\t\t\t\t})).filter((p) => !p.to.startsWith("__")),\n\t\t\t\tchecked: object.kind === "ForeignKey" && !object.deferrable ? "immediate" : "deferrable"',
 				why: "A foreign key's law columns left out of its referenced columns, so its check by a selected side's or a family slot's key binds no whole key."
 			}
 		]

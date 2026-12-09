@@ -384,12 +384,13 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				installed.get(identifierOf(n.named)),
 				`the foreign key ${identifierOf(n.named)}`
 			)
-			if (o.deferrable) {
+			const deferred = o.kind === "PeriodForeignKey" || o.deferrable
+			if (deferred) {
 				k.note("a deferred foreign key")
 			}
 			assert.equal(
 				fk.deferrable,
-				o.deferrable ? "INITIALLY DEFERRED" : undefined,
+				deferred ? "INITIALLY DEFERRED" : undefined,
 				`${fk.name} defers exactly where its native does`
 			)
 		}

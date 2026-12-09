@@ -247,7 +247,7 @@ export const nativeInstallation = (
 						constraints.push({
 							...on,
 							kind: "PeriodForeignKey",
-							timing: o.deferrable ? "deferred" : "immediate",
+							timing: "deferred",
 							columns: Arr.map(o.pairs, (p) => columnRead(p.source)),
 							range: columnRead(o.range.source),
 							target: o.target.name,

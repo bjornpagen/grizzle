@@ -1262,8 +1262,8 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
 	const keys = frontend.laws.natives
 		.flatMap((n) =>
 			n.namespace === "constraint" &&
-			(n.object.kind === "ForeignKey" || n.object.kind === "PeriodForeignKey") &&
-			n.object.deferrable &&
+			(n.object.kind === "PeriodForeignKey" ||
+				(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
 			(written.has(n.object.relation.name) || written.has(n.object.target.name))
 				? [
 						Object.freeze({

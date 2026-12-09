@@ -150,7 +150,7 @@ export const checkShape = (s: Shape): void => {
 			range: text(model, period.relation, period.range.source),
 			targetColumns: Arr.map(period.pairs, (p) => text(model, period.target, p.target)),
 			targetRange: text(model, period.target, period.range.target),
-			deferrable: period.deferrable
+			deferrable: true
 		},
 		{
 			columns: [sourceScalar],

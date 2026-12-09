@@ -237,7 +237,7 @@ const nativeReferences = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Re
 					from: columnKey(p.source),
 					to: columnKey(p.target)
 				})),
-				checked: object.deferrable ? "deferrable" : "immediate"
+				checked: object.kind === "ForeignKey" && !object.deferrable ? "immediate" : "deferrable"
 			}
 			return [[object.relation.name, reference]]
 		})

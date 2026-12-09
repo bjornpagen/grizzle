@@ -955,14 +955,14 @@ type NativeBody =
 			 * A PERIOD foreign key from the source's scalar columns, then its range, into the target's: each scalar pair a
 			 * source column with the target column it meets, a selected target's constant law column following the source's
 			 * scalar fields, matched against the target's selector field, and `range` the source's range with the
-			 * target's.
+			 * target's. It is always installed DEFERRABLE INITIALLY DEFERRED, checked at COMMIT: its target's range is never
+			 * a plain column, so the deferral rule that decides a plain foreign key's always defers it (laws/model/model.ts).
 			 */
 			readonly kind: "PeriodForeignKey"
 			readonly relation: RelationInfo
 			readonly target: RelationInfo
 			readonly pairs: ReadonlyArray<NativePair>
 			readonly range: NativePair<NativeRangeColumn, NativeRangeColumn>
-			readonly deferrable: boolean
 	  }
 	| ({
 			/** The index over a foreign key's referencing columns, which its reverse probe reads (ReverseIndexOn). */

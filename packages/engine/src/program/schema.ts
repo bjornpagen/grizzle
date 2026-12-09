@@ -456,8 +456,8 @@ export const unmatchedOf = (
 	const whole = readsWhole(artifacts.world)
 	return artifacts.laws.natives.flatMap((n) =>
 		n.namespace === "constraint" &&
-		(n.object.kind === "ForeignKey" || n.object.kind === "PeriodForeignKey") &&
-		n.object.deferrable &&
+		(n.object.kind === "PeriodForeignKey" ||
+			(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
 		written(n.object.relation.name) &&
 		whole(n.object.relation.name) &&
 		whole(n.object.target.name)

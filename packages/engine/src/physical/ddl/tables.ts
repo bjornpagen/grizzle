@@ -934,7 +934,7 @@ const addNatives = (
 							o.pairs.map((p) => p.target),
 							o.range.target
 						),
-						deferrable: o.deferrable ? "INITIALLY DEFERRED" : undefined
+						deferrable: "INITIALLY DEFERRED"
 					},
 					o.lawIds,
 					[

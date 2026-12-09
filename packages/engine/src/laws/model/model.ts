@@ -711,8 +711,7 @@ const partsKey = (
 				columnNames([object.range.source]),
 				object.target.name,
 				columnNames(object.pairs.map((p) => p.target)),
-				columnNames([object.range.target]),
-				String(object.deferrable)
+				columnNames([object.range.target])
 			)
 		case "TableCheck":
 			return object.check.kind === "declared"
@@ -892,8 +891,9 @@ const enforcement = (object: TableNative): Enforcement => {
 		case "ClosedCheck":
 			return "statement"
 		case "ForeignKey":
-		case "PeriodForeignKey":
 			return object.deferrable ? "commit" : "statement"
+		case "PeriodForeignKey":
+			return "commit"
 		case "LawColumn":
 		case "ReverseIndex":
 			return "support"
@@ -1936,7 +1936,6 @@ class Specializer {
 						target: this.#column(p.target)
 					})),
 					range: { source: this.#column(n.range.source), target: this.#column(n.range.target) },
-					deferrable: true,
 					lawIds
 				}
 		}
