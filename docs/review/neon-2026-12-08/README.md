@@ -147,13 +147,13 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main e6dfd11b: 0 fixed, 0 wrong, 386 open.
+the tables below read the last such line of each finding at main e6dfd11b: 1 fixed, 0 wrong, 385 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
 | [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 0 | 0 | 6 |
 | [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 0 | 0 | 8 |
-| [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 0 | 0 | 2 |
+| [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 1 | 0 | 1 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 0 | 0 | 1 |
 | [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 0 | 0 | 8 |
@@ -222,7 +222,7 @@ the tables below read the last such line of each finding at main e6dfd11b: 0 fix
 | N-BORROWS | borrows.4, seals.2-r2 | 8 | 0 | 0 | 8 |
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 0 | 0 | 20 |
 | N-CHECKER | checker.1 | 8 | 0 | 0 | 8 |
-| N-CLI-GENERATE | cli.2 | 2 | 0 | 0 | 2 |
+| N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 0 | 0 | 16 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 0 | 0 | 12 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 0 | 0 | 15 |
@@ -364,7 +364,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [checker.1#5](checker.1.md) | producedColumn one-shot prefix diverges from aggregateColumns fresh-name loop | ADAPTED | S-LOWER | N-CHECKER | small | 4 | open |
 | [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | N-CHECKER | small | 4 | open |
 | [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | N-CHECKER | small | 4 | open |
-| [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
+| [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | fixed f63e5008 |
 | [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
 | [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | N-MIGRATE | small | 4 | open |
 | [cli.4#3](cli.4.md) | Planned duplicates Checked fields; checkDrift takes five positional args | ADAPTED | S-PLAN | N-MIGRATE | small | 4 | open |
