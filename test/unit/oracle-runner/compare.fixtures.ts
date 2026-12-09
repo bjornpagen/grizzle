@@ -17,7 +17,7 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import type { ValueIdentity } from "#test/support/kernel/identity.ts"
-import type { Run } from "#test/support/oracle/compare.ts"
+import { type Run, wholeRun } from "#test/support/oracle/compare.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
 import { at } from "#test/support/oracle/pick.ts"
 
@@ -228,6 +228,7 @@ const textOf = (row: Row): ReadonlyArray<string> =>
 
 export const runOf = (name: string, rows: ReadonlyArray<Row>): Run => ({
 	name,
+	extent: wholeRun,
 	statements: [
 		{
 			label: "main",

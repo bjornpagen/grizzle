@@ -60,12 +60,13 @@ import {
 	type Labeled,
 	labeledStatements,
 	readRun,
-	type StatementRows
+	type StatementRows,
+	wholeRun
 } from "#test/support/oracle/compare.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { printQueryCase } from "#test/support/oracle/gen/print.ts"
 import type { GenParam } from "#test/support/oracle/gen/query.ts"
-import { captureRows, everyRow, type RawRow } from "#test/support/oracle/install/capture.ts"
+import { captureRows, type RawRow } from "#test/support/oracle/install/capture.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import {
@@ -80,6 +81,7 @@ import {
 	type NoParamValue,
 	printOracleCase,
 	PropertyFailed,
+	everyDelivered,
 	sentRows,
 	slotValue
 } from "#test/support/oracle/runner.ts"
@@ -241,12 +243,12 @@ export const executeSent = (
 ): Effect.Effect<Executed, DifferentialFailure> =>
 	Effect.gen(function* () {
 		const params = yield* placeholders(sent, "the statement", name, fill)
-		const parts = yield* sentRows(session, program, sent.sql.text, params, everyRow).pipe(
+		const delivered = yield* sentRows(session, program, sent.sql.text, params, everyDelivered).pipe(
 			Effect.mapError((e) => failure("execute", name, `${sqlMessage(e)}\n${sent.sql.text}`))
 		)
 		return {
-			statements: Arr.map(parts, (p) => p.labeled),
-			rows: Arr.map(parts, (p) => p.rows)
+			statements: Arr.map(delivered.parts, (p) => p.labeled),
+			rows: Arr.map(delivered.parts, (p) => p.rows)
 		}
 	})
 
@@ -711,7 +713,11 @@ export const delivered = (
 				appendAll(sequences, u.sequence)
 			}
 		}
-		return { run: { name, statements }, sequences: new Map(sequences), fusedAttachments }
+		return {
+			run: { name, extent: wholeRun, statements },
+			sequences: new Map(sequences),
+			fusedAttachments
+		}
 	})
 
 /**

@@ -40,7 +40,13 @@ import {
 } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
-import { assembled, cellKindOf, type Delivery, deliveryOf } from "#compiler/codec/delivery.ts"
+import {
+	assembled,
+	begunRows,
+	cellKindOf,
+	type Delivery,
+	deliveryOf
+} from "#compiler/codec/delivery.ts"
 import { canonicalTag, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -75,8 +81,10 @@ import {
 	printRun,
 	type Labeled,
 	labeledStatements,
+	type Extent,
 	type Run,
-	type StatementRows
+	type StatementRows,
+	wholeRun
 } from "#test/support/oracle/compare.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { type SpelledValue, typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
@@ -98,8 +106,7 @@ import {
 	everyRow,
 	RawCaptureError,
 	type RawRow,
-	type QueryRunner,
-	type RowBound
+	type QueryRunner
 } from "#test/support/oracle/install/capture.ts"
 import { oraclePlanUnder } from "#test/support/oracle/install/drafted.ts"
 import { InputSpelling, moneyText } from "#test/support/oracle/install/literal.ts"
@@ -641,90 +648,122 @@ const partDelivery = (part: DeliveredPart): Delivery => {
 
 /**
  * A part's run as the runtime assembles it (codec/delivery.ts assembled), by the delivery its output's cells take: each
- * text cell as sent, and a bytes value as its hex text, the text PostgreSQL's output function writes for it.
+ * delivered row the run begins (begunRows), every one of a whole answer's, each text cell as sent, and a bytes value as
+ * its hex text, the text PostgreSQL's output function writes for it.
  */
-const partTexts = (part: DeliveredPart, run: ReadonlyArray<RawRow>): ReadonlyArray<RawRow> =>
-	Arr.map(assembled(partDelivery(part), outputRows(run)), (row) =>
+const partTexts = (part: DeliveredPart, run: ReadonlyArray<RawRow>): ReadonlyArray<RawRow> => {
+	const delivery = partDelivery(part)
+	return Arr.map(assembled(delivery, begunRows(delivery, outputRows(run))), (row) =>
 		Arr.map(row, (cell) => (typeof cell === "string" ? cell : `\\x${cell.toHex()}`))
 	)
-
-/**
- * Whether a capture under `bound` reads every row it admits of `program`'s statement: every row, or at most a count of
- * result rows, which counts delivered rows only where each result row is one, so a bounded program whose part
- * delivers a bytes column, one result row per chunk of its longest value (codec/delivery.ts Delivery chunked), is
- * refused before it runs: a capture cut there could drop a delivered row's chunks or an over-delivery's rows and
- * assemble an answer the reference's.
- */
-const readable = (
-	program: { readonly roots: StatementRoots<DeliveredPart> },
-	bound: RowBound
-): Result.Result<void, RawCaptureError> => {
-	switch (bound.kind) {
-		case "every":
-			return Result.void
-		case "atMost":
-			return Option.match(
-				Arr.findFirst(
-					labeledStatements(program.roots),
-					(labeled) => partDelivery(labeled.statement).kind === "chunked"
-				),
-				{
-					onNone: () => Result.void,
-					onSome: (labeled) =>
-						Result.fail(
-							new RawCaptureError({
-								reason: `${labeled.label}: a bytes column, delivered a result row per chunk, which a bound of ${bound.rows} result rows does not count as delivered rows`,
-								at: { kind: "result" }
-							})
-						)
-				}
-			)
-	}
 }
 
 /**
+ * What a side's capture admits of its answer: every row; or at most `rows` delivered rows, the reference's, past which
+ * the side disagrees with it, so a capture reads no further (sentRows).
+ */
+export type Admission =
+	| { readonly kind: "every" }
+	| { readonly kind: "atMost"; readonly rows: number }
+
+/** The admission of a capture that reads every row of its answer. */
+export const everyDelivered: Admission = Object.freeze({ kind: "every" })
+
+/** A program's statement as one execution delivered it: how much of its answer it read, and each relation's rows. */
+export interface Sent {
+	readonly extent: Extent
+	readonly parts: ReadonlyArray<{
+		readonly labeled: Labeled<DeliveredPart>
+		readonly rows: ReadonlyArray<RawRow>
+	}>
+}
+
+/**
+ * Each delivered relation of `program`, labeled, and its rows among result rows `rows`: the rows divided into its parts'
+ * runs as the runtime divides them (adapter/reader/execution.ts partRuns), and each relation's its part's run assembled
+ * (partTexts), a relation another's part feeds reading that part's run.
+ */
+const sentParts = (
+	program: { readonly parts: PartDivision; readonly roots: StatementRoots<DeliveredPart> },
+	rows: ReadonlyArray<RawRow>
+): Result.Result<Sent["parts"], RawCaptureError> => {
+	const runs = partRuns(program.parts, outputRows(rows))
+	return Result.all(
+		Arr.map(labeledStatements(program.roots), (labeled) => {
+			const run = runs[labeled.statement.answer]
+			return run === undefined
+				? Result.fail(
+						new RawCaptureError({
+							reason: `${labeled.label}: no part answers ${labeled.statement.answer}`,
+							at: { kind: "result" }
+						})
+					)
+				: Result.succeed({ labeled, rows: partTexts(labeled.statement, run) })
+		})
+	)
+}
+
+/** The delivered rows of `parts`, each part's run counted once, however many relations read it. */
+const deliveredOf = (parts: Sent["parts"]): number =>
+	Arr.reduce(
+		Arr.dedupeWith(parts, (a, b) => a.labeled.statement.answer === b.labeled.statement.answer),
+		0,
+		(n, part) => n + part.rows.length
+	)
+
+/**
+ * A prefix of the answer to the statement of text `text`, its placeholders `params`, of at most `read` result rows,
+ * judged against the `admitted` delivered rows a comparison admits: the whole answer when the prefix holds fewer rows
+ * than it read; past, with the delivered rows it begins, when those are more than admitted, which no admitted answer
+ * holds, so it reads no further; and otherwise a longer prefix, by the fewest result rows that could begin delivered
+ * rows past the admitted, since each delivered row is one result row or more (codec/delivery.ts Delivery, a bytes
+ * column's one per chunk of its longest value). Each read reads past the last, so a finite answer is read whole and an
+ * answer past the admitted, one that never ends among them, is found past.
+ */
+const prefixRead = (
+	session: QueryRunner,
+	program: { readonly parts: PartDivision; readonly roots: StatementRoots<DeliveredPart> },
+	text: string,
+	params: ReadonlyArray<string>,
+	admitted: number,
+	read: number
+): Effect.Effect<Sent, SqlError | RawCaptureError> =>
+	Effect.flatMap(captureTexts(session, text, params, { kind: "atMost", rows: read }), (rows) =>
+		Effect.flatMap(Effect.fromResult(sentParts(program, rows)), (parts) => {
+			if (rows.length < read) {
+				return Effect.succeed({ extent: wholeRun, parts })
+			}
+			const delivered = deliveredOf(parts)
+			return delivered > admitted
+				? Effect.succeed({ extent: { kind: "past", admitted }, parts })
+				: prefixRead(session, program, text, params, admitted, read + admitted + 1 - delivered)
+		})
+	)
+
+/**
  * Each delivered relation of `program`, labeled, and its rows as one execution of the statement of text `text` the
- * program sends delivers them, its placeholders `params`: every cell its text as sent (captureTexts), at most what
- * `bound` reads of a program it can read so (readable), the rows divided into its parts' runs as the runtime divides
- * them (adapter/reader/execution.ts partRuns), and each relation's its part's run assembled (partTexts), a relation
- * another's part feeds reading that part's run.
+ * program sends delivers them, its placeholders `params`, every cell its text as sent (captureTexts): the whole answer,
+ * or under an admission of at most so many delivered rows, the whole answer or a prefix past them (prefixRead).
  */
 export const sentRows = (
 	session: QueryRunner,
 	program: { readonly parts: PartDivision; readonly roots: StatementRoots<DeliveredPart> },
 	text: string,
 	params: ReadonlyArray<string>,
-	bound: RowBound
-): Effect.Effect<
-	ReadonlyArray<{ readonly labeled: Labeled<DeliveredPart>; readonly rows: ReadonlyArray<RawRow> }>,
-	SqlError | RawCaptureError
-> =>
-	Effect.flatMap(
-		Effect.andThen(
-			Effect.fromResult(readable(program, bound)),
-			captureTexts(session, text, params, bound)
-		),
-		(rows) => {
-			const runs = partRuns(program.parts, outputRows(rows))
-			const out: Array<{
-				readonly labeled: Labeled<DeliveredPart>
-				readonly rows: ReadonlyArray<RawRow>
-			}> = []
-			for (const labeled of labeledStatements(program.roots)) {
-				const run = runs[labeled.statement.answer]
-				if (run === undefined) {
-					return Effect.fail(
-						new RawCaptureError({
-							reason: `${labeled.label}: no part answers ${labeled.statement.answer}`,
-							at: { kind: "result" }
-						})
-					)
-				}
-				out.push({ labeled, rows: partTexts(labeled.statement, run) })
-			}
-			return Effect.succeed(out)
-		}
-	)
+	admission: Admission
+): Effect.Effect<Sent, SqlError | RawCaptureError> => {
+	switch (admission.kind) {
+		case "every":
+			return Effect.map(
+				Effect.flatMap(captureTexts(session, text, params, everyRow), (rows) =>
+					Effect.fromResult(sentParts(program, rows))
+				),
+				(parts): Sent => ({ extent: wholeRun, parts })
+			)
+		case "atMost":
+			return prefixRead(session, program, text, params, admission.rows, admission.rows + 1)
+	}
+}
 
 /**
  * `program`, unless a part of it carries a fused attachment, which fails `side` before anything runs: the runner
@@ -749,7 +788,7 @@ const unfused = (
 }
 
 /**
- * Runs a program's statement on `session`: each delivered relation's rows (sentRows), at most what `bound` reads, under
+ * Runs a program's statement on `session`: each delivered relation's rows (sentRows), as far as `admission` reads, under
  * its label, its heading's columns. A program with a fused attachment fails before its statement runs (unfused).
  */
 export const runProgram = (
@@ -757,17 +796,17 @@ export const runProgram = (
 	c: QueryCase,
 	program: PartedStatement,
 	name: string,
-	bound: RowBound
+	admission: Admission
 ): Effect.Effect<Run, OracleFailure> =>
 	Effect.gen(function* () {
 		yield* unfused(program, name)
 		const text = program.statement.sql.text
 		const params = yield* Effect.fromResult(paramValues(c, program.statement, name))
-		const parts = yield* sentRows(session, program, text, params, bound).pipe(
+		const sent = yield* sentRows(session, program, text, params, admission).pipe(
 			Effect.mapError((e) => sideFailed(name, "execute", `${sqlMessage(e)}\n${text}`))
 		)
 		const statements: Array<StatementRows> = []
-		for (const { labeled, rows } of parts) {
+		for (const { labeled, rows } of sent.parts) {
 			const part = labeled.statement
 			const heading = statementOutput(part.role, part.heading, []).heading
 			statements.push({
@@ -780,7 +819,7 @@ export const runProgram = (
 				rows
 			})
 		}
-		return { name, statements }
+		return { name, extent: sent.extent, statements }
 	})
 
 /**
@@ -931,18 +970,18 @@ type RightPlan =
 	| { readonly kind: "lowered"; readonly lowering: Lowering; readonly program: PartedStatement }
 
 /**
- * What each side's statement is read to: one row past every row the reference states, since a statement that delivers
- * more has already disagreed with it; every row when two Lowerings meet, which state no count beforehand.
+ * What each side's statement is read to (sentRows): at most every row the reference states, since a statement that
+ * delivers more has already disagreed with it; every row when two Lowerings meet, which state no count beforehand.
  */
-const boundOf = (right: RightPlan): RowBound => {
+const admissionOf = (right: RightPlan): Admission => {
 	switch (right.kind) {
 		case "reference":
 			return {
 				kind: "atMost",
-				rows: Arr.reduce(right.stated.statements, 1, (n, st) => n + st.rows.length)
+				rows: Arr.reduce(right.stated.statements, 0, (n, st) => n + st.rows.length)
 			}
 		case "lowered":
-			return everyRow
+			return everyDelivered
 	}
 }
 
@@ -952,7 +991,7 @@ const rightRun = (
 	c: QueryCase,
 	right: RightPlan,
 	plan: RealInstallPlan,
-	bound: RowBound
+	admission: Admission
 ): Effect.Effect<SideRun, OracleFailure> => {
 	switch (right.kind) {
 		case "reference":
@@ -963,7 +1002,7 @@ const rightRun = (
 			}))
 		case "lowered":
 			return Effect.map(
-				runProgram(session, c, right.program, right.lowering.name, bound),
+				runProgram(session, c, right.program, right.lowering.name, admission),
 				(run): SideRun => ({ kind: "lowered", run, program: right.program })
 			)
 	}
@@ -1064,7 +1103,7 @@ const runNamed = (
 						lowering: active.right.lowering,
 						program: yield* lowerSide(active.right.lowering, c, names)
 					}
-		const bound = boundOf(rightPlan)
+		const admission = admissionOf(rightPlan)
 		/** Storing `statements` and setting `under`'s planner settings, all under `stage`. */
 		const stored = <S extends SetupStage>(
 			stage: S,
@@ -1082,10 +1121,10 @@ const runNamed = (
 				Effect.gen(function* () {
 					const leftRun: LoweredRun = {
 						kind: "lowered",
-						run: yield* runProgram(session, c, leftProgram, left.name, bound),
+						run: yield* runProgram(session, c, leftProgram, left.name, admission),
 						program: leftProgram
 					}
-					const sideRun = yield* rightRun(session, c, rightPlan, plan, bound)
+					const sideRun = yield* rightRun(session, c, rightPlan, plan, admission)
 					const comparison = compareRuns(leftRun.run, sideRun.run)
 					const outcome = (again: Option.Option<SecondReading>): OracleOutcome =>
 						new OracleOutcome({
@@ -1123,7 +1162,7 @@ const runNamed = (
 							restoration.case,
 							side.program,
 							first.name,
-							bound
+							admission
 						)
 						const itself = compareRuns(first, again)
 						if (!itself.equal) {

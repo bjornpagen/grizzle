@@ -1,72 +1,97 @@
 /**
- * A capture under a bound of result rows (runner.ts sentRows, install/capture.ts RowBound) reads a program only where
- * each result row is a delivered row: a bounded program whose part delivers a bytes column, one result row per chunk of
- * its longest value (codec/delivery.ts), is refused before its statement runs, since a capture cut at a count of result
- * rows could drop a delivered row's chunks or an over-delivery's rows and assemble an answer that agrees with the
- * reference's. Every other program is read, under its bound or none.
+ * A capture that admits at most so many delivered rows (runner.ts sentRows, Admission atMost) counts delivered rows,
+ * never result rows: a part delivering a bytes column sends one result row per chunk of its longest value, in any
+ * order (codec/delivery.ts Delivery chunked), so a capture cut at a count of result rows could hold a delivered row's
+ * chunks without its chunk 0, or fewer delivered rows than an over-delivery sent, and assemble an answer that agrees
+ * with the reference's. The capture reads a prefix, and longer ones, until it holds the whole answer or more delivered
+ * rows than admitted.
  *
- * The property exhausts a one-part program's one column (an int4's, a bytes value's) under each bound (every row, at
- * most two). The oracle is the delivery's own rule: a bytes column under a count is refused, naming its statement,
- * and its session answered no query; every other case ran its statement. Features: read, refused.
+ * The property explores answers of up to four delivered rows, an int4's or a bytes value's in up to three chunks, the
+ * result rows sent in a drawn order, under up to four admitted rows. The oracle is the answer itself: a capture of an
+ * answer of no more delivered rows than admitted holds the whole of it, each delivered row once with its value; one
+ * past them is past, holding more delivered rows than admitted, each one of the answer's with its value. Features:
+ * whole, past, each with a value in chunks.
  */
-import { assert, containsText } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, each, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
-import { RawCaptureError } from "#test/support/oracle/install/capture.ts"
+import { Array as Arr, Effect } from "effect"
 import { sentRows } from "#test/support/oracle/runner.ts"
 import {
-	boundOf,
+	answeringSession,
 	boundedCaptureGen,
 	type CaptureSituation,
-	emptySession,
+	deliveredText,
 	programOf
 } from "#test/unit/oracle-runner/bounded-capture.fixtures.ts"
 
-/** A bounded capture reads a program only where each result row is a delivered row, and refuses a chunked one before it runs. */
-export const aBoundedCaptureReadsAProgramOnlyWhereEachResultRowIsADeliveredRowAndRefusesAChunkedOneBeforeItRuns =
-	property.exhaust(finite(boundedCaptureGen), {
+/** A bounded capture counts delivered rows, so it reads an answer whole or past its admitted rows, a chunked one too. */
+export const aBoundedCaptureCountsDeliveredRowsSoItReadsAnAnswerWholeOrPastItsAdmittedRowsAChunkedOneToo =
+	property.explore(boundedCaptureGen, {
 		needs: {},
-		situations: ["read", "refused"] satisfies ReadonlyArray<Reached<CaptureSituation>>,
+		situations: [
+			"whole",
+			"past",
+			"chunked read whole",
+			"chunked past the admitted count"
+		] satisfies ReadonlyArray<Reached<CaptureSituation>>,
 		check: (_, c: Case<CaptureSituation>) => (capture) =>
 			Effect.gen(function* () {
-				const { session, queries } = emptySession()
-				const captured = sentRows(
-					session,
-					programOf(capture.column),
-					"SELECT 1",
-					[],
-					boundOf(capture.bound)
-				)
-				if (capture.column === "bytes" && capture.bound === "atMost") {
-					c.note("refused")
-					const refused = yield* Effect.flip(captured)
-					if (!(refused instanceof RawCaptureError)) {
-						return assert.fail(
-							`a bounded capture of a bytes column failed otherwise: ${String(refused)}`
+				const session = answeringSession(capture)
+				const sent = yield* sentRows(session, programOf(capture.column), "SELECT 1", [], {
+					kind: "atMost",
+					rows: capture.admitted
+				})
+				const rows = Arr.flatMap(sent.parts, (part) => part.rows)
+				const texts = Arr.map(rows, (row) => Arr.join(row, ","))
+				const answer = Arr.map(capture.chunks, (_, ord) => deliveredText(capture.column, ord))
+				const chunked = Arr.some(capture.chunks, (k) => k > 1)
+				switch (sent.extent.kind) {
+					case "whole":
+						c.note(chunked ? "chunked read whole" : "whole")
+						assert.equal(
+							capture.chunks.length <= capture.admitted,
+							true,
+							"an over-delivery read whole"
 						)
-					}
-					containsText(refused.reason, "main: a bytes column")
-					assert.equal(queries(), 0, "a refused capture ran its statement")
-					return
+						assertThat(texts, setOf(answer))
+						return
+					case "past":
+						c.note(chunked ? "chunked past the admitted count" : "past")
+						assert.equal(
+							capture.chunks.length > capture.admitted,
+							true,
+							"an admitted answer read past"
+						)
+						assert.equal(sent.extent.admitted, capture.admitted)
+						assert.equal(
+							rows.length > capture.admitted,
+							true,
+							`${rows.length} rows past ${capture.admitted}`
+						)
+						assertThat(texts, each(oneOf(answer)))
+						return
 				}
-				c.note("read")
-				yield* captured
-				assert.equal(queries(), 2, "the capture described and ran its statement")
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the delivery's rule: a bounded capture counts delivered rows only where each result row is one"
+			name: "the answer sent: whole when no more delivered rows than admitted, past them otherwise"
 		},
-		box: "a one-part program of an int4 or a bytes column, under every row or a count",
 		kept: [],
 		kills: [
 			{
 				file: "test/support/oracle/runner.ts",
-				original: '(labeled) => partDelivery(labeled.statement).kind === "chunked"',
-				replacement: "() => false",
-				why: "a bounded capture reads a chunked program, as before this property: its count of result rows is read as delivered rows."
+				original:
+					": prefixRead(session, program, text, params, admitted, read + admitted + 1 - delivered)",
+				replacement: ": Effect.succeed({ extent: wholeRun, parts })",
+				why: "a prefix cut at one result row past the admitted count read as the whole answer, the count of result rows taken for delivered rows."
+			},
+			{
+				file: "test/support/oracle/runner.ts",
+				original: "assembled(delivery, begunRows(delivery, outputRows(run)))",
+				replacement: "assembled(delivery, outputRows(run))",
+				why: "a prefix's chunks assembled whole, a delivered row's chunk read without its chunk 0 among them."
 			}
 		]
 	})

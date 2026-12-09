@@ -13,7 +13,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { cast, lit, namedType, numericType, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
-import type { Run, StatementRows } from "#test/support/oracle/compare.ts"
+import { type Run, type StatementRows, wholeRun } from "#test/support/oracle/compare.ts"
 import {
 	type ColumnCasts,
 	captureRows,
@@ -247,6 +247,7 @@ export const renderExpected = (
 			Arr.map(row, (slot) => (slot === "unstated" ? "(unstated)" : textAt(slot)))
 		return {
 			name: "reference",
+			extent: wholeRun,
 			statements: Arr.map(statements, (s, i): StatementRows => {
 				const rows = elementAt(indexed, i, "the rendered statements")
 				const declined = Arr.flatMap(s.heading, (column, j) =>

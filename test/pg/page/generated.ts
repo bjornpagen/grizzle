@@ -100,7 +100,7 @@ import { canonicalFacts, type GenFacts } from "#test/support/oracle/gen/facts.ts
 import { printQueryCase } from "#test/support/oracle/gen/print.ts"
 import { type GenParam, normalQuery } from "#test/support/oracle/gen/query.ts"
 import { type GenRelation, schemaDesc, schemaName } from "#test/support/oracle/gen/schema.ts"
-import { everyRow, type RawCaptureError } from "#test/support/oracle/install/capture.ts"
+import type { RawCaptureError } from "#test/support/oracle/install/capture.ts"
 import { oraclePlan } from "#test/support/oracle/install/drafted.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import {
@@ -113,6 +113,7 @@ import {
 	inputText,
 	oracleProperty,
 	PropertyFailed,
+	everyDelivered,
 	sentRows
 } from "#test/support/oracle/runner.ts"
 import { OracleSeat, staged } from "#test/support/oracle/seat.ts"
@@ -771,10 +772,16 @@ const fullResult = (
 	Effect.gen(function* () {
 		const program = conservativeStatement(conservative)
 		const values = Arr.map(program.statement.params, (slot) => slotText(o, slot, codes))
-		const parts = yield* sentRows(session, program, program.statement.sql.text, values, everyRow)
+		const sent = yield* sentRows(
+			session,
+			program,
+			program.statement.sql.text,
+			values,
+			everyDelivered
+		)
 		const groups: Array<{ readonly heading: Heading; readonly rows: ReadonlyArray<Row> }> = []
 		const attachments: Array<ReadonlyMap<string, ReadonlyArray<string>>> = []
-		for (const { labeled, rows } of parts) {
+		for (const { labeled, rows } of sent.parts) {
 			const part = labeled.statement
 			const output = statementOutput(part.role, part.heading, part.fused).heading
 			if (part.role.kind === "attachment") {

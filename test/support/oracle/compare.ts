@@ -153,8 +153,20 @@ export const canonicalRows = (s: StatementRows): ReadonlyArray<RawRow> => {
 	return Arr.map(s.rows, (row) => Arr.map(texts, (text, i) => text(cellAt(row, i))))
 }
 
+/**
+ * How much of its answer a run holds: the whole of it; or a prefix read past what its comparison admits (runner.ts
+ * sentRows), its rows the delivered rows the prefix begins, more than `admitted`, which no admitted answer holds.
+ */
+export type Extent =
+	| { readonly kind: "whole" }
+	| { readonly kind: "past"; readonly admitted: number }
+
+/** A run that holds its whole answer. */
+export const wholeRun: Extent = Object.freeze({ kind: "whole" })
+
 export interface Run {
 	readonly name: string
+	readonly extent: Extent
 	readonly statements: ReadonlyArray<StatementRows>
 }
 
@@ -173,11 +185,13 @@ interface StatementDiff {
 }
 
 /**
- * A structural difference of two runs: a statement one run lacks, a statement the two deliver under different
- * headings, or a column both type and type differently. Printed only by printComparison.
+ * A structural difference of two runs: a statement one run lacks, a run read past the rows its comparison admits
+ * (Extent past), a statement the two deliver under different headings, or a column both type and type differently.
+ * Printed only by printComparison.
  */
 export type StructuralDifference =
 	| { readonly kind: "missing"; readonly side: string; readonly label: string }
+	| { readonly kind: "past"; readonly side: string; readonly admitted: number }
 	| {
 			readonly kind: "heading"
 			readonly label: string
@@ -356,6 +370,7 @@ interface ReadStatement {
 /** A run read once (readRun): its statements' rows as values. */
 export interface ReadRun {
 	readonly name: string
+	readonly extent: Extent
 	readonly statements: ReadonlyArray<ReadStatement>
 }
 
@@ -406,8 +421,19 @@ const columnAt = (columns: ReadonlyArray<string>, i: number): string => {
 /** A run read once: each statement's rows as values (ReadStatement). */
 export const readRun = (run: Run): ReadRun => ({
 	name: run.name,
+	extent: run.extent,
 	statements: Arr.map(run.statements, readStatement)
 })
+
+/** A run read past the rows its comparison admits, as a structural difference: none for a whole run. */
+const pastOf = (run: ReadRun): ReadonlyArray<StructuralDifference> => {
+	switch (run.extent.kind) {
+		case "whole":
+			return []
+		case "past":
+			return [{ kind: "past", side: run.name, admitted: run.extent.admitted }]
+	}
+}
 
 /** A statement's projected rows projected further onto `keep`, a subset of the columns it states, counts summed. */
 const projectOnto = (
@@ -443,7 +469,7 @@ const repeatsIn = (side: RunSide, read: ReadStatement): ReadonlyArray<StatementR
  * baseline read once is compared with each of many runs while only that run's rows are read.
  */
 export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
-	const structural: Array<StructuralDifference> = []
+	const structural: Array<StructuralDifference> = [...pastOf(left), ...pastOf(right)]
 	const diffs: Array<StatementDiff> = []
 	const rightByLabel = new Map(Arr.map(right.statements, (s) => [s.statement.label, s]))
 	const leftLabels = new Set(Arr.map(left.statements, (s) => s.statement.label))
@@ -515,6 +541,8 @@ const printStructural = (d: StructuralDifference, leftName: string, rightName: s
 	switch (d.kind) {
 		case "missing":
 			return `${d.side} has no statement ${d.label}`
+		case "past":
+			return `${d.side} delivered more than the ${d.admitted} rows its comparison admits, read no further`
 		case "heading":
 			return `${d.label}: ${leftName} delivers (${Arr.join(d.left, ", ")}), ${rightName} (${Arr.join(d.right, ", ")})`
 		case "type": {
@@ -550,11 +578,21 @@ export const printComparison = (c: Comparison, leftName: string, rightName: stri
 	return Arr.join(lines, "\n")
 }
 
+/** How much of its answer a run holds, as its report's heading states it: nothing for a whole one. */
+const extentText = (extent: Extent): string => {
+	switch (extent.kind) {
+		case "whole":
+			return ""
+		case "past":
+			return ` the delivered rows its prefix begins, past the ${extent.admitted} its comparison admits`
+	}
+}
+
 /** A run's rows as text, for reports. */
 export const printRun = (run: Run): string =>
 	Arr.join(
 		[
-			`${run.name}:`,
+			`${run.name}:${extentText(run.extent)}`,
 			...Arr.flatMap(run.statements, (s) => [
 				`  ${s.label} (${Arr.join(s.columns, ", ")}): ${s.rows.length === 0 ? "{}" : ""}`,
 				...Arr.map(s.rows, (r) => `    ${printRawRow(r)}`)

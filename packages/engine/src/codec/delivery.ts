@@ -191,6 +191,25 @@ export const assembledIn = (
 	}
 }
 
+/**
+ * The result rows of a prefix of a statement's answer that belong to a delivered row the prefix begins: every row of a
+ * whole delivery, each its own delivered row; and of a chunked one, each row of a delivered row whose chunk 0 the
+ * prefix holds, which begins it. A reader that read the answer only so far assembles these alone, one delivered row
+ * each begun row, its bytes values holding the chunks the prefix read.
+ */
+export const begunRows = (delivery: Delivery, rows: OutputRows): OutputRows => {
+	switch (delivery.kind) {
+		case "whole":
+			return rows
+		case "chunked": {
+			const begun = new Set(
+				rows.flatMap((row) => (rowText(row, chunkAt) === "0" ? [rowText(row, ordAt)] : []))
+			)
+			return rows.filter((row) => begun.has(rowText(row, ordAt)))
+		}
+	}
+}
+
 /** A statement's answer as its delivery's rows (assembledIn), in chunks of bytesChunkLength. */
 export const assembled = (delivery: Delivery, rows: OutputRows): AssembledRows =>
 	assembledIn(delivery, rows, bytesChunkLength)

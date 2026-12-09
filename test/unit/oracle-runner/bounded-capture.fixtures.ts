@@ -1,28 +1,56 @@
-/** What the property of bounded-capture.test.ts reads: its programs, its bounds and the session it captures on. */
+/** What the property of bounded-capture.test.ts reads: its answers, its programs and the session that sends them. */
 
-import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Effect } from "effect"
+import { array, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { capabilitySet, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { PartDivision } from "#compiler/lower/parts.ts"
 import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
 import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import { nativeCapabilities, plainType } from "#compiler/scalar/native.ts"
-import { everyRow, type QueryRunner, type RowBound } from "#test/support/oracle/install/capture.ts"
+import type { QueryRunner } from "#test/support/oracle/install/capture.ts"
 
-/** A one-part program delivering one column, an int4's or a bytes value's, under a bound of every row or a count. */
+/** A one-part program's one column: an int4, each delivered row one result row, or a bytes value, one per chunk. */
+export type Column = "int4" | "bytes"
+
+/**
+ * An answer a side's statement sends and the delivered rows its comparison admits: each delivered row `ord` carries
+ * the value `ord`, in `chunks` result rows (one for an int4), the result rows sent in `order`.
+ */
 export interface BoundedCapture {
-	readonly column: "int4" | "bytes"
-	readonly bound: "every" | "atMost"
+	readonly column: Column
+	readonly chunks: ReadonlyArray<number>
+	readonly admitted: number
+	/** The result rows in the order the session sends them, each its delivered row's ord and its chunk. */
+	readonly order: ReadonlyArray<readonly [number, number]>
 }
 
-/** Every column under every bound. */
-export const boundedCaptureGen: Gen<BoundedCapture> = (source) => ({
-	column: source.draw(element(["int4", "bytes"])),
-	bound: source.draw(element(["every", "atMost"]))
-})
+/** What the capture found: the whole answer, or a prefix past the admitted rows; and whether a value came in chunks. */
+export type CaptureSituation =
+	| "whole"
+	| "past"
+	| "chunked past the admitted count"
+	| "chunked read whole"
 
-/** The type of a column: an int4, or a bytes value, of the storage capability alone. */
-const columnType = (column: BoundedCapture["column"]): ScalarType => {
+/** The result rows of an answer, each its delivered row's ord and its chunk, in delivered order. */
+const resultRows = (chunks: ReadonlyArray<number>): ReadonlyArray<readonly [number, number]> =>
+	Arr.flatMap(chunks, (k, ord) => Array.from({ length: k }, (_, chunk) => [ord, chunk] as const))
+
+/** An answer of up to four delivered rows, each in up to three chunks of a bytes column, under up to four admitted. */
+export const boundedCaptureGen: Gen<BoundedCapture> = (source) => {
+	const column = source.draw(element(["int4", "bytes"]))
+	const delivered = source.draw(array(int(1, 3), { min: 0, max: 4 }))
+	const chunks = column === "int4" ? Arr.map(delivered, () => 1) : delivered
+	const rows = resultRows(chunks)
+	return {
+		column,
+		chunks,
+		admitted: source.draw(int(0, 4)),
+		order: source.draw(shuffled(rows, { min: rows.length, max: rows.length }))
+	}
+}
+
+/** The type of a column: an int4, or a bytes value of the storage capability alone. */
+const columnType = (column: Column): ScalarType => {
 	switch (column) {
 		case "int4":
 			return plainType("int4")
@@ -31,12 +59,9 @@ const columnType = (column: BoundedCapture["column"]): ScalarType => {
 	}
 }
 
-/** Whether the capture ran its statement, and whether it was refused. */
-export type CaptureSituation = "read" | "refused"
-
 /** The program of one main part delivering `column`. */
 export const programOf = (
-	column: BoundedCapture["column"]
+	column: Column
 ): { readonly parts: PartDivision; readonly roots: StatementRoots<DeliveredPart> } => ({
 	parts: { kind: "one" },
 	roots: [
@@ -52,35 +77,70 @@ export const programOf = (
 	]
 })
 
-/** The bound a case captures under: every row, or one past a reference's one row. */
-export const boundOf = (bound: BoundedCapture["bound"]): RowBound => {
-	switch (bound) {
-		case "every":
-			return everyRow
-		case "atMost":
-			return { kind: "atMost", rows: 2 }
+/** The base64url text of the one byte `ord`, a chunked bytes value's chunk 0. */
+const byteText = (ord: number): string => Buffer.from([ord]).toString("base64url")
+
+/** A value as format('%L') quotes it. */
+const quoted = (text: string): string => `'${text}'`
+
+/**
+ * The result row of delivered row `ord`'s chunk `chunk`, its cells as format('%L') quotes them: an int4's text, or a
+ * chunked row's ord, chunk, value text and length, the value in chunk 0 and every later chunk's cells empty.
+ */
+const resultRow = (
+	column: Column,
+	ord: number,
+	chunk: number
+): Readonly<Record<string, string>> => {
+	switch (column) {
+		case "int4":
+			return { c1: quoted(String(ord)) }
+		case "bytes":
+			return chunk === 0
+				? { c1: quoted(String(ord)), c2: quoted("0"), c3: quoted(byteText(ord)), c4: quoted("1") }
+				: { c1: quoted(String(ord)), c2: quoted(String(chunk)), c3: quoted(""), c4: quoted("") }
 	}
 }
 
-/** A session answering every query with no rows of one column, counting the queries it answered. */
-export const emptySession = (): {
-	readonly session: QueryRunner
-	readonly queries: () => number
-} => {
-	let queries = 0
+/** The result width of a column's delivery: an int4's one cell, a chunked row's ord, chunk, value and length. */
+const widthOf = (column: Column): number => {
+	switch (column) {
+		case "int4":
+			return 1
+		case "bytes":
+			return 4
+	}
+}
+
+/** The text a capture assembles of delivered row `ord`: the int4's text, or the bytes value's hex. */
+export const deliveredText = (column: Column, ord: number): string => {
+	switch (column) {
+		case "int4":
+			return String(ord)
+		case "bytes":
+			return `\\x${Buffer.from([ord]).toString("hex")}`
+	}
+}
+
+/** The LIMIT a capture's query ends with: none for a query read whole. */
+const limitOf = (sql: string): Option.Option<number> =>
+	Option.map(Str.lastIndexOf(" LIMIT ")(sql), (at) => Number(Str.slice(at + 7)(sql)))
+
+/** A session sending `capture`'s answer: its result rows in its order, as many as each query's LIMIT reads. */
+export const answeringSession = (capture: BoundedCapture): QueryRunner => {
+	const fields = Array.from({ length: widthOf(capture.column) }, (_, i) => ({
+		name: `c${i + 1}`,
+		dataTypeId: 25
+	}))
 	return {
-		session: {
-			query: () =>
-				Effect.sync(() => {
-					queries += 1
-					return {
-						command: "SELECT",
-						rowCount: 0,
-						rows: [],
-						fields: [{ name: "c1", dataTypeId: 25 }]
-					}
+		query: (sql) =>
+			Effect.sync(() => {
+				const sent = Arr.map(capture.order, ([ord, chunk]) => resultRow(capture.column, ord, chunk))
+				const rows = Option.match(limitOf(sql), {
+					onNone: () => sent,
+					onSome: (limit) => Arr.take(sent, limit)
 				})
-		},
-		queries: () => queries
+				return { command: "SELECT", rowCount: rows.length, rows, fields }
+			})
 	}
 }
