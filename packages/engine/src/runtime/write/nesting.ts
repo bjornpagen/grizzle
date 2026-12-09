@@ -16,12 +16,13 @@ import {
 	type RowRefusal
 } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf, cellOfText, paramOfText } from "#compiler/codec/scalar.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import { compareTextsIds, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
-import { type FamilyId, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
 import type { MessageBound } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -102,7 +103,7 @@ export interface NestingData {
 	readonly primary: NonEmptyReadonlyArray<HeadingColumn>
 	readonly root:
 		| { readonly kind: "plain" | "counted" }
-		| { readonly kind: "tree"; readonly family: { readonly id: FamilyId } }
+		| { readonly kind: "tree"; readonly family: { readonly id: FamilyName } }
 	readonly own: Heading
 	/** Every sequence the nesting reaches, each once, since a relation is a member of at most one. */
 	readonly sequences: ReadonlyArray<NestedSequence>

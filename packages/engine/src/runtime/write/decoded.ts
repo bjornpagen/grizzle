@@ -18,8 +18,9 @@
  * elsewhere is no decoded array, and is read as any is.
  */
 
+import type { FamilyName } from "#compiler/core/causes.ts"
 import { isList } from "#compiler/core/record.ts"
-import { type FamilyId, familyKey } from "#compiler/ir/law.ts"
+import { familyKey } from "#compiler/ir/law.ts"
 import type { NestedReading, NestingLevels } from "#compiler/runtime/write/addition.ts"
 import { type HeadingPlan, type ReadFact, samePlan } from "#compiler/scalar/values/identity.ts"
 
@@ -86,7 +87,7 @@ export const keptReadings = <L extends { readonly normalize: { readonly plan: He
 		return undefined
 	}
 	const byKey = new Map([...levels.members].map(([id, level]) => [familyKey(id), level] as const))
-	const members = new Map<FamilyId, L>()
+	const members = new Map<FamilyName, L>()
 	for (const [id, plan] of input.plans.members) {
 		const level = byKey.get(familyKey(id))
 		if (level === undefined || !samePlan(plan, level.normalize.plan)) {

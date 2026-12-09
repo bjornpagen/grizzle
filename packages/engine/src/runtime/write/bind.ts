@@ -24,7 +24,13 @@ import { isIterable } from "#compiler/core/record.ts"
 import { type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
-import { familyKey, type GeneratedLaw, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import {
+	familyKey,
+	type FamilyKey,
+	type GeneratedLaw,
+	type ColumnKey,
+	columnKeyOf
+} from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
 import {
 	type CallerParamDecl,
@@ -294,7 +300,7 @@ const sentFormOf = (
 }
 
 /** A counted family's fresh layout at a stratum, which `binding` decided for every family a stratum reaches. */
-const freshLayoutAt = (binding: Binding, stratum: StratumAt, family: string): LaidLayout =>
+const freshLayoutAt = (binding: Binding, stratum: StratumAt, family: FamilyKey): LaidLayout =>
 	defined(
 		binding.fresh.find((f) => f.stratum === stratum)?.fresh.get(family),
 		`the fresh layout of family ${family} in stratum ${stratum}`
@@ -333,7 +339,7 @@ interface HostRows extends BoundRows {
 	readonly relationInputs: ReadonlyMap<ParamId, NormalizedRelation>
 	readonly factsOf: (slot: ParamId) => NormalizedSlot
 	readonly sentRows: WriteRows
-	readonly freshMembersOf: (stratum: StratumAt, family: string) => ReadonlyArray<CellRow>
+	readonly freshMembersOf: (stratum: StratumAt, family: FamilyKey) => ReadonlyArray<CellRow>
 }
 
 /**
@@ -691,7 +697,7 @@ const hostRows = (
 	const fresh = freshlyCounted.value.slots
 	/** A counted family's fresh groups' members at a stratum, as its fresh fill drew them (`freshOwners`): none where the
 	 * stratum inserts no owner of the family's appended members. */
-	const freshMembersOf = (stratum: StratumAt, family: string): ReadonlyArray<CellRow> =>
+	const freshMembersOf = (stratum: StratumAt, family: FamilyKey): ReadonlyArray<CellRow> =>
 		freshlyCounted.value.members.get(stratum)?.get(family) ?? []
 	/**
 	 * The write's rows as its statements send them, which its stated rows are judged at: a member slot's facts, an owner
@@ -1263,7 +1269,7 @@ interface FreshGeneratedNull extends GeneratedNull {
 interface FreshCounts {
 	readonly slots: ReadonlyMap<ParamId, NormalizedSlot>
 	readonly nested: ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
-	readonly members: ReadonlyMap<StratumAt, ReadonlyMap<string, ReadonlyArray<CellRow>>>
+	readonly members: ReadonlyMap<StratumAt, ReadonlyMap<FamilyKey, ReadonlyArray<CellRow>>>
 }
 
 /**
@@ -1304,7 +1310,7 @@ const freshOwners = (
 ): Result.Result<FreshCounts, EncodingFailure | FreshGeneratedNull> => {
 	const slotsOut = new Map<ParamId, NormalizedSlot>()
 	const nestedOut = new Map<StratumAt, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
-	const membersOut = new Map<StratumAt, ReadonlyMap<string, ReadonlyArray<CellRow>>>()
+	const membersOut = new Map<StratumAt, ReadonlyMap<FamilyKey, ReadonlyArray<CellRow>>>()
 	for (const { stratum: s, appended, counted: reached, fresh: layouts, owners, left } of fresh) {
 		/** The columns of `relation`'s rows the stratum's fills leave to their statements (FreshStratum `left`). */
 		const leftOf = (relation: StoredRelationName): ReadonlySet<ColumnKey> =>
@@ -1342,12 +1348,12 @@ const freshOwners = (
 		}
 		/** The members of each group the fill drew, by the family's key and the group, each group once however many of the
 		 * stratum's owner rows name it. */
-		const drawnMembers = new Map<string, TextsMap<ReadonlyArray<CellRow>>>()
+		const drawnMembers = new Map<FamilyKey, TextsMap<ReadonlyArray<CellRow>>>()
 		/** Each member of a filled owner's families, as its fill's cells and their texts: its input's, which the fill
 		 * starts each member's row from, and every column the fill drew on it. */
 		const keepMembers = (
 			filled: FilledNode,
-			inputs: ReadonlyArray<{ readonly family: string; readonly group: TextsId }>
+			inputs: ReadonlyArray<{ readonly family: FamilyKey; readonly group: TextsId }>
 		): void => {
 			for (const [place, g] of filled.families.entries()) {
 				const input = defined(inputs[place], "the members a filled family was given")

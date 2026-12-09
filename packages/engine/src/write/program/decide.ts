@@ -20,8 +20,8 @@ import {
 	type ColumnKey,
 	columnKey,
 	columnKeyOf,
+	type FamilyKey,
 	familyKey,
-	familyNameOf,
 	type RelationInfo,
 	type TableRelation
 } from "#compiler/ir/law.ts"
@@ -362,11 +362,11 @@ const judgedRelations = (
 const fillAtOf = (position: FillPosition): FillAt =>
 	position.kind === "top"
 		? { kind: "top" }
-		: { kind: position.kind, family: { id: familyNameOf(position.family.id) } }
+		: { kind: position.kind, family: { id: position.family.id } }
 
 /** A counted family as a binding holds it (binding.ts CountedFamily). */
 const countedFamily = (fill: FillOrder, family: Family): CountedFamily => ({
-	id: familyNameOf(family.id),
+	id: family.id,
 	owner: family.owner.name,
 	member: family.member.name,
 	count: family.count.name,
@@ -440,7 +440,7 @@ const fillRelation = (relation: TableRelation): FillRelation => ({
 
 /** A family as a fill's data holds it (runtime/write/fill.ts FillFamily). */
 const fillFamily = (family: Family): FillFamily => ({
-	id: familyNameOf(family.id),
+	id: family.id,
 	count: family.count.name,
 	member: family.member.name,
 	tree: family.shape.kind === "tree" && family.member.name === family.owner.name
@@ -463,20 +463,20 @@ const ruleData = (rule: FillRule): FillRuleData => {
 		case "base":
 			return { kind: "base", base: rule.base }
 		case "count":
-			return { kind: "count", family: familyNameOf(rule.family.id) }
+			return { kind: "count", family: rule.family.id }
 		case "predecessor":
 			return { kind: "predecessor", to: columnKey(rule.to), base: rule.base }
 		case "last":
 			return {
 				kind: "last",
-				family: familyNameOf(rule.family.id),
+				family: rule.family.id,
 				to: columnKey(rule.to),
 				base: rule.base
 			}
 		case "after":
 			return {
 				kind: "after",
-				family: familyNameOf(rule.family.id),
+				family: rule.family.id,
 				fold: { monoid: rule.fold.monoid, where: rule.fold.where.map(predicateTable) },
 				plane: rule.plane,
 				befores: rule.befores.map(columnKey),
@@ -495,9 +495,7 @@ const columnData = (c: FillColumn): FillColumnData => ({
 	type: c.type,
 	rule: ruleData(c.rule),
 	stage:
-		c.stage.kind === "after"
-			? { kind: "after", family: familyNameOf(c.stage.family.id) }
-			: { kind: c.stage.kind }
+		c.stage.kind === "after" ? { kind: "after", family: c.stage.family.id } : { kind: c.stage.kind }
 })
 
 /** The position of a row the ChangeSet writes as no family's member. */
@@ -531,7 +529,7 @@ export const hostFillOf = (
 ): HostFill => {
 	const layouts = new Map<string, FillLayoutData>()
 	const relations = new Map<string, FillRelation>()
-	const families = new Map<string, FillFamily>()
+	const families = new Map<FamilyKey, FillFamily>()
 	const queue = [...starts]
 	for (let i = 0; i < queue.length; i += 1) {
 		const { relation, position } = defined(queue[i], "a fill start the write meets")
@@ -546,7 +544,7 @@ export const hostFillOf = (
 		layouts.set(key, {
 			relation: layout.relation.name,
 			columns: layout.columns.map(columnData),
-			owns: layout.owns.map((f) => familyNameOf(f.id))
+			owns: layout.owns.map((f) => f.id)
 		})
 		relations.getOrInsertComputed(layout.relation.name, () => fillRelation(layout.relation))
 		for (const f of layout.owns) {

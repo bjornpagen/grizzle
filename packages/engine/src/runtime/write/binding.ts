@@ -6,12 +6,13 @@
  * and which columns of a written relation are a counted family's count or end.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { MemberDesc } from "#compiler/ir/desc.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
-import type { ColumnKey, FamilyId } from "#compiler/ir/law.ts"
+import type { ColumnKey, FamilyKey } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -47,7 +48,7 @@ import type { Proposal } from "#compiler/write/insert/statement.ts"
  * columns its fill draws, and its group, each member field with the owner key field it pairs with, in key order.
  */
 export interface CountedFamily {
-	readonly id: FamilyId
+	readonly id: FamilyName
 	readonly owner: StoredRelationName
 	readonly member: StoredRelationName
 	readonly count: string
@@ -142,10 +143,10 @@ export interface FreshStratum {
 	readonly counted: ReadonlyArray<CountedFamily>
 	/** Each counted family's fresh layout (write/program/decide.ts freshLayoutOf), by the family's key: its fresh groups'
 	 * members, the stratum's fresh fills draw, as its additions statement reads them. */
-	readonly fresh: ReadonlyMap<string, LaidLayout>
+	readonly fresh: ReadonlyMap<FamilyKey, LaidLayout>
 	/** Each counted family of `counted`, as the call's facts name its groups (FamilyShares), by the family's key: what a
 	 * call drawn in shares holds whole in one share. */
-	readonly shares: ReadonlyMap<string, FamilyShares>
+	readonly shares: ReadonlyMap<FamilyKey, FamilyShares>
 	readonly owners: ReadonlyMap<StoredRelationName, FreshOwner>
 	/** The columns of each relation's rows its fresh fills leave to the statement that writes them, their stamps' and
 	 * every generated field over one (write/frontend/compile.ts FreshFill `left`): no row the host holds holds one, and a

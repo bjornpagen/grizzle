@@ -4,11 +4,11 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
-import type { FamilyId } from "#compiler/ir/law.ts"
 import type { ReadFact } from "#compiler/scalar/values/identity.ts"
 
 /**
@@ -21,7 +21,7 @@ export interface NestedShape {
 	readonly relation: StoredRelationName
 	readonly slot: number
 	readonly families: ReadonlyArray<{
-		readonly family: FamilyId
+		readonly family: FamilyName
 		readonly members: ReadonlyArray<NestedShape>
 	}>
 }
@@ -47,7 +47,7 @@ interface Split {
 	readonly relation: StoredRelationName
 	readonly own: Readonly<Record<string, unknown>>
 	readonly families: ReadonlyArray<{
-		readonly family: FamilyId
+		readonly family: FamilyName
 		readonly members: ReadonlyArray<number>
 	}>
 }
@@ -73,7 +73,7 @@ const pathOf = (at: PathStep | undefined): ReadonlyArray<string | number> => {
 
 /** A family an addition splits along: its id, its owner and member relations and its count field, each by name. */
 export interface SplitFamily {
-	readonly id: FamilyId
+	readonly id: FamilyName
 	readonly owner: StoredRelationName
 	readonly member: StoredRelationName
 	readonly count: string
@@ -163,7 +163,8 @@ const splitAddition = (
 		const own = Object.freeze(
 			Object.fromEntries(Object.entries(read.value).filter(([name]) => !counts.has(name)))
 		)
-		const groups: Array<{ readonly family: FamilyId; readonly members: ReadonlyArray<number> }> = []
+		const groups: Array<{ readonly family: FamilyName; readonly members: ReadonlyArray<number> }> =
+			[]
 		for (const family of owned) {
 			const at: PathStep = { parent: next.at, step: family.count }
 			const members = read.value[family.count]
@@ -217,7 +218,7 @@ const splitAddition = (
  */
 export interface NestingLevels<L> {
 	readonly own: L
-	readonly members: ReadonlyMap<FamilyId, L>
+	readonly members: ReadonlyMap<FamilyName, L>
 }
 
 /**

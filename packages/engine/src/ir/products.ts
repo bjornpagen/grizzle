@@ -18,7 +18,7 @@ import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { Int8Type } from "#compiler/ir/clock.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
-import type { LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
+import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law.ts"
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -276,7 +276,7 @@ export type PageFill = SizeFill | BoundaryFill | OffsetFill
  */
 export type FilledRows =
 	| { readonly kind: "walked" }
-	| { readonly kind: "fresh"; readonly family: string }
+	| { readonly kind: "fresh"; readonly family: FamilyKey }
 
 /** The rows a stratum's nested writes' walk fills (`FilledRows` walked). */
 export const walkedRows: FilledRows = Object.freeze({ kind: "walked" })

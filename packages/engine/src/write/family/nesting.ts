@@ -51,9 +51,7 @@ import {
 	type ColumnKey,
 	columnKey,
 	columnKeyOf,
-	type FamilyId,
 	familyKey,
-	familyNameOf,
 	type LawField,
 	type LawRelation,
 	type NativeColumn,
@@ -102,14 +100,9 @@ export interface NestedLayout {
 export const headingData = (heading: Heading): Heading =>
 	heading.map((c) => ({ name: c.name, type: c.type }))
 
-/** A family's id as a binding holds it, a record of its owner and count alone. */
-const idData = (id: FamilyId): { readonly id: FamilyId } => ({
-	id: familyNameOf(id)
-})
-
 /** A position as a binding holds it, its family by id. */
 const atData = (at: FillPosition): FillAt =>
-	at.kind === "top" ? { kind: "top" } : { kind: at.kind, family: idData(at.family.id) }
+	at.kind === "top" ? { kind: "top" } : { kind: at.kind, family: { id: at.family.id } }
 
 /** A relation's layout in a nesting as a binding holds it (`NestedLayoutData`). */
 export const nestedLayoutData = (at: NestedLayout): NestedLayoutData => ({
@@ -131,11 +124,11 @@ export const nestingData = (nesting: Nesting): NestingData => ({
 	),
 	root:
 		nesting.root.kind === "tree"
-			? { kind: "tree", family: idData(nesting.root.family.id) }
+			? { kind: "tree", family: { id: nesting.root.family.id } }
 			: { kind: nesting.root.kind },
 	own: headingData(nesting.own),
 	sequences: nesting.reached.map(({ family, heading }) => ({
-		id: idData(family.id).id,
+		id: family.id,
 		owner: family.owner.name,
 		member: family.member.name,
 		count: family.count.name,
@@ -256,7 +249,7 @@ const pendingOf = (fill: FillOrder, relation: string): ReadonlySet<ColumnKey> =>
 			.flatMap((family) => {
 				const layout = fill.layouts.get(layoutKey(relation, { kind: "member", family }))
 				if (layout === undefined) {
-					defect(`the layout of ${relation} as a member of ${familyKey(family.id)}`)
+					defect(`the layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`)
 				}
 				return layout.columns.flatMap((c) =>
 					c.writer.kind === "counted" && familyKey(c.writer.family.id) === familyKey(family.id)
@@ -417,7 +410,7 @@ export const statementFilled = (
 						field: column.name,
 						law,
 						axis,
-						family: familyNameOf(family.id),
+						family: family.id,
 						source: { relation: source.relation, column: columnKey(source.column) },
 						later: { kind: "stamped" }
 					})

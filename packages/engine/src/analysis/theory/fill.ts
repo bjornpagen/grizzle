@@ -78,8 +78,8 @@ import {
 } from "#compiler/ir/fill.ts"
 import {
 	columnKey,
+	type FamilyKey,
 	familyKey,
-	familyNameOf,
 	fieldColumn,
 	type LawField,
 	type LawRelation,
@@ -139,7 +139,7 @@ const walkPositionsOf = (
  * first, by family key, and whether a counted family the row owns must settle it first.
  */
 interface Waits {
-	readonly after: ReadonlyMap<string, Family>
+	readonly after: ReadonlyMap<FamilyKey, Family>
 	readonly settling: boolean
 }
 
@@ -173,7 +173,9 @@ const pairLaw = (family: Family, axis: AxisKind, from: NativeColumn, to: NativeC
 		(p) => columnKey(p.from) === columnKey(from) && columnKey(p.to) === columnKey(to)
 	)
 	if (pair === undefined) {
-		defect(`the ${axis} axis of ${familyKey(family.id)} carries the pair it is read from`)
+		defect(
+			`the ${axis} axis of ${family.id.owner}.${family.id.count} carries the pair it is read from`
+		)
 	}
 	return pair.laws[0]
 }
@@ -297,7 +299,7 @@ const entriesAt = (
 	const typeOf = (column: NativeColumn): ScalarType => {
 		const type = familyColumnType(f, column)
 		if (type === undefined) {
-			defect(`the type of ${columnKey(column)}, a column ${familyKey(f.id)} fills`)
+			defect(`the type of ${columnKey(column)}, a column ${f.id.owner}.${f.id.count} fills`)
 		}
 		return type
 	}
@@ -364,7 +366,7 @@ const entriesAt = (
 				}
 				const type = familyColumnType(g, pair.from)
 				if (type === undefined) {
-					defect(`the type of ${columnKey(pair.from)}, a column ${familyKey(g.id)} fills`)
+					defect(`the type of ${columnKey(pair.from)}, a column ${g.id.owner}.${g.id.count} fills`)
 				}
 				set(pair.from, type, { kind: "ownerCopy", family: g, to: pair.to, law: pair.laws[0] }, walk)
 			}
@@ -471,7 +473,7 @@ const lawAndFamily = (rule: FillRule): { readonly law: LawId; readonly family: F
 const readLater = (writer: FillWriter, read: FillWriter): FilledLater | undefined =>
 	read.kind === "walk" || (writer.kind === "counted" && sameFamily(writer.family, read.family))
 		? undefined
-		: { kind: "countedFill", family: familyNameOf(read.family.id) }
+		: { kind: "countedFill", family: read.family.id }
 
 /** A column of a draft layout: its entry, the row's own columns it reads, and everything it waits on. */
 interface DraftColumn {
@@ -572,9 +574,9 @@ const draftAt = (
  */
 const walkOrder = (
 	owned: ReadonlyArray<Family>,
-	before: ReadonlyMap<string, ReadonlySet<string>>
+	before: ReadonlyMap<FamilyKey, ReadonlySet<FamilyKey>>
 ): ReadonlyArray<Family> => {
-	const placed = new Set<string>()
+	const placed = new Set<FamilyKey>()
 	const order: Array<Family> = []
 	while (order.length < owned.length) {
 		const next = owned.find(
@@ -650,7 +652,7 @@ const ownerLater = (
 		if (!sameFamily(writer.family, family)) {
 			return {
 				kind: "later",
-				later: { kind: "countedFill", family: familyNameOf(writer.family.id) }
+				later: { kind: "countedFill", family: writer.family.id }
 			}
 		}
 		return target.waits.settling
@@ -735,7 +737,7 @@ const unwritable = (
 			return {
 				relation: start.member.name,
 				family: start,
-				cause: { kind: "nestingCycle", families: cycle.toReversed().map((f) => familyNameOf(f.id)) }
+				cause: { kind: "nestingCycle", families: cycle.toReversed().map((f) => f.id) }
 			}
 		}
 	}
@@ -752,7 +754,7 @@ const unwritable = (
 			return {
 				relation: root,
 				family: cycle[0],
-				cause: { kind: "unitCycle", root, families: cycle.map((f) => familyNameOf(f.id)) }
+				cause: { kind: "unitCycle", root, families: cycle.map((f) => f.id) }
 			}
 		}
 	}
@@ -781,7 +783,7 @@ export const fillOrder = (
 				familyKey(l.detail.family.id) === familyKey(f.id)
 		)
 		if (found === undefined) {
-			defect(`the law of the family ${familyKey(f.id)}`)
+			defect(`the law of the family ${f.id.owner}.${f.id.count}`)
 		}
 		return found.loc
 	}
@@ -794,7 +796,7 @@ export const fillOrder = (
 				field: u.field,
 				law: u.law,
 				axis: u.axis,
-				family: familyNameOf(u.family.id),
+				family: u.family.id,
 				source: u.source,
 				later: u.later
 			})
@@ -836,11 +838,11 @@ export const fillOrder = (
 		draftOf(relation, position).columns.get(columnKey(to))
 	/** Each layout's sequences the walk fills before each of its sequences, by layout key and then family key: what the
 	 * copies its members take of it wait on. */
-	const before = new Map<string, Map<string, Set<string>>>()
+	const before = new Map<string, Map<FamilyKey, Set<FamilyKey>>>()
 	/** Whether, in the layout at `at`, the walk must fill `from`'s members before `to`'s, through the order so far. */
-	const precedes = (at: string, from: string, to: string): boolean => {
+	const precedes = (at: string, from: FamilyKey, to: FamilyKey): boolean => {
 		const order = before.get(at)
-		const seen = new Set<string>()
+		const seen = new Set<FamilyKey>()
 		const pending = [to]
 		for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
 			if (next === from) {
@@ -894,8 +896,8 @@ export const fillOrder = (
 								refusal("owner", rule.family, rule.law, source, { kind: "afterMembers" })
 							)
 						}
-						const order = before.getOrInsertComputed(at, () => new Map<string, Set<string>>())
-						const after = order.getOrInsertComputed(to, () => new Set<string>())
+						const order = before.getOrInsertComputed(at, () => new Map<FamilyKey, Set<FamilyKey>>())
+						const after = order.getOrInsertComputed(to, () => new Set<FamilyKey>())
 						after.add(from)
 					}
 				}
@@ -919,7 +921,11 @@ export const fillOrder = (
 		const owned = families.filter((f) => f.owner.name === draft.relation.name && isSequence(f))
 		layouts.set(
 			key,
-			layoutOf(families, draft, walkOrder(owned, before.get(key) ?? new Map<string, Set<string>>()))
+			layoutOf(
+				families,
+				draft,
+				walkOrder(owned, before.get(key) ?? new Map<FamilyKey, Set<FamilyKey>>())
+			)
 		)
 	}
 	return Result.ok(Object.freeze({ families, layouts }))

@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
-import type { LawField } from "#compiler/ir/law.ts"
+import type { FamilyKey, LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitMember, unitRelations } from "#compiler/write/delete/unit.ts"
 
@@ -51,7 +51,7 @@ export type CopySource = "stored" | "held" | "drawn"
 /** An owner copy an appended member's family draws: its family by key, its owner relation, the member's copy column by
  * key (ir/law.ts ColumnKey), and where it reads the owner's column (`CopySource`). */
 export interface OwnerCopy {
-	readonly family: string
+	readonly family: FamilyKey
 	readonly owner: StoredRelationName
 	readonly column: string
 	readonly source: CopySource

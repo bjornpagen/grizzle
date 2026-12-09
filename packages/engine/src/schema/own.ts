@@ -397,7 +397,10 @@ export type OwnedKeyLaw =
 export type OwnedStatement =
 	| Extract<StatementDesc, { readonly kind: "mutable" | "race" | "unit" | "series" }>
 	| (Extract<StatementDesc, { readonly kind: "key" }> & { readonly key: OwnedKeyLaw })
-	| (Extract<StatementDesc, { readonly kind: "check" }> & { readonly check: OwnedCheck })
+	| (Omit<Extract<StatementDesc, { readonly kind: "check" }>, "name"> & {
+			readonly name: DeclaredName
+			readonly check: OwnedCheck
+	  })
 	| (Omit<Extract<StatementDesc, { readonly kind: "contained" }>, "left" | "right"> & {
 			readonly left: SideScope
 			readonly right: SideScope
@@ -2389,8 +2392,9 @@ class Owner {
 		const checks =
 			this.#checkNames.get(d.relation) ?? DeclaredNamespace.of(`relation ${d.relation}'s check`)
 		this.#checkNames.set(d.relation, checks)
-		const named = identity.check(d.relation, declareName(checks, d.name, "check", d.loc))
-		return { ...d, check: { named, constraint: identifierOf(named) } }
+		const name = declareName(checks, d.name, "check", d.loc)
+		const named = identity.check(d.relation, name)
+		return { ...d, name, check: { named, constraint: identifierOf(named) } }
 	}
 
 	/** The slots of a count: its owner an ordinary relation of the statement's level or below, and its count a field. */

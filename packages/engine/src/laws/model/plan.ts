@@ -33,9 +33,15 @@ import {
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
-import type { KeyFault } from "#compiler/core/causes.ts"
+import type { FamilyName, KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
-import type { HeldName, Identity, LawColumnStatement, RulePart } from "#compiler/core/identity.ts"
+import type {
+	DeclaredName,
+	HeldName,
+	Identity,
+	LawColumnStatement,
+	RulePart
+} from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type CellSide, sideOf } from "#compiler/ir/cells.ts"
@@ -60,7 +66,7 @@ import {
 	type ClosedTheoryRelation,
 	declaredKeyOf,
 	type Drawn,
-	type FamilyId,
+	type FamilyKey,
 	familyKey,
 	isRangeField,
 	type KeyName,
@@ -502,7 +508,7 @@ export type NativePlan =
 			readonly kind: "TableCheck"
 			/** An authored relation's table, or a stored derived relation's, which only the judge's phase A writes. */
 			readonly relation: RelationInfo | StoredDerivedRelation
-			readonly name: string
+			readonly name: DeclaredName
 			readonly named: Identity<"check">
 			/** The predicate as the check states it, which specialization lowers over the relation's row. */
 			readonly predicate: ExprDesc
@@ -2302,13 +2308,13 @@ export class Recognizer {
 	readonly #relations: Readonly<Record<string, TheoryRelation>>
 	/** The same relations by name, as a containment's discharge reads them (`containmentDischarge`). */
 	readonly #relationMap: ReadonlyMap<string, TheoryRelation>
-	readonly #families: ReadonlyMap<string, Family>
+	readonly #families: ReadonlyMap<FamilyKey, Family>
 	/** Each family's or tree's own law, by family key. */
-	readonly #familyLaws: ReadonlyMap<string, TheoryLaw>
+	readonly #familyLaws: ReadonlyMap<FamilyKey, TheoryLaw>
 	/** Each family's fold laws, by family key, each at its fold's position. */
-	readonly #foldLaws: ReadonlyMap<string, ReadonlyMap<number, FoldLaw>>
+	readonly #foldLaws: ReadonlyMap<FamilyKey, ReadonlyMap<number, FoldLaw>>
 	/** Each family's plan, built once for every law that reads it. */
-	readonly #planned = new Map<string, FamilyPlan>()
+	readonly #planned = new Map<FamilyKey, FamilyPlan>()
 	/** The family axes a refill writes around, deferred whatever else decides them (analysis/theory/refill.ts). */
 	readonly #refill: RefillDeferral
 	/** Each closed relation's sides the containments into it read (closedSidesOf), each built once. */
@@ -2333,8 +2339,8 @@ export class Recognizer {
 		keys: KeyLedger
 	) {
 		this.keys = keys
-		const familyLaws = new Map<string, TheoryLaw>()
-		const foldLaws = new Map<string, Map<number, FoldLaw>>()
+		const familyLaws = new Map<FamilyKey, TheoryLaw>()
+		const foldLaws = new Map<FamilyKey, Map<number, FoldLaw>>()
 		for (const law of laws) {
 			const d = law.detail
 			switch (d.kind) {
@@ -2866,7 +2872,7 @@ export class Recognizer {
 	}
 
 	/** The fold law at `fold` of the family `key`, which the theory states for every fold it resolves. */
-	foldLaw(key: string, fold: number): FoldLaw {
+	foldLaw(key: FamilyKey, fold: number): FoldLaw {
 		return defined(
 			this.#foldLaws.get(key)?.get(fold),
 			`the law of fold ${fold} of the family ${key}`
@@ -2922,14 +2928,17 @@ export class Recognizer {
 	 *   selection holds and `after = before` where it does not, compared in exact arithmetic: an after is drawn, never
 	 *   generated, since a count's, a sum's and a max's combine is not total in its carrier.
 	 */
-	#familyPlan(id: FamilyId, loc: SourceLoc): FamilyPlan {
+	#familyPlan(id: FamilyName, loc: SourceLoc): FamilyPlan {
 		const key = familyKey(id)
 		const known = this.#planned.get(key)
 		if (known !== undefined) {
 			return known
 		}
-		const family = defined(this.#families.get(key), `the family ${key}, which the theory resolved`)
-		const law = defined(this.#familyLaws.get(key), `the law of the family ${key}`)
+		const family = defined(
+			this.#families.get(key),
+			`the family ${id.owner}.${id.count}, which the theory resolved`
+		)
+		const law = defined(this.#familyLaws.get(key), `the law of the family ${id.owner}.${id.count}`)
 		const planned = new FamilyPlanner(this, family, law, loc).plan()
 		this.#planned.set(key, planned)
 		return planned

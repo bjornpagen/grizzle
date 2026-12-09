@@ -72,8 +72,9 @@ import {
 	unwrap,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf } from "#compiler/core/identity.ts"
+import { type DeclaredName, type Identity, identifierOf } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -106,7 +107,7 @@ import type { AxisKind, Family, FamilyFold, TreeFamily } from "#compiler/ir/fami
 import type { ViewRead } from "#compiler/ir/keys.ts"
 import {
 	type DeclaredSide,
-	type FamilyId,
+	type FamilyKey,
 	familyKey,
 	isRangeField,
 	type KeyName,
@@ -157,7 +158,7 @@ interface StatedCheck {
 	readonly kind: "check"
 	readonly relation: string
 	readonly rel: TheoryRelation
-	readonly name: string
+	readonly name: DeclaredName
 	readonly predicate: ExprDesc
 	readonly named: Identity<"check">
 }
@@ -242,7 +243,7 @@ export type StatedDetail =
  */
 export type ContainmentLowering =
 	| { readonly kind: "own" }
-	| { readonly kind: "rides"; readonly family: FamilyId; readonly axis: AxisKind }
+	| { readonly kind: "rides"; readonly family: FamilyName; readonly axis: AxisKind }
 
 /**
  * What a law states beyond its shape and the relations it reads, per shape family.
@@ -289,7 +290,7 @@ export type LawDetail =
 	  })
 	| {
 			readonly kind: "fold"
-			readonly family: FamilyId
+			readonly family: FamilyName
 			/** Its position among its family's folds (Family.folds). */
 			readonly fold: number
 			readonly monoid: MonoidName
@@ -1109,12 +1110,12 @@ export class Normalizer {
 	readonly #laws: Array<KeptLaw> = []
 	/** Each kept law by its identity's canonical text, so an equivalent draft merges into it. */
 	readonly #byIdentity = new Map<string, KeptLaw>()
-	/** Every family and tree by its key (families.ts familyKey), in statement order: the axes a containment may ride. */
-	readonly #families = new Map<string, FamilyEntry>()
+	/** Every family and tree by its key (ir/law.ts familyKey), in statement order: the axes a containment may ride. */
+	readonly #families = new Map<FamilyKey, FamilyEntry>()
 	/** Which statement names each drawn and accumulated field. */
 	readonly #namings = new Namings()
 	/** The families once `resolve` has lowered their folds, by key. */
-	#resolved: ReadonlyMap<string, Family> | undefined
+	#resolved: ReadonlyMap<FamilyKey, Family> | undefined
 
 	/** The sides this normalization resolves its laws' sides by. */
 	readonly #sides: LawSides
@@ -1725,7 +1726,7 @@ export class Normalizer {
 	}
 
 	/** The family `id` counts, refused when no family or tree statement states one. */
-	#entry(id: FamilyId, loc: SourceLoc): FamilyEntry {
+	#entry(id: FamilyName, loc: SourceLoc): FamilyEntry {
 		return (
 			this.#families.get(familyKey(id)) ??
 			refuse(
@@ -1737,7 +1738,7 @@ export class Normalizer {
 	}
 
 	/** The family `id` resolved: its axes and folds complete, which only `resolve` makes. */
-	#resolvedFamily(id: FamilyId): Family {
+	#resolvedFamily(id: FamilyName): Family {
 		const family = this.#resolved?.get(familyKey(id))
 		if (family === undefined) {
 			defect("a family law's violation is written after the theory resolves its families")
@@ -2157,7 +2158,7 @@ export const lawViolation = (
 }
 
 /** The family `id` counts among the theory's `families`, which state every family a law names. */
-const familyOf = (families: ReadonlyArray<Family>, id: FamilyId): Family =>
+const familyOf = (families: ReadonlyArray<Family>, id: FamilyName): Family =>
 	defined(
 		families.find((f) => familyKey(f.id) === familyKey(id)),
 		"a law's family is one of the theory's families"

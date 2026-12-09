@@ -1,10 +1,11 @@
 import type { ResolvedSelection, ResolvedSide } from "#compiler/analysis/theory/laws.ts"
 import type { LawSide } from "#compiler/analysis/theory/query.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { LawStatement, Part } from "#compiler/core/identity.ts"
 import { termText } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { MemberShape } from "#compiler/ir/family.ts"
-import type { FamilyId, LawField, TheoryRelation } from "#compiler/ir/law.ts"
+import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
 import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
 
 /** A conjunct of a side as a law's statement spells it: its canonical text, which its identity states, its author's
@@ -87,14 +88,14 @@ export const sideDisplay = (side: ResolvedSide, spell: Spelling): string => {
 }
 
 /** fin(O, n), a family's slots as a statement spells them. */
-export const spelledSlots = (id: FamilyId, spell: Spelling): string =>
+export const spelledSlots = (id: FamilyName, spell: Spelling): string =>
 	`fin(${spell.relation(id.owner)}, ${spell.field(id.owner, id.count)})`
 
 /** What a family's or a tree's law states: its slots, its member, the member's terms (its group fields in key order,
  * then its index field where the index is a field), and its shape's kind (ir/family.ts MemberShape): a tree, whose terms
  * are its root fields, its parent and its index, or an ordered or counted family. */
 export interface FamilyStated {
-	readonly id: FamilyId
+	readonly id: FamilyName
 	readonly member: string
 	readonly terms: ReadonlyArray<LawField>
 	readonly kind: MemberShape["kind"]

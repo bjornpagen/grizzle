@@ -13,6 +13,7 @@
  * row, its appended members' and the one member it follows, whatever the length of its group.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
 import {
 	combineAll,
@@ -24,7 +25,6 @@ import {
 import type { MonoidName } from "#compiler/ir/desc.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import {
-	type FamilyId,
 	type LawField,
 	type NativeColumn,
 	type RelationInfo,
@@ -35,7 +35,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 /** One family: each owner's members indexed by exactly 0 … n − 1. */
 export interface Family {
-	readonly id: FamilyId
+	readonly id: FamilyName
 	/** The family's own law, which names its drawn law columns (core/identity.ts LawColumnStatement). */
 	readonly law: Identifier<"law">
 	/** O: an ordinary relation of the schema, as its member is. */

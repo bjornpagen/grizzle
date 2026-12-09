@@ -33,13 +33,13 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
 import type { RelationNormalizer, RowRefusal } from "#compiler/codec/recordset.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
 import { isList } from "#compiler/core/record.ts"
-import type { FamilyId } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { isJudged } from "#compiler/ir/scalar.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
@@ -218,7 +218,7 @@ export const factsDecoderOver = <S extends AnySchema>(
 								levelOf(levelNormalizer(of, heading, slot, host.codes), heading)
 							const levels: NestingLevels<Level> = {
 								own: level(nesting.relation, nesting.own),
-								members: new Map<FamilyId, Level>(
+								members: new Map<FamilyName, Level>(
 									nesting.sequences.map((f) => [f.id, level(f.member, f.heading)] as const)
 								)
 							}

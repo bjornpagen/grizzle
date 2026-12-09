@@ -31,7 +31,7 @@ import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { groupStartOf, type FillOrder } from "#compiler/ir/fill.ts"
-import { columnKey, familyKey, familyNameOf, type RelationInfo } from "#compiler/ir/law.ts"
+import { columnKey, type FamilyKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 
 /** One of a stratum's writes as its refills start from it: its change, where it is, and where a put's rows come from. */
 export interface StratumWrite {
@@ -247,17 +247,16 @@ export const stratumRefill = (
 		return Result.err(
 			stale(closure.cycle.path, closure.cycle.path.reader, {
 				kind: "cycle",
-				refills: mapNonEmpty(closure.cycle.refills, (f) => familyNameOf(f.id))
+				refills: mapNonEmpty(closure.cycle.refills, (f) => f.id)
 			})
 		)
 	}
 	const treePath = closure.paths.find((p) => p.reader.family.shape.kind === "tree")
 	if (treePath !== undefined) {
-		const tree = treePath.reader.family.id
 		return Result.err(
 			stale(treePath, treePath.reader, {
 				kind: "tree",
-				tree: familyNameOf(tree)
+				tree: treePath.reader.family.id
 			})
 		)
 	}
@@ -269,7 +268,7 @@ export const stratumRefill = (
 			return Result.err(
 				stale(p, p.reader, {
 					kind: "chained",
-					refill: familyNameOf(change.family.id)
+					refill: change.family.id
 				})
 			)
 		}
@@ -288,11 +287,10 @@ export const stratumRefill = (
 		if (managed(change.relation)) {
 			const way = memberWay(fill, change, path)
 			if (way === undefined) {
-				const reached = path.reader.family.id
 				return Result.err(
 					stale(path, path.reader, {
 						kind: "edit",
-						family: familyNameOf(reached)
+						family: path.reader.family.id
 					})
 				)
 			}
@@ -338,7 +336,7 @@ export const stratumRefill = (
 				at: appending.loc,
 				op: appending.change.op,
 				member: member.name,
-				family: familyNameOf(queriedWay.hop.family.id),
+				family: queriedWay.hop.family.id,
 				copy: columnKey(copy.from),
 				owner: queriedWay.hop.family.owner.name,
 				through: columnKey(copy.to),
@@ -412,7 +410,7 @@ export const stratumRefill = (
 		}
 	}
 	const byFamily = new Map<
-		string,
+		FamilyKey,
 		{ readonly family: Family; readonly ways: [PlainRefillWay, ...Array<PlainRefillWay>] }
 	>()
 	for (const { path, way } of ways) {

@@ -823,7 +823,10 @@ export const scopeRuleText = (rule: ScopeRule): string => {
 export const claimRuleText = (rule: ClaimRule): string =>
 	`a claim of text, uuid, bool, int2, int4 or int8, a domain over one, or a closed handle; field ${rule.field} is none`
 
-/** A family as a refusal names it: its owner and its count, fin(owner, count). */
+/**
+ * A family by its slots, as the compiler holds it and a refusal names it: its owner relation and its count field,
+ * fin(owner, count). One count counts one family, so the two name it (ir/law.ts familyKey keys it).
+ */
 export interface FamilyName {
 	readonly owner: string
 	readonly count: string

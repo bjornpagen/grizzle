@@ -32,8 +32,8 @@ import { fieldReads } from "#compiler/ir/expr.ts"
 import { type AxisPair, type Family, isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import {
 	columnKey,
+	type FamilyKey,
 	familyKey,
-	familyNameOf,
 	type NativeColumn,
 	type RelationInfo,
 	sameNativeColumn
@@ -125,7 +125,7 @@ const readerRelation = (reader: Reader): RelationInfo =>
 /** A reader as a refusal names it. */
 export const derivedReader = (reader: Reader): DerivedReader => ({
 	kind: reader.kind,
-	family: familyNameOf(reader.family.id),
+	family: reader.family.id,
 	relation: readerRelation(reader).name,
 	column: columnKey(reader.column)
 })
@@ -335,9 +335,9 @@ export const closureOf = (
 ): Closure => {
 	const paths: Array<RefillPath> = []
 	const carried: Array<Carried> = []
-	const refilled = new Map<string, Family>()
+	const refilled = new Map<FamilyKey, Family>()
 	/** Each refilled family's refills its own changes reach, by family key. */
-	const next = new Map<string, Set<string>>()
+	const next = new Map<FamilyKey, Set<FamilyKey>>()
 	const pending: Array<Change> = [...roots]
 	for (let change = pending.shift(); change !== undefined; change = pending.shift()) {
 		const reached = reachedBy(families, change, replaced)
@@ -348,7 +348,7 @@ export const closureOf = (
 			const key = familyKey(l.id)
 			if (change.kind === "refill") {
 				const from = familyKey(change.family.id)
-				const out = next.getOrInsertComputed(from, () => new Set<string>())
+				const out = next.getOrInsertComputed(from, () => new Set<FamilyKey>())
 				out.add(key)
 			}
 			if (!refilled.has(key)) {
@@ -358,12 +358,12 @@ export const closureOf = (
 		}
 	}
 	const order: Array<Family> = []
-	const done = new Set<string>()
-	const stack: Array<string> = []
+	const done = new Set<FamilyKey>()
+	const stack: Array<FamilyKey> = []
 	const cycles: Array<NonNullable<Closure["cycle"]>> = []
-	const familyOf = (key: string): Family =>
+	const familyOf = (key: FamilyKey): Family =>
 		defined(refilled.get(key), `the refilled family ${key} a refill reaches`)
-	const visit = (key: string): void => {
+	const visit = (key: FamilyKey): void => {
 		if (done.has(key)) {
 			return
 		}
@@ -441,8 +441,8 @@ export const refillable = (l: Family): boolean => l.member.mutable && l.owner.mu
  * of a family whose owner is mutable, an immutable owner's family being fixed when its owner is inserted.
  */
 export interface RefillDeferral {
-	readonly owner: ReadonlySet<string>
-	readonly predecessor: ReadonlySet<string>
+	readonly owner: ReadonlySet<FamilyKey>
+	readonly predecessor: ReadonlySet<FamilyKey>
 }
 
 /** The refill deferral of a schema's `families` (`RefillDeferral`). */

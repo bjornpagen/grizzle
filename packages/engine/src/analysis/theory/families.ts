@@ -15,7 +15,7 @@ import {
 } from "#compiler/analysis/theory/spelling.ts"
 import { foldRule } from "#compiler/check/fold.ts"
 import { refuse, sameContent } from "#compiler/core/canonical.ts"
-import type { RunningValueName } from "#compiler/core/causes.ts"
+import type { FamilyName, RunningValueName } from "#compiler/core/causes.ts"
 import { foldBreach } from "#compiler/core/errors.ts"
 import { identifierOf, identity, type LawColumnStatement } from "#compiler/core/identity.ts"
 import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
@@ -44,7 +44,6 @@ import {
 } from "#compiler/ir/family.ts"
 import {
 	columnKey,
-	type FamilyId,
 	type LawField,
 	type NativeColumn,
 	type RelationInfo,
@@ -91,12 +90,12 @@ export type TreeStatement = Extract<StatementDesc, { readonly kind: "tree" }>
 export type FoldStatement = Extract<StatementDesc, { readonly kind: "fold" }>
 
 /** fin(O, n), as a refusal and a display spell a family. */
-export const slotsText = (id: FamilyId): string => spelledSlots(id, ownSpelling)
+export const slotsText = (id: FamilyName): string => spelledSlots(id, ownSpelling)
 
 /** A drawn law column of a family at the naming door: ‹s›, or a counted family's ‹i›, by the family's law. */
 const drawnColumn = (
 	kind: Extract<LawColumnStatement, { readonly owner: string }>["kind"] & ("next" | "index"),
-	id: FamilyId,
+	id: FamilyName,
 	family: Identifier<"law">
 ): ColumnIdent =>
 	identifierOf(identity.lawColumn({ kind, owner: id.owner, count: id.count, family }))
@@ -271,7 +270,7 @@ export const familyShape = (
 		loc,
 		"a family's member side is a relation, never a selection: its members are every fact of the relation"
 	)
-	const id: FamilyId = { owner: s.slots.owner, count: s.slots.count }
+	const id: FamilyName = { owner: s.slots.owner, count: s.slots.count }
 	const owner = ordinary(relations, s.slots.owner, "owner", loc)
 	const member = ordinary(relations, s.member.relation, "member", loc)
 	const count = drawnField(owner, relationField(owner, s.slots.count, loc), "count", loc)
@@ -365,7 +364,7 @@ export const treeShape = (
 	}
 	const parent = drawnOfTree(fieldTerm(t, parentTerm, "a tree's side", loc))
 	const at = drawnOfTree(fieldTerm(t, atTerm, "a tree's side", loc))
-	const id: FamilyId = { owner: t.name, count: s.slots.count }
+	const id: FamilyName = { owner: t.name, count: s.slots.count }
 	const count = drawnOfTree(drawnField(t, relationField(t, s.slots.count, loc), "count", loc))
 	const group: TreeFamilyShape["group"] = appendNonEmpty(
 		mapNonEmpty(root, (r) => ({ member: r, owner: r })),
@@ -567,7 +566,7 @@ export interface RidingPair {
 
 /** The axis a containment rides, with the pairs it carries beyond the axis's key. */
 export interface Ride {
-	readonly family: FamilyId
+	readonly family: FamilyName
 	readonly axis: AxisKind
 	/** The pairs after the key, every one a field term on both sides: the columns it adds to the axis. */
 	readonly carried: ReadonlyArray<RidingPair>

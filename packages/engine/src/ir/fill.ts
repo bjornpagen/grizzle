@@ -15,13 +15,13 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import { type Family, type FamilyFold, isSequence } from "#compiler/ir/family.ts"
 import {
 	type ColumnKey,
 	columnKey,
-	type FamilyId,
 	familyKey,
 	type NativeColumn,
 	type TableRelation
@@ -43,7 +43,7 @@ export type FillPosition =
  */
 export type FillAt =
 	| { readonly kind: "top" }
-	| { readonly kind: "member" | "root"; readonly family: { readonly id: FamilyId } }
+	| { readonly kind: "member" | "root"; readonly family: { readonly id: FamilyName } }
 
 /** The key of a relation's layout at a position, in the schema's fill order (`FillOrder.layouts`) and in a write's host
  * fill (runtime/write/fill.ts HostFill). */

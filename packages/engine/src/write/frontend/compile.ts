@@ -63,7 +63,6 @@ import {
 	columnKey,
 	columnKeyOf,
 	familyKey,
-	familyNameOf,
 	generationOf,
 	headingColumns,
 	keyHeads,
@@ -1693,7 +1692,7 @@ const compile = (
 				at: member.loc,
 				op,
 				owner: relation.name,
-				family: familyNameOf(appended.id),
+				family: appended.id,
 				member: appended.member.name
 			})
 		)

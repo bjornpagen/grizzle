@@ -39,6 +39,7 @@ import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { encodeFailure } from "#compiler/codec/fault.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -46,7 +47,6 @@ import type { MonoidName } from "#compiler/ir/desc.ts"
 import { type ExprTable, tableReads, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { type FillAt, type FillStep, layoutKey } from "#compiler/ir/fill.ts"
 import {
-	type FamilyId,
 	familyKey,
 	generatedLaw,
 	type GeneratedLaw,
@@ -96,7 +96,7 @@ export interface HostNode {
 	readonly values: Cells
 	readonly texts: Texts
 	readonly families: ReadonlyArray<{
-		readonly family: FamilyId
+		readonly family: FamilyName
 		readonly members: ReadonlyArray<HostNode>
 	}>
 }
@@ -111,7 +111,7 @@ export interface FilledNode {
 	readonly values: Cells
 	readonly texts: Texts
 	readonly families: ReadonlyArray<{
-		readonly family: FamilyId
+		readonly family: FamilyName
 		readonly members: ReadonlyArray<FilledNode>
 	}>
 }
@@ -276,7 +276,7 @@ export interface FillRelation {
 /** A family as the host walks it (`HostFill`): its id, its count field, which a refusal's path names, its member
  * relation, and whether its members are a tree of that relation, its owner. */
 export interface FillFamily {
-	readonly id: FamilyId
+	readonly id: FamilyName
 	readonly count: string
 	readonly member: StoredRelationName
 	readonly tree: boolean
@@ -298,17 +298,17 @@ export type FillRuleData =
 	| { readonly kind: "given" | "index" | "next" | "start" | "end" }
 	| { readonly kind: "owner" | "self" | "ownerCopy"; readonly to: ColumnKey }
 	| { readonly kind: "base"; readonly base: TypedLiteral }
-	| { readonly kind: "count"; readonly family: FamilyId }
+	| { readonly kind: "count"; readonly family: FamilyName }
 	| { readonly kind: "predecessor"; readonly to: ColumnKey; readonly base: TypedLiteral }
 	| {
 			readonly kind: "last"
-			readonly family: FamilyId
+			readonly family: FamilyName
 			readonly to: ColumnKey
 			readonly base: TypedLiteral
 	  }
 	| {
 			readonly kind: "after"
-			readonly family: FamilyId
+			readonly family: FamilyName
 			readonly fold: FillFold
 			readonly plane: 0 | 1
 			readonly befores: ReadonlyArray<ColumnKey>
@@ -325,7 +325,7 @@ export interface FillColumnData {
 	readonly rule: FillRuleData
 	readonly stage:
 		| { readonly kind: "entering" | "settling" }
-		| { readonly kind: "after"; readonly family: FamilyId }
+		| { readonly kind: "after"; readonly family: FamilyName }
 }
 
 /** A relation's layout at one position, as data (ir/fill.ts FillLayout): its relation by name, its columns, and the
@@ -333,7 +333,7 @@ export interface FillColumnData {
 export interface FillLayoutData {
 	readonly relation: StoredRelationName
 	readonly columns: ReadonlyArray<FillColumnData>
-	readonly owns: ReadonlyArray<FamilyId>
+	readonly owns: ReadonlyArray<FamilyName>
 }
 
 /**
@@ -381,7 +381,7 @@ type Rule =
 	  }
 	| {
 			readonly kind: "after"
-			readonly family: FamilyId
+			readonly family: FamilyName
 			readonly fold: HostFold
 			readonly plane: 0 | 1
 			readonly befores: ReadonlyArray<number>
@@ -431,7 +431,7 @@ interface Layout {
 interface RuleTargets {
 	readonly own: Columns
 	readonly owner: Columns | undefined
-	readonly family: (id: FamilyId) => FillFamily
+	readonly family: (id: FamilyName) => FillFamily
 	readonly members: (family: FillFamily) => Columns
 }
 
@@ -1135,7 +1135,10 @@ interface Frame {
 	/** The last member of that family filled so far. */
 	previous: Row | undefined
 	/** Each of its families' filled members, at its place among the node's families. */
-	readonly filled: ReadonlyArray<{ readonly family: FamilyId; readonly members: Array<FilledNode> }>
+	readonly filled: ReadonlyArray<{
+		readonly family: FamilyName
+		readonly members: Array<FilledNode>
+	}>
 	/** The counter of the tree it is a node of: the start of the next node the tree meets. */
 	readonly tree: { next: number } | undefined
 }
@@ -1162,7 +1165,7 @@ const fillStage = (
 const subtreeSizes = (
 	root: HostNode,
 	tree: FillFamily,
-	family: (id: FamilyId) => FillFamily
+	family: (id: FamilyName) => FillFamily
 ): ReadonlyMap<HostNode, number> => {
 	const order: Array<HostNode> = []
 	const pending: Array<HostNode> = [root]
@@ -1212,8 +1215,8 @@ export const filler = (
 	const byKey = new Map(fill.families.map((f) => [familyKey(f.id), f] as const))
 	/** Each family id a node or a rule names, by the id itself, as the walk holds its family: found by its key where it is
 	 * first met, so no row's walk spells a family's key. */
-	const byId = new Map<FamilyId, FillFamily>()
-	const familyOf = (id: FamilyId): FillFamily => {
+	const byId = new Map<FamilyName, FillFamily>()
+	const familyOf = (id: FamilyName): FillFamily => {
 		const known = byId.get(id)
 		if (known !== undefined) {
 			return known

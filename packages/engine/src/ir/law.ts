@@ -695,20 +695,19 @@ export type LawColumnValue =
 	  }
 	| { readonly kind: "drawn"; readonly draws: Drawn }
 
-/** A family by its slots: one count counts one family, so its owner relation and count field name it. */
-export interface FamilyId {
-	readonly owner: string
-	readonly count: string
-}
-
-/** A family's key: one count counts one family. */
-export const familyKey = (id: FamilyId): string => `${id.owner}\u0000${id.count}`
+declare const familyKeyBrand: unique symbol
 
 /**
- * A family's name as a record holds it (core/causes.ts FamilyName), a refusal's or a binding's: its owner and its count
- * alone, whatever else the id it is read from carries.
+ * A family's key, which a map or set of families is keyed by, minted here alone (familyKey): its owner and its count
+ * joined by NUL, which no relation's or field's name holds (core/identity.ts parseNameCharacters), so two families share
+ * a key exactly when they share an owner and a count. One count counts one family.
  */
-export const familyNameOf = (id: FamilyId): FamilyName => ({ owner: id.owner, count: id.count })
+export type FamilyKey = string & { readonly [familyKeyBrand]: true }
+
+const familyKeyOf = nominal<string, FamilyKey>()
+
+/** A family's key (FamilyKey). */
+export const familyKey = (id: FamilyName): FamilyKey => familyKeyOf(`${id.owner}\u0000${id.count}`)
 
 /** A generated field's law, by its relation and field (the `generated` arm of the public Law): its term has a value at
  * every row. */
@@ -733,10 +732,10 @@ export const generatedLaw = (relation: StoredRelationName, field: string): Gener
  * arithmetic.
  */
 export type Drawn =
-	| { readonly kind: "next" | "index"; readonly family: FamilyId }
+	| { readonly kind: "next" | "index"; readonly family: FamilyName }
 	| {
 			readonly kind: "before" | "after"
-			readonly family: FamilyId
+			readonly family: FamilyName
 			readonly fold: number
 			readonly plane: 0 | 1
 	  }
@@ -871,7 +870,7 @@ type ReverseIndexOn =
  * CHECK the law model generates for a law, named for its table and that law at the naming door.
  */
 type TableCheckOrigin =
-	| { readonly kind: "declared"; readonly name: string; readonly named: Identity<"check"> }
+	| { readonly kind: "declared"; readonly name: DeclaredName; readonly named: Identity<"check"> }
 	| { readonly kind: "generated"; readonly law: LawId }
 
 /**
