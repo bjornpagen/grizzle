@@ -106,9 +106,10 @@ export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByConten
 			},
 			{
 				file: "packages/engine/src/schema/level.ts",
-				original: "\treturn levels.every((level) => isLevelOver(level, top)) ? top : undefined",
-				replacement: "\treturn top",
-				why: "A call over Upper and Aside is admitted over the last one the first pass moved to, so the incomparable case builds where it is refused."
+				original: "\tlevels.find((top) => levels.every((level) => isLevelOver(level, top)))",
+				replacement:
+					"\tlevels.find((top) => levels.every((level) => level === top || level !== top))",
+				why: "A call over Upper and Aside is admitted over the first level it names, none held to it, so the incomparable case builds where it is refused."
 			}
 		]
 	})

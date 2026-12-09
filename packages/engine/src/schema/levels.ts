@@ -8,7 +8,6 @@ import type {
 	VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import { type DeclaredEntries, noDeclaredEntries } from "#compiler/schema/declared-entries.ts"
-import { decidingStatement } from "#compiler/schema/fragment.ts"
 import {
 	type CanonicalStatement,
 	canonicalStatementOf,
@@ -54,11 +53,11 @@ export interface SchemaContent {
 	 */
 	readonly entries: DeclaredEntries
 	/**
-	 * The content of each fragment the level's list holds (schema.ts fragmentBuilder), in list order, which a schema's
-	 * build holds every statement of its levels to (schema.ts reachesListed, fragment.ts fragmentReach). It is no part
-	 * of the level's identity (sameLevel), since a listed fragment's relations and statements are the level's own, and
-	 * no part of which levels the level holds (isLevelOf), which reads content alone; a level read from its description
-	 * lists none, and a fragment's own content none.
+	 * The content of each fragment the level's list holds (schema.ts fragmentBuilder), in list order: each is a level of
+	 * every schema whose levels list it (isLevelOf), and a schema's build holds every statement of its levels to it
+	 * (schema.ts reachesListed, fragment.ts fragmentReach). It is no part of the level's identity (sameLevel), since a
+	 * listed fragment's relations and statements are the level's own; a level read from its description lists none, and
+	 * a fragment's own content none.
 	 */
 	readonly fragments: ReadonlyArray<SchemaContent>
 	/**
@@ -281,57 +280,24 @@ export const sameRoleLevel = (a: RoleLevel, b: RoleLevel): boolean =>
 export const emptyLevel: SchemaContent = levelContent([], [], undefined, [], noDeclaredEntries)
 
 /**
- * Whether `lower` is one of the levels of `higher`, compared by content whatever name places them (as
- * types/schema/schema.ts IsLevelOf states at the type level): the one level check every entry point shares (role
- * admission of a query entry, ChangeSet building, workload(...), login(...), a query's and a ChangeSet's compilation
- * against the Db's schema, program/schema.ts levelSchema). A level of several levels is one where some level of
- * `higher`, with every level below it, is it (sameLevel). A root level, a fragment's or a root schema's, is one where
- * it is held whole (`holdsRoot`): a program over it reads and writes its relations alone, under its statements, so it
- * means there what it means over it wherever some level of `higher` declares its relations alike and writes its
- * statements, and none at or below that level that is none of its own decides how one of its relations is written
- * (fragment.ts decidingStatement). A fragment's listing level holds it so, as fragment.ts fragmentReach holds where a
- * schema is built; so does every level the empty level, and a level of one content as another, built or decoded, since
- * the rule reads content alone, so sameLevel is a congruence of it and highestLevel reads it in any order.
+ * Whether `lower` is one of the levels of `higher`, higher itself, a level its extends chain reaches, a fragment one of
+ * those lists, or the empty level below its root (emptyLevel), each compared by content whatever name places it: the
+ * one level check every entry point shares (role admission of a query entry, ChangeSet building, workload(...),
+ * login(...), a query's and a ChangeSet's compilation against the Db's schema, program/schema.ts levelSchema).
+ *
+ * Which levels a schema holds is the rule types/schema/schema.ts LevelsOf states at the type level, and the two state
+ * one rule: a schema's levels are what its value was built from, its bases and the fragments its levels list, never
+ * every root that some level of it holds whole. A root schema of another's relations (a schema built apart from it
+ * over the same relation values) is no level of it at either, so a program written over the one is refused over the
+ * other. Membership by content alone would need the type layer to compare relation records structurally across every
+ * level at each reader of a level, which LevelsOf's walk of the extends chain, by phantom, never does; so the engine
+ * reads the type layer's rule, by content where the types read by name.
  */
 export const isLevelOf = (lower: SchemaContent, higher: SchemaContent): boolean => {
-	if (lower.below === undefined) {
-		return holdsRoot(higher, lower)
-	}
 	for (let at: SchemaContent | undefined = higher; at !== undefined; at = at.below) {
-		if (sameLevel(at, lower)) {
+		if (sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))) {
 			return true
 		}
 	}
-	return false
-}
-
-/**
- * Whether some level of `higher`, with every level below it, holds the root level `root` whole: declares each of its
- * relations alike and writes each of its statements, and writes no statement that is none of its own and decides how one
- * of its relations is written (fragment.ts decidingStatement). The levels below hold fewer statements, so the one
- * level read is the lowest that declares and writes all of them: each relation and statement of the root is held at
- * the lowest level that holds it (levelContent), the root's at the highest of those.
- */
-const holdsRoot = (higher: SchemaContent, root: SchemaContent): boolean => {
-	const chain: Array<SchemaContent> = []
-	for (let at: SchemaContent | undefined = higher; at !== undefined; at = at.below) {
-		chain.push(at)
-	}
-	const lowest = (holds: (level: SchemaContent) => boolean): number => chain.findLastIndex(holds)
-	const depths = [
-		...[...root.relations].map(([name, desc]) =>
-			lowest((level) => {
-				const declared = level.relations.get(name)
-				return declared !== undefined && sameContent(declared, desc)
-			})
-		),
-		...[...root.statements].map((text) => lowest((level) => level.statements.has(text)))
-	]
-	if (depths.includes(-1)) {
-		return false
-	}
-	const statements = chain
-		.slice(depths.reduce((highest, depth) => Math.min(highest, depth), chain.length))
-		.flatMap((level) => level.canonical)
-	return decidingStatement(root, statements) === undefined
+	return sameLevel(emptyLevel, lower)
 }

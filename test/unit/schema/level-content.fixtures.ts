@@ -1,7 +1,7 @@
 /**
- * The levels level-content.test.ts reads: a fragment of one relation and the schemas that hold it, by listing it, by
- * declaring its relation themselves, read back from a Description, or beside a statement of their own that decides how
- * its relation is written.
+ * The levels level-content.test.ts reads: a fragment of one relation and the schemas around it, one listing it, one
+ * declaring its relation itself, the listing one read back from its Description, one deciding how its relation is
+ * written; and a root schema built apart over a schema's relation, as attachments.test's DeliverApart is over Deliver.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -27,10 +27,16 @@ const inlined = schema("S", [A, B], [])
 /** A schema of A and B whose own key on A decides how A is written, which no fragment of A alone states. */
 const deciding = schema("S", [A, B], [key(on(A, "n"))])
 
-/** Each way a schema holds the fragment's relation, or holds it under a statement deciding its writes. */
-export type Host = "listed" | "inlined" | "decoded" | "deciding"
+/** A root schema built apart over A, the relation the fragment and `inlined` declare. */
+const apart = schema("Apart", [A], [])
 
-const hostGen: Gen<Host> = element(["listed", "inlined", "decoded", "deciding"] as const)
+/**
+ * Each pair a level check reads: the fragment over each schema around it, or the schema built apart over `inlined`,
+ * which holds its relation whole.
+ */
+export type Host = "listed" | "inlined" | "decoded" | "deciding" | "apart"
+
+const hostGen: Gen<Host> = element(["listed", "inlined", "decoded", "deciding", "apart"] as const)
 
 export const hosts = finite(hostGen)
 
@@ -49,9 +55,13 @@ const contentOf = (value: unknown): SchemaContent => {
 }
 
 /** The fragment's content. */
-export const fragmentContent: SchemaContent = contentOf(F)
+const fragmentContent: SchemaContent = contentOf(F)
 
-/** A host's content: a built schema's, or `listed`'s read back from its Description. */
+/** The lower level a pair reads: the fragment's, or the schema built apart's. */
+export const lowerContent = (host: Host): SchemaContent =>
+	host === "apart" ? contentOf(apart) : fragmentContent
+
+/** A pair's higher level: a built schema's, or `listed`'s read back from its Description. */
 export const hostContent = (host: Host): SchemaContent => {
 	switch (host) {
 		case "listed":
@@ -62,11 +72,17 @@ export const hostContent = (host: Host): SchemaContent => {
 			return contentOfDesc(defined(schemaDescOf(listed), "a built schema's Description"))
 		case "deciding":
 			return contentOf(deciding)
+		case "apart":
+			return contentOf(inlined)
 	}
 }
 
-/** Whether the fragment is a level of the host by the rule: every host but the one deciding A's writes. */
-export const holdsFragment = (host: Host): boolean => host !== "deciding"
+/**
+ * Whether a pair's lower level is one of its higher's by the rule the types state (types/schema/schema.ts LevelsOf):
+ * a fragment is one of the schema that lists it alone, not of one declaring its relation itself, nor of the listing
+ * schema read back from a Description, which lists none; and a schema built apart is no level of another.
+ */
+export const holdsFragment = (host: Host): boolean => host === "listed"
 
 /** The three levels highestLevel reads, in each order a ChangeSet's union could meet them. */
 const orders = [
@@ -104,7 +120,6 @@ export const levelsOf = (order: Order): readonly [Level, Level, Level] => [
 	levelNamed(order[2])
 ]
 
-/** Whether a level is one of the two schemas of one content. */
-export const isSchemaS = (l: Level | undefined): boolean =>
-	l !== undefined &&
-	(l.value === levelNamed("listed").value || l.value === levelNamed("inlined").value)
+/** Whether a level is the schema that lists the fragment: the one level of the three the other two are levels of. */
+export const isListing = (l: Level | undefined): boolean =>
+	l !== undefined && l.value === levelNamed("listed").value

@@ -56,10 +56,9 @@ export const fragmentName = (content: SchemaContent): string =>
 
 /**
  * The first of `statements` that is none of the root level `fragment`'s own statements and decides how one of its
- * relations is written, with that relation; none where no statement does. A fragment's or a root schema's program
- * means what it means over it only in a schema where none does (levels.ts isLevelOf).
+ * relations is written, with that relation; none where no statement does.
  */
-export const decidingStatement = (
+const decidingStatement = (
 	fragment: SchemaContent,
 	statements: Iterable<CanonicalStatement>
 ): { readonly statement: CanonicalStatement; readonly relation: string } | undefined => {

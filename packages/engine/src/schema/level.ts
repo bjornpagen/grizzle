@@ -86,15 +86,15 @@ export const isLevelOver = (lower: Level, higher: Level): boolean => {
 	}
 }
 
-/** The highest of `levels`, the one every other is a level of (`isLevelOver`), or none where there is none: what a
+/** The highest of `levels`, the first that every one is a level of (`isLevelOver`), or none where none is: what a
  * ChangeSet combined by `union` or `sequence` is over (write/changeset/value.ts), and where a call of rows is matched
  * (query/build/state.ts callSourceValue). Levels are compared by content alone, never by the object that holds one, so
- * queries built by several query(S) calls over one S are over one level. The first pass moves to each level the held
- * one is a level of, so it ends on the highest where there is one; the second holds every level to it. */
-export const highestLevel = <L extends Level>(levels: NonEmptyReadonlyArray<L>): L | undefined => {
-	const top = levels.reduce((held, level) => (isLevelOver(held, level) ? level : held))
-	return levels.every((level) => isLevelOver(level, top)) ? top : undefined
-}
+ * queries built by several query(S) calls over one S are over one level. Each level is tried as the highest, so the
+ * answer is the same in every order of them: two schemas of one content but for the fragments one lists are each a
+ * level of the other (sameLevel), and only the one listing a fragment holds it, which a walk that moves from level to
+ * level met or missed by the order it read them in. */
+export const highestLevel = <L extends Level>(levels: NonEmptyReadonlyArray<L>): L | undefined =>
+	levels.find((top) => levels.every((level) => isLevelOver(level, top)))
 
 /** The level of a built value: a schema built by schema(...) or schema.extend(...), a fragment built by fragment(...),
  * or a role built by role(...); undefined for any other value. */

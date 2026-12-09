@@ -66,6 +66,12 @@ export const attachments = agreement(
 				reason:
 					"a parent over AccountTally, Tallies' live derived relation of each account's task count, its child the Account its account keys, stated one: no law touches a derived relation, so Account's key proves at most one child per tally and the stated one is refused by the engine as by the types, where the engine read a live derived relation as an import of its definition and proved the child one from Task.account's containment into Account through it, a proof a stored AccountTally never gave (TEST_SEED=2219874524, trunk red since e1b52df00 made AccountTally live; its token restated at 271ffecf2, which deleted the arm intent, the arm coin a stated delivery drew and the arm requirements, so derived is intent 6, and unsteered once every requirement had an aim of its own, its pending one into a closed relation now drawn by that aim)",
 				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken("test/types/evidence/attachments.test.ts#attachments:1fffff.13:"),
+				reason:
+					"a child written over DeliverApart, a root schema built apart over Deliver's relations, refused by the types (TS2322, no level of Deliver by LevelsOf) and by the engine as ForeignLevel; the engine admitted it while schema/levels.ts isLevelOf took a root holding its relations whole for a level (the floor stream's case 19 at seed 0x30145f48, red at 2de99778, green at 2ae7fb85)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
