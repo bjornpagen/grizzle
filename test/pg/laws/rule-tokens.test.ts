@@ -87,9 +87,9 @@ export const aRuleOverATextsTokensIsJudgedAsXMLReadsTheListItsTokensSplitAtEachR
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					'\t\tcase "split":\n\t\tcase "series":\n\t\t\treturn { unit: { kind: "none" }, source }',
+					'\t\tcase "split":\n\t\tcase "series":\n\t\t\treturn { unit: { kind: "none" }, imported: undefined }',
 				replacement:
-					'\t\tcase "series":\n\t\t\treturn { unit: { kind: "none" }, source }\n\t\tcase "split":\n\t\t\treturn { unit: { kind: "hidden" }, source }',
+					'\t\tcase "series":\n\t\t\treturn { unit: { kind: "none" }, imported: undefined }\n\t\tcase "split":\n\t\t\treturn { unit: { kind: "hidden" }, imported: undefined }',
 				why: "A split hides its unit, so every rule whose definition matches it beside the attributes is no unit-local rule, and the probes, which read no token split, refuse the schema: no rule over a text's tokens compiles."
 			}
 		]
@@ -132,9 +132,8 @@ export const aWholeRuleOverATextsTokensReadsTheTokensOfTheUnitsATransactionWrote
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original:
-					'\t\t\trestriction.kind === "region" ? unitStep(walkedText, unit, restriction.region) : walkedText,',
-				replacement: "\t\t\twalkedText,",
+				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
 				why: "No rule of a whole rule's violation query matches the region of the documents a transaction wrote, so the judge reads every stored document's attributes and splits every list, and a write of one document reads all of them."
 			}
 		]

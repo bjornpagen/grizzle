@@ -154,9 +154,8 @@ export const aLearnersAnswerKeepsStoredRelationsOverSealedContentByItsOwnRowsAnd
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original:
-					'\t\t\trestriction.kind === "region" ? unitStep(walkedText, unit, restriction.region) : walkedText,\n',
-				replacement: "\t\t\twalkedText,\n",
+				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
 				why: "A unit form's definition read whole, not per written unit: each answer re-derives every learner's attempt counts, the work the result page and the player paid for reading them live (16.8M pages, a 1.4M-attempt rescan)."
 			}
 		]

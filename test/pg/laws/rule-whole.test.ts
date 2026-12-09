@@ -142,22 +142,20 @@ export const aUnitLocalRuleIsJudgedWholeOverTheUnitsATransactionWroteAsItsWholeC
 const localityKills: ReadonlyArray<Kill> = [
 	{
 		file: "packages/engine/src/analysis/theory/unit.ts",
-		original:
-			'\t\t\trestriction.kind === "region" ? unitStep(walkedText, unit, restriction.region) : walkedText,',
-		replacement: "\t\t\twalkedText,",
+		original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+		replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
 		why: "No rule of a whole rule's violation query matches the region of the units a transaction wrote, so the judge reads every unit stored, and a write of one document reads every document."
 	},
 	{
 		file: "packages/engine/src/analysis/theory/unit.ts",
-		original: "\tconst restrict = w.restrict",
-		replacement: "\tconst restrict: Restriction = deciding",
+		original: "\t\treturn r.unit === undefined ? text : channelled(text, r.unit)\n",
+		replacement: "\t\treturn text\n",
 		why: "A recursion is read whole rather than per unit, its seeds and steps at no channel, so Reached's walk reads every document's nodes for a write of one."
 	},
 	{
 		file: "packages/engine/src/analysis/theory/unit.ts",
-		original:
-			'\t\t\t? ruleBody(r, at, aggregates, {\n\t\t\t\t\t...w,\n\t\t\t\t\trestrict: { kind: "bound", region: restriction.region }\n\t\t\t\t})',
-		replacement: "\t\t\t? ruleBody(r, at, aggregates, w)",
+		original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+		replacement: "\t\t? unitStep(restrictedBody(r, mode, cx), r.unit, cx.region)\n",
 		why: "A rule read per unit binds no unit for the rules its imports and negations read, so each matches the region again inside the step, once per written unit, or beside it, Rooted's two sides each over a region of its own: a node run once per unit reads every written unit's rows at each run, and the statement's work grows with the square of the units written."
 	},
 	{
@@ -235,9 +233,8 @@ export const twoTransactionsEachWritingAUnitOfItsOwnBothCommitAndNeithersJudgeLo
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original:
-					'\t\t\trestriction.kind === "region" ? unitStep(walkedText, unit, restriction.region) : walkedText,',
-				replacement: "\t\t\twalkedText,",
+				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
+				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',
 				why: "No rule of a whole rule's violation query is read per unit of the region the transaction wrote, so each judge reads every document stored, the other transaction's rows' pages among them, and the two transactions read what each other writes: PostgreSQL refuses one with 40001."
 			}
 		]

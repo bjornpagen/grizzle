@@ -128,39 +128,33 @@ const unitColumn = (j: number): string => `u${j}`
 const regionVar = (j: number): string => `unit.${j}`
 
 /**
- * How a walk restricts what it reads to the units a transaction wrote (`Walk`):
+ * How the restricting pass reads a decided query (`restricted`), the units a transaction wrote its region:
  *
- * - `deciding`: not at all, the walk that decides whether the query is unit-local (`unitAt`);
- * - `region`: at the root, where no rule binds the unit yet: an outermost rule that reads a stored relation itself
- *   matches the region and is read per unit as a step (`unitStep`);
+ * - `region`: at the root, where no rule binds the unit yet: an outermost rule that binds a unit, as the deciding walk
+ *   found it (DecidedRule `unit`), matches the region and is read per unit as a step (`unitStep`), and one that binds
+ *   none leaves the region to the rules it reads;
  * - `bound`: inside such a step, whose channels hold one unit at a time: every rule there reads its unit from them,
  *   through the import that joins it or the negation correlated at them, so it matches no region of its own, which
  *   would be read again for every unit of the region outside; a recursion, which PostgreSQL computes whole whatever
- *   restricts what reads it, still reads the region (`unitLocalRecursion`).
+ *   restricts what reads it, reads the unit at the channels in each of its rules, its seeds' and steps' own imports'
+ *   recursions among them (`restrictedRecursion`).
  */
-type Restriction =
-	| { readonly kind: "deciding" }
-	| { readonly kind: "region" | "bound"; readonly region: InferredSource }
-
-const deciding: Restriction = { kind: "deciding" }
+type Restriction = "region" | "bound"
 
 /**
- * What a walk of a query reads (`walked`): the stored relations that may hold its unit, each with the leading key
- * fields that hold it; how it restricts what it reads (`Restriction`); and every occurrence of a stored relation the
- * walk meets, in the order it meets them.
+ * What the deciding walk of a query reads (`walked`): the stored relations that may hold its unit, each with the
+ * leading key fields that hold it; and every occurrence of a stored relation the walk meets, in the order it meets
+ * them. It decides, and leaves the text it read as it was: the restricting pass reads its decision (`restricted`).
  */
 interface Walk {
 	readonly holders: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
 	/** The theory's relations, by name: what a rule's closed matches state of its variables (`knownConditions`). */
 	readonly relations: ReadonlyMap<string, TheoryRelation>
-	readonly restrict: Restriction
 	readonly reads: Array<RelationRead>
 	/** Every occurrence of a unit's holder the walk meets, with the conditions on its own row (`RegionRead`). */
 	readonly regions: Array<RegionRead>
 	/** The fields of the row of the recursion whose step the walk reads, where it reads one, that hold its unit. */
 	readonly self: ReadonlyArray<string> | undefined
-	/** The query each copy the walk makes of a query was walked from (`walked`, WholeRule `definitionOf`). */
-	readonly definitions: WeakMap<InferredQuery, InferredQuery>
 	/** How it reads a declared function's call (`CallAdmission`). */
 	readonly calls: CallAdmission
 	/** Each rule the walk meets that binds a unit, with the variables it binds it at (`HiddenUnit`). */
@@ -336,14 +330,66 @@ const hiddenUnit: Delivered = { kind: "hidden" }
 const sameDelivery = (a: Delivered, b: Delivered): boolean =>
 	a.kind === b.kind && (a.kind !== "at" || (b.kind === "at" && sameOrder(a.fields, b.fields)))
 
-/**
- * A query as a walk leaves it: its text, and how it delivers its facts' units. A walk shares every part of the text it
- * leaves as it was, the query itself where it changes nothing, so a query the laws' violations import, read by each law
- * live as one (query.ts liveReading), is one query in every statement the judge navigates (navigate.ts boundInside).
- */
+/** A query as the deciding walk found it unit-local: its decision (Decided), and how it delivers its facts' units. */
 interface Walked {
-	readonly query: InferredQuery
+	readonly decided: Decided
 	readonly delivered: Delivered
+}
+
+/**
+ * A query the deciding walk found unit-local, its parse for the restricting pass (`restricted`): its text and its
+ * stage's decision. Only the stages a unit-local query holds stand in it, so the pass reads no other.
+ */
+interface Decided {
+	readonly query: InferredQuery
+	readonly stage: DecidedStage
+}
+
+/**
+ * A stage's decision (Decided): a rules stage's and a union's rules, a name's input, or a recursion's rules, its seeds
+ * and steps, each in its place among the recursion's base and recursive rules (a recursive rule that reads no self is a
+ * seed), with the fields of its row that carry the unit.
+ */
+type DecidedStage =
+	| {
+			readonly kind: "rules"
+			readonly stage: Extract<InferredStage, { readonly kind: "rules" }>
+			readonly arms: NonEmptyReadonlyArray<DecidedRule>
+	  }
+	| {
+			readonly kind: "union"
+			readonly stage: Extract<InferredStage, { readonly kind: "union" }>
+			readonly input: DecidedStage
+			readonly arms: NonEmptyReadonlyArray<DecidedRule>
+	  }
+	| {
+			readonly kind: "named"
+			readonly stage: Extract<InferredStage, { readonly kind: "named" }>
+			readonly input: DecidedStage
+	  }
+	| {
+			readonly kind: "recursive"
+			readonly stage: Extract<InferredStage, { readonly kind: "recursive" }>
+			readonly fields: ReadonlyArray<string>
+			readonly base: NonEmptyReadonlyArray<DecidedRule>
+			readonly rec: NonEmptyReadonlyArray<DecidedRule>
+	  }
+
+/**
+ * A rule's decision (Decided): its text as the walk read it (a seed typed, `typedSeed`), the variables its sources bind
+ * its unit to, none where it reads no unit or a hidden one, and each query it reads, by the match or the relational
+ * filter that reads it, with that query's decision.
+ */
+interface DecidedRule {
+	readonly rule: InferredRule
+	readonly unit: NonEmptyReadonlyArray<string> | undefined
+	readonly imports: ReadonlyMap<InferredMatch | InferredExpr, Import>
+}
+
+/** A query a rule reads, a match's or a filter's source of no bind map, and its decision (DecidedRule `imports`). */
+interface Import {
+	readonly source: Extract<InferredSource, { readonly kind: "query" }>
+	readonly decided: Decided
 }
 
 /** The variables `bindings` binds `fields` to, in order, where each is a variable; `read` names the match. */
@@ -635,10 +681,11 @@ const knownConditions = (
 	})
 ]
 
-/** What a source delivers to the rule that reads it: its unit, and its text walked. */
+/** What a source delivers to the rule that reads it: its unit, and the query it imports with its decision, none for a
+ * source of any other kind. */
 interface SourceRead {
 	readonly unit: SourceUnit
-	readonly source: InferredSource
+	readonly imported: Import | undefined
 }
 
 /**
@@ -665,7 +712,7 @@ const sourceUnit = (
 			})
 			const fields = w.holders.get(source.name)
 			if (fields === undefined) {
-				return { unit: { kind: "none" }, source }
+				return { unit: { kind: "none" }, imported: undefined }
 			}
 			const conditions = rowConditions(bindings, where)
 			const rooted = at.rooted === "root" ? undefined : at.rooted
@@ -693,7 +740,7 @@ const sourceUnit = (
 							}
 			})
 			const vars = varsAt(bindings, fields, `a match of ${source.name}`)
-			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, source }
+			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported: undefined }
 		}
 		case "query": {
 			if (Object.keys(source.bind).length > 0) {
@@ -707,20 +754,16 @@ const sourceUnit = (
 			if (inner instanceof NotLocal) {
 				return inner
 			}
-			const bind = passedChannels(inner.query)
-			const read =
-				inner.query === source.query && Object.keys(bind).length === 0
-					? source
-					: { ...source, query: inner.query, bind }
+			const imported: Import = { source, decided: inner.decided }
 			const delivered = inner.delivered
 			switch (delivered.kind) {
 				case "none":
-					return { unit: { kind: "none" }, source: read }
+					return { unit: { kind: "none" }, imported }
 				case "hidden":
-					return { unit: { kind: "hidden" }, source: read }
+					return { unit: { kind: "hidden" }, imported }
 				case "at": {
 					const vars = varsAt(bindings, delivered.fields, "a match of a query it imports")
-					return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, source: read }
+					return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported }
 				}
 			}
 		}
@@ -729,16 +772,16 @@ const sourceUnit = (
 				return lacking("recursion", "it reads self outside a recursion's step")
 			}
 			const vars = varsAt(bindings, w.self, "a step's read of self")
-			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, source }
+			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported: undefined }
 		}
 		case "arm":
 		case "split":
 		case "series":
-			return { unit: { kind: "none" }, source }
+			return { unit: { kind: "none" }, imported: undefined }
 		case "call":
 		case "callField": {
 			const unfit = callUnfit(source.function, Object.values(source.args), true, w)
-			return unfit ?? { unit: { kind: "none" }, source }
+			return unfit ?? { unit: { kind: "none" }, imported: undefined }
 		}
 		case "step":
 		case "param":
@@ -752,36 +795,38 @@ const sourceUnit = (
 }
 
 /**
- * Expressions walked (`walkedExpr`), in order, or not unit-local where one is not.
+ * Why an expression is not unit-local, none where it is (`walkedExpr`, each of `xs` in order), each query a relational
+ * filter in it reads recorded in `imports`.
  */
 const walkedExprs = (
 	xs: ReadonlyArray<InferredExpr>,
 	unit: ReadonlyArray<string> | undefined,
 	at: At,
+	imports: Map<InferredMatch | InferredExpr, Import>,
 	w: Walk
-): ReadonlyArray<InferredExpr> | NotLocal => {
-	const out: Array<InferredExpr> = []
+): NotLocal | undefined => {
 	for (const x of xs) {
-		const r = walkedExpr(x, unit, at, w)
-		if (r instanceof NotLocal) {
-			return r
+		const lacks = walkedExpr(x, unit, at, imports, w)
+		if (lacks !== undefined) {
+			return lacks
 		}
-		out.push(r)
 	}
-	return out
+	return undefined
 }
 
 /**
  * An expression walked: every relational filter in it, at any depth, its source walked under the filter, a negation's
  * at the flipped polarity and an existence's at the rule's own, and its unit, where it reads one, the rule's own,
- * `unit`, at which it is correlated, so the facts it reads lie in the rule's unit.
+ * `unit`, at which it is correlated, so the facts it reads lie in the rule's unit; why it is not unit-local, none where
+ * it is, each query a filter reads recorded in `imports` by the filter.
  */
 const walkedExpr = (
 	e: InferredExpr,
 	unit: ReadonlyArray<string> | undefined,
 	at: At,
+	imports: Map<InferredMatch | InferredExpr, Import>,
 	w: Walk
-): InferredExpr | NotLocal => {
+): NotLocal | undefined => {
 	if (e.kind === "absent" || e.kind === "exists") {
 		const polarity = e.kind === "absent" ? flippedYields(at.polarity) : at.polarity
 		const read = sourceUnit(
@@ -810,7 +855,10 @@ const walkedExpr = (
 				? lacking("negation", `a negation ${what} is not correlated at the unit`)
 				: lacking("negation", `an existence ${what} is not correlated at the unit`)
 		}
-		return read.source === e.source ? e : { ...e, source: read.source }
+		if (read.imported !== undefined) {
+			imports.set(e, read.imported)
+		}
+		return undefined
 	}
 	if (e.kind === "call") {
 		const unfit = callUnfit(e.function, Object.values(e.args), false, w)
@@ -818,36 +866,27 @@ const walkedExpr = (
 			return unfit
 		}
 	}
-	const children: { lacks: NotLocal | undefined; changed: boolean } = {
-		lacks: undefined,
-		changed: false
-	}
-	const each = mapExprChildren(e, (x) => {
-		const r = walkedExpr(x, unit, at, w)
-		if (r instanceof NotLocal) {
-			children.lacks ??= r
-			return x
-		}
-		children.changed ||= r !== x
-		return r
-	})
-	return children.lacks ?? (children.changed ? each : e)
+	return walkedExprs(
+		exprChildren(e).map((c) => c.term),
+		unit,
+		at,
+		imports,
+		w
+	)
 }
 
-/** A rule as a walk leaves it: its text, and how it delivers its facts' units. */
+/** A rule as the deciding walk found it: its decision, and how it delivers its facts' units. */
 interface WalkedRule {
-	readonly rule: InferredRule
+	readonly decided: DecidedRule
 	readonly delivered: Delivered
-	/** The variables its sources bind its unit to, none where it reads no unit or a hidden one. */
-	readonly unit: ReadonlyArray<string> | undefined
 }
 
-/** A rule's matches and conditions as a walk leaves them, and the unit its sources bind (`walkedRule`). */
+/** A rule's body as the deciding walk found it (`walkedRule`): the unit its sources bind, whether one hides it, and the
+ * queries it reads. */
 interface RuleBody {
-	readonly matches: ReadonlyArray<InferredMatch>
-	readonly where: ReadonlyArray<InferredExpr>
-	readonly unit: ReadonlyArray<string> | undefined
+	readonly unit: NonEmptyReadonlyArray<string> | undefined
 	readonly hidden: boolean
+	readonly imports: ReadonlyMap<InferredMatch | InferredExpr, Import>
 }
 
 /**
@@ -858,7 +897,7 @@ interface RuleBody {
  */
 const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBody | NotLocal => {
 	const units: Array<SourceUnit> = []
-	const matches: Array<InferredMatch> = []
+	const imports = new Map<InferredMatch | InferredExpr, Import>()
 	/** Where in `w.regions` each holder this rule matches itself stands, its own occurrences beside one another. */
 	const own: Array<number> = []
 	const known = knownConditions(r, w.relations)
@@ -872,7 +911,9 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 			own.push(before)
 		}
 		units.push(read.unit)
-		matches.push(read.source === match.source ? match : { ...match, source: read.source })
+		if (read.imported !== undefined) {
+			imports.set(match, read.imported)
+		}
 	}
 	for (const [j, i] of own.entries()) {
 		const occurrence = defined(w.regions[i], "an occurrence this rule matches")
@@ -888,7 +929,7 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 				: "a rule reads a query whose head hides its unit beside another read of a unit"
 		)
 	}
-	const vars = bearing.flatMap((u) => (u.kind === "vars" ? [u.vars] : []))
+	const vars = bearing.flatMap((u) => (u.kind === "vars" && isNonEmpty(u.vars) ? [u.vars] : []))
 	const [unit] = vars
 	if (unit !== undefined && !vars.every((v) => sameOrder(v, unit))) {
 		return lacking("split", "a rule's matches bind their unit fields to different variables")
@@ -901,19 +942,17 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 			m.source.kind === "query" ? [{ query: m.source.query, bindings: m.bindings }] : []
 		)
 	})
-	const where = walkedExprs(r.where, unit, at, w)
-	return where instanceof NotLocal ? where : { matches, where, unit, hidden }
+	const lacks = walkedExprs(r.where, unit, at, imports, w)
+	return lacks ?? { unit, hidden, imports }
 }
 
 /**
  * A rule walked (`ruleBody`). An aggregating rule's matches are read at both polarities and its head delivers its unit,
- * so its groups lie inside one unit. Where the walk restricts at the root and the rule binds a unit, from a stored
- * relation it matches or a query that delivers one, the region is matched first, bound to its unit, and the rule is
- * read per unit (`unitStep`), every rule its imports and its negations read walked with the unit bound
- * (`Restriction`): the unit is bound once, by the outermost rule that binds it, so the two sides of a containment
- * between two queries are read inside one step, not each per unit of a region of its own. A rule at the root that
- * binds no unit, which reads closed relations alone or a query whose unit is hidden, leaves the root's restriction to
- * the rules it reads.
+ * so its groups lie inside one unit. The unit it binds, from a stored relation it matches or a query that delivers one,
+ * is what the restricting pass binds the region at (`restrictedRule`): the unit is bound once, by the outermost rule that
+ * binds it, so the two sides of a containment between two queries are read inside one step, not each per unit of a
+ * region of its own; a rule that binds no unit, which reads closed relations alone or a query whose unit is hidden,
+ * leaves the restriction to the rules it reads.
  */
 const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal => {
 	if (r.interiors.length > 0 || r.attach.length > 0) {
@@ -922,37 +961,16 @@ const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal 
 	const aggregates = Object.values(r.head).some((h) => h.kind === "aggregate")
 	const rooted = ruleRooted(r, outer, aggregates, w)
 	const at: At = aggregates ? { polarity: "both", rooted } : { ...outer, rooted }
-	const restriction = w.restrict
-	const bound =
-		restriction.kind === "region"
-			? ruleBody(r, at, aggregates, {
-					...w,
-					restrict: { kind: "bound", region: restriction.region }
-				})
-			: ruleBody(r, at, aggregates, w)
-	if (bound instanceof NotLocal) {
-		return bound
-	}
-	const body =
-		restriction.kind === "region" && bound.unit === undefined
-			? ruleBody(r, at, aggregates, w)
-			: bound
+	const body = ruleBody(r, at, aggregates, w)
 	if (body instanceof NotLocal) {
 		return body
 	}
-	const { matches, where, unit } = body
-	if (unit !== undefined && isNonEmpty(unit)) {
-		w.ruleUnits.set(r, unit)
-	}
-	const walkedText: InferredRule =
-		sameOrder(matches, r.matches) && sameOrder(where, r.where) ? r : { ...r, matches, where }
+	const { unit, imports } = body
+	const decided: DecidedRule = { rule: r, unit, imports }
 	if (unit === undefined) {
-		return {
-			rule: walkedText,
-			delivered: body.hidden ? hiddenUnit : noUnit,
-			unit: undefined
-		}
+		return { decided, delivered: body.hidden ? hiddenUnit : noUnit }
 	}
+	w.ruleUnits.set(r, unit)
 	const fields = unit.flatMap((v) => {
 		const field = headFieldOf(r, v)
 		return field === undefined ? [] : [field]
@@ -961,16 +979,11 @@ const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal 
 	if (aggregates && delivered.kind !== "at") {
 		return lacking("aggregate", "an aggregate's groups do not hold the unit")
 	}
-	return {
-		rule:
-			restriction.kind === "region" ? unitStep(walkedText, unit, restriction.region) : walkedText,
-		delivered,
-		unit
-	}
+	return { decided, delivered }
 }
 
 /**
- * The bind map of an import whose query, walked with the unit bound (`Restriction`), reads the channels of the step it
+ * The bind map of an import whose query, restricted with the unit bound (`Restriction`), reads the channels of the step it
  * stands in, a recursion's seeds and steps reading the unit there: each channel it reads bound to the importer's own of
  * that name, so the step's channels reach it, as an imported query's parameters are bound only by its bind map. A
  * violation query reads no parameter of its own, so every parameter a walked query reads is a channel; none for a query
@@ -995,6 +1008,13 @@ const unitParam = (j: number): InferredExpr => ({
 const deliveredVar = (field: string): string => `delivered.${field}`
 
 /**
+ * The region of a whole rule or an upkeep as the rules read per unit match it (`regionOf`): a step (ir/rel.ts Step),
+ * which no rewrite inlines into the rule that reads it, never an import, whose delta the rewrites would read as the
+ * occurrence itself, once per row written.
+ */
+type RegionStep = Extract<InferredSource, { readonly kind: "step" }>
+
+/**
  * A rule read per unit of the region: the region's keys first, each bound to the rule's unit variables, then the rule
  * itself as a step (ir/desc.ts SourceDesc `step`), its unit variables its channels (`channelled`), which the step's bind
  * map binds to the region's keys, delivering its head (`readPerUnit`). A step is a subquery PostgreSQL never pulls up,
@@ -1002,11 +1022,7 @@ const deliveredVar = (field: string): string => `delivered.${field}`
  * every read an index range at that unit's key, and an aggregate or a negation in it reads that unit alone, whatever
  * PostgreSQL estimates of the region.
  */
-const unitStep = (
-	r: InferredRule,
-	unit: ReadonlyArray<string>,
-	region: InferredSource
-): InferredRule =>
+const unitStep = (r: InferredRule, unit: ReadonlyArray<string>, region: RegionStep): InferredRule =>
 	readPerUnit(
 		queryOf([channelled(r, unit)], r.loc),
 		r.vars.filter((v) => unit.includes(v.id)),
@@ -1045,7 +1061,7 @@ const readPerUnit = (
 	step: InferredQuery,
 	unit: ReadonlyArray<VarDesc>,
 	fields: ReadonlyArray<string>,
-	region: InferredSource,
+	region: RegionStep,
 	loc: SourceLoc
 ): InferredRule => ({
 	vars: [...unit, ...fields.map((f) => ({ id: deliveredVar(f), origin: undefined, loc }))],
@@ -1074,7 +1090,7 @@ const readPerUnit = (
 
 /** The rules of a stage walked, with how they deliver their facts' units (`walkedRules`). */
 interface WalkedStage {
-	readonly rules: NonEmptyReadonlyArray<InferredRule>
+	readonly rules: NonEmptyReadonlyArray<DecidedRule>
 	readonly delivered: Delivered
 }
 
@@ -1116,7 +1132,7 @@ const walkedRules = (
 	}
 	return delivered instanceof NotLocal
 		? delivered
-		: { rules: mapNonEmpty([first, ...rest], (r) => r.rule), delivered }
+		: { rules: mapNonEmpty([first, ...rest], (r) => r.decided), delivered }
 }
 
 /** Whether a rule reads self among its matches: a recursion's step, where the checker admits it (check/recursion). */
@@ -1124,23 +1140,14 @@ const readsSelf = (r: InferredRule): boolean => r.matches.some((m) => m.source.k
 
 /**
  * A recursion walked where it is unit-local, the one decision of it that both the admission (`wholeRule`) and the
- * restriction (`restrictToUnits`) read, through `walked`: its seeds, its base rules and every recursive rule that reads
- * no self, which the checker folds into the base (check/recursion/scan.ts), each walked as any rule is and delivering
- * the recursion's unit alike, at the fields `fields` of its row (`joinedDelivery`); and every step, a recursive rule that
- * reads self, carrying the unit: walked with self read at those fields (`sourceUnit`), its self match and every match of
- * a stored relation or a query binding the unit to one sequence of variables (`walkedRule`), and its head delivering
- * exactly those variables at those same fields (`carries`). Not unit-local where a seed delivers no unit or a hidden
- * one, or a step leaves it.
- *
- * Where the walk restricts, the recursion is read per unit of the region as one query (`readPerUnit`), every seed and
- * every step reading the unit at the channels (`channelled`): each read of a stored relation is then an index range at
- * the unit's key, the step's as well as the seed's, whatever PostgreSQL estimates of the working table. That is the
- * whole restriction of the fixed point: every state is derived from one seed by steps, each of which delivers the unit
- * it read from self, so every state holds its seed's unit, and the states of one unit are exactly the fixed point of the
- * seeds at that unit under the same steps, σ(lfp(B, T)) = lfp(σB, T) for σ over the carried unit fields; a step reads
- * the channel where it read self's unit, which every state it extends holds. No rule of the recursion is read per unit
- * on its own (`unitStep`): a step read so would nest self inside a subquery, which no recursion admits. A seed's bare
- * head literals are typed by the row's declared columns (`typedSeed`), as the checker types them in a recursion's arm.
+ * restriction (`restrictedRecursion`) read: its seeds, its base rules and every recursive rule that reads no self, which
+ * the checker folds into the base (check/recursion/scan.ts), each walked as any rule is and delivering the recursion's
+ * unit alike, at the fields `fields` of its row (`joinedDelivery`); and every step, a recursive rule that reads self,
+ * carrying the unit: walked with self read at those fields (`sourceUnit`), its self match and every match of a stored
+ * relation or a query binding the unit to one sequence of variables (`walkedRule`), and its head delivering exactly
+ * those variables at those same fields (`carries`). Not unit-local where a seed delivers no unit or a hidden one, or a
+ * step leaves it. A seed's bare head literals are typed by the row's declared columns (`typedSeed`), as the checker
+ * types them in a recursion's arm.
  */
 const unitLocalRecursion = (
 	st: Extract<InferredStage, { readonly kind: "recursive" }>,
@@ -1148,11 +1155,10 @@ const unitLocalRecursion = (
 	w: Walk
 ): WalkedQueryStage | NotLocal => {
 	const row = st.recursive.row
-	const plain: Walk = { ...w, restrict: deciding }
 	const read = new Map<InferredRule, WalkedRule>()
 	let delivered: Delivered | NotLocal | undefined
 	for (const r of [...st.recursive.base, ...st.recursive.rec.filter((x) => !readsSelf(x))]) {
-		const seed = walkedRule(typedSeed(r, row), { ...at, rooted: undefined }, plain)
+		const seed = walkedRule(typedSeed(r, row), { ...at, rooted: undefined }, w)
 		if (seed instanceof NotLocal) {
 			return seed
 		}
@@ -1171,7 +1177,7 @@ const unitLocalRecursion = (
 		return lacking("recursion", "a recursion's seeds deliver no unit at its row's fields")
 	}
 	const fields = delivered.fields
-	const stepWalk: Walk = { ...plain, self: fields }
+	const stepWalk: Walk = { ...w, self: fields }
 	for (const r of st.recursive.rec) {
 		if (read.has(r)) {
 			continue
@@ -1180,7 +1186,7 @@ const unitLocalRecursion = (
 		if (step instanceof NotLocal) {
 			return step
 		}
-		if (!carries(step, fields)) {
+		if (!carries(step.decided, fields)) {
 			return lacking(
 				"recursion",
 				"a recursion's step does not carry the unit from self into its head"
@@ -1188,35 +1194,15 @@ const unitLocalRecursion = (
 		}
 		read.set(r, step)
 	}
-	const restrict = w.restrict
-	const ruleOf = (r: InferredRule): InferredRule => {
-		const walkedOne = defined(read.get(r), "a walked rule per rule of the recursion")
-		return restrict.kind === "deciding" || walkedOne.unit === undefined
-			? walkedOne.rule
-			: channelled(walkedOne.rule, walkedOne.unit)
-	}
-	const recursion: InferredStage = {
-		...st,
-		recursive: {
-			...st.recursive,
-			base: mapNonEmpty(st.recursive.base, ruleOf),
-			rec: mapNonEmpty(st.recursive.rec, ruleOf)
-		}
-	}
-	if (restrict.kind !== "region") {
-		return { stage: recursion, delivered }
-	}
-	const region = restrict.region
-	const unit = fields.map((_, j): VarDesc => ({
-		id: recursionUnitVar(j),
-		origin: undefined,
-		loc: st.loc
-	}))
+	const decidedOf = (r: InferredRule): DecidedRule =>
+		defined(read.get(r), "a walked rule per rule of the recursion").decided
 	return {
 		stage: {
-			kind: "rules",
-			arms: [readPerUnit({ stage: recursion }, unit, Object.keys(row), region, st.loc)],
-			loc: st.loc
+			kind: "recursive",
+			stage: st,
+			fields,
+			base: mapNonEmpty(st.recursive.base, decidedOf),
+			rec: mapNonEmpty(st.recursive.rec, decidedOf)
 		},
 		delivered
 	}
@@ -1242,7 +1228,7 @@ const typedSeed = (r: InferredRule, row: Readonly<Record<string, FieldDesc>>): I
 })
 
 /** Whether a walked step carries its recursion's unit: its head delivers its unit's variables at exactly `fields`. */
-const carries = (step: WalkedRule, fields: ReadonlyArray<string>): boolean => {
+const carries = (step: DecidedRule, fields: ReadonlyArray<string>): boolean => {
 	const unit = step.unit
 	return (
 		unit !== undefined &&
@@ -1254,9 +1240,9 @@ const carries = (step: WalkedRule, fields: ReadonlyArray<string>): boolean => {
 	)
 }
 
-/** A stage walked, and how it delivers its facts' units. */
+/** A stage walked, its decision and how it delivers its facts' units. */
 interface WalkedQueryStage {
-	readonly stage: InferredStage
+	readonly stage: DecidedStage
 	readonly delivered: Delivered
 }
 
@@ -1272,10 +1258,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 				const read = walkedRules(st.arms, at, w)
 				return read instanceof NotLocal
 					? read
-					: {
-							stage: sameOrder(read.rules, st.arms) ? st : { ...st, arms: read.rules },
-							delivered: read.delivered
-						}
+					: { stage: { kind: "rules", stage: st, arms: read.rules }, delivered: read.delivered }
 			}
 			case "union": {
 				const input = stage(st.input)
@@ -1290,10 +1273,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 				return delivered instanceof NotLocal
 					? delivered
 					: {
-							stage:
-								input.stage === st.input && sameOrder(read.rules, st.arms)
-									? st
-									: { ...st, input: input.stage, arms: read.rules },
+							stage: { kind: "union", stage: st, input: input.stage, arms: read.rules },
 							delivered
 						}
 			}
@@ -1302,7 +1282,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 				return input instanceof NotLocal
 					? input
 					: {
-							stage: input.stage === st.input ? st : { ...st, input: input.stage },
+							stage: { kind: "named", stage: st, input: input.stage },
 							delivered: input.delivered
 						}
 			}
@@ -1316,20 +1296,160 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 		}
 	}
 	const read = stage(query.stage)
-	if (read instanceof NotLocal) {
-		return read
+	return read instanceof NotLocal
+		? read
+		: { decided: { query, stage: read.stage }, delivered: read.delivered }
+}
+
+/**
+ * The restricting pass (see the header): a decided query (Decided) read with its unit bound as `mode` says
+ * (`Restriction`), over the region's step `region`, each copy it makes of a query recorded as made of that query
+ * (`definitions`, WholeRule `definitionOf`). A pure reading of the deciding walk's decision: every query, stage and rule
+ * it reads is one the walk found unit-local, so it decides nothing and refuses nothing. It shares every part of the text
+ * it leaves as it was, the query itself where it changes nothing, so a query the laws' violations import, read by each
+ * law live as one (query.ts liveReading), is one query in every statement the judge navigates (navigate.ts boundInside).
+ */
+interface Restricting {
+	readonly region: RegionStep
+	readonly definitions: WeakMap<InferredQuery, InferredQuery>
+}
+
+/** A decided query restricted (`Restricting`), itself where nothing in it changes, else a copy recorded as made of it. */
+const restricted = (d: Decided, mode: Restriction, cx: Restricting): InferredQuery => {
+	const stage = restrictedStage(d.stage, mode, cx)
+	if (stage === d.query.stage) {
+		return d.query
 	}
-	return {
-		query: read.stage === query.stage ? query : copied(query, read.stage, w),
-		delivered: read.delivered
+	return copied(d.query, stage, cx)
+}
+
+/** A copy of `query` at the stage the pass leaves it (`restricted`), recorded as made of `query` (Restricting
+ * `definitions`). */
+const copied = (query: InferredQuery, stage: InferredStage, cx: Restricting): InferredQuery => {
+	const copy: InferredQuery = { ...query, stage }
+	cx.definitions.set(copy, query)
+	return copy
+}
+
+/** A decided stage restricted (`restricted`), itself where nothing in it changes. */
+const restrictedStage = (s: DecidedStage, mode: Restriction, cx: Restricting): InferredStage => {
+	switch (s.kind) {
+		case "rules": {
+			const arms = mapNonEmpty(s.arms, (r) => restrictedRule(r, mode, cx))
+			return sameOrder(arms, s.stage.arms) ? s.stage : { ...s.stage, arms }
+		}
+		case "union": {
+			const input = restrictedStage(s.input, mode, cx)
+			const arms = mapNonEmpty(s.arms, (r) => restrictedRule(r, mode, cx))
+			return input === s.stage.input && sameOrder(arms, s.stage.arms)
+				? s.stage
+				: { ...s.stage, input, arms }
+		}
+		case "named": {
+			const input = restrictedStage(s.input, mode, cx)
+			return input === s.stage.input ? s.stage : { ...s.stage, input }
+		}
+		case "recursive":
+			return restrictedRecursion(s, mode, cx)
 	}
 }
 
-/** A copy of `query` at the stage a walk leaves it (`walked`), recorded as walked from `query` (Walk `definitions`). */
-const copied = (query: InferredQuery, stage: InferredStage, w: Walk): InferredQuery => {
-	const copy: InferredQuery = { ...query, stage }
-	w.definitions.set(copy, query)
-	return copy
+/**
+ * A decided rule restricted: at the region, one that binds a unit read per unit (`unitStep`), its body with the unit
+ * bound; any other its body read as `mode` says (`restrictedBody`).
+ */
+const restrictedRule = (r: DecidedRule, mode: Restriction, cx: Restricting): InferredRule =>
+	mode === "region" && r.unit !== undefined
+		? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)
+		: restrictedBody(r, mode, cx)
+
+/**
+ * A decided rule's text with each query it reads, by a match or a relational filter at any depth, restricted as `mode`
+ * says, its import passing the channels it reads (`passedChannels`); the rule itself where nothing in it changes.
+ */
+const restrictedBody = (r: DecidedRule, mode: Restriction, cx: Restricting): InferredRule => {
+	const text = r.rule
+	const read = (at: InferredMatch | InferredExpr, source: InferredSource): InferredSource => {
+		const imported = r.imports.get(at)
+		if (imported === undefined) {
+			return source
+		}
+		const query = restricted(imported.decided, mode, cx)
+		const bind = passedChannels(query)
+		return query === imported.source.query && Object.keys(bind).length === 0
+			? imported.source
+			: { ...imported.source, query, bind }
+	}
+	const expr = (e: InferredExpr): InferredExpr => {
+		if (e.kind === "absent" || e.kind === "exists") {
+			const source = read(e, e.source)
+			return source === e.source ? e : { ...e, source }
+		}
+		const changed = { any: false }
+		const each = mapExprChildren(e, (x) => {
+			const y = expr(x)
+			changed.any ||= y !== x
+			return y
+		})
+		return changed.any ? each : e
+	}
+	const matches = text.matches.map((m) => {
+		const source = read(m, m.source)
+		return source === m.source ? m : { ...m, source }
+	})
+	const where = text.where.map(expr)
+	return sameOrder(matches, text.matches) && sameOrder(where, text.where)
+		? text
+		: { ...text, matches, where }
+}
+
+/**
+ * A decided recursion restricted: every seed and every step read at the channels (`channelled`), its body with the unit
+ * bound, so a recursion one of their imports reads is read at the channels in turn; at the region, the recursion read
+ * per unit of the region as one query (`readPerUnit`). Each read of a stored relation is then an index range at the
+ * unit's key, the step's as well as the seed's, whatever PostgreSQL estimates of the working table. That is the whole
+ * restriction of the fixed point: every state is derived from one seed by steps, each of which delivers the unit it
+ * read from self, so every state holds its seed's unit, and the states of one unit are exactly the fixed point of the
+ * seeds at that unit under the same steps, σ(lfp(B, T)) = lfp(σB, T) for σ over the carried unit fields; a step reads
+ * the channel where it read self's unit, which every state it extends holds. No rule of the recursion is read per unit
+ * on its own (`unitStep`): a step read so would nest self inside a subquery, which no recursion admits.
+ */
+const restrictedRecursion = (
+	s: Extract<DecidedStage, { readonly kind: "recursive" }>,
+	mode: Restriction,
+	cx: Restricting
+): InferredStage => {
+	const ruleOf = (r: DecidedRule): InferredRule => {
+		const text = restrictedBody(r, "bound", cx)
+		return r.unit === undefined ? text : channelled(text, r.unit)
+	}
+	const st = s.stage
+	const recursion: InferredStage = {
+		...st,
+		recursive: {
+			...st.recursive,
+			base: mapNonEmpty(s.base, ruleOf),
+			rec: mapNonEmpty(s.rec, ruleOf)
+		}
+	}
+	switch (mode) {
+		case "bound":
+			return recursion
+		case "region": {
+			const unit = s.fields.map((_, j): VarDesc => ({
+				id: recursionUnitVar(j),
+				origin: undefined,
+				loc: st.loc
+			}))
+			return {
+				kind: "rules",
+				arms: [
+					readPerUnit({ stage: recursion }, unit, Object.keys(st.recursive.row), cx.region, st.loc)
+				],
+				loc: st.loc
+			}
+		}
+	}
 }
 
 /** A unit's holders by relation, each with its leading key fields. */
@@ -2173,7 +2293,7 @@ const regionOf = (
 		return refuse("MalformedDescription", loc, "a whole rule whose captures hold a side")
 	}
 	return {
-		source: { kind: "step", query: queryOf([first, ...more], loc), bind: {} },
+		query: queryOf([first, ...more], loc),
 		sides: [...sides].flatMap(([relation, touched]) =>
 			(["added", "removed"] as const).flatMap((side): ReadonlyArray<RegionSide> => {
 				const columns = [...touched[side]].toSorted(compareStrings)
@@ -2197,53 +2317,34 @@ type RegionReading =
 
 /** A whole rule's region (`regionOf`): the step of its unit keys, and each side of a holder its rules read. */
 interface Region {
-	readonly source: InferredSource
+	readonly query: InferredQuery
 	readonly sides: ReadonlyArray<RegionSide>
 }
 
 /**
- * `violation` restricted to the units a transaction wrote, the one restriction of every whole rule (see the header):
+ * The query `found` decided restricted to the units a transaction wrote, the one restriction of every whole rule (see the header):
  * the region of `unit`'s keys, read from the occurrences of its holders `regions` (`regionOf`), matched in every
- * outermost rule of the query that binds a unit. A defect where the query is not unit-local at `unit`, which
- * `wholeRule` decides before it restricts.
+ * outermost rule of the query that binds a unit, the restricting pass over the query as `found`'s walk decided it
+ * (`restricted`).
  */
 const restrictToUnits = (
-	violation: InferredQuery,
-	unit: Unit,
-	regions: ReadonlyArray<RegionRead>,
+	found: UnitFound,
 	facts: RegionFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
 	loc: SourceLoc,
 	reading: RegionReading
 ): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & { readonly region: InferredQuery } => {
-	const calls: CallAdmission = reading.kind === "rule" ? "rule" : "stored"
-	const region = regionOf(unit, regions, facts, relations, loc, reading)
+	const region = regionOf(found.unit, found.regions, facts, relations, loc, reading)
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
-	const read = walked(violation, top, {
-		holders: holdersOf(unit),
-		relations,
-		restrict: { kind: "region", region: region.source },
-		reads: [],
-		regions: [],
-		self: undefined,
-		definitions,
-		calls,
-		ruleUnits: new Map(),
-		bodies: [],
-		roots: []
+	const judged = restricted(found.decided, "region", {
+		region: { kind: "step", query: region.query, bind: {} },
+		definitions
 	})
-	if (read instanceof NotLocal) {
-		defect("a whole rule's violation query is unit-local at its unit")
-	}
 	const definitionOf = (query: InferredQuery): InferredQuery => {
 		const walkedFrom = definitions.get(query)
 		return walkedFrom === undefined ? query : definitionOf(walkedFrom)
 	}
-	const units = region.source
-	if (units.kind !== "step") {
-		defect("a region read as a step of its unit keys")
-	}
-	return { judged: read.query, sides: region.sides, definitionOf, region: units.query }
+	return { judged, sides: region.sides, definitionOf, region: region.query }
 }
 
 /** What a query unit-local at a width reads (`unitAt`): its unit, every occurrence of a stored relation it reads, every
@@ -2259,6 +2360,8 @@ interface UnitFound {
 	readonly bodies: ReadonlyArray<RuleRegion>
 	/** The rules of its top, each at its place (Walk `roots`), the root a region's `rooted` names. */
 	readonly roots: ReadonlyArray<InferredRule>
+	/** The query as the walk decided it, which the restricting pass reads (`restricted`). */
+	readonly decided: Decided
 }
 
 /**
@@ -2327,11 +2430,9 @@ const unitAt = (
 	const read = walked(query, top, {
 		holders: holdersOf(unit),
 		relations,
-		restrict: deciding,
 		reads,
 		regions,
 		self: undefined,
-		definitions: new WeakMap(),
 		calls,
 		ruleUnits,
 		bodies,
@@ -2343,7 +2444,16 @@ const unitAt = (
 	const [r0, ...rs] = reads
 	return r0 === undefined
 		? lacking("noUnit", "it reads no stored relation")
-		: { unit, reads: [r0, ...rs], regions, delivered: read.delivered, ruleUnits, bodies, roots }
+		: {
+				unit,
+				reads: [r0, ...rs],
+				regions,
+				delivered: read.delivered,
+				ruleUnits,
+				bodies,
+				roots,
+				decided: read.decided
+			}
 }
 
 /**
@@ -2380,15 +2490,9 @@ export const wholeRule = (
 		if (all.some((r) => r.mutable) && membership.kind === "outside") {
 			return undefined
 		}
-		const { judged, sides, definitionOf } = restrictToUnits(
-			violation,
-			found.unit,
-			found.regions,
-			facts,
-			relations,
-			loc,
-			{ kind: "rule" }
-		)
+		const { judged, sides, definitionOf } = restrictToUnits(found, facts, relations, loc, {
+			kind: "rule"
+		})
 		return Object.freeze({
 			kind: "whole",
 			law,
@@ -3957,9 +4061,7 @@ export const unitForm = (
 } => {
 	const { reads, withdrawing, lineage } = holderReads(admitted)
 	const { judged, definitionOf, region, sides } = restrictToUnits(
-		admitted.definition,
-		admitted.found.unit,
-		admitted.found.regions,
+		admitted.found,
 		facts,
 		admitted.relations,
 		loc,

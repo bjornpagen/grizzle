@@ -64,13 +64,6 @@ export const aRulesJudgeReadsItsRegionAsTheSetOfBindingsItsRowsGiveNeverOnceAgai
 					'\t\t\t\tlone.has(o) || node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")',
 				replacement: "\t\t\t\tlone.has(o)",
 				why: "An occurrence before a step passes its repeats on, so a probe's region delivers one binding per row it read of the delta and a whole rule's region one unit per row, and the read of the unit after it runs once per row: each box's work grows sixteen times for four times the rows."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\tsource: { kind: "step", query: queryOf([first, ...more], loc), bind: {} },',
-				replacement:
-					'\t\tsource: { kind: "query", query: queryOf([first, ...more], loc), bind: {} },',
-				why: "A whole rule's region is an import, which the rewrites inline into the region that reads it, so the occurrence before the rule's step is the delta itself, a set by its own key with the unit once per row, and the step runs once per row: the whole box's work grows sixteen times for four times the rows."
 			}
 		]
 	})

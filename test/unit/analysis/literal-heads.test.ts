@@ -209,8 +209,8 @@ export const aWholeRulesWalkCopiesOnlyTheQueriesItChanges = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\tquery: read.stage === query.stage ? query : copied(query, read.stage, w),\n",
-				replacement: "\t\tquery: copied(query, read.stage, w),\n",
+				original: "\tif (stage === d.query.stage) {\n\t\treturn d.query\n\t}\n",
+				replacement: "",
 				why: "The walk copies every query it reads, changed or not: the reader's live definition and the query below each violation, in each law's walk per unit and in every walk that decides its unit, more copies than laws."
 			}
 		]
