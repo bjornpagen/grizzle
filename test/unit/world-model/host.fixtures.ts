@@ -5,8 +5,10 @@ import {
 	type Aimed,
 	aimed,
 	array,
+	boolean,
 	constant,
 	element,
+	finite,
 	type Gen,
 	int,
 	map,
@@ -63,6 +65,7 @@ import {
 	type Comparison,
 	type ComparisonOp,
 	type ContextFacts,
+	type EntrySpec,
 	type FieldSpec,
 	type HostFact,
 	type HostState,
@@ -1128,8 +1131,9 @@ const unionAcrossArmsGen: Gen<InstallSpec> = (source) =>
 
 /**
  * The situations the keys property must reach: both verdicts; a view arm its own negation empties and a union of
- * identical arms, two forms outside the class of keys grizzle commits to prove; a key grizzle proves beyond that
- * class; and a key of the plain semantics it does not prove outside it.
+ * identical arms, two forms outside the class of keys grizzle commits to prove; each reason a semantic key holds
+ * beyond the committed rules; a key grizzle proves beyond that class; and a key of the plain semantics it does not
+ * prove outside it.
  */
 export const keysSituations = [
 	"a key",
@@ -1139,6 +1143,7 @@ export const keysSituations = [
 	"a key of a view with no row",
 	"a key by derivation",
 	"a key of arms told apart by a negation",
+	"a key of arms told apart by a keyed row",
 	"a proof beyond the committed class",
 	"a missed proof outside the committed class"
 ] as const
@@ -1149,7 +1154,8 @@ type KeysSituation = (typeof keysSituations)[number]
 export const keyReason: Readonly<Record<Exclude<SemanticKey, "committed">, KeysSituation>> = {
 	"no row": "a key of a view with no row",
 	derived: "a key by derivation",
-	apart: "a key of arms told apart by a negation"
+	apart: "a key of arms told apart by a negation",
+	keyed: "a key of arms told apart by a keyed row"
 }
 
 /** An installation whose one role `keeper` holds `entries`. */
@@ -1209,35 +1215,72 @@ const orgPlan: Occurrence = {
 	fields: { id: v("v_id"), plan: v("v_plan") }
 }
 
+/** A view arm of each organization's plan where a document `named` reads names it. */
+const namedPlan = (named: Readonly<Record<string, Term>>): Rule => ({
+	matches: [orgPlan, { source: { kind: "ordinary", name: "Doc" }, fields: named }],
+	negations: [],
+	comparisons: [],
+	head: { id: v("v_id"), plan: v("v_plan") }
+})
+
+/** A view arm of 0 for an organization with a document of its id, where no document `negated` reads is. */
+const zeroPlan = (negated: Readonly<Record<string, Term>>): Rule => ({
+	matches: [orgPlan, { source: { kind: "ordinary", name: "Doc" }, fields: { doc: v("v_id") } }],
+	negations: [[{ source: { kind: "ordinary", name: "Doc" }, fields: negated }]],
+	comparisons: [],
+	head: { id: v("v_id"), plan: { kind: "literal", value: 0 } }
+})
+
 /**
  * A view of each organization's plan where a document names it, and of 0 for an organization with a document of its
  * id where none names it: no head field tells its arms apart, but the second negates what the first matches at the
  * same id, so the id keys the union, a key grizzle proves beyond the committed class (the rotating stream's case 277).
  */
 const toldApart: InstallSpec = keeperOf({
+	View0: { kind: "query", rules: [namedPlan({ org: v("v_id") }), zeroPlan({ org: v("v_id") })] }
+})
+
+/** Words 0, a literal of the documents base. */
+const noWords: Term = { kind: "literal", value: 0 }
+
+/**
+ * The view toldApart reads at the documents of words 0: each organization's plan where a document of words 0 names it,
+ * and 0 for an organization with a document of its id where none of words 0 does. The second's negation fixes words
+ * to the literal the first's match fixes it to, so it refuses every row the first holds at the id (an absence of Doc's
+ * rows at words 0, ir/keys.ts AbsentSeparation, which tells arms apart by a negation fixing literals since grizzle
+ * a64458cd6), and the id keys the union, a key grizzle proves beyond the committed class.
+ */
+const toldApartAtWords: InstallSpec = keeperOf({
 	View0: {
 		kind: "query",
 		rules: [
-			{
-				matches: [
-					orgPlan,
-					{ source: { kind: "ordinary", name: "Doc" }, fields: { org: v("v_id") } }
-				],
-				negations: [],
-				comparisons: [],
-				head: { id: v("v_id"), plan: v("v_plan") }
-			},
-			{
-				matches: [
-					orgPlan,
-					{ source: { kind: "ordinary", name: "Doc" }, fields: { doc: v("v_id") } }
-				],
-				negations: [[{ source: { kind: "ordinary", name: "Doc" }, fields: { org: v("v_id") } }]],
-				comparisons: [],
-				head: { id: v("v_id"), plan: { kind: "literal", value: 0 } }
-			}
+			namedPlan({ org: v("v_id"), words: noWords }),
+			zeroPlan({ org: v("v_id"), words: noWords })
 		]
 	}
+})
+
+/** A view arm of each document whose words is `words`, its doc and its words. */
+const docOfWords = (words: number): Rule => ({
+	matches: [
+		{
+			source: { kind: "ordinary", name: "Doc" },
+			fields: { doc: v("v_doc"), words: { kind: "literal", value: words } }
+		}
+	],
+	negations: [],
+	comparisons: [],
+	head: { doc: v("v_doc"), words: { kind: "literal", value: words } }
+})
+
+/**
+ * A view of each document where its words is 0 and where its words is 1: read by its doc, no field it binds tells its
+ * arms apart, but both read Doc at its key doc, fixing its words to different literals, and the one document at a doc
+ * holds one word count, so the doc keys the union (a keyed row, ir/keys.ts KeyedSeparation), a key grizzle proves
+ * beyond the committed class (the rotating stream's seed 0xc2585596, case 226).
+ */
+const toldApartByKey: InstallSpec = keeperOf({
+	View0: { kind: "query", rules: [docOfWords(0), docOfWords(1)] }
 })
 
 /** A view arm of each document and its organization, which its document keys. */
@@ -1266,8 +1309,11 @@ const keysAt = (situation: KeysSituation): InstallSpec => {
 		case "a key of a view with no row":
 			return selfNegated
 		case "a key of arms told apart by a negation":
+			return toldApartAtWords
 		case "a proof beyond the committed class":
 			return toldApart
+		case "a key of arms told apart by a keyed row":
+			return toldApartByKey
 		case "a union of identical arms":
 		case "a key by derivation":
 		case "a missed proof outside the committed class":
@@ -1320,9 +1366,79 @@ export const keysSpace: Aimed<InstallSpec, KeysSituation> = aimed(
 		"a key of arms told apart by a negation": constant(
 			keysAt("a key of arms told apart by a negation")
 		),
+		"a key of arms told apart by a keyed row": constant(
+			keysAt("a key of arms told apart by a keyed row")
+		),
 		"a proof beyond the committed class": constant(keysAt("a proof beyond the committed class")),
 		"a missed proof outside the committed class": constant(
 			keysAt("a missed proof outside the committed class")
 		)
 	}
 )
+
+/** Visit read at its no and its seq, each a variable of its own name. */
+const visitScan: Occurrence = {
+	source: { kind: "ordinary", name: "Visit" },
+	fields: { no: v("v_no"), seq: v("v_seq") }
+}
+
+/** An integer literal of the documents base. */
+const integer = (value: number): Term => ({ kind: "literal", value })
+
+/** An arm of every Visit's seq beside no 0: its seq keys it, its no a literal. */
+const everyVisit: Rule = {
+	matches: [visitScan],
+	negations: [],
+	comparisons: [],
+	head: { no: integer(0), seq: v("v_seq") }
+}
+
+/**
+ * An arm of Visit where its no equals `first` and equals `second`, in that order: where the two differ no binding holds
+ * both and it has no row; where they agree it fixes no to the one constant.
+ */
+const fixedVisit = (first: number, second: number): Rule => ({
+	matches: [visitScan],
+	negations: [],
+	comparisons: [
+		{ left: v("v_no"), op: "=", right: integer(first) },
+		{ left: v("v_no"), op: "=", right: integer(second) }
+	],
+	head: { no: v("v_no"), seq: v("v_seq") }
+})
+
+/** A case of the fixing box: a union of every Visit's seq beside no 0 (everyVisit) and of Visit fixed twice (fixedVisit). */
+interface FixingCase {
+	/** The constants the second arm's equalities fix its no to, in the order it states them. */
+	readonly constants: readonly [number, number]
+	/** Whether the union lists the arm fixed twice first. */
+	readonly fixedFirst: boolean
+	/** The union, a query entry over the documents base. */
+	readonly entry: EntrySpec
+}
+
+/** What a case of the fixing box reaches: an arm fixing Visit's no to two constants, or to one constant twice. */
+export type FixingSituation =
+	| "an arm fixing one variable to two constants"
+	| "an arm fixing one variable to one constant twice"
+
+/** A constant of the fixing box: 0, which the every Visit arm fixes its no to, or 1. */
+const fixingConstant = element([0, 1])
+
+/**
+ * The fixing box: the union of everyVisit and fixedVisit at each pair of 0 and 1, so at either order of two different
+ * constants, the two arms in either order (8 cases). Where the constants differ the arm fixed twice has no row and the
+ * union's seq keys it, as it keys every Visit's seq beside no 0; where both are 0 seq keys it, no fixed to 0 in both
+ * arms; where both are 1 its arms are told apart by no alone.
+ */
+export const fixingBox = finite((source): FixingCase => {
+	const first = source.draw(fixingConstant)
+	const second = source.draw(fixingConstant)
+	const fixedFirst = source.draw(boolean)
+	const fixed = fixedVisit(first, second)
+	return {
+		constants: [first, second],
+		fixedFirst,
+		entry: { kind: "query", rules: fixedFirst ? [fixed, everyVisit] : [everyVisit, fixed] }
+	}
+})

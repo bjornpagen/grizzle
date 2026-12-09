@@ -6,14 +6,14 @@
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
 import { classifyEntry } from "#test/support/worlds/model/host.ts"
-import { entryKeyed } from "#test/support/worlds/model/session/keys.ts"
+import { committedEntry, entryKeyed } from "#test/support/worlds/model/session/keys.ts"
 import type { BaseSpec, EntrySpec, FieldSpec, HostFact } from "#test/support/worlds/model/types.ts"
 
 /**
  * The key fields of an entry as `get` reads them: a writable entry's target primary key in its head's terms (a whole
  * entry's primary key), the fields its query fixes left out, when grizzle proves it a key of the entry, which for a
- * query entry needs it to determine every variable its filters bind (session/keys.ts); otherwise every field of its
- * heading, always a key.
+ * query entry needs it to determine every variable its filters bind and its entry to be of the class of keys grizzle
+ * commits to prove (session/keys.ts committedEntry); otherwise every field of its heading, always a key.
  */
 export const entryKey = (base: BaseSpec, spec: EntrySpec): ReadonlyArray<FieldSpec> => {
 	const heading = headingOf(base, spec)
@@ -33,7 +33,8 @@ export const entryKey = (base: BaseSpec, spec: EntrySpec): ReadonlyArray<FieldSp
 					const head = byTarget.get(k)
 					return head === undefined ? [] : [head]
 				})
-				return names.length > 0 && entryKeyed(base, spec, names)
+				return names.length > 0 &&
+					Option.exists(committedEntry(base, spec), (entry) => entryKeyed(entry, names))
 					? Arr.filter(heading, (f) => names.includes(f.name))
 					: heading
 			}

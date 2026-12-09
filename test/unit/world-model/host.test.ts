@@ -16,9 +16,12 @@
  * A role relation's field set is a key wherever grizzle's logical analysis proves the read that binds it at most one
  * row (the empty key among the compiled template's analyzed root's logical keys, ir/rel.ts MetaSpec): a proof is sound,
  * a key in the relation's plain semantics (session/keys.ts semanticKey), and over the class of keys grizzle
- * commits to prove (inCommittedClass) it is complete, proved exactly where the semantics keys it. Over drawn
+ * commits to prove (committedEntry) it is complete, every key of that class proved. Over drawn
  * installations of the documents base, each of which the builder must build: a drawn installation it refuses fails the
  * case.
+ *
+ * An arm whose equalities fix one variable to two constants has no row, whatever order it states them in: the class of
+ * keys grizzle commits to prove holds no union beside it, and the union's plain semantics is its other arms'.
  *
  * The draw's weights are explicit: a field's binding is a shared variable three times in eight, a literal twice, and
  * unnamed, another variable or a context field once each; a term of a kind is each bound variable of the kind twice as
@@ -27,8 +30,9 @@
  * and no key.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Predicate, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Option, Order, Predicate, Record as Rec, Result } from "effect"
 import { queryOver as queryBuilt, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -39,11 +43,7 @@ import { pooled } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
 import { docsBase } from "#test/support/worlds/model/bases/docs.ts"
 import { entryRows, evaluateRules, isMember, ruleFaults } from "#test/support/worlds/model/host.ts"
-import {
-	entryKeyed,
-	inCommittedClass,
-	semanticKey
-} from "#test/support/worlds/model/session/keys.ts"
+import { committedEntry, entryKeyed, semanticKey } from "#test/support/worlds/model/session/keys.ts"
 import {
 	answerOf,
 	caseGen,
@@ -53,6 +53,8 @@ import {
 	featuresOf,
 	fieldSets,
 	fieldValue,
+	fixingBox,
+	type FixingSituation,
 	type HostFeature,
 	hostRows,
 	keyReason,
@@ -185,20 +187,25 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
  * Two laws, split: soundness, exact everywhere, a key grizzle proves is a key of the relation's plain semantics (a
  * violation is an engine correctness red, never the model's word); completeness over the committed class, the keys of
  * primary and declared keys, dependencies through bindings and equalities, a negation as a filter and separated union
- * arms (session/keys.ts header), proved exactly where the semantics keys them. Outside that class, a view arm its own
+ * arms (session/keys.ts header), each proved. Beyond those separators grizzle tells a union's arms apart by an absence
+ * and by a keyed row, keys it need not prove, which the semantics states too. Outside that class, a view arm its own
  * negation or its equalities empty or a union of identical arms, a semantic key grizzle does not prove is a situation
  * noted, never a failure: grizzle's proofs there are partial (reds/worlds-keys-model-gaps.txt).
  *
  * Every situation is aimed (host.fixtures.ts keysAt): an installation holding Doc whole, whose id is a key and whose
  * words is none; a view of a share beside one organization that negates the two together at the terms it matches
- * them at, which has no row, so each of its field sets is a key; a union of two arms one of which negates what the other matches at the same id, keyed by
- * the id, a proof beyond the committed class; and a view of one arm twice, keyed by its id by derivation (under set
- * semantics one arm), which grizzle does not prove. Each reason a semantic key holds beyond the committed rules is a
- * situation (keyReason). The rotating stream found the split: unions of arms each negating its Doc (seed 0xc076db3f,
- * case 109), of arms reading Org's plan at one id (TEST_SEED=13, case 52) and of arms one negating what the other
- * matches (case 277), each keyed by grizzle where the model, which stated the committed rules alone, did not; and a
- * union beside an arm whose equalities fix its no to 1 and to 0 (seed 0x732c6201, case 122), keyed by grizzle where the
- * model read that arm's no as the first constant it is equated to.
+ * them at, which has no row, so each of its field sets is a key; a union of two arms one of which negates what the
+ * other matches at the same id, keyed by the id, a proof beyond the committed class, and that union at the documents of
+ * words 0, its negation fixing words to the literal the other's match fixes it to, keyed alike; a union of each document
+ * where its words is 0 and where it is 1, keyed by its doc by a keyed row; and a view of one arm twice, keyed by its id
+ * by derivation (under set semantics one arm), which grizzle does not prove. Each reason a semantic key holds beyond
+ * the committed rules is a situation (keyReason). The rotating stream found the split: unions of arms each negating
+ * its Doc (seed 0xc076db3f, case 109), of arms reading Org's plan at one id (TEST_SEED=13, case 52) and of arms one
+ * negating what the other matches (case 277), each keyed by grizzle where the model, which stated the committed rules
+ * alone, did not; a union beside an arm whose equalities fix its no to 1 and to 0 (seed 0x732c6201, case 122), keyed by
+ * grizzle where the model read that arm's no as the first constant it is equated to; and a union of Doc where words is
+ * 0 and where it is 1 (seed 0xc2585596, case 226), keyed by its doc by grizzle's keyed separation (since grizzle
+ * a64458cd6) where the model, which told arms apart by constants and negations alone, did not.
  */
 export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow =
 	property.explore(keysSpace, {
@@ -248,7 +255,9 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 								!proved || semantic,
 								`${read}: grizzle proves a key its semantics refutes, an unsound proof (an ENGINE correctness red)`
 							)
-							const committed = inCommittedClass(spec) && entryKeyed(install.base, spec, names)
+							const committed = Option.exists(committedEntry(install.base, spec), (entry) =>
+								entryKeyed(entry, names)
+							)
 							if (committed) {
 								assert.ok(
 									proved,
@@ -296,6 +305,14 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 				reason:
 					"a union of every Visit's seq beside no 0 and of Visit where no is 1 and no is 0, an arm with no row: seq is a key, which grizzle proves by no fixed to 0 in both arms and the semantics read as none while it read the second arm's no as 1, the first constant it is equated to, alone",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/host.test.ts#theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow:-:0.5.0.0.1.1.1.3.0.0.1.1.0.0.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.1.0.1.5z.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0"
+				),
+				reason:
+					"a union of Doc where words is 0 beside the roster Tier, its owner a literal, and of Doc where words is 1, its owner Doc's: doc is a key, the one document at a doc holding one word count, which grizzle proves by a keyed row (KeyedSeparation, since grizzle a64458cd6) and the semantics read as none while it told arms apart by constants and negations alone",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
@@ -304,7 +321,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 				original:
 					'\treturn definitionOf(base, live).keyed(fields) ? "committed" : derivedKey(base, live, fields)',
 				replacement:
-					'\treturn entryKeyed(base, { ...entry, rules: live }, fields) ? "committed" : derivedKey(base, live, fields)',
+					'\treturn entryKeyed(committedQuery(base, live), fields) ? "committed" : derivedKey(base, live, fields)',
 				why: "The semantics reads a union's keys as the search lists them, each arm's keys apart beside the separators, not as tested at the read's fields: (org, owner, words) of the kept union, a key of each arm beside words, is no key to it, so grizzle's proof of it reads as unsound."
 			},
 			{
@@ -317,9 +334,9 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			{
 				file: "test/support/worlds/model/session/keys.ts",
 				original:
-					"const emptied = (rule: Rule): boolean => negatesOwnMatch(rule) || fixedApart(rule)",
-				replacement: "const emptied = (rule: Rule): boolean => negatesOwnMatch(rule)",
-				why: "The semantics reads an arm whose equalities fix one variable to two constants as holding rows: grizzle keys the kept union of every Visit's seq beside no 0 and of Visit where no is 1 and no is 0 by seq, which the semantics calls no key, an unsound proof."
+					"\t\tif (held !== undefined && held !== text) {\n\t\t\treturn Option.none()\n\t\t}",
+				replacement: "\t\tif (held !== undefined) {\n\t\t\tcontinue\n\t\t}",
+				why: "The semantics reads an arm whose equalities fix one variable to two constants as fixing it to the first, holding rows: grizzle keys the kept union of every Visit's seq beside no 0 and of Visit where no is 1 and no is 0 by seq, which the semantics calls no key, an unsound proof."
 			},
 			{
 				file: "test/support/worlds/model/session/keys.ts",
@@ -329,10 +346,22 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			},
 			{
 				file: "test/support/worlds/model/session/keys.ts",
-				original:
-					"\t\t\t\t!negatesOther(x.rule, x.symOf, y.rule, y.symOf) &&\n\t\t\t\t!negatesOther(y.rule, y.symOf, x.rule, x.symOf)",
-				replacement: "\t\t\t\ttrue",
+				original: "\t\t\tif (negatesOther(x, y) || negatesOther(y, x)) {",
+				replacement: "\t\t\tif (false) {",
 				why: "The semantics reads no two arms as told apart by a negation: grizzle keys a union of Org's plans where a document names the organization and its zero plan where none does by the id, which the semantics calls no key, an unsound proof."
+			},
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original: "\t\t\t\t\t\treturn at !== undefined && sameValue(a, term, b, at)",
+				replacement:
+					'\t\t\t\t\t\treturn at !== undefined && term.kind !== "literal" && sameValue(a, term, b, at)',
+				why: "The semantics reads a negation fixing a literal as refusing no row: grizzle keys the union of Org's plans where a document of words 0 names the organization and its zero plan where none of words 0 does by the id (an absence of Doc's rows at words 0, AbsentSeparation since grizzle a64458cd6), which the semantics calls no key, an unsound proof."
+			},
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original: "\t\t\tif (!keyedApart(base, x, y)) {",
+				replacement: "\t\t\tif (true) {",
+				why: "The semantics tells no two arms apart by a keyed row: grizzle keys the kept union of Doc where words is 0 and where it is 1 by its doc, which the semantics calls no key, an unsound proof."
 			},
 			{
 				file: "packages/engine/src/ir/desc.ts",
@@ -340,6 +369,77 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 					"\tObject.fromEntries(Object.entries(b).map(([column, e]) => [column, f(e)] as const))",
 				replacement: "\tObject.fromEntries(Object.entries(b).map(([column]) => [column] as const))",
 				why: "Operator mutant (element) at packages/engine/src/ir/desc.ts mapBindingTerms, the one map of a binding record, which ParamWalk's bindings read since lane SCALARONE: `[column, f(e)]` becomes `[column]`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})
+
+/**
+ * The worlds model's keys read an arm whose equalities fix one variable to two constants as having no row, whatever
+ * order its equalities and its union's arms are written in.
+ *
+ * Over the fixing box (host.fixtures.ts fixingBox), a union of every Visit's seq beside no 0 and of Visit where its no
+ * equals two constants of 0 and 1: where the two differ, the union is of no class of keys grizzle commits to prove
+ * (session/keys.ts committedEntry), so no key of that class is read of it, and its plain semantics reads it without
+ * the arm, its seq a key; where they agree, it is of that class, and its seq keys it exactly where both arms fix no to
+ * 0. The model read such an arm's variable as the first constant it is equated to, so its seq keyed the union where the
+ * arm stated no 0 first and did not where it stated no 1 first (the keys property's third kept case).
+ */
+export const theWorldsModelsKeysReadAnArmFixingOneVariableToTwoConstantsAsHavingNoRowWhateverOrderItIsWrittenIn =
+	property.exhaust(fixingBox, {
+		box: "the fixing box: a union of every Visit's seq beside no 0 and of Visit where its no equals 0 or 1 and equals 0 or 1, the two arms in either order (8 cases)",
+		needs: {},
+		situations: [
+			"an arm fixing one variable to two constants",
+			"an arm fixing one variable to one constant twice"
+		] satisfies ReadonlyArray<Reached<FixingSituation>>,
+		check:
+			(_, c: Case<FixingSituation>) =>
+			({ constants: [first, second], entry }) =>
+				Effect.sync(() => {
+					const what = described(entry)
+					const read = committedEntry(docsBase, entry)
+					const seq = semanticKey(docsBase, entry, ["seq"])
+					if (first !== second) {
+						assert.ok(
+							Option.isNone(read),
+							`an arm fixing no to ${first} and to ${second} has no row, so the union is of no committed class: ${what}`
+						)
+						assert.equal(
+							seq,
+							"committed",
+							`the union's plain semantics, without the arm with no row, is keyed by seq: ${what}`
+						)
+						c.note("an arm fixing one variable to two constants")
+						return
+					}
+					const reading = defined(
+						Option.getOrUndefined(read),
+						`an arm fixing no to ${first} alone holds rows, so the union is of the committed class: ${what}`
+					)
+					assert.equal(
+						entryKeyed(reading, ["seq"]),
+						first === 0,
+						`seq keys the union exactly where both arms fix no to 0: ${what}`
+					)
+					assert.equal(
+						seq === "committed",
+						first === 0,
+						`the union's plain semantics is keyed by seq exactly where both arms fix no to 0: ${what}`
+					)
+					c.note("an arm fixing one variable to one constant twice")
+				}),
+		oracle: {
+			kind: "specification",
+			name: "an arm whose equalities fix one variable to two constants has no row, whatever order they and its union's arms are written in"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original:
+					"\t\tif (held !== undefined && held !== text) {\n\t\t\treturn Option.none()\n\t\t}",
+				replacement: "\t\tif (held !== undefined) {\n\t\t\tcontinue\n\t\t}",
+				why: "An arm's fixings of one variable to two constants read as fixing it to the first: the union beside Visit where no is 1 and no is 0 reads as of the committed class, its seq no key, the arm's no read as 1."
 			}
 		]
 	})

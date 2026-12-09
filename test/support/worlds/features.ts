@@ -16,7 +16,7 @@ import {
 import { reachedPairs, readsAsUnion, steppedPairs } from "#test/support/worlds/model/reads.ts"
 import { compileRefused, readBackClasses } from "#test/support/worlds/model/session/apply.ts"
 import { handSetFaults, onConflictSets } from "#test/support/worlds/model/session/direct.ts"
-import { entryKeyed } from "#test/support/worlds/model/session/keys.ts"
+import { committedEntry, entryKeyed, semanticKey } from "#test/support/worlds/model/session/keys.ts"
 import { reorderedRoster } from "#test/support/worlds/model/session/migrate.ts"
 import {
 	dbSessionAt,
@@ -1664,7 +1664,8 @@ const readBacksOf = (
 
 /**
  * What a get's input is, as the harness reads its own draw, whatever the model allows it: fields within which no key of
- * its relation lies (model/session/keys.ts entryKeyed), a read of every row agreeing at them, since grizzle serves no
+ * its relation lies (model/session/keys.ts entryKeyed, of a relation of the class of keys grizzle commits to prove;
+ * semanticKey, its plain semantics, of any other), a read of every row agreeing at them, since grizzle serves no
  * lookup by a field set a caller picks; and a value outside its field's domain, or a field outside the heading, by the
  * harness's own check of what it draws (generate/domain.ts inDomain). Each its own feature, so a suite's situations
  * hold such a get apart from a get by a key of its rows, wherever the model's one judgment of a get (model/reads.ts
@@ -1692,8 +1693,13 @@ const getShapeOf = (
 				([field, value]) =>
 					!Arr.some(heading, (f) => f.name === field && inDomain(base, f.domain, value))
 			)
+			const fields = Record.keys(via.key)
+			const keyed = Option.match(committedEntry(base, entry), {
+				onNone: () => semanticKey(base, entry, fields) !== undefined,
+				onSome: (committed) => entryKeyed(committed, fields)
+			})
 			return [
-				...(entryKeyed(base, entry, Record.keys(via.key)) ? [] : ["get:no-key" as const]),
+				...(keyed ? [] : ["get:no-key" as const]),
 				...(outside ? ["get:outside-domain" as const] : [])
 			]
 		}
