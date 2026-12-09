@@ -32,7 +32,7 @@ const Counted = variant(
 )
 
 /** A range of int4. */
-const Span = range(int4)
+const IntRange = range(int4)
 
 /** A case: the field it parses and the integer its value is of. */
 type Parsed =
@@ -80,7 +80,7 @@ export const aParsedValueIsTheValueItsAdmissionReadNeverTheCallers = property.ex
 					case "range": {
 						const input = { start: d.n, end: d.n + 1 }
 						const parsed = succeeded(
-							fieldParserOf<unknown>(Span, []).parse(input),
+							fieldParserOf<unknown>(IntRange, []).parse(input),
 							"a range of int4 is parsed"
 						)
 						input.start = d.n + 2
