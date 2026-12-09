@@ -1,32 +1,60 @@
 /**
- * The fix a refused migrate prints names what the refusal found wrong (cli/run.ts renderMigrateError, the stage's fix of
- * cli/refusals.ts migrateStageFix): every reason whose fix a superuser makes on the server stops at a stage of its own,
- * so its fix names the setting or the right it found wanting, and what the database holds as the report's outcome says.
+ * The fix a refused command prints names what the refusal found wrong (cli/run.ts renderMigrateError and
+ * renderCliError, the reason's fix of cli/refusals.ts migrateFix and cliFix), and its outcome what the database holds,
+ * by the stage it stopped at: every reason whose fix a superuser makes on the server names the setting or the right it
+ * found wanting; and a reason that stops at a stage beside reasons of other fixes is told its own, never theirs.
  *
  * Over drawn refusals of each such reason (refusalGen): the server's max_stack_depth below the default the pattern
  * limits were measured at, its block size other than the one grizzle's page bounds rest on, its wal_level minimal under a live source, a decoder login with no replication right once
  * every folder applied, and a lock table smaller than the apply's largest transaction's lock demand. Oracle: the specification each arm states beside its reason: the server's setting or the
  * role's right it names, and the outcome of the stage it stops at.
+ *
+ * Over each reason that shares its stage with reasons of other fixes (sharedGen), exhausted: a drift check's proofs
+ * unrecorded after it found no drift, which applied every folder; a read before any folder that the server refused or
+ * whose connection was lost, which shares its stage with a damaged ledger, another owner or another apply; a file's
+ * COMMIT refused by its deferred laws, which shares its stage with a COMMIT whose answer never came; a file's transaction
+ * whose connection was lost; an uninstall's; an unreadable draft input and a generated file past its size, which share
+ * theirs with the migrations directory's and the compiler's refusals. Oracle: the specification: the words the fix of
+ * what each found must hold, and what the database holds.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { characterOf, element, type Gen, int, string, weighted } from "@bjornpagen/testing/gen"
+import {
+	characterOf,
+	element,
+	finite,
+	type Gen,
+	int,
+	string,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { stackDepthRequired } from "#adapter/admission/expectation.ts"
+import { ConnectionLost, ServerError } from "#adapter/errors/failures.ts"
 import {
 	BlockSizeMismatched,
 	DecoderUnreplicated,
+	FileCommitRefused,
+	LedgerUnread,
+	LockUnread,
 	MigrateError,
 	type MigrateOutcome,
 	LockTableShort,
+	NamespaceUnread,
+	OwnerUnread,
+	ProofsUnrecorded,
 	StackTooShallow,
-	stageOutcome,
+	SurveyFailed,
+	TransactionFailed,
+	UninstallRefused,
 	WalLevelMinimal
 } from "#adapter/migrate/errors.ts"
-import { migrateStageFix } from "#cli/refusals.ts"
+import { CliError, DraftInputUnread, FileTooLarge } from "#cli/errors.ts"
+import { cliFix, migrateFix } from "#cli/refusals.ts"
 import { blockSize } from "#compiler/core/page.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 
 /** A reason a superuser fixes on the server, by its tag. */
 type ServerReason =
@@ -153,12 +181,9 @@ export const aRefusedMigratesFixNamesTheServerSettingOrRightItsReasonFoundWantin
 			({ error, found, names, outcome }) =>
 				Effect.sync(() => {
 					c.note(found)
-					const fix = migrateStageFix[error.stage]
-					assert.ok(
-						Str.includes(names)(fix),
-						`${found} stops at stage ${error.stage}, whose fix names no ${names}: ${fix}`
-					)
-					assert.equal(stageOutcome[error.stage], outcome, `${found}'s outcome`)
+					const fix = migrateFix[error.fix]
+					assert.ok(Str.includes(names)(fix), `${found}'s fix names no ${names}: ${fix}`)
+					assert.equal(error.outcome, outcome, `${found}'s outcome`)
 				}),
 		oracle: {
 			kind: "specification",
@@ -168,9 +193,9 @@ export const aRefusedMigratesFixNamesTheServerSettingOrRightItsReasonFoundWantin
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: '\tWalLevelMinimal: "wal",',
-				replacement: '\tWalLevelMinimal: "stack",',
-				why: "A minimal wal_level stops at the stack depth's stage, so its report's fix tells a superuser to raise max_stack_depth, which the server already meets (edullm's IMPL-READALOUD on cluster 5441)."
+				original: '\t\tcase "WalLevelMinimal":\n\t\t\treturn "wal"',
+				replacement: '\t\tcase "WalLevelMinimal":\n\t\t\treturn "stack"',
+				why: "A minimal wal_level is told the stack depth's fix, to raise max_stack_depth, which the server already meets (edullm's IMPL-READALOUD on cluster 5441)."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
@@ -180,9 +205,240 @@ export const aRefusedMigratesFixNamesTheServerSettingOrRightItsReasonFoundWantin
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: '\tLockTableShort: "locks",',
-				replacement: '\tLockTableShort: "stack",',
-				why: "A lock table too small stops at the stack depth's stage, whose fix tells a superuser to raise max_stack_depth."
+				original: '\t\tcase "LockTableShort":\n\t\t\treturn "locks"',
+				replacement: '\t\tcase "LockTableShort":\n\t\t\treturn "stack"',
+				why: "A lock table too small is told the stack depth's fix, to raise max_stack_depth."
 			}
 		]
 	})
+
+/** A reason that shares its stage with reasons of other fixes, by what it found. */
+type Shared =
+	| "ProofsUnrecorded"
+	| "LedgerUnread refused"
+	| "LedgerUnread lost"
+	| "SurveyFailed"
+	| "OwnerUnread"
+	| "LockUnread"
+	| "NamespaceUnread"
+	| "FileCommitRefused"
+	| "TransactionFailed"
+	| "UninstallRefused"
+	| "DraftInputUnread"
+	| "FileTooLarge"
+
+/**
+ * A refused command of a shared stage, beside the words its fix must hold: a migrate's with what the database holds, or
+ * the command line's own, which holds no outcome.
+ */
+type SharedRefusal = { readonly found: Shared; readonly names: string } & (
+	| { readonly kind: "migrate"; readonly error: MigrateError; readonly outcome: MigrateOutcome }
+	| { readonly kind: "cli"; readonly error: CliError }
+)
+
+/** The server's refusal of a read or a statement, a privilege the connecting role lacks. */
+const refused = new ServerError({
+	sqlstate: sqlstates.insufficientPrivilege,
+	message: "permission denied",
+	constraint: undefined,
+	schema: undefined,
+	table: undefined,
+	column: undefined,
+	dataType: undefined,
+	detail: undefined,
+	hint: undefined
+})
+
+/** A connection the transport lost under a query. */
+const lost = new ConnectionLost({ operation: "query", ended: { by: "transport" } })
+
+const readRefused = "the server refused a read"
+const connectionLost = "the connection was lost"
+
+const stopped = (
+	found: Shared,
+	reason: MigrateError["reason"],
+	names: string,
+	outcome: MigrateOutcome
+): SharedRefusal => ({
+	kind: "migrate",
+	found,
+	error: new MigrateError({ reason }),
+	names,
+	outcome
+})
+
+/** Each reason of a shared stage, once. */
+const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
+	stopped(
+		"ProofsUnrecorded",
+		new ProofsUnrecorded({ schema: "s", failure: refused }),
+		"records its proofs",
+		"applied"
+	),
+	stopped(
+		"LedgerUnread refused",
+		new LedgerUnread({ schema: "s", failure: refused }),
+		readRefused,
+		"nothingRan"
+	),
+	stopped(
+		"LedgerUnread lost",
+		new LedgerUnread({ schema: "s", failure: lost }),
+		connectionLost,
+		"nothingRan"
+	),
+	stopped("SurveyFailed", new SurveyFailed({ failure: lost }), connectionLost, "nothingRan"),
+	stopped(
+		"OwnerUnread",
+		new OwnerUnread({ schema: "s", failure: refused }),
+		readRefused,
+		"nothingRan"
+	),
+	stopped(
+		"LockUnread",
+		new LockUnread({ schema: "s", failure: refused }),
+		readRefused,
+		"nothingRan"
+	),
+	stopped(
+		"NamespaceUnread",
+		new NamespaceUnread({ what: "roles", failure: refused }),
+		readRefused,
+		"nothingRan"
+	),
+	stopped(
+		"FileCommitRefused",
+		new FileCommitRefused({
+			schema: "s",
+			folder: "20260101000000_f",
+			file: "01-setup.sql",
+			failure: refused,
+			laws: []
+		}),
+		"fix the failing file",
+		"resumes"
+	),
+	stopped(
+		"TransactionFailed",
+		new TransactionFailed({
+			schema: "s",
+			folder: "20260101000000_f",
+			file: "01-setup.sql",
+			failure: lost
+		}),
+		connectionLost,
+		"resumes"
+	),
+	stopped(
+		"UninstallRefused",
+		new UninstallRefused({ failure: lost }),
+		connectionLost,
+		"nothingRan"
+	),
+	{
+		kind: "cli",
+		found: "DraftInputUnread",
+		error: new CliError({
+			reason: new DraftInputUnread({ input: "lockfile", cause: new Error("EACCES") })
+		}),
+		names: "grizzle draft-key"
+	},
+	{
+		kind: "cli",
+		found: "FileTooLarge",
+		error: new CliError({
+			reason: new FileTooLarge({
+				schema: "s",
+				file: "snapshot.json",
+				bytes: 60_000_000,
+				bound: 50_000_000
+			})
+		}),
+		names: "smaller"
+	}
+]
+
+/** The fix a refusal prints beneath it, by its reason. */
+const fixText = (refusal: SharedRefusal): string => {
+	switch (refusal.kind) {
+		case "migrate":
+			return migrateFix[refusal.error.fix]
+		case "cli": {
+			const fix = refusal.error.fix
+			return fix === "own" ? "" : cliFix[fix]
+		}
+	}
+}
+
+/** A reason whose stage holds reasons of other fixes is told its own fix, and the outcome its stage leaves. */
+export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage = property.exhaust(
+	finite((source) => source.draw(element(sharedRefusals))),
+	{
+		needs: {},
+		box: "each reason that shares its stage with reasons of other fixes, once",
+		situations: [
+			"ProofsUnrecorded",
+			"LedgerUnread refused",
+			"LedgerUnread lost",
+			"SurveyFailed",
+			"OwnerUnread",
+			"LockUnread",
+			"NamespaceUnread",
+			"FileCommitRefused",
+			"TransactionFailed",
+			"UninstallRefused",
+			"DraftInputUnread",
+			"FileTooLarge"
+		] satisfies ReadonlyArray<Reached<Shared>>,
+		check: (_, c: Case<Shared>) => (refusal) =>
+			Effect.sync(() => {
+				const { found, names } = refusal
+				c.note(found)
+				const fix = fixText(refusal)
+				assert.ok(Str.includes(names)(fix), `${found}'s fix names no ${names}: ${fix}`)
+				if (refusal.kind === "migrate") {
+					assert.equal(refusal.error.outcome, refusal.outcome, `${found}'s outcome`)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the words of the fix of what each reason found, and what the database holds when it stops"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original: '\tProofsUnrecorded: "proofs",',
+				replacement: '\tProofsUnrecorded: "record",',
+				why: "A drift check that found no drift but could not record its proofs is reported as a failed file that rolled back, a rerun resuming at it, where every folder applied and the catalog is the snapshot's."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original: '\t\tcase "CommitLost":\n\t\t\treturn "connection"',
+				replacement: '\t\tcase "CommitLost":\n\t\t\treturn refused',
+				why: "A read whose connection was lost is told the fix of a read the server refused, or a file's of a failing statement, where the server never answered."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original: '\t\t\treturn failureFix(reason.failure, "read")',
+				replacement: '\t\t\treturn failureFix(reason.failure, "ledger")',
+				why: "A ledger or owner the server refused to read is told the ledger was changed by hand and to restore it from a backup."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original:
+					'\t\tcase "FileCommitRefused":\n\t\t\treturn failureFix(reason.failure, "statement")',
+				replacement:
+					'\t\t\treturn failureFix(reason.failure, "statement")\n\t\tcase "FileCommitRefused":\n\t\t\treturn "commit"',
+				why: "A COMMIT its deferred laws refused, which rolled the file back, is told the ledger tells whether it committed."
+			},
+			{
+				file: "packages/grizzle/src/cli/errors.ts",
+				original: '\tDraftInputUnread: "draftInput",',
+				replacement: '\tDraftInputUnread: "filesystem",',
+				why: "An unreadable draft input, the lockfile or grizzle's own files, is told to fix the migrations directory."
+			}
+		]
+	}
+)

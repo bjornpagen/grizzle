@@ -51,6 +51,9 @@ import type { LiveGap } from "#compiler/plan/serve.ts"
  *   no draft could keep every stored code's meaning;
  * - `generate`: the compiler refused the schema, its logins' workloads or the draft, or a login's served workload.
  *
+ * The stage says where the command stopped; what the operator does next follows from the reason (CliFix), since one
+ * stage stops for reasons whose fixes differ.
+ *
  * Every refusal happens before anything is written: a generate writes no folder of any schema until every configured
  * schema has drafted, and an apply hands nothing to the runner until every schema's directory reads.
  *
@@ -69,6 +72,22 @@ export type CliStage =
 	| "format"
 	| "codes"
 	| "generate"
+
+/**
+ * What the operator does about a reason, as the fix line beneath it says (cli/refusals.ts cliFix): `own` for a reason
+ * that states its own fix in its message, the configuration's and the compiler's, beneath which no line is printed.
+ */
+export type CliFix =
+	| "own"
+	| "usage"
+	| "environment"
+	| "filesystem"
+	| "snapshot"
+	| "format"
+	| "codes"
+	| "generate"
+	| "fileSize"
+	| "draftInput"
 
 /**
  * The operating system's error code a file system failure carries, as a refusal names it, or nothing. The failure is
@@ -1045,6 +1064,43 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ServedRefused: "generate"
 }
 
+/** The fix of each reason (CliFix), by what it found, never by the stage it stops at alone. */
+const fixOf: { readonly [Tag in CliReason["_tag"]]: CliFix } = {
+	ArgumentsRefused: "usage",
+	MigrationNameRefused: "usage",
+	DeclarationRefused: "usage",
+	SchemaChoiceRefused: "usage",
+	ConfigMissing: "own",
+	InstallationsUnloaded: "own",
+	ConfigUnloaded: "own",
+	ExportRefused: "own",
+	ConfigReadsGenerated: "own",
+	SettingRefused: "own",
+	SchemaEntryRefused: "own",
+	LoginEntryRefused: "own",
+	ConnectionRefused: "own",
+	ConnectionFailed: "own",
+	ConnectionEnvironmentRefused: "environment",
+	TreeRefused: "filesystem",
+	AbandonedInstallation: "filesystem",
+	TreeUnread: "filesystem",
+	FolderExists: "filesystem",
+	FolderUnwritten: "filesystem",
+	SnapshotUnwritten: "filesystem",
+	ServedUnwritten: "filesystem",
+	FileTooLarge: "fileSize",
+	MigrationsUnread: "filesystem",
+	DraftInputUnread: "draftInput",
+	SnapshotUnreadable: "snapshot",
+	SnapshotFormat: "format",
+	MetaFormat: "format",
+	SnapshotForeign: "snapshot",
+	ChainRefused: "snapshot",
+	RosterReordered: "codes",
+	DraftRefused: "generate",
+	ServedRefused: "generate"
+}
+
 /**
  * A `grizzle` command stopped for `reason`, at the stage that reason stops at; its message names the stage, the
  * declared schema the reason concerns, if any, and the reason's own message.
@@ -1052,6 +1108,11 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 export class CliError extends Data.TaggedError("CliError")<{ readonly reason: CliReason }> {
 	get stage(): CliStage {
 		return stageOf[this.reason._tag]
+	}
+
+	/** What the operator does next, by the reason (CliFix). */
+	get fix(): CliFix {
+		return fixOf[this.reason._tag]
 	}
 
 	/** The declared schema the reason concerns: none for the command line, the configuration or the connection. */

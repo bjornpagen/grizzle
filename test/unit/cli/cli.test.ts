@@ -52,7 +52,7 @@ import {
 } from "effect"
 import { parseArgs } from "#cli/args.ts"
 import { migrationConnection } from "#cli/connection.ts"
-import { cliStageFix } from "#cli/refusals.ts"
+import { cliFix } from "#cli/refusals.ts"
 import { formatTimestamp, nextTimestamp, parseTimestamp } from "#cli/timestamp.ts"
 import {
 	maxIdentifierBytes,
@@ -471,7 +471,7 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 /**
  * The bin's configuration file is named by the command line, loaded and checked before any command runs: every way
  * loading fails is refused, writing nothing. A refusal at stage config states its own fix, and no fix of the stage
- * follows it, where a usage error is followed by its stage's (packages/grizzle/src/cli/refusals.ts cliStageFix).
+ * follows it, where a usage error is followed by its reason's fix (packages/grizzle/src/cli/refusals.ts cliFix).
  *
  * Budget: its rotating stream runs its suite's 8 independent cases from before the conversion (unit/cli/bin-loading,
  * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (loadingSpace), so its steered phase is one
@@ -500,7 +500,7 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 				if (Arr.some(lines, Str.startsWith("grizzle: usage error"))) {
 					assert.deepEqual(
 						fixes,
-						[`fix: ${cliStageFix.usage}`],
+						[`fix: ${cliFix.usage}`],
 						`${loading.kind}: a usage error names its stage's fix`
 					)
 				}
@@ -527,9 +527,9 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 			},
 			{
 				file: "packages/grizzle/src/cli/run.ts",
-				original: '\treturn stage === "config"',
-				replacement: '\treturn stage === "usage"',
-				why: "A refusal at stage config followed by a fix of the stage, the generic one that contradicts its own (a compile error's, an unrepresentable key's bound), and a usage error by none; the refused loadings fail."
+				original: '\treturn fix === "own"',
+				replacement: '\treturn fix === "usage"',
+				why: "A refusal of the configuration followed by a fix line, the generic one that contradicts its own (a compile error's, an unrepresentable key's bound), and a usage error by none; the refused loadings fail."
 			}
 		]
 	})

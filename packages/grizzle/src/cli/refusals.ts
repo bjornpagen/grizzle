@@ -1,5 +1,5 @@
-import type { MigrateStage } from "#adapter/migrate/errors.ts"
-import type { CliStage } from "#cli/errors.ts"
+import type { MigrateFix } from "#adapter/migrate/errors.ts"
+import type { CliFix } from "#cli/errors.ts"
 import { formatRefusal, servedFileFix } from "#compiler/plan/migrate.ts"
 
 interface Refusal {
@@ -13,8 +13,9 @@ interface Refusal {
  * `grizzle check` and `grizzle migrate` print each finding as `<where>: <problem>; <fix>`, and every refusal of a
  * command names its fix on its own line. The texts live here, in one table, because the skill file
  * (skills/grizzle/SKILL.md) documents each of them and a test checks that it does: a refusal added here without its
- * documentation fails that test. Each stage of the apply runner (packages/grizzle/src/adapter/migrate/errors.ts) and of the command line
- * (errors.ts) has its fix here too, typed by the stage, so a new stage cannot go undocumented.
+ * documentation fails that test. Each fix a refusal of the apply runner (packages/grizzle/src/adapter/migrate/errors.ts
+ * MigrateFix) or of the command line (errors.ts CliFix) names is here too, typed by the fix, so a new one cannot go
+ * undocumented.
  *
  * An ordered roster's handles out of their codes' order are refused, by `grizzle check` and by `grizzle generate`, with
  * one fix, as the engine's refusal states it (ir/codes.ts reorderFix): a stored code never changes meaning, so an ordered roster's order,
@@ -165,8 +166,8 @@ export const refusalText = {
 	}
 } as const satisfies Readonly<Record<string, Refusal>>
 
-/** The fix of each stage at which `grizzle migrate` stops (packages/grizzle/src/adapter/migrate/errors.ts). */
-export const migrateStageFix: Readonly<Record<MigrateStage, string>> = {
+/** Each fix a refusal of `grizzle migrate` names (packages/grizzle/src/adapter/migrate/errors.ts MigrateFix). */
+export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 	connect:
 		"check the configuration's connection: its host, port, database, role, password and CA, or its Unix socket's directory and port and the server's pg_hba.conf local line",
 	stack: "have a superuser raise the server's max_stack_depth to at least 2MB, its default",
@@ -179,36 +180,41 @@ export const migrateStageFix: Readonly<Record<MigrateStage, string>> = {
 	input: "run grizzle check and fix what it reports",
 	busy: "wait for the other grizzle migrate to finish, then run it again",
 	ledger: "the ledger was changed by hand; restore it from a backup",
+	compile:
+		"grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again",
 	edited: "restore the applied files from git; put new steps in a new migration",
 	order: "restore the migrations directory from git, then run grizzle check",
 	marker: "resolve the markers, delete the marker lines, then run grizzle check",
 	decision: "decide each data loss as its -- grizzle: data loss line says, then run grizzle check",
 	locks:
 		"have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again",
+	read: "the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again",
 	statement:
 		"fix the failing file (an applied file stays as it is), then run grizzle migrate again",
 	record: "run grizzle migrate again: the failed file rolled back with its ledger row",
 	commit: "run grizzle migrate again: the ledger tells whether the file committed",
+	connection:
+		"the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed",
+	answer:
+		"grizzle could not read what the server or its driver answered: run the command again, and report it with this output if it is refused the same way",
 	replication:
 		"have a superuser give the decoder login the REPLICATION attribute, or on Amazon RDS a membership in rds_replication, then run grizzle migrate again",
 	drift:
 		"undo the change made outside a migration, or reach the snapshot with a new migration (grizzle generate <config> --custom --name <name>)",
 	unchecked:
 		"the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way",
+	proofs:
+		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs",
 	uninstall:
 		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again"
 }
 
 /**
- * A stage whose every refusal states its own fix, so the command line prints no fix of the stage beneath it: `config`,
- * whose refusals each name the file, the setting or the export to fix, or the compiler's refusal of a schema or login,
- * whose own fix (an unrepresentable key's bound, say) a line for the whole stage would only contradict.
+ * Each fix a refusal of the command line itself names (errors.ts CliFix), but `own`, a refusal that states its own fix:
+ * the configuration's, each naming the file, the setting or the export to fix, or the compiler's refusal of a schema or
+ * login, whose own fix (an unrepresentable key's bound, say) a line beneath it would only contradict.
  */
-type OwnFixStage = Extract<CliStage, "config">
-
-/** The fix of each stage at which the command line itself refuses (errors.ts), but a stage whose refusals state their
- * own (OwnFixStage). */
-export const cliStageFix: Readonly<Record<Exclude<CliStage, OwnFixStage>, string>> = {
+export const cliFix: Readonly<Record<Exclude<CliFix, "own">, string>> = {
 	usage: "run grizzle --help for the commands",
 	environment:
 		"unset the variable it names in the environment grizzle runs in, then run the command again",
@@ -216,5 +222,9 @@ export const cliStageFix: Readonly<Record<Exclude<CliStage, OwnFixStage>, string
 	snapshot: "restore snapshot.json, manifest.json and the migration folders from git",
 	format: formatRefusal.snapshot.fix,
 	codes: appendHandles,
-	generate: "fix the schema or workload it names, then run grizzle generate again"
+	generate: "fix the schema or workload it names, then run grizzle generate again",
+	fileSize:
+		"make what the file is generated from smaller (the schema for snapshot.json, the login's workload for its served file and OpenAPI document), splitting it where it holds more than one file can, then run grizzle generate again",
+	draftInput:
+		"make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), then run grizzle draft-key again"
 }

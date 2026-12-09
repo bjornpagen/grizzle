@@ -672,9 +672,10 @@ Applied files, which only `migrate` can check against the ledger:
 - `<folder>/<file>` was applied but is missing; restore it from git
 - `<folder>/<file>` was added after its folder was applied; move it into a new migration (grizzle generate <config> --custom --name <name>)
 
-`migrate`, `drift`, `roles` and `uninstall` name the stage they stopped at, and its fix:
+`migrate`, `drift`, `roles` and `uninstall` name the stage they stopped at, then print the fix of what stopped them,
+by what it found: a read the server refused and a lost connection stop at one stage, and their fixes differ.
 
-| Stage | Fix |
+| Found | Fix |
 | --- | --- |
 | connect | check the configuration's connection: its host, port, database, role, password and CA, or its Unix socket's directory and port and the server's pg_hba.conf local line |
 | stack | have a superuser raise the server's max_stack_depth to at least 2MB, its default |
@@ -685,23 +686,29 @@ Applied files, which only `migrate` can check against the ledger:
 | input | run grizzle check and fix what it reports |
 | busy | wait for the other grizzle migrate to finish, then run it again |
 | ledger | the ledger was changed by hand; restore it from a backup |
+| compile | grizzle could not compile its own ledger statements for the schema, as the refusal says: fix what it names, then run the command again |
 | edited | restore the applied files from git; put new steps in a new migration |
 | order | restore the migrations directory from git, then run grizzle check |
 | marker | resolve the markers, delete the marker lines, then run grizzle check |
 | decision | decide each data loss as its -- grizzle: data loss line says, then run grizzle check |
 | locks | have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again |
+| read | the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again |
 | statement | fix the failing file (an applied file stays as it is), then run grizzle migrate again |
 | record | run grizzle migrate again: the failed file rolled back with its ledger row |
 | commit | run grizzle migrate again: the ledger tells whether the file committed |
+| connection | the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed |
+| answer | grizzle could not read what the server or its driver answered: run the command again, and report it with this output if it is refused the same way |
 | replication | have a superuser give the decoder login the REPLICATION attribute, or on Amazon RDS a membership in rds_replication, then run grizzle migrate again |
 | drift | undo the change made outside a migration, or reach the snapshot with a new migration (grizzle generate <config> --custom --name <name>) |
 | unchecked | the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way |
+| proofs | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs |
 | uninstall | nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again |
 
 Before `statement`, nothing ran. At `statement`, `record` or `commit`, the files before the failed one stay applied
 and a rerun resumes at it. At `drift`, every folder applied but the catalog differs from the snapshot. At `unchecked`,
 the drift check reached no verdict: the snapshot did not render, the ledger or the catalog could not be read, or the
-snapshot could not be built beside the schema to compare; the check changed nothing, since it rolls back. At
+snapshot could not be built beside the schema to compare; the check changed nothing, since it rolls back. At `proofs`,
+the drift check found no drift but could not record its proofs: every folder applied and the catalog is the snapshot's. At
 `uninstall`, the installation's roles or schemas could not be read, or PostgreSQL refused the one transaction that drops
 them, most often DROP ROLE with 2BP01 while a role holds a privilege or an object in another database, its DETAIL naming
 that database; nothing was dropped. A refusal
@@ -714,10 +721,11 @@ A direct SQL writer, psql included, meets these refusals of its own, among the o
 | 42501: permission denied, or a new row violating a row-security policy | SET ROLE to a role whose world holds the relation and the row |
 | 40P01: a deadlock | run the transaction again |
 
-The command line's own refusals, by stage. A refusal at stage config states its own fix: the file, setting or export
-to fix, or the compiler's refusal of a schema or login with its fix, and no line of the stage follows it.
+The command line's own refusals name their stage, then the fix of what they found. A refusal of the configuration
+states its own fix: the file, setting or export to fix, or the compiler's refusal of a schema or login with its fix,
+and no fix line follows it.
 
-| Stage | Fix |
+| Found | Fix |
 | --- | --- |
 | usage | run grizzle --help for the commands |
 | environment | unset the variable it names in the environment grizzle runs in, then run the command again |
@@ -726,6 +734,8 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
 | format | purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
 | codes | append new handles, since an ordered roster's order is its codes' order, or declare the roster closed.unordered where its order means nothing |
 | generate | fix the schema or workload it names, then run grizzle generate again |
+| fileSize | make what the file is generated from smaller (the schema for snapshot.json, the login's workload for its served file and OpenAPI document), splitting it where it holds more than one file can, then run grizzle generate again |
+| draftInput | make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), then run grizzle draft-key again |
 
 ## Deploy
 

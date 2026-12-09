@@ -1,16 +1,11 @@
 import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
-import {
-	type MigrateError,
-	type MigrateOutcome,
-	type MigrationPlace,
-	stageOutcome
-} from "#adapter/migrate/errors.ts"
+import type { MigrateError, MigrateOutcome, MigrationPlace } from "#adapter/migrate/errors.ts"
 import { type CommandLine, parseArgs } from "#cli/args.ts"
 import { type ConfigFile, readsNothingGenerated, resolveConfig } from "#cli/config.ts"
 import type { CliError } from "#cli/errors.ts"
 import { type PhaseMeter, phasedEffect, phaseRun } from "#cli/phases.ts"
-import { cliStageFix, migrateStageFix } from "#cli/refusals.ts"
+import { cliFix, migrateFix } from "#cli/refusals.ts"
 import {
 	type CliReport,
 	type CommandRefused,
@@ -25,12 +20,12 @@ import {
 import { helpText } from "#cli/usage.ts"
 import type { Phases } from "#compiler/plan/common.ts"
 
-/** A refusal of the command line, and its stage's fix beneath it where its stage has one (cliStageFix). */
+/** A refusal of the command line, and its reason's fix beneath it where the reason states none of its own (cliFix). */
 const renderCliError = (e: CliError): ReadonlyArray<string> => {
-	const stage = e.stage
-	return stage === "config"
+	const fix = e.fix
+	return fix === "own"
 		? [`grizzle: ${e.message}`]
-		: [`grizzle: ${e.message}`, `fix: ${cliStageFix[stage]}`]
+		: [`grizzle: ${e.message}`, `fix: ${cliFix[fix]}`]
 }
 
 /** The folder, file and statement a place names, outermost first. */
@@ -120,6 +115,10 @@ const outcomeLine = (command: ConnectingCommand, outcome: MigrateOutcome): strin
 			return command === "migrate"
 				? "Every folder applied; the drift check reached no verdict."
 				: "Nothing was applied; the drift check reached no verdict."
+		case "applied":
+			return command === "migrate"
+				? "Every folder applied and the catalog is the snapshot's; its proofs were not recorded."
+				: "Nothing was applied; the catalog is the snapshot's, and its proofs were not recorded."
 	}
 }
 
@@ -127,7 +126,8 @@ const outcomeLine = (command: ConnectingCommand, outcome: MigrateOutcome): strin
  * The report of a refused migrate or drift: one line naming the stage, where it stopped (the schema, folder, file and statement,
  * and the server's SQLSTATE and constraint) and the reason's message, which carries the server's message; then each
  * unresolved marker and data loss, each fact the drift check found missing or unexpected, and the server's DETAIL and
- * HINT, each a line of its own, the last two as psql prints them; then what the database holds, and the fix.
+ * HINT, each a line of its own, the last two as psql prints them; then what the database holds, by the stage, and the
+ * fix, by the reason.
  */
 const renderMigrateError = (command: ConnectingCommand, e: MigrateError): ReadonlyArray<string> => {
 	const server = e.server.by === "server" ? [e.server.error] : []
@@ -148,8 +148,8 @@ const renderMigrateError = (command: ConnectingCommand, e: MigrateError): Readon
 		`grizzle ${command}: refused at stage ${e.stage}${where.length === 0 ? "" : ` (${Arr.join(where, ", ")})`}: ${e.reason.message}`,
 		...reasonLines(e),
 		...said,
-		outcomeLine(command, stageOutcome[e.stage]),
-		`fix: ${migrateStageFix[e.stage]}`
+		outcomeLine(command, e.outcome),
+		`fix: ${migrateFix[e.fix]}`
 	]
 }
 

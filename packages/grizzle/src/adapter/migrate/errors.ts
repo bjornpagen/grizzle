@@ -68,9 +68,14 @@ import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/m
  * - After every folder applied: `replication`, a live source's decoder login left with no replication right, which the
  *   migration identity could not give it, before any drift check ran; `drift`, the drift check of the catalog against
  *   the target snapshot
- *   (adapter/admission/drift.ts; edits are allowed, drift is not), with every mismatch; or `unchecked`, a drift check
+ *   (adapter/admission/drift.ts; edits are allowed, drift is not), with every mismatch; `unchecked`, a drift check
  *   that reached no verdict, because the snapshot did not render, the ledger or the catalog could not be read, or the
- *   replay that builds the snapshot beside the schema was refused. The check changed nothing: it rolled back.
+ *   replay that builds the snapshot beside the schema was refused, and the check changed nothing: it rolled back; or
+ *   `proofs`, a drift check that found no drift whose proofs could not be recorded, the catalog the snapshot's.
+ *
+ * The stage says where the command stopped, and so what the database holds (MigrateOutcome); what the operator does
+ * next follows from the reason itself (MigrateFix), since one stage stops for reasons whose fixes differ: a lost
+ * connection and a damaged ledger both stop at `ledger`.
  */
 export type MigrateStage =
 	| "connect"
@@ -93,16 +98,18 @@ export type MigrateStage =
 	| "replication"
 	| "drift"
 	| "unchecked"
+	| "proofs"
 	| "uninstall"
 
 /**
  * What ran before a stage stopped the command, as the report's outcome line says it: nothing at all, the files before
- * the failed one (a rerun resumes), every folder with a catalog that differs, or every folder with no verdict.
+ * the failed one (a rerun resumes), every folder with a catalog that differs, every folder with no verdict, or every
+ * folder with the catalog the snapshot's (`applied`, its proofs unrecorded).
  */
-export type MigrateOutcome = "nothingRan" | "resumes" | "drifted" | "noVerdict"
+export type MigrateOutcome = "nothingRan" | "resumes" | "drifted" | "noVerdict" | "applied"
 
 /** The outcome of each stage. */
-export const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
+const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
 	connect: "nothingRan",
 	stack: "nothingRan",
 	blocks: "nothingRan",
@@ -123,8 +130,43 @@ export const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
 	replication: "noVerdict",
 	drift: "drifted",
 	unchecked: "noVerdict",
+	proofs: "applied",
 	uninstall: "nothingRan"
 }
+
+/**
+ * What the operator does about a reason, as the report's fix line says it (cli/refusals.ts migrateFix): a reason
+ * the server's settings or a role's rights stop names them; one whose read or statement the server refused names what
+ * that refusal asks (`read`, `statement`, `record`, `uninstall`); one whose session failed is run again once the server
+ * answers (`connection`), or reported when grizzle could not read the answer (`answer`).
+ */
+export type MigrateFix =
+	| "connect"
+	| "stack"
+	| "blocks"
+	| "advice"
+	| "wal"
+	| "owner"
+	| "input"
+	| "busy"
+	| "ledger"
+	| "compile"
+	| "edited"
+	| "order"
+	| "marker"
+	| "decision"
+	| "locks"
+	| "read"
+	| "statement"
+	| "record"
+	| "commit"
+	| "connection"
+	| "answer"
+	| "replication"
+	| "drift"
+	| "unchecked"
+	| "proofs"
+	| "uninstall"
 
 /** A statement apart's answer that is no row its query reads: the server's refusal, or a row the catalog cannot give. */
 type RowFailure = ServerError | CatalogRowRefused
@@ -1145,9 +1187,97 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	FileCommitLost: "commit",
 	Drifted: "drift",
 	DriftUnchecked: "unchecked",
-	ProofsUnrecorded: "record",
+	ProofsUnrecorded: "proofs",
 	NamespaceUnread: "uninstall",
 	UninstallRefused: "uninstall"
+}
+
+/**
+ * The fix of a reason holding `failure`: `refused`, the reason's own, where the server refused the statement; the
+ * lock table's where it refused it for want of shared memory; `connection` where the session ended, before COMMIT or
+ * after it; `answer` where grizzle could not read or send what the step held.
+ */
+const failureFix = (failure: StatementFailure, refused: MigrateFix): MigrateFix => {
+	switch (failure._tag) {
+		case "ServerError":
+		case "InputTooLarge":
+			return refused
+		case "LockTableExhausted":
+			return "locks"
+		case "ConnectionLost":
+		case "CommitLost":
+			return "connection"
+		case "CatalogRowRefused":
+		case "DriverFailure":
+		case "UnreadableAnswer":
+			return "answer"
+	}
+}
+
+/** The fix of each reason (MigrateFix), by what it found, never by the stage it stops at alone. */
+const fixOf = (reason: MigrateReason): MigrateFix => {
+	switch (reason._tag) {
+		case "ConnectRefused":
+			return "connect"
+		case "StackTooShallow":
+			return "stack"
+		case "BlockSizeMismatched":
+			return "blocks"
+		case "AdviceUnloaded":
+		case "MigratorPreloads":
+			return "advice"
+		case "WalLevelMinimal":
+			return "wal"
+		case "LockTableShort":
+			return "locks"
+		case "OwnedByAnother":
+			return "owner"
+		case "InputRefused":
+			return "input"
+		case "ApplyBusy":
+			return "busy"
+		case "LedgerDamaged":
+			return "ledger"
+		case "LedgerUncompiled":
+			return "compile"
+		case "AppliedEdited":
+			return "edited"
+		case "FolderRefused":
+		case "SnapshotUnreached":
+			return "order"
+		case "MarkersUnresolved":
+			return "marker"
+		case "LossesUndecided":
+			return "decision"
+		case "SurveyFailed":
+		case "RoleUnread":
+		case "OwnerUnread":
+		case "LockUnread":
+		case "LedgerUnread":
+		case "NamespaceUnread":
+			return failureFix(reason.failure, "read")
+		case "StatementFailed":
+		case "GuardedTableUnbracketed":
+		case "TransactionFailed":
+		case "FileCommitRefused":
+			return failureFix(reason.failure, "statement")
+		case "LedgerUnlocked":
+		case "AdviceRefused":
+		case "RecordFailed":
+			return failureFix(reason.failure, "record")
+		case "FileCommitLost":
+			return "commit"
+		case "DecoderUnreplicated":
+			return "replication"
+		case "Drifted":
+			return "drift"
+		case "DriftUnchecked":
+			return "unchecked"
+		case "ProofsUnrecorded":
+			return failureFix(reason.failure, "proofs")
+		case "UninstallRefused":
+			return failureFix(reason.failure, "uninstall")
+	}
 }
 
 /**
@@ -1160,6 +1290,16 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 }> {
 	get stage(): MigrateStage {
 		return stageOf[this.reason._tag]
+	}
+
+	/** What the database holds now, by the stage the command stopped at. */
+	get outcome(): MigrateOutcome {
+		return stageOutcome[this.stage]
+	}
+
+	/** What the operator does next, by the reason (MigrateFix). */
+	get fix(): MigrateFix {
+		return fixOf(this.reason)
 	}
 
 	/** The PostgreSQL schema the failure concerns: none for a connection or the session's role. */
