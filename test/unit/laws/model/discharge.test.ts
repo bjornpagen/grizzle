@@ -43,7 +43,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
+import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { undischargedLaws } from "#compiler/laws/model/model.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -366,7 +366,16 @@ export const aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn = property.exhau
 			name: "a law column and a reverse index refuse nothing on their own, so a model of them alone discharges no law"
 		},
 		box: "H and B and C keyed by its unit first, D keyed apart, E keyed by the unit at its every field, F with a field beyond a superkey, G with a declared key beside its primary key, nine containments into a key of each, one into a target no key holds or none, and no relation mutable, or B, C, both or D",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/discharge.test.ts#aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn:-:0.0"
+				),
+				reason:
+					"no relation mutable and no unkeyed containment: undischargedLaws counted any native listing a law as its discharge, so the law columns and reverse indexes alone discharged the laws they list (Neon laws.1 #2, red before 5dde96d2, green at it)",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",

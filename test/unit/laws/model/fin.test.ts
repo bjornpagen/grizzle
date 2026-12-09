@@ -35,7 +35,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { NativeOf } from "#compiler/ir/law.ts"
 import {
@@ -94,7 +94,16 @@ export const aFamilysNativesAre21sThreeAxesEveryFamilyOfGroupWidth1Or2OrderedOrC
 			name: "w4-w7 §2.1's axis table as a checker, its CHECKs by the reference evaluator"
 		},
 		box: "every family of group width 1 or 2, ordered or counted, with a caller copy or none and an accumulated copy or none on each axis it admits",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/fin.test.ts#aFamilysNativesAre21sThreeAxesEveryFamilyOfGroupWidth1Or2OrderedOrCountedWith0To2CopiesOnEachAxis:-:0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"an ordered family of group width 1 whose last axis, deferred, carries an accumulated copy: the GeneratedCheck pinning the copy's base made immediateOf hold the copy at every statement, so theoryEvidence labelled its containment immediate though its axis's foreign key is checked at the COMMIT (Neon laws.1 #1, red before 0ec56cac, green at it)",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
