@@ -3,7 +3,7 @@ import { malformedDescription } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { type ExprDesc, type GuardDesc, guardedExpr } from "#compiler/ir/desc.ts"
+import { type ExprDesc, type FieldDesc, type GuardDesc, guardedExpr } from "#compiler/ir/desc.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { exprEmitter, type LowerEnv, lowerTerm } from "#compiler/scalar/compute/lower.ts"
@@ -22,6 +22,9 @@ import {
 	type Var
 } from "#test/support/oracle/public/program.ts"
 
+/** numeric of no typmod, the target of a number's conversion into numeric, the value's own numeric. */
+const toNumeric: FieldDesc = { kind: "pg", type: "numeric" }
+
 const literalDesc = (literal: TypedLiteral, type: ScalarType): ExprDesc => ({
 	kind: "literal",
 	value: typedLiteralDesc(literal, type)
@@ -29,7 +32,7 @@ const literalDesc = (literal: TypedLiteral, type: ScalarType): ExprDesc => ({
 
 /**
  * A padding's Description (program.ts Padding): Logic.when(Num.within(v, low, high), (v) =>
- * Num.numeric(Type.cast(v, numeric(1000, scale))), Num.numeric(v)), whose branch reads the guarded
+ * Type.cast(Type.cast(v, numeric(1000, scale)), numeric)), Type.cast(v, numeric)), whose branch reads the guarded
  * subject, which is the variable.
  */
 const paddingDesc = (p: Padding, name: (v: Var) => string): ExprDesc => {
@@ -46,17 +49,15 @@ const paddingDesc = (p: Padding, name: (v: Var) => string): ExprDesc => {
 		guard,
 		subject: arg,
 		proved: {
-			kind: "compute",
-			fn: "numeric",
-			args: [
-				{
-					kind: "cast",
-					to: { kind: "numeric", precision: 1000, scale: p.scale },
-					arg: guardedExpr(guard, arg)
-				}
-			]
+			kind: "cast",
+			to: toNumeric,
+			arg: {
+				kind: "cast",
+				to: { kind: "numeric", precision: 1000, scale: p.scale },
+				arg: guardedExpr(guard, arg)
+			}
 		},
-		otherwise: { kind: "compute", fn: "numeric", args: [arg] }
+		otherwise: { kind: "cast", to: toNumeric, arg }
 	}
 }
 
@@ -70,7 +71,7 @@ export const termDesc = (t: ComputedTerm, name: (v: Var) => string): ExprDesc =>
 		case "base":
 			return { kind: "base", arg: { kind: "var", var: name(t.arg) } }
 		case "cast numeric":
-			return { kind: "compute", fn: "numeric", args: [{ kind: "var", var: name(t.arg) }] }
+			return { kind: "cast", to: toNumeric, arg: { kind: "var", var: name(t.arg) } }
 		case "cond": {
 			const arg: ExprDesc = { kind: "var", var: name(t.arg) }
 			return {

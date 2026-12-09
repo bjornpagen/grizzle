@@ -9,7 +9,7 @@ import { computeKeptItems } from "#test/support/agreement/compute.ts"
  * guard's bounds of more digits than the term they are compared with holds, a constant as a match's pattern, refused by
  * both, alone and beside a branch's own fault, a fractional otherwise beside a least scale, whose integrality the engine
  * decides, a CASE and a LEAST or GREATEST of an exact value beside a plain value of its family, each order, the facts a
- * cast, Num.numeric and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor,
+ * cast and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor,
  * a comparison of exact money beside plain money, each first, a literal first beside a quotient TypeScript refuses in
  * no Refusal's words, a literal first and a boolean listed in a branch beside a pattern the engine refuses first, and
  * a read of Time.wall.

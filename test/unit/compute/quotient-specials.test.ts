@@ -5,7 +5,7 @@
  * each states them for Num.div and Num.quot, and for Num.mod over numeric.
  *
  * The box, exhausted: Num.div, Num.quot and Num.mod of the numeric conversion of a double precision column x
- * (Num.numeric, whose values are every double's, NaN and both infinities among them), by a numeric literal divisor,
+ * (Type.cast into numeric, whose values are every double's, NaN and both infinities among them), by a numeric literal divisor,
  * finite and nonzero or infinite; x one of NaN, Infinity, -Infinity, zero and a finite value of either sign. The oracle
  * is the host's numeric arithmetic (scalar/compute/numeric.ts), PostgreSQL's numeric.c: the stated bounds of the term
  * hold its value, and so does each rule over the operands' own points, which no typing states today of a dividend
@@ -148,7 +148,7 @@ const ruleHolds = (operation: Operation, a: Numeric, b: Numeric, value: Numeric)
 
 /** The term of a case, over the numeric conversion of x and the literal divisor. */
 const termOf = (operation: Operation, divisor: Numeric) => {
-	const x = computeCore.numeric(v("x", testPg.double))
+	const x = computeCore.cast(v("x", testPg.double), testPg.toNumeric)
 	switch (operation) {
 		case "div":
 			return computeCore.div(x, divisor)
@@ -162,7 +162,7 @@ const termOf = (operation: Operation, divisor: Numeric) => {
 /** The stated bounds of a quotient and a remainder hold every value numeric_div, numeric_div_trunc and numeric_mod take. */
 export const aQuotientsAndARemaindersStatedBoundsHoldEveryValueNumericDivisionTakesNaNAndTheInfinitiesAmongThem =
 	property.exhaust(box, {
-		box: "Num.div, Num.quot and Num.mod of Num.numeric of a double precision column, by 3, -2.5 and both infinities, over NaN, both infinities, zero, 7.25 and -12",
+		box: "Num.div, Num.quot and Num.mod of a double precision column cast into numeric, by 3, -2.5 and both infinities, over NaN, both infinities, zero, 7.25 and -12",
 		needs: {},
 		situations: [
 			...operations,

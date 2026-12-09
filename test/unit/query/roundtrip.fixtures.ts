@@ -420,7 +420,7 @@ export const work: Grammar<WorkArm> = {
 			arm.compute === "cast"
 				? { x: computeCore.cast(computeCore.base(budget), numeric(19, 0)) }
 				: arm.compute === "numeric"
-					? { x: computeCore.numeric(computeCore.base(budget)) }
+					? { x: computeCore.cast(computeCore.base(budget), numeric) }
 					: arm.compute === "cond"
 						? {
 								x: computeCore.cond(

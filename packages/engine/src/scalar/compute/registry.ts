@@ -448,7 +448,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
  * one or more (least and greatest); whether a domain predicate or a row check admits it, which is whether the host
  * evaluates its nodes for the DomainLiteral check (evaluate.ts), beside comparisons, boolean composition,
  * Logic.cond, Logic.when and casts; and the nodes it lowers to (typing.ts), the node of its own name or the nodes it
- * composes: Num.numeric is a cast into numeric, Range.width a range's upper endpoint less its lower,
+ * composes: Range.width a range's upper endpoint less its lower,
  * Bits.singleton a set with one more handle over the empty set.
  */
 export interface ComputeSpec {
@@ -480,7 +480,6 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	greatest: { arity: "variadic", check: true, nodes: ["greatest"] },
 	widthBucket: { arity: 4, check: false, nodes: ["widthBucket"] },
 	minScale: { arity: 1, check: false, nodes: ["minScale"] },
-	numeric: { arity: 1, check: false, nodes: ["cast"] },
 	lower: { arity: 1, check: true, nodes: ["lower"] },
 	upper: { arity: 1, check: true, nodes: ["upper"] },
 	width: { arity: 1, check: true, nodes: ["upper", "lower", "sub"] },

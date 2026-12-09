@@ -3,7 +3,7 @@
 import { element, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as EffectNumber } from "effect"
 import { Logic, Num, Time, Type } from "#compiler/public/compute.ts"
-import { domain, int4, int8 } from "#compiler/public/fields.ts"
+import { domain, int4, int8, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -133,8 +133,8 @@ export const compilesLedger = (shape: LedgerShape): boolean => {
 				id,
 				day: Time.dateOfEpochDay(Type.cast(day, int8)),
 				micros: Num.sub(
-					Logic.least(Num.numeric(to), Num.numeric(Num.add(Num.mul(day, dayMicros), dayMicros))),
-					Logic.greatest(Num.numeric(from), Num.numeric(Num.mul(day, dayMicros)))
+					Logic.least(Type.cast(to, numeric), Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)),
+					Logic.greatest(Type.cast(from, numeric), Type.cast(Num.mul(day, dayMicros), numeric))
 				)
 			})
 	})
@@ -151,8 +151,8 @@ export const compilesLedger = (shape: LedgerShape): boolean => {
 				id,
 				day: Time.dateOfEpochDay(Type.cast(day, int8)),
 				micros: Num.sub(
-					Logic.least(Num.numeric(to), Num.numeric(Num.add(Num.mul(day, dayMicros), dayMicros))),
-					Logic.greatest(Num.numeric(from), Num.numeric(Num.mul(day, dayMicros)))
+					Logic.least(Type.cast(to, numeric), Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)),
+					Logic.greatest(Type.cast(from, numeric), Type.cast(Num.mul(day, dayMicros), numeric))
 				)
 			})
 	})

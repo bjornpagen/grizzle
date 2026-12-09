@@ -152,7 +152,6 @@ const unaryFns = [
 	"round",
 	"trunc",
 	"minScale",
-	"numeric",
 	"base",
 	"charLength",
 	"octetLength",
@@ -771,7 +770,6 @@ const homes: { readonly [F in ApplyFn]: Arr.NonEmptyReadonlyArray<Family> } = {
 	round: ["numeric", "integer"],
 	trunc: ["numeric", "integer"],
 	minScale: ["numeric", "integer"],
-	numeric: ["integer", "money", "numeric", "float"],
 	base: ["integer", "numeric", "text"],
 	charLength: ["text", "uuid"],
 	octetLength: ["text", "integer"],
@@ -997,7 +995,6 @@ const unaryAndBinary: Arr.NonEmptyReadonlyArray<
 	"floor",
 	"round",
 	"trunc",
-	"numeric",
 	"base",
 	"charLength",
 	"octetLength",
@@ -1423,19 +1420,15 @@ const castConstant = (d: Drawing): Operand => {
 }
 
 /**
- * A numeric operand proved finite: a typed constant of a numeric field, or the numeric of an integer, whose value is
- * finite by its type.
+ * A numeric operand proved finite: a typed constant of a numeric field, or an integer cast into numeric of no typmod,
+ * whose value is finite by its type.
  */
 const finiteOperand = (d: Drawing): Operand =>
 	d.from([0, 1]) === 0
 		? { kind: "typed", field: "dec", lit: d.from(languageLits("dec")) }
 		: {
 				kind: "term",
-				term: {
-					kind: "apply",
-					fn: "numeric",
-					args: [{ kind: "field", field: d.from(families.integer) }]
-				}
+				term: { kind: "cast", x: { kind: "field", field: d.from(families.integer) }, to: "num" }
 			}
 
 /** An application of `fn` to operands drawn for it. */
@@ -2473,7 +2466,6 @@ const applied = (fn: ApplyFn, args: ReadonlyArray<unknown>): unknown => {
 		case "ceil":
 		case "floor":
 		case "minScale":
-		case "numeric":
 		case "base":
 		case "charLength":
 		case "octetLength":
@@ -4724,7 +4716,6 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 		"when",
 		"isFinite"
 	),
-	numeric: applyAim("numeric", cellAt("big")),
 	base: applyAim("base", cellAt("int")),
 	charLength: applyAim("charLength", cellAt("body")),
 	octetLength: applyAim("octetLength", cellAt("body")),
@@ -4756,7 +4747,7 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 	translate: applyAim("translate", cellAt("word"), literalAt('"a"'), literalAt('"x"')),
 	widthBucket: applyAim(
 		"widthBucket",
-		termAt(appliedTo("numeric", cellAt("small"))),
+		termAt(castTerm(cellAt("small"), "num")),
 		typedAt("dec", '"0"'),
 		typedAt("dec", "1n"),
 		paramAt("int")
@@ -4894,7 +4885,6 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	round: applyAim("round", cellAt("word"), literalAt("0")),
 	trunc: applyAim("trunc", cellAt("big"), literalAt("0")),
 	minScale: applyAim("minScale", cellAt("dec")),
-	numeric: applyAim("numeric", cellAt("text")),
 	base: applyAim("base", cellAt("tones")),
 	charLength: applyAim("charLength", cellAt("id")),
 	octetLength: applyAim("octetLength", cellAt("big")),
@@ -5481,11 +5471,11 @@ const castDivision = (over: FieldName, x: Operand, to: FieldName): Drawn =>
 	aimAt(termCase(appliedTo("div", cellAt(over), termAt(castTerm(x, to)))), "div", "cast")
 
 /**
- * The facts a cast, Num.numeric and Type.base carry of a constant, its value's among them, as the engine keeps them,
- * where the types once dropped the value's facts or held a parse finite (types/compute/compute.ts Carried, CastKept):
+ * The facts a cast and Type.base carry of a constant, its value's among them, as the engine keeps them, where the
+ * types once dropped the value's facts or held a parse finite (types/compute/compute.ts Carried, CastKept):
  * Num.minScale over a float constant cast into cell.dec's numeric(10, 2) and over Type.base of a Rate constant, each
- * finite by the constant's value; Num.div by Num.numeric of a cell.dec constant, nonzero by its value, which a
- * conversion moving no value keeps; a float constant cast into its own float and then into an int4, finite by the value
+ * finite by the constant's value; Num.div by a cell.dec constant cast into numeric of no typmod, nonzero by its value,
+ * and Num.minScale over cell.dec's 0n cast into it, finite by its value, which a conversion moving no value keeps; a float constant cast into its own float and then into an int4, finite by the value
  * a cast into its own type leaves where it was; and Num.minScale over a text constant parsed into numeric(10, 2), whose
  * result has its target's facts alone, none of them finite, so both sides refuse it. And the facts a cast keeps of a
  * divisor, where the two sides once disagreed: a cast into numeric(10, 2) keeps no constant's nonzero, since a rounding
@@ -5510,15 +5500,19 @@ const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
 		"base"
 	),
 	aimAt(
+		termCase(appliedTo("div", { kind: "field", field: "dec" }, termAt(castTerm(decimalTwoFifty, "num")))),
+		"div",
+		"cast"
+	),
+	aimAt(
 		termCase(
 			appliedTo(
-				"div",
-				{ kind: "field", field: "dec" },
-				termAt(appliedTo("numeric", decimalTwoFifty))
+				"minScale",
+				termAt(castTerm({ kind: "typed", field: "dec", lit: { text: "0n", value: 0n } }, "num"))
 			)
 		),
-		"div",
-		"numeric"
+		"minScale",
+		"cast"
 	),
 	aimAt(termCase(castTerm(termAt(castTerm(doubleTwo, "dbl")), "int")), "cast"),
 	aimAt(

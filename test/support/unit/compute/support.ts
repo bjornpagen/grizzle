@@ -211,8 +211,13 @@ export const testPg = {
 	numericOf: (precision: number, scale: number) =>
 		field({ kind: "numeric", precision, scale }, "numeric"),
 	/**
+	 * numeric of no typmod, the descriptor Type.cast converts a number into, the value's own numeric (scalar/compute/
+	 * typing.ts ownNumeric): a cast's target, never a compute suite's field.
+	 */
+	toNumeric: field({ kind: "pg", type: "numeric" }, "numeric"),
+	/**
 	 * A computed numeric at numeric's own limits (scalar/registry.ts numericOwnLimits): the type of an operand reaching every finite
-	 * value PostgreSQL's numeric holds, as a derived relation's inferred column or a Num.numeric conversion does. No
+	 * value PostgreSQL's numeric holds, as a derived relation's inferred column or a cast into numeric does. No
 	 * declaration states one, so it is an operand with no Description, never a field.
 	 */
 	computedNumeric: { sql: "numeric", column: plainColumns.numeric, scalar: numericOwnLimits },

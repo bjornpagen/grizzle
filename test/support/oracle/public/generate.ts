@@ -226,7 +226,7 @@ export type SwarmFeature = (typeof swarmFeatures)[number]
  *
  * The root's query is Query.named after its bound.
  *
- * Type.base, Num.numeric(...) or Logic.cond over a numeric variable in a head.
+ * Type.base, Type.cast(..., numeric) or Logic.cond over a numeric variable in a head.
  *
  * Such a key grouping an aggregate head.
  *

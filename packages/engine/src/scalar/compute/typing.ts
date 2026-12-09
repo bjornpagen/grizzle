@@ -86,6 +86,7 @@ import {
 	regexRefOf,
 	rosterOf,
 	rangeOf,
+	sameScalarType,
 	subsetWithin,
 	subsumes,
 	textBoundsOf,
@@ -4470,14 +4471,19 @@ class Typing<R extends Refs> {
 	 * plain type, so the node delivered is of the type the cast names. A cast that changes nothing records nothing, and
 	 * keeps every fact but where its target has a typmod, whose coercion keeps a rounding's (typmodCoercion). Each
 	 * step is defined everywhere or proved where it stands (castNode, domainCast); a conversion into a float rounds as
-	 * IEEE 754 does. A cast into a computed numeric's bound narrower than numeric's own (numeric.within) stands only
-	 * where its operand's bounds prove every value within it, since nothing rounds into it.
+	 * IEEE 754 does. A cast into numeric of no typmod is the value's own numeric, the computed numeric of the bound its
+	 * operand proves (ownNumeric), never numeric's whole range; one into a computed numeric's bound narrower than
+	 * numeric's own (numeric.within) stands only where its operand's bounds prove every value within it, since nothing
+	 * rounds into it.
 	 */
 	castTo(arg: Typed, to: ScalarType, at: SourceLoc): Typed {
 		const target = baseOf(to)
 		const from = baseOf(arg.actual)
 		if (from.carrier === "text" && target.carrier !== "text") {
 			return this.parse(arg, to, at)
+		}
+		if (sameScalarType(to, numericOwnLimits)) {
+			return this.ownNumeric(arg, at)
 		}
 		let value = arg
 		if (from.carrier !== target.carrier) {
@@ -4724,8 +4730,6 @@ class Typing<R extends Refs> {
 					`Num.minScale(${nodeText(a.node)})`
 				)
 			}
-			case "numeric":
-				return this.numeric(this.term(arg(0), here), here)
 			case "ceil":
 			case "floor":
 			case "sqrt": {
@@ -4947,13 +4951,13 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * Num.numeric: PostgreSQL's conversion of a number into numeric, `x::numeric`, a computed numeric typed by what
-	 * the conversion proves of it: a registered cast from an integer, money, an exact value or a float, defined on every
-	 * value (castNode); the binary coercion from a numeric(p, s), its typmod dropped, into its value's proved bound
-	 * (numericOf); a computed numeric itself. A text is no number: its cast into numeric is a parse, defined only on its
-	 * lexical form, which Type.cast states with its proof, so Num.numeric refuses it whatever the operand.
+	 * Type.cast of a number into numeric of no typmod, `x::numeric`: the computed numeric of what the conversion proves
+	 * of the value, the most precise type its operand states: a registered cast from an integer, money, an exact value
+	 * or a float, defined on every value (castNode); the binary coercion from a numeric(p, s), its typmod dropped, into
+	 * its value's proved bound (numericOf); a computed numeric itself. A text's cast into numeric is a parse (castTo),
+	 * and a type with no cast into numeric is refused as castTo refuses it.
 	 */
-	numeric(a: Typed, at: SourceLoc): Typed {
+	ownNumeric(a: Typed, at: SourceLoc): Typed {
 		const from = baseOf(a.actual)
 		if (isComputedNumeric(from)) {
 			return a
@@ -4962,11 +4966,11 @@ class Typing<R extends Refs> {
 			return this.castNode(a, numericOf(a.bounds), { kind: "coercion" }, at)
 		}
 		const op = castOf(from.carrier, "numeric")
-		return op === undefined || op.partial
+		return op === undefined
 			? stop(
 					"UnsupportedOperation",
 					at,
-					`Num.numeric: a conversion of a number into numeric, and ${typeLabel(from)} is no number; a text becomes one by Text.parseNumeric(x), or by Type.cast(x, T) into a type with a lexical form, under Logic.when(Text.matches(x, lexicalForm(T)), …)`
+					`cast: PostgreSQL has no cast from ${typeLabel(from)} to ${typeLabel(numericOwnLimits)} that grizzle admits`
 				)
 			: this.castNode(a, numericOwnLimits, { kind: "registered", op }, at)
 	}

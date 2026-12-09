@@ -19,8 +19,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
 import { Effect } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
-import { Logic, Num, Text } from "#compiler/public/compute.ts"
-import { domain, int8 } from "#compiler/public/fields.ts"
+import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"
+import { domain, int8, numeric } from "#compiler/public/fields.ts"
 import { key, on, relation } from "#compiler/public/schema.ts"
 import { own } from "#compiler/schema/own.ts"
 import { schemaBuilder as schema, schemaDescOf } from "#compiler/schema/schema.ts"
@@ -62,7 +62,7 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 								? checkBuilder("headroom", Account, (r: Row) => Logic.ge(Num.add(r.bal, n), n))
 								: composed === "a cast"
 									? checkBuilder("scaled", Account, (r: Row) =>
-											Logic.ge(Num.numeric(r.bal), `${n}.5`)
+											Logic.ge(Type.cast(r.bal, numeric), `${n}.5`)
 										)
 									: checkBuilder("short", Account, (r: Row) =>
 											Logic.and([Logic.le(Text.charLength(r.slug), bound), r.ne(r.kind, handle)])

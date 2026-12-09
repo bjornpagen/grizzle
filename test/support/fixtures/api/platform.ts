@@ -898,7 +898,7 @@ export const nearCap = query(Platform).rule((r) => {
 		.match(Workspace, { id: workspace, org: r.param("org", Id) })
 		.match(monthSpend, { workspace, month: r.param("month", MonthNo), spend })
 		.match(WorkspaceLimit, { workspace, month: r.param("month", MonthNo), cap })
-		.where(r.ge(Num.mul(spend, 10n), Num.mul(Num.numeric(Type.base(cap)), 9n)))
+		.where(r.ge(Num.mul(spend, 10n), Num.mul(Type.cast(Type.base(cap), numeric), 9n)))
 		.find({ workspace, spend, cap })
 })
 
@@ -1287,9 +1287,9 @@ export const prorationFor = query(Platform).rule((r) => {
 			overlap,
 			prorated: Num.round(
 				Logic.when(
-					Num.nonzero(Num.numeric(Type.base(Range.width(period, Instant)))),
+					Num.nonzero(Type.cast(Type.base(Range.width(period, Instant)), numeric)),
 					(width) =>
-						Num.div(Num.mul(Num.numeric(Type.base(monthlyPrice)), Num.numeric(overlap)), width),
+						Num.div(Num.mul(Type.cast(Type.base(monthlyPrice), numeric), Type.cast(overlap, numeric)), width),
 					0n
 				),
 				0
@@ -1330,8 +1330,8 @@ export const recognizedIn = query(Platform).rule((r) => {
 			during,
 			recognized: Num.round(
 				Logic.when(
-					Num.nonzero(Num.numeric(Type.base(Range.width(during, Instant)))),
-					(width) => Num.div(Num.mul(Num.numeric(Type.base(amount)), Num.numeric(overlap)), width),
+					Num.nonzero(Type.cast(Type.base(Range.width(during, Instant)), numeric)),
+					(width) => Num.div(Num.mul(Type.cast(Type.base(amount), numeric), Type.cast(overlap, numeric)), width),
 					0n
 				),
 				0

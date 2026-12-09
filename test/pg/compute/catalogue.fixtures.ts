@@ -60,7 +60,7 @@ const fields: { readonly [C in Gate]: TestField } = {
 
 /**
  * How a case spells an operand in SQL, which its value cannot tell: as it is; a finite numeric cast to numeric(1000, s)
- * and then its computeCore.numeric, the value at display scale s past its least scale, which only a reading of the display
+ * and then cast into numeric, the value at display scale s past its least scale, which only a reading of the display
  * scale sees; or a float zero as neg(0), -0 in PostgreSQL, which only a reading of the sign of zero sees.
  */
 type Spelling =
@@ -419,9 +419,9 @@ const spelledTerm = (name: string, f: TestField, operand: Operand): ScalarTerm =
 		case "plain":
 			return term
 		case "padded":
-			return computeCore.numeric(
+			return computeCore.cast(
 				computeCore.cast(term, testPg.numericOf(maxPaddedScale, operand.spelling.scale))
-			)
+			, testPg.toNumeric)
 		case "negative zero":
 			return computeCore.neg(term)
 	}

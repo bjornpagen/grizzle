@@ -255,6 +255,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane G-WRITE-COLD9 added the builtin json_build_array (sql/ast.ts builtinFunctions), which a refusal's DETAIL calls, which moved the record's type and no record: a committed record names only builtins its grizzle had, and none had json_build_array",
 		step: unchanged
+	},
+	{
+		pin: "83836959d23535a0e4a9340cea46a6001ba02808",
+		from: "14:68edfe5a2f983aa76b25d823812e05aaee92831de60fbd10891cb20d298344c3",
+		to: "14:f7e1676cca5e70442c747445c25ba5870f4aab4c528aba63ffd1e1a056fbc5aa",
+		change:
+			"lane R3-COMPUTE (pub-compute#6) deleted the compute function numeric, Num.numeric, for Type.cast(x, numeric): no committed record holds a compute of fn numeric, since every position the host evaluates, whose Description a record holds, refuses it (computeSpecs check false) and a position read in SQL records its SQL, so the record is unchanged",
+		step: unchanged
 	}
 ]
 

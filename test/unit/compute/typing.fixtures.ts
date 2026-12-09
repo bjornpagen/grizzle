@@ -202,7 +202,6 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 	greatest: { result: "same", args: ["same", "same"] },
 	widthBucket: { result: "integer", args: ["numeric", "numeric", "numeric", "integer"] },
 	minScale: { result: "integer", args: ["numeric"] },
-	numeric: { result: "numeric", args: ["integer"] },
 	lower: { result: "integer", args: ["range"] },
 	upper: { result: "integer", args: ["range"] },
 	width: { result: "integer", args: ["range"] },

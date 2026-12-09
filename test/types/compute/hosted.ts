@@ -31,7 +31,6 @@ const computeFunctions = [
 	"power",
 	"sqrt",
 	"minScale",
-	"numeric",
 	"cosineDistance",
 	"abs"
 ] as const satisfies ReadonlyArray<ComputeFn>
@@ -128,7 +127,6 @@ const termOf: {
 		term: (a) => `Logic.when(Num.isFinite(${a}), (k) => Num.minScale(k), 0)`,
 		stored: "int4"
 	},
-	numeric: { family: "int", term: (a) => `Num.numeric(${a})`, stored: "numeric(10, 2)" },
 	cosineDistance: {
 		family: "vec",
 		term: (a) => `Distance.cosine(${a}, ${a})`,
@@ -163,7 +161,7 @@ export const hostedBoxItems: Arr.NonEmptyReadonlyArray<HostedCase> = [
 ]
 
 const hostedRefusal: Refused =
-	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function"
+	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, cosineDistance, textMatches, textRank or textRankCd, and call no declared function"
 
 /**
  * The roster's verdict on a cell: refused where the host evaluates the position and computeSpecs marks the function,

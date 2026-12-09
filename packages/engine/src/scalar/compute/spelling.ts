@@ -26,7 +26,6 @@ export const spelling = {
 	sqrt: "Num.sqrt",
 	widthBucket: "Num.widthBucket",
 	minScale: "Num.minScale",
-	numeric: "Num.numeric",
 	floatBits: "Num.floatBits",
 	nonzero: "Num.nonzero",
 	nonnegative: "Num.nonnegative",

@@ -409,15 +409,15 @@ const compare = (r: RuleValue, op: CompareOp, left: unknown, right: unknown): un
 
 /**
  * A padding through the catalogue's admission cores: Logic.when(Num.within(v, low, high), (v) =>
- * Num.numeric(Type.cast(v, numeric(1000, scale))), Num.numeric(v)).
+ * Type.cast(Type.cast(v, numeric(1000, scale)), numeric)), Type.cast(v, numeric)).
  */
 const paddingTerm = (p: Padding, term: (v: Var) => unknown): unknown => {
 	const type = p.arg.field.type
 	const [low, high] = paddingBounds(type)
 	return computeCore.when(
 		computeCore.within(term(p.arg), hostValue(low, type), hostValue(high, type)),
-		(v: unknown) => computeCore.numeric(computeCore.cast(v, numeric(1000, p.scale))),
-		computeCore.numeric(term(p.arg))
+		(v: unknown) => computeCore.cast(computeCore.cast(v, numeric(1000, p.scale)), numeric),
+		computeCore.cast(term(p.arg), numeric)
 	)
 }
 
@@ -431,7 +431,7 @@ const computedTerm = (r: RuleValue, t: ComputedTerm, term: (v: Var) => unknown):
 		case "base":
 			return computeCore.base(term(t.arg))
 		case "cast numeric":
-			return computeCore.numeric(term(t.arg))
+			return computeCore.cast(term(t.arg), numeric)
 		case "cond":
 			return computeCore.cond(
 				compare(r, t.op, term(t.arg), hostValue(t.than, t.arg.field.type)),

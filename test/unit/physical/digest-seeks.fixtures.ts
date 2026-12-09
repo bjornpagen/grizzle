@@ -1,8 +1,8 @@
 /** What digest-seeks.test.ts reads: its space, each case's schema and program, and its installation. */
 
 import { boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
-import { Crypto, Num, Text } from "#compiler/public/compute.ts"
-import { generated, sha256, int4 } from "#compiler/public/fields.ts"
+import { Crypto, Text, Type } from "#compiler/public/compute.ts"
+import { generated, sha256, int4, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -436,7 +436,7 @@ export const installAttachedCase = (c: AttachedCase) => {
 							: r.match(U, { k: head.p, g: 0, m: g, t: value })
 					const held = c.text === "a keyed match's text" ? matched.match(S, { s: 1, u }) : matched
 					return (c.beside === "alone" ? held : held.match(O, { o, n: g })).find({
-						v: Num.numeric(g),
+						v: Type.cast(g, numeric),
 						c: r.count()
 					})
 				}),

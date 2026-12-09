@@ -92,7 +92,7 @@ const operand = (o: Operand<ParentColumn>): string => {
 const padding = (p: Padding): string => {
 	const v = variable(p.arg)
 	const [low, high] = paddingBounds(p.arg.field.type)
-	return `Logic.when(Num.within(${v}, ${literal(low)}, ${literal(high)}), (${v}) => Num.numeric(Type.cast(${v}, numeric(1000, ${p.scale}))), Num.numeric(${v}))`
+	return `Logic.when(Num.within(${v}, ${literal(low)}, ${literal(high)}), (${v}) => Type.cast(Type.cast(${v}, numeric(1000, ${p.scale})), numeric), Type.cast(${v}, numeric))`
 }
 
 const argTerm = (a: ArgTerm): string => (a.kind === "var" ? variable(a.var) : padding(a.padding))
@@ -102,7 +102,7 @@ const computed = (t: ComputedTerm): string => {
 		case "base":
 			return `Type.base(${variable(t.arg)})`
 		case "cast numeric":
-			return `Num.numeric(${variable(t.arg)})`
+			return `Type.cast(${variable(t.arg)}, numeric)`
 		case "cond":
 			return `Logic.cond(r.${t.op}(${variable(t.arg)}, ${literal(t.than)}), ${variable(t.arg)}, ${literal(t.otherwise)})`
 		case "padded":

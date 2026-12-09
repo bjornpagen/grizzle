@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { type Fixture, fill, settle } from "#bench/query/support/kit.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
-import { float8, int4, int8 } from "#compiler/public/fields.ts"
+import { float8, int4, int8, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -147,12 +147,12 @@ export const discretePercentiles = query(Lab).rule((r) => {
 	const { student, n } = v(perStudent, "perStudent")
 	const half = v(scoreOrdinals, "half")
 	const quarter = v(scoreOrdinals, "quarter")
-	const at = (p: number) => Num.ceil(Num.numeric(Num.mul(f8(p), Type.cast(n, float8))))
+	const at = (p: number) => Num.ceil(Type.cast(Num.mul(f8(p), Type.cast(n, float8)), numeric))
 	return r
 		.match(perStudent, { student, n })
 		.match(scoreOrdinals, { student, score: half.score, ord: half.ord })
 		.match(scoreOrdinals, { student, score: quarter.score, ord: quarter.ord })
-		.where(r.eq(Num.numeric(half.ord), at(0.5)), r.eq(Num.numeric(quarter.ord), at(0.25)))
+		.where(r.eq(Type.cast(half.ord, numeric), at(0.5)), r.eq(Type.cast(quarter.ord, numeric), at(0.25)))
 		.find({ student, median: half.score, lowerQuartile: quarter.score })
 })
 
@@ -181,11 +181,11 @@ export const roomPercentile = (p: number) =>
 	query(Lab).rule((r) => {
 		const { room, n } = v(perRoom, "perRoom")
 		const o = v(roomOrdinals, "roomOrdinals")
-		const at = Num.ceil(Num.numeric(Num.mul(f8(p), Type.cast(n, float8))))
+		const at = Num.ceil(Type.cast(Num.mul(f8(p), Type.cast(n, float8)), numeric))
 		return r
 			.match(perRoom, { room, n })
 			.match(roomOrdinals, { room, score: o.score, ord: o.ord })
-			.where(r.eq(Num.numeric(o.ord), at))
+			.where(r.eq(Type.cast(o.ord, numeric), at))
 			.find({ room, value: o.score })
 	})
 
@@ -197,14 +197,14 @@ export const continuousMedian = query(Lab).rule((r) => {
 	const h = Num.mul(f8(0.5), Type.cast(Num.sub(n, 1n), float8))
 	const position = (fn: "floor" | "ceil") =>
 		fn === "floor"
-			? Num.floor(Num.numeric(Num.add(f8(1), h)))
-			: Num.ceil(Num.numeric(Num.add(f8(1), h)))
-	const frac = Num.sub(h, Type.cast(Num.floor(Num.numeric(h)), float8))
+			? Num.floor(Type.cast(Num.add(f8(1), h), numeric))
+			: Num.ceil(Type.cast(Num.add(f8(1), h), numeric))
+	const frac = Num.sub(h, Type.cast(Num.floor(Type.cast(h, numeric)), float8))
 	return r
 		.match(perStudent, { student, n })
 		.match(scoreOrdinals, { student, score: a.score, ord: a.ord })
 		.match(scoreOrdinals, { student, score: b.score, ord: b.ord })
-		.where(r.eq(Num.numeric(a.ord), position("floor")), r.eq(Num.numeric(b.ord), position("ceil")))
+		.where(r.eq(Type.cast(a.ord, numeric), position("floor")), r.eq(Type.cast(b.ord, numeric), position("ceil")))
 		.find({
 			student,
 			median: Num.add(a.score, Num.mul(frac, Num.sub(b.score, a.score)))

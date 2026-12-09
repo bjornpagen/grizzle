@@ -200,7 +200,7 @@ type HasFact<S extends SqlTag, V, FX extends Facts, LX, K extends keyof Facts> =
  * The facts a unary operation carries of its operand, of SQL type S, host type V, facts FX and, a constant, value type
  * LX: each fact of K, the ones the operation preserves, that the operand has (HasFact), a constant's value's among
  * them, as compilation's facts of a term hold its type's and a constant's value's and an operation keeps those it
- * preserves (typing.ts negationFacts, keptFacts, restate). A negation, a cast, Num.numeric and Type.base each state
+ * preserves (typing.ts negationFacts, keptFacts, restate). A negation, a cast and Type.base each state
  * their K, and carry their operand's facts by this rule alone.
  */
 type Carried<S extends SqlTag, V, FX extends Facts, LX, K extends keyof Facts> = Facts & {
@@ -556,7 +556,10 @@ export interface TypeApi {
 	>
 	/**
 	 * Re-enters a domain, or converts, through a cast PostgreSQL checks; a violation is a typed execution failure.
-	 * The numeric family and money convert among themselves where PostgreSQL has a cast; any other base
+	 * The numeric family and money convert among themselves where PostgreSQL has a cast, `x::numeric` into numeric of no
+	 * typmod among them, the one conversion of a number into numeric: its result is the computed numeric of the bound the
+	 * value proves (typing.ts castTo), a numeric(p, s)'s typmod dropped, every other number exactly but a float, which
+	 * float4_numeric and float8_numeric write with FLT_DIG or DBL_DIG significant digits, NaN and the infinities kept; any other base
 	 * casts only into a domain or refinement over itself: its domain D over the same base. The result is of the
 	 * target's domain, and delivers its values H, its language; it has the facts the cast keeps of its operand
 	 * (CastKept) and those the target's domain declares (DeclaredOf), as compilation's domain cast adds them (typing.ts
@@ -615,35 +618,6 @@ export interface TypeApi {
  * The Num namespace: arithmetic, rounding and the numeric functions over the numeric family, and the guards over it.
  */
 export interface NumApi {
-	/**
-	 * The numeric of a value: PostgreSQL's conversion into numeric, `x::numeric`, of an integer, money, an exact value,
-	 * a numeric or a float. Its result is a computed numeric, the type no field has, whose bound the value's gives
-	 * (ir/scalar.ts NumericBound): a numeric(p, s) its typmod dropped, every other value exactly but a float, which
-	 * float4_numeric and float8_numeric write with FLT_DIG or DBL_DIG significant digits, NaN and the infinities kept.
-	 * It carries the value's facts, a constant's value's among them (Carried), as compilation keeps them (typing.ts
-	 * numeric): every one of a conversion that moves no value, and a float's but nonzero, a rounding's, as a cast keeps
-	 * them (keptFacts).
-	 */
-	numeric<A extends TermBase | FirstValue, X, PA, OA, S extends NumericSql, FX extends Facts, LX>(
-		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX> & Literal<LX>
-	): Admitted<
-		TakesFirst<A, NumericSql>,
-		Term<
-			Numeric,
-			PA,
-			UnhostedOrigin<OA>,
-			"numeric",
-			Numeric,
-			Carried<
-				S,
-				ValueOfTerm<A>,
-				FX,
-				LX,
-				[S] extends [FloatSql] ? Exclude<keyof Facts, "nonzero"> : keyof Facts
-			>
-		>
-	>
-
 	/**
 	 * Arithmetic on domain values yields the base type. Integer and money arithmetic is exact: an exact integer,
 	 * delivered as bigint, and exact money, which never overflow; float arithmetic is IEEE 754.

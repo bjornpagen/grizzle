@@ -1034,8 +1034,8 @@ and no fix line follows it.
   a typmod it does not state, which rounds its value. No key holds a `numeric`, which has no byte bound: key by
   `numeric(p, s)`, whose precision bounds it. A sum, a mean or an operation's
   numeric result carries the digits its computation proves, and one past 131,072 integer digits is `ResourceBound`,
-  but over a `numeric` operand, where PostgreSQL's own limit refuses a value past it (22003). Convert an integer, money or a float to numeric with `Num.numeric(x)`, never a cast to
-  a typmod you do not mean.
+  but over a `numeric` operand, where PostgreSQL's own limit refuses a value past it (22003). Convert an integer, money or a float to numeric with `Type.cast(x, g.numeric)`, the computed numeric of the
+  bound the value proves, never a cast to a typmod you do not mean.
 - Parse an `xs:decimal` text with `Text.parseNumeric(x)`, the exact numeric of any digits, never a cast into the
   widest `numeric(p, s)` with a lexical form, whose form ends at 256 integer and 255 fraction digits. Its text is
   `numericText` within `numericTextMaxBytes` (16,384) bytes: type it `str.bytes(16384, str.regex(numericText.source))`, or

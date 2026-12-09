@@ -89,7 +89,7 @@ import { at, nonEmptyList } from "#test/support/oracle/pick.ts"
  * operand carriers in scope, and a choice with nothing to choose from degrading to a column, so every sketch resolves
  * and shrinking keeps it valid.
  *
- * A `pad` is a numeric padded in PostgreSQL: cast to numeric(1000, s), then its Num.numeric, a value at display scale
+ * A `pad` is a numeric padded in PostgreSQL: cast to numeric(1000, s), then into numeric, a value at display scale
  * s (domain.ts numericPaddings), which only a reading of the display scale could tell from the value; the term every
  * merge, key and reading must see as its value alone.
  */
@@ -263,6 +263,9 @@ const unaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<ComputeFn>>>> = {
 /** The operations that take no scale argument, which is every binary operation. */
 type UnscaledComputeFn = Exclude<ComputeFn, ScaledComputeFn>
 
+/** numeric of no typmod, a number's conversion into numeric, its own numeric (scalar/compute/typing.ts ownNumeric). */
+const toNumeric: FieldDesc = { kind: "pg", type: "numeric" }
+
 /**
  * Each carrier's binary operations, picked cyclically by a drawn index (pick.ts at). numeric's remainder, numeric_mod,
  * holds two places of its list, so a kept tape's index draws the operation it was kept for.
@@ -313,8 +316,8 @@ const castTargets: ReadonlyMap<Carrier, ReadonlyArray<Carrier>> = (() => {
 /**
  * The numeric cast targets: typmods that round, keep and overflow the generated values, wide and narrow
  * (numeric(1,0) overflows 10, numeric(38,10) holds every finite generated value), and numeric(1,3), whose scale lies
- * above its precision, so its values lie below 10^-2 and its integer digits are negative. Num.numeric, the numeric
- * of a value, is a conversion and no target: a cast term draws it beside them.
+ * above its precision, so its values lie below 10^-2 and its integer digits are negative. numeric of no typmod, the
+ * value's own numeric, is a conversion and no typmod: a cast term draws it beside them (toNumeric).
  */
 const numericTargets: ReadonlyArray<FieldDesc> = [
 	{ kind: "numeric", precision: 5, scale: 2 },
@@ -721,7 +724,7 @@ const resolveTerm = (
 				(want === undefined || meets(numericOwnLimits, want))
 			if (converts && s.target % (usable.length + 1) === usable.length) {
 				return {
-					desc: { kind: "compute", fn: "numeric", args: [arg.desc] },
+					desc: { kind: "cast", to: toNumeric, arg: arg.desc },
 					type: numericOwnLimits,
 					free: false
 				}
@@ -769,9 +772,9 @@ const resolveTerm = (
 					guard,
 					subject: arg.desc,
 					proved: {
-						kind: "compute",
-						fn: "numeric",
-						args: [{ kind: "cast", to: padded, arg: guardedExpr(guard, arg.desc) }]
+						kind: "cast",
+						to: toNumeric,
+						arg: { kind: "cast", to: padded, arg: guardedExpr(guard, arg.desc) }
 					},
 					otherwise: arg.desc
 				},

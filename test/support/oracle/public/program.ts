@@ -353,9 +353,9 @@ export type AggregateFn = (typeof aggregateFns)[number]
 
 /**
  * The padding of one numeric variable (int4, int8, numeric, numeric(5,2) or Tick) at display scale `scale`, past the
- * least scale of every value the variable holds: within paddingBounds, Num.numeric(Type.cast(v,
- * numeric(1000, scale))), its value at that display scale, which only a reading of the display scale tells from the
- * variable; elsewhere Num.numeric(v), since a typmod's cast is defined only where the value fits, which the guard
+ * least scale of every value the variable holds: within paddingBounds, Type.cast(Type.cast(v,
+ * numeric(1000, scale)), numeric), its value at that display scale, which only a reading of the display scale tells
+ * from the variable; elsewhere Type.cast(v, numeric), since a typmod's cast is defined only where the value fits, which the guard
  * Num.within(v, low, high) proves.
  */
 export interface Padding {
@@ -396,7 +396,7 @@ export type ArgTerm =
 
 /**
  * A scalar term over one numeric variable (int4, int8, numeric, numeric(5,2) or Tick): Type.base(v), a domain's
- * base value and identity elsewhere; Num.numeric(v); Logic.cond(r.<op>(v, than), v, otherwise); a
+ * base value and identity elsewhere; Type.cast(v, numeric); Logic.cond(r.<op>(v, than), v, otherwise); a
  * padding; or one of the readings PostgreSQL defines over a numeric's display scale (registry.ts "displayScale"), each
  * a computed numeric, over a wide numeric variable or a padding: Num.div(a, divisor), a quotient by a nonzero literal;
  * the square root of a nonnegative value, Logic.when(Num.nonnegative(a), (a) => Num.sqrt(a), unguarded); and

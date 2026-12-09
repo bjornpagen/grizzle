@@ -60,7 +60,6 @@ export const Num: NumApi = Object.freeze<NumApi>({
 	sqrt: (a) => C.sqrt(a),
 	widthBucket: (x, low, high, count) => C.widthBucket(x, low, high, count),
 	minScale: (a) => C.minScale(a),
-	numeric: (a) => C.numeric(a),
 	floatBits: (x) => C.floatBits(x),
 	nonzero: (x) => C.nonzero(x),
 	nonnegative: (x) => C.nonnegative(x),
