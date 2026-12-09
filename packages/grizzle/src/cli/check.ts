@@ -2,7 +2,7 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import {
 	Array as Arr,
 	Effect,
-	FileSystem,
+	type FileSystem,
 	Option,
 	Order,
 	Path,
@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { matchesFile, readText } from "#adapter/boundary/files.ts"
 import type { ServedEntry } from "#adapter/served/compile.ts"
-import { type CliError, cliError, MigrationsUnread, TreeUnread } from "#cli/errors.ts"
+import { type CliError, cliError, TreeUnread } from "#cli/errors.ts"
 import {
 	type CheckFinding,
 	checkCommitted,
@@ -21,7 +21,15 @@ import {
 	type PlainKind,
 	type SchemaCheck
 } from "#cli/files-check.ts"
-import { type LoginFileKind, loginFileKinds, loginFiles, visibleEntries } from "#cli/files.ts"
+import {
+	listMigrations,
+	type LoginFileKind,
+	loginFileKinds,
+	loginFiles,
+	type MigrationsListing,
+	type SchemaDirectory,
+	schemaDirectory
+} from "#cli/files.ts"
 import { eachServedFile, keptSchemaDraft, loginText } from "#cli/generate.ts"
 import {
 	type CompiledSchema,
@@ -175,11 +183,12 @@ const extraFindings = (
  */
 const checkSchema = Effect.fn("checkSchema")(function* (
 	schema: ConfiguredSchema,
+	directory: SchemaDirectory,
 	compiled: CompiledSchema,
 	cwd: string,
 	phases: Phases
 ): Effect.fn.Return<SchemaCheck, never, FileSystem.FileSystem | Path.Path> {
-	const committed = yield* checkCommitted(schema, cwd)
+	const committed = yield* checkCommitted(schema, directory, cwd)
 	const snapshot = Option.map(committed.committed, (c) => c.snapshot)
 	const draft = Option.isSome(snapshot)
 		? yield* Effect.result(keptSchemaDraft(compiled, snapshot.value, [], noDeclarations, phases))
@@ -301,30 +310,23 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 })
 
 /**
- * The migrations directory's entries that are no configured installation's, each a finding of its own: removing an
- * installation is deleting its directory (and uninstalling it), and a schema renamed in code leaves its old directory,
- * whose loss its new name's first draft decided. migrate, drift, roles, uninstall and names read the installations
- * from the directory alone (committed.ts committedInstallations), so this is where the directory is held to the
- * configuration.
+ * The migrations directory's entries, as its listing found them (files.ts listMigrations), that are no configured
+ * installation's, each a finding of its own: removing an installation is deleting its directory (and uninstalling it),
+ * and a schema renamed in code leaves its old directory, whose loss its new name's first draft decided. migrate, drift,
+ * roles, uninstall and names read the installations from the directory alone (committed.ts committedInstallations), so
+ * this is where the directory is held to the configuration.
  */
-const strayInstallations = Effect.fn("strayInstallations")(function* (
+const strayInstallations = (
 	config: LoadedConfig,
-	cwd: string
-): Effect.fn.Return<ReadonlyArray<SchemaCheck>, CliError, FileSystem.FileSystem | Path.Path> {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const unread = (cause: Error) =>
-		cliError(new MigrationsUnread({ directory: config.migrations, cause }))
-	if (!(yield* Effect.mapError(fs.exists(config.migrations), unread))) {
-		return []
-	}
+	listing: MigrationsListing,
+	cwd: string,
+	path: Path.Path
+): ReadonlyArray<SchemaCheck> => {
 	const configured = new Set(Arr.map(config.schemas, (s) => s.ident))
-	const entries = yield* Effect.mapError(visibleEntries(fs, config.migrations), unread)
-	return Arr.flatMap(entries, (name): ReadonlyArray<SchemaCheck> => {
+	return Arr.flatMap(listing, ({ name, path: directory }): ReadonlyArray<SchemaCheck> => {
 		if (configured.has(name)) {
 			return []
 		}
-		const directory = path.join(config.migrations, name)
 		const stray = { declared: name, root: name, ident: name, directory }
 		return [
 			{
@@ -342,34 +344,33 @@ const strayInstallations = Effect.fn("strayInstallations")(function* (
 			}
 		]
 	})
-})
+}
 
 /**
- * Every configured schema's findings, in configured order, each schema compiled first (installations.ts
- * compileSchema): a schema or login that does not compile is the configuration's refusal; then each directory of the
- * migrations directory that is no configured installation's (strayInstallations). Each schema's check is a phase
- * reported to `phases` (`schema`), its compile and its draft phases inside it.
+ * Every configured schema's findings, in configured order, over the migrations directory listed once as the check
+ * starts (files.ts listMigrations), each schema compiled first (installations.ts compileSchema): a schema or login that
+ * does not compile is the configuration's refusal; then each entry of the migrations directory that is no configured
+ * installation's (strayInstallations). Each schema's check is a phase reported to `phases` (`schema`), its compile and
+ * its draft phases inside it.
  */
-export const check = (
+export const check = Effect.fn("check")(function* (
 	config: LoadedConfig,
 	cwd: string,
 	phases: Phases
-): Effect.Effect<ReadonlyArray<SchemaCheck>, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.zipWith(
-		Effect.forEach(config.schemas, (schema) =>
-			phasedEffect(
-				phases,
-				{ name: "schema", of: [schema.declared] },
-				Effect.flatMap(
-					Effect.suspend(() =>
-						Effect.fromResult(
-							phased(phases, { name: "build", of: [] }, () => compileSchema(schema))
-						)
-					),
-					(compiled) => checkSchema(schema, compiled, cwd, phases)
-				)
+): Effect.fn.Return<ReadonlyArray<SchemaCheck>, CliError, FileSystem.FileSystem | Path.Path> {
+	const path = yield* Path.Path
+	const listing = yield* listMigrations(config.migrations)
+	const checks = yield* Effect.forEach(config.schemas, (schema) =>
+		phasedEffect(
+			phases,
+			{ name: "schema", of: [schema.declared] },
+			Effect.flatMap(
+				Effect.suspend(() =>
+					Effect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema)))
+				),
+				(compiled) => checkSchema(schema, schemaDirectory(listing, schema), compiled, cwd, phases)
 			)
-		),
-		strayInstallations(config, cwd),
-		(checks, strays) => [...checks, ...strays]
+		)
 	)
+	return [...checks, ...strayInstallations(config, listing, cwd, path)]
+})

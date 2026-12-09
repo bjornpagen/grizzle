@@ -10,7 +10,13 @@ import {
 	type Installation
 } from "#cli/committed.ts"
 import type { CliError } from "#cli/errors.ts"
-import { type LoginPaths, noLoginPaths, readSchemaTree, type SchemaTree } from "#cli/files.ts"
+import {
+	type LoginPaths,
+	noLoginPaths,
+	readSchemaTree,
+	type SchemaDirectory,
+	type SchemaTree
+} from "#cli/files.ts"
 import { refusalText } from "#cli/refusals.ts"
 import type { RecordedFormat } from "#compiler/plan/common.ts"
 import {
@@ -157,17 +163,19 @@ export const finding = (
 ): CheckFinding => ({ schema: schema.declared, kind, where, problem, fix: refusalText[kind].fix })
 
 /**
- * One schema's committed files checked, compiling nothing: the folder's chain faults first, its name, then its
+ * One schema's committed files checked, its directory as the migrations directory's listing found it (files.ts
+ * schemaDirectory), compiling nothing: the folder's chain faults first, its name, then its
  * meta.json or its link; each statement that controls the transaction, each misplaced no-transaction marker and each
  * marker left to resolve; each loss left undecided; and a chain that does not end at snapshot.json. A custom migration
  * drafts nothing, so it records no decisions.
  */
 export const checkCommitted = Effect.fn("checkCommitted")(function* (
 	schema: Installation,
+	directory: SchemaDirectory,
 	cwd: string
 ): Effect.fn.Return<CommittedCheck, never, FileSystem.FileSystem | Path.Path> {
 	const paths = yield* Path.Path
-	const read = yield* Effect.result(readSchemaTree(schema.declared, schema.directory))
+	const read = yield* Effect.result(readSchemaTree(schema.declared, directory))
 	if (Result.isFailure(read)) {
 		return {
 			findings: [

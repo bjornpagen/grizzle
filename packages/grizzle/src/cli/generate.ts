@@ -30,18 +30,20 @@ import {
 	commitFolder,
 	commitLoginFiles,
 	commitSnapshotFiles,
+	listMigrations,
 	type LoginFileKind,
 	loginFileKinds,
 	loginFiles,
 	type LoginPaths,
+	type MigrationsListing,
 	readSchemaTree,
+	schemaDirectory,
 	type Staging,
 	stageFolder,
 	stageLoginFile,
 	stageSnapshotFiles,
 	stagingArea,
-	unsplitWithin,
-	visibleEntries
+	unsplitWithin
 } from "#cli/files.ts"
 import {
 	type CompiledSchema,
@@ -1320,8 +1322,11 @@ type NextTimestamp = Result.Result<FolderTimestamp, CompileError>
  * next folder takes (NextTimestamp), and the paths of its login files. The committed folders' texts are read to hold
  * the chain to the snapshot and held no longer than that.
  */
-const committedState = Effect.fn("committedState")(function* (schema: ConfiguredSchema) {
-	const tree = yield* readSchemaTree(schema.declared, schema.directory)
+const committedState = Effect.fn("committedState")(function* (
+	schema: ConfiguredSchema,
+	listing: MigrationsListing
+) {
+	const tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))
 	const committed = yield* committedSnapshot(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
 	const next: NextTimestamp = nextTimestamp(chain.timestamps)
@@ -1329,16 +1334,19 @@ const committedState = Effect.fn("committedState")(function* (schema: Configured
 })
 
 /**
- * One schema's draft, every file of it staged as it is made in a staging area of the scope's (files.ts stagingArea),
- * made once the schema's directory is read, so a directory the reading refuses is refused as it is (StagedDraft);
- * nothing is put in place.
+ * One schema's draft over the run's listing of the migrations directory (files.ts listMigrations) and the schemas a
+ * first draft abandons (abandonedSchemas), every file of it staged as it is made in a staging area of the scope's
+ * (files.ts stagingArea), made once the schema's directory is read, so a directory the reading refuses is refused as it
+ * is (StagedDraft); nothing is put in place.
  */
 const draftFor = Effect.fn("draftFor")(function* (
 	config: LoadedConfig,
 	schema: ConfiguredSchema,
-	options: GenerateOptions
+	options: GenerateOptions,
+	listing: MigrationsListing,
+	abandoned: ReadonlyArray<AbandonedSchema>
 ): Effect.fn.Return<StagedDraft, CliError, FileSystem.FileSystem | Path.Path | Scope.Scope> {
-	const { committed, next, logins } = yield* committedState(schema)
+	const { committed, next, logins } = yield* committedState(schema, listing)
 	const staging = yield* stagingArea(schema.declared, schema.directory, config.migrations)
 	const previous = committed.snapshot
 	const mode = options.mode
@@ -1368,7 +1376,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 		plannedSchema(
 			compiled,
 			previous,
-			isEmptySnapshot(previous) ? yield* abandonedSchemas(config) : [],
+			isEmptySnapshot(previous) ? abandoned : [],
 			options.declared,
 			options.phases
 		),
@@ -1406,14 +1414,16 @@ const draftFor = Effect.fn("draftFor")(function* (
 })
 
 /**
- * The schemas a schema's first draft abandons: each visible directory of the migrations directory (files.ts
- * visibleEntries), holding a snapshot.json, of a schema the configuration no longer lists. A schema renamed in code is a new PostgreSQL schema, which the draft
- * creates empty, and the old one is never migrated again; only the reviewer knows which was meant, so the draft starts
- * the schema under the loss of their rows, a decision the reviewer makes (diff/plan.ts Loss).
+ * The schemas a schema's first draft abandons: each directory of the migrations directory as its listing found it
+ * (files.ts listMigrations), holding a snapshot.json, of a schema the configuration no longer lists. A schema renamed
+ * in code is a new PostgreSQL schema, which the draft creates empty, and the old one is never migrated again; only the
+ * reviewer knows which was meant, so the draft starts the schema under the loss of their rows, a decision the reviewer
+ * makes (diff/plan.ts Loss). The run reads them once, for every schema's first draft (generateMigrations).
  */
 const abandonedSchemas = Effect.fn("abandonedSchemas")(
 	function* (
-		config: LoadedConfig
+		config: LoadedConfig,
+		listing: MigrationsListing
 	): Effect.fn.Return<
 		ReadonlyArray<AbandonedSchema>,
 		PlatformError.PlatformError,
@@ -1421,16 +1431,18 @@ const abandonedSchemas = Effect.fn("abandonedSchemas")(
 	> {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		if (!(yield* fs.exists(config.migrations))) {
-			return []
-		}
 		const configured = new Set(Arr.map(config.schemas, (s) => s.ident))
 		const abandoned: Array<AbandonedSchema> = []
-		for (const name of yield* visibleEntries(fs, config.migrations)) {
-			const directory = path.join(config.migrations, name)
-			const candidate = !configured.has(name) && (yield* fs.stat(directory)).type === "Directory"
-			if (candidate && (yield* fs.exists(path.join(directory, snapshotFileName)))) {
-				abandoned.push({ schema: name, directory: path.relative(config.directory, directory) })
+		for (const entry of listing) {
+			if (
+				entry.kind === "directory" &&
+				!configured.has(entry.name) &&
+				(yield* fs.exists(path.join(entry.path, snapshotFileName)))
+			) {
+				abandoned.push({
+					schema: entry.name,
+					directory: path.relative(config.directory, entry.path)
+				})
 			}
 		}
 		return abandoned
@@ -1498,9 +1510,11 @@ const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 })
 
 /**
- * Every selected schema drafted, each in a staging area of its own (files.ts stagingArea), each file staged as its text
- * is made, then every draft put in place, schema by schema, once every one has drafted: a schema the compiler refuses
- * leaves no file of any schema in place, and the staging areas are removed as the command ends, whatever it did.
+ * Every selected schema drafted, over the migrations directory listed once as the run starts (files.ts listMigrations)
+ * and the schemas a first draft abandons read once off that listing (abandonedSchemas), each in a staging area of its
+ * own (files.ts stagingArea), each file staged as its text is made, then every draft put in place, schema by schema,
+ * once every one has drafted: a schema the compiler refuses leaves no file of any schema in place, and the staging
+ * areas are removed as the command ends, whatever it did.
  */
 export const generateMigrations = Effect.fn("generate")(function* (
 	config: LoadedConfig,
@@ -1511,6 +1525,8 @@ export const generateMigrations = Effect.fn("generate")(function* (
 	FileSystem.FileSystem | Path.Path
 > {
 	const schemas = yield* Effect.fromResult(selectSchemas(config, options))
+	const listing = yield* listMigrations(config.migrations)
+	const abandoned = yield* abandonedSchemas(config, listing)
 	return yield* Effect.scoped(
 		Effect.gen(function* () {
 			const drafts: Array<StagedDraft> = []
@@ -1518,7 +1534,7 @@ export const generateMigrations = Effect.fn("generate")(function* (
 				const draft = yield* phasedEffect(
 					options.phases,
 					{ name: "schema", of: [s.declared] },
-					draftFor(config, s, options)
+					draftFor(config, s, options, listing, abandoned)
 				)
 				drafts.push(draft)
 			}

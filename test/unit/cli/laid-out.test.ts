@@ -305,7 +305,11 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						const bytes = (yield* fs.stat(path.join(directory, entry))).size
 						assert.ok(Number(bytes) <= x.bound, `${entry} holds ${bytes} bytes, past ${x.bound}`)
 					}
-					const tree = yield* readSchemaTree("s", directory)
+					const tree = yield* readSchemaTree("s", {
+						kind: "directory",
+						name: path.basename(directory),
+						path: directory
+					})
 					const snapshotFiles = Option.getOrThrow(tree.snapshotFiles)
 					assert.equal(
 						joined(snapshotFiles.manifest),

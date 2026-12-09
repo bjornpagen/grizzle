@@ -8,7 +8,7 @@
  * does a second folder drafted on the committed chain, a draft of the source's next version or a custom folder, the
  * chain's one folder named as drafted or renamed to a second a clock once wrote, as a chain the command line named by
  * its clock before holds it. One project's migrations directory may hold a hidden directory with a snapshot.json, which
- * no command reads (cli/files.ts visibleEntries), where a visible one would be an abandoned schema's.
+ * no command reads (cli/files.ts listMigrations), where a visible one would be an abandoned schema's.
  *
  * Oracle: the two runs agree with each other on every byte of every file under the migrations directory, and each
  * newest folder's timestamp is the documented rule's (cli/timestamp.ts nextTimestamp): the epoch, 19700101000000, for
@@ -61,10 +61,10 @@ export const oneSourceDraftedTwiceFromNothingAndOnItsCommittedChainByTwoProcesse
 				why: "The clock put back in nextTimestamp, as before DRAFTDET: a folder is the current UTC second or the second after its chain's last, whichever is later, so two drafts of one source at two times are named apart."
 			},
 			{
-				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\tfor (const name of yield* visibleEntries(fs, config.migrations)) {",
-				replacement: "\t\tfor (const name of yield* fs.readDirectory(config.migrations)) {",
-				why: "A schema's first draft lists the migrations directory's hidden entries too, as before DRAFTDET: a hidden directory holding a snapshot.json is an abandoned schema, and the draft beside it starts under the loss of its rows."
+				file: "packages/grizzle/src/cli/files.ts",
+				original: "\t\tconst names = yield* visibleEntries(fs, migrations)",
+				replacement: "\t\tconst names = yield* fs.readDirectory(migrations)",
+				why: "The migrations directory's listing holds its hidden entries too, as before DRAFTDET: a hidden directory holding a snapshot.json is an abandoned schema, and a first draft beside it starts under the loss of its rows."
 			}
 		]
 	})

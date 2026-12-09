@@ -96,9 +96,9 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
 				original:
-					"\tconst tree = yield* readSchemaTree(schema.declared, schema.directory)\n\tconst committed",
+					"\tconst tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))\n\tconst committed",
 				replacement:
-					'\tconst tree = yield* readSchemaTree(schema.declared, schema.directory)\n\tconst stray = yield* FileSystem.FileSystem\n\tyield* Effect.ignore(stray.readFileString(process.getBuiltinModule("node:path").join(process.getBuiltinModule("node:os").homedir(), ".grizzlerc")))\n\tconst committed',
+					'\tconst tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))\n\tconst stray = yield* FileSystem.FileSystem\n\tyield* Effect.ignore(stray.readFileString(process.getBuiltinModule("node:path").join(process.getBuiltinModule("node:os").homedir(), ".grizzlerc")))\n\tconst committed',
 				why: "generate reads a file outside the roster, a stray ~/.grizzlerc, which no key names."
 			},
 			{

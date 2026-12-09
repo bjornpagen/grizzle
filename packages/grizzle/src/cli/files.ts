@@ -22,6 +22,7 @@ import {
 	FolderExists,
 	FolderUnwritten,
 	cliError,
+	MigrationsUnread,
 	ServedUnwritten,
 	SnapshotUnwritten,
 	TreeRefused,
@@ -175,6 +176,74 @@ const entryType = (
 ): Effect.Effect<FileSystem.File.Type, PlatformError.PlatformError> =>
 	Effect.map(fs.stat(path), (info) => info.type)
 
+/**
+ * A visible entry of the migrations directory as its listing found it (listMigrations): its name, its path, and whether
+ * it is a directory, as an installation's is, or anything else, which no installation's is.
+ */
+export interface MigrationsEntry {
+	readonly kind: "directory" | "other"
+	readonly name: string
+	readonly path: string
+}
+
+/**
+ * The migrations directory as a command lists it, once, before it reads anything in it: its visible entries in
+ * code-unit order (visibleEntries), none when it does not exist, as before the first draft. What the command reads of
+ * the directory it reads off this listing, never the directory again: the installations it commits (committed.ts
+ * committedInstallations), the entries no configured installation's (check.ts strayInstallations), the schemas a first
+ * draft abandons (generate.ts abandonedSchemas), and each schema's own directory (schemaDirectory).
+ */
+export type MigrationsListing = ReadonlyArray<MigrationsEntry>
+
+/**
+ * A schema's directory, `<migrations>/<ident>`, as the migrations directory's listing found it: absent, a schema with
+ * no migration yet, or an entry of it (MigrationsEntry), which readSchemaTree reads.
+ */
+export type SchemaDirectory = { readonly kind: "absent"; readonly path: string } | MigrationsEntry
+
+/**
+ * The migrations directory `migrations` listed (MigrationsListing), each visible entry's type read once; one that
+ * cannot be read is MigrationsUnread.
+ */
+export const listMigrations = Effect.fn("listMigrations")(
+	function* (
+		migrations: string
+	): Effect.fn.Return<
+		MigrationsListing,
+		PlatformError.PlatformError,
+		FileSystem.FileSystem | Path.Path
+	> {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		if (!(yield* fs.exists(migrations))) {
+			return []
+		}
+		const names = yield* visibleEntries(fs, migrations)
+		return yield* Effect.forEach(names, (name) => {
+			const at = path.join(migrations, name)
+			return Effect.map(entryType(fs, at), (type): MigrationsEntry => ({
+				kind: type === "Directory" ? "directory" : "other",
+				name,
+				path: at
+			}))
+		})
+	},
+	(effect, migrations) =>
+		Effect.mapError(effect, (cause) =>
+			cliError(new MigrationsUnread({ directory: migrations, cause }))
+		)
+)
+
+/** The directory of the installation `installation` as `listing` found it (SchemaDirectory). */
+export const schemaDirectory = (
+	listing: MigrationsListing,
+	installation: { readonly ident: string; readonly directory: string }
+): SchemaDirectory =>
+	Option.getOrElse(
+		Arr.findFirst(listing, (entry) => entry.name === installation.ident),
+		(): SchemaDirectory => ({ kind: "absent", path: installation.directory })
+	)
+
 /** The files a directory's entries lay out (adapter/boundary/files.ts laidOutFiles), or the refusal of a file whose
  * parts are no layout generate writes. */
 const laidOutIn = (
@@ -256,9 +325,30 @@ const loginDirectoryKinds = (entry: string): ReadonlyArray<LoginFileKind> =>
 	Arr.filter(loginFileKinds, (kind) => loginFiles[kind].directory === entry)
 
 /**
- * Reads one schema's directory; a missing directory is a schema with no migration yet.
+ * Reads one schema's directory as the migrations directory's listing found it (SchemaDirectory): an absent one is a
+ * schema with no migration yet, and an entry that is no directory is refused.
  */
-export const readSchemaTree = Effect.fn("readSchemaTree")(
+export const readSchemaTree = (
+	schema: string,
+	at: SchemaDirectory
+): Effect.Effect<SchemaTree, CliError, FileSystem.FileSystem | Path.Path> => {
+	switch (at.kind) {
+		case "absent":
+			return Effect.succeed({
+				directory: at.path,
+				folders: [],
+				snapshotFiles: Option.none(),
+				logins: noLoginPaths
+			})
+		case "other":
+			return Effect.fail(strayIn(schema, { kind: "notDirectory", directory: at.path }))
+		case "directory":
+			return readSchemaDirectory(schema, at.path)
+	}
+}
+
+/** Reads one schema's directory, which its listing found a directory (readSchemaTree). */
+const readSchemaDirectory = Effect.fn("readSchemaTree")(
 	function* (
 		schema: string,
 		directory: string
@@ -269,18 +359,6 @@ export const readSchemaTree = Effect.fn("readSchemaTree")(
 	> {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		if (!(yield* fs.exists(directory))) {
-			const empty: SchemaTree = {
-				directory,
-				folders: [],
-				snapshotFiles: Option.none(),
-				logins: noLoginPaths
-			}
-			return empty
-		}
-		if ((yield* entryType(fs, directory)) !== "Directory") {
-			return yield* strayIn(schema, { kind: "notDirectory", directory })
-		}
 		const snapshotTexts = new Map<string, TextChunks>()
 		const folders: Array<FolderTexts> = []
 		const logins: { -readonly [K in LoginFileKind]: ReadonlyMap<string, string> } = {

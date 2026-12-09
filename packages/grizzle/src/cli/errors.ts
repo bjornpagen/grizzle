@@ -683,8 +683,8 @@ export class ServedUnwritten extends Data.TaggedError("ServedUnwritten")<{
 }
 
 /**
- * The migrations directory, `directory`, could not be read for the schemas a first draft abandons, for `cause`; it
- * concerns no one schema.
+ * The migrations directory, `directory`, could not be listed as a command started (files.ts listMigrations), or read
+ * for the schemas a first draft abandons, for `cause`; it concerns no one schema.
  */
 export class MigrationsUnread extends Data.TaggedError("MigrationsUnread")<{
 	readonly directory: string

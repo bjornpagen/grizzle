@@ -139,11 +139,24 @@ const requestJson = (request: DraftRequest): Json => {
 	}
 }
 
-/** Every file under `directory`, by its path from `root`, with its bytes; directories walked in code-unit order. */
+/** How a walk lists a directory it reads: its entries in code-unit order, read once. */
+type Listing = (
+	fs: FileSystem.FileSystem,
+	directory: string
+) => Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError>
+
+/** Every entry of a directory, a hidden one's too, in code-unit order: grizzle's sources, which the key reads whole. */
+const everyEntry: Listing = (fs, directory) =>
+	Effect.map(fs.readDirectory(directory), (names) => Arr.sort(names, Order.String))
+
+/**
+ * Every file under `directory`, by its path from `root`, with its bytes; each directory listed by `list` (everyEntry,
+ * or files.ts visibleEntries for the migrations directory) and walked in its order.
+ */
 const filesUnder = (
 	root: string,
 	directory: string,
-	visible: boolean
+	list: Listing
 ): Effect.Effect<
 	ReadonlyArray<DraftItem>,
 	PlatformError.PlatformError,
@@ -152,16 +165,14 @@ const filesUnder = (
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const listed = yield* fs.readDirectory(directory)
-		const names = visible ? yield* visibleEntries(fs, directory) : Arr.sort(listed, Order.String)
 		const items: Array<DraftItem> = []
-		for (const name of names) {
+		for (const name of yield* list(fs, directory)) {
 			const at = path.join(directory, name)
 			const label = path.relative(root, at)
 			const info = yield* fs.stat(at)
 			if (info.type === "Directory") {
 				items.push({ label: `${label}/`, bytes: new Uint8Array() })
-				const under = yield* filesUnder(root, at, visible)
+				const under = yield* filesUnder(root, at, list)
 				appendAll(items, under)
 			} else {
 				items.push({ label, bytes: yield* fs.readFile(at) })
@@ -260,7 +271,7 @@ export const draftInputs = {
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
 				return (yield* fs.exists(context.migrations))
-					? yield* filesUnder(context.migrations, context.migrations, true)
+					? yield* filesUnder(context.migrations, context.migrations, visibleEntries)
 					: [{ label: ".", bytes: text("absent") }]
 			})
 	},
@@ -274,7 +285,7 @@ export const draftInputs = {
 					Effect.gen(function* () {
 						const root = `${context.grizzle}/packages/${p}`
 						const manifest = yield* fs.readFile(`${root}/package.json`)
-						const sources = yield* filesUnder(context.grizzle, `${root}/src`, false)
+						const sources = yield* filesUnder(context.grizzle, `${root}/src`, everyEntry)
 						return [{ label: `packages/${p}/package.json`, bytes: manifest }, ...sources]
 					})
 				)

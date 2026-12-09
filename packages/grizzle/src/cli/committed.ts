@@ -1,5 +1,5 @@
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Effect, FileSystem, Option, Path, Result } from "effect"
+import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { type CommittedSnapshot, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import {
@@ -10,13 +10,12 @@ import {
 	type CliError,
 	cliError,
 	MetaFormat,
-	MigrationsUnread,
 	TreeRefused,
 	SnapshotForeign,
 	SnapshotFormat,
 	SnapshotUnreadable
 } from "#cli/errors.ts"
-import { readSchemaTree, type SchemaTree, visibleEntries } from "#cli/files.ts"
+import { listMigrations, readSchemaTree, type SchemaTree } from "#cli/files.ts"
 import type { CompileError, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	emptyFingerprint,
@@ -445,8 +444,9 @@ const abandonedBy = (
 }
 
 /**
- * Every installation the migrations directory `migrations` commits, in its directories' order (files.ts
- * visibleEntries): each directory read as a schema's (files.ts readSchemaTree), named by its directory until its
+ * Every installation the migrations directory `migrations` commits, in its listing's order (files.ts listMigrations,
+ * the one reading of the directory itself): each entry read as a schema's directory (files.ts readSchemaTree), one that
+ * is no directory refused, named by its directory until its
  * snapshot names its schema; one that holds neither snapshot file nor folder is an installation `grizzle generate` has
  * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
  * a snapshot of another schema than its directory names. The directory of an installation another one's first migration
@@ -462,16 +462,10 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const unread = (cause: Error) => cliError(new MigrationsUnread({ directory: migrations, cause }))
-	if (!(yield* Effect.mapError(fs.exists(migrations), unread))) {
-		return []
-	}
 	const read: Array<CommittedInstallation> = []
-	for (const name of yield* Effect.mapError(visibleEntries(fs, migrations), unread)) {
-		const directory = path.join(migrations, name)
-		const tree = yield* readSchemaTree(name, directory)
+	for (const entry of yield* listMigrations(migrations)) {
+		const { name, path: directory } = entry
+		const tree = yield* readSchemaTree(name, entry)
 		if (Option.isNone(tree.snapshotFiles)) {
 			if (tree.folders.length === 0) {
 				continue
