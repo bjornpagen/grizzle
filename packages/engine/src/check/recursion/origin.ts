@@ -2,6 +2,7 @@ import type { RecursiveStage } from "#compiler/check/context.ts"
 import { failRecursion } from "#compiler/check/fail.ts"
 import type { ResolvedExpr, ResolvedRule } from "#compiler/check/params.ts"
 import { freshColumnName, parentUse } from "#compiler/check/scan.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 
@@ -13,7 +14,7 @@ import { compareStrings } from "#compiler/core/order.ts"
  */
 export const correlationColumns = (stage: RecursiveStage): ReadonlyMap<string, string> => {
 	const use = parentUse({ stage })
-	const taken = new Set<string>()
+	const taken = new Set<FieldName>()
 	const named = new Map<string, string>()
 	for (const parent of [...use.columns].toSorted(compareStrings)) {
 		const name =

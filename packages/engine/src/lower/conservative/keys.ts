@@ -12,6 +12,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Identification } from "#compiler/analysis/physical/fds.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { OuterRefs } from "#compiler/ir/dag.ts"
 import type { Heading, KeySet, NodeOf } from "#compiler/ir/rel.ts"
 import type { Expr, FromItem, SetCore, Target } from "#compiler/sql/ast.ts"
@@ -42,7 +43,7 @@ export const parentFixed = (
 	attach: NodeOf<"Attach">,
 	parentKey: Heading
 ): ParentFixed | undefined => {
-	const correlated: Array<string> = []
+	const correlated: Array<FieldName> = []
 	for (const k of parentKey) {
 		const pair = attach.correlation.find((c) => c.parent === k.name)
 		if (pair === undefined) {

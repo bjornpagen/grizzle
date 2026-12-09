@@ -20,6 +20,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { type Keys, keysPast } from "#compiler/lower/shapes/share/keys.ts"
 import { affine } from "#test/support/growth.ts"
@@ -53,13 +54,20 @@ const nestOf = (depth: number): RelNode => {
 /** The key set that reads `top` at its first variable: one source, `top` its one seed. */
 const keysOver = (top: RelNode): Keys => ({
 	kind: "keys",
-	columns: ["x0"],
+	columns: [statedFieldName("x0")],
 	sources: [
 		{
-			seeds: [{ kind: "read", node: top, bindings: [{ column: "x0", slot: "x" }], constants: [] }],
+			seeds: [
+				{
+					kind: "read",
+					node: top,
+					bindings: [{ column: statedFieldName("x0"), slot: "x" }],
+					constants: []
+				}
+			],
 			steps: [],
 			fixed: [],
-			keys: [{ column: "x0", slot: "x" }]
+			keys: [{ column: statedFieldName("x0"), slot: "x" }]
 		}
 	]
 })

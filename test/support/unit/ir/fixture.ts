@@ -2,6 +2,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
 import { withoutSourceLocs } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { functionDigest } from "#compiler/core/fingerprint.ts"
 import { type IdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
@@ -89,7 +90,10 @@ export const fixtureCodes: Codebook = firstCodebook([
 	defined(rosterOf(scalarTypes.kind), "the fixtures' kind is a closed id")
 ])
 
-const column = (name: string, type: ScalarType): HeadingColumn => ({ name, type })
+const column = (name: string, type: ScalarType): HeadingColumn => ({
+	name: statedFieldName(name),
+	type
+})
 export const heading = (...columns: ReadonlyArray<readonly [string, ScalarType]>): Heading =>
 	Arr.map(columns, ([name, type]) => column(name, type))
 
@@ -114,7 +118,7 @@ export class Exprs {
 		}
 	}
 	col(node: RelNode, name: string, type: ScalarType) {
-		return this.b.expr(storedColumn(node.id, name, type))
+		return this.b.expr(storedColumn(node.id, statedFieldName(name), type))
 	}
 	lit(value: TypedLiteral, type: ScalarType) {
 		return this.b.expr({
@@ -218,8 +222,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Base",
 		relation: "Task",
 		occurrence: b.ids.occurrence(),
-		primaryKey: ["id"],
-		keys: [["account", "id"]],
+		primaryKey: [statedFieldName("id")],
+		keys: [[statedFieldName("account"), statedFieldName("id")]],
 		relationKind: "relation",
 		generated: [],
 		digests: [],
@@ -258,16 +262,24 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Delta",
 		relation: "Task",
 		side: "added",
-		keys: [["id"], ["account", "id"]],
+		keys: [[statedFieldName("id")], [statedFieldName("account"), statedFieldName("id")]],
 		heading: taskHeading,
 		loc: undefined,
 		meta: conservativeMeta
 	})
 
-	const vId: VarDecl = { id: b.ids.var(), name: "id", type: scalarTypes.uuid }
-	const vAccount: VarDecl = { id: b.ids.var(), name: "account", type: scalarTypes.uuid }
-	const vKind: VarDecl = { id: b.ids.var(), name: "kind", type: scalarTypes.kind }
-	const vAmount: VarDecl = { id: b.ids.var(), name: "amount", type: scalarTypes.int8 }
+	const vId: VarDecl = { id: b.ids.var(), name: statedFieldName("id"), type: scalarTypes.uuid }
+	const vAccount: VarDecl = {
+		id: b.ids.var(),
+		name: statedFieldName("account"),
+		type: scalarTypes.uuid
+	}
+	const vKind: VarDecl = { id: b.ids.var(), name: statedFieldName("kind"), type: scalarTypes.kind }
+	const vAmount: VarDecl = {
+		id: b.ids.var(),
+		name: statedFieldName("amount"),
+		type: scalarTypes.int8
+	}
 	const match = b.node({
 		kind: "MatchRegion",
 		scope: b.ids.scope(),
@@ -277,17 +289,17 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				id: b.ids.occurrence(),
 				source: task,
 				bindings: [
-					{ column: "id", var: vId },
-					{ column: "account", var: vAccount },
-					{ column: "kind", var: vKind },
-					{ column: "amount", var: vAmount }
+					{ column: statedFieldName("id"), var: vId },
+					{ column: statedFieldName("account"), var: vAccount },
+					{ column: statedFieldName("kind"), var: vKind },
+					{ column: statedFieldName("amount"), var: vAmount }
 				],
 				constants: []
 			},
 			{
 				id: b.ids.occurrence(),
 				source: inputIds,
-				bindings: [{ column: "id", var: vId }],
+				bindings: [{ column: statedFieldName("id"), var: vId }],
 				constants: []
 			}
 		],
@@ -315,8 +327,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "ProjectSet",
 		input: filter,
 		out: [
-			{ name: "account", expr: x.col(filter, "account", scalarTypes.uuid) },
-			{ name: "amount", expr: x.col(filter, "amount", scalarTypes.int8) }
+			{ name: statedFieldName("account"), expr: x.col(filter, "account", scalarTypes.uuid) },
+			{ name: statedFieldName("amount"), expr: x.col(filter, "amount", scalarTypes.int8) }
 		],
 		heading: accountAmount,
 		loc: undefined,
@@ -329,7 +341,15 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			semiJoinRight(builtSides, project, inputIds),
 			"the input set reads nothing, so none of the projection"
 		),
-		on: [pairConjunct((spec) => x.spec(spec), project, "account", inputIds, "id")],
+		on: [
+			pairConjunct(
+				(spec) => x.spec(spec),
+				project,
+				statedFieldName("account"),
+				inputIds,
+				statedFieldName("id")
+			)
+		],
 		heading: accountAmount,
 		loc: undefined,
 		meta: conservativeMeta
@@ -340,7 +360,13 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		left: project,
 		right: delta,
 		on: [
-			pairConjunct((spec) => x.spec(spec), project, "account", delta, "account"),
+			pairConjunct(
+				(spec) => x.spec(spec),
+				project,
+				statedFieldName("account"),
+				delta,
+				statedFieldName("account")
+			),
 			x.op(
 				"int8lt",
 				[x.col(project, "amount", scalarTypes.int8), x.col(delta, "amount", scalarTypes.int8)],
@@ -378,8 +404,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	})
 	const order = {
 		keys: [
-			{ column: "amount", dir: "desc" },
-			{ column: "account", dir: "asc" }
+			{ column: statedFieldName("amount"), dir: "desc" },
+			{ column: statedFieldName("account"), dir: "asc" }
 		]
 	} as const
 	const take = b.node({
@@ -395,17 +421,20 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const totals = b.node({
 		kind: "Group",
 		input: match,
-		bound: foldInputOf(match, ["id", "account", "amount"]),
-		keys: ["account"],
+		bound: foldInputOf(
+			match,
+			Arr.map(["id", "account", "amount"], (c) => statedFieldName(c))
+		),
+		keys: [statedFieldName("account")],
 		aggs: [
 			{
-				name: "total",
+				name: statedFieldName("total"),
 				fn: "sum",
 				op: OpId("int8_sum"),
 				args: [x.col(match, "amount", scalarTypes.int8)],
 				filter: undefined
 			},
-			{ name: "n", fn: "count", op: OpId("count"), args: [], filter: undefined }
+			{ name: statedFieldName("n"), fn: "count", op: OpId("count"), args: [], filter: undefined }
 		],
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -415,14 +444,14 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		/**
 		 * A group's keys are a key of it, so the attachment correlated on account meets at most one total per parent.
 		 */
-		meta: { ...conservativeMeta, logicalKeys: [statedKey(["account"])] },
+		meta: { ...conservativeMeta, logicalKeys: [statedKey([statedFieldName("account")])] },
 		loc: undefined
 	})
 	const booking = b.node({
 		kind: "Base",
 		relation: "Booking",
 		occurrence: b.ids.occurrence(),
-		primaryKey: ["id"],
+		primaryKey: [statedFieldName("id")],
 		keys: [],
 		relationKind: "relation",
 		generated: [],
@@ -438,8 +467,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		input: booking,
 		producer: "rangePack",
 		args: [x.col(booking, "during", scalarTypes.range8)],
-		carried: ["id"],
-		out: "packed",
+		carried: [statedFieldName("id")],
+		out: statedFieldName("packed"),
 		heading: heading(["id", scalarTypes.uuid], ["packed", scalarTypes.range8]),
 		loc: undefined,
 		meta: conservativeMeta
@@ -451,7 +480,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			kind: "Base",
 			relation: "Edge",
 			occurrence: b.ids.occurrence(),
-			primaryKey: ["a", "b"],
+			primaryKey: [statedFieldName("a"), statedFieldName("b")],
 			keys: [],
 			relationKind: "relation",
 			generated: [],
@@ -472,9 +501,9 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		loc: undefined,
 		meta: conservativeMeta
 	})
-	const sa: VarDecl = { id: b.ids.var(), name: "a", type: scalarTypes.uuid }
-	const sm: VarDecl = { id: b.ids.var(), name: "m", type: scalarTypes.uuid }
-	const sb: VarDecl = { id: b.ids.var(), name: "b", type: scalarTypes.uuid }
+	const sa: VarDecl = { id: b.ids.var(), name: statedFieldName("a"), type: scalarTypes.uuid }
+	const sm: VarDecl = { id: b.ids.var(), name: statedFieldName("m"), type: scalarTypes.uuid }
+	const sb: VarDecl = { id: b.ids.var(), name: statedFieldName("b"), type: scalarTypes.uuid }
 	const step = b.node({
 		kind: "MatchRegion",
 		scope: b.ids.scope(),
@@ -484,8 +513,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				id: b.ids.occurrence(),
 				source: self,
 				bindings: [
-					{ column: "a", var: sa },
-					{ column: "b", var: sm }
+					{ column: statedFieldName("a"), var: sa },
+					{ column: statedFieldName("b"), var: sm }
 				],
 				constants: []
 			},
@@ -493,8 +522,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				id: b.ids.occurrence(),
 				source: edgeStep,
 				bindings: [
-					{ column: "a", var: sm },
-					{ column: "b", var: sb }
+					{ column: statedFieldName("a"), var: sm },
+					{ column: statedFieldName("b"), var: sb }
 				],
 				constants: []
 			}
@@ -517,7 +546,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			premises: [{ kind: "node", node: edge.id }]
 		},
 		/** The seed column a, carried unchanged through the step, is each traversal's origin. */
-		origin: ["a"],
+		origin: [statedFieldName("a")],
 		heading: edgeHeading,
 		loc: undefined,
 		meta: conservativeMeta
@@ -527,7 +556,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Base",
 		relation: "Doc",
 		occurrence: b.ids.occurrence(),
-		primaryKey: ["id"],
+		primaryKey: [statedFieldName("id")],
 		keys: [],
 		relationKind: "relation",
 		generated: [],
@@ -542,9 +571,9 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "ProjectSet",
 		input: doc,
 		out: [
-			{ name: "id", expr: x.col(doc, "id", scalarTypes.uuid) },
+			{ name: statedFieldName("id"), expr: x.col(doc, "id", scalarTypes.uuid) },
 			{
-				name: "distance",
+				name: statedFieldName("distance"),
 				expr: x.op(
 					"vector:cosine_distance(vector,vector)",
 					[
@@ -562,7 +591,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const nearest = b.node({
 		kind: "ApproximateNearest",
 		source: scored,
-		score: "distance",
+		score: statedFieldName("distance"),
 		take: 5n,
 		params: [ParamId("q")],
 		sealed: true,
@@ -582,8 +611,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Attach",
 		parent: project,
 		child: totals,
-		name: "totals",
-		correlation: [{ parent: "account", child: "account" }],
+		name: statedFieldName("totals"),
+		correlation: [{ parent: statedFieldName("account"), child: statedFieldName("account") }],
 		judged: "option",
 		delivered: "option",
 		heading: accountAmount,
@@ -602,12 +631,12 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const window = b.node({
 		kind: "Window",
 		input: project,
-		partition: ["account"],
-		order: { keys: [{ column: "amount", dir: "asc" }] },
+		partition: [statedFieldName("account")],
+		order: { keys: [{ column: statedFieldName("amount"), dir: "asc" }] },
 		fn: "rowNumber",
 		op: OpId("row_number"),
 		args: [],
-		out: "ordinal",
+		out: statedFieldName("ordinal"),
 		rule: "R26" satisfies CertificateRule,
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -620,11 +649,11 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		meta: conservativeMeta
 	})
 	/** R27: LEAD(amount, 1, amount) and the presence count over ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING. */
-	const byAmount = { keys: [{ column: "amount", dir: "asc" }] } as const
+	const byAmount = { keys: [{ column: statedFieldName("amount"), dir: "asc" }] } as const
 	const lead = b.node({
 		kind: "Window",
 		input: project,
-		partition: ["account"],
+		partition: [statedFieldName("account")],
 		order: byAmount,
 		fn: "lead",
 		op: OpId("lead"),
@@ -633,7 +662,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			x.lit({ kind: "int", value: 1n }, scalarTypes.int4),
 			x.col(project, "amount", scalarTypes.int8)
 		],
-		out: "next",
+		out: statedFieldName("next"),
 		rule: "R27" satisfies CertificateRule,
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -648,13 +677,13 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const presence = b.node({
 		kind: "Window",
 		input: project,
-		partition: ["account"],
+		partition: [statedFieldName("account")],
 		order: byAmount,
 		fn: "count",
 		op: OpId("count"),
 		args: [],
 		frame: { unit: "rows", start: { following: 1n }, end: { following: 1n } },
-		out: "present",
+		out: statedFieldName("present"),
 		rule: "R27" satisfies CertificateRule,
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -668,15 +697,15 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 	const orderedSet = b.node({
 		kind: "OrderedSetAggregate",
 		input: project,
-		keys: ["account"],
+		keys: [statedFieldName("account")],
 		fn: "percentileDisc",
 		op: OpId("percentile_disc_multi"),
-		order: { keys: [{ column: "amount", dir: "asc" }] },
+		order: { keys: [{ column: statedFieldName("amount"), dir: "asc" }] },
 		fractions: [
 			x.lit(floatLiteral(0.5), scalarTypes.float8),
 			x.lit(floatLiteral(0.75), scalarTypes.float8)
 		],
-		outs: ["median", "p75"],
+		outs: [statedFieldName("median"), statedFieldName("p75")],
 		rule: "R29" satisfies CertificateRule,
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -693,10 +722,13 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			kind: "ProjectSet",
 			input: project,
 			out: [
-				{ name: "kind", expr: x.lit({ kind: "handle", handle }, scalarTypes.kind) },
-				{ name: "account", expr: x.col(project, "account", scalarTypes.uuid) },
+				{
+					name: statedFieldName("kind"),
+					expr: x.lit({ kind: "handle", handle }, scalarTypes.kind)
+				},
+				{ name: statedFieldName("account"), expr: x.col(project, "account", scalarTypes.uuid) },
 				...(withAmount
-					? [{ name: "amount", expr: x.col(project, "amount", scalarTypes.int8) }]
+					? [{ name: statedFieldName("amount"), expr: x.col(project, "amount", scalarTypes.int8) }]
 					: [])
 			],
 			heading: withAmount
@@ -724,7 +756,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			},
 			{ heading: heading(["kind", scalarTypes.kind], ["account", scalarTypes.uuid]), arms: [armM] }
 		],
-		discriminant: ["kind"],
+		discriminant: [statedFieldName("kind")],
 		telling: unchosen,
 		heading: heading(["kind", scalarTypes.kind], ["account", scalarTypes.uuid]),
 		loc: undefined,
@@ -745,7 +777,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		input: match,
 		out: [
 			{
-				name: "asNumeric",
+				name: statedFieldName("asNumeric"),
 				expr: x.spec({
 					kind: "cast",
 					cast: castOpOf("int8", "numeric"),
@@ -756,7 +788,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				})
 			},
 			{
-				name: "narrowed",
+				name: statedFieldName("narrowed"),
 				expr: x.spec({
 					kind: "cast",
 					cast: narrowing.id,
@@ -781,7 +813,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				})
 			},
 			{
-				name: "cents",
+				name: statedFieldName("cents"),
 				expr: x.spec({
 					kind: "domainCast",
 					args: [amount],
@@ -796,7 +828,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				})
 			},
 			{
-				name: "flag",
+				name: statedFieldName("flag"),
 				expr: x.spec({
 					kind: "cond",
 					args: [
@@ -809,34 +841,43 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				})
 			},
 			{
-				name: "rate",
+				name: statedFieldName("rate"),
 				expr: x.lit(
 					{ kind: "numeric", value: defined(DecimalText.parse("0.0145")) },
 					scalarTypes.numeric
 				)
 			},
-			{ name: "label", expr: x.lit({ kind: "text", value: "~tilde" }, scalarTypes.text) },
-			{ name: "nan", expr: x.lit({ kind: "floatSpecial", value: "NaN" }, scalarTypes.float8) },
-			{ name: "window", expr: x.lit({ kind: "range", start: 1n, end: 10n }, scalarTypes.range8) },
 			{
-				name: "vec",
+				name: statedFieldName("label"),
+				expr: x.lit({ kind: "text", value: "~tilde" }, scalarTypes.text)
+			},
+			{
+				name: statedFieldName("nan"),
+				expr: x.lit({ kind: "floatSpecial", value: "NaN" }, scalarTypes.float8)
+			},
+			{
+				name: statedFieldName("window"),
+				expr: x.lit({ kind: "range", start: 1n, end: 10n }, scalarTypes.range8)
+			},
+			{
+				name: statedFieldName("vec"),
 				expr: x.lit(
 					{ kind: "vector", value: defined(VectorText.of(Float32Array.of(0.5, 0.25, 1))) },
 					scalarTypes.vector3
 				)
 			},
 			{
-				name: "price",
+				name: statedFieldName("price"),
 				expr: x.lit({ kind: "money", value: defined(MoneyText.parse("1999")) }, scalarTypes.money)
 			},
 			{
-				name: "who",
+				name: statedFieldName("who"),
 				expr: x.lit(
 					{ kind: "uuid", value: "00000000-0000-0000-0000-000000000001" },
 					scalarTypes.uuid
 				)
 			},
-			{ name: "yes", expr: x.lit({ kind: "bool", value: true }, scalarTypes.bool) }
+			{ name: statedFieldName("yes"), expr: x.lit({ kind: "bool", value: true }, scalarTypes.bool) }
 		],
 		heading: heading(
 			["asNumeric", scalarTypes.numeric],
@@ -885,8 +926,8 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				name: "accounts",
 				rows: fenced,
 				columns: [
-					{ name: "account", type: scalarTypes.uuid },
-					{ name: "amount", type: scalarTypes.int8 }
+					{ name: statedFieldName("account"), type: scalarTypes.uuid },
+					{ name: statedFieldName("amount"), type: scalarTypes.int8 }
 				]
 			}
 		],

@@ -6,6 +6,7 @@ import type { InputKey } from "#compiler/core/certificate.ts"
 type InputFilledRows = Extract<InputKey, { readonly kind: "filled" }>["rows"]
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import {
 	type DomainName,
 	type LawId,
@@ -218,7 +219,7 @@ export const clockedParams = (params: ReadonlyArray<ParamDecl>): ReadonlyArray<C
 
 /** The columns a parameter binds: a relation parameter's heading, a scalar parameter's one column, named by it. */
 export const paramColumns = (p: ParamDecl): Heading =>
-	p.kind === "relation" ? p.heading : [{ name: p.name, type: p.type }]
+	p.kind === "relation" ? p.heading : [{ name: grizzleFieldName(p.name), type: p.type }]
 
 /**
  * The scoped relational and scalar DAG with exact headings and binding semantics, its root first among its DAG's roots.

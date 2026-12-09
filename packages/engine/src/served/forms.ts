@@ -16,8 +16,8 @@ import type { Prepared } from "#compiler/core/prepared.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ContextFactSource } from "#compiler/ir/desc.ts"
 import type { CallerParamDecl, ConstraintLaws, PageFill } from "#compiler/ir/products.ts"
-import type { CompletedOrder, Heading, HeadingColumn } from "#compiler/ir/rel.ts"
-import type { RosterHandles } from "#compiler/ir/scalar.ts"
+import type { CompletedOrder, Heading } from "#compiler/ir/rel.ts"
+import type { RosterHandles, ScalarType } from "#compiler/ir/scalar.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { RoleWire, ServedWire } from "#compiler/live/member.ts"
 import type { PageStatementSlot } from "#compiler/lower/conservative/types.ts"
@@ -303,7 +303,7 @@ export interface ServedRoleForm {
 export interface ServedContext {
 	readonly name: string
 	readonly source: ContextFactSource
-	readonly fields: ReadonlyArray<HeadingColumn>
+	readonly fields: ReadonlyArray<{ readonly name: string; readonly type: ScalarType }>
 }
 
 /**

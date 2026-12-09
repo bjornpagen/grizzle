@@ -670,7 +670,9 @@ const restatedConjuncts = (
 const fieldsHandled = (
 	fields: ReadonlyArray<LawField>
 ): ((name: string) => Handled | undefined) => {
-	const handled = new Map(fields.map((f) => [f.name, descHandled(f.desc)] as const))
+	const handled = new Map<string, Handled | undefined>(
+		fields.map((f) => [f.name, descHandled(f.desc)] as const)
+	)
 	return (name) => handled.get(name)
 }
 
@@ -688,7 +690,9 @@ const sideHandled = (relation: string, target: Target): ((name: string) => Handl
 	const info = target.checked.relation(relation, SourceLoc(`relation ${relation}`, [relation]))
 	const heading =
 		info.kind === "relation" || info.kind === "closed" ? info.heading : info.analysis.read.heading
-	const handled = new Map(heading.map((c) => [c.name, typeHandled(c.type)] as const))
+	const handled = new Map<string, Handled | undefined>(
+		heading.map((c) => [c.name, typeHandled(c.type)] as const)
+	)
 	return (name) => handled.get(name)
 }
 

@@ -8,6 +8,7 @@ import {
 import { nominal } from "#compiler/core/brand.ts"
 import { refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import type { DeclaredName, Identity, IndexMethod, LawStatement } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
@@ -142,10 +143,10 @@ export const textDigestsOf = (
 	relation: string,
 	loc: SourceLoc,
 	fields: ReadonlyArray<LawField>
-): ReadonlyMap<string, string> => {
+): ReadonlyMap<FieldName, FieldName> => {
 	const texts = fields.filter((f) => baseOf(f.type).carrier === "text")
 	const byName = new Map(
-		texts.map((t): readonly [string, ReadonlyArray<LawField>] => [t.name, [t]])
+		texts.map((t): readonly [FieldName, ReadonlyArray<LawField>] => [t.name, [t]])
 	)
 	const byTerm = new Map<IdentityDigest, Array<LawField>>()
 	for (const t of texts) {
@@ -154,7 +155,7 @@ export const textDigestsOf = (
 			byTerm.set(term, [...(byTerm.get(term) ?? []), t])
 		}
 	}
-	const digests = new Map<string, string>()
+	const digests = new Map<FieldName, FieldName>()
 	for (const digest of fields) {
 		const w = digest.writing
 		if (
@@ -169,7 +170,9 @@ export const textDigestsOf = (
 			continue
 		}
 		const sources =
-			read.kind === "field" ? byName.get(read.field) : byTerm.get(unwrap(descIdentity(read)))
+			read.kind === "field"
+				? byName.get(statedFieldName(read.field))
+				: byTerm.get(unwrap(descIdentity(read)))
 		for (const text of sources ?? []) {
 			const declared = digests.get(text.name)
 			if (declared !== undefined) {
@@ -191,7 +194,7 @@ export const textDigestsOf = (
 }
 
 /** The digests of a relation that declares none: a closed relation's, whose fields no writing generates. */
-export const noDigests: ReadonlyMap<string, string> = new Map()
+export const noDigests: ReadonlyMap<FieldName, FieldName> = new Map()
 
 /**
  * A stored or closed relation, resolved once where the theory types it: its declared name and its fields in declared
@@ -230,7 +233,7 @@ export interface TextField extends LawField {
 export const isTextField = (f: LawField): f is TextField => f.type.carrier === "text"
 
 /** The names of fields, in their order. */
-export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
+export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<FieldName> =>
 	fields.map((f) => f.name)
 
 /**
@@ -367,7 +370,7 @@ interface StoredRelationOf<
 	 * every read that binds the text binds beside it (sql/bind.ts owedDigests) and index planning seeks by
 	 * (physical/indexes/engine.ts refusedUndigested).
 	 */
-	readonly digests: ReadonlyMap<string, string>
+	readonly digests: ReadonlyMap<FieldName, FieldName>
 	/** The schema level that declares it: 0 for the root schema, n for its n-th extension. */
 	readonly level: number
 	readonly loc: SourceLoc
@@ -413,7 +416,7 @@ export interface RelationInfo extends StoredRelationOf<
 	 * one unit's rows, however many units the store holds (lower/optimize/cte-policy keyedRegionChain). Every Base over it
 	 * carries them (rel.ts StoredBase).
 	 */
-	readonly unit: ReadonlyArray<string>
+	readonly unit: ReadonlyArray<FieldName>
 	/**
 	 * The dependencies its declared containments give it (ir/keys.ts ContainedDependency), in statement order: a
 	 * declared-key prefix a read binds holds every field a dependency's `by` determines (cte-policy boundPrefix), its
@@ -478,9 +481,9 @@ export const keyHeads = (key: ReadonlyArray<LawField>): ReadonlyArray<LawField> 
  * for holds no slot.
  */
 export interface ClosedSlot {
-	readonly field: string
-	readonly fin: { readonly relation: string; readonly count: string }
-	readonly owner: NonEmptyReadonlyArray<string>
+	readonly field: FieldName
+	readonly fin: { readonly relation: string; readonly count: FieldName }
+	readonly owner: NonEmptyReadonlyArray<FieldName>
 	readonly counts: ReadonlyArray<{
 		readonly owner: NonEmptyReadonlyArray<TypedLiteral>
 		readonly count: bigint
@@ -542,7 +545,7 @@ export const headingColumns = (
 
 /** A literal selector: the facts whose `column` holds `value`, as a containment's evidence states it. */
 export interface Selector {
-	readonly column: string
+	readonly column: FieldName
 	readonly value: TypedLiteral
 }
 
@@ -562,7 +565,7 @@ export interface DeclaredSide {
  */
 export interface EvidenceSide {
 	readonly relation: string
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<FieldName>
 	readonly selection: ReadonlyArray<Selector>
 }
 

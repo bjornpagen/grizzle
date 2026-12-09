@@ -102,13 +102,15 @@ import { witnessField } from "#compiler/write/program/decide.ts"
 type Lowered = Result.Result<ExprTable, Unevaluated>
 
 /**
- * A relation of the schema as its sources read its rows, read once a relation (relationReadingOf): its name, its fields as
- * the judge reads them, the fields of its rows a domain holds, its generated fields and its row checks by name.
+ * A relation of the schema as its sources read its rows, read once a relation (relationReadingOf): its name, its heading,
+ * which a source's selection is lowered over, its fields as the judge reads them, the fields of its rows a domain holds,
+ * its generated fields and its row checks by name.
  * Every source of the relation reads the one reading, so a row admitted to it is read once over it (witness.ts
  * RowReading), however many sources evaluate the row.
  */
 interface RelationReading extends Admitting {
 	readonly name: string
+	readonly heading: ReadonlyArray<HeadingColumn>
 	readonly table: JudgedTable
 	readonly generated: ReadonlyArray<JudgedField>
 	readonly checks: ReadonlyArray<RowCheck>
@@ -197,17 +199,20 @@ const statedFields = (heading: ReadonlyArray<HeadingColumn>): ReadonlyArray<Judg
 	heading.map((c) => ({ name: c.name, type: c.type, writing: { kind: "caller" } }))
 
 /**
- * A relation's reading (RelationReading) over its fields and its row checks, under `codes`, which a closed id's and a
- * set's handles are admitted by: each field a row states read as the write reads a fact's field, by its carrier's spec
- * (scalar/values/identity.ts readField), whose refusal is the fault every other admission of the column's values gives.
+ * A relation's reading (RelationReading) over its heading, its fields and its row checks, under `codes`, which a closed
+ * id's and a set's handles are admitted by: each field a row states read as the write reads a fact's field, by its
+ * carrier's spec (scalar/values/identity.ts readField), whose refusal is the fault every other admission of the column's
+ * values gives.
  */
 const relationReading = (
 	name: string,
+	heading: ReadonlyArray<HeadingColumn>,
 	fields: ReadonlyArray<JudgedField>,
 	checks: ReadonlyArray<RowCheck>,
 	codes: Codebook
 ): RelationReading => ({
 	name,
+	heading,
 	table: { fields, lawColumns: new Map() },
 	stated: fields.flatMap((f) =>
 		judgedGeneration(f) === undefined ? [{ name: f.name, spec: carrierSpecOf(f.type, codes) }] : []
@@ -258,15 +263,22 @@ const relationReadingOf = (
 		case "relation":
 			return relationReading(
 				name,
+				relation.fields,
 				relation.fields.map(witnessField),
 				checksOver(checked, name, relation.fields),
 				codes
 			)
 		case "closed":
-			return relationReading(name, statedFields(relation.heading), [], codes)
+			return relationReading(name, relation.heading, statedFields(relation.heading), [], codes)
 		case "derived": {
 			const heading = relation.analysis.read.heading
-			return relationReading(name, statedFields(heading), checksOver(checked, name, heading), codes)
+			return relationReading(
+				name,
+				heading,
+				statedFields(heading),
+				checksOver(checked, name, heading),
+				codes
+			)
 		}
 		case "world":
 			return defect(`a relation of reality, not the role entry ${name}`)
@@ -295,12 +307,7 @@ const prepare = (
 	const relation = readingOf(selected.relation)
 	return {
 		relation,
-		selection: rowPredicate(
-			checked,
-			selected.relation,
-			relation.table.fields.map((f) => ({ name: f.name, type: f.type })),
-			selected.predicate
-		)
+		selection: rowPredicate(checked, selected.relation, relation.heading, selected.predicate)
 	}
 }
 

@@ -177,7 +177,7 @@ export const familyRows = (
 	const admitted = new Map<string, ReadonlyArray<Admitted>>()
 	for (const [name, relation] of relations) {
 		const fields = writtenFields(relation)
-		const names = Arr.map(fields, (f) => f.name)
+		const names: ReadonlyArray<string> = Arr.map(fields, (f) => f.name)
 		const seen = new Set<Interned>()
 		const list: Array<Admitted> = []
 		const given = Rec.has(facts, name) ? (facts[name] ?? []) : []

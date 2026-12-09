@@ -8,6 +8,7 @@
 import { casesToTarget, RISK_TARGET } from "@bjornpagen/testing/features"
 import { type Gen, int, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { int4Max, int4Min } from "#compiler/core/integers.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { int4Digits } from "#compiler/ir/carriers.ts"
@@ -207,10 +208,10 @@ const regionSeed = shaped({
 const R3: GenRelation = {
 	name: "R3",
 	columns: [
-		{ name: "a", type: int4Type },
-		{ name: "b", type: int4Type }
+		{ name: statedFieldName("a"), type: int4Type },
+		{ name: statedFieldName("b"), type: int4Type }
 	],
-	primaryKey: ["a", "b"],
+	primaryKey: [statedFieldName("a"), statedFieldName("b")],
 	keys: [],
 	mutable: false
 }
@@ -380,11 +381,11 @@ const containedJoin = shaped({
 const R2: GenRelation = {
 	name: "R2",
 	columns: [
-		{ name: "k", type: int4Type },
-		{ name: "a", type: int4Type },
-		{ name: "w", type: longText }
+		{ name: statedFieldName("k"), type: int4Type },
+		{ name: statedFieldName("a"), type: int4Type },
+		{ name: statedFieldName("w"), type: longText }
 	],
-	primaryKey: ["k"],
+	primaryKey: [statedFieldName("k")],
 	keys: [],
 	mutable: false
 }
@@ -417,8 +418,8 @@ const wideTake = shaped({
 			),
 			{
 				keys: [
-					{ column: "a", dir: "asc" },
-					{ column: "k", dir: "asc" }
+					{ column: statedFieldName("a"), dir: "asc" },
+					{ column: statedFieldName("k"), dir: "asc" }
 				]
 			},
 			{ kind: "literal", k: 1n },
@@ -543,8 +544,8 @@ const firstPerParent = shaped({
 			q.region([{ source: base("R1"), bind: { k: "k", a: "a", b: "b" }, constants: {} }]),
 			{
 				keys: [
-					{ column: "b", dir: "asc" },
-					{ column: "k", dir: "asc" }
+					{ column: statedFieldName("b"), dir: "asc" },
+					{ column: statedFieldName("k"), dir: "asc" }
 				]
 			},
 			{ kind: "literal", k: 1n },
@@ -563,9 +564,9 @@ const firstRow = shaped({
 			everyColumn(q, base),
 			{
 				keys: [
-					{ column: "k", dir: "asc" },
-					{ column: "a", dir: "asc" },
-					{ column: "b", dir: "asc" }
+					{ column: statedFieldName("k"), dir: "asc" },
+					{ column: statedFieldName("a"), dir: "asc" },
+					{ column: statedFieldName("b"), dir: "asc" }
 				]
 			},
 			{ kind: "literal", k: 1n },
@@ -584,7 +585,7 @@ const distinctTaken = shaped({
 	build: (q, base) => ({
 		root: q.take(
 			q.region([{ source: base("R0"), bind: { a: "a" }, constants: {} }]),
-			{ keys: [{ column: "a", dir: "asc" }] },
+			{ keys: [{ column: statedFieldName("a"), dir: "asc" }] },
 			{ kind: "literal", k: 3n },
 			[],
 			conservativeMeta

@@ -8,6 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
@@ -55,7 +56,7 @@ export type KeyRestriction =
 	| { readonly kind: "whole" }
 	| {
 			readonly kind: "keys"
-			readonly columns: NonEmptyReadonlyArray<string>
+			readonly columns: NonEmptyReadonlyArray<FieldName>
 			readonly sources: NonEmptyReadonlyArray<ShareKeySource>
 	  }
 	| { readonly kind: "arms"; readonly arms: KeyArms }
@@ -88,7 +89,7 @@ export interface ShareKeySource {
 	readonly steps: ReadonlyArray<ReadAtom>
 	/** Slots a value of the statement's own fixes: a correlation to a parameter. */
 	readonly fixed: ReadonlyArray<{ readonly slot: string; readonly expr: ScalarExpr }>
-	readonly keys: NonEmptyReadonlyArray<{ readonly column: string; readonly slot: string }>
+	readonly keys: NonEmptyReadonlyArray<{ readonly column: FieldName; readonly slot: string }>
 }
 
 /**
@@ -101,19 +102,19 @@ export type KeyAtom =
 	| {
 			readonly kind: "read"
 			readonly node: RelNode
-			readonly bindings: ReadonlyArray<{ readonly column: string; readonly slot: string }>
-			readonly constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+			readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly slot: string }>
+			readonly constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 	  }
 	| {
 			readonly kind: "outer"
 			readonly node: RelNode
-			readonly bindings: ReadonlyArray<{ readonly column: string; readonly slot: string }>
+			readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly slot: string }>
 	  }
 	| {
 			readonly kind: "keys"
 			readonly of: RelNode
 			readonly keys: Keys
-			readonly bindings: ReadonlyArray<{ readonly column: string; readonly slot: string }>
+			readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly slot: string }>
 	  }
 
 /** A node read where a key source stands: what a key source's step is, a lookup at the slots before it (KeyAnalysis #lookup). */
@@ -123,7 +124,7 @@ export type ReadAtom = Extract<KeyAtom, { readonly kind: "read" }>
 export type Keys = Extract<KeyRestriction, { readonly kind: "keys" }>
 
 /** What each column of a node is fixed to per evaluation (PhysicalProps fixed), which a correlated read's equalities are. */
-export type FixedOf = (node: RelNode) => ReadonlyMap<string, FixedFacts>
+export type FixedOf = (node: RelNode) => ReadonlyMap<FieldName, FixedFacts>
 
 /** Every atom of a key source: its seeds, then its steps. */
 export const atomsOf = (source: ShareKeySource): ReadonlyArray<KeyAtom> => [
@@ -160,7 +161,7 @@ export const armsIn = (keys: KeyRestriction): ReadonlyArray<Keys> => {
  * The columns a node computed at `keys` is computed at (lower/conservative/context.ts ComputedAt): every arm's, as the
  * rows of each arm are every row at its columns' values, so of every arm's at theirs; none where it is whole.
  */
-export const keySetColumns = (keys: KeyRestriction): ReadonlyArray<string> => [
+export const keySetColumns = (keys: KeyRestriction): ReadonlyArray<FieldName> => [
 	...new Set(armsIn(keys).flatMap((arm) => arm.columns))
 ]
 
@@ -199,22 +200,22 @@ export const whole: { readonly kind: "whole" } = { kind: "whole" }
 export interface PagedRead {
 	readonly reader: RelNode
 	readonly rows: RelNode
-	readonly key: ReadonlyArray<string>
+	readonly key: ReadonlyArray<FieldName>
 }
 
 /** No page's rows: a statement no window reads per row. */
 export const noPagedReads: ReadonlyArray<PagedRead> = []
 
 /** A pair of an existence test or a correlation: a left row's column, and the right column read at its value. */
-type Pair = { readonly left: string; readonly right: string }
+type Pair = { readonly left: FieldName; readonly right: FieldName }
 
 /** The slot a left row's column binds, where a node read per left row is keyed at that row's value. */
-const leftSlot = (column: string): string => `left:${column}`
+const leftSlot = (column: FieldName): string => `left:${column}`
 
 /** Each of `columns` bound at its left row's slot. */
 const atSlots = (
-	columns: ReadonlyArray<string>
-): ReadonlyArray<{ readonly column: string; readonly slot: string }> =>
+	columns: ReadonlyArray<FieldName>
+): ReadonlyArray<{ readonly column: FieldName; readonly slot: string }> =>
 	columns.map((column) => ({ column, slot: leftSlot(column) }))
 
 /**
@@ -433,7 +434,11 @@ export class KeyAnalysis {
 	 * through the inputs below it holding its rows (keysPast), whole where none holds them: every read of every node's,
 	 * so no key set reads a node computed over the node it keys.
 	 */
-	#readAt(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
+	#readAt(
+		reader: RelNode,
+		node: RelNode,
+		wanted: ReadonlySet<FieldName> | undefined
+	): KeyRestriction {
 		const over = this.#over(node)
 		return eachArm(this.#readBy(reader, node, wanted), (keys) =>
 			keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
@@ -444,7 +449,11 @@ export class KeyAnalysis {
 	 * The keys `reader` reads `node` at (KeyAnalysis), whole where it keeps none, read at each arm of the reader's own
 	 * (#readUnder) and united.
 	 */
-	#readBy(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
+	#readBy(
+		reader: RelNode,
+		node: RelNode,
+		wanted: ReadonlySet<FieldName> | undefined
+	): KeyRestriction {
 		return perArm(this.keysOf(reader), (above) => this.#readUnder(reader, node, wanted, above))
 	}
 
@@ -456,7 +465,7 @@ export class KeyAnalysis {
 	#readUnder(
 		reader: RelNode,
 		node: RelNode,
-		wanted: ReadonlySet<string> | undefined,
+		wanted: ReadonlySet<FieldName> | undefined,
 		above: ArmRestriction
 	): KeyRestriction {
 		switch (reader.kind) {
@@ -549,7 +558,7 @@ export class KeyAnalysis {
 		reader: RelNode,
 		left: RelNode,
 		on: ReadonlyArray<Pair>,
-		wanted: ReadonlySet<string> | undefined,
+		wanted: ReadonlySet<FieldName> | undefined,
 		above: ArmRestriction
 	): KeyRestriction {
 		const pairs = on.filter((p) => wanted === undefined || wanted.has(p.right))
@@ -559,7 +568,7 @@ export class KeyAnalysis {
 		if (outerOf(left).length > 0) {
 			return this.#atFixedLeft(left, pairs)
 		}
-		const restricted: ReadonlyArray<string> = above.kind === "keys" ? above.columns : []
+		const restricted: ReadonlyArray<FieldName> = above.kind === "keys" ? above.columns : []
 		const leftRead: ReadAtom = {
 			kind: "read",
 			node: left,
@@ -569,7 +578,7 @@ export class KeyAnalysis {
 		if (above.kind === "whole") {
 			return pairedKeys(pairs, [leftRead], [])
 		}
-		const readerKeys = (columns: ReadonlyArray<string>): KeyAtom => ({
+		const readerKeys = (columns: ReadonlyArray<FieldName>): KeyAtom => ({
 			kind: "keys",
 			of: reader,
 			keys: above,
@@ -601,7 +610,7 @@ export class KeyAnalysis {
 			object,
 			{
 				readonly node: RelNode
-				readonly bindings: Array<{ readonly column: string; readonly slot: string }>
+				readonly bindings: Array<{ readonly column: FieldName; readonly slot: string }>
 			}
 		>()
 		const fixed: Array<Pair> = []
@@ -658,7 +667,7 @@ export class KeyAnalysis {
 	#crossing(
 		region: NodeOf<"MatchRegion">,
 		o: Occurrence,
-		wanted: ReadonlySet<string> | undefined,
+		wanted: ReadonlySet<FieldName> | undefined,
 		given: ArmRestriction
 	): KeyRestriction {
 		const classOf = regionVarClasses(region)
@@ -782,11 +791,11 @@ export class KeyAnalysis {
 			object,
 			{
 				readonly node: RelNode
-				readonly bindings: Array<{ readonly column: string; readonly slot: string }>
+				readonly bindings: Array<{ readonly column: FieldName; readonly slot: string }>
 			}
 		>()
 		/** An outer row's column `column` of node `id` at `at`, where its source is read where it stands. */
-		const outerAt = (id: string, column: string, at: string): boolean => {
+		const outerAt = (id: string, column: FieldName, at: string): boolean => {
 			const source = this.#outerSource(id, column)
 			if (source === undefined) {
 				return false
@@ -815,7 +824,7 @@ export class KeyAnalysis {
 			}
 		}
 		/** The read's own columns it fixes: at a value of the statement's, or at an outer row's column. */
-		const own: Array<{ readonly column: string; readonly slot: string }> = []
+		const own: Array<{ readonly column: FieldName; readonly slot: string }> = []
 		for (const c of o.constants) {
 			if (wanted !== undefined && !wanted.has(c.column)) {
 				continue
@@ -1014,7 +1023,7 @@ export class KeyAnalysis {
 	#decorrelated(
 		q: Occurrence,
 		slot: (v: VarDecl) => string,
-		beside: (node: string, column: string) => string | undefined
+		beside: (node: string, column: FieldName) => string | undefined
 	): Candidate | undefined {
 		/** Each column of `at` that `q` binds, by the slot its variable stands at. */
 		let map = new Map(q.bindings.map((b) => [b.column, slot(b.var)] as const))
@@ -1052,13 +1061,13 @@ export class KeyAnalysis {
 		}
 		const region = at
 		const classOf = regionVarClasses(region)
-		const bindings: Array<{ readonly column: string; readonly slot: string }> = []
+		const bindings: Array<{ readonly column: FieldName; readonly slot: string }> = []
 		/** Each outer row's source and the columns `q` reads of it, by the row (#outerSource `row`). */
 		const outers = new Map<
 			object,
 			{
 				readonly node: RelNode
-				readonly bindings: Array<{ readonly column: string; readonly slot: string }>
+				readonly bindings: Array<{ readonly column: FieldName; readonly slot: string }>
 			}
 		>()
 		const constants = p.constants.filter((c) => statementValue(c.expr))
@@ -1066,7 +1075,7 @@ export class KeyAnalysis {
 		 * `column` of the source equated to an outer row's column: the slot a variable of the reading region holds it at,
 		 * where a read beside `q` binds it (`beside`), or an atom of the outer source that holds it (#outerSource).
 		 */
-		const equate = (column: string, node: string, outerColumn: string): void => {
+		const equate = (column: FieldName, node: string, outerColumn: FieldName): void => {
 			const besideSlot = beside(node, outerColumn)
 			if (besideSlot !== undefined) {
 				bindings.push({ column, slot: besideSlot })
@@ -1134,8 +1143,8 @@ export class KeyAnalysis {
 	 */
 	#outerSource(
 		id: string,
-		column: string
-	): { readonly node: RelNode; readonly column: string; readonly row: object } | undefined {
+		column: FieldName
+	): { readonly node: RelNode; readonly column: FieldName; readonly row: object } | undefined {
 		const node = this.#byId.get(id)
 		if (node === undefined) {
 			return undefined
@@ -1173,7 +1182,7 @@ export class KeyAnalysis {
 const fixingsIn = (
 	filter: NodeOf<"Filter">,
 	e: ScalarExpr
-): ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }> =>
+): ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }> =>
 	valueFixings(filter.input, e).flatMap((f) =>
 		statementValue(f.value) ? [{ column: f.column, expr: f.value }] : []
 	)
@@ -1276,7 +1285,7 @@ export class Lookups {
 }
 
 /** Each node's columns the statement's values bind (boundByValues), per reading of what its columns are fixed to. */
-const boundColumns = new WeakMap<FixedOf, WeakMap<RelNode, ReadonlySet<string>>>()
+const boundColumns = new WeakMap<FixedOf, WeakMap<RelNode, ReadonlySet<FieldName>>>()
 
 /**
  * The columns of a node the statement's own values bind, each row of the node holding at them a value the statement
@@ -1289,7 +1298,7 @@ const boundColumns = new WeakMap<FixedOf, WeakMap<RelNode, ReadonlySet<string>>>
  * whose right columns are, an intersection's either side's. A stored relation read whole, a recursion and a call bind
  * none.
  */
-const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<string> => {
+const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<FieldName> => {
 	const known = boundColumns.getOrInsertComputed(fixed, () => new WeakMap())
 	const held = known.get(node)
 	if (held !== undefined) {
@@ -1306,8 +1315,8 @@ const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<string> => {
 /** The columns of a node its own structure binds where `inner` binds its inputs' (boundByValues). */
 const structurallyBound = (
 	node: RelNode,
-	inner: (node: RelNode) => ReadonlySet<string>
-): ReadonlyArray<string> => {
+	inner: (node: RelNode) => ReadonlySet<FieldName>
+): ReadonlyArray<FieldName> => {
 	switch (node.kind) {
 		case "InputSet":
 		case "Delta":
@@ -1327,7 +1336,7 @@ const structurallyBound = (
 					}
 				}
 			}
-			const boundAt = (o: Occurrence, column: string): boolean =>
+			const boundAt = (o: Occurrence, column: FieldName): boolean =>
 				o.constants.some((c) => c.column === column && readsNoRelation(c.expr)) ||
 				o.bindings.some((b) => b.column === column && bound.has(classOf(b.var)))
 			for (let grew = true; grew;) {
@@ -1416,7 +1425,7 @@ const structurallyBound = (
  * parts ended at the call's stage, a join of PartEnd and TestSession its stage alone restricts, every learner's,
  * carried whole for two reads that each read it at the call's own sitting, (child, stage).
  */
-const valuesBind = (node: RelNode, columns: ReadonlyArray<string>, fixed: FixedOf): boolean => {
+const valuesBind = (node: RelNode, columns: ReadonlyArray<FieldName>, fixed: FixedOf): boolean => {
 	const bound = boundByValues(node, fixed)
 	return columns.length > 0 && columns.every((c) => bound.has(c))
 }
@@ -1502,7 +1511,7 @@ const rowsWithin = (node: RelNode): RelNode | undefined => {
 /** A read's columns followed down to a node (keysPast): the node, and each column's name there, in the read's order. */
 interface ColumnsAt {
 	readonly node: RelNode
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 }
 
 /**
@@ -1517,7 +1526,7 @@ const columnsWithin = (at: ColumnsAt): ReadonlyArray<ColumnsAt> => {
 	/** `input` at the columns `follow` follows each column to, where it follows every one. */
 	const to = (
 		input: RelNode,
-		follow: (column: string) => string | undefined
+		follow: (column: FieldName) => FieldName | undefined
 	): ReadonlyArray<ColumnsAt> => {
 		const followed = columns.flatMap((c) => {
 			const there = follow(c)
@@ -1647,7 +1656,7 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): ArmRe
 				if (to === undefined) {
 					return undefined
 				}
-				const column = (k: number): string => defined(to.columns[k], "a read's column, followed")
+				const column = (k: number): FieldName => defined(to.columns[k], "a read's column, followed")
 				return {
 					...a,
 					node: to.node,
@@ -1696,11 +1705,14 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): ArmRe
  */
 const renamed = (
 	keys: KeyRestriction,
-	rename: (column: string) => string | undefined
+	rename: (column: FieldName) => FieldName | undefined
 ): KeyRestriction => eachArm(keys, (arm) => renamedArm(arm, rename))
 
 /** One key set over the columns `rename` maps to, each kept column renamed; whole where it keeps none. */
-const renamedArm = (keys: Keys, rename: (column: string) => string | undefined): KeyRestriction => {
+const renamedArm = (
+	keys: Keys,
+	rename: (column: FieldName) => FieldName | undefined
+): KeyRestriction => {
 	const columns = keys.columns.flatMap((c) => {
 		const to = rename(c)
 		return to === undefined ? [] : [{ from: c, to }]
@@ -1758,7 +1770,7 @@ export const computedAt = (node: RelNode, keys: KeyRestriction): KeyRestriction 
  */
 const fixedAt = (
 	above: ArmRestriction,
-	fixings: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	fixings: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 ): ArmRestriction => {
 	const [first, ...rest] = fixings
 	if (first === undefined) {
@@ -1798,7 +1810,7 @@ const fixedAt = (
  */
 const valuesAlone = (
 	keys: ArmRestriction
-): ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }> | undefined => {
+): ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }> | undefined => {
 	const [source, ...more] = keys.kind === "keys" ? keys.sources : []
 	return source === undefined || more.length > 0 || atomsOf(source).length > 0
 		? undefined
@@ -1827,7 +1839,7 @@ const unionOf = (reads: ReadonlyArray<KeyRestriction>): KeyRestriction => {
 
 /** Key sets held as one over `columns`, which each restricts: their every source, its keys narrowed to them. */
 const narrowedTo = (
-	columns: NonEmptyReadonlyArray<string>,
+	columns: NonEmptyReadonlyArray<FieldName>,
 	keyed: NonEmptyReadonlyArray<Keys>
 ): Keys => ({
 	kind: "keys",
@@ -1900,8 +1912,8 @@ const readsWithin = (root: RelNode): ReadonlyMap<RelNode, number> => {
 export interface RestrictionReach<V> {
 	readonly node: RelNode
 	readonly readers: NonEmptyReadonlyArray<RelNode>
-	readonly reached: ReadonlyArray<{ readonly column: string; readonly value: V }>
-	readonly equalities: ReadonlyArray<{ readonly column: string; readonly value: V }>
+	readonly reached: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
+	readonly equalities: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
 }
 
 /**
@@ -1950,10 +1962,10 @@ export type WalkReach = "once" | "held"
  */
 export const restrictionWalk = <V>(
 	root: RelNode,
-	restriction: ReadonlyArray<{ readonly column: string; readonly value: V }>,
+	restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>,
 	reach: WalkReach
 ): ReadonlyArray<RestrictionReach<V>> => {
-	type Equalities = ReadonlyArray<{ readonly column: string; readonly value: V }>
+	type Equalities = ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
 	const reads = readsWithin(root)
 	/** Each node's reads the restriction reached so far: the reader, the restriction, and whether a step's input. */
 	const arrived = new Map<
@@ -2168,9 +2180,9 @@ export const heldOnce = <V>(
  * pending external scorings so). None where the reads share no column at one value.
  */
 const commonRestriction = <V>(
-	first: ReadonlyArray<{ readonly column: string; readonly value: V }>,
-	rest: ReadonlyArray<ReadonlyArray<{ readonly column: string; readonly value: V }>>
-): ReadonlyArray<{ readonly column: string; readonly value: V }> =>
+	first: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>,
+	rest: ReadonlyArray<ReadonlyArray<{ readonly column: FieldName; readonly value: V }>>
+): ReadonlyArray<{ readonly column: FieldName; readonly value: V }> =>
 	first.filter((e) =>
 		rest.every((r) => r.some((x) => x.column === e.column && x.value === e.value))
 	)
@@ -2197,8 +2209,8 @@ const commonRestriction = <V>(
  */
 interface RowReading {
 	readonly readers: ReadonlyMap<RelNode, ReadonlySet<RelNode>>
-	readonly restricted: ReadonlyMap<NodeOf<"MatchRegion">, ReadonlyArray<ReadonlyArray<string>>>
-	readonly held: ReadonlyMap<RelNode, ReadonlyArray<ReadonlyArray<string>>>
+	readonly restricted: ReadonlyMap<NodeOf<"MatchRegion">, ReadonlyArray<ReadonlyArray<FieldName>>>
+	readonly held: ReadonlyMap<RelNode, ReadonlyArray<ReadonlyArray<FieldName>>>
 }
 
 const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): RowReading => {
@@ -2212,15 +2224,15 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
 	}
 	const readers = (node: RelNode): number => readCounts.get(node) ?? 0
 	const out = new Map<RelNode, Set<RelNode>>()
-	const restricted = new Map<NodeOf<"MatchRegion">, Array<ReadonlyArray<string>>>()
-	const heldAt = new Map<RelNode, Array<ReadonlyArray<string>>>()
+	const restricted = new Map<NodeOf<"MatchRegion">, Array<ReadonlyArray<FieldName>>>()
+	const heldAt = new Map<RelNode, Array<ReadonlyArray<FieldName>>>()
 	const add = (reader: RelNode, node: RelNode): void => {
 		out.getOrInsertComputed(node, () => new Set()).add(reader)
 	}
 	/** The reads `restriction` reaches under `root`, read per row of its driver, and the row sites they hold. */
 	const walk = (
 		root: RelNode,
-		restriction: ReadonlyArray<{ readonly column: string; readonly value: unknown }>
+		restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: unknown }>
 	): void => {
 		const reaches = restrictionWalk(root, restriction, "held")
 		const steps = [{ node: root, equalities: restriction }, ...reaches]

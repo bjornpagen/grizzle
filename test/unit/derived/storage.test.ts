@@ -339,7 +339,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\t\t\t\tunit: found.unit,\n\t\t\t\t\t\tfields: delivered.fields,\n",
+				original: "\t\t\t\t\t\tunit: found.unit,\n\t\t\t\t\t\tfields,\n",
 				replacement:
 					"\t\t\t\t\t\tunit: found.unit,\n\t\t\t\t\t\tfields: headNonEmpty(found.unit.holders).fields,\n",
 				why: "The stored relation's unit fields read off its first holder's key, not its head: a definition that renames them names fields it does not have."

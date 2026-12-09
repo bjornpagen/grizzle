@@ -12,6 +12,7 @@ import type {
 import { Array as Arr, Effect, Formatter, Record } from "effect"
 import { deliveredRowsKey } from "#compiler/analysis/physical/analyze.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
 import { nodeScopes, nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
@@ -334,11 +335,11 @@ export const foldKeyTwiceCase = (
 	const r0: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "a", type: key },
-			{ name: "b", type: key }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("a"), type: key },
+			{ name: statedFieldName("b"), type: key }
 		],
-		primaryKey: ["k"],
+		primaryKey: [statedFieldName("k")],
 		keys: [],
 		mutable: false
 	}

@@ -36,6 +36,7 @@ import type {
 	StatementFacts
 } from "#compiler/analysis/isolation/facts.ts"
 import { type BorrowFault, inputField } from "#compiler/core/certificate.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
@@ -94,7 +95,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Enrollment",
-					pairs: [{ from: "enrollment", to: "id" }],
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }],
 					selection: []
 				}
 			]
@@ -103,7 +104,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Enrollment",
-					pairs: [{ from: "enrollment", to: "code" }],
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("code") }],
 					selection: []
 				}
 			]
@@ -112,7 +113,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Section",
-					pairs: [{ from: "enrollment", to: "id" }],
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }],
 					selection: []
 				}
 			]

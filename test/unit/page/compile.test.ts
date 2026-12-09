@@ -23,6 +23,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
@@ -134,12 +135,12 @@ export const aUnionKeyedByTheFieldsItsGroupsShareOrdersEveryGroupByThatKeySoItsT
 								Arr.map(root.orders, (o) => o.keys),
 								[
 									[
-										{ column: "level", dir: "asc" },
-										{ column: "id", dir: "asc" }
+										{ column: statedFieldName("level"), dir: "asc" },
+										{ column: statedFieldName("id"), dir: "asc" }
 									],
 									[
-										{ column: "level", dir: "asc" },
-										{ column: "id", dir: "asc" }
+										{ column: statedFieldName("level"), dir: "asc" },
+										{ column: statedFieldName("id"), dir: "asc" }
 									]
 								],
 								"every heading group by the level, then the id that keys the union"
@@ -155,7 +156,7 @@ export const aUnionKeyedByTheFieldsItsGroupsShareOrdersEveryGroupByThatKeySoItsT
 									succeeded(compiledPageResult(flaggedWithAidByLevel, testCompile)).page.order.keys,
 									(k) => k.column
 								),
-								["level", "id"]
+								[statedFieldName("level"), statedFieldName("id")]
 							)
 							return
 					}
@@ -217,7 +218,7 @@ export const aKeylessHeadingHoldingBytesIsDeliveredTheBytesBreakingItsTiesAndNei
 							assert.ok(root.kind === "OrderedResult", "a delivered read is an ordered result")
 							assert.deepEqual(
 								Arr.map(root.orders, (o) => Arr.map(o.keys, (k) => k.column)),
-								[["data", "task"]],
+								[[statedFieldName("data"), statedFieldName("task")]],
 								"the whole heading, field by field, the bytes first by name"
 							)
 							return

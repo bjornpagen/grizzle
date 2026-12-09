@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { JustifiedKey } from "#compiler/analysis/physical/fds.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -47,7 +48,7 @@ type Occurrence = OccurrenceOver<Cell, ScalarExpr, VarDecl>
  */
 interface Carrier {
 	readonly read: ColumnRef
-	readonly carrier: string
+	readonly carrier: FieldName
 }
 
 interface Plan {
@@ -65,19 +66,19 @@ interface Plan {
 	readonly carriers: ReadonlyArray<Carrier>
 	readonly key: JustifiedKey
 	/** B's key columns, to the stage columns that carry them. */
-	readonly keyColumns: ReadonlyArray<readonly [HeadingColumn, string]>
+	readonly keyColumns: ReadonlyArray<readonly [HeadingColumn, FieldName]>
 	/** The fetched stage columns, to the B columns they copy. */
-	readonly payload: ReadonlyArray<readonly [string, string]>
+	readonly payload: ReadonlyArray<readonly [FieldName, FieldName]>
 	/**
 	 * B's other columns the narrow stage carries, to the stage columns that carry them: the fetched row's own, since its
 	 * key is the stage row's, so the fetch binds them too and B's dependencies over them hold where it reads B again.
 	 */
-	readonly alsoCarried: ReadonlyArray<readonly [string, string]>
+	readonly alsoCarried: ReadonlyArray<readonly [FieldName, FieldName]>
 	readonly narrow: Heading
 }
 
 /** The columns a take's orders read. */
-const orderedColumns = (take: Take): ReadonlySet<string> =>
+const orderedColumns = (take: Take): ReadonlySet<FieldName> =>
 	new Set(take.orders.flatMap((o) => o.keys.map((k) => k.column)))
 
 /**
@@ -113,7 +114,7 @@ const lateFetchChain = (cx: RewriteCx, takeCell: Cell, take: Take): RegionChain 
 const carriersOver = (
 	region: KindOver<"MatchRegion", EditRefs>,
 	o: Occurrence,
-	carrierOf: (v: VarDecl) => string | undefined
+	carrierOf: (v: VarDecl) => FieldName | undefined
 ): ReadonlyArray<Carrier> | undefined => {
 	const carriers: Array<Carrier> = []
 	for (const read of columnReads(o.constants.map((k) => k.expr))) {
@@ -162,7 +163,7 @@ const lateFetchPlans = (
 	const region = chain.region
 	const ordered = orderedColumns(take)
 	/** Each stage column by the region variable it carries. */
-	const columnsOf = new Map<VarId, Array<string>>()
+	const columnsOf = new Map<VarId, Array<FieldName>>()
 	for (const [col, v] of chain.columns) {
 		columnsOf.getOrInsertComputed(v.id, () => []).push(col)
 	}
@@ -174,12 +175,12 @@ const lateFetchPlans = (
 		if (base.kind !== "Base") {
 			continue
 		}
-		const bound = new Map<string, VarDecl>()
+		const bound = new Map<FieldName, VarDecl>()
 		for (const b of o.bindings) {
 			bound.getOrInsert(b.column, b.var)
 		}
 		/** The columns of the scan the stage carries, each with the stage column carrying it. */
-		const carried = new Map<string, readonly [HeadingColumn, string]>()
+		const carried = new Map<FieldName, readonly [HeadingColumn, FieldName]>()
 		for (const c of base.heading) {
 			const v = bound.get(c.name)
 			const col = v === undefined ? undefined : columnsOf.get(v.id)?.[0]
@@ -205,7 +206,7 @@ const lateFetchPlans = (
 		 * from a column of the same type no other fetched column copies; and whether one of them is wide. */
 		const keyStage = new Set(keyColumns.map(([, c]) => c))
 		const used = new Set(key.columns)
-		const payload: Array<readonly [string, string]> = []
+		const payload: Array<readonly [FieldName, FieldName]> = []
 		let wide = false
 		for (const col of stage.heading) {
 			if (ordered.has(col.name) || keyStage.has(col.name)) {
@@ -302,14 +303,14 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 				nonNull: e.nonNull
 			})
 		)
-	const vars = new Map<string, VarDecl>(
+	const vars = new Map<FieldName, VarDecl>(
 		take.heading.map((c: HeadingColumn) => [
 			c.name,
 			{ id: ed.freshVar(), name: c.name, type: c.type }
 		])
 	)
 	/** The plan's columns are the take's. */
-	const varOf = (name: string): VarDecl => columnIn(vars, name)
+	const varOf = (name: FieldName): VarDecl => columnIn(vars, name)
 	const selectedOcc: Occurrence = {
 		id: ed.freshOccurrence(),
 		source: selected,

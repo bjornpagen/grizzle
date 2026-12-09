@@ -56,6 +56,7 @@ import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, refuse, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
@@ -116,7 +117,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { closedCell, closedValues, type DeclaredKey } from "#compiler/ir/rel.ts"
+import { closedCell, closedValues } from "#compiler/ir/rel.ts"
 import {
 	enteredType,
 	equalityIsIdentity,
@@ -381,13 +382,12 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
 			)
 		).checked
 		const owning: Owning = { unit: unit.name, dag: checked.dag }
-		const at = (fields: NonEmptyReadonlyArray<string>): Restriction => ({
+		const at = (fields: NonEmptyReadonlyArray<FieldName>): Restriction => ({
 			owner: owning,
 			on: mapNonEmpty(fields, (left, i) => ({
 				left,
-				right: defined(
-					owner.fields[i],
-					"an owner's head field at each position of its unit's heading"
+				right: statedFieldName(
+					defined(owner.fields[i], "an owner's head field at each position of its unit's heading")
 				)
 			}))
 		})
@@ -483,7 +483,7 @@ const checkedEntryOf = (
 	base: CheckedSchema
 ): CheckedEntry => {
 	const target = ordinaryOf(base, owned.target)
-	const byName = new Map(target.heading.map((f) => [f.name, f] as const))
+	const byName = new Map<string, LawField>(target.heading.map((f) => [f.name, f]))
 	const field = (name: string): LawField =>
 		defined(
 			byName.get(name),
@@ -728,7 +728,7 @@ const generatedReadsOf = (
  */
 const keyedBy =
 	(relation: string, loc: SourceLoc, declared: ReadonlyArray<LawField>) =>
-	(key: DeclaredKey): NonEmptyReadonlyArray<LawField> =>
+	(key: NonEmptyReadonlyArray<string>): NonEmptyReadonlyArray<LawField> =>
 		mapNonEmpty(
 			key,
 			(k) =>
@@ -1841,7 +1841,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			.toSorted(mapInput(compareStrings, (t) => t.f.name))
 			.map(({ f, position, at, type }) => ({ f, position, type, writing: writing(f, type, at) }))
 		const lawField = (w: (typeof written)[number], fieldWriting: FieldWriting): LawField => ({
-			name: w.f.name,
+			name: declaredFieldName(w.f.name),
 			type: w.type,
 			desc: w.f.desc,
 			column: w.f.column,
@@ -1953,7 +1953,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			determined: this.#determined.get(name) ?? [],
 			deltaKeys: {
 				...noDeltaKeys(),
-				declared: Object.freeze([r.desc.primaryKey, ...keys])
+				declared: Object.freeze([primary.fields, ...keys])
 			},
 			level: r.level,
 			loc
@@ -2057,7 +2057,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 								malformedDescription(l, `a written field of ${r.name}, not ${leafText(d)}`)
 							)
 						}
-						return Result.ok(storedColumn(rowNode, d.field, type))
+						return Result.ok(storedColumn(rowNode, statedFieldName(d.field), type))
 					},
 					params: noParams,
 					fieldType: (d, l) =>
@@ -2198,8 +2198,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			field,
 			own: defined(key[i], "an owner's key pairs with the relation's first key fields")
 		}))
+		const countField = defined(
+			declared.fields[slot.fin.count],
+			"a slot's count is a field of its owner"
+		)
 		const countType = this.#typeOf(
-			defined(declared.fields[slot.fin.count], "a slot's count is a field of its owner").desc,
+			countField.desc,
 			childLoc(declared.loc, "fields", slot.fin.count),
 			patterns
 		)
@@ -2210,8 +2214,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			read: this.#cells(f.own.type, patterns, (row) => childLoc(owner.loc, "rows", row, f.field))
 		}))
 		return {
-			field: slot.field,
-			fin: { relation: owner.name, count: slot.fin.count },
+			field: statedFieldName(slot.field),
+			fin: { relation: owner.name, count: declaredFieldName(countField.name) },
 			owner: mapNonEmpty(fields, (f) => f.own.name),
 			counts: owner.rows.map((row, i) => {
 				const count = countCell(defined(row[slot.fin.count], "a row's count"), i)

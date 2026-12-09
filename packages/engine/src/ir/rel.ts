@@ -4,6 +4,7 @@ import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { isAdmittedCodePoint } from "@bjornpagen/grizzle-text/regex/charset"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import type {
 	ExprId,
 	LawId,
@@ -68,17 +69,17 @@ export type Card = "many" | "atMostOne" | "one"
 type BaseRelationKind = "relation" | "derived" | "world"
 
 export interface HeadingColumn {
-	readonly name: string
+	readonly name: FieldName
 	readonly type: ScalarType
 }
 /** The complete logical heading, in column order. The zero-column heading is meaningful. */
 export type Heading = ReadonlyArray<HeadingColumn>
 
 /** A set of heading column names that together determine a row. The empty set is the key of at most one row. */
-export type KeySet = ReadonlyArray<string>
+export type KeySet = ReadonlyArray<FieldName>
 
 /** A key a relation declares: its primary key or a further key() over at least one of its fields. */
-export type DeclaredKey = NonEmptyReadonlyArray<string>
+export type DeclaredKey = NonEmptyReadonlyArray<FieldName>
 
 /** The metadata a builder states of a node: everything but the structural fields, which construction computes. */
 export interface MetaSpec {
@@ -121,7 +122,7 @@ export const conservativeMeta: MetaSpec = Object.freeze({
 })
 
 export interface OrderKey {
-	readonly column: string
+	readonly column: FieldName
 	readonly dir: Direction
 }
 
@@ -193,14 +194,14 @@ export type TakeBound =
  * conjunct of its condition (logical/join-condition.ts pairOf) read as the two columns it equates.
  */
 export interface ColumnPair {
-	readonly left: string
-	readonly right: string
+	readonly left: FieldName
+	readonly right: FieldName
 }
 
 export interface VarDecl {
 	readonly id: VarId
 	/** The column name the variable has in the region's heading. */
-	readonly name: string
+	readonly name: FieldName
 	readonly type: ScalarType
 }
 
@@ -282,7 +283,7 @@ interface ExprRefs<E> extends RefKinds {
  * the rows a Take ranks in each evaluation, which fixes the column there.
  */
 export interface CorrelationOver<E> {
-	readonly column: string
+	readonly column: FieldName
 	readonly expr: E
 }
 export type Correlation = CorrelationOver<ScalarExpr>
@@ -295,9 +296,9 @@ export interface OccurrenceOver<N, E, V> {
 	readonly id: OccurrenceId
 	readonly source: N
 	/** Source columns bound to the region's variables. One variable in two bindings expresses equality. */
-	readonly bindings: ReadonlyArray<{ readonly column: string; readonly var: V }>
+	readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly var: V }>
 	/** Source columns fixed to an expression (a literal or parameter binding). */
-	readonly constants: ReadonlyArray<{ readonly column: string; readonly expr: E }>
+	readonly constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: E }>
 }
 export type Occurrence = OccurrenceOver<RelNode, ScalarExpr, VarDecl>
 
@@ -317,7 +318,7 @@ export type AggregateCallOver<E> =
 	| { readonly fn: Exclude<AggregateFn, "count">; readonly args: readonly [E] }
 
 export type AggregateSpecOver<E> = {
-	readonly name: string
+	readonly name: FieldName
 	/** The native aggregate overload. */
 	readonly op: CatalogOpId
 	/**
@@ -498,7 +499,7 @@ interface BaseOf<R extends RefKinds, Kind extends BaseRelationKind> extends Node
 	 * RelationInfo unit); a view's, the unit key its definition proves of its heading (ir/keys.ts ViewRead unit), so a
 	 * stored derivation is read at its unit as its definition would be; none where its rows are no one unit's.
 	 */
-	readonly unit: ReadonlyArray<string>
+	readonly unit: ReadonlyArray<FieldName>
 }
 
 /**
@@ -516,8 +517,8 @@ export interface StoredBase<R extends RefKinds> extends BaseOf<R, "relation"> {
 
 /** A text field of a stored relation (`text`) with the field that holds its SHA-256 (`digest`, ir/law.ts textDigestsOf). */
 export interface TextDigest {
-	readonly text: string
-	readonly digest: string
+	readonly text: FieldName
+	readonly digest: FieldName
 }
 
 /**
@@ -545,8 +546,8 @@ export const relationBase = (
 	relation: {
 		readonly name: string
 		readonly generated: ReadonlyArray<GeneratedRead>
-		readonly digests: ReadonlyMap<string, string>
-		readonly unit: ReadonlyArray<string>
+		readonly digests: ReadonlyMap<FieldName, FieldName>
+		readonly unit: ReadonlyArray<FieldName>
 		readonly determined: ReadonlyArray<ContainedDependency>
 	},
 	[primaryKey, ...keys]: NonEmptyReadonlyArray<DeclaredKey>,
@@ -677,7 +678,7 @@ export const closedValues = (
 
 /** A closed relation as the host reads it: its heading's names, its key's width, and its rows in heading order. */
 export interface ClosedRows {
-	readonly heading: ReadonlyArray<{ readonly name: string }>
+	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly key: number
 	readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>>
 }
@@ -689,7 +690,7 @@ export interface ClosedRows {
  * content, so a key is its values themselves, never one text joined from them.
  */
 export interface IndexedClosed {
-	readonly heading: ReadonlyArray<{ readonly name: string }>
+	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly rows: ReadonlyTupleMap<ReadonlyArray<unknown>, ReadonlyArray<TypedLiteral>>
 	readonly completions: ReadonlyTupleMap<ReadonlyArray<unknown>, ReadonlySet<string>>
 }
@@ -781,7 +782,7 @@ export interface Step<R extends RefKinds> extends NodeCommon<R> {
 export interface ProjectSet<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "ProjectSet"
 	readonly input: R["node"]
-	readonly out: ReadonlyArray<{ readonly name: string; readonly expr: R["expr"] }>
+	readonly out: ReadonlyArray<{ readonly name: FieldName; readonly expr: R["expr"] }>
 }
 
 /**
@@ -887,7 +888,7 @@ export type Telling = { readonly kind: "unchosen" } | ChosenTelling
 /** A union's telling columns as its analysis chose them (Telling): none where no columns tell its arms apart. */
 export interface ChosenTelling {
 	readonly kind: "chosen"
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 }
 
 /** A union's telling columns as every builder states them (Telling), for its first analysis to choose. */
@@ -897,7 +898,7 @@ export interface Union<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Union"
 	readonly groups: NonEmptyReadonlyArray<HeadingGroupOver<R["node"]>>
 	/** Columns present in every arm and bound to a literal there; required when there are several groups. */
-	readonly discriminant: ReadonlyArray<string>
+	readonly discriminant: ReadonlyArray<FieldName>
 	/** The columns its keys tell its arms apart by (Telling). */
 	readonly telling: Telling
 }
@@ -951,7 +952,7 @@ export interface FoldInput {
 	 * it holds one value across the input: each input row stands for the product of their values many contributions to
 	 * every aggregate. Empty unless R02.factorizedFold folded a factor away.
 	 */
-	readonly repeats: ReadonlyArray<string>
+	readonly repeats: ReadonlyArray<FieldName>
 }
 
 /**
@@ -975,8 +976,8 @@ export type Produce<R extends RefKinds> = NodeCommon<R> & {
 	readonly kind: "Produce"
 	readonly input: R["node"]
 	/** Input columns carried to each produced fact. */
-	readonly carried: ReadonlyArray<string>
-	readonly out: string
+	readonly carried: ReadonlyArray<FieldName>
+	readonly out: FieldName
 } & ProducerCallOver<R["expr"]>
 
 export interface Recursive<R extends RefKinds> extends NodeCommon<R> {
@@ -1009,7 +1010,7 @@ export interface ApproximateNearest<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "ApproximateNearest"
 	readonly source: R["node"]
 	/** The cosine-distance column the candidates are selected by. */
-	readonly score: string
+	readonly score: FieldName
 	readonly take: bigint
 	readonly params: ReadonlyArray<ParamId>
 	readonly sealed: true
@@ -1026,9 +1027,9 @@ export type Attach<R extends RefKinds> = NodeCommon<R> & {
 	readonly kind: "Attach"
 	readonly parent: R["node"]
 	readonly child: R["node"]
-	readonly name: string
+	readonly name: FieldName
 	/** Parent heading columns equated with child heading columns. */
-	readonly correlation: ReadonlyArray<{ readonly parent: string; readonly child: string }>
+	readonly correlation: ReadonlyArray<{ readonly parent: FieldName; readonly child: FieldName }>
 	/**
 	 * The delivered type the template's analysis judges (logical/annotate.ts LogicalAnalysis judged), under the context it
 	 * runs in: what the reader delivers, as TypeScript types it. It is the analysis's, kept apart from `delivered`, the
@@ -1062,7 +1063,7 @@ export interface Window<R extends RefKinds> extends NodeCommon<R> {
 	readonly filter: R["expr"] | undefined
 	/** The ROWS frame, or undefined for the function's default frame. */
 	readonly frame: WindowFrame | undefined
-	readonly out: string
+	readonly out: FieldName
 	/** The rewrite that produced the node (R26-R31, R41). */
 	readonly rule: string
 }
@@ -1081,7 +1082,7 @@ export interface OrderedSetAggregate<R extends RefKinds> extends NodeCommon<R> {
 	 * the outputs in order; none for mode.
 	 */
 	readonly fractions: ReadonlyArray<R["expr"]>
-	readonly outs: ReadonlyArray<string>
+	readonly outs: ReadonlyArray<FieldName>
 	readonly rule: string
 }
 
@@ -1268,9 +1269,12 @@ export const srcsetTrailHeading = { trail: "trail" } as const
  *   separator's, a srcset's trail and a variant's arm's, so what keys its arguments keys its row (ir/keys.ts
  *   atMostOneRow): an arm's source of a cell a key fixes is at most one row.
  * - `set`: nothing numbers them, a declared function's rows or a field's of its row, which PostgreSQL alone evaluates.
+ *
+ * The table (callNumberings) names a numbered call's ordinal as its heading spells it, the literal the types read; the
+ * engine reads it a column's name (callNumbering).
  */
-export type CallNumbering =
-	| { readonly kind: "numbered"; readonly ordinal: string }
+export type CallNumbering<Ordinal extends string = FieldName> =
+	| { readonly kind: "numbered"; readonly ordinal: Ordinal }
 	| { readonly kind: "one" }
 	| { readonly kind: "set" }
 
@@ -1294,13 +1298,20 @@ export const callNumberings = {
 	},
 	series: { kind: "numbered", ordinal: seriesHeading.at },
 	arm: { kind: "one" }
-} as const satisfies { readonly [K in Exclude<CallFunction["kind"], "split">]: CallNumbering } & {
-	readonly split: { readonly [K in TextSplit["kind"]]: CallNumbering }
+} as const satisfies {
+	readonly [K in Exclude<CallFunction["kind"], "split">]: CallNumbering<string>
+} & {
+	readonly split: { readonly [K in TextSplit["kind"]]: CallNumbering<string> }
 }
 
 /** How the rows of one evaluation of `called` stand among themselves (CallNumbering, callNumberings). */
-export const callNumbering = (called: CallFunction): CallNumbering =>
-	called.kind === "split" ? callNumberings.split[called.split.kind] : callNumberings[called.kind]
+export const callNumbering = (called: CallFunction): CallNumbering => {
+	const numbering: CallNumbering<string> =
+		called.kind === "split" ? callNumberings.split[called.split.kind] : callNumberings[called.kind]
+	return numbering.kind === "numbered"
+		? { kind: "numbered", ordinal: grizzleFieldName(numbering.ordinal) }
+		: numbering
+}
 
 /**
  * A call of a function that returns rows (CallFunction): the rows it returns for its arguments, under its result's

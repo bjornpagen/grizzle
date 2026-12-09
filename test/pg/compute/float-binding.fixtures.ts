@@ -15,6 +15,7 @@ import {
 	type PlanNode,
 	planNodes
 } from "#bench/harness/explain.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
@@ -207,7 +208,7 @@ const grade: GenClosed = {
 	name: "Grade",
 	handles: grades,
 	codes: Arr.map(grades, (handle): CodeSlot => ({ kind: "live", handle })),
-	payload: [{ name: "label", type: scalarOfSpec({ carrier: "text" }) }],
+	payload: [{ name: statedFieldName("label"), type: scalarOfSpec({ carrier: "text" }) }],
 	rows: [
 		[
 			{ kind: "handle", handle: "low" },
@@ -226,16 +227,16 @@ const ledger: GenSchema = {
 		{
 			name: "Entry",
 			columns: [
-				{ name: "id", type: plainType("int8") },
-				{ name: "grp", type: plainType("int4") },
-				{ name: "x", type: float8 },
-				{ name: "y", type: float8 },
-				{ name: "z", type: float8 },
-				{ name: "r", type: float4 },
-				{ name: "s", type: float4 },
-				{ name: "g", type: closedIdType(grade) }
+				{ name: statedFieldName("id"), type: plainType("int8") },
+				{ name: statedFieldName("grp"), type: plainType("int4") },
+				{ name: statedFieldName("x"), type: float8 },
+				{ name: statedFieldName("y"), type: float8 },
+				{ name: statedFieldName("z"), type: float8 },
+				{ name: statedFieldName("r"), type: float4 },
+				{ name: statedFieldName("s"), type: float4 },
+				{ name: statedFieldName("g"), type: closedIdType(grade) }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		}

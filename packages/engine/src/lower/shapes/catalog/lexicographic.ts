@@ -1,4 +1,5 @@
 import { firstIndex } from "@bjornpagen/grizzle-text/base/array"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { type CompareOp, compareOps } from "#compiler/ir/desc.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
@@ -14,11 +15,11 @@ type Side = "a" | "b"
  * the `b` field and the `a` field one atom compares; each field belongs to at most one pair, so the signs of the
  * pairs are independent.
  */
-type Classify = (ref: ColumnRef) => { readonly side: Side; readonly id: string } | undefined
+type Classify = (ref: ColumnRef) => { readonly side: Side; readonly id: FieldName } | undefined
 
 interface Pair {
-	readonly b: string
-	readonly a: string
+	readonly b: FieldName
+	readonly a: FieldName
 }
 
 /** b <cmp> a. */

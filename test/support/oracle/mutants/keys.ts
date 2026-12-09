@@ -2,6 +2,7 @@ import { appendAll, indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { exact, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Option } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { KeySet, NodeOf, RelDag, RelNode } from "#compiler/ir/rel.ts"
@@ -163,7 +164,11 @@ export class KeyAnalysis {
 	}
 
 	/** The input columns an output expression is, or (with `loose`) reads. */
-	sourceColumns(node: NodeOf<"ProjectSet">, e: ScalarExpr, loose: boolean): ReadonlyArray<string> {
+	sourceColumns(
+		node: NodeOf<"ProjectSet">,
+		e: ScalarExpr,
+		loose: boolean
+	): ReadonlyArray<FieldName> {
 		if (e.kind === "column") {
 			return e.column.node === node.input.id ? [e.column.name] : []
 		}
@@ -196,7 +201,7 @@ export class KeyAnalysis {
 	 * one of them retains no key.
 	 */
 	regionKeys(node: NodeOf<"MatchRegion">, positions: ReadonlyArray<number>): ReadonlyArray<KeySet> {
-		const key: Array<string> = []
+		const key: Array<FieldName> = []
 		for (const i of positions) {
 			const o = node.occurrences[i]
 			if (o === undefined) {

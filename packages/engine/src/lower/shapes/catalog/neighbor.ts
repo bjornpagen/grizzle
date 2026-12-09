@@ -1,4 +1,5 @@
 import { firstIndex, appendAll } from "@bjornpagen/grizzle-text/base/array"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type Direction, opposite } from "#compiler/core/order.ts"
 import type { CatalogRule } from "#compiler/ir/certificate.ts"
@@ -57,7 +58,7 @@ import { breaksTies } from "#compiler/scalar/registry.ts"
 
 /** What a column of the child's heading carries. */
 type ChildColumn =
-	| { readonly kind: "own"; readonly column: string }
+	| { readonly kind: "own"; readonly column: FieldName }
 	| { readonly kind: "parent"; readonly ref: ColumnRef }
 
 type Take = KindOver<"Take", EditRefs>
@@ -68,18 +69,18 @@ interface TakeShape {
 	/** The taken source Q. */
 	readonly q: Cell
 	/** The child's heading columns, by what they carry. */
-	readonly columns: ReadonlyMap<string, ChildColumn>
+	readonly columns: ReadonlyMap<FieldName, ChildColumn>
 	/** Q columns equal to a parent column. */
-	readonly group: ReadonlyArray<{ readonly q: string; readonly parent: ColumnRef }>
+	readonly group: ReadonlyArray<{ readonly q: FieldName; readonly parent: ColumnRef }>
 	/** Q columns compared with a parent column, in the order under which the child precedes the parent. */
 	readonly compared: ReadonlyArray<{
-		readonly q: string
+		readonly q: FieldName
 		readonly parent: ColumnRef
 		readonly dir: Direction
 	}>
 	readonly inclusive: boolean
 	/** Q's own restrictions: constants and conditions that read no parent value. */
-	readonly qConstants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	readonly qConstants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 	readonly qConditions: ReadonlyArray<ScalarExpr>
 	/** The take's order over Q columns that are not fixed per parent. */
 	readonly order: ReadonlyArray<OrderKeyOf>
@@ -121,8 +122,8 @@ const analyzeTake = (
 	const q = occ.source
 	const byVar = bindingsByVar(region)
 	/** Region variables: own (a Q column) or a parent value. */
-	const own = new Map<string, string>()
-	const parentVar = new Map<string, ColumnRef>()
+	const own = new Map<FieldName, FieldName>()
+	const parentVar = new Map<FieldName, ColumnRef>()
 	for (const v of region.vars) {
 		const bound = byVar.get(v) ?? []
 		const corr = region.correlated.find((c) => c.var.id === v.id)
@@ -138,8 +139,8 @@ const analyzeTake = (
 			own.set(v.name, only.column)
 		}
 	}
-	const group: Array<{ q: string; parent: ColumnRef }> = []
-	const addGroup = (column: string, parent: ColumnRef) => {
+	const group: Array<{ q: FieldName; parent: ColumnRef }> = []
+	const addGroup = (column: FieldName, parent: ColumnRef) => {
 		const known = group.find((g) => g.q === column)
 		if (known !== undefined) {
 			demand(sameRef(known.parent, parent), "one parent value per group column")
@@ -147,7 +148,7 @@ const analyzeTake = (
 			group.push({ q: column, parent })
 		}
 	}
-	const qConstants: Array<{ column: string; expr: ScalarExpr }> = []
+	const qConstants: Array<{ column: FieldName; expr: ScalarExpr }> = []
 	for (const c of occ.constants) {
 		const ref = outerRef(c.expr)
 		if (ref !== undefined) {
@@ -161,7 +162,7 @@ const analyzeTake = (
 		}
 	}
 	/** The child's heading columns through the projection. */
-	const regionColumn = (name: string): ChildColumn => {
+	const regionColumn = (name: FieldName): ChildColumn => {
 		const o = own.get(name)
 		if (o !== undefined) {
 			return { kind: "own", column: o }
@@ -172,7 +173,7 @@ const analyzeTake = (
 		}
 		return noMatch(`a region column ${name}`)
 	}
-	const columns = new Map<string, ChildColumn>()
+	const columns = new Map<FieldName, ChildColumn>()
 	for (const h of take.heading) {
 		if (project === undefined) {
 			columns.set(h.name, regionColumn(h.name))
@@ -237,7 +238,7 @@ const analyzeTake = (
 		"compared fields that are not group variables"
 	)
 	/** The take's order, without the columns fixed per parent. */
-	const fixed = new Set<string>(group.map((g) => g.q))
+	const fixed = new Set<FieldName>(group.map((g) => g.q))
 	const order: Array<OrderKeyOf> = []
 	const [only, ...groups] = take.orders
 	demand(groups.length === 0, "a take over one heading group")
@@ -284,7 +285,7 @@ interface ParentSide {
 	/** The parent occurrence's source, or the attachment's parent node, that the parent values are columns of. */
 	readonly rows: Cell
 	/** A parent reference as a column of `rows`. */
-	readonly column: (ref: ColumnRef) => string
+	readonly column: (ref: ColumnRef) => FieldName
 	/** Whether the parent's rows are a bound set. */
 	readonly bound: boolean
 }
@@ -303,10 +304,10 @@ const boundParent = (
 ): {
 	readonly side: ParentSide
 	readonly occurrence: number
-	readonly vars: ReadonlyMap<string, VarDecl>
+	readonly vars: ReadonlyMap<FieldName, VarDecl>
 } => {
 	const byVar = bindingsByVar(outerRegion)
-	const vars = new Map<string, VarDecl>()
+	const vars = new Map<FieldName, VarDecl>()
 	/** The first occurrence binding `v` that binds every parent value, else the first binding it at all. */
 	const choose = (ref: ColumnRef, v: VarDecl): number => {
 		const bindings = (byVar.get(v) ?? []).filter((b) => b.occurrence !== takeIndex)
@@ -339,7 +340,7 @@ const boundParent = (
 	const [chosen] = choices
 	demand(chosen !== undefined, "a parent occurrence")
 	const occ = required(outerRegion.occurrences[chosen], `the occurrence ${chosen}`)
-	const columnOfRef = (ref: ColumnRef): string => {
+	const columnOfRef = (ref: ColumnRef): FieldName => {
 		const v = vars.get(ref.name)
 		return required(
 			v === undefined ? undefined : occ.bindings.find((x) => x.var.id === v.id),
@@ -504,7 +505,7 @@ const restrictedAbove = (cx: CatalogContext, start: Cell): boolean =>
 /** A column of the node a cell holds. */
 interface At {
 	readonly cell: Cell
-	readonly name: string
+	readonly name: FieldName
 }
 
 /**
@@ -522,9 +523,9 @@ const trace = (byLabel: ReadonlyMap<NodeId, Cell>, ref: ColumnRef): Traced | und
 	if (start === undefined) {
 		return undefined
 	}
-	const visited = new Map<Cell, Set<string>>()
+	const visited = new Map<Cell, Set<FieldName>>()
 	for (let at: At = { cell: start, name: ref.name }; ;) {
-		const names = visited.get(at.cell) ?? new Set<string>()
+		const names = visited.get(at.cell) ?? new Set<FieldName>()
 		if (names.has(at.name)) {
 			return undefined
 		}
@@ -542,7 +543,7 @@ const trace = (byLabel: ReadonlyMap<NodeId, Cell>, ref: ColumnRef): Traced | und
 interface Traced {
 	readonly occurrence: string
 	readonly source: Cell
-	readonly column: string
+	readonly column: FieldName
 }
 
 /** One step of a trace: the source column found (or none), or the column of the next node to look in. */
@@ -574,7 +575,7 @@ const traceStep = (byLabel: ReadonlyMap<NodeId, Cell>, at: At): TraceStep => {
 }
 
 /** The source column the one occurrence binding the region's variable `name` reads. */
-const occurrenceColumn = (cell: Cell, n: Region, name: string): Traced | undefined => {
+const occurrenceColumn = (cell: Cell, n: Region, name: FieldName): Traced | undefined => {
 	const v = varByName(n, name)
 	if (v === undefined) {
 		return undefined
@@ -589,7 +590,7 @@ const occurrenceColumn = (cell: Cell, n: Region, name: string): Traced | undefin
 }
 
 const headingOf = (cell: Cell) => cell.current.heading
-const columnTypeOf = (cell: Cell, name: string): ScalarType =>
+const columnTypeOf = (cell: Cell, name: FieldName): ScalarType =>
 	required(
 		headingOf(cell).find((h) => h.name === name),
 		`a column ${name} of ${cell.id}`
@@ -604,7 +605,7 @@ const successorRows = (
 	t: TakeShape
 ): {
 	readonly rows: Cell
-	readonly lead: ReadonlyMap<string, string>
+	readonly lead: ReadonlyMap<FieldName, FieldName>
 	readonly nodes: ReadonlyArray<Cell>
 } => {
 	const delivered = [
@@ -716,26 +717,26 @@ const asOfHolds = (
 const carriedParents = (
 	cx: CatalogContext,
 	spec: {
-		readonly parents: { readonly rows: Cell; readonly position: string }
+		readonly parents: { readonly rows: Cell; readonly position: FieldName }
 		readonly window: {
 			readonly rows: Cell
-			readonly group: ReadonlyArray<string>
-			readonly rank: string
-			readonly carried: string
+			readonly group: ReadonlyArray<FieldName>
+			readonly rank: FieldName
+			readonly carried: FieldName
 		}
 		readonly q: {
 			readonly rows: Cell
-			readonly group: ReadonlyArray<string>
-			readonly rank: string
+			readonly group: ReadonlyArray<FieldName>
+			readonly rank: FieldName
 		}
-		readonly delivered: ReadonlyArray<string>
+		readonly delivered: ReadonlyArray<FieldName>
 	}
-): { readonly rows: Cell; readonly field: ReadonlyMap<string, string> } => {
+): { readonly rows: Cell; readonly field: ReadonlyMap<FieldName, FieldName> } => {
 	const ed = cx.ed
 	const pHeading = headingOf(spec.parents.rows)
 	const own = pHeading.filter((h) => h.name !== spec.parents.position)
-	const vars = new Map<string, VarDecl>()
-	const declare = (n: string, type: ScalarType): VarDecl => {
+	const vars = new Map<FieldName, VarDecl>()
+	const declare = (n: FieldName, type: ScalarType): VarDecl => {
 		const v: VarDecl = { id: ed.freshVar(), name: n, type }
 		vars.set(n, v)
 		return v
@@ -749,7 +750,7 @@ const carriedParents = (
 		window: required(spec.window.group[i], `the window's group column ${i + 1}`),
 		var: declare(freshColumn(taken(), `__g${i + 1}`), columnTypeOf(spec.q.rows, c))
 	}))
-	const field = new Map<string, string>()
+	const field = new Map<FieldName, FieldName>()
 	const fieldVars = spec.delivered.map((c) => {
 		const n = freshColumn(taken(), `f_${c}`)
 		field.set(c, n)
@@ -799,7 +800,7 @@ const carriedParents = (
 const numberedParents = (
 	cx: CatalogContext,
 	parentRows: Cell
-): { readonly rows: Cell; readonly position: string; readonly nodes: ReadonlyArray<Cell> } => {
+): { readonly rows: Cell; readonly position: FieldName; readonly nodes: ReadonlyArray<Cell> } => {
 	const source = parentRows.current
 	const ordered = required(
 		cx.keysOf(parentRows).find(
@@ -852,13 +853,13 @@ const asOfPass = (
 	cx: CatalogContext,
 	t: TakeShape,
 	parentRows: Cell,
-	parentColumn: (ref: ColumnRef) => string,
+	parentColumn: (ref: ColumnRef) => FieldName,
 	carry: boolean
 ): {
 	readonly rows: Cell
-	readonly groupColumn: ReadonlyArray<string>
-	readonly comparedColumn: ReadonlyArray<string>
-	readonly field: ReadonlyMap<string, string>
+	readonly groupColumn: ReadonlyArray<FieldName>
+	readonly comparedColumn: ReadonlyArray<FieldName>
+	readonly field: ReadonlyMap<FieldName, FieldName>
 	readonly nodes: ReadonlyArray<Cell>
 } => {
 	const ed = cx.ed
@@ -919,7 +920,7 @@ const asOfPass = (
 	const qr = ranked.last
 	const qRank = required(ranked.outs[0], "the rank window's output")
 	/** The tagged union's heading: group, compared prefix, side, rank. */
-	const taken = new Set<string>()
+	const taken = new Set<FieldName>()
 	const name = (stem: string) => {
 		const n = freshColumn(taken, stem)
 		taken.add(n)
@@ -1068,8 +1069,8 @@ const asOfPass = (
 		nodes.push(final.rows)
 		return { rows: final.rows, groupColumn: [], comparedColumn: [], field: final.field, nodes }
 	}
-	const vars = new Map<string, VarDecl>()
-	const declare = (n: string, type: ScalarType): VarDecl => {
+	const vars = new Map<FieldName, VarDecl>()
+	const declare = (n: FieldName, type: ScalarType): VarDecl => {
 		const v: VarDecl = { id: ed.freshVar(), name: n, type }
 		vars.set(n, v)
 		return v
@@ -1077,7 +1078,7 @@ const asOfPass = (
 	const gv = gs.map((x) => ({ ...x, var: declare(x.name, columnTypeOf(t.q, x.column)) }))
 	const kv = ks.map((x) => ({ ...x, var: declare(x.name, columnTypeOf(t.q, x.column)) }))
 	const rv = declare(freshColumn([...vars.keys()], "__rank"), plain.int8)
-	const fieldName = new Map<string, string>()
+	const fieldName = new Map<FieldName, FieldName>()
 	const fv = delivered.map((c) => {
 		const n = freshColumn([...vars.keys()], `f_${c}`)
 		fieldName.set(c, n)
@@ -1323,7 +1324,7 @@ export const tryAttachedNeighbor = (cx: CatalogContext, cell: Cell): NeighborRes
 		!boundRows(attach.parent),
 		"delivered parents no key bounds; a bound parent set keeps the LATERAL probe"
 	)
-	const parentColumn = (ref: ColumnRef): string => {
+	const parentColumn = (ref: ColumnRef): FieldName => {
 		demand(ref.node === attach.parent.id, "parent values of the attachment's parent")
 		return ref.name
 	}
@@ -1368,7 +1369,7 @@ export const tryAttachedNeighbor = (cx: CatalogContext, cell: Cell): NeighborRes
 	const pass = asOfPass(cx, shape, attach.parent, parentColumn, false)
 	const aHeading = headingOf(pass.rows)
 	/** The pass's column carrying a child column: a group column, an own field, or a compared parent value. */
-	const carriedBy = (col: ChildColumn): string | undefined => {
+	const carriedBy = (col: ChildColumn): FieldName | undefined => {
 		if (col.kind === "own") {
 			const gi = firstIndex(shape.group, (g) => g.q === col.column)
 			return gi === undefined ? pass.field.get(col.column) : pass.groupColumn[gi]

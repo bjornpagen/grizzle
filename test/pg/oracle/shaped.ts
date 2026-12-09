@@ -5,6 +5,7 @@
  */
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -33,8 +34,8 @@ import { type AggregateSpec, Q } from "#test/support/unit/lower/conservative/fix
 /** A relation of integer columns, k first, keyed by k. */
 export const keyedInts = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
 	name,
-	columns: Arr.map(["k", ...columns], (c) => ({ name: c, type: int4Type })),
-	primaryKey: ["k"],
+	columns: Arr.map(["k", ...columns], (c) => ({ name: statedFieldName(c), type: int4Type })),
+	primaryKey: [statedFieldName("k")],
 	keys: [],
 	mutable: false
 })
@@ -172,8 +173,8 @@ export const rosterRegion = (q: Q): RelNode =>
 
 /** R1's a, every value of which R0 keys: R1(a) contained in R0(k). */
 export const contained: GenContainment = {
-	from: { relation: "R1", fields: ["a"] },
-	to: { relation: "R0", fields: ["k"] }
+	from: { relation: "R1", fields: [statedFieldName("a")] },
+	to: { relation: "R0", fields: [statedFieldName("k")] }
 }
 
 /** R0 holding keys 0 to 2, and R1 whose every a is one of them, so the containment holds. */
@@ -239,8 +240,8 @@ export const closureOf = (q: Q, base: (name: string) => RelNode): RelNode =>
 /** A relation parameter of two integer columns, matched whole, its rows drawn: a set the runtime sends deduplicated. */
 export const inputRead: Gen<QueryCase> = (source) => {
 	const heading: Heading = [
-		{ name: "i0", type: int4Type },
-		{ name: "i1", type: int4Type }
+		{ name: statedFieldName("i0"), type: int4Type },
+		{ name: statedFieldName("i1"), type: int4Type }
 	]
 	const rows = source.draw(
 		array(

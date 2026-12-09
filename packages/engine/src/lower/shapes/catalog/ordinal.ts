@@ -1,5 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { CatalogRule } from "#compiler/ir/certificate.ts"
@@ -44,7 +45,7 @@ import {
 import { lexicographicOrder } from "#compiler/lower/shapes/catalog/lexicographic.ts"
 
 export interface OrderKeyOf {
-	readonly column: string
+	readonly column: FieldName
 	readonly dir: Direction
 }
 
@@ -55,15 +56,15 @@ export interface SelfMatch {
 	readonly region: Cell
 	readonly source: Cell
 	/** Source columns: the partition (group variables) and the completed order. */
-	readonly partition: ReadonlyArray<string>
+	readonly partition: ReadonlyArray<FieldName>
 	readonly order: ReadonlyArray<OrderKeyOf>
 	/** Region columns the first and the second occurrence bind (group variables in both), to source columns. */
-	readonly firstColumn: ReadonlyMap<string, string>
-	readonly secondColumn: ReadonlyMap<string, string>
+	readonly firstColumn: ReadonlyMap<FieldName, FieldName>
+	readonly secondColumn: ReadonlyMap<FieldName, FieldName>
 	/** Constants both occurrences fix to one value: restrictions of the source. */
-	readonly shared: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	readonly shared: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 	/** Constants only the first occurrence fixes, and the conjuncts that read only first-occurrence fields. */
-	readonly firstConstants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	readonly firstConstants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 	readonly firstConditions: ReadonlyArray<ScalarExpr>
 	readonly key: KeyGrounds
 	readonly comparisons: ReadonlyArray<OpId>
@@ -115,7 +116,7 @@ export const selfMatch = (cx: CatalogContext, groupCell: Cell, group: Group): Se
 			demand(list[0]?.column === list[1]?.column, "a shared variable naming one column in both")
 		}
 	}
-	const shared: Array<{ column: string; expr: ScalarExpr }> = []
+	const shared: Array<{ column: FieldName; expr: ScalarExpr }> = []
 	const constantsOf = (i: 0 | 1) => (i === 0 ? o0 : o1).constants
 	for (const c of o0.constants) {
 		const other = o1.constants.find((d) => d.column === c.column)
@@ -123,13 +124,13 @@ export const selfMatch = (cx: CatalogContext, groupCell: Cell, group: Group): Se
 			shared.push(c)
 		}
 	}
-	const isShared = (column: string) => shared.some((s) => s.column === column)
+	const isShared = (column: FieldName) => shared.some((s) => s.column === column)
 	/** The bound tuple separates the predecessors: the second occurrence's tuple and the group. */
 	const tryRoles = (first: 0 | 1): SelfMatch => {
 		const second: 0 | 1 = first === 0 ? 1 : 0
-		const firstColumn = new Map<string, string>()
-		const secondColumn = new Map<string, string>()
-		const sharedVars = new Set<string>()
+		const firstColumn = new Map<FieldName, FieldName>()
+		const secondColumn = new Map<FieldName, FieldName>()
+		const sharedVars = new Set<FieldName>()
 		for (const [v, list] of byVar) {
 			const name = v.name
 			for (const b of list) {
@@ -144,7 +145,7 @@ export const selfMatch = (cx: CatalogContext, groupCell: Cell, group: Group): Se
 			"no constant on the second occurrence alone (it would restrict the counted rows)"
 		)
 		const firstConstants = constantsOf(first).filter((c) => !isShared(c.column))
-		const secondOnly = (name: string) => secondColumn.has(name) && !sharedVars.has(name)
+		const secondOnly = (name: FieldName) => secondColumn.has(name) && !sharedVars.has(name)
 		const lexParts: Array<ScalarExpr> = []
 		const firstConditions: Array<ScalarExpr> = []
 		for (const c of conjuncts(f.pred)) {
@@ -195,7 +196,7 @@ export const selfMatch = (cx: CatalogContext, groupCell: Cell, group: Group): Se
 			"a completed order: group and tuple cover a key of the source"
 		)
 		/** The keys are first-occurrence fields that determine its row. */
-		const keyColumns = new Set<string>(shared.map((s) => s.column))
+		const keyColumns = new Set<FieldName>(shared.map((s) => s.column))
 		for (const k of group.keys) {
 			const c = firstColumn.get(k)
 			demand(c !== undefined, `a group key ${k} the first occurrence binds`)
@@ -262,7 +263,7 @@ const sameConstant = (x: ScalarExpr, y: ScalarExpr): boolean => {
 export const restrict = (
 	cx: CatalogContext,
 	input: Cell,
-	constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>,
+	constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>,
 	conditions: ReadonlyArray<ScalarExpr>
 ): Cell => {
 	if (constants.length === 0 && conditions.length === 0) {
@@ -303,16 +304,16 @@ interface WindowSpecOf {
 export const windowChain = (
 	cx: CatalogContext,
 	input: Cell,
-	partition: ReadonlyArray<string>,
+	partition: ReadonlyArray<FieldName>,
 	order: ReadonlyArray<OrderKeyOf>,
 	specs: ReadonlyArray<WindowSpecOf>
 ): {
 	readonly last: Cell
-	readonly outs: ReadonlyArray<string>
+	readonly outs: ReadonlyArray<FieldName>
 	readonly nodes: ReadonlyArray<Cell>
 } => {
 	let current = input
-	const outs: Array<string> = []
+	const outs: Array<FieldName> = []
 	const nodes: Array<Cell> = []
 	for (const spec of specs) {
 		const heading = current.current.heading

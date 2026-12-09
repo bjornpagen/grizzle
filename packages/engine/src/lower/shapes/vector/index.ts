@@ -16,6 +16,7 @@ import {
 	type QueryVector,
 	traceApproximate
 } from "#compiler/check/approximate/trace.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type CertificateRule, certificate } from "#compiler/ir/certificate.ts"
 import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
@@ -116,13 +117,13 @@ const tieColumns = (
 	facts: ShapeFacts,
 	node: NodeOf<"ApproximateNearest">,
 	unique: Unique | undefined,
-	constant: ReadonlySet<string>
-): ReadonlyArray<string> => {
+	constant: ReadonlySet<FieldName>
+): ReadonlyArray<FieldName> => {
 	const rest = node.heading.map((c) => c.name).filter((c) => c !== node.score && !constant.has(c))
 	if (unique === undefined) {
 		return rest
 	}
-	const chosen: Array<string> = []
+	const chosen: Array<FieldName> = []
 	if (facts.keyedBy(node.source, [node.score]) !== undefined) {
 		return chosen
 	}

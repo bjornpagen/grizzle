@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { regionVarClasses, type VarDecl } from "#compiler/ir/rel.ts"
 
@@ -10,7 +11,7 @@ import { regionVarClasses, type VarDecl } from "#compiler/ir/rel.ts"
 export interface LinkedRegion {
 	readonly occurrences: ReadonlyArray<{
 		readonly id: OccurrenceId
-		readonly bindings: ReadonlyArray<{ readonly column: string; readonly var: VarDecl }>
+		readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly var: VarDecl }>
 	}>
 	readonly equalities: ReadonlyArray<{ readonly a: VarDecl; readonly b: VarDecl }>
 	readonly correlated: ReadonlyArray<{ readonly var: VarDecl }>
@@ -34,7 +35,7 @@ export interface LinkedRegion {
  */
 export const linkedColumns = (
 	region: LinkedRegion
-): ReadonlyMap<OccurrenceId, ReadonlySet<string>> => {
+): ReadonlyMap<OccurrenceId, ReadonlySet<FieldName>> => {
 	const classOf = regionVarClasses(region)
 	const held = new Set(region.correlated.map((c) => classOf(c.var)))
 	/** Each occurrence's classes, place for place, the places that bind each class, and how many do. */
@@ -60,7 +61,7 @@ export const linkedColumns = (
 	}
 	return new Map(
 		region.occurrences.map((o, x) => {
-			const restricted = new Set<string>()
+			const restricted = new Set<FieldName>()
 			for (const b of o.bindings) {
 				const c = classOf(b.var)
 				if (held.has(c) || (binders.get(c) ?? []).some((p) => p !== x && relates(p, x))) {
@@ -77,8 +78,8 @@ export const linkedColumns = (
  * reaching every occurrence present in both: each column restricted before is restricted after.
  */
 export const restrictionKept = (
-	before: ReadonlyMap<OccurrenceId, ReadonlySet<string>>,
-	after: ReadonlyMap<OccurrenceId, ReadonlySet<string>>
+	before: ReadonlyMap<OccurrenceId, ReadonlySet<FieldName>>,
+	after: ReadonlyMap<OccurrenceId, ReadonlySet<FieldName>>
 ): boolean =>
 	[...after].every(([id, columns]) => [...(before.get(id) ?? [])].every((c) => columns.has(c)))
 
@@ -92,7 +93,7 @@ export const restrictionKept = (
  */
 export const roots = (
 	region: LinkedRegion,
-	keyedAt: (at: number, columns: ReadonlyArray<string>) => boolean
+	keyedAt: (at: number, columns: ReadonlyArray<FieldName>) => boolean
 ): ReadonlyArray<number> => {
 	const classOf = regionVarClasses(region)
 	const held = region.correlated.map((c) => classOf(c.var))

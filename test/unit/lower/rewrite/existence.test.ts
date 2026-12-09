@@ -24,6 +24,7 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { type Cell, conservativeMeta, type EditNode } from "#compiler/ir/rel.ts"
@@ -122,9 +123,9 @@ export const anExistenceOnlyMatchBecomesASemiJoinAnOccurrenceBindingNothingOfIts
 					for (const g of group) {
 						const after = nodesByLabel(ran.query.dag).get(g.id)
 						assert.deepEqual(after?.kind === "Group" ? after.bound.columns : [], [
-							"id",
-							"acct",
-							"amount"
+							statedFieldName("id"),
+							statedFieldName("acct"),
+							statedFieldName("amount")
 						])
 					}
 				}),

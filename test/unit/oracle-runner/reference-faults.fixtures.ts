@@ -8,6 +8,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Result, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
@@ -78,8 +79,8 @@ const outcomeAt = (q: Q, root: RelNode, params: Readonly<Record<string, GenParam
 			: { kind: "defect" }
 }
 
-const x: Heading = [{ name: "x", type: int4Type }]
-const y: Heading = [{ name: "y", type: int4Type }]
+const x: Heading = [{ name: statedFieldName("x"), type: int4Type }]
+const y: Heading = [{ name: statedFieldName("y"), type: int4Type }]
 
 /** One int4 fact of `value`. */
 const one = (value: bigint): ReadonlyArray<LiteralRow> => [[{ kind: "int", value }]]
@@ -120,8 +121,8 @@ const tokensUnderPieces = (text: string): Outcome => {
 			}
 		],
 		heading: [
-			{ name: "at", type: int8Type },
-			{ name: "piece", type: T.text }
+			{ name: statedFieldName("at"), type: int8Type },
+			{ name: statedFieldName("piece"), type: T.text }
 		],
 		loc: undefined,
 		meta: conservativeMeta
@@ -184,7 +185,7 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 			return tokensUnderPieces("")
 		case "an occurrence binding a column its source lacks, of no row": {
 			const q = new Q()
-			const v: VarDecl = { id: q.b.ids.var(), name: "y", type: int4Type }
+			const v: VarDecl = { id: q.b.ids.var(), name: statedFieldName("y"), type: int4Type }
 			const root = q.node({
 				kind: "MatchRegion",
 				scope: q.b.ids.scope(),
@@ -193,7 +194,7 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 					{
 						id: q.b.ids.occurrence(),
 						source: q.input("r", x),
-						bindings: [{ column: "y", var: v }],
+						bindings: [{ column: statedFieldName("y"), var: v }],
 						constants: []
 					}
 				],
@@ -217,9 +218,9 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 					pairConjunct(
 						(spec) => q.b.expr(spec),
 						left,
-						"x",
-						{ id: right.id, heading: [{ name: "z", type: int4Type }] },
-						"z"
+						statedFieldName("x"),
+						{ id: right.id, heading: [{ name: statedFieldName("z"), type: int4Type }] },
+						statedFieldName("z")
 					)
 				],
 				heading: x,
@@ -239,7 +240,7 @@ const percentileOver = (text: string): Outcome => {
 	const q = new Q()
 	const input = q.closed(
 		"Numbers",
-		[{ name: "v", type: T.numeric }],
+		[{ name: statedFieldName("v"), type: T.numeric }],
 		[[{ kind: "numeric", value: defined(DecimalText.parse(text)) }]]
 	)
 	const root = q.node({
@@ -248,11 +249,11 @@ const percentileOver = (text: string): Outcome => {
 		keys: [],
 		fn: "percentileCont",
 		op: OpId("percentile_cont(double precision,double precision)"),
-		order: { keys: [{ column: "v", dir: "asc" }] },
+		order: { keys: [{ column: statedFieldName("v"), dir: "asc" }] },
 		fractions: [q.lit(floatLiteral(0.5), T.float8)],
-		outs: ["p"],
+		outs: [statedFieldName("p")],
 		rule: "R29",
-		heading: [{ name: "p", type: T.float8 }],
+		heading: [{ name: statedFieldName("p"), type: T.float8 }],
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -362,7 +363,7 @@ interface PartitionValues {
 }
 
 /** The column of each value aggregated: numeric(10,2), whose typmod a value's column holds it at. */
-const amount: Heading = [{ name: "v", type: T.numeric10_2 }]
+const amount: Heading = [{ name: statedFieldName("v"), type: T.numeric10_2 }]
 
 /**
  * Two amounts, 0.01 and 0.02, whose exact mean, 0.015, its column's numeric(10,2) holds as 0.02: the column's typmod
@@ -397,9 +398,9 @@ export const partitionValues = (fn: PartitionAggregate): PartitionValues => {
 		args: fn === "count" ? [] : [windowed.col(input, "v")],
 		filter: undefined,
 		frame: undefined,
-		out: "a",
+		out: statedFieldName("a"),
 		rule: "R28",
-		heading: [...amount, { name: "a", type }],
+		heading: [...amount, { name: statedFieldName("a"), type }],
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -454,15 +455,15 @@ const undeterminedCall = (
 export const undeterminedOutcome = (feature: UndeterminedFeature): Outcome => {
 	const { fn, op, fractions } = undeterminedCall(feature)
 	const q = new Q()
-	const heading: Heading = [{ name: "v", type: T.float8 }]
-	const outs = fn === "mode" ? ["m"] : ["p"]
+	const heading: Heading = [{ name: statedFieldName("v"), type: T.float8 }]
+	const outs = fn === "mode" ? [statedFieldName("m")] : [statedFieldName("p")]
 	const root = q.node({
 		kind: "OrderedSetAggregate",
 		input: q.input("r", heading),
 		keys: [],
 		fn,
 		op: OpId(op),
-		order: { keys: [{ column: "v", dir: "asc" }] },
+		order: { keys: [{ column: statedFieldName("v"), dir: "asc" }] },
 		fractions: Arr.map(fractions, (f) => q.lit(floatLiteral(f), T.float8)),
 		outs,
 		rule: "R29",

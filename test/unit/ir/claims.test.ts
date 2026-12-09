@@ -15,6 +15,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { claimsWithin, heldKey, type KeyClaim } from "#compiler/ir/keys.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import {
@@ -25,7 +26,7 @@ import {
 } from "#test/unit/ir/claims.fixtures.ts"
 
 /** The proof every case's claim carries: claimsWithin carries it, and reads only the claim's choices. */
-const { proof } = statedKey(["a"])
+const { proof } = statedKey([statedFieldName("a")])
 
 /**
  * A claim's keys are held, read and kept by every column of their classes and every minimal key of their choices: a

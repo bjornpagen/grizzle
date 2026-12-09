@@ -1,5 +1,6 @@
 import { Array as Arr, Number as Num } from "effect"
 import { type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
@@ -49,19 +50,19 @@ import { upTo } from "#test/support/up-to.ts"
  */
 
 export type RelationName = "R" | "S"
-export type FieldName = "a" | "b"
+export type UniverseField = "a" | "b"
 
 export const relationNames: Arr.NonEmptyReadonlyArray<RelationName> = ["R", "S"]
-export const fieldNames: readonly [FieldName, FieldName] = ["a", "b"]
+export const fieldNames: readonly [UniverseField, UniverseField] = ["a", "b"]
 
 /**
  * A containment of S's fields in R's, field by field: of every fact of S, or of those its selection holds of, each
  * field of `selected` holding 1; held at every statement, or only at commit.
  */
 interface Containment {
-	readonly from: Arr.NonEmptyReadonlyArray<FieldName>
-	readonly to: Arr.NonEmptyReadonlyArray<FieldName>
-	readonly selected: ReadonlyArray<FieldName>
+	readonly from: Arr.NonEmptyReadonlyArray<UniverseField>
+	readonly to: Arr.NonEmptyReadonlyArray<UniverseField>
+	readonly selected: ReadonlyArray<UniverseField>
 	readonly held: "immediate" | "atCommit"
 }
 
@@ -72,6 +73,12 @@ export interface Variant {
 	readonly containments: ReadonlyArray<Containment>
 }
 
+/** A relation's keys as a variant states them, over the universe's fields. */
+interface StatedKeys {
+	readonly primaryKey: ReadonlyArray<UniverseField>
+	readonly keys: ReadonlyArray<ReadonlyArray<UniverseField>>
+}
+
 /** S.b ⊆ R.a, held as `held`. */
 const bInA = (held: Containment["held"]): Containment => ({
 	from: ["b"],
@@ -80,7 +87,19 @@ const bInA = (held: Containment["held"]): Containment => ({
 	held
 })
 
-const variant = (v: Variant): Variant => v
+/** A variant as stated, each key's field minted as its column's name. */
+const variant = (v: {
+	readonly name: string
+	readonly r: StatedKeys
+	readonly s: StatedKeys
+	readonly containments: ReadonlyArray<Containment>
+}): Variant => {
+	const keysOf = (k: StatedKeys) => ({
+		primaryKey: Arr.map(k.primaryKey, statedFieldName),
+		keys: Arr.map(k.keys, (key) => Arr.map(key, statedFieldName))
+	})
+	return { ...v, r: keysOf(v.r), s: keysOf(v.s) }
+}
 
 /**
  * The seven variants: the key shapes a join, a projection and a group meet (a single key, a candidate key beside it, a
@@ -171,7 +190,7 @@ export const relationParam = "P"
 
 const relationOf = (name: RelationName, keys: Variant["r"]): GenRelation => ({
 	name,
-	columns: Arr.map(fieldNames, (field) => ({ name: field, type: int4Type })),
+	columns: Arr.map(fieldNames, (field) => ({ name: statedFieldName(field), type: int4Type })),
 	primaryKey: keys.primaryKey,
 	keys: keys.keys,
 	mutable: false
@@ -312,7 +331,7 @@ const relationFacts = (keys: Variant["r"]) =>
 	)
 
 /** The integer a fact holds in a field. */
-const valueAt = (fact: ReadonlyArray<TypedLiteral>, field: FieldName): bigint =>
+const valueAt = (fact: ReadonlyArray<TypedLiteral>, field: UniverseField): bigint =>
 	intOf(fact[field === "a" ? 0 : 1])
 
 /**
@@ -378,7 +397,7 @@ const scalarValues: ReadonlyArray<Bound> = Arr.map([0n, 1n], (v) => ({
 const relationValues: ReadonlyArray<Bound> = Arr.map([[], [1n], [0n, 0n], [0n, 1n]], (values) => ({
 	[relationParam]: {
 		kind: "relation",
-		heading: [{ name: "a", type: int4Type }],
+		heading: [{ name: statedFieldName("a"), type: int4Type }],
 		rows: Arr.map(values, (v) => [int(v)])
 	}
 }))

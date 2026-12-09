@@ -4,6 +4,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { canonicalTag } from "#compiler/core/canonical.ts"
 import { bitsColumn, bytesColumn, codeColumn, type Column } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -452,7 +453,7 @@ const commonEnv = (
 		if (binding?.kind !== "column") {
 			return Result.err(malformedDescription(loc, `a column named ${name}`))
 		}
-		return Result.ok(storedColumn(NodeId("n0"), name, binding.type))
+		return Result.ok(storedColumn(NodeId("n0"), statedFieldName(name), binding.type))
 	},
 	params,
 	fieldType: (desc, loc) => scalarTypeOf(desc, testEnv, loc),

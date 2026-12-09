@@ -3,6 +3,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
 import { builtExpr, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -195,7 +196,7 @@ export type ChainFeature =
 	| "a value carried through two equalities"
 	| "an equality written before the value it carries"
 
-const chainColumns = ["a", "b", "c"] as const
+const chainColumns = Arr.map(["a", "b", "c"], statedFieldName)
 
 /** Every order of the indices below `n`: each order of those below n - 1, with n - 1 put at each place in it. */
 const ordersBelow = (n: number): Arr.NonEmptyReadonlyArray<ReadonlyArray<number>> =>

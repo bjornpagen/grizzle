@@ -1,5 +1,6 @@
 import { defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import { unwrap } from "#compiler/core/canonical.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, type ParamId, ScopeId, VarId } from "#compiler/core/ids.ts"
 import { cellTable, type FinishedCells, type FoldedCell, finishCells } from "#compiler/ir/dag.ts"
 import {
@@ -821,13 +822,13 @@ export class DagEditor<R extends Roots = Roots> {
 	}
 
 	/** A column name of `base` not among `taken`, recorded as taken. */
-	static freshName(taken: Set<string>, base: string): string {
+	static freshName(taken: Set<string>, base: string): FieldName {
 		let name = base
 		for (let i = 1; taken.has(name); i++) {
 			name = `${base}_${i}`
 		}
 		taken.add(name)
-		return name
+		return grizzleFieldName(name)
 	}
 
 	/**

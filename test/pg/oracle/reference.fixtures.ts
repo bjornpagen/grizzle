@@ -1,5 +1,6 @@
 import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
 import type { DeliveredPart, PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { type AttachedTree, mapTree, type StatementTree } from "#compiler/runtime/lower/tree.ts"
@@ -125,7 +126,10 @@ const plantIn = (
 			}
 			return Option.some({
 				program: editAttached(program, target.label, (tree) => [
-					{ ...tree, attach: { ...tree.attach, name: `${tree.attach.name}_renamed` } }
+					{
+						...tree,
+						attach: { ...tree.attach, name: statedFieldName(`${tree.attach.name}_renamed`) }
+					}
 				]),
 				expected: [
 					...lost,
@@ -227,10 +231,10 @@ const oneColumnParentCase = (
 	const r1: GenRelation = {
 		name: "R1",
 		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "v", type: float8Type }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("v"), type: float8Type }
 		],
-		primaryKey: ["k", "v"],
+		primaryKey: [statedFieldName("k"), statedFieldName("v")],
 		keys: [],
 		mutable: false
 	}

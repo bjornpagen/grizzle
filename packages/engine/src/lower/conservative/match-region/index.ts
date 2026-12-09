@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { SelectionKey } from "#compiler/ir/physical.ts"
@@ -207,7 +208,7 @@ const occurrenceNeeds = (
 	node: Region,
 	o: Occurrence,
 	shared: ReadonlySet<NodeId>
-): { readonly vars: ReadonlySet<string>; readonly sources: ReadonlySet<NodeId> } => {
+): { readonly vars: ReadonlySet<FieldName>; readonly sources: ReadonlySet<NodeId> } => {
 	const refs = [...cx.freeRefs(o.source)]
 	const vars = new Set(refs.flatMap(([ref, columns]) => (ref === node.id ? [...columns] : [])))
 	const sources = new Set<NodeId>()

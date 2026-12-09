@@ -2,6 +2,7 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { type Equivalence, ordered, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Formatter, Hash, Option, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -410,7 +411,7 @@ const handInput = (
 		relations: Arr.map(relations, (r) => ({
 			name: r.name,
 			columns: Arr.map(r.heading, (c) => ({ name: c.name, type: c.type })),
-			primaryKey: r.primaryKey,
+			primaryKey: Arr.map(r.primaryKey, (c) => statedFieldName(c)),
 			keys: [],
 			mutable: false
 		})),
@@ -478,4 +479,4 @@ export const nodesOf = <K extends RelNode["kind"]>(
  * later) or an earlier occurrence's source, read by a correlated source.
  */
 export const outerCol = (q: Q, node: NodeId, name: string, type: ScalarType): ScalarExpr =>
-	q.b.expr(storedColumn(node, name, type))
+	q.b.expr(storedColumn(node, statedFieldName(name), type))

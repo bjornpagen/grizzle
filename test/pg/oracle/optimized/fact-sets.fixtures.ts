@@ -2,6 +2,7 @@
 
 import { constant, element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import { countOverload } from "#compiler/scalar/aggregate.ts"
@@ -69,8 +70,8 @@ const facts: ReadonlyArray<LiteralRow> = [
 export const factSetCase = (c: FactSetCase): QueryCase => {
 	const q = new Q()
 	const heading: Heading = [
-		{ name: "x", type: c.carrier === "float4" ? float4Type : float8Type },
-		{ name: "n", type: int4Type }
+		{ name: statedFieldName("x"), type: c.carrier === "float4" ? float4Type : float8Type },
+		{ name: statedFieldName("n"), type: int4Type }
 	]
 	const region = q.region([
 		{ source: q.input("p", heading), bind: { x: "x", n: "n" }, constants: {} }

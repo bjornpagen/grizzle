@@ -34,6 +34,7 @@ import {
 	writeTemplate
 } from "#compiler/core/canonical.ts"
 import { type CompileError, within } from "#compiler/core/errors.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DigestDomain, writeFrame } from "#compiler/core/fingerprint.ts"
 import { ExprId, NodeId, OccurrenceId, ScopeId, VarId } from "#compiler/core/ids.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
@@ -535,7 +536,9 @@ const exprTemplateOf = (expr: ScalarExpr): Template => {
 							...args,
 							column: {
 								node: NodeId(marker({ kind: "label", label: args.column.node })),
-								name: marker({ kind: "column", label: args.column.node, name: args.column.name })
+								name: grizzleFieldName(
+									marker({ kind: "column", label: args.column.node, name: args.column.name })
+								)
 							}
 						}
 					: args

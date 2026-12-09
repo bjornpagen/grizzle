@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Order } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -24,15 +25,15 @@ import type { ServedFootprint } from "#compiler/served/forms.ts"
  */
 interface Climb {
 	readonly consumer: RelNode
-	readonly up: (column: string) => ReadonlyArray<string>
-	readonly fixes: (column: string) => ReadonlyArray<ParamId>
+	readonly up: (column: FieldName) => ReadonlyArray<FieldName>
+	readonly fixes: (column: FieldName) => ReadonlyArray<ParamId>
 }
 
-const none = (): ReadonlyArray<string> => []
+const none = (): ReadonlyArray<FieldName> => []
 
 const unfixed = (): ReadonlyArray<ParamId> => []
 
-const same = (column: string): ReadonlyArray<string> => [column]
+const same = (column: FieldName): ReadonlyArray<FieldName> => [column]
 
 /** The occurrence's climb: each source column to the variables it binds, and to the parameters it is fixed to. */
 const occurrenceClimb = (
@@ -164,7 +165,7 @@ export const climbedFootprint = ({ dag, facts, params }: AnalyzedQuery): Footpri
 	}
 	const roots = new Set(Arr.map(dag.roots, (r) => r.id))
 	const memo = new Map<string, ReadonlySet<ParamId>>()
-	const tied = (node: RelNode, carrying: ReadonlySet<string>): ReadonlySet<ParamId> => {
+	const tied = (node: RelNode, carrying: ReadonlySet<FieldName>): ReadonlySet<ParamId> => {
 		const read = defined(facts.get(node), "the node's route facts, read")
 		const columns = new Set(Arr.flatMap([...carrying], (c) => [c, ...(read.classes.get(c) ?? [])]))
 		const at = `${node.id} ${Arr.join(sorted(columns), " ")}`
@@ -194,11 +195,11 @@ export const climbedFootprint = ({ dag, facts, params }: AnalyzedQuery): Footpri
 			scans.set(node.relation, [...(scans.get(node.relation) ?? []), node])
 		}
 	}
-	const tables = new Map<string, ReadonlyMap<string, string>>()
+	const tables = new Map<string, ReadonlyMap<FieldName, string>>()
 	for (const relation of sorted(scans.keys())) {
 		const bases = scans.get(relation) ?? []
 		const [first] = bases
-		const routes: Array<readonly [string, string]> = []
+		const routes: Array<readonly [FieldName, string]> = []
 		for (const column of first?.heading ?? []) {
 			const [param] = sorted(
 				Arr.flatMap([...everyOf(Arr.map(bases, (b) => tied(b, new Set([column.name]))))], (p) => {

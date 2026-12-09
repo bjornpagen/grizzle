@@ -7,6 +7,7 @@
  */
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { exprClosure, type ExprSpec, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
 import type { ColumnPair, Heading } from "#compiler/ir/rel.ts"
@@ -21,7 +22,7 @@ interface Side {
 }
 
 /** The column `name` of `side`'s heading, which holds it. */
-const columnOf = (side: Side, name: string) =>
+const columnOf = (side: Side, name: FieldName) =>
 	defined(
 		side.heading.find((c) => c.name === name),
 		`a condition's column ${name} of ${side.id}, in its heading`
@@ -34,9 +35,9 @@ const columnOf = (side: Side, name: string) =>
 export const pairConjunct = (
 	expr: (spec: ExprSpec) => ScalarExpr,
 	left: Side,
-	l: string,
+	l: FieldName,
 	right: Side,
-	r: string
+	r: FieldName
 ): ScalarExpr => {
 	const a = columnOf(left, l)
 	const b = columnOf(right, r)
@@ -62,7 +63,7 @@ export const pairConjuncts = (
 ): ReadonlyArray<ScalarExpr> => pairs.map((p) => pairConjunct(expr, left, p.left, right, p.right))
 
 /** The column `e` reads of `node`, where `e` is a column reference to it. */
-const columnAt = (e: ScalarExpr, node: NodeId): string | undefined =>
+const columnAt = (e: ScalarExpr, node: NodeId): FieldName | undefined =>
 	e.kind === "column" && e.column.node === node ? e.column.name : undefined
 
 /**
@@ -110,8 +111,8 @@ export const onlyPairsOf = (
 export const conditionColumns = (
 	on: ReadonlyArray<ScalarExpr>,
 	node: NodeId
-): ReadonlyArray<string> => {
-	const columns = new Set<string>()
+): ReadonlyArray<FieldName> => {
+	const columns = new Set<FieldName>()
 	for (const e of exprClosure(on)) {
 		const name = columnAt(e, node)
 		if (name !== undefined) {

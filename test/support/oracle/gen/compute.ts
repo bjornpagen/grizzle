@@ -2,6 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option } from "effect"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
@@ -897,7 +898,7 @@ const probeHooks = (): LowerHooks => {
  * the float alone. A subject's bounds lie inside its type's, so a narrowing proved here is proved over any subject.
  */
 const provesNarrowing = (source: "float4" | "float8", to: FieldDesc, bound: number): boolean => {
-	const x: HeadingColumn = { name: "x", type: plainType(source) }
+	const x: HeadingColumn = { name: statedFieldName("x"), type: plainType(source) }
 	const guard = withinGuard(source, -bound, bound)
 	const subject: ExprDesc = { kind: "var", var: x.name }
 	const desc: ExprDesc = {

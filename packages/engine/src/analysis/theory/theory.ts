@@ -67,6 +67,7 @@ import {
 	ruleRefused,
 	unsupported
 } from "#compiler/core/errors.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	type Identity,
 	identifierOf,
@@ -179,11 +180,11 @@ const evidenceSides = (
 	}
 	const side = (
 		s: ResolvedSide,
-		fields: NonEmptyReadonlyArray<{ readonly field: string }>,
-		selectors: ReadonlyArray<{ readonly column: string; readonly value: TypedLiteral }>
+		fields: NonEmptyReadonlyArray<{ readonly column: LawField }>,
+		selectors: ReadonlyArray<{ readonly column: FieldName; readonly value: TypedLiteral }>
 	): EvidenceSide => ({
 		relation: s.relation,
-		fields: mapNonEmpty(fields, (f) => f.field),
+		fields: mapNonEmpty(fields, (f) => f.column.name),
 		selection: selectors.map((x) => ({ column: x.column, value: x.value }))
 	})
 	return {
@@ -984,7 +985,11 @@ const viewContainment = (law: {
 		const fields = s.selection.conjuncts.length === 0 ? fieldTermsOf(s.terms) : undefined
 		return fields === undefined
 			? undefined
-			: { relation: s.relation, fields: mapNonEmpty(fields, (f) => f.field), selection: [] }
+			: {
+					relation: s.relation,
+					fields: mapNonEmpty(fields, (f) => statedFieldName(f.field)),
+					selection: []
+				}
 	}
 	const from = side(law.from)
 	const to = side(law.to)

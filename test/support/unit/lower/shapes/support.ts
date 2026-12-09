@@ -7,6 +7,7 @@ import {
 	unplaced
 } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts, Realization } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
@@ -138,7 +139,7 @@ export const shapedFacts = (
 }
 
 /** No column of any node fixed: what the baseline facts know of fixings. */
-const nothingFixed: ReadonlyMap<string, FixedFacts> = new Map()
+const nothingFixed: ReadonlyMap<FieldName, FixedFacts> = new Map()
 
 /**
  * The baseline facts: nothing is unique or fixed, every boundary is realized `distinct`, and no

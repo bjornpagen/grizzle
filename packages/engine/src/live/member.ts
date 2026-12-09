@@ -627,7 +627,9 @@ export const roleWitness = (role: WireRole): RoleWitness<ServedLeaf> =>
 		if (entry === undefined) {
 			return { relation, fields: scalarHeading(heading) }
 		}
-		const typeOf = new Map(heading.map((column) => [column.name, column.type] as const))
+		const typeOf = new Map<string, ScalarType>(
+			heading.map((column) => [column.name, column.type] as const)
+		)
 		return {
 			relation: entry.entry,
 			fields: [...entry.head].flatMap(([head, field]) => {

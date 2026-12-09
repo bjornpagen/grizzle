@@ -21,6 +21,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, int } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { directions } from "#compiler/core/order.ts"
 import { lexicographicOrder } from "#compiler/lower/shapes/catalog/lexicographic.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -119,8 +120,8 @@ export const theLexicographicRecognizerRecognizesTheNestedSpellingOfAnyOrderOfSe
 						lexicographicOrder(exprOf(nested(s.order, s.inclusive), "p"), classify),
 						{
 							order: Arr.map(s.order, (o) => ({
-								b: `b${o.pair}`,
-								a: `a${o.pair}`,
+								b: statedFieldName(`b${o.pair}`),
+								a: statedFieldName(`a${o.pair}`),
 								dir: o.dir
 							})),
 							inclusive: s.inclusive

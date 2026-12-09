@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Direction, opposite } from "#compiler/core/order.ts"
 import { type OperatorNames, operatorSchemaOf, typedCompare } from "#compiler/ir/compare.ts"
@@ -161,7 +162,7 @@ export const anchoredSeek = (variant: AnchoredVariant): Seek => {
  * direction, and its type, whose codec writes the anchor key's value at that position.
  */
 export interface PageComparator {
-	readonly field: string
+	readonly field: FieldName
 	readonly direction: Direction
 	readonly type: ScalarType
 }
@@ -374,14 +375,14 @@ export const bothSides: Sides = new Set(["lower", "upper"])
  * name in the delivered heading (see Seek): a driven window's its driver's (driver.ts driverBounds); a window read as it
  * stands reads none (`unbounded`, docs/open-work.md PAGE-SEEK-BOUNDS-REST).
  */
-export type FieldBounds = (field: string) => Sides
+export type FieldBounds = (field: FieldName) => Sides
 
 /** The bounds of a window whose own conditions bound none of its fields. */
 export const unbounded: FieldBounds = () => noSides
 
 /** The bounds of each field `bounds` names, each the union of its sides there; no side of a field it names none of. */
 export const fieldBounds = (
-	bounds: ReadonlyArray<{ readonly field: string; readonly sides: Sides }>
+	bounds: ReadonlyArray<{ readonly field: FieldName; readonly sides: Sides }>
 ): FieldBounds => {
 	const of = Map.groupBy(bounds, (b) => b.field)
 	return (field) => new Set(of.get(field)?.flatMap((b) => [...b.sides]))

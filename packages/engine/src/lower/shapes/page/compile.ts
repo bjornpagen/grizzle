@@ -8,6 +8,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { approximatePageMisuse } from "#compiler/check/approximate/provenance.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription, reportedAt } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { opposite } from "#compiler/core/order.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
@@ -972,7 +973,7 @@ export const statedOrderOf = (
 ): Result.Result<StatedOrder, CompileError> =>
 	desc.stage.kind === "order"
 		? Result.ok({
-				keys: desc.stage.order.map((o) => ({ column: o.column, dir: o.dir })),
+				keys: desc.stage.order.map((o) => ({ column: statedFieldName(o.column), dir: o.dir })),
 				at: childLoc(desc.stage.loc, "order")
 			})
 		: Result.err(

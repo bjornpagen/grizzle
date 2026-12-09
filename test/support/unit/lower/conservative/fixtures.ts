@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder, type ReservedNode } from "#compiler/ir/builder.ts"
 import { groupHeadings } from "#compiler/ir/dag.ts"
@@ -248,7 +249,10 @@ export class Q {
 			kind: "Base",
 			relation: relation.name,
 			occurrence: this.b.ids.occurrence(),
-			primaryKey: nonEmptyList(relation.primaryKey, "a primary key"),
+			primaryKey: nonEmptyList(
+				Arr.map(relation.primaryKey, (c) => statedFieldName(c)),
+				"a primary key"
+			),
 			keys: [],
 			relationKind: "relation",
 			generated,
@@ -265,7 +269,7 @@ export class Q {
 	col(node: RelNode, name: string): ScalarExpr {
 		return this.b.expr({
 			kind: "column",
-			column: { node: node.id, name },
+			column: { node: node.id, name: statedFieldName(name) },
 			args: [],
 			type: this.column(node, name).type,
 			nonNull: "storage"
@@ -334,7 +338,7 @@ export class Q {
 			if (found !== undefined) {
 				return found
 			}
-			const v: VarDecl = { id: this.b.ids.var(), name, type }
+			const v: VarDecl = { id: this.b.ids.var(), name: statedFieldName(name), type }
 			vars.set(name, v)
 			return v
 		}
@@ -342,10 +346,13 @@ export class Q {
 			id: this.b.ids.occurrence(),
 			source: o.source,
 			bindings: Arr.map(Rec.toEntries(o.bind), ([column, name]) => ({
-				column,
+				column: statedFieldName(column),
 				var: declare(name, this.column(o.source, column).type)
 			})),
-			constants: Arr.map(Rec.toEntries(o.constants), ([column, expr]) => ({ column, expr }))
+			constants: Arr.map(Rec.toEntries(o.constants), ([column, expr]) => ({
+				column: statedFieldName(column),
+				expr
+			}))
 		}))
 		const correlated = Arr.map(options.correlated, (c) => ({
 			var: declare(c.name, c.type),
@@ -370,7 +377,7 @@ export class Q {
 				if (v === undefined) {
 					throw new Error(`no variable ${name}`)
 				}
-				return { name, type: v.type }
+				return { name: v.name, type: v.type }
 			})
 		}
 		return options.id.kind === "fresh" ? this.b.node(spec) : this.b.define(options.id.id, spec)
@@ -395,8 +402,12 @@ export class Q {
 	): RelNode {
 		const items = Arr.map(out, ([name, e]) =>
 			typeof e === "string"
-				? { name, expr: this.col(input, e), type: this.column(input, e).type }
-				: { name, expr: e[0], type: e[1] }
+				? {
+						name: statedFieldName(name),
+						expr: this.col(input, e),
+						type: this.column(input, e).type
+					}
+				: { name: statedFieldName(name), expr: e[0], type: e[1] }
 		)
 		return this.b.node({
 			kind: "ProjectSet",
@@ -418,13 +429,16 @@ export class Q {
 		return this.b.node({
 			kind: "Group",
 			input,
-			bound: foldInputOf(input, bound),
-			keys,
+			bound: foldInputOf(
+				input,
+				Arr.map(bound, (c) => statedFieldName(c))
+			),
+			keys: Arr.map(keys, (k) => statedFieldName(k)),
 			aggs: Arr.map(aggs, (a): AggregateSpecOver<ScalarExpr> => {
 				const filter = "filter" in a ? a.filter : undefined
 				switch (a.fn) {
 					case "count":
-						return { name: a.name, fn: a.fn, op: OpId(a.op), args: [], filter }
+						return { name: statedFieldName(a.name), fn: a.fn, op: OpId(a.op), args: [], filter }
 					case "sum":
 					case "avg":
 					case "min":
@@ -432,7 +446,7 @@ export class Q {
 					case "boolAnd":
 					case "boolOr":
 						return {
-							name: a.name,
+							name: statedFieldName(a.name),
 							fn: a.fn,
 							op: OpId(a.op),
 							args: [this.col(input, a.args[0])],
@@ -445,7 +459,7 @@ export class Q {
 					Arr.map(keys, (k) => this.column(input, k)),
 					(c) => ({ name: c.name, type: c.type })
 				),
-				...Arr.map(aggs, (a) => ({ name: a.name, type: a.type }))
+				...Arr.map(aggs, (a) => ({ name: statedFieldName(a.name), type: a.type }))
 			],
 			loc: undefined,
 			meta
@@ -477,7 +491,7 @@ export class Q {
 				(spec) => this.b.expr(spec),
 				left,
 				right,
-				Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+				Arr.map(on, ([l, r]) => ({ left: statedFieldName(l), right: statedFieldName(r) }))
 			),
 			heading: left.heading,
 			loc: undefined,
@@ -523,7 +537,7 @@ export class Q {
 		return this.b.node({
 			kind: "Union",
 			groups,
-			discriminant,
+			discriminant: Arr.map(discriminant, (c) => statedFieldName(c)),
 			telling: unchosen,
 			heading: groups.length === 1 ? first : common,
 			loc: undefined,
@@ -554,7 +568,10 @@ export class Q {
 			input,
 			orders: Arr.map(groupHeadings(input), () => order),
 			bound,
-			correlation,
+			correlation: Arr.map(correlation, (c) => ({
+				column: statedFieldName(c.column),
+				expr: c.expr
+			})),
 			heading: input.heading,
 			loc: undefined,
 			meta
@@ -584,8 +601,11 @@ export class Q {
 			kind: "Attach",
 			parent,
 			child,
-			name,
-			correlation: Arr.map(correlation, ([p, c]) => ({ parent: p, child: c })),
+			name: statedFieldName(name),
+			correlation: Arr.map(correlation, ([p, c]) => ({
+				parent: statedFieldName(p),
+				child: statedFieldName(c)
+			})),
 			judged: delivered,
 			heading: parent.heading
 		} as const
@@ -647,10 +667,10 @@ export const keyed = (
 	card: "many" | "atMostOne" | "one"
 ): MetaSpec => ({
 	...conservativeMeta,
-	logicalKeys: [statedKey(key)],
+	logicalKeys: [statedKey(Arr.map(key, (c) => statedFieldName(c)))],
 	card
 })
 
 export const asc = (...columns: ReadonlyArray<string>): CompletedOrder => ({
-	keys: Arr.map(columns, (column) => ({ column, dir: "asc" as const }))
+	keys: Arr.map(columns, (column) => ({ column: statedFieldName(column), dir: "asc" as const }))
 })

@@ -1,6 +1,7 @@
 /** What the properties of late-fetch.test.ts read: its spaces, models and helpers. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelDag } from "#compiler/ir/rel.ts"
@@ -56,7 +57,7 @@ const databases = factSubsets({
 })
 
 /** The name of Account's primary key in the ledger's catalog. */
-export const accountKey = keyConstraintName(ledgerCatalog, "Account", ["id"])
+export const accountKey = keyConstraintName(ledgerCatalog, "Account", [statedFieldName("id")])
 
 /**
  * The stage a take bounds: accounts' (id, name), carrying Account's key beside its wide name, or postings matched with

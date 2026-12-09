@@ -1,5 +1,5 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type NodeOf, type RelNode, unionArms } from "#compiler/ir/rel.ts"
 
 /**
@@ -14,9 +14,9 @@ import { type NodeOf, type RelNode, unionArms } from "#compiler/ir/rel.ts"
  */
 export const lineageDigests = (
 	node: RelNode,
-	relationDigests: (base: NodeOf<"Base">) => ReadonlyMap<string, string>,
-	memo: Map<RelNode, ReadonlyMap<string, string>>
-): ReadonlyMap<string, string> => {
+	relationDigests: (base: NodeOf<"Base">) => ReadonlyMap<FieldName, FieldName>,
+	memo: Map<RelNode, ReadonlyMap<FieldName, FieldName>>
+): ReadonlyMap<FieldName, FieldName> => {
 	const known = memo.get(node)
 	if (known !== undefined) {
 		return known
@@ -28,9 +28,9 @@ export const lineageDigests = (
 
 const lineageOf = (
 	node: RelNode,
-	relationDigests: (base: NodeOf<"Base">) => ReadonlyMap<string, string>,
-	memo: Map<RelNode, ReadonlyMap<string, string>>
-): ReadonlyMap<string, string> => {
+	relationDigests: (base: NodeOf<"Base">) => ReadonlyMap<FieldName, FieldName>,
+	memo: Map<RelNode, ReadonlyMap<FieldName, FieldName>>
+): ReadonlyMap<FieldName, FieldName> => {
 	const of = (n: RelNode) => lineageDigests(n, relationDigests, memo)
 	switch (node.kind) {
 		case "Base":
@@ -46,20 +46,24 @@ const lineageOf = (
 			return of(node.left)
 		case "ProjectSet": {
 			const input = of(node.input)
-			const read = (e: ScalarExpr): string | undefined =>
-				e.kind === "column" && e.column.node === node.input.id ? e.column.name : undefined
-			const pairs = new Map<string, string>()
-			for (const text of node.out) {
-				const digest = input.get(read(text.expr) ?? "")
-				const out = node.out.find((d) => digest !== undefined && read(d.expr) === digest)
+			/** Each output that delivers a column of the input as it is, with that column, in output order. */
+			const copies = node.out.flatMap((o) =>
+				o.expr.kind === "column" && o.expr.column.node === node.input.id
+					? [{ out: o.name, column: o.expr.column.name }]
+					: []
+			)
+			const pairs = new Map<FieldName, FieldName>()
+			for (const text of copies) {
+				const digest = input.get(text.column)
+				const out = copies.find((d) => d.column === digest)
 				if (out !== undefined) {
-					pairs.set(text.name, out.name)
+					pairs.set(text.out, out.out)
 				}
 			}
 			return pairs
 		}
 		case "MatchRegion": {
-			const pairs = new Map<string, string>()
+			const pairs = new Map<FieldName, FieldName>()
 			for (const o of node.occurrences) {
 				const digests = of(o.source)
 				for (const b of o.bindings) {

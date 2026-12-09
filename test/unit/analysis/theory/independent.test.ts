@@ -70,7 +70,7 @@ export const independentFamiliesRowsFirst5TwoCountedFamiliesOnOneMemberResolveTo
 				assert.equal(t.families.length, s.sequence ? 3 : 2, "one family per statement")
 				const first = familyAt(t, a, "n")
 				const second = familyAt(t, b, "m")
-				assert.deepEqual(
+				assert.deepEqual<ReadonlyArray<string>>(
 					[first.group[0].member.name, second.group[0].member.name],
 					[g1, g2],
 					"each counted family groups G by its own field"
@@ -88,7 +88,7 @@ export const independentFamiliesRowsFirst5TwoCountedFamiliesOnOneMemberResolveTo
 					"each fold is its own family's"
 				)
 				if (s.folds) {
-					assert.deepEqual(
+					assert.deepEqual<ReadonlyArray<string>>(
 						[
 							defined(first.folds[0]?.planes[0]).end.name,
 							defined(second.folds[0]?.planes[0]).end.name

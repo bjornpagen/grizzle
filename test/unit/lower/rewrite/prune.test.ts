@@ -29,6 +29,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, subarray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
@@ -290,7 +291,7 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 										kind: "Delta",
 										relation: Posting.name,
 										side: "added",
-										keys: [["id"]],
+										keys: [[statedFieldName("id")]],
 										heading: Posting.heading,
 										loc: undefined,
 										meta: conservativeMeta

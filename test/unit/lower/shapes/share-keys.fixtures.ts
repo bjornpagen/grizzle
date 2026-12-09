@@ -4,6 +4,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { array, boolean, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
@@ -264,13 +265,18 @@ export const foldsByOccurrence = (first: 0 | 1, second: 0 | 1) => {
 			kind: "Group",
 			input: region,
 			bound: {
-				columns: ["a", "x", "b"],
-				keyed: [{ occurrence: defined(region.occurrences[by], "an occurrence").id, key: ["id"] }],
+				columns: [statedFieldName("a"), statedFieldName("x"), statedFieldName("b")],
+				keyed: [
+					{
+						occurrence: defined(region.occurrences[by], "an occurrence").id,
+						key: [statedFieldName("id")]
+					}
+				],
 				repeats: []
 			},
-			keys: ["x"],
+			keys: [statedFieldName("x")],
 			aggs: [],
-			heading: [{ name: "x", type: T.uuid }],
+			heading: [{ name: statedFieldName("x"), type: T.uuid }],
 			loc: undefined,
 			meta: conservativeMeta
 		})

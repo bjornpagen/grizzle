@@ -2,6 +2,7 @@
 
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import type { ClosedFacts } from "#compiler/ir/dag.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -16,8 +17,11 @@ const factsOf = (
 ): ClosedFacts => ({
 	relation: { primary: { fields: [{ name: "k" }] } },
 	heading: [
-		{ name: "k", type: scalarTypes.int4 },
-		...Arr.map(payloads, (name): HeadingColumn => ({ name, type: scalarTypes.text }))
+		{ name: statedFieldName("k"), type: scalarTypes.int4 },
+		...Arr.map(payloads, (name): HeadingColumn => ({
+			name: statedFieldName(name),
+			type: scalarTypes.text
+		}))
 	],
 	rows: Array.from({ length: rows }, (_, row) => [
 		{ kind: "int", value: BigInt(row) },

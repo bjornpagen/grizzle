@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { OccurrenceId } from "#compiler/core/ids.ts"
 import { listOrder } from "#compiler/core/order.ts"
 import {
@@ -32,7 +33,7 @@ import {
  */
 export const declaredKeyOrder =
 	(node: RelNode) =>
-	(columns: ReadonlyArray<string>): ReadonlyArray<string> => {
+	(columns: ReadonlyArray<FieldName>): ReadonlyArray<FieldName> => {
 		const union = unionOfRows(node)
 		if (union !== undefined) {
 			const [first, ...rest] = mapNonEmpty(unionArms(union.groups), (arm) =>
@@ -95,7 +96,7 @@ const unionOfRows = (node: RelNode): NodeOf<"Union"> | undefined => {
 /** The stored field a column copies: the Base occurrence it is read from, the field, and the occurrence places reaching it. */
 interface Origin {
 	readonly base: NodeOf<"Base">
-	readonly field: string
+	readonly field: FieldName
 	/** Each region's occurrence index on the way from the column to the Base, outermost first. */
 	readonly path: ReadonlyArray<number>
 }
@@ -103,7 +104,7 @@ interface Origin {
 /** The stored field `column` of `node` copies (declaredKeyOrder), under the occurrence places `path` reached it by. */
 const originOf = (
 	node: RelNode,
-	column: string,
+	column: FieldName,
 	path: ReadonlyArray<number>
 ): Origin | undefined => {
 	switch (node.kind) {

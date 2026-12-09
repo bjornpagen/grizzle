@@ -96,7 +96,7 @@ export interface CallSource<
 	out SP,
 	out Hc,
 	out Rd,
-	out N extends CallNumbering,
+	out N extends CallNumbering<string>,
 	out Lv = never,
 	out Cx = never,
 	out Rl = never
@@ -198,7 +198,7 @@ export type CallNumberings = typeof callNumberings
  * arm's source of a cell a key fixes is at most one row; rows a column numbers are keyed by it; a set by its heading
  * alone.
  */
-type CallEvidence<N extends CallNumbering> = N extends { readonly kind: "one" }
+type CallEvidence<N extends CallNumbering<string>> = N extends { readonly kind: "one" }
 	? { readonly keys: readonly [readonly []]; readonly card: "atMostOne" }
 	: N extends { readonly kind: "numbered"; readonly ordinal: infer O extends string }
 		? { readonly keys: readonly [readonly [O]]; readonly card: "many" }

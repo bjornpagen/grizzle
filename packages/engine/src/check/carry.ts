@@ -7,7 +7,8 @@ import type {
 	ResolvedSource,
 	ResolvedStage
 } from "#compiler/check/params.ts"
-import { entries, freeName, numbered } from "#compiler/check/scan.ts"
+import { columnEntries, freeName, numbered } from "#compiler/check/scan.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
 
@@ -23,7 +24,7 @@ import { deepFreeze } from "#compiler/core/record.ts"
  */
 
 /** Each text field of a stored relation by its name with the field its relation declares as its SHA-256 (ir/law.ts textDigestsOf), none of a relation that declares none. */
-export type DeclaredDigests = (relation: string) => ReadonlyMap<string, string>
+export type DeclaredDigests = (relation: string) => ReadonlyMap<FieldName, FieldName>
 
 /**
  * A query carrying digests: itself, its head each copied text's digest delivers beside it (`carry`), and each column
@@ -31,7 +32,7 @@ export type DeclaredDigests = (relation: string) => ReadonlyMap<string, string>
  */
 export interface Carrying {
 	readonly query: ResolvedQuery
-	readonly digests: ReadonlyMap<string, string>
+	readonly digests: ReadonlyMap<FieldName, FieldName>
 }
 
 /**
@@ -39,10 +40,14 @@ export interface Carrying {
  * same object at every other, so every import of one carried query is one import (check/checker.ts importedKey, which
  * keys an import by its query object's place).
  */
-export type CarryingMemo = (query: ResolvedQuery, column: string, build: () => Carrying) => Carrying
+export type CarryingMemo = (
+	query: ResolvedQuery,
+	column: FieldName,
+	build: () => Carrying
+) => Carrying
 
 /** The column a carried query delivers the digest of its column `text` under: a name no declared name has (core/identity.ts `hashedLead`). */
-const carriedColumn = (text: string): string => `__sha256_${text}`
+const carriedColumn = (text: FieldName): FieldName => grizzleFieldName(`__sha256_${text}`)
 
 /**
  * `query` carrying the digest of each of `columns` its every arm's head copies from a text whose relation declares one,
@@ -54,7 +59,7 @@ const carriedColumn = (text: string): string => `__sha256_${text}`
  */
 export const carry = (
 	query: ResolvedQuery,
-	columns: ReadonlyArray<string>,
+	columns: ReadonlyArray<FieldName>,
 	digests: DeclaredDigests,
 	memo: CarryingMemo
 ): Carrying => {
@@ -76,10 +81,10 @@ export const carry = (
 /** A stage carrying the digest of its column `column` (`carry`): its rules', or its input's through a name, which keeps its input's rows; none of any other stage. */
 const carryStage = (
 	stage: ResolvedStage,
-	column: string,
+	column: FieldName,
 	digests: DeclaredDigests,
 	memo: CarryingMemo
-): { readonly stage: ResolvedStage; readonly digests: ReadonlyMap<string, string> } => {
+): { readonly stage: ResolvedStage; readonly digests: ReadonlyMap<FieldName, FieldName> } => {
 	switch (stage.kind) {
 		case "rules": {
 			const found = stage.arms.map((arm) => armDigest(arm, column, digests, memo))
@@ -124,13 +129,13 @@ const carryStage = (
  * binds to no variable (`unbound`, the source carrying it where the match reads a query, which the arm reads it from).
  */
 type ArmDigest =
-	| { readonly kind: "headed"; readonly name: string; readonly var: string }
+	| { readonly kind: "headed"; readonly name: FieldName; readonly var: string }
 	| { readonly kind: "bound"; readonly var: string }
 	| {
 			readonly kind: "unbound"
 			readonly match: number
 			readonly source: ResolvedSource
-			readonly column: string
+			readonly column: FieldName
 	  }
 
 /**
@@ -140,7 +145,7 @@ type ArmDigest =
  */
 const armDigest = (
 	arm: ResolvedRule,
-	column: string,
+	column: FieldName,
 	digests: DeclaredDigests,
 	memo: CarryingMemo
 ): ArmDigest | undefined => {
@@ -149,7 +154,7 @@ const armDigest = (
 		return undefined
 	}
 	for (const [match, m] of arm.matches.entries()) {
-		for (const [text, e] of entries(m.bindings)) {
+		for (const [text, e] of columnEntries(m.bindings)) {
 			if (e.kind !== "var" || e.var !== head.var) {
 				continue
 			}
@@ -164,7 +169,9 @@ const armDigest = (
 			if (bound.kind !== "var") {
 				continue
 			}
-			const headed = entries(arm.head).find(([, h]) => h.kind === "var" && h.var === bound.var)
+			const headed = columnEntries(arm.head).find(
+				([, h]) => h.kind === "var" && h.var === bound.var
+			)
 			return headed === undefined
 				? { kind: "bound", var: bound.var }
 				: { kind: "headed", name: headed[0], var: bound.var }
@@ -180,10 +187,10 @@ const armDigest = (
  */
 const sourceDigest = (
 	source: ResolvedSource,
-	text: string,
+	text: FieldName,
 	digests: DeclaredDigests,
 	memo: CarryingMemo
-): { readonly source: ResolvedSource; readonly column: string } | undefined => {
+): { readonly source: ResolvedSource; readonly column: FieldName } | undefined => {
 	if (source.kind === "relation") {
 		const column = digests(source.name).get(text)
 		return column === undefined ? undefined : { source, column }
@@ -205,7 +212,7 @@ const sourceDigest = (
  * `arm` heading the digest `held` holds under `name`: the variable that holds it, a fresh variable of the arm's, the
  * match it is read from binding the digest to it from the source that delivers it, where the arm binds it to none.
  */
-const withCarried = (arm: ResolvedRule, held: ArmDigest, name: string): ResolvedRule => {
+const withCarried = (arm: ResolvedRule, held: ArmDigest, name: FieldName): ResolvedRule => {
 	switch (held.kind) {
 		case "headed":
 		case "bound":

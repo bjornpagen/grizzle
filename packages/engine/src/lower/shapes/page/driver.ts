@@ -1,6 +1,7 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { containmentEvidence } from "#compiler/analysis/physical/evidence.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { type Certificate, certificate } from "#compiler/ir/certificate.ts"
 import {
@@ -133,18 +134,18 @@ export interface DriverFacts {
 	/** The installed containments, declared and drawn by a stored derived relation's definition (ir/evidence.ts). */
 	readonly containments: ReadonlyArray<ExistenceConstraint>
 	/** The fields of an ordinary relation's primary key that hold its unit's key; none for a relation of no unit. */
-	readonly unitOf: (relation: string) => ReadonlyArray<string>
+	readonly unitOf: (relation: string) => ReadonlyArray<FieldName>
 	/** The key of `base`'s relation among `fields`, with what it rests on; none where no key lies among them. */
 	readonly keyAmong: (
 		base: NodeOf<"Base">,
-		fields: ReadonlyArray<string>
+		fields: ReadonlyArray<FieldName>
 	) => { readonly columns: KeySet; readonly grounds: Grounds } | undefined
 }
 
 /** A column of the page's rows the window reads of its driver: its name in D's heading, and the driver's column. */
 export interface DriverColumn {
-	readonly heading: string
-	readonly column: string
+	readonly heading: FieldName
+	readonly column: FieldName
 }
 
 /**
@@ -161,10 +162,10 @@ export interface DriverColumn {
  */
 export interface DriverValues {
 	readonly region: NodeOf<"MatchRegion">
-	readonly points: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
+	readonly points: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
 	readonly steps: ReadonlyArray<ChainStep>
-	readonly read: ReadonlyArray<{ readonly column: string; readonly var: VarDecl }>
-	readonly restriction: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
+	readonly read: ReadonlyArray<{ readonly column: FieldName; readonly var: VarDecl }>
+	readonly restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
 	readonly kept: ReadonlyArray<ScalarExpr>
 }
 
@@ -175,7 +176,7 @@ export interface DriverValues {
  */
 export type IntervalEnd =
 	| { readonly kind: "open" }
-	| { readonly kind: "at"; readonly column: string; readonly comparison: ColumnTest }
+	| { readonly kind: "at"; readonly column: FieldName; readonly comparison: ColumnTest }
 
 /** The interval a window's comparisons state of the driver's first free order column; open where none does. */
 export interface DriverInterval {
@@ -194,9 +195,9 @@ export interface WindowDriver {
 	/** The driver's columns the take reads, by D's heading names: its key's that F_R leaves free, and the order's. */
 	readonly columns: NonEmptyReadonlyArray<DriverColumn>
 	/** D's heading columns D is read at for each window row: the driver's key's columns F_R leaves free. */
-	readonly key: ReadonlyArray<string>
+	readonly key: ReadonlyArray<FieldName>
 	/** The driver's columns each part of the window fixes, in its index's order: the points', then the value set's. */
-	readonly prefix: ReadonlyArray<string>
+	readonly prefix: ReadonlyArray<FieldName>
 	/** S, the rows of the prefix's columns the call reads (see the header). */
 	readonly values: DriverValues
 	/** The interval of the order's first column the prefix leaves free that the window's filters state. */
@@ -208,7 +209,7 @@ export interface WindowDriver {
 }
 
 /** A column of a node on the spine as its region reads it: one of the region's heading columns, or a statement value. */
-type Column = { readonly kind: "region"; readonly name: string } | { readonly kind: "value" }
+type Column = { readonly kind: "region"; readonly name: FieldName } | { readonly kind: "value" }
 
 /**
  * A comparison of one column of a filter's input to a statement value (`comparison`, a conjunct of the filter
@@ -216,7 +217,7 @@ type Column = { readonly kind: "region"; readonly name: string } | { readonly ki
  * region's column that input column holds.
  */
 interface ColumnRange {
-	readonly column: string
+	readonly column: FieldName
 	readonly bound: "lower" | "upper"
 	readonly comparison: ColumnTest
 }
@@ -225,7 +226,7 @@ interface ColumnRange {
 export interface ColumnTest {
 	readonly expr: ScalarExpr
 	readonly node: NodeId
-	readonly column: string
+	readonly column: FieldName
 }
 
 /**
@@ -235,8 +236,10 @@ export interface ColumnTest {
  */
 interface Tested {
 	readonly node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">
-	readonly columns: ReadonlyArray<string>
-	readonly pairs: ReadonlyArray<{ readonly region: string; readonly right: string }> | undefined
+	readonly columns: ReadonlyArray<FieldName>
+	readonly pairs:
+		| ReadonlyArray<{ readonly region: FieldName; readonly right: FieldName }>
+		| undefined
 }
 
 /**
@@ -246,8 +249,8 @@ interface Tested {
  */
 interface Spine {
 	readonly region: NodeOf<"MatchRegion">
-	readonly column: (name: string) => Column | undefined
-	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
+	readonly column: (name: FieldName) => Column | undefined
+	readonly fixings: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
 	readonly ranges: ReadonlyArray<ColumnRange>
 	readonly tests: ReadonlyArray<Tested>
 	readonly kept: ReadonlyArray<ScalarExpr>
@@ -291,7 +294,7 @@ const valueRanges = (filter: NodeOf<"Filter">): ReadonlyArray<ColumnRange> =>
 	})
 
 /** The region's heading column a spine column names, none for a value or a column it does not read. */
-const regionColumn = (spine: Spine, name: string): string | undefined => {
+const regionColumn = (spine: Spine, name: FieldName): FieldName | undefined => {
 	const at = spine.column(name)
 	return at?.kind === "region" ? at.name : undefined
 }
@@ -425,8 +428,8 @@ const spineOf = (node: RelNode): Spine | undefined => {
  */
 interface TestedValues {
 	readonly region: NodeOf<"MatchRegion">
-	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
-	readonly pairs: ReadonlyArray<{ readonly region: string; readonly right: string }>
+	readonly fixings: ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }>
+	readonly pairs: ReadonlyArray<{ readonly region: FieldName; readonly right: FieldName }>
 	readonly kept: ReadonlyArray<ScalarExpr>
 }
 
@@ -452,7 +455,7 @@ const testedValues = (test: Tested): TestedValues | undefined => {
 const classOfColumn = (
 	region: NodeOf<"MatchRegion">,
 	classOf: (v: VarDecl) => VarId,
-	column: string
+	column: FieldName
 ): VarId | undefined => {
 	const v = region.vars.find((x) => x.name === column)
 	return v === undefined ? undefined : classOf(v)
@@ -591,10 +594,10 @@ export const windowDriver = (
 	}
 	const { region } = spine
 	const classOf = regionVarClasses(region)
-	const classAt = (column: string) => classOfColumn(region, classOf, column)
+	const classAt = (column: FieldName) => classOfColumn(region, classOf, column)
 	/** Each of D's columns as the region's class it reads, or a value. */
 	const headingClass = new Map(
-		rows.heading.flatMap((c): ReadonlyArray<readonly [string, VarId | "value"]> => {
+		rows.heading.flatMap((c): ReadonlyArray<readonly [FieldName, VarId | "value"]> => {
 			const at = spine.column(c.name)
 			if (at === undefined) {
 				return []
@@ -682,7 +685,7 @@ const driverAt = (
 	source: NodeOf<"Base">,
 	classOf: (v: VarDecl) => VarId,
 	order: CompletedOrder,
-	headingClass: ReadonlyMap<string, VarId | "value">,
+	headingClass: ReadonlyMap<FieldName, VarId | "value">,
 	filterFixed: ReadonlyMap<VarId, ScalarExpr>,
 	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
 	guard: ReadonlySet<Occurrence>,
@@ -691,7 +694,7 @@ const driverAt = (
 	facts: DriverFacts
 ): Omit<WindowDriver, "rows" | "reader"> | undefined => {
 	/** The driver's column of each class it binds; a class it binds twice equates two of its columns, a filter. */
-	const columnOf = new Map<VarId, string>()
+	const columnOf = new Map<VarId, FieldName>()
 	for (const b of o.bindings) {
 		const k = classOf(b.var)
 		if (columnOf.has(k)) {
@@ -750,7 +753,7 @@ const driverAt = (
 	}
 	const prefix = [...pointColumns, ...values.read.map((r) => r.column)]
 	/** D's heading column holding each of the driver's columns, a value's none. */
-	const headingOf = (column: string): string | undefined => {
+	const headingOf = (column: FieldName): FieldName | undefined => {
 		const k = o.bindings.find((b) => b.column === column)
 		if (k === undefined) {
 			return undefined
@@ -834,7 +837,7 @@ const valueChain = (
 	after: ReadonlyArray<Occurrence>,
 	guard: ReadonlySet<Occurrence>,
 	classOf: (v: VarDecl) => VarId,
-	columnOf: ReadonlyMap<VarId, string>,
+	columnOf: ReadonlyMap<VarId, FieldName>,
 	fixedValue: ReadonlyMap<VarId, ScalarExpr>,
 	tested: TestedValues | undefined,
 	spineKept: ReadonlyArray<ScalarExpr>
@@ -866,7 +869,7 @@ const valueChain = (
 		return undefined
 	}
 	/** Each class of P the call fixes, at its value, by the first variable of P binding it. */
-	const restriction = new Map<VarId, { readonly column: string; readonly value: ScalarExpr }>()
+	const restriction = new Map<VarId, { readonly column: FieldName; readonly value: ScalarExpr }>()
 	for (const x of before) {
 		for (const b of x.bindings) {
 			const k = classOf(b.var)
@@ -884,7 +887,7 @@ const valueChain = (
 	if (steps === undefined) {
 		return undefined
 	}
-	const read = new Map<VarId, { readonly column: string; readonly var: VarDecl }>()
+	const read = new Map<VarId, { readonly column: FieldName; readonly var: VarDecl }>()
 	for (const x of before) {
 		for (const b of x.bindings) {
 			const k = classOf(b.var)
@@ -915,8 +918,8 @@ const valueChain = (
  */
 const testedChain = (
 	tested: TestedValues,
-	classAt: (column: string) => VarId | undefined,
-	columnOf: ReadonlyMap<VarId, string>,
+	classAt: (column: FieldName) => VarId | undefined,
+	columnOf: ReadonlyMap<VarId, FieldName>,
 	fixedValue: ReadonlyMap<VarId, ScalarExpr>
 ): Omit<DriverValues, "points"> | undefined => {
 	const { region } = tested
@@ -955,7 +958,7 @@ const openEnd: IntervalEnd = { kind: "open" }
 const intervalOf = (
 	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
 	first: DriverColumn | undefined,
-	columnOf: ReadonlyMap<VarId, string>
+	columnOf: ReadonlyMap<VarId, FieldName>
 ): DriverInterval | undefined => {
 	if (!isNonEmpty(ranges)) {
 		return { lower: openEnd, upper: openEnd }
@@ -980,10 +983,10 @@ const intervalOf = (
  */
 const unitDetermined = (
 	base: NodeOf<"Base">,
-	fixed: ReadonlySet<string>,
+	fixed: ReadonlySet<FieldName>,
 	facts: DriverFacts
 ): boolean => {
-	const holds = (unit: ReadonlyArray<string>, at: (field: string) => string | undefined) =>
+	const holds = (unit: ReadonlyArray<FieldName>, at: (field: FieldName) => FieldName | undefined) =>
 		unit.length > 0 &&
 		unit.every((f) => {
 			const column = at(f)

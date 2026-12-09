@@ -29,6 +29,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { directions, opposite } from "#compiler/core/order.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
 import {
@@ -210,10 +211,13 @@ export const windowVariantsReverseEveryDirectionOfAnOrderForABackwardFetchAndRev
 					)
 				)
 				const order: CompletedOrder = {
-					keys: Arr.map(dirs, (dir, i) => ({ column: `c${i}`, dir }))
+					keys: Arr.map(dirs, (dir, i) => ({ column: statedFieldName(`c${i}`), dir }))
 				}
 				assert.deepEqual(reversedCompletedOrder(order), {
-					keys: Arr.map(dirs, (dir, i) => ({ column: `c${i}`, dir: opposite(dir) }))
+					keys: Arr.map(dirs, (dir, i) => ({
+						column: statedFieldName(`c${i}`),
+						dir: opposite(dir)
+					}))
 				})
 				assert.deepEqual(reversedCompletedOrder(reversedCompletedOrder(order)), order)
 			}),

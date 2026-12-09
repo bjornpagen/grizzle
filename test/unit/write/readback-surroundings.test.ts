@@ -20,6 +20,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Number as Num, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ExistenceConstraint } from "#compiler/ir/evidence.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import {
@@ -37,7 +38,7 @@ const unread = (n: number): ReadonlyArray<ExistenceConstraint> =>
 	Array.from({ length: n }, (_, i) => ({
 		from: { relation: `Unread${String(i)}` },
 		to: { relation: `UnreadTarget${String(i)}` },
-		fields: [{ from: "id", to: "id" }],
+		fields: [{ from: statedFieldName("id"), to: statedFieldName("id") }],
 		laws: [],
 		context: "immediate"
 	}))

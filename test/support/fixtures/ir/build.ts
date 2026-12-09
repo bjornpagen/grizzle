@@ -13,6 +13,7 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { DagBuilder, type ReservedNode } from "#compiler/ir/builder.ts"
@@ -224,7 +225,7 @@ export class SchemaModel {
 						kind: "relation",
 						name: r.name,
 						heading: Arr.map(Rec.toEntries(r.desc.fields), ([name, d]) => ({
-							name,
+							name: statedFieldName(name),
 							type: this.fieldType(d.type, SourceLoc(`${r.name}.${name}`, []))
 						})),
 						primaryKey: Option.getOrThrowWith(
@@ -240,7 +241,7 @@ export class SchemaModel {
 				case "closed": {
 					const heading: Heading = [
 						{
-							name: "id",
+							name: statedFieldName("id"),
 							type: this.fieldType(
 								{ kind: "closedId", roster: r.name, only: undefined },
 								SourceLoc(`${r.name}.id`, [])
@@ -262,7 +263,7 @@ export class SchemaModel {
 						...Arr.filter(Rec.keys(desc.fields), (name) => !desc.key.includes(name))
 					]
 					const heading: Heading = Arr.map(order, (name) => ({
-						name,
+						name: statedFieldName(name),
 						type: this.fieldType(
 							defined(desc.fields[name], `${r.name}.${name}`),
 							SourceLoc(`${r.name}.${name}`, [])
@@ -285,7 +286,10 @@ export class SchemaModel {
 					relations.set(r.name, {
 						kind: "derived",
 						name: r.name,
-						heading: Arr.map(shape.fields, ([name, type]) => ({ name, type })),
+						heading: Arr.map(shape.fields, ([name, type]) => ({
+							name: statedFieldName(name),
+							type
+						})),
 						primaryKey: shape.key,
 						keys: []
 					})
@@ -390,7 +394,7 @@ export const statedKey = (key: KeySet): KeyClaim =>
 	})
 
 export const asc = (...columns: ReadonlyArray<string>): CompletedOrder => ({
-	keys: Arr.map(columns, (column) => ({ column, dir: "asc" as const }))
+	keys: Arr.map(columns, (column) => ({ column: statedFieldName(column), dir: "asc" as const }))
 })
 
 /** Whether two headings hold the same column names. */
@@ -464,7 +468,7 @@ export class Ir {
 		return this.b.node({
 			kind: "InputSet",
 			input: { kind: "declared", param: ParamId(param) },
-			heading: Arr.map(heading, ([name, type]) => ({ name, type })),
+			heading: Arr.map(heading, ([name, type]) => ({ name: statedFieldName(name), type })),
 			loc: undefined,
 			meta: conservativeMeta
 		})
@@ -473,7 +477,7 @@ export class Ir {
 	col(node: RelNode, name: string): ScalarExpr {
 		return this.#record({
 			kind: "column",
-			column: { node: node.id, name },
+			column: { node: node.id, name: statedFieldName(name) },
 			args: [],
 			type: this.column(node, name).type,
 			nonNull: "storage"
@@ -482,7 +486,7 @@ export class Ir {
 
 	/** A column of a node defined later under a reserved id: an outer variable a correlated source reads. */
 	outerCol(node: NodeId, name: string, type: ScalarType): ScalarExpr {
-		return this.#record(storedColumn(node, name, type))
+		return this.#record(storedColumn(node, statedFieldName(name), type))
 	}
 
 	lit(value: LiteralDesc, type: ScalarType): ScalarExpr {
@@ -619,12 +623,16 @@ export class Ir {
 		options: RegionOptions
 	): RelNode {
 		const vars = new Map<string, VarDecl>()
-		const declare = (name: string, column: HeadingColumn): VarDecl => {
+		const declare = (name: string, type: ScalarType): VarDecl => {
 			const known = vars.get(name)
 			if (known !== undefined) {
 				return known
 			}
-			const decl: VarDecl = Object.freeze({ id: this.b.ids.var(), name, type: column.type })
+			const decl: VarDecl = Object.freeze({
+				id: this.b.ids.var(),
+				name: statedFieldName(name),
+				type
+			})
 			vars.set(name, decl)
 			return decl
 		}
@@ -632,13 +640,16 @@ export class Ir {
 			id: this.b.ids.occurrence(),
 			source: o.source,
 			bindings: Arr.map(Rec.toEntries(o.bind), ([column, name]) => ({
-				column,
-				var: declare(name, this.column(o.source, column))
+				column: statedFieldName(column),
+				var: declare(name, this.column(o.source, column).type)
 			})),
-			constants: Arr.map(Rec.toEntries(o.constants), ([column, expr]) => ({ column, expr }))
+			constants: Arr.map(Rec.toEntries(o.constants), ([column, expr]) => ({
+				column: statedFieldName(column),
+				expr
+			}))
 		}))
 		const correlated = Arr.map(options.correlated, (c) => ({
-			var: declare(c.name, { name: c.name, type: c.expr.type }),
+			var: declare(c.name, c.expr.type),
 			expr: c.expr
 		}))
 		const varOf = (name: string): VarDecl => {
@@ -662,7 +673,7 @@ export class Ir {
 				if (v === undefined) {
 					throw new Error(`fixture IR: no variable ${name}`)
 				}
-				return { name, type: v.type }
+				return { name: v.name, type: v.type }
 			}),
 			loc: undefined,
 			meta
@@ -692,7 +703,7 @@ export class Ir {
 	): RelNode {
 		const items = Arr.map(out, ([name, e]) => {
 			const expr = typeof e === "string" ? this.col(input, e) : e
-			return { name, expr, type: expr.type }
+			return { name: statedFieldName(name), expr, type: expr.type }
 		})
 		return this.b.node({
 			kind: "ProjectSet",
@@ -719,7 +730,7 @@ export class Ir {
 			if (a.agg === "count") {
 				const overload = countOverload()
 				const spec: AggregateSpecOver<ScalarExpr> = {
-					name: a.name,
+					name: statedFieldName(a.name),
 					fn: overload.fn,
 					op: OpId(overload.op),
 					args: [],
@@ -729,7 +740,7 @@ export class Ir {
 			}
 			const overload = ok(unaryOverload(a.agg, a.arg.type, at))
 			const spec: AggregateSpecOver<ScalarExpr> = {
-				name: a.name,
+				name: statedFieldName(a.name),
 				fn: overload.fn,
 				op: OpId(overload.op),
 				args: [a.arg],
@@ -740,8 +751,11 @@ export class Ir {
 		return this.b.node({
 			kind: "Group",
 			input,
-			bound: foldInputOf(input, bound),
-			keys,
+			bound: foldInputOf(
+				input,
+				Arr.map(bound, (c) => statedFieldName(c))
+			),
+			keys: Arr.map(keys, (k) => statedFieldName(k)),
 			aggs: Arr.map(resolved, (r) => r.spec),
 			heading: [
 				...Arr.map(keys, (k) => {
@@ -775,7 +789,7 @@ export class Ir {
 			(spec) => this.b.expr(spec),
 			left,
 			right,
-			Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+			Arr.map(on, ([l, r]) => ({ left: statedFieldName(l), right: statedFieldName(r) }))
 		)
 	}
 
@@ -851,7 +865,7 @@ export class Ir {
 		return this.b.node({
 			kind: "Union",
 			groups,
-			discriminant,
+			discriminant: Arr.map(discriminant, (d) => statedFieldName(d)),
 			telling,
 			heading: groups.length === 1 ? first : common,
 			loc: undefined,
@@ -904,8 +918,11 @@ export class Ir {
 			kind: "Attach",
 			parent,
 			child,
-			name,
-			correlation: Arr.map(correlation, ([p, c]) => ({ parent: p, child: c })),
+			name: statedFieldName(name),
+			correlation: Arr.map(correlation, ([p, c]) => ({
+				parent: statedFieldName(p),
+				child: statedFieldName(c)
+			})),
 			judged: delivered,
 			heading: parent.heading,
 			loc: undefined,
@@ -930,7 +947,7 @@ export class Ir {
 		base: RelNode,
 		step: (self: RelNode) => RelNode
 	): RelNode {
-		const heading: Heading = Arr.map(row, ([n, type]) => ({ name: n, type }))
+		const heading: Heading = Arr.map(row, ([n, type]) => ({ name: statedFieldName(n), type }))
 		const rec = this.b.reserve()
 		const self = this.b.node({
 			kind: "SelfRef",

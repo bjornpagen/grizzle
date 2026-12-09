@@ -6,6 +6,7 @@ import type { JustifiedKey } from "#compiler/analysis/physical/fds.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { OccurrenceId } from "#compiler/core/ids.ts"
 import { certificate } from "#compiler/ir/certificate.ts"
 import {
@@ -75,8 +76,8 @@ interface EliminationWay {
  */
 export const boundThrough = <V>(
 	containment: ExistenceConstraint,
-	o: { readonly bindings: ReadonlyArray<{ readonly column: string; readonly var: V }> },
-	t: { readonly bindings: ReadonlyArray<{ readonly column: string; readonly var: V }> },
+	o: { readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly var: V }> },
+	t: { readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly var: V }> },
 	same: (a: V, b: V) => boolean
 ): boolean =>
 	containment.fields.every((field) => {
@@ -210,7 +211,7 @@ interface KeyJoin<K> {
 }
 
 /** Whether two occurrences bind `column` to one variable. */
-const sameVariable = (a: Occurrence, b: Occurrence, column: string): boolean =>
+const sameVariable = (a: Occurrence, b: Occurrence, column: FieldName): boolean =>
 	a.bindings.some(
 		(x) =>
 			x.column === column && b.bindings.some((y) => y.column === column && y.var.id === x.var.id)
@@ -238,7 +239,7 @@ const twoScansOfOne = (occurrences: ReadonlyArray<Occurrence>): boolean => {
  */
 const keyJoinOf = <K extends { readonly columns: KeySet }>(
 	region: Region,
-	keyOf: (o: Occurrence, source: Base, shared: ReadonlySet<string>) => K | undefined,
+	keyOf: (o: Occurrence, source: Base, shared: ReadonlySet<FieldName>) => K | undefined,
 	admits: (o: Occurrence) => boolean
 ): KeyJoin<K> | undefined => {
 	const stored = region.occurrences.flatMap((o) => {
@@ -437,7 +438,7 @@ interface ContainedEquality {
 /** A field of an occurrence, and the variable it binds the field to, none where it binds none. */
 interface FieldSide {
 	readonly occurrence: OccurrenceId
-	readonly column: string
+	readonly column: FieldName
 	readonly var: VarDecl | undefined
 }
 
@@ -451,11 +452,11 @@ interface OwedEquality {
 }
 
 /** The variable `o` binds `column` to, its first binding of it; none where it binds none. */
-const boundAt = (o: Occurrence, column: string): VarDecl | undefined =>
+const boundAt = (o: Occurrence, column: FieldName): VarDecl | undefined =>
 	o.bindings.find((b) => b.column === column)?.var
 
 /** Whether `o` fixes `column` to a constant. */
-const fixedAt = (o: Occurrence, column: string): boolean =>
+const fixedAt = (o: Occurrence, column: FieldName): boolean =>
 	o.constants.some((c) => c.column === column)
 
 /** The equalities containment `c` owes `from` and `to` at the pairs `matched` leaves (ContainedEquality `owed`). */
@@ -555,7 +556,10 @@ const withOwed = (
 ): Region => {
 	const vars: Array<VarDecl> = [...region.vars]
 	const equalities: Array<Region["equalities"][number]> = [...region.equalities]
-	const added = new Map<OccurrenceId, Array<{ readonly column: string; readonly var: VarDecl }>>()
+	const added = new Map<
+		OccurrenceId,
+		Array<{ readonly column: FieldName; readonly var: VarDecl }>
+	>()
 	const typeAt = (side: FieldSide): ScalarType => {
 		const o = defined(
 			region.occurrences.find((x) => x.id === side.occurrence),
@@ -566,13 +570,13 @@ const withOwed = (
 			"a containment's field is a column of its relation"
 		).type
 	}
-	const fresh = (column: string, type: ScalarType): VarDecl => {
-		const taken = new Set(vars.map((v) => v.name))
+	const fresh = (column: FieldName, type: ScalarType): VarDecl => {
+		const taken = new Set<string>(vars.map((v) => v.name))
 		let name = `__${column}`
 		for (let n = 1; taken.has(name); n++) {
 			name = `__${column}${String(n)}`
 		}
-		const v: VarDecl = { id: ed.freshVar(), name, type }
+		const v: VarDecl = { id: ed.freshVar(), name: grizzleFieldName(name), type }
 		vars.push(v)
 		return v
 	}

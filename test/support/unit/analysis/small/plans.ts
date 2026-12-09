@@ -15,7 +15,7 @@ import {
 } from "#test/support/fixtures/ir/desc.ts"
 import {
 	closedName,
-	type FieldName,
+	type UniverseField,
 	fieldNames,
 	type ParamsRead,
 	type RelationName,
@@ -56,14 +56,14 @@ export type PlanStep =
 			readonly op: "join"
 			readonly source: SourceName
 			readonly column: number
-			readonly field: FieldName
+			readonly field: UniverseField
 			readonly other: "head" | "witness"
 	  }
 	| {
 			readonly op: "negate"
 			readonly source: SourceName
 			readonly column: number
-			readonly field: FieldName
+			readonly field: UniverseField
 	  }
 	| { readonly op: "count"; readonly by: ReadonlyArray<number> }
 	| { readonly op: "sum"; readonly by: ReadonlyArray<number>; readonly arg: number }
@@ -79,7 +79,7 @@ export type PlanStep =
 	| {
 			readonly op: "ordinal"
 			readonly source: RelationName
-			readonly field: FieldName
+			readonly field: UniverseField
 			readonly inclusive: boolean
 			readonly conjunct: boolean
 	  }
@@ -87,7 +87,7 @@ export type PlanStep =
 /** A parent column an attached child's field is bound to. */
 interface Link {
 	readonly column: number
-	readonly field: FieldName
+	readonly field: UniverseField
 }
 
 /** Which sources, scans and operators a space draws from. */
@@ -209,13 +209,13 @@ const fieldsOf = (source: SourceName): ReadonlyArray<SourceField> => {
 }
 
 /** The integer fields of a source. */
-const integerFields = (source: SourceName): ReadonlyArray<FieldName> =>
+const integerFields = (source: SourceName): ReadonlyArray<UniverseField> =>
 	Arr.filter(fieldNames, (f) =>
 		Arr.some(fieldsOf(source), (s) => s.field === f && s.type === "int4")
 	)
 
 /** The other integer field of a source, if it has two. */
-const otherField = (source: SourceName, field: FieldName): Option.Option<FieldName> =>
+const otherField = (source: SourceName, field: UniverseField): Option.Option<UniverseField> =>
 	Arr.findFirst(integerFields(source), (f) => f !== field)
 
 const sourceDesc = (source: SourceName): SourceDesc =>
@@ -414,11 +414,11 @@ const nonzero: ExprDesc = {
 }
 
 /** The scan's own column of `field` among a head's keys, `<field>0`: where it stands, or none. */
-const ownColumn = (keys: ReadonlyArray<string>, field: FieldName): Option.Option<number> =>
+const ownColumn = (keys: ReadonlyArray<string>, field: UniverseField): Option.Option<number> =>
 	Arr.findFirstIndex(keys, (key) => key === `${field}0`)
 
 /** The index of the scan's own column of `field`, which the step's offer guaranteed to stand in the head. */
-const columnOf = (keys: ReadonlyArray<string>, field: FieldName): number =>
+const columnOf = (keys: ReadonlyArray<string>, field: UniverseField): number =>
 	Option.getOrThrowWith(
 		ownColumn(keys, field),
 		() =>
@@ -435,7 +435,7 @@ const keyAt = (keys: ReadonlyArray<string>, i: number): string => {
 }
 
 /** The field a union arm binds its i-th head column to: a, then b; the offer admits heads of one or two columns. */
-const fieldAt = (i: number): FieldName => {
+const fieldAt = (i: number): UniverseField => {
 	const field = fieldNames[i]
 	if (field === undefined) {
 		throw new Error(`the plan offered a union over a head of more than two columns`)
@@ -460,7 +460,7 @@ const variableAt = (head: ReadonlyArray<Column>, i: number): string => {
 	return v
 }
 
-const otherOf = (source: SourceName, field: FieldName): FieldName =>
+const otherOf = (source: SourceName, field: UniverseField): UniverseField =>
 	Option.getOrThrowWith(
 		otherField(source, field),
 		() => new Error(`the plan offered ${source}'s other field beside ${field}, which it lacks`)
@@ -546,7 +546,7 @@ const extend = (plan: Plan, step: PlanStep): Plan => {
 			const source = step.source
 			const keys = keysOf(state)
 			const other = otherOf(source, step.field)
-			const parent = (field: FieldName): ExprDesc => ({
+			const parent = (field: UniverseField): ExprDesc => ({
 				kind: "parent",
 				column: keyAt(keys, columnOf(keys, field))
 			})
@@ -717,7 +717,7 @@ const extend = (plan: Plan, step: PlanStep): Plan => {
 			 * column `x` beside a head of one.
 			 */
 			const [first] = state.head
-			const columns: ReadonlyArray<{ readonly key: string; readonly field: FieldName }> =
+			const columns: ReadonlyArray<{ readonly key: string; readonly field: UniverseField }> =
 				step.op === "union"
 					? Arr.map(state.head, (c, i) => ({ key: c.key, field: fieldAt(i) }))
 					: state.head.length === 2 && first !== undefined
@@ -771,7 +771,7 @@ const integerVariables = (head: ReadonlyArray<Column>): ReadonlyArray<number> =>
  * match of it there refuses every fact the match reads, an arm the checker refuses (vacuousArm), so neither a join nor
  * a negation that would make one is offered.
  */
-const boundAt = (state: OpenRule, source: SourceName, field: FieldName, id: string): boolean =>
+const boundAt = (state: OpenRule, source: SourceName, field: UniverseField, id: string): boolean =>
 	Arr.some(
 		[...state.matches, ...Arr.flatMap(state.where, (w) => (w.kind === "absent" ? [w] : []))],
 		(c) => {

@@ -14,7 +14,6 @@ import type {
 } from "#compiler/core/ids.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import type { CallerParamDecl, ClockParamDecl, ParamDecl } from "#compiler/ir/products.ts"
-import type { Heading } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, textOf } from "#compiler/ir/scalar.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
@@ -97,8 +96,9 @@ export const typeRosters = (descriptor: ScalarType): ReadonlyArray<HeldName> => 
 }
 
 /** The rosters a heading's columns hold. */
-const headingRosters = (heading: Heading): ReadonlyArray<string> =>
-	Arr.flatMap(heading, (column) => typeRosters(column.type))
+const headingRosters = (
+	heading: ReadonlyArray<{ readonly type: ScalarType }>
+): ReadonlyArray<string> => Arr.flatMap(heading, (column) => typeRosters(column.type))
 
 /** The rosters a parameter's codec encodes: a scalar's type's, a relation parameter's columns'. */
 const paramRosters = (param: ParamDecl): ReadonlyArray<string> =>

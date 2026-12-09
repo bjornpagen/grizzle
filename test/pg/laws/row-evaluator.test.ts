@@ -138,7 +138,8 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: "\t\t\treturn relationReading(name, statedFields(relation.heading), [], codes)",
+				original:
+					"\t\t\treturn relationReading(name, relation.heading, statedFields(relation.heading), [], codes)",
 				replacement: '\t\t\treturn defect("no reading of the closed relation")',
 				why: "No closed relation is read as a source, as before: a row of a closed relation or of a selection of one, which RowSource admits, is a defect thrown, a row source of the schema not found."
 			}

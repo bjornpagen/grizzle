@@ -30,6 +30,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
@@ -295,7 +296,7 @@ export const finiteFoldingAFilterOverDeclaredFactsIsTheSatisfyingFacts = propert
 					const q = new Q()
 					const kinds = q.closed(
 						"Kind",
-						[{ name: "id", type: T.kind }],
+						[{ name: statedFieldName("id"), type: T.kind }],
 						Arr.map(facts, (h) => [{ kind: "handle", handle: h }])
 					)
 					const pred = q.op(
@@ -364,7 +365,11 @@ export const branchRemovalAnEmptyInputIsRemovedWhateverEvaluationsItDrops = prop
 									constants: {}
 								},
 								{
-									source: q.closed("Nothing", [{ name: "account", type: T.uuid }], []),
+									source: q.closed(
+										"Nothing",
+										[{ name: statedFieldName("account"), type: T.uuid }],
+										[]
+									),
 									bind: { account: "account" },
 									constants: {}
 								}
@@ -454,7 +459,7 @@ export const branchRemovalAFoldOverAnEmptyInputIsTheEmptyRelationWithKeysOrWitho
 						constants: {}
 					},
 					{
-						source: q.closed("Nothing", [{ name: "account", type: T.uuid }], []),
+						source: q.closed("Nothing", [{ name: statedFieldName("account"), type: T.uuid }], []),
 						bind: { account: "account" },
 						constants: {}
 					}

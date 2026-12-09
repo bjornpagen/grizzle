@@ -17,6 +17,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
 import type { RecursionRefusal } from "#compiler/core/causes.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { MoneyText } from "#compiler/ir/carriers.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
@@ -951,7 +952,7 @@ const schemaOf = (q: LogicalQuery): GenSchema => {
 		relations: Arr.map([...relations], ([name, columns]) => ({
 			name,
 			columns,
-			primaryKey: name === "Edge" ? ["from", "to"] : ["id"],
+			primaryKey: Arr.map(name === "Edge" ? ["from", "to"] : ["id"], statedFieldName),
 			keys: [],
 			mutable: false
 		})),

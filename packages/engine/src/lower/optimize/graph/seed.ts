@@ -1,5 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { canonicalEquals, sameUnder } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ColumnRef, type DefinedOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Cell, EditNode, EditRefs, HeadingColumn, KindOver } from "#compiler/ir/rel.ts"
@@ -81,7 +82,7 @@ interface Site {
  * compared by the native equality `op`.
  */
 type SiteForm =
-	| { readonly kind: "conjunct"; readonly column: (ref: ColumnRef) => string | undefined }
+	| { readonly kind: "conjunct"; readonly column: (ref: ColumnRef) => FieldName | undefined }
 	| { readonly kind: "constant"; readonly column: HeadingColumn; readonly op: DefinedOp }
 
 /** Whether `reader` is the one consumer of the recursion `cell` holds, which is no root and off every feedback. */
@@ -124,7 +125,7 @@ const restrictable = (
 	analyses: FinishedAnalyses,
 	cell: Cell,
 	reader: Cell
-): ReadonlySet<string> | undefined => {
+): ReadonlySet<FieldName> | undefined => {
 	const node = cell.current
 	if (node.kind !== "Recursive" || !readOnlyBy(cx, cell, reader)) {
 		return undefined
@@ -151,8 +152,8 @@ const restrictable = (
  */
 const readsOnly = (
 	expr: ScalarExpr,
-	column: (ref: ColumnRef) => string | undefined,
-	allowed: ReadonlySet<string>
+	column: (ref: ColumnRef) => FieldName | undefined,
+	allowed: ReadonlySet<FieldName>
 ): boolean => {
 	const refs = columnReads([expr])
 	return (
@@ -303,7 +304,7 @@ const seedConjuncts = (rec: Recursive): ReadonlyArray<ScalarExpr> => {
  * The base column a filter conjunct over the recursion's seed reads for each state column: the column of the same
  * name of whichever cell in the base's filter chain the conjunct names.
  */
-const seedColumn = (rec: Recursive, ref: ColumnRef): string | undefined => {
+const seedColumn = (rec: Recursive, ref: ColumnRef): FieldName | undefined => {
 	for (let at = rec.base; ;) {
 		if (at.id === ref.node) {
 			return ref.name
@@ -322,7 +323,7 @@ const seedColumn = (rec: Recursive, ref: ColumnRef): string | undefined => {
  */
 const sameAtSeed = (
 	rec: Recursive,
-	column: (ref: ColumnRef) => string | undefined,
+	column: (ref: ColumnRef) => FieldName | undefined,
 	x: ScalarExpr,
 	y: ScalarExpr
 ): boolean => {

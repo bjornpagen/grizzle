@@ -2,6 +2,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { analyzeDemand } from "#compiler/analysis/demand/demand.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { localCertificate } from "#compiler/ir/certificate.ts"
 import { Narrowing, narrowedSource, sourceKeeps } from "#compiler/ir/narrowing.ts"
@@ -52,7 +53,7 @@ const pruneDemand = (cx: RewriteCx, pinned: ReadonlySet<NodeId>): CellDemand => 
 	)
 }
 
-const restrict = (heading: Heading, keep: (name: string) => boolean): Heading =>
+const restrict = (heading: Heading, keep: (name: FieldName) => boolean): Heading =>
 	heading.filter((c) => keep(c.name))
 
 /**
@@ -100,7 +101,7 @@ const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
 	const pruned = (
 		cell: Cell,
 		node: EditNode,
-		demanded: ReadonlySet<string>
+		demanded: ReadonlySet<FieldName>
 	): EditNode | undefined => {
 		switch (node.kind) {
 			case "MatchRegion": {
@@ -154,7 +155,7 @@ const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
 				if (others.length > 0) {
 					return undefined
 				}
-				const keep = (n: string) => demanded.has(n) || node.discriminant.includes(n)
+				const keep = (n: FieldName) => demanded.has(n) || node.discriminant.includes(n)
 				const heading = restrict(node.heading, keep)
 				if (heading.length === node.heading.length) {
 					return undefined

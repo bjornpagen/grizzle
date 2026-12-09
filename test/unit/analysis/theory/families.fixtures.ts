@@ -1155,7 +1155,7 @@ export const resolvesAsStated = (c: FamilyCase, t: Theory, k: Case<FamilyFeature
 		assert.deepEqual(fam.id, { owner: "T", count: "children" }, "its slots")
 		assert.equal<string>(fam.owner.name, "T", "it is its own owner")
 		assert.equal<string>(fam.member.name, "T", "and its own member")
-		assert.deepEqual(
+		assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
 			Arr.map(fam.group, (p) => [p.member.name, p.owner.name]),
 			[
 				["doc", "doc"],
@@ -1167,7 +1167,7 @@ export const resolvesAsStated = (c: FamilyCase, t: Theory, k: Case<FamilyFeature
 		if (fam.shape.kind !== "tree") {
 			return assert.fail("a tree's members are every row but its roots")
 		}
-		assert.deepEqual(
+		assert.deepEqual<ReadonlyArray<string>>(
 			[
 				...Arr.map(fam.shape.root, (r) => r.name),
 				fam.shape.parent.name,
@@ -1196,7 +1196,7 @@ export const resolvesAsStated = (c: FamilyCase, t: Theory, k: Case<FamilyFeature
 	assert.deepEqual(fam.id, { owner: "O", count: "n" }, "its slots")
 	assert.equal<string>(fam.owner.name, "O", "its owner")
 	assert.equal<string>(fam.member.name, "F", "its member")
-	assert.equal(fam.count.name, "n", "its count")
+	assert.equal<string>(fam.count.name, "n", "its count")
 	assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
 		Arr.map(fam.group, (p) => [p.member.name, p.owner.name]),
 		Arr.map(Arr.zip(group, keys), ([g, key]) => [g, key]),
@@ -1208,7 +1208,11 @@ export const resolvesAsStated = (c: FamilyCase, t: Theory, k: Case<FamilyFeature
 		"its index arm is its order's"
 	)
 	if (fam.shape.index.kind === "field") {
-		assert.equal(fam.shape.index.field.name, "at", "an ordered index is the side's last term")
+		assert.equal<string>(
+			fam.shape.index.field.name,
+			"at",
+			"an ordered index is the side's last term"
+		)
 	}
 	assert.notEqual(fam.shape.kind, "tree", "its members are every fact")
 	assert.equal(lawOfShape(t, "family").detail.kind, "family", "its law's detail is the family")

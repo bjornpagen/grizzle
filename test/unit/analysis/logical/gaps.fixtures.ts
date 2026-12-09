@@ -14,6 +14,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import { keyFactors, type KeyProof } from "#compiler/ir/keys.ts"
@@ -74,15 +75,15 @@ export const statedKeys = (proof: KeyProof): ReadonlyArray<string> => {
 
 /** A dependency of a shape's own model: `from` determines `to`. */
 export interface Dep {
-	readonly from: ReadonlyArray<string>
-	readonly to: ReadonlyArray<string>
+	readonly from: ReadonlyArray<FieldName>
+	readonly to: ReadonlyArray<FieldName>
 }
 
 /** The columns `start` determines under `deps`, by brute force. */
 export const closedUnder = (
 	deps: ReadonlyArray<Dep>,
-	start: Iterable<string>
-): ReadonlySet<string> => {
+	start: Iterable<FieldName>
+): ReadonlySet<FieldName> => {
 	const known = new Set(start)
 	for (let grew = true; grew;) {
 		grew = false
@@ -99,12 +100,14 @@ export const closedUnder = (
 }
 
 /** Every subset of `columns`, in mask order. */
-export const subsetsOf = (columns: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> =>
+export const subsetsOf = (
+	columns: ReadonlyArray<FieldName>
+): ReadonlyArray<ReadonlyArray<FieldName>> =>
 	Arr.map(indices(2 ** columns.length), (mask) => Arr.filter(columns, (_, i) => holds(mask, i)))
 
 /** The minimal sets of `heading` whose closure under `deps` holds it, each spelled, in name order. */
 export const minimalKeysOf = (
-	heading: ReadonlyArray<string>,
+	heading: ReadonlyArray<FieldName>,
 	deps: ReadonlyArray<Dep>
 ): ReadonlyArray<string> => {
 	const keys = Arr.filter(subsetsOf(heading), (set) => {
@@ -152,7 +155,7 @@ export const onlyProof = (props: Props): KeyProof => {
 interface Matched {
 	readonly width: number
 	readonly keys: Arr.NonEmptyReadonlyArray<number>
-	readonly bindings: ReadonlyArray<string>
+	readonly bindings: ReadonlyArray<FieldName>
 }
 
 /** Two keys when neither holds the other, so neither is implied; one otherwise. */
@@ -161,7 +164,7 @@ const keysOf = (primary: number, candidate: number): Arr.NonEmptyReadonlyArray<n
 		? [primary, candidate]
 		: [primary]
 
-export const columnName = (c: number): string => `c${c}`
+export const columnName = (c: number): FieldName => statedFieldName(`c${c}`)
 
 /** A relation of two or three columns, each bound to the variable `variable` names it. */
 const matchedGen =
@@ -172,7 +175,7 @@ const matchedGen =
 		return {
 			width,
 			keys: keysOf(source.draw(int(1, full)), source.draw(int(1, full))),
-			bindings: Arr.map(indices(width), (c) => source.draw(variable(c)))
+			bindings: Arr.map(indices(width), (c) => statedFieldName(source.draw(variable(c))))
 		}
 	}
 
@@ -235,7 +238,7 @@ export const baseOf = (b: DagBuilder, r: GenRelation): RelNode =>
 	})
 
 /** Each relation's key determines every variable it binds: a match's dependencies, as the model states them. */
-export const matchDeps = (m: Matched, extra: ReadonlyArray<string>): ReadonlyArray<Dep> =>
+export const matchDeps = (m: Matched, extra: ReadonlyArray<FieldName>): ReadonlyArray<Dep> =>
 	Arr.map(m.keys, (key) => ({
 		from: [...extra, ...Arr.filter(m.bindings, (_, c) => holds(key, c))],
 		to: m.bindings
@@ -251,13 +254,13 @@ export const schemaOf = (relations: ReadonlyArray<GenRelation>): GenSchema => ({
 /** A region's variables, declared once each, in the order they are first bound. */
 export class Variables {
 	readonly #b: DagBuilder
-	readonly #declared = new Map<string, VarDecl>()
+	readonly #declared = new Map<FieldName, VarDecl>()
 
 	constructor(b: DagBuilder) {
 		this.#b = b
 	}
 
-	of(name: string): VarDecl {
+	of(name: FieldName): VarDecl {
 		const known = this.#declared.get(name)
 		if (known !== undefined) {
 			return known
@@ -438,7 +441,7 @@ const independentFactorsGen =
 				return {
 					width,
 					keys: source.draw(incomparableKeysGen(width)),
-					bindings: Arr.map(indices(width), (c) => `v${3 * i + c}`)
+					bindings: Arr.map(indices(width), (c) => statedFieldName(`v${3 * i + c}`))
 				}
 			}),
 			"the matched relations"
@@ -616,13 +619,16 @@ const joinAim = (feature: JoinFeature): Gen<JoinCase> => {
 		case "relations joined on a variable":
 			return joinOf(
 				[
-					{ width: 2, keys: [0b01], bindings: ["v0", "v1"] },
-					{ width: 2, keys: [0b01], bindings: ["v1", "v2"] }
+					{ width: 2, keys: [0b01], bindings: [statedFieldName("v0"), statedFieldName("v1")] },
+					{ width: 2, keys: [0b01], bindings: [statedFieldName("v1"), statedFieldName("v2")] }
 				],
 				[0, 0]
 			)
 		case "a minimal key of several columns":
-			return joinOf([{ width: 2, keys: [0b11], bindings: ["v0", "v1"] }], [0, 0])
+			return joinOf(
+				[{ width: 2, keys: [0b11], bindings: [statedFieldName("v0"), statedFieldName("v1")] }],
+				[0, 0]
+			)
 	}
 }
 
@@ -646,17 +652,33 @@ const projectionAim = (feature: ProjectionFeature): Gen<JoinCase> => {
 		case "a dependency only a dropped column carries, from no key":
 			return joinOf(
 				[
-					{ width: 2, keys: [0b01], bindings: ["v0", "v5"] },
-					{ width: 3, keys: [0b011], bindings: ["v5", "v3", "v1"] },
-					{ width: 2, keys: [0b01], bindings: ["v1", "v2"] },
-					{ width: 2, keys: [0b11], bindings: ["v4", "v6"] }
+					{ width: 2, keys: [0b01], bindings: [statedFieldName("v0"), statedFieldName("v5")] },
+					{
+						width: 3,
+						keys: [0b011],
+						bindings: [statedFieldName("v5"), statedFieldName("v3"), statedFieldName("v1")]
+					},
+					{ width: 2, keys: [0b01], bindings: [statedFieldName("v1"), statedFieldName("v2")] },
+					{ width: 2, keys: [0b11], bindings: [statedFieldName("v4"), statedFieldName("v6")] }
 				],
 				[0b110100, 0b1111]
 			)
 		case "two stacked projections dropping columns":
-			return joinOf([{ width: 3, keys: [0b111], bindings: ["v0", "v1", "v2"] }], [0b011, 0b01])
+			return joinOf(
+				[
+					{
+						width: 3,
+						keys: [0b111],
+						bindings: [statedFieldName("v0"), statedFieldName("v1"), statedFieldName("v2")]
+					}
+				],
+				[0b011, 0b01]
+			)
 		case "a key of the projection narrower than its heading":
-			return joinOf([{ width: 2, keys: [0b01], bindings: ["v0", "v1"] }], [0b11, 0b11])
+			return joinOf(
+				[{ width: 2, keys: [0b01], bindings: [statedFieldName("v0"), statedFieldName("v1")] }],
+				[0b11, 0b11]
+			)
 	}
 }
 

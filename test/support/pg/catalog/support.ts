@@ -4,6 +4,7 @@ import { array, boolean, constant, type Gen, int, map, weighted } from "@bjornpa
 import { Array as Arr, Order } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -39,36 +40,36 @@ export const lab: GenSchema = {
 		{
 			name: "Sitting",
 			columns: [
-				{ name: "id", type: int8 },
-				{ name: "student", type: int4 },
-				{ name: "day", type: int4 },
-				{ name: "score", type: float8 }
+				{ name: statedFieldName("id"), type: int8 },
+				{ name: statedFieldName("student"), type: int4 },
+				{ name: statedFieldName("day"), type: int4 },
+				{ name: statedFieldName("score"), type: float8 }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "Price",
 			columns: [
-				{ name: "id", type: int8 },
-				{ name: "student", type: int4 },
-				{ name: "day", type: int4 },
-				{ name: "amount", type: int8 }
+				{ name: statedFieldName("id"), type: int8 },
+				{ name: statedFieldName("student"), type: int4 },
+				{ name: statedFieldName("day"), type: int4 },
+				{ name: statedFieldName("amount"), type: int8 }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "Point",
 			columns: [
-				{ name: "id", type: int8 },
-				{ name: "grp", type: int4 },
-				{ name: "x", type: float8 },
-				{ name: "y", type: float8 }
+				{ name: statedFieldName("id"), type: int8 },
+				{ name: statedFieldName("grp"), type: int4 },
+				{ name: statedFieldName("x"), type: float8 },
+				{ name: statedFieldName("y"), type: float8 }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		}

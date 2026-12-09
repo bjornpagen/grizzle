@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
@@ -71,7 +72,7 @@ export const placed = (placement: Placement, depth: number): LogicalQuery => {
 		}
 		case "correlated to its region": {
 			const outer = q.b.reserve()
-			const start = q.b.expr(storedColumn(outer, "x", T.int4))
+			const start = q.b.expr(storedColumn(outer, statedFieldName("x"), T.int4))
 			return q.build(
 				q.regionWith(
 					[

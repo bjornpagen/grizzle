@@ -20,6 +20,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { lateFetchPass } from "#compiler/lower/optimize/late-fetch/index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { genCatalog } from "#test/support/evidence.ts"
@@ -90,7 +91,7 @@ export const latePayloadFetchSelectsTheNarrowKeyUnderTheBoundThenJoinsThePayload
 					for (const take of nodesOf(ran.query.dag, "Take")) {
 						lacks(
 							Arr.map(take.heading, (col) => col.name),
-							"name"
+							statedFieldName("name")
 						)
 					}
 					return

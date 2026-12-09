@@ -28,6 +28,7 @@ import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
 import {
 	declaredKey,
@@ -51,7 +52,6 @@ import {
 	generatedOf,
 	generatedCaseGen,
 	type GeneratedFeature,
-	generatedName,
 	oracleKeys,
 	readsFloat,
 	readsOf,
@@ -125,21 +125,23 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 				)
 				const held = analysis.of(base).node
 				const heading = Arr.map(base.heading, (h) => h.name)
-				for (const declared of c.keys) {
-					for (const { g, name, at } of generatedOf(c)) {
-						if (!declared.includes(name)) {
+				for (const stated of c.keys) {
+					for (const { g, name } of generatedOf(c)) {
+						if (!stated.includes(name)) {
 							continue
 						}
-						const reads = readsOf(g)
+						const declared = Arr.map(stated, (x) => statedFieldName(x))
+						const field = statedFieldName(name)
+						const reads = Arr.map(readsOf(g), (r) => statedFieldName(r))
 						const forgedKey = [
 							...reads,
-							...Arr.filter(declared, (x) => x !== name && !reads.includes(x))
+							...Arr.filter(declared, (x) => x !== field && !reads.includes(x))
 						]
 						const forged = rowsKey(
 							forgedKey,
 							implication(forgedKey, [
 								generationDetermines({
-									field: generatedName(at),
+									field,
 									reads,
 									source: { kind: "stored" }
 								}),

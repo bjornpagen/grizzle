@@ -37,6 +37,7 @@ import {
 import { recursion } from "#compiler/check/recursion/index.ts"
 import { guarantees, refinement } from "#compiler/check/refinement/index.ts"
 import {
+	columnEntries,
 	entries,
 	freeName,
 	freshColumnName,
@@ -72,6 +73,7 @@ import {
 	unwrap
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { type FieldName, grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId, VarId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -131,6 +133,7 @@ import {
 	type KeySet,
 	type LiveRefs,
 	type Occurrence,
+	type OrderKey,
 	piecesHeading,
 	type ProducerCallOver,
 	type ProducerKind,
@@ -263,8 +266,8 @@ export interface MemberTarget {
 }
 
 interface ParentColumn {
-	readonly parent: string
-	readonly name: string
+	readonly parent: FieldName
+	readonly name: FieldName
 	readonly type: ScalarType
 }
 
@@ -604,7 +607,7 @@ const rowsOf = (origin: ScopeOrigin): RowsOf =>
 interface StageOut {
 	readonly node: RelNode
 	readonly order: StageOrder
-	readonly carries: ReadonlySet<string>
+	readonly carries: ReadonlySet<FieldName>
 }
 
 /**
@@ -658,20 +661,24 @@ interface StatedOrderDesc {
 	readonly at: SourceLoc
 }
 
+/** A stated order's keys, each column the name its description states. */
+const statedKeys = (order: StatedOrderDesc): ReadonlyArray<OrderKey> =>
+	order.keys.map((o) => ({ column: statedFieldName(o.column), dir: o.dir }))
+
 /**
  * An outer value a slot is correlated to or a parameter is bound to (ScalarBinding `column`): a column of the attachment
  * parent or of the importer, read through its node.
  */
 interface Outer {
 	readonly node: NodeId
-	readonly name: string
+	readonly name: FieldName
 	readonly type: ScalarType
 }
 
 interface SlotOf<Kind extends string> {
 	readonly kind: Kind
 	readonly id: VarId
-	readonly name: string
+	readonly name: FieldName
 }
 
 /**
@@ -715,7 +722,7 @@ type BoundSlot = UserSlot | ParentSlot | HiddenSlot
 
 /** A source column a match binds, and the slot it is bound to. */
 interface SlotBinding {
-	readonly column: string
+	readonly column: FieldName
 	readonly var: BoundSlot
 }
 
@@ -726,7 +733,7 @@ interface PendingOccurrence {
 	readonly source: RelNode
 	readonly heading: Heading
 	readonly bindings: ReadonlyArray<SlotBinding>
-	readonly constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	readonly constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 }
 
 /**
@@ -759,37 +766,41 @@ interface TermOut {
  */
 interface NegatedCorrelation {
 	readonly region: HeadingColumn
-	readonly on: string
+	readonly on: FieldName
 }
 
 /** The correlation of a negated binding, `column` bound to `e`, or undefined for a binding correlated with no slot. */
-type Correlate = (column: string, e: ResolvedExpr, at: SourceLoc) => NegatedCorrelation | undefined
+type Correlate = (
+	column: FieldName,
+	e: ResolvedExpr,
+	at: SourceLoc
+) => NegatedCorrelation | undefined
 
 /** A relational filter the rule applies after its head: its place in the rule's where and each correlated binding's. */
 interface LateFilter {
 	readonly index: number
 	readonly filter: RelationalFilter
-	readonly correlated: ReadonlyMap<string, NegatedCorrelation>
+	readonly correlated: ReadonlyMap<FieldName, NegatedCorrelation>
 }
 
 /** How a binding of a negated match lands in its region (RuleCheck #negatedBinding). */
 type NegatedBinding =
 	| {
 			readonly kind: "correlated"
-			readonly column: string
+			readonly column: FieldName
 			readonly type: ScalarType
-			readonly left: string
+			readonly left: FieldName
 	  }
-	| { readonly kind: "constant"; readonly column: string; readonly expr: ScalarExpr }
+	| { readonly kind: "constant"; readonly column: FieldName; readonly expr: ScalarExpr }
 	| {
 			readonly kind: "filtered"
-			readonly column: string
+			readonly column: FieldName
 			readonly type: ScalarType
 			readonly value: ScalarExpr
 	  }
 	| {
 			readonly kind: "computed"
-			readonly column: string
+			readonly column: FieldName
 			readonly type: ScalarType
 			readonly value: ScalarExpr
 	  }
@@ -806,7 +817,7 @@ type ConstantPlacement =
 
 /** One output column of a projection: its name, its expression and the heading column it makes. */
 interface OutColumn {
-	readonly name: string
+	readonly name: FieldName
 	readonly expr: ScalarExpr
 	readonly type: ScalarType
 }
@@ -853,10 +864,11 @@ const comparable = (column: HeadingColumn, why: string, loc: SourceLoc): void =>
 	}
 }
 
-const columnOf = (heading: Heading, name: string): HeadingColumn | undefined =>
+const columnOf = (heading: Heading, name: FieldName): HeadingColumn | undefined =>
 	heading.find((c) => c.name === name)
 
-const hasColumn = (heading: Heading, name: string): boolean => heading.some((c) => c.name === name)
+const hasColumn = (heading: Heading, name: FieldName): boolean =>
+	heading.some((c) => c.name === name)
 
 /** The builder each split is called by (ir/rel.ts TextSplit), as a refusal of its arguments names it. */
 const splitBuilders: { readonly [K in TextSplit["kind"]]: string } = {
@@ -918,14 +930,14 @@ const rangeBase = (t: ScalarType): RangeBase | undefined => {
  * when a group key or an earlier aggregate takes it.
  */
 const aggregateColumns = (
-	keyColumns: ReadonlyArray<string>,
-	aggregates: NonEmptyReadonlyArray<readonly [string, AggregateHead]>
+	keyColumns: ReadonlyArray<FieldName>,
+	aggregates: NonEmptyReadonlyArray<readonly [FieldName, AggregateHead]>
 ): NonEmptyReadonlyArray<Placed<AggregateHead>> => {
 	const taken = new Set(keyColumns)
 	return mapNonEmpty(aggregates, ([name, head]) => {
 		const column = freeName(
 			(c) => taken.has(c),
-			(n) => (n === 1 ? name : `__agg_${name}_${n}`)
+			(n: number) => (n === 1 ? name : grizzleFieldName(`__agg_${name}_${n}`))
 		)
 		taken.add(column)
 		return { name, column, head }
@@ -937,13 +949,13 @@ const aggregateColumns = (
  * `__produced_<name>_2`, ... no group key takes.
  */
 const producedColumn = (
-	keyColumns: ReadonlyArray<string>,
-	[name, head]: readonly [string, ProducerHead]
+	keyColumns: ReadonlyArray<FieldName>,
+	[name, head]: readonly [FieldName, ProducerHead]
 ): Placed<ProducerHead> => ({
 	name,
 	column: freeName(
 		(c) => keyColumns.includes(c),
-		(n) => (n === 1 ? name : numbered(`__produced_${name}`)(n - 1))
+		(n) => (n === 1 ? name : grizzleFieldName(numbered(`__produced_${name}`)(n - 1)))
 	),
 	head
 })
@@ -954,8 +966,8 @@ const producedColumn = (
  */
 const foldedOf = (
 	at: SourceLoc,
-	aggregates: ReadonlyArray<readonly [string, AggregateHead]>,
-	producers: ReadonlyArray<readonly [string, ProducerHead]>
+	aggregates: ReadonlyArray<readonly [FieldName, AggregateHead]>,
+	producers: ReadonlyArray<readonly [FieldName, ProducerHead]>
 ): Folded | undefined => {
 	const [producer, ...more] = producers
 	if (isNonEmpty(aggregates)) {
@@ -986,13 +998,13 @@ interface Delivered {
 /** A head's folding node, with each folded term's result column of its heading. */
 interface Folding {
 	readonly node: RelNode
-	readonly results: ReadonlyArray<{ readonly name: string; readonly column: HeadingColumn }>
+	readonly results: ReadonlyArray<{ readonly name: FieldName; readonly column: HeadingColumn }>
 }
 
 /** A head term placed under its result column. */
 interface Placed<H> {
-	readonly name: string
-	readonly column: string
+	readonly name: FieldName
+	readonly column: FieldName
 	readonly head: H
 }
 
@@ -1000,9 +1012,9 @@ interface Placed<H> {
 type Folded =
 	| {
 			readonly kind: "aggregates"
-			readonly aggregates: NonEmptyReadonlyArray<readonly [string, AggregateHead]>
+			readonly aggregates: NonEmptyReadonlyArray<readonly [FieldName, AggregateHead]>
 	  }
-	| { readonly kind: "producer"; readonly producer: readonly [string, ProducerHead] }
+	| { readonly kind: "producer"; readonly producer: readonly [FieldName, ProducerHead] }
 
 /** Whether a term is an untyped literal, which takes the type of the term it meets. */
 const isBareLiteral = (d: ResolvedExpr): boolean => d.kind === "literal" && d.type === undefined
@@ -1018,7 +1030,7 @@ const headingKey = (h: Heading): string =>
 		.join("\u0000")
 
 /** The attachment names of rows that carry none. */
-const carriesNone: ReadonlySet<string> = new Set()
+const carriesNone: ReadonlySet<FieldName> = new Set()
 
 /** Named things in code unit order of their names. */
 const byName: Comparator<{ readonly name: string }> = mapInput(
@@ -1081,7 +1093,7 @@ const bareOf = (head: HeadLiteral | undefined): BareLiteral | undefined =>
  */
 const commonColumnsOf = (
 	firstHeading: Heading,
-	groups: NonEmptyReadonlyArray<{ readonly target: ReadonlyMap<string, ScalarType> }>,
+	groups: NonEmptyReadonlyArray<{ readonly target: ReadonlyMap<FieldName, ScalarType> }>,
 	patterns: PatternDfas
 ): Heading =>
 	firstHeading.flatMap((c): Heading => {
@@ -1224,7 +1236,7 @@ const int4TakeBound = (k: bigint, loc: SourceLoc): TakeBound => {
 /** A union node's arms and discriminant, as the checker records them (Checker `#unions`). */
 interface UnionArms {
 	readonly arms: NonEmptyReadonlyArray<RelNode>
-	readonly discriminant: ReadonlyArray<string>
+	readonly discriminant: ReadonlyArray<FieldName>
 }
 
 /** A use of one of the query's own parameters, as its cell records it (check/params.ts ParamCell `use`, `relationUse`). */
@@ -1290,10 +1302,10 @@ export interface ClosedImport {
  * literal head columns, union arms, delivered headings and carried attachments.
  */
 interface NodeFacts {
-	readonly literals: ReadonlyArray<readonly [RelNode, ReadonlyMap<string, HeadLiteral>]>
+	readonly literals: ReadonlyArray<readonly [RelNode, ReadonlyMap<FieldName, HeadLiteral>]>
 	readonly unions: ReadonlyArray<readonly [RelNode, UnionArms]>
 	readonly delivered: ReadonlyArray<readonly [RelNode, Heading]>
-	readonly attached: ReadonlyArray<readonly [RelNode, ReadonlySet<string>]>
+	readonly attached: ReadonlyArray<readonly [RelNode, ReadonlySet<FieldName>]>
 }
 
 /**
@@ -1316,7 +1328,7 @@ export class Checker {
 	 * The literal head columns of every arm node, for typing a bare one by its position in a union, for discriminants
 	 * and for narrowing a matched union.
 	 */
-	readonly #literals = new Map<RelNode, ReadonlyMap<string, HeadLiteral>>()
+	readonly #literals = new Map<RelNode, ReadonlyMap<FieldName, HeadLiteral>>()
 	/** The arms of every union node, for flattening a further rule and for narrowing a matched union. */
 	readonly #unions = new Map<RelNode, UnionArms>()
 	/**
@@ -1331,9 +1343,9 @@ export class Checker {
 	 * import travel with the chain (StageOut carries), never on the node its rows are read from. A node it holds none
 	 * for carries none (`carried`).
 	 */
-	readonly #attached = new Map<RelNode, ReadonlySet<string>>()
+	readonly #attached = new Map<RelNode, ReadonlySet<FieldName>>()
 	/** Each node's text digests, by the node, once read (`digestColumns`). */
-	readonly #digests = new Map<RelNode, ReadonlyMap<string, string>>()
+	readonly #digests = new Map<RelNode, ReadonlyMap<FieldName, FieldName>>()
 	/** The domains and contexts the query declares itself, each once (DuplicateIdentity). */
 	readonly #declarations: DeclarationTable
 	/**
@@ -1727,7 +1739,7 @@ export class Checker {
 	 * groupHeadings): the user's keys, then the rest of the group's heading in heading order, less the columns `fixed`
 	 * holds constant (completeOne).
 	 */
-	complete(order: StatedOrderDesc, input: RelNode, fixed: ReadonlySet<string>): GroupOrders {
+	complete(order: StatedOrderDesc, input: RelNode, fixed: ReadonlySet<FieldName>): GroupOrders {
 		return mapNonEmpty(groupHeadings(input), (heading) => this.completeOne(order, heading, fixed))
 	}
 
@@ -1740,9 +1752,10 @@ export class Checker {
 	completeOne(
 		order: StatedOrderDesc,
 		heading: Heading,
-		fixed: ReadonlySet<string>
+		fixed: ReadonlySet<FieldName>
 	): CompletedOrder {
-		for (const [i, o] of order.keys.entries()) {
+		const stated = statedKeys(order)
+		for (const [i, o] of stated.entries()) {
 			if (!hasColumn(heading, o.column)) {
 				refuse(
 					"MalformedDescription",
@@ -1751,10 +1764,10 @@ export class Checker {
 				)
 			}
 		}
-		const named = new Set(order.keys.map((o) => o.column))
+		const named = new Set(stated.map((o) => o.column))
 		return {
 			keys: [
-				...order.keys.map((o) => ({ column: o.column, dir: o.dir })),
+				...stated,
 				...heading
 					.filter((c) => !named.has(c.name) && !fixed.has(c.name))
 					.map((c) => ({ column: c.name, dir: "asc" as const }))
@@ -1772,7 +1785,7 @@ export class Checker {
 		ordered: Pick<StatedOrder, "input" | "fixed" | "withOrder">
 	): void {
 		this.#stated.set(node, {
-			keys: order.keys.map((o) => ({ column: o.column, dir: o.dir })),
+			keys: statedKeys(order),
 			at: order.at,
 			...ordered
 		})
@@ -1858,7 +1871,7 @@ export class Checker {
 	}
 
 	/** The attachment names a node's rows carry (#attached). */
-	carried(node: RelNode): ReadonlySet<string> {
+	carried(node: RelNode): ReadonlySet<FieldName> {
 		return this.#attached.get(node) ?? carriesNone
 	}
 
@@ -1867,7 +1880,7 @@ export class Checker {
 	 * (#attached): an Attach's, a union's, and a rule's own node's, its attachments' (RuleCheck run), which under an
 	 * import, where an attachment builds no node a row is read from (attachIn), is the rule's node.
 	 */
-	carry(node: RelNode, carries: ReadonlySet<string>): void {
+	carry(node: RelNode, carries: ReadonlySet<FieldName>): void {
 		if (carries.size > 0) {
 			this.#attached.set(node, carries)
 		}
@@ -1887,7 +1900,7 @@ export class Checker {
 		arms: NonEmptyReadonlyArray<RelNode>,
 		loc: SourceLoc,
 		setOf: RowsOf,
-		carried: (arm: RelNode) => ReadonlySet<string>
+		carried: (arm: RelNode) => ReadonlySet<FieldName>
 	): RelNode {
 		for (const arm of arms) {
 			const ends = deliverySpine(arm).arms?.union
@@ -1957,7 +1970,7 @@ export class Checker {
 				return w
 			})
 		}))
-		let discriminant: ReadonlyArray<string> = []
+		let discriminant: ReadonlyArray<FieldName> = []
 		if (widenedGroups.length > 1) {
 			/** Each arm's head literals over the common columns, in their order. */
 			const literalRows = widenedGroups.map((g) =>
@@ -1973,7 +1986,7 @@ export class Checker {
 				literalRows.every((rows) => rows.every((row) => row.some((e) => e.column === c)))
 			)
 			/** Whether the literal tuples over these columns of arms with different headings differ. */
-			const clashes = (columns: ReadonlyArray<string>) => {
+			const clashes = (columns: ReadonlyArray<FieldName>) => {
 				const tuples = literalRows.map((rows) =>
 					rows.map((row) => row.filter((e) => columns.includes(e.column)).map((e) => e.literal))
 				)
@@ -2046,8 +2059,8 @@ export class Checker {
 	 * position of a bare head literal of the column in a group that delivers it by none (#positionedTypes), so a value
 	 * beside a typed constant of another heading is typed alike (Tone.handle("low") in one arm, "mid" in another).
 	 */
-	#positions(arms: NonEmptyReadonlyArray<RelNode>): ReadonlyMap<string, ScalarType> {
-		const termTypes = new Map<string, Array<ScalarType>>()
+	#positions(arms: NonEmptyReadonlyArray<RelNode>): ReadonlyMap<FieldName, ScalarType> {
+		const termTypes = new Map<FieldName, Array<ScalarType>>()
 		for (const a of arms) {
 			const literals = this.#literals.get(a)
 			for (const column of a.heading) {
@@ -2057,7 +2070,7 @@ export class Checker {
 				termTypes.getOrInsertComputed(column.name, () => []).push(column.type)
 			}
 		}
-		const positions = new Map<string, ScalarType>()
+		const positions = new Map<FieldName, ScalarType>()
 		for (const [name, types] of termTypes) {
 			const agreed = agreedType(types, this.patterns)
 			if (agreed !== undefined) {
@@ -2074,11 +2087,11 @@ export class Checker {
 	 */
 	#groupTarget(
 		arms: NonEmptyReadonlyArray<RelNode>,
-		positions: ReadonlyMap<string, ScalarType>,
+		positions: ReadonlyMap<FieldName, ScalarType>,
 		loc: SourceLoc
-	): Map<string, ScalarType> {
+	): Map<FieldName, ScalarType> {
 		/** Each column of the group, in the first arm's heading order, as every arm delivers it, in arm order. */
-		const delivered = new Map<string, [Delivered, ...Array<Delivered>]>()
+		const delivered = new Map<FieldName, [Delivered, ...Array<Delivered>]>()
 		for (const a of arms) {
 			const literals = this.#literals.get(a)
 			for (const column of a.heading) {
@@ -2091,7 +2104,7 @@ export class Checker {
 				}
 			}
 		}
-		const target = new Map<string, ScalarType>()
+		const target = new Map<FieldName, ScalarType>()
 		for (const [name, columns] of delivered) {
 			target.set(
 				name,
@@ -2138,8 +2151,8 @@ export class Checker {
 	 */
 	#widenArm(
 		arm: RelNode,
-		carried: ReadonlySet<string>,
-		target: ReadonlyMap<string, ScalarType>,
+		carried: ReadonlySet<FieldName>,
+		target: ReadonlyMap<FieldName, ScalarType>,
 		loc: SourceLoc
 	): RelNode {
 		const heading = arm.heading
@@ -2158,8 +2171,8 @@ export class Checker {
 				`union arm with an attachment whose column ${changed.name} differs in refinement or typmod from the other arms'; cast it to one type with Type.cast`
 			)
 		}
-		const literals = this.#literals.get(arm) ?? new Map<string, HeadLiteral>()
-		const kept = new Map<string, HeadLiteral>()
+		const literals = this.#literals.get(arm) ?? new Map<FieldName, HeadLiteral>()
+		const kept = new Map<FieldName, HeadLiteral>()
 		const out = heading.map((c) => {
 			const t = target.get(c.name) ?? c.type
 			const head = literals.get(c.name)
@@ -2209,11 +2222,12 @@ export class Checker {
 
 	#attach(
 		parent: RelNode,
-		carried: ReadonlySet<string>,
+		carried: ReadonlySet<FieldName>,
 		desc: ResolvedAttach,
 		scope: Scope,
 		loc: SourceLoc
 	): RelNode {
+		const attachment = statedFieldName(desc.name)
 		/**
 		 * An attachment is part of the result type, so on a member query's own result, a stage of its
 		 * chain or an arm's Finished.attach, it adds a field the relation's heading lacks; the Attach node's heading is
@@ -2229,14 +2243,14 @@ export class Checker {
 			)
 		}
 		const heading = parent.heading
-		if (hasColumn(heading, desc.name)) {
+		if (hasColumn(heading, attachment)) {
 			refuse(
 				"MalformedDescription",
 				loc,
 				`an attachment name distinct from the parent's columns; ${desc.name} is a column`
 			)
 		}
-		if (carried.has(desc.name)) {
+		if (carried.has(attachment)) {
 			refuse("MalformedDescription", loc, `one attachment per name; ${desc.name} is attached twice`)
 		}
 		const use = parentUse(desc.child)
@@ -2268,7 +2282,7 @@ export class Checker {
 		 * first source column it is bound to, or the parent's own column name, kept clear of the child's head keys and of
 		 * its own attachments' names.
 		 */
-		const taken = new Set<string>()
+		const taken = new Set<FieldName>()
 		const columns: Array<ParentColumn> = []
 		for (const c of heading) {
 			if (!use.columns.has(c.name)) {
@@ -2310,7 +2324,7 @@ export class Checker {
 				kind: "Attach",
 				parent,
 				child: child.node,
-				name: desc.name,
+				name: attachment,
 				correlation,
 				judged: "array",
 				delivered: "array",
@@ -2329,7 +2343,7 @@ export class Checker {
 						kind: "Attach",
 						parent,
 						child: child.node,
-						name: desc.name,
+						name: attachment,
 						correlation,
 						judged: "array",
 						delivered: "array",
@@ -2343,7 +2357,7 @@ export class Checker {
 		if (literals !== undefined) {
 			this.#literals.set(node, literals)
 		}
-		this.carry(node, new Set([...carried, desc.name]))
+		this.carry(node, new Set([...carried, attachment]))
 		return node
 	}
 
@@ -2360,13 +2374,13 @@ export class Checker {
 	 */
 	attachIn(
 		parent: RelNode,
-		carried: ReadonlySet<string>,
+		carried: ReadonlySet<FieldName>,
 		desc: ResolvedAttach,
 		scope: Scope,
 		loc: SourceLoc
-	): { readonly node: RelNode; readonly carries: ReadonlySet<string> } {
+	): { readonly node: RelNode; readonly carries: ReadonlySet<FieldName> } {
 		const node = this.#attach(parent, carried, desc, scope, loc)
-		const carries = new Set([...carried, desc.name])
+		const carries = new Set([...carried, statedFieldName(desc.name)])
 		return { node: scope.params.kind === "own" ? node : parent, carries }
 	}
 
@@ -2593,7 +2607,7 @@ export class Checker {
 						type
 					}
 				],
-				heading: [first, ...rest].map((f) => ({ name: f.name, type: f.type }))
+				heading: [first, ...rest].map((f) => ({ name: statedFieldName(f.name), type: f.type }))
 			},
 			loc
 		)
@@ -2642,7 +2656,7 @@ export class Checker {
 					{ kind: "value", name: seriesArguments.low, expr: low.expr, type },
 					{ kind: "value", name: seriesArguments.high, expr: high.expr, type }
 				],
-				heading: [{ name: seriesHeading.at, type }]
+				heading: [{ name: grizzleFieldName(seriesHeading.at), type }]
 			},
 			loc
 		)
@@ -2766,7 +2780,7 @@ export class Checker {
 	/** The heading of rows a call delivers: each of the heading's fields at its declared type. */
 	#calledHeading(heading: ReadonlyArray<NamedDesc<FieldDesc>>, loc: SourceLoc): Heading {
 		return heading.map((f) => ({
-			name: f.name,
+			name: statedFieldName(f.name),
 			type: this.fieldType(f.type, childLoc(loc, f.name))
 		}))
 	}
@@ -2826,7 +2840,7 @@ export class Checker {
 			bound.push([declared.name, ["rows", term]])
 			const columns = mapNonEmpty(heading, (f) => {
 				const type = this.fieldType(f.type, childLoc(at, f.name))
-				const delivered = columnOf(rows.heading, f.name)
+				const delivered = columnOf(rows.heading, statedFieldName(f.name))
 				if (delivered === undefined || !compatible(delivered.type, type)) {
 					refuse(
 						"MalformedDescription",
@@ -2834,7 +2848,7 @@ export class Checker {
 						`a query delivering ${f.name} of ${typeLabel(type)} for argument ${declared.name}; it ${delivered === undefined ? "delivers no such column" : `delivers ${typeLabel(delivered.type)}`}`
 					)
 				}
-				return { name: f.name, type }
+				return { name: statedFieldName(f.name), type }
 			})
 			return { kind: "rows", name: declared.name, rows, columns }
 		})
@@ -2992,33 +3006,46 @@ export class Checker {
 		switch (split.kind) {
 			case "tokens":
 				return [
-					{ name: tokensHeading.at, type: countOverload().result },
-					{ name: tokensHeading.token, type: this.#tokenType(texts("text"), loc) }
+					{ name: grizzleFieldName(tokensHeading.at), type: countOverload().result },
+					{ name: grizzleFieldName(tokensHeading.token), type: this.#tokenType(texts("text"), loc) }
 				]
 			case "pieces":
 				return [
-					{ name: piecesHeading.at, type: countOverload().result },
+					{ name: grizzleFieldName(piecesHeading.at), type: countOverload().result },
 					{
-						name: piecesHeading.piece,
+						name: grizzleFieldName(piecesHeading.piece),
 						type: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)
 					}
 				]
 			case "rest":
-				return [{ name: restHeading.rest, type: this.#stretchType(texts("text"), [], loc) }]
+				return [
+					{
+						name: grizzleFieldName(restHeading.rest),
+						type: this.#stretchType(texts("text"), [], loc)
+					}
+				]
 			case "decodedPath":
 				return [
 					{
-						name: decodedPathHeading.path,
+						name: grizzleFieldName(decodedPathHeading.path),
 						type: this.#stretchedType(wildcardPattern, texts("text"), loc)
 					}
 				]
 			case "resolvedWithin":
-				return [{ name: resolvedWithinHeading.target, type: this.#targetType(texts, loc) }]
+				return [
+					{
+						name: grizzleFieldName(resolvedWithinHeading.target),
+						type: this.#targetType(texts, loc)
+					}
+				]
 			case "splitLast":
 				return [
-					{ name: splitLastHeading.before, type: this.#stretchType(texts("text"), [], loc) },
 					{
-						name: splitLastHeading.after,
+						name: grizzleFieldName(splitLastHeading.before),
+						type: this.#stretchType(texts("text"), [], loc)
+					},
+					{
+						name: grizzleFieldName(splitLastHeading.after),
 						type: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)
 					}
 				]
@@ -3026,11 +3053,17 @@ export class Checker {
 				const text = texts("text")
 				const pieces = srcsetSources(textPatterns(text), this.patterns)
 				return [
-					{ name: srcsetHeading.at, type: countOverload().result },
-					{ name: srcsetHeading.lead, type: this.#stretchedType(pieces.lead, text, loc) },
-					{ name: srcsetHeading.url, type: this.#stretchedType(pieces.url, text, loc) },
+					{ name: grizzleFieldName(srcsetHeading.at), type: countOverload().result },
 					{
-						name: srcsetHeading.descriptor,
+						name: grizzleFieldName(srcsetHeading.lead),
+						type: this.#stretchedType(pieces.lead, text, loc)
+					},
+					{
+						name: grizzleFieldName(srcsetHeading.url),
+						type: this.#stretchedType(pieces.url, text, loc)
+					},
+					{
+						name: grizzleFieldName(srcsetHeading.descriptor),
 						type: this.#stretchedType(pieces.descriptor, text, loc)
 					}
 				]
@@ -3039,7 +3072,10 @@ export class Checker {
 				const text = texts("text")
 				const pieces = srcsetSources(textPatterns(text), this.patterns)
 				return [
-					{ name: srcsetTrailHeading.trail, type: this.#stretchedType(pieces.trail, text, loc) }
+					{
+						name: grizzleFieldName(srcsetTrailHeading.trail),
+						type: this.#stretchedType(pieces.trail, text, loc)
+					}
 				]
 			}
 		}
@@ -3216,7 +3252,7 @@ export class Checker {
 			}
 		}
 		this.#declarations.declare("context", context.name, { text, loc })
-		const heading: Heading = entries(context.fields).map(([name, d]) => ({
+		const heading: Heading = columnEntries(context.fields).map(([name, d]) => ({
 			name,
 			type: this.fieldType(d, childLoc(loc, name))
 		}))
@@ -3699,7 +3735,7 @@ export class Checker {
 	 * a field, which its builder, the Description's decoder and its type refuse otherwise.
 	 */
 	#declaredHeading(declared: Readonly<Record<string, FieldDesc>>, loc: SourceLoc): Heading {
-		return entries(declared).map(([name, d]) => ({
+		return columnEntries(declared).map(([name, d]) => ({
 			name,
 			type: this.fieldType(d, childLoc(loc, name))
 		}))
@@ -3730,12 +3766,12 @@ export class Checker {
 		leaf: (
 			desc: LeafDesc<Resolved>,
 			loc: SourceLoc
-		) => { readonly name: string; readonly type: ScalarType },
+		) => { readonly name: FieldName; readonly type: ScalarType },
 		scope: Scope,
 		paramColumn: (
 			cell: ParamCell,
 			loc: SourceLoc
-		) => { readonly name: string; readonly type: ScalarType },
+		) => { readonly name: FieldName; readonly type: ScalarType },
 		reads: ExprReading,
 		held: ReadonlyArray<HeldLeaf>
 	): QueryEnv {
@@ -3776,7 +3812,7 @@ export class Checker {
 		paramColumn: (
 			cell: ParamCell,
 			loc: SourceLoc
-		) => { readonly name: string; readonly type: ScalarType }
+		) => { readonly name: FieldName; readonly type: ScalarType }
 	): { readonly spec: ExprSpec; readonly type: ScalarType; readonly reading: ParamReading } {
 		const cell = param.cell
 		const resolved = this.#resolveParam(cell, scope, loc)
@@ -3829,7 +3865,7 @@ export class Checker {
 	 * import among them, states the digest's equality where it states the text's (RuleCheck `#stateDigests`), as it does
 	 * over the stored relation.
 	 */
-	digestColumns(node: RelNode, loc: SourceLoc): ReadonlyMap<string, string> {
+	digestColumns(node: RelNode, loc: SourceLoc): ReadonlyMap<FieldName, FieldName> {
 		return lineageDigests(
 			node,
 			(base) => {
@@ -3849,7 +3885,7 @@ export class Checker {
 	 * reads where its rule equates those columns, so the rule states the digest's equality beside the text's
 	 * (RuleCheck `#stateDigests`).
 	 */
-	carrying(query: ResolvedQuery, columns: ReadonlyArray<string>, loc: SourceLoc): Carrying {
+	carrying(query: ResolvedQuery, columns: ReadonlyArray<FieldName>, loc: SourceLoc): Carrying {
 		return carry(
 			query,
 			columns,
@@ -4074,11 +4110,11 @@ export class Checker {
 	}
 
 	/** The literal head columns of an arm node. */
-	literalOf(node: RelNode): ReadonlyMap<string, HeadLiteral> | undefined {
+	literalOf(node: RelNode): ReadonlyMap<FieldName, HeadLiteral> | undefined {
 		return this.#literals.get(node)
 	}
 
-	setLiterals(node: RelNode, literals: ReadonlyMap<string, HeadLiteral>): void {
+	setLiterals(node: RelNode, literals: ReadonlyMap<FieldName, HeadLiteral>): void {
 		if (literals.size > 0) {
 			this.#literals.set(node, literals)
 		}
@@ -4250,10 +4286,10 @@ class RuleCheck {
 		return segments.reduce<SourceLoc>((l, s) => childLoc(l, s), this.loc)
 	}
 
-	fresh(stem: string): string {
+	fresh(stem: string): FieldName {
 		const name = freeName((n) => this.names.has(n), numbered(stem))
 		this.names.add(name)
-		return name
+		return grizzleFieldName(name)
 	}
 
 	run(): RelNode {
@@ -4747,7 +4783,7 @@ class RuleCheck {
 				)
 			const narrowed = this.#narrow(source, match.bindings, loc)
 			const heading = narrowed.heading
-			const bindings = entries(match.bindings).flatMap(([column, e]) => {
+			const bindings = columnEntries(match.bindings).flatMap(([column, e]) => {
 				const col = this.#column(
 					narrowed,
 					heading,
@@ -4798,7 +4834,9 @@ class RuleCheck {
 	#carried(match: ResolvedMatch): ResolvedSource {
 		return this.#carrying(
 			match.source,
-			entries(match.bindings).flatMap(([column, e]) => (this.#equates(match, e) ? [column] : [])),
+			columnEntries(match.bindings).flatMap(([column, e]) =>
+				this.#equates(match, e) ? [column] : []
+			),
 			match.loc
 		)
 	}
@@ -4806,7 +4844,7 @@ class RuleCheck {
 	/** `source` carrying the digests of its columns `equated` where it imports a query (Checker `carrying`), else itself. */
 	#carrying(
 		source: ResolvedSource,
-		equated: ReadonlyArray<string>,
+		equated: ReadonlyArray<FieldName>,
 		loc: SourceLoc
 	): ResolvedSource {
 		if ((source.kind !== "query" && source.kind !== "step") || !isNonEmpty(equated)) {
@@ -4857,7 +4895,7 @@ class RuleCheck {
 		)
 	}
 
-	#column(source: RelNode, heading: Heading, column: string, loc: SourceLoc): HeadingColumn {
+	#column(source: RelNode, heading: Heading, column: FieldName, loc: SourceLoc): HeadingColumn {
 		const c = columnOf(heading, column)
 		if (c === undefined) {
 			/** The matched union, or the union a matched take bounds. */
@@ -4929,7 +4967,7 @@ class RuleCheck {
 			source.kind !== "Union" ||
 			source.groups.length < 2 ||
 			selected.length === union.arms.length ||
-			!entries(bindings).some(([c]) => !hasColumn(source.heading, c))
+			!columnEntries(bindings).some(([c]) => !hasColumn(source.heading, c))
 		) {
 			return source
 		}
@@ -4950,7 +4988,7 @@ class RuleCheck {
 		loc: SourceLoc
 	): NonEmptyReadonlyArray<RelNode> {
 		const heading = source.heading
-		const constants = entries(bindings).flatMap(([column, e]) => {
+		const constants = columnEntries(bindings).flatMap(([column, e]) => {
 			const col = columnOf(heading, column)
 			return e.kind === "literal" &&
 				col !== undefined &&
@@ -4976,7 +5014,7 @@ class RuleCheck {
 	 * Whether an arm may deliver `value` at `column`: its head literal is the value, typed at the column, or it delivers
 	 * the column by a term of a type the value is one of, the type before a union widened it.
 	 */
-	#delivers(arm: RelNode, column: string, value: LiteralDesc): boolean {
+	#delivers(arm: RelNode, column: FieldName, value: LiteralDesc): boolean {
 		const col = columnOf(arm.heading, column)
 		if (col === undefined) {
 			return false
@@ -5083,7 +5121,7 @@ class RuleCheck {
 	readonly #leaf = (
 		desc: LeafDesc<Resolved>,
 		loc: SourceLoc
-	): { readonly name: string; readonly type: ScalarType } => {
+	): { readonly name: FieldName; readonly type: ScalarType } => {
 		switch (desc.kind) {
 			case "var": {
 				const slot = this.#userSlot(desc.var, loc)
@@ -5110,7 +5148,7 @@ class RuleCheck {
 	readonly #paramColumn = (
 		cell: ParamCell,
 		loc: SourceLoc
-	): { readonly name: string; readonly type: ScalarType } => {
+	): { readonly name: FieldName; readonly type: ScalarType } => {
 		const slot = this.#paramSlot(cell, loc)
 		return { name: slot.name, type: this.slotType(slot) }
 	}
@@ -5224,9 +5262,9 @@ class RuleCheck {
 	 * variable the filter equates with the value, or one class of the region holds with the variable it reads.
 	 */
 	#withConstants(occ: PendingOccurrence): PendingOccurrence {
-		const constants: Array<{ readonly column: string; readonly expr: ScalarExpr }> = []
+		const constants: Array<{ readonly column: FieldName; readonly expr: ScalarExpr }> = []
 		const hiddenBindings: Array<SlotBinding> = []
-		for (const [column, e] of entries(occ.match.bindings)) {
+		for (const [column, e] of columnEntries(occ.match.bindings)) {
 			if (e.kind === "var" || e.kind === "parent") {
 				continue
 			}
@@ -5251,7 +5289,7 @@ class RuleCheck {
 	/**
 	 * The text digests `source` delivers, each text's by its name (Checker `digestColumns`).
 	 */
-	#digestsOf(source: RelNode, loc: SourceLoc): ReadonlyMap<string, string> {
+	#digestsOf(source: RelNode, loc: SourceLoc): ReadonlyMap<FieldName, FieldName> {
 		return this.cx.digestColumns(source, loc)
 	}
 
@@ -5419,7 +5457,7 @@ class RuleCheck {
 	 * The variable the occurrence at `at` binds its digest field `digest` to: the one its match binds it to, else a hidden
 	 * variable it is bound to from now on.
 	 */
-	#digestSlot(at: number, digest: string): Slot {
+	#digestSlot(at: number, digest: FieldName): Slot {
 		const occ = defined(this.#occurrences[at], "an occurrence at its place")
 		const bound = occ.bindings.find((b) => b.column === digest)
 		if (bound !== undefined) {
@@ -5555,7 +5593,7 @@ class RuleCheck {
 		if (relational.length === 0) {
 			return undefined
 		}
-		const heads = entries(this.rule.head)
+		const heads = columnEntries(this.rule.head)
 		if (heads.some(([, h]) => h.kind === "aggregate" || h.kind === "producer")) {
 			return undefined
 		}
@@ -5567,7 +5605,7 @@ class RuleCheck {
 					: e.kind === "param"
 						? this.paramSlots.get(e.cell.name)
 						: undefined
-		const delivered = new Map<string, string>()
+		const delivered = new Map<FieldName, FieldName>()
 		for (const { column, slot } of this.correlation) {
 			delivered.set(slot.name, column.name)
 		}
@@ -5582,8 +5620,8 @@ class RuleCheck {
 			if (bindTerms(filter.source).some(([, term]) => this.#readsRegion(term))) {
 				return undefined
 			}
-			const correlated = new Map<string, NegatedCorrelation>()
-			for (const [column, e] of entries(filter.bindings)) {
+			const correlated = new Map<FieldName, NegatedCorrelation>()
+			for (const [column, e] of columnEntries(filter.bindings)) {
 				const slot = slotOf(e)
 				if (slot === undefined) {
 					if (this.#readsRegion(e)) {
@@ -5663,7 +5701,7 @@ class RuleCheck {
 			loc
 		)
 		const heading = source.heading
-		const placed = entries(filter.bindings).map(([column, e]) =>
+		const placed = columnEntries(filter.bindings).map(([column, e]) =>
 			this.#negatedBinding(
 				left,
 				heading,
@@ -5673,15 +5711,15 @@ class RuleCheck {
 				correlate
 			)
 		)
-		const bindings: Array<{ readonly column: string; readonly var: VarDecl }> = []
-		const constants: Array<{ readonly column: string; readonly expr: ScalarExpr }> = []
+		const bindings: Array<{ readonly column: FieldName; readonly var: VarDecl }> = []
+		const constants: Array<{ readonly column: FieldName; readonly expr: ScalarExpr }> = []
 		const vars: Array<VarDecl> = []
 		/** Columns fixed to a value computed from the row of `left`, each a variable the negated region correlates. */
 		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = []
-		const on: Array<{ readonly left: string; readonly right: string }> = []
+		const on: Array<{ readonly left: FieldName; readonly right: FieldName }> = []
 		/** Columns fixed to a value through a variable of the negated region and a filter over it. */
 		const filtered: Array<{
-			readonly column: string
+			readonly column: FieldName
 			readonly type: ScalarType
 			readonly value: ScalarExpr
 		}> = []
@@ -5786,7 +5824,7 @@ class RuleCheck {
 	#negatedBinding(
 		left: RelNode,
 		heading: Heading,
-		column: string,
+		column: FieldName,
 		e: ResolvedExpr,
 		at: SourceLoc,
 		correlate: Correlate
@@ -5904,7 +5942,7 @@ class RuleCheck {
 	 */
 	#negatedTerm(
 		left: RelNode,
-		column: string,
+		column: FieldName,
 		e: ResolvedExpr,
 		col: HeadingColumn,
 		at: SourceLoc
@@ -6051,7 +6089,7 @@ class RuleCheck {
 
 	/** find: a set projection; with aggregates a Group over the complete bound tuple; with a producer a Produce. */
 	#head(input: RelNode, matches: RegionMatches): RelNode {
-		const headEntries = entries(this.rule.head)
+		const headEntries = columnEntries(this.rule.head)
 		const corr = this.correlation
 			.filter(
 				({ column: c }) =>
@@ -6069,9 +6107,9 @@ class RuleCheck {
 				}
 				return { name: c.name, slot }
 			})
-		const aggregates: Array<readonly [string, AggregateHead]> = []
-		const producers: Array<readonly [string, ProducerHead]> = []
-		const plain: Array<readonly [string, ResolvedExpr]> = []
+		const aggregates: Array<readonly [FieldName, AggregateHead]> = []
+		const producers: Array<readonly [FieldName, ProducerHead]> = []
+		const plain: Array<readonly [FieldName, ResolvedExpr]> = []
 		for (const [name, h] of headEntries) {
 			if (h.kind === "aggregate") {
 				aggregates.push([name, h])
@@ -6083,7 +6121,7 @@ class RuleCheck {
 		}
 		const folded = foldedOf(this.at("head"), aggregates, producers)
 		if (folded === undefined) {
-			const literals = new Map<string, HeadLiteral>()
+			const literals = new Map<FieldName, HeadLiteral>()
 			const out: Array<OutColumn> = [
 				...corr.map((c) => {
 					const col = this.#slotColumn(c.slot)
@@ -6279,8 +6317,8 @@ class RuleCheck {
 	 */
 	#grouped(
 		input: RelNode,
-		corr: ReadonlyArray<{ readonly name: string; readonly slot: ParentSlot }>,
-		plain: ReadonlyArray<readonly [string, ResolvedExpr]>,
+		corr: ReadonlyArray<{ readonly name: FieldName; readonly slot: ParentSlot }>,
+		plain: ReadonlyArray<readonly [FieldName, ResolvedExpr]>,
 		folded: Folded,
 		matches: RegionMatches
 	): RelNode {
@@ -6298,11 +6336,11 @@ class RuleCheck {
 		}
 		/** A head key: a slot's column, or a term the projection below computes under a fresh column. */
 		type Key =
-			| { readonly kind: "column"; readonly name: string; readonly column: HeadingColumn }
+			| { readonly kind: "column"; readonly name: FieldName; readonly column: HeadingColumn }
 			| {
 					readonly kind: "computed"
-					readonly name: string
-					readonly column: string
+					readonly name: FieldName
+					readonly column: FieldName
 					readonly desc: ResolvedExpr
 			  }
 		const keys: Array<Key> = corr.map((c) => ({
@@ -6310,10 +6348,13 @@ class RuleCheck {
 			name: c.name,
 			column: this.#slotColumn(c.slot)
 		}))
-		const constants: Array<readonly [string, ResolvedExpr]> = []
+		const constants: Array<readonly [FieldName, ResolvedExpr]> = []
 		const internal = new Set(inputHeading.map((c) => c.name))
-		const freshInternal = (stem: string) => {
-			const name = freeName((n) => internal.has(n), numbered(stem))
+		const freshInternal = (stem: string): FieldName => {
+			const name = freeName(
+				(n) => internal.has(n),
+				(n: number) => grizzleFieldName(numbered(stem)(n))
+			)
 			internal.add(name)
 			return name
 		}
@@ -6372,7 +6413,7 @@ class RuleCheck {
 		const zeroed = groupedZeroed(matches, inputHeading, new Set(keyNames), (source) =>
 			this.#sourceKeys(source)
 		)
-		const keyRole = (name: string): "correlation" | "key" =>
+		const keyRole = (name: FieldName): "correlation" | "key" =>
 			correlations.has(name) ? "correlation" : "key"
 		const read = (c: HeadingColumn, delivered: "correlation" | "key" | "result"): ScalarExpr => {
 			const column = this.cx.emit(storedColumn(node.id, c.name, c.type))
@@ -6385,7 +6426,7 @@ class RuleCheck {
 		if (!projected) {
 			return node
 		}
-		const literals = new Map<string, HeadLiteral>()
+		const literals = new Map<FieldName, HeadLiteral>()
 		const out: Array<OutColumn> = [
 			...keyed.map(({ name, column: c }) => ({ name, expr: read(c, keyRole(name)), type: c.type })),
 			...results.map(({ name, column: c }) => ({ name, expr: read(c, "result"), type: c.type })),

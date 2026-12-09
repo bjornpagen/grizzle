@@ -4,6 +4,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { element, finite, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, type ParamId } from "#compiler/core/ids.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -182,8 +183,8 @@ export type Consumer =
 
 export const orderBy = (direction: Direction): CompletedOrder => ({
 	keys: [
-		{ column: "account", dir: direction },
-		{ column: "kind", dir: "asc" }
+		{ column: statedFieldName("account"), dir: direction },
+		{ column: statedFieldName("kind"), dir: "asc" }
 	]
 })
 

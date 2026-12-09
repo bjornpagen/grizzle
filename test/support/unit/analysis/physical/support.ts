@@ -7,6 +7,7 @@ import {
 	unplaced
 } from "#compiler/analysis/physical/analyze.ts"
 import type { PhysicalProps, Realization } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Heading, KeySet, NodeOf, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import type { Ir } from "#test/support/fixtures/ir/build.ts"
@@ -88,22 +89,22 @@ export const owedOf = (a: PhysicalAnalysis, node: RelNode): Owed => {
  */
 export const provedKeys = (p: PhysicalProps): ReadonlyArray<KeySet> => {
 	const heading = p.columns
-	const isKey = (s: ReadonlyArray<string>): boolean => p.dependencies.proof(s) !== undefined
+	const isKey = (s: ReadonlyArray<FieldName>): boolean => p.dependencies.proof(s) !== undefined
 	if (!isKey(heading)) {
 		return []
 	}
 	/** `s` shrunk to a minimal key inside it, in heading order: each column dropped that the rest is a key without. */
-	const minimized = (s: ReadonlyArray<string>): KeySet =>
+	const minimized = (s: ReadonlyArray<FieldName>): KeySet =>
 		Arr.reduce(s, s, (kept, column) => {
 			const without = Arr.filter(kept, (c) => c !== column)
 			return isKey(without) ? without : kept
 		})
-	const holds = (outer: ReadonlyArray<string>, inner: ReadonlyArray<string>): boolean =>
+	const holds = (outer: ReadonlyArray<FieldName>, inner: ReadonlyArray<FieldName>): boolean =>
 		Arr.every(inner, (c) => outer.includes(c))
 	/** The minimal sets among `family`, each kept once. */
 	const minimalAmong = (
-		family: ReadonlyArray<ReadonlyArray<string>>
-	): ReadonlyArray<ReadonlyArray<string>> =>
+		family: ReadonlyArray<ReadonlyArray<FieldName>>
+	): ReadonlyArray<ReadonlyArray<FieldName>> =>
 		Arr.filter(
 			family,
 			(t, i) =>
@@ -111,7 +112,7 @@ export const provedKeys = (p: PhysicalProps): ReadonlyArray<KeySet> => {
 		)
 	const keys: Array<KeySet> = []
 	/** The minimal transversals of `keys`, extended by Berge's rule one key at a time: none of none is the empty set. */
-	let transversals: ReadonlyArray<ReadonlyArray<string>> = [[]]
+	let transversals: ReadonlyArray<ReadonlyArray<FieldName>> = [[]]
 	for (;;) {
 		const fresh = Arr.findFirst(transversals, (t) =>
 			isKey(Arr.filter(heading, (c) => !t.includes(c)))
@@ -133,10 +134,8 @@ export const provedKeys = (p: PhysicalProps): ReadonlyArray<KeySet> => {
 	)
 }
 
-export const keyColumns = (
-	a: PhysicalAnalysis,
-	node: RelNode
-): ReadonlyArray<ReadonlyArray<string>> => provedKeys(propsOf(a, node))
+export const keyColumns = (a: PhysicalAnalysis, node: RelNode): ReadonlyArray<KeySet> =>
+	provedKeys(propsOf(a, node))
 
 /**
  * The fragment evaluator: the rows each fragment's SQL delivers under a realization. Its evaluations record every

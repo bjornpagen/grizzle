@@ -6,6 +6,7 @@ import type {
 	Justification,
 	JustifiedKey
 } from "#compiler/analysis/physical/fds.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { ElisionReason } from "#compiler/ir/certificate.ts"
 import type { RelKind } from "#compiler/ir/rel.ts"
@@ -63,7 +64,7 @@ export type Uniqueness =
 export interface PhysicalProps {
 	readonly node: NodeId
 	readonly kind: RelKind
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 	/** What the fragment's rows determine as realized: its own exact duplicate elimination's identification included. */
 	readonly dependencies: Dependencies
 	/**
@@ -71,7 +72,7 @@ export interface PhysicalProps {
 	 * the same table. A proof that the node's DISTINCT is redundant may use only this, never the DISTINCT itself.
 	 */
 	readonly plain: Dependencies
-	readonly fixed: ReadonlyMap<string, FixedFacts>
+	readonly fixed: ReadonlyMap<FieldName, FixedFacts>
 	/** The most rows the fragment can have. */
 	readonly maxCard: Cardinality
 	readonly uniqueness: Uniqueness

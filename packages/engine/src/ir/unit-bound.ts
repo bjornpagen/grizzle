@@ -1,3 +1,4 @@
+import type { FieldName } from "#compiler/core/field-name.ts"
 /**
  * The unit a relation's rows are read at, one inference for every reader: how fixing some columns of a node reaches the
  * stored relations its rows read (`passageOf`, one entry a node kind), whether it holds them at one unit's rows
@@ -16,9 +17,9 @@ import { regionVarClasses, unionArms } from "#compiler/ir/rel.ts"
  */
 export const closedUnder = (
 	base: NodeOf<"Base">,
-	bound: ReadonlySet<string>,
-	constant: ReadonlySet<string>
-): { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> } => {
+	bound: ReadonlySet<FieldName>,
+	constant: ReadonlySet<FieldName>
+): { readonly bound: ReadonlySet<FieldName>; readonly constant: ReadonlySet<FieldName> } => {
 	const determined = base.determined
 	const b = new Set(bound)
 	const c = new Set(constant)
@@ -44,7 +45,7 @@ export const closedUnder = (
  * Whether a relation's unit key (rel.ts Base unit) is among `bound`: its rows there are one unit's, a stored relation's
  * by its declaration, a view's by what its definition proves of it (ir/keys.ts ViewRead unit).
  */
-export const coversUnit = (base: NodeOf<"Base">, bound: ReadonlySet<string>): boolean =>
+export const coversUnit = (base: NodeOf<"Base">, bound: ReadonlySet<FieldName>): boolean =>
 	base.unit.length > 0 && base.unit.every((f) => bound.has(f))
 
 /**
@@ -54,9 +55,9 @@ export const coversUnit = (base: NodeOf<"Base">, bound: ReadonlySet<string>): bo
  */
 export interface HeldRead {
 	readonly base: NodeOf<"Base">
-	readonly bound: ReadonlySet<string>
-	readonly constant: ReadonlySet<string>
-	readonly fixed: ReadonlySet<string>
+	readonly bound: ReadonlySet<FieldName>
+	readonly constant: ReadonlySet<FieldName>
+	readonly fixed: ReadonlySet<FieldName>
 }
 
 /**
@@ -69,7 +70,7 @@ interface Passage {
 	readonly held: ReadonlyArray<HeldRead>
 	readonly through: ReadonlyArray<{
 		readonly node: RelNode
-		readonly columns: ReadonlyArray<string>
+		readonly columns: ReadonlyArray<FieldName>
 	}>
 }
 
@@ -77,7 +78,7 @@ interface Passage {
 const none = (): Passage => ({ held: [], through: [] })
 
 /** The passage of a node that reads its stored relations through `input` alone, at its `columns`. */
-const into = (input: RelNode, columns: ReadonlyArray<string>): Passage => ({
+const into = (input: RelNode, columns: ReadonlyArray<FieldName>): Passage => ({
 	held: [],
 	through: [{ node: input, columns }]
 })
@@ -87,7 +88,7 @@ const into = (input: RelNode, columns: ReadonlyArray<string>): Passage => ({
  * (rel.ts regionVarClasses), its constants held at their values, fixed at them and at each other binding whose class
  * another binding shares, a field held equal to another match's.
  */
-const regionPassage = (node: NodeOf<"MatchRegion">, columns: ReadonlyArray<string>): Passage => {
+const regionPassage = (node: NodeOf<"MatchRegion">, columns: ReadonlyArray<FieldName>): Passage => {
 	const classOf = regionVarClasses(node)
 	const held = new Set(
 		columns.flatMap((c) => node.vars.filter((v) => v.name === c).map((v) => classOf(v)))
@@ -122,7 +123,7 @@ const regionPassage = (node: NodeOf<"MatchRegion">, columns: ReadonlyArray<strin
  * (`regionPassage`).
  */
 const passages: {
-	readonly [K in RelKind]: (node: NodeOf<K>, columns: ReadonlyArray<string>) => Passage
+	readonly [K in RelKind]: (node: NodeOf<K>, columns: ReadonlyArray<FieldName>) => Passage
 } = {
 	Base: (node, columns) => ({
 		held: [{ base: node, bound: new Set(columns), constant: new Set(), fixed: new Set() }],
@@ -175,9 +176,9 @@ const passages: {
  */
 export const passageOf = <K extends RelKind>(
 	node: NodeOf<K>,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): Passage => {
-	const pass: (node: NodeOf<K>, columns: ReadonlyArray<string>) => Passage = passages[node.kind]
+	const pass: (node: NodeOf<K>, columns: ReadonlyArray<FieldName>) => Passage = passages[node.kind]
 	return pass(node, columns)
 }
 
@@ -188,7 +189,7 @@ export const passageOf = <K extends RelKind>(
  * (closedUnder), or else every input it reads them through. A fold of a learner's attempts narrowed to their stage is one
  * learner's rows, as the learner's attempts are.
  */
-export const unitBound = (node: RelNode, columns: ReadonlyArray<string>): boolean =>
+export const unitBound = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean =>
 	columns.length > 0 && unitHeld(passageOf(node, columns))
 
 /** Whether a passage holds a stored relation at one unit's rows (`unitBound`): one it reads itself, or every input's. */
@@ -205,8 +206,8 @@ const unitHeld = ({ held, through }: Passage): boolean =>
  */
 export const unitColumns = (
 	root: RelNode,
-	columns: ReadonlyArray<string>
-): ReadonlyArray<string> => {
+	columns: ReadonlyArray<FieldName>
+): ReadonlyArray<FieldName> => {
 	if (!unitBound(root, columns)) {
 		return []
 	}

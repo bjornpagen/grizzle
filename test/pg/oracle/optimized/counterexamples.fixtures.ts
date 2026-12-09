@@ -7,6 +7,7 @@
 
 import { constant, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	conservativeMeta,
 	type HeadingColumn,
@@ -161,7 +162,7 @@ const existsOverTake = (): QueryCase => {
 	const projected = q.project(product, [["v", "v"]], conservativeMeta)
 	const taken = q.take(
 		projected,
-		{ keys: [{ column: "v", dir: "asc" }] },
+		{ keys: [{ column: statedFieldName("v"), dir: "asc" }] },
 		{ kind: "literal", k: 2n },
 		[],
 		conservativeMeta
@@ -170,7 +171,10 @@ const existsOverTake = (): QueryCase => {
 }
 
 /** A column of int4 named `name`. */
-const int4Column = (name: string): HeadingColumn => ({ name, type: int4Type })
+const int4Column = (name: string): HeadingColumn => ({
+	name: statedFieldName(name),
+	type: int4Type
+})
 
 /**
  * I8: the closure of the edges E(s, d) read where s < d, the acyclic closure's base: 1 → 2 → 4 and 1 → 4 itself, so
@@ -197,8 +201,8 @@ const edgeAndPath = (): QueryCase => {
 		kind: "ProjectSet",
 		input: forward,
 		out: [
-			{ name: "src", expr: q.col(forward, "s") },
-			{ name: "dst", expr: q.col(forward, "d") }
+			{ name: statedFieldName("src"), expr: q.col(forward, "s") },
+			{ name: statedFieldName("dst"), expr: q.col(forward, "d") }
 		],
 		heading: state
 	})
@@ -210,7 +214,11 @@ const edgeAndPath = (): QueryCase => {
 		recursive: rec,
 		heading: state
 	})
-	const variable = (name: string): VarDecl => ({ id: b.ids.var(), name, type: int4Type })
+	const variable = (name: string): VarDecl => ({
+		id: b.ids.var(),
+		name: statedFieldName(name),
+		type: int4Type
+	})
 	const [vSrc, vMid, vDst] = [variable("src"), variable("mid"), variable("dst")]
 	const region = b.node({
 		loc: undefined,
@@ -223,8 +231,8 @@ const edgeAndPath = (): QueryCase => {
 				id: b.ids.occurrence(),
 				source: self,
 				bindings: [
-					{ column: "src", var: vSrc },
-					{ column: "dst", var: vMid }
+					{ column: statedFieldName("src"), var: vSrc },
+					{ column: statedFieldName("dst"), var: vMid }
 				],
 				constants: []
 			},
@@ -232,8 +240,8 @@ const edgeAndPath = (): QueryCase => {
 				id: b.ids.occurrence(),
 				source: edges,
 				bindings: [
-					{ column: "src", var: vMid },
-					{ column: "dst", var: vDst }
+					{ column: statedFieldName("src"), var: vMid },
+					{ column: statedFieldName("dst"), var: vDst }
 				],
 				constants: []
 			}
@@ -248,8 +256,8 @@ const edgeAndPath = (): QueryCase => {
 		kind: "ProjectSet",
 		input: region,
 		out: [
-			{ name: "src", expr: q.col(region, "src") },
-			{ name: "dst", expr: q.col(region, "dst") }
+			{ name: statedFieldName("src"), expr: q.col(region, "src") },
+			{ name: statedFieldName("dst"), expr: q.col(region, "dst") }
 		],
 		heading: state
 	})

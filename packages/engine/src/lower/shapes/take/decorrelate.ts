@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -33,7 +34,7 @@ const unchanged = (node: RelNode): RelNode => node
 
 interface OuterConstant {
 	readonly occurrence: OccurrenceId
-	readonly column: string
+	readonly column: FieldName
 	readonly expr: ScalarExpr
 }
 

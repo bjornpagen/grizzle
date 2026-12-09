@@ -21,6 +21,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { placeOf, refusalLoc, refused } from "#test/support/assert.ts"
 import {
@@ -108,7 +109,7 @@ export const aFamilysOwnerWrittenThroughAQueryEntryDeclaresExactlyTheRolesWhoseE
 										set: Arr.map(choice.payload.inPlace.payload, (f) => f.name)
 									}
 						),
-						[{ target: "ownerPut", set: ["label"] }],
+						[{ target: "ownerPut", set: [statedFieldName("label")] }],
 						`${Formatter.format(c)}: the put's choice`
 					)
 					run.note("a put of the owner in place")

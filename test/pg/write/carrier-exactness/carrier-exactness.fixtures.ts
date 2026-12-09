@@ -4,6 +4,7 @@ import { array, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/
 import { double, float } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -311,8 +312,8 @@ export const createComposite = (db: CaseSession, names: PhysicalNames, type: Sca
 export const carrierOf = (names: PhysicalNames, type: ScalarType): WriteCarrier =>
 	new CarrierSupply({ typing: (t) => sessionTypeRef(names, t) }).next(
 		[
-			{ name: "ord", type: decodedType("int4") },
-			{ name: "value", type }
+			{ name: statedFieldName("ord"), type: decodedType("int4") },
+			{ name: statedFieldName("value"), type }
 		],
 		{ ranks: ["held"], rows: "the case's values" }
 	)

@@ -2,6 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Broken, Corruption } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
 import { heldKey } from "#compiler/ir/keys.ts"
@@ -192,12 +193,12 @@ const ofExprKind = <K extends TableExpr["kind"]>(
 	Arr.filter(exprsOf(dag), (e): e is Extract<TableExpr, { readonly kind: K }> => e.kind === kind)
 
 /** A column name a heading lacks. */
-const freshName = (heading: Heading, stem: string): string => {
+const freshName = (heading: Heading, stem: string): FieldName => {
 	let name = stem
 	while (Arr.some(heading, (c) => c.name === name)) {
 		name = `${name}_`
 	}
-	return name
+	return statedFieldName(name)
 }
 
 /** A type unequal to `t`. */
@@ -340,7 +341,7 @@ const columnsRead = (
 	dag: DagTable,
 	input: NodeId,
 	exprs: ReadonlyArray<ExprId>
-): ReadonlyArray<string> =>
+): ReadonlyArray<FieldName> =>
 	Arr.flatMap(exprClosure(dag, exprs), (id) => {
 		const e = exprAt(dag, id)
 		return e?.kind === "column" && e.column.node === input ? [e.column.name] : []
@@ -351,7 +352,7 @@ const columnReadOf = (
 	dag: DagTable,
 	id: ExprId | undefined,
 	node: NodeId
-): Option.Option<string> => {
+): Option.Option<FieldName> => {
 	const e = id === undefined ? undefined : exprAt(dag, id)
 	return e?.kind === "column" && e.column.node === node ? Option.some(e.column.name) : Option.none()
 }
@@ -364,7 +365,7 @@ const columnReadOf = (
 const firstPair = (
 	dag: DagTable,
 	j: TableOf<"SemiJoin" | "AntiJoin">
-): Option.Option<{ readonly left: string; readonly right: string }> =>
+): Option.Option<{ readonly left: FieldName; readonly right: FieldName }> =>
 	Arr.findFirst(j.on, (id) => {
 		const e = exprAt(dag, id)
 		if (e?.kind !== "op" || e.args.length !== 2) {
@@ -694,8 +695,10 @@ const typedFirstColumn = (dag: DagTable, n: TableNode): boolean => {
 			return false
 		case "Closed":
 			return n.rows.length > 0
-		case "Group":
-			return n.keys.includes(n.heading[0]?.name ?? "")
+		case "Group": {
+			const [first] = n.heading
+			return first !== undefined && n.keys.includes(first.name)
+		}
 		case "Window":
 			return (nodeAt(dag, n.input)?.heading.length ?? 0) > 0
 		case "AntiJoin":
@@ -1170,12 +1173,12 @@ const kinds: ReadonlyArray<DagCorruption> = [
 			Arr.flatMap([...ofKind(dag, "SemiJoin"), ...ofKind(dag, "AntiJoin")], (n) => {
 				const foreign = foreignNode(
 					NodeId("n-foreign"),
-					[{ name: "ghost", type: scalarTypes.bool }],
+					[{ name: statedFieldName("ghost"), type: scalarTypes.bool }],
 					n.meta
 				)
 				const read: TableExpr = {
 					kind: "column",
-					column: { node: foreign.id, name: "ghost" },
+					column: { node: foreign.id, name: statedFieldName("ghost") },
 					args: [],
 					type: scalarTypes.bool,
 					nonNull: "storage",

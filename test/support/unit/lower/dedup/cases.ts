@@ -6,6 +6,7 @@
  */
 import { type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { int4Type } from "#test/support/oracle/gen/domain.ts"
@@ -82,8 +83,8 @@ const perParentNested = (nested0: ReadonlyArray<readonly [string, string]>): Que
 		q.attach(pairs, every(r0, { a: "a", b: "b" }), "nested0", nested0, "array", undefined),
 		{
 			keys: [
-				{ column: "a", dir: "asc" },
-				{ column: "b", dir: "asc" }
+				{ column: statedFieldName("a"), dir: "asc" },
+				{ column: statedFieldName("b"), dir: "asc" }
 			]
 		},
 		{ kind: "literal", k: 1n },

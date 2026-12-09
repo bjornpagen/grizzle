@@ -3,6 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { array, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Term } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -51,11 +52,26 @@ const Net = declareSchema(
 )
 
 const containments: ReadonlyArray<GenContainment> = [
-	{ from: { relation: "E", fields: ["from"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "E", fields: ["to"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "Root", fields: ["id"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "Pair", fields: ["a"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "Pair", fields: ["b"] }, to: { relation: "V", fields: ["id"] } }
+	{
+		from: { relation: "E", fields: [statedFieldName("from")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "E", fields: [statedFieldName("to")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "Root", fields: [statedFieldName("id")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "Pair", fields: [statedFieldName("a")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "Pair", fields: [statedFieldName("b")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	}
 ]
 
 /**

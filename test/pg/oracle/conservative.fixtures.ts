@@ -3,6 +3,7 @@ import { aimed, type Gen, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kept, Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -106,9 +107,9 @@ const relationOf = (
 	keys: ReadonlyArray<ReadonlyArray<string>>
 ): GenRelation => ({
 	name: "R0",
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey,
-	keys,
+	columns: Arr.map(columns, (c) => ({ name: statedFieldName(c), type: int4Type })),
+	primaryKey: Arr.map(primaryKey, (c) => statedFieldName(c)),
+	keys: Arr.map(keys, (k) => Arr.map(k, (c) => statedFieldName(c))),
 	mutable: false
 })
 
@@ -142,10 +143,10 @@ const holding = (type: ScalarType, value: Gen<SpelledValue>): Gen<QueryCase> => 
 	const relation: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "x", type }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("x"), type }
 		],
-		primaryKey: ["k"],
+		primaryKey: [statedFieldName("k")],
 		keys: [],
 		mutable: false
 	}
@@ -177,10 +178,10 @@ const spellingMismatch: Gen<QueryCase> = (source) => {
 	const relation: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "x", type: scaledNumeric }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("x"), type: scaledNumeric }
 		],
-		primaryKey: ["k"],
+		primaryKey: [statedFieldName("k")],
 		keys: [],
 		mutable: false
 	}
@@ -213,9 +214,9 @@ const supplementary: Gen<SpelledValue> = () =>
 /** R0's total order: by k, then a, then b. */
 const byEveryColumn = {
 	keys: [
-		{ column: "k", dir: "asc" },
-		{ column: "a", dir: "asc" },
-		{ column: "b", dir: "asc" }
+		{ column: statedFieldName("k"), dir: "asc" },
+		{ column: statedFieldName("a"), dir: "asc" },
+		{ column: statedFieldName("b"), dir: "asc" }
 	]
 } as const
 

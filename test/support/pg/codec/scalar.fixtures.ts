@@ -20,6 +20,7 @@ import { bigint, double, float, uuid } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { positionalColumns } from "#compiler/codec/recordset.ts"
 import type { ScalarCodec } from "#compiler/codec/scalar.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -539,7 +540,7 @@ export const readingOver = (names: SqlNames) => {
 		", "
 	)
 	const decodeRow = headingRecord(
-		Arr.map(columns, (c) => ({ name: c.field, type: c.type })),
+		Arr.map(columns, (c) => ({ name: statedFieldName(c.field), type: c.type })),
 		kindRosterCodes
 	)
 	return { table, columns, create, encode, arrayColumns, selectList, decodeRow }

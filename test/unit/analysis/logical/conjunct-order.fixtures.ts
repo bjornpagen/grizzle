@@ -6,6 +6,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { premiseText } from "#compiler/ir/evidence.ts"
 import { analyzeLogical, checkerEvidence, everyNode } from "#compiler/logical/annotate.ts"
@@ -119,7 +120,9 @@ export const readingOf = (c: Paired, orders: readonly [Order, Order]): Reading =
 		const props = node.kind === "Union" ? analysis.props.get(node) : undefined
 		return props === undefined
 			? []
-			: Arr.map(fixedNamesOf(props).names.get("no") ?? [], (named) => fixedNameKey(named.name))
+			: Arr.map(fixedNamesOf(props).names.get(statedFieldName("no")) ?? [], (named) =>
+					fixedNameKey(named.name)
+				)
 	})
 	return { keys, names }
 }

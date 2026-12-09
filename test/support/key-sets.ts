@@ -13,6 +13,7 @@
  */
 import { Array as Arr, Formatter, Option } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { deliverySpine, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import type { Heading, NodeOf, RelDag } from "#compiler/ir/rel.ts"
@@ -40,7 +41,7 @@ export interface KeySetSite {
 	readonly part: DeliveredPart
 	readonly parent: KeySetParent
 	/** The parent key's columns, which the set reads of its parent's rows, by name. */
-	readonly demand: ReadonlyArray<string>
+	readonly demand: ReadonlyArray<FieldName>
 	/** Whether the statement deduplicates the set: its core is SELECT DISTINCT. */
 	readonly deduplicates: boolean
 }

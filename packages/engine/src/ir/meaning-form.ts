@@ -78,7 +78,7 @@ class FormNames {
 		return this.#columns.name(name)
 	}
 
-	columns(names: KeySet): KeySet {
+	columns(names: KeySet): ReadonlyArray<string> {
 		return names.map((n) => this.column(n))
 	}
 

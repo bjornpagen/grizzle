@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { flatMapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal, withoutSourceLocs } from "#compiler/core/canonical.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type RowTypeDigest, rowTypeDigest } from "#compiler/core/fingerprint.ts"
 import {
 	type DeclaredName,
@@ -43,7 +44,7 @@ import type { StoredColumns } from "#compiler/sql/stored.ts"
  */
 export interface SelectionKey {
 	readonly column: ColumnIdent
-	readonly field: string
+	readonly field: FieldName
 	readonly guard: NonEmptyReadonlyArray<ScalarExpr>
 }
 

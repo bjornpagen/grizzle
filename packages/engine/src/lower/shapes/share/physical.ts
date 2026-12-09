@@ -7,6 +7,7 @@ import {
 	type Realization,
 	type Uniqueness
 } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
@@ -71,7 +72,7 @@ export interface ShapeFacts {
 	 */
 	readonly keyedBy: (node: RelNode, columns: KeySet) => Identification | undefined
 	/** What each column of a node is fixed to per evaluation (PhysicalProps fixed): a value, or an outer row's column. */
-	readonly fixed: (node: RelNode) => ReadonlyMap<string, FixedFacts>
+	readonly fixed: (node: RelNode) => ReadonlyMap<FieldName, FixedFacts>
 	/** Why an attachment's child rows are unique per parent binding, or that nothing proves it. */
 	readonly childUniquePerParent: (attach: NodeOf<"Attach">) => ChildUniqueness
 	/**

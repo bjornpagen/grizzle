@@ -12,6 +12,7 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import {
@@ -42,8 +43,8 @@ const relation = (
 	primaryKey: ReadonlyArray<string>
 ): GenRelation => ({
 	name,
-	columns: Arr.map(columns, ([column, type]) => ({ name: column, type })),
-	primaryKey,
+	columns: Arr.map(columns, ([column, type]) => ({ name: statedFieldName(column), type })),
+	primaryKey: Arr.map(primaryKey, (c) => statedFieldName(c)),
 	keys: [],
 	mutable: false
 })
@@ -210,7 +211,7 @@ const nearest = (q: Q, parents: Extract<Parents, { readonly kind: "nearest" }>):
 	return q.node({
 		kind: "ApproximateNearest",
 		source: scored,
-		score: "distance",
+		score: statedFieldName("distance"),
 		take: BigInt(parents.take),
 		params: scored.meta.paramDeps,
 		sealed: true,
@@ -270,8 +271,8 @@ const entriesOf = (
 ): { readonly node: RelNode; readonly order: CompletedOrder } => {
 	const byValue: CompletedOrder = {
 		keys: [
-			{ column: "v", dir },
-			{ column: "k", dir: "asc" }
+			{ column: statedFieldName("v"), dir },
+			{ column: statedFieldName("k"), dir: "asc" }
 		]
 	}
 	switch (child) {
@@ -297,7 +298,7 @@ const entriesOf = (
 						constants: {}
 					}
 				]),
-				order: { keys: [{ column: "k", dir }] }
+				order: { keys: [{ column: statedFieldName("k"), dir }] }
 			}
 	}
 }
@@ -329,9 +330,9 @@ const queryOf = (
 		}
 		case "input": {
 			const entries = entriesOf(q, "narrow", s.dir)
-			const heading: Heading = [{ name: "id", type: int4Type }]
+			const heading: Heading = [{ name: statedFieldName("id"), type: int4Type }]
 			const outer = q.b.reserve()
-			const parent = q.b.expr(storedColumn(outer, "pid", int4Type))
+			const parent = q.b.expr(storedColumn(outer, statedFieldName("pid"), int4Type))
 			const first = q.take(
 				entries.node,
 				entries.order,

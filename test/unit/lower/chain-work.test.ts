@@ -22,6 +22,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { conservativeMeta, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
 import { chainSteps } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -94,11 +95,13 @@ const nestOf = (depth: number): NodeOf<"MatchRegion"> => {
 }
 
 /** The calls of boundOf the chain of `region` started at `columns` makes, with its steps. */
-const chainWork = (region: NodeOf<"MatchRegion">, columns: ReadonlyArray<string>) =>
-	callCounts(
-		Effect.sync(() => chainSteps(region, region.occurrences, columns)),
+const chainWork = (region: NodeOf<"MatchRegion">, columns: ReadonlyArray<string>) => {
+	const bound = Arr.map(columns, (c) => statedFieldName(c))
+	return callCounts(
+		Effect.sync(() => chainSteps(region, region.occurrences, bound)),
 		{ asks: { file: policy, name: "boundOf" } }
 	)
+}
 
 /** A region's chain asks each occurrence's bound at most once per occurrence and once per variable it binds. */
 export const aRegionsChainAsksEachOccurrencesBoundOnceAndOncePerVariableItBinds = property.exhaust(

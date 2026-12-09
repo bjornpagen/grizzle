@@ -3,6 +3,7 @@
 import { array, element, type Gen, oneOf, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { justify, structural, type Justification } from "#compiler/analysis/physical/fds.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { CoercionIdentity, ElisionReason } from "#compiler/ir/certificate.ts"
 import { evidenceContexts, type Premise, premiseText, strongest } from "#compiler/ir/evidence.ts"
@@ -32,9 +33,9 @@ const coercionPool: readonly [CoercionIdentity, ...ReadonlyArray<CoercionIdentit
 ]
 
 const outerPool = [
-	{ node: NodeId("n1"), column: "a" },
-	{ node: NodeId("n1"), column: "b" },
-	{ node: NodeId("n2"), column: "a" }
+	{ node: NodeId("n1"), column: statedFieldName("a") },
+	{ node: NodeId("n1"), column: statedFieldName("b") },
+	{ node: NodeId("n2"), column: statedFieldName("a") }
 ] as const
 
 /** A justification resting on something: what `justify` makes of drawn grounds, repeats and any order among them. */

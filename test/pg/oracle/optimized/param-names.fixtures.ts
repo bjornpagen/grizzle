@@ -2,6 +2,7 @@
 
 import { element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type OptimizedFeature, optimizedAims } from "#test/pg/oracle/optimized/suite.ts"
 import { paramNameGenConfig, type QueryCase, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { int4Type } from "#test/support/oracle/gen/domain.ts"
@@ -17,7 +18,7 @@ import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
  */
 const namedParameterCase = (name: string, values: ReadonlyArray<number>): QueryCase => {
 	const r0 = integers("R0", ["k"], ["k"])
-	const heading = [{ name: "i0", type: int4Type }] as const
+	const heading = [{ name: statedFieldName("i0"), type: int4Type }] as const
 	const q = new Q()
 	const root = q.input(name, heading)
 	return {

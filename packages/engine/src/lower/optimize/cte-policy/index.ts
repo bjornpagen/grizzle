@@ -5,6 +5,7 @@ import { analyzeDemand, noPins } from "#compiler/analysis/demand/demand.ts"
 import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import { catchRefusal, maxStringLength, unwrap } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type CertificateRule, localCertificate } from "#compiler/ir/certificate.ts"
@@ -78,7 +79,7 @@ export interface CteDecision {
 	readonly cost: CostClass
 	readonly reason: CteReason
 	/** The node's demanded columns: what a CTE for it must carry. */
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 	/**
 	 * The label of the first of the copies the decision is one for (copyClasses), the node's own where it is no copy:
 	 * every copy reads the one CTE defined for this label.
@@ -308,7 +309,7 @@ const restrictedLeaves: ReadonlyArray<RelKind> = ["Base", "Closed", "Context", "
  * bound, a window or a recursion, past which PostgreSQL derives the rows whole for each value (an existence test's right
  * side read at its left side's values, lower/conservative/semi-join/exists.ts).
  */
-const restrictedByKeys = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
+const restrictedByKeys = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean => {
 	if (restrictedLeaves.includes(node.kind)) {
 		return true
 	}
@@ -373,7 +374,7 @@ const heldFixed = (region: NodeOf<"MatchRegion">, e: ScalarExpr): boolean =>
 const codeTyped = (type: ScalarType): boolean => fewValued[baseOf(type).carrier]
 
 /** The type of a column of a node's heading. */
-const columnTypeOf = (node: RelNode, column: string): ScalarType | undefined =>
+const columnTypeOf = (node: RelNode, column: FieldName): ScalarType | undefined =>
 	node.heading.find((h) => h.name === column)?.type
 
 /**
@@ -400,7 +401,7 @@ export const evaluatedPerRow = (region: NodeOf<"MatchRegion">): boolean =>
  * (`codeTyped`): each bound to a column an occurrence's constant holds at such a value, and each its correlation equates
  * to one. A chain of the region binds them from its start (keyedRegionChain), as a restriction's columns.
  */
-export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<string> => [
+export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<FieldName> => [
 	...new Set([
 		...region.occurrences.flatMap((o) =>
 			o.constants.flatMap((k) =>
@@ -418,7 +419,10 @@ export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<str
 ]
 
 /** A stored relation's fields a read holds (closedUnder): `bound` at the values it is read at, `constant` at others. */
-type HeldFields = { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> }
+type HeldFields = {
+	readonly bound: ReadonlySet<FieldName>
+	readonly constant: ReadonlySet<FieldName>
+}
 
 /**
  * How much of a declared key a read holds, each column `bound` or `constant` (HeldFields), in key order: `whole`, every
@@ -432,7 +436,7 @@ type KeyHold =
 	| { readonly kind: "prefix"; readonly length: number }
 	| { readonly kind: "none" }
 
-const keyHold = (key: ReadonlyArray<string>, held: HeldFields): KeyHold => {
+const keyHold = (key: ReadonlyArray<FieldName>, held: HeldFields): KeyHold => {
 	const length = key.findIndex((f) => !held.bound.has(f) && !held.constant.has(f))
 	return length === -1
 		? { kind: "whole", length: key.length }
@@ -549,7 +553,7 @@ const leads = (a: Bound, b: Bound): boolean =>
 export const keyedRegionChain = (
 	region: NodeOf<"MatchRegion">,
 	occurrences: ReadonlyArray<Occurrence>,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): ReadonlyArray<ChainStep> | undefined => {
 	const steps = chainSteps(region, occurrences, columns)
 	return steps.length === occurrences.length ? steps : undefined
@@ -564,7 +568,7 @@ export const keyedRegionChain = (
  */
 export interface ChainStep {
 	readonly occurrence: Occurrence
-	readonly at: ReadonlyArray<string>
+	readonly at: ReadonlyArray<FieldName>
 	readonly bound: Bound
 }
 
@@ -578,7 +582,7 @@ export interface ChainStep {
 export const chainSteps = (
 	region: NodeOf<"MatchRegion">,
 	occurrences: ReadonlyArray<Occurrence>,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): ReadonlyArray<ChainStep> => {
 	const classOf = regionVarClasses(region)
 	return extendedChain(
@@ -609,7 +613,7 @@ export const rootChain = (
 		return undefined
 	}
 	const classOf = regionVarClasses(region)
-	const keyedAt = (at: number, columns: ReadonlyArray<string>): boolean => {
+	const keyedAt = (at: number, columns: ReadonlyArray<FieldName>): boolean => {
 		const o = occurrences[at]
 		const source = o?.source
 		if (o === undefined || source?.kind !== "Base") {
@@ -719,9 +723,9 @@ const extendedChain = (
 	 */
 	const boundOf = (
 		o: Occurrence
-	): { readonly at: ReadonlyArray<string>; readonly bound: Bound } => {
+	): { readonly at: ReadonlyArray<FieldName>; readonly bound: Bound } => {
 		const source = o.source
-		const code = (column: string): boolean => {
+		const code = (column: FieldName): boolean => {
 			const type = columnTypeOf(source, column)
 			return type !== undefined && codeTyped(type)
 		}
@@ -808,7 +812,7 @@ const extendedChain = (
 	const bounds = new Map<Occurrence, ReturnType<typeof boundOf>>()
 	while (pending.length > 0) {
 		let best:
-			| { readonly place: number; readonly at: ReadonlyArray<string>; readonly bound: Bound }
+			| { readonly place: number; readonly at: ReadonlyArray<FieldName>; readonly bound: Bound }
 			| undefined
 		const chained = chain.map((s) => s.occurrence)
 		for (const [place, o] of pending.entries()) {
@@ -848,11 +852,11 @@ const extendedChain = (
  */
 interface WholeAt {
 	readonly base: NodeOf<"Base">
-	readonly at: ReadonlyArray<string>
+	readonly at: ReadonlyArray<FieldName>
 }
 
 /** Whether `columns` are a proper prefix of one of `base`'s declared keys, whatever their order. */
-const properKeyPrefix = (base: NodeOf<"Base">, columns: ReadonlyArray<string>): boolean =>
+const properKeyPrefix = (base: NodeOf<"Base">, columns: ReadonlyArray<FieldName>): boolean =>
 	columns.length > 0 &&
 	[base.primaryKey, ...base.keys].some(
 		(k) => columns.length < k.length && k.slice(0, columns.length).every((f) => columns.includes(f))
@@ -872,9 +876,9 @@ const properKeyPrefix = (base: NodeOf<"Base">, columns: ReadonlyArray<string>): 
  */
 const prefixOver = (
 	read: NodeOf<"Base">,
-	bound: ReadonlyArray<{ readonly column: string; readonly held: string | undefined }>,
+	bound: ReadonlyArray<{ readonly column: FieldName; readonly held: FieldName | undefined }>,
 	whole: WholeAt
-): ReadonlyArray<string> | undefined => {
+): ReadonlyArray<FieldName> | undefined => {
 	const at = bound.flatMap((b) =>
 		b.held !== undefined && whole.at.includes(b.held) ? [b.column] : []
 	)
@@ -895,7 +899,7 @@ const prefixOver = (
 const wholePast = (
 	region: NodeOf<"MatchRegion">,
 	o: Occurrence,
-	at: ReadonlyArray<string>,
+	at: ReadonlyArray<FieldName>,
 	reader: Occurrence | undefined
 ): boolean => {
 	const classOf = regionVarClasses(region)
@@ -918,8 +922,8 @@ export const chainPrefix = (
 	region: NodeOf<"MatchRegion">,
 	before: ReadonlyArray<ChainStep>,
 	step: ChainStep,
-	computedAt: (node: RelNode) => ReadonlyArray<string> | undefined
-): ReadonlyArray<string> | undefined => {
+	computedAt: (node: RelNode) => ReadonlyArray<FieldName> | undefined
+): ReadonlyArray<FieldName> | undefined => {
 	const source = step.occurrence.source
 	const previous = before.at(-1)
 	const base = previous?.occurrence.source
@@ -957,7 +961,7 @@ const projectedRegion = (
 ):
 	| {
 			readonly region: NodeOf<"MatchRegion">
-			readonly varOf: (column: string) => string | undefined
+			readonly varOf: (column: FieldName) => FieldName | undefined
 	  }
 	| undefined => {
 	if (node.kind === "MatchRegion") {
@@ -987,12 +991,12 @@ const projectedRegion = (
  */
 const heldWhole = (
 	node: RelNode,
-	computedAt: (node: RelNode) => ReadonlyArray<string> | undefined
+	computedAt: (node: RelNode) => ReadonlyArray<FieldName> | undefined
 ):
 	| {
 			readonly base: NodeOf<"Base">
-			readonly columnOf: (column: string) => string | undefined
-			readonly at: ReadonlyArray<string> | "every"
+			readonly columnOf: (column: FieldName) => FieldName | undefined
+			readonly at: ReadonlyArray<FieldName> | "every"
 	  }
 	| undefined => {
 	const inner = ((): ReturnType<typeof heldWhole> => {
@@ -1081,7 +1085,7 @@ const heldWhole = (
  */
 export const attachmentPrefix = (
 	attach: NodeOf<"Attach">,
-	computedAt: (node: RelNode) => ReadonlyArray<string> | undefined
+	computedAt: (node: RelNode) => ReadonlyArray<FieldName> | undefined
 ): ReadonlyArray<NodeOf<"Attach">["correlation"][number]> | undefined => {
 	const child = projectedRegion(attachedRows(attach.child))
 	const [only, ...others] = child?.region.occurrences ?? []
@@ -1139,7 +1143,7 @@ export const heldSet = (node: RelNode): boolean =>
  * `perKey`), the declared facts alone, never a reading of selectivity: a prefix of constants alone, or a value no key
  * leads with, reads every key's rows (read-once's terms, each read by its purpose's value, every package's).
  */
-const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<string>): boolean =>
+const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean =>
 	keyPrefixLength(node, columns) > 0
 
 /**
@@ -1155,7 +1159,7 @@ const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<string>): boolean 
  * holds at a value, read from no store, every column held; 0 where some relation is bound on none. A chain compares a
  * derived step with a stored one by it (`leads`), never by how many columns either binds.
  */
-const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<string>): number => {
+const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<FieldName>): number => {
 	if (columns.length === 0) {
 		return 0
 	}
@@ -1173,7 +1177,7 @@ const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<string>): number 
  */
 const keyPrefixLengths = new WeakMap<RelNode, Map<string, number>>()
 
-const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): number => {
+const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): number => {
 	switch (node.kind) {
 		case "InputSet":
 		case "Delta":
@@ -1195,7 +1199,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
 			 * its place, or a literal) is one value at every key: the key's other columns prove the read, and a key every
 			 * column of which is so held is one, read once, the statement's own.
 			 */
-			const read: Array<string> = []
+			const read: Array<FieldName> = []
 			for (const c of columns) {
 				const e = node.out.find((o) => o.name === c)?.expr
 				if (e?.kind === "column" && e.column.node === node.input.id) {
@@ -1286,7 +1290,7 @@ const undigested = (base: NodeOf<"Base">, field: HeadingColumn): boolean =>
  * A read of `node` at one value of them seeks that relation's row by its key and rechecks the text on it, where a read
  * of every value at once is refused.
  */
-const keyHeld = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
+const keyHeld = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean => {
 	const { held, through } = passageOf(node, columns)
 	return held.some(keyHeldAt) || through.some((t) => keyHeld(t.node, t.columns))
 }
@@ -1359,7 +1363,7 @@ const regionRestrictedByValues = (
 	/** Whether `o` reads an outer row's column `c` the region already fixes: outside it, or reached within it. */
 	const fixedFor = (
 		o: Occurrence,
-		c: { readonly node: NodeId; readonly column: string }
+		c: { readonly node: NodeId; readonly column: FieldName }
 	): boolean =>
 		outside.has(c.node) ||
 		(c.node === region.id && region.vars.some((v) => v.name === c.column && reached.has(v))) ||
@@ -1369,7 +1373,7 @@ const regionRestrictedByValues = (
 	 * constant holds at an expression of a parameter or of columns `fixedFor` judges fixed, none a literal alone and none
 	 * of a code's type, whose value is every unit's.
 	 */
-	const heldColumns = (o: Occurrence): ReadonlyArray<string> => [
+	const heldColumns = (o: Occurrence): ReadonlyArray<FieldName> => [
 		...o.bindings.flatMap((b) => (reached.has(b.var) ? [b.column] : [])),
 		...o.constants.flatMap((c) => {
 			const type = columnTypeOf(o.source, c.column)
@@ -1588,7 +1592,7 @@ export const attachmentRead = (attach: NodeOf<"Attach">): AttachmentRead => {
 export interface CorrelatedSite {
 	readonly source: RelNode
 	readonly restriction: NonEmptyReadonlyArray<{
-		readonly column: string
+		readonly column: FieldName
 		readonly expr: ScalarExpr
 	}>
 }
@@ -1598,8 +1602,8 @@ export interface CorrelatedSite {
  * restricted.
  */
 const sameRestriction = (
-	held: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>,
-	restriction: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	held: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>,
+	restriction: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 ): boolean => {
 	const same = (a: ScalarExpr, b: ScalarExpr): boolean =>
 		a === b ||
@@ -2060,7 +2064,7 @@ export const loosestRank = (ranks: ReadonlyArray<Rank | undefined>): Rank | unde
 export const valueFixings = (
 	input: RelNode,
 	condition: ScalarExpr
-): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
+): ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }> =>
 	conjuncts(condition).flatMap((e) => {
 		const operands = equalityOperands(e)
 		if (operands === undefined) {
@@ -2070,7 +2074,7 @@ export const valueFixings = (
 		const columnAtValue = (
 			column: ScalarExpr,
 			value: ScalarExpr
-		): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
+		): ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }> =>
 			column.kind === "column" && column.column.node === input.id && readsNoRelation(value)
 				? [{ column: column.column.name, value }]
 				: []
@@ -2078,7 +2082,7 @@ export const valueFixings = (
 	})
 
 /** The columns of a filter's input it keeps at values (valueFixings). */
-const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<string> =>
+const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<FieldName> =>
 	valueFixings(filter.input, filter.pred).map((f) => f.column)
 
 /**

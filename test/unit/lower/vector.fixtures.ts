@@ -5,6 +5,7 @@ import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
@@ -153,7 +154,7 @@ export const searchUnderAttach = (q: LogicalQuery): LogicalQuery => {
 			const search = relNode(NodeId("n_search"), {
 				kind: "ApproximateNearest",
 				source: child,
-				score: "distance",
+				score: statedFieldName("distance"),
 				take: 5n,
 				params: child.meta.paramDeps,
 				sealed: true,

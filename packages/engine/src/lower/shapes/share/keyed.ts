@@ -10,6 +10,7 @@ import {
 	joinJustifications,
 	structural
 } from "#compiler/analysis/physical/fds.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type OuterRefs, topoOrder } from "#compiler/ir/dag.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
@@ -612,7 +613,7 @@ export class KeyedLowering {
 	): {
 		readonly item: FromSource
 		readonly alias: string
-		readonly named: ReadonlyArray<{ readonly name: string; readonly column: string }>
+		readonly named: ReadonlyArray<{ readonly name: FieldName; readonly column: string }>
 	} {
 		const origin = { kind: "node", node: node.id } as const
 		const known = scope.keySets.get(keys)
@@ -683,7 +684,7 @@ export class KeyedLowering {
 	/** A key set's one source's rows (#keySetCte), each key once: as they are where they prove its keys (#sourceKeys). */
 	#oneSourceRows(
 		source: ShareKeySource,
-		columns: NonEmptyReadonlyArray<string>,
+		columns: NonEmptyReadonlyArray<FieldName>,
 		scope: KeyScope
 	): SetCore {
 		const rows = this.#sourceRows(source, columns, scope)
@@ -696,7 +697,7 @@ export class KeyedLowering {
 	 */
 	#unionRows(
 		sources: NonEmptyReadonlyArray<ShareKeySource>,
-		columns: NonEmptyReadonlyArray<string>,
+		columns: NonEmptyReadonlyArray<FieldName>,
 		scope: KeyScope,
 		origin: NameOrigin
 	): SetCore {
@@ -727,7 +728,7 @@ export class KeyedLowering {
 	 * one row. None where an atom stays unidentified, whose rows may meet one key more than once. A key set is evaluated
 	 * once (`atStatement`), so the key holds of all its rows.
 	 */
-	#sourceKeys(source: ShareKeySource, columns: NonEmptyReadonlyArray<string>): KeySetProof {
+	#sourceKeys(source: ShareKeySource, columns: NonEmptyReadonlyArray<FieldName>): KeySetProof {
 		const known = new Set([...source.keys.map((k) => k.slot), ...source.fixed.map((f) => f.slot)])
 		const pending = new Set(atomsOf(source))
 		const justs: Array<Justification> = []
@@ -792,7 +793,7 @@ export class KeyedLowering {
 	 */
 	#sourceRows(
 		source: ShareKeySource,
-		columns: NonEmptyReadonlyArray<string>,
+		columns: NonEmptyReadonlyArray<FieldName>,
 		scope: KeyScope
 	): SourceRows {
 		const cx = scope.statement
@@ -809,8 +810,8 @@ export class KeyedLowering {
 		 */
 		const bindAll = (
 			atom: KeyAtom,
-			column: (name: string) => Expr | undefined,
-			type: (name: string) => ScalarType,
+			column: (name: FieldName) => Expr | undefined,
+			type: (name: FieldName) => ScalarType,
 			inside: ReadonlySet<string>
 		): void => {
 			for (const b of atom.bindings) {
@@ -832,7 +833,7 @@ export class KeyedLowering {
 				case "read":
 				case "outer": {
 					const r = cx.source(atom.node, emptyEnv)
-					const type = (name: string): ScalarType => columnType(atom.node.heading, name)
+					const type = (name: FieldName): ScalarType => columnType(atom.node.heading, name)
 					from.push(r.item)
 					if (atom.kind === "read") {
 						for (const c of atom.constants) {
@@ -879,7 +880,7 @@ export class KeyedLowering {
 		}
 		for (const atom of source.steps) {
 			const node = atom.node
-			const type = (name: string): ScalarType => columnType(node.heading, name)
+			const type = (name: FieldName): ScalarType => columnType(node.heading, name)
 			const at = lookups(atom)
 			const inside: ReadonlySet<string> = new Set(atSlot.keys())
 			if (node.kind === "Step") {

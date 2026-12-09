@@ -99,7 +99,7 @@ const basisOf = (
 	info: RelationInfo,
 	lawColumns: ReadonlyArray<NativeOf<"LawColumn">>
 ): GenerationBasis => {
-	const fields = new Map(info.fields.map((f) => [f.name, f] as const))
+	const fields = new Map<string, LawField>(info.fields.map((f) => [f.name, f] as const))
 	const drawn = new Set<string>(
 		lawColumns.flatMap((c): ReadonlyArray<string> => (c.value.kind === "drawn" ? [c.column] : []))
 	)

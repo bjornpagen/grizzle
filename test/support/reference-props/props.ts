@@ -17,6 +17,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -152,7 +153,7 @@ import { onlyPairsOf, pairsOf } from "#test/support/reference-props/join-conditi
 type Fixed =
 	| { readonly kind: "literal"; readonly literal: TypedLiteral; readonly key: EqualityKey }
 	| { readonly kind: "param"; readonly param: ParamId }
-	| { readonly kind: "outer"; readonly node: NodeId; readonly column: string }
+	| { readonly kind: "outer"; readonly node: NodeId; readonly column: FieldName }
 	| { readonly kind: "expr" }
 
 /**
@@ -163,22 +164,22 @@ type Fixed =
 interface Provenance {
 	readonly scan: OccurrenceId
 	readonly source: RowSource
-	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<string>>
-	readonly field: string
+	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<FieldName>>
+	readonly field: FieldName
 }
 
 /** The declared keys an ordinary relation's Base is keyed by, its primary key first; none of a view's or a world's. */
 const declaredKeysOf = (base: {
-	readonly primaryKey: NonEmptyReadonlyArray<string>
-	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<string>>
+	readonly primaryKey: NonEmptyReadonlyArray<FieldName>
+	readonly keys: ReadonlyArray<NonEmptyReadonlyArray<FieldName>>
 	readonly relationKind: string
-}): ReadonlyArray<NonEmptyReadonlyArray<string>> =>
+}): ReadonlyArray<NonEmptyReadonlyArray<FieldName>> =>
 	base.relationKind === "relation" ? [base.primaryKey, ...base.keys] : []
 
 /** The literal constants of an occurrence, each field it fixes to a literal with that literal. */
 const literalConstants = (
-	constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
-): ReadonlyArray<{ readonly field: string; readonly literal: TypedLiteral }> =>
+	constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
+): ReadonlyArray<{ readonly field: FieldName; readonly literal: TypedLiteral }> =>
 	constants.flatMap((c) =>
 		c.expr.kind === "literal" ? [{ field: c.column, literal: c.expr.value }] : []
 	)
@@ -244,7 +245,7 @@ interface Props {
 	 * the node: what a name an input gives one of its columns must name to name one of the node's values (nameAt).
 	 */
 	readonly outer: OuterRefs
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 	/**
 	 * The dependencies the node states over its attributes, its own and those it carries from its inputs, interned
 	 * (logical/closure.ts Rows): its attributes are its heading's columns, then the attributes of its rows it does not
@@ -270,14 +271,14 @@ interface Props {
 	 * Each column's class of the columns equal to it in every row, each determining the others: in heading order, its
 	 * first the class's representative, which a key states. The partition of `forest`.
 	 */
-	readonly classes: ReadonlyMap<string, NonEmptyReadonlyArray<string>>
+	readonly classes: ReadonlyMap<FieldName, NonEmptyReadonlyArray<FieldName>>
 	/**
 	 * The classes as a labelled forest, each class a tree: every column but a root with the edge to its parent, the
 	 * witness that each determines the other (Edge). Two columns are equal by the path between them (pathOf).
 	 */
-	readonly forest: ReadonlyMap<string, Edge>
+	readonly forest: ReadonlyMap<FieldName, Edge>
 	/** The proof that `columns` is a key, when the node's dependencies prove one. */
-	readonly prove: (columns: ReadonlyArray<string>) => KeyProof | undefined
+	readonly prove: (columns: ReadonlyArray<FieldName>) => KeyProof | undefined
 	/**
 	 * The proof that the whole heading is a key of a node whose rows are of one heading group, a set of them; a node of
 	 * several heading groups (`discriminant`) has none.
@@ -300,7 +301,7 @@ interface Props {
 	 * column computed, aggregated, constant, ranked or bound by no scan, and none for a name outside the heading, which no
 	 * stored fact of the node gives.
 	 */
-	readonly provenance: ReadonlyMap<string, ReadonlyArray<Provenance>>
+	readonly provenance: ReadonlyMap<FieldName, ReadonlyArray<Provenance>>
 	readonly context: EvidenceContext
 	/**
 	 * The discriminant of the heading groups this node's rows are of, when they are of several: a heterogeneous union,
@@ -308,7 +309,7 @@ interface Props {
 	 * rows of one group may agree on all of them: the heading is no key, and a set of columns is one only when it
 	 * determines a proved key. Empty for one heading group.
 	 */
-	readonly discriminant: ReadonlyArray<string>
+	readonly discriminant: ReadonlyArray<FieldName>
 	/**
 	 * Each heading group of the rows of a node of several (`discriminant`), in group order, its rows as one relation
 	 * (GroupView): none for one heading group. Every node that keeps a subset of its rows carries them, as it carries its
@@ -320,7 +321,7 @@ interface Props {
 	 * value a step fixes it to (fixedNames): one value wherever the node has a row, so each names it, whatever order the
 	 * steps are stated in; none for a column only a computation fixes.
 	 */
-	readonly fixed: ReadonlyMap<string, ReadonlyArray<NamedValue>>
+	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
 	/**
 	 * What nothing determines at the node: the closure of the empty start, each column with the step that reached it and
 	 * the value it was named by (closureOf). `fixed` is read off it, and a parent that closes the node's determinants
@@ -338,7 +339,7 @@ interface Props {
 interface GroupView {
 	readonly node: RelNode
 	readonly keys: ReadonlyArray<KeyProof>
-	readonly fixed: ReadonlyArray<string>
+	readonly fixed: ReadonlyArray<FieldName>
 	readonly distinct: Distinctness
 }
 
@@ -363,8 +364,8 @@ type PropsReading = NodeOver<ValueRefs<Props>>
 interface PropsView {
 	readonly node: RelNode
 	readonly reading: ViewReading
-	readonly provenance: ReadonlyMap<string, ReadonlyArray<Provenance>>
-	readonly fixed: ReadonlyMap<string, ReadonlyArray<NamedValue>>
+	readonly provenance: ReadonlyMap<FieldName, ReadonlyArray<Provenance>>
+	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
 }
 
 /** A node with each input replaced by that input's view (PropsView). */
@@ -373,7 +374,7 @@ type ViewReading = NodeOver<ValueRefs<PropsView>>
 /** What a node's steps read of an input: the input, and the names it fixes its columns to (fixedNames). */
 interface Fixes {
 	readonly node: RelNode
-	readonly fixed: ReadonlyMap<string, ReadonlyArray<NamedValue>>
+	readonly fixed: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
 }
 
 /** A node with each input replaced by what its steps read of it (Fixes). */
@@ -388,7 +389,7 @@ type ReadingOf<K extends RelNode["kind"]> = KindOver<K, ValueRefs<Props>>
 /** The stored facts a column of the node was read from (Props.provenance): none for a column it holds none for. */
 const provenanceOf = (
 	props: Pick<Props, "provenance">,
-	column: string
+	column: FieldName
 ): ReadonlyArray<Provenance> => props.provenance.get(column) ?? noFacts
 
 /** The facts of a column read from no stored fact, one list every such column shares. */
@@ -399,10 +400,10 @@ const noFacts: ReadonlyArray<Provenance> = Object.freeze([])
  * fact, so a column read from none, and any other name, has none.
  */
 const provenanceOver = (
-	columns: ReadonlyArray<string>,
-	of: (column: string) => ReadonlyArray<Provenance>
-): ReadonlyMap<string, ReadonlyArray<Provenance>> => {
-	const read = new Map<string, ReadonlyArray<Provenance>>()
+	columns: ReadonlyArray<FieldName>,
+	of: (column: FieldName) => ReadonlyArray<Provenance>
+): ReadonlyMap<FieldName, ReadonlyArray<Provenance>> => {
+	const read = new Map<FieldName, ReadonlyArray<Provenance>>()
 	for (const c of columns) {
 		const facts = of(c)
 		if (facts.length > 0) {
@@ -416,7 +417,7 @@ const provenanceOver = (
 const noProvenance = (): ReadonlyArray<Provenance> => noFacts
 
 /** The provenance of a node no column of which is read from a stored fact, one every such node shares. */
-const noneRead: ReadonlyMap<string, ReadonlyArray<Provenance>> = new Map()
+const noneRead: ReadonlyMap<FieldName, ReadonlyArray<Provenance>> = new Map()
 
 interface PropsEnv {
 	/** The scope of a node (ir/dag.ts nodeScopes): the columns of other nodes a lateral source reads. */
@@ -498,14 +499,14 @@ const valueAt = (e: ScalarExpr, locals: ReadonlySet<NodeId>): ValueAt => {
  * Such an expression reads its input alone, since outer values enter a node only through the scope expressions of a
  * region or a take (ir/dag.ts nodeScopes), so every column it names is one of its input's.
  */
-const copiedColumn = (e: ScalarExpr): string | undefined => {
+const copiedColumn = (e: ScalarExpr): FieldName | undefined => {
 	const u = comparedValue(e)
 	return u.kind === "column" ? u.column.name : undefined
 }
 
 /** The columns of `node` an expression reads, in first-visit order of its closure (expr.ts exprClosure). */
-const readColumns = (e: ScalarExpr, node: NodeId): ReadonlyArray<string> => {
-	const out = new Set<string>()
+const readColumns = (e: ScalarExpr, node: NodeId): ReadonlyArray<FieldName> => {
+	const out = new Set<FieldName>()
 	for (const at of exprClosure([e])) {
 		if (at.kind === "column" && at.column.node === node) {
 			out.add(at.column.name)
@@ -516,7 +517,7 @@ const readColumns = (e: ScalarExpr, node: NodeId): ReadonlyArray<string> => {
 
 interface NodeColumn {
 	readonly node: NodeId
-	readonly column: string
+	readonly column: FieldName
 }
 
 /** The column references an expression's closure makes to `locals`, in first-visit order (expr.ts exprClosure). */
@@ -581,7 +582,7 @@ interface Table {
 	readonly reading: StepsReading
 	readonly attachment: NodeOf<"Attach"> | undefined
 	readonly outer: OuterRefs
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 	readonly stated: Rows
 	/** Where each row's step reads the value it fixes each of its targets to, in the row's target order (sourcesOf). */
 	readonly sources: StepSources
@@ -643,7 +644,7 @@ const reachedFrom = (input: Props, start: Bits): Closure<FixedName> =>
 	isEmpty(start) ? input.nothing : closureOf(input, start)
 
 /** The positions of the attributes `names` names at a node, in their order: none for a name the node lacks. */
-const positionsOf = (attributes: Attributes, names: Iterable<string>): ReadonlyArray<number> => {
+const positionsOf = (attributes: Attributes, names: Iterable<FieldName>): ReadonlyArray<number> => {
 	const out: Array<number> = []
 	for (const n of names) {
 		const p = attributes.at.get(n)
@@ -655,10 +656,10 @@ const positionsOf = (attributes: Attributes, names: Iterable<string>): ReadonlyA
 }
 
 /** The columns of a node fixed per evaluation: what nothing determines. */
-const fixedColumns = (props: Props): ReadonlyArray<string> => [...props.fixed.keys()]
+const fixedColumns = (props: Props): ReadonlyArray<FieldName> => [...props.fixed.keys()]
 
 /** Every name of the value a fixed column holds per evaluation, undefined when the column is not fixed (Props.fixed). */
-const fixedNames = (props: Fixes, column: string): ReadonlyArray<NamedValue> | undefined =>
+const fixedNames = (props: Fixes, column: FieldName): ReadonlyArray<NamedValue> | undefined =>
 	props.fixed.get(column)
 
 /**
@@ -679,7 +680,7 @@ const nameAt = (props: Pick<Table, "outer">, name: FixedName): FixedName | undef
 const firstNameAt = (
 	props: Pick<Table, "outer">,
 	input: Fixes,
-	column: string
+	column: FieldName
 ): FixedName | undefined => {
 	const first = input.fixed.get(column)?.[0]?.name
 	return first === undefined ? undefined : nameAt(props, first)
@@ -689,7 +690,7 @@ const firstNameAt = (
 const namesAt = (
 	props: Pick<Table, "outer">,
 	input: Fixes,
-	column: string
+	column: FieldName
 ): ReadonlyArray<NamedValue> =>
 	(fixedNames(input, column) ?? []).filter((v) => nameAt(props, v.name) !== undefined)
 
@@ -706,7 +707,7 @@ const namesAt = (
 const fixedOver = (
 	props: Table,
 	reached: Closure<FixedName>
-): ReadonlyMap<string, ReadonlyArray<NamedValue>> => new FixedNames(props, reached).names
+): ReadonlyMap<FieldName, ReadonlyArray<NamedValue>> => new FixedNames(props, reached).names
 
 /**
  * The names a step offers the column it fixes (`Fixing`), as data: its own value's name, if it names one; the names of
@@ -773,7 +774,7 @@ class HeldNames {
  * name's own, and then the step that gives it.
  */
 class Fixing {
-	readonly column: string
+	readonly column: FieldName
 	/** The names `column` holds so far, which the step's offers are added to. */
 	readonly held: HeldNames
 	readonly #reached: Closure<FixedName>
@@ -787,7 +788,7 @@ class Fixing {
 	#determinants: { readonly steps: ReadonlyArray<Dependency>; readonly reach: boolean } | undefined
 
 	constructor(
-		column: string,
+		column: FieldName,
 		held: HeldNames,
 		reached: Closure<FixedName>,
 		row: Row,
@@ -886,9 +887,9 @@ const fixingOf = (
 	props: Table,
 	reached: Closure<FixedName>,
 	row: Row,
-	column: string,
+	column: FieldName,
 	held: HeldNames,
-	namesOf: (column: string) => ReadonlyArray<NamedValue>,
+	namesOf: (column: FieldName) => ReadonlyArray<NamedValue>,
 	source: StepSource
 ): Fixing => {
 	const offers = (o: Offers): Fixing => new Fixing(column, held, reached, row, o)
@@ -918,7 +919,7 @@ const fixingOf = (
  * offer gave, in the same order, where each round worked out every step's source and made every offer again.
  */
 class FixedNames {
-	readonly names: ReadonlyMap<string, ReadonlyArray<NamedValue>>
+	readonly names: ReadonlyMap<FieldName, ReadonlyArray<NamedValue>>
 	/** The rounds it ran, the last adding no name. */
 	readonly rounds: number
 	/** The offers it made, each once. */
@@ -927,11 +928,11 @@ class FixedNames {
 	readonly offered: number
 
 	constructor(props: Table, reached: Closure<FixedName>) {
-		const names = new Map<string, HeldNames>()
+		const names = new Map<FieldName, HeldNames>()
 		for (const p of reached.sequence) {
 			names.set(attributeAt(props.stated.attributes, p), new HeldNames())
 		}
-		const namesOf = (c: string): ReadonlyArray<NamedValue> => names.get(c)?.list ?? []
+		const namesOf = (c: FieldName): ReadonlyArray<NamedValue> => names.get(c)?.list ?? []
 		/** Each row's steps, at the row's index: the row that reached a named column gives it its first name. */
 		const byRow = new Map<number, ReadonlyArray<Fixing>>()
 		for (const [i, { row, targets }] of props.sources.entries()) {
@@ -987,11 +988,11 @@ class FixedNames {
  */
 type StepSource =
 	| { readonly kind: "own"; readonly name: FixedName | undefined }
-	| { readonly kind: "column"; readonly column: string }
+	| { readonly kind: "column"; readonly column: FieldName }
 	| {
 			readonly kind: "input"
 			readonly input: Fixes
-			readonly column: string
+			readonly column: FieldName
 			readonly over: (derivation: Implication) => Dependency
 	  }
 	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<Fixes> }
@@ -1004,7 +1005,7 @@ type StepSources = ReadonlyArray<{
 	readonly row: Row
 	readonly targets: ReadonlyArray<{
 		readonly at: number
-		readonly column: string
+		readonly column: FieldName
 		readonly source: StepSource
 	}>
 }>
@@ -1087,11 +1088,11 @@ const carriers = {
 interface OccurrenceIndex {
 	readonly occurrence: StepsReadingOf<"MatchRegion">["occurrences"][number]
 	readonly bindings: ReadonlyMap<
-		string,
+		FieldName,
 		StepsReadingOf<"MatchRegion">["occurrences"][number]["bindings"][number]
 	>
 	readonly constants: ReadonlyMap<
-		string,
+		FieldName,
 		StepsReadingOf<"MatchRegion">["occurrences"][number]["constants"][number]
 	>
 }
@@ -1105,7 +1106,7 @@ type ReadingIndex =
 	| {
 			readonly kind: "projection"
 			readonly node: StepsReadingOf<"ProjectSet">
-			readonly outputs: ReadonlyMap<string, StepsReadingOf<"ProjectSet">["out"][number]>
+			readonly outputs: ReadonlyMap<FieldName, StepsReadingOf<"ProjectSet">["out"][number]>
 	  }
 	| {
 			readonly kind: "region"
@@ -1156,7 +1157,7 @@ const stepSource = (
 	props: Steps,
 	index: ReadingIndex,
 	d: Dependency,
-	column: string
+	column: FieldName
 ): StepSource => {
 	const node = props.reading
 	const rule = d.rule
@@ -1276,7 +1277,7 @@ const stepSource = (
  */
 const commonNames = (
 	arms: NonEmptyReadonlyArray<Fixes>,
-	column: string
+	column: FieldName
 ): ReadonlyArray<{ readonly name: FixedName; readonly arms: NonEmptyReadonlyArray<Implication> }> =>
 	(fixedNames(arms[0], column) ?? [])
 		.flatMap((v) => {
@@ -1295,7 +1296,11 @@ const commonNames = (
  * the first name its arms share, as its derivations do; an equality reads the name its other column holds when the
  * closure names one (a copy), none for a column the node lacks.
  */
-const nameSourceOf = (props: Steps, source: StepSource, column: string): NameSource<FixedName> => {
+const nameSourceOf = (
+	props: Steps,
+	source: StepSource,
+	column: FieldName
+): NameSource<FixedName> => {
 	const value = (name: FixedName | undefined): NameSource<FixedName> =>
 		name === undefined ? namesNone : { kind: "value", value: name }
 	switch (source.kind) {
@@ -1335,7 +1340,7 @@ const sourcesOf = (props: Steps): StepSources => {
 }
 
 /** The value a fixed column holds by the witness that fixed it at the node `props` are of, a witness of the node's own. */
-const fixedWitnessValue = (props: Steps, witness: FixedWitness, column: string): ValueAt => {
+const fixedWitnessValue = (props: Steps, witness: FixedWitness, column: FieldName): ValueAt => {
 	const node = props.reading
 	switch (witness.kind) {
 		case "conjunct": {
@@ -1445,15 +1450,15 @@ type EqualBy = "equalities" | "determination"
  * `back` `a` from `b`.
  */
 interface Equality {
-	readonly a: string
-	readonly b: string
+	readonly a: FieldName
+	readonly b: FieldName
 	readonly by: EqualBy
 	readonly there: Dependency
 	readonly back: Dependency
 }
 
 /** Two columns equal by an equal dependency each way, which the node states. */
-const statedEquality = (a: string, b: string, witness: EqualWitness): Equality => ({
+const statedEquality = (a: FieldName, b: FieldName, witness: EqualWitness): Equality => ({
 	a,
 	b,
 	by: "equalities",
@@ -1463,7 +1468,7 @@ const statedEquality = (a: string, b: string, witness: EqualWitness): Equality =
 
 /** A column's edge to its parent in its class's tree: the column determines its parent by `up`, the parent it by `down`. */
 interface Edge {
-	readonly parent: string
+	readonly parent: FieldName
 	readonly by: EqualBy
 	readonly up: Dependency
 	readonly down: Dependency
@@ -1480,10 +1485,10 @@ interface EqualPath {
 
 /** A column's edges up to its class's root, each with the column below it. */
 const climb = (
-	forest: ReadonlyMap<string, Edge>,
-	column: string
-): ReadonlyArray<readonly [string, Edge]> => {
-	const out: Array<readonly [string, Edge]> = []
+	forest: ReadonlyMap<FieldName, Edge>,
+	column: FieldName
+): ReadonlyArray<readonly [FieldName, Edge]> => {
+	const out: Array<readonly [FieldName, Edge]> = []
 	let at = column
 	let edge = forest.get(at)
 	while (edge !== undefined) {
@@ -1495,7 +1500,7 @@ const climb = (
 }
 
 /** The root of a column's class's tree. */
-const rootIn = (forest: ReadonlyMap<string, Edge>, column: string): string => {
+const rootIn = (forest: ReadonlyMap<FieldName, Edge>, column: FieldName): FieldName => {
 	let at = column
 	for (let edge = forest.get(at); edge !== undefined; edge = forest.get(at)) {
 		at = edge.parent
@@ -1507,10 +1512,14 @@ const rootIn = (forest: ReadonlyMap<string, Edge>, column: string): string => {
  * The path from `a` to `b` at a node (Props.forest): up from `a` to the lowest column it shares with `b`'s way up, then
  * down to `b`. Undefined when they are of different classes.
  */
-const pathOf = (props: Pick<Props, "forest">, a: string, b: string): EqualPath | undefined => {
+const pathOf = (
+	props: Pick<Props, "forest">,
+	a: FieldName,
+	b: FieldName
+): EqualPath | undefined => {
 	const upA = climb(props.forest, a)
 	const upB = climb(props.forest, b)
-	const above = (start: string, edges: ReadonlyArray<readonly [string, Edge]>) => [
+	const above = (start: FieldName, edges: ReadonlyArray<readonly [FieldName, Edge]>) => [
 		start,
 		...edges.map(([, e]) => e.parent)
 	]
@@ -1537,13 +1546,13 @@ const pathOf = (props: Pick<Props, "forest">, a: string, b: string): EqualPath |
 }
 
 /** The derivation that `b` equals `a` in every row of a node by equalities alone, when its forest joins them so. */
-const equalPath = (props: Props, a: string, b: string): Implication | undefined => {
+const equalPath = (props: Props, a: FieldName, b: FieldName): Implication | undefined => {
 	const path = pathOf(props, a, b)
 	return path?.by === "equalities" ? path.derivation : undefined
 }
 
 /** A column equal to itself, by no step. */
-const sameColumn = (column: string): EqualPath => ({
+const sameColumn = (column: FieldName): EqualPath => ({
 	by: "equalities",
 	derivation: implication([column], [])
 })
@@ -1555,8 +1564,8 @@ const sameColumn = (column: string): EqualPath => ({
  */
 const inputEqualities = (
 	input: Props,
-	kept: (column: string) => boolean,
-	step: (from: string, to: string, path: Implication) => Dependency,
+	kept: (column: FieldName) => boolean,
+	step: (from: FieldName, to: FieldName, path: Implication) => Dependency,
 	carriedBy: (path: EqualBy) => EqualBy
 ): ReadonlyArray<Equality> => {
 	const out: Array<Equality> = []
@@ -1582,7 +1591,10 @@ const inputEqualities = (
 }
 
 /** The equalities of an input whose rows a node keeps, among the columns it keeps under their own names. */
-const keptEqualities = (input: Props, kept: (column: string) => boolean): ReadonlyArray<Equality> =>
+const keptEqualities = (
+	input: Props,
+	kept: (column: FieldName) => boolean
+): ReadonlyArray<Equality> =>
 	inputEqualities(
 		input,
 		kept,
@@ -1598,7 +1610,7 @@ const keptEqualities = (input: Props, kept: (column: string) => boolean): Readon
  */
 const carried = (
 	input: Props,
-	nameOf: (attribute: string) => string,
+	nameOf: (attribute: FieldName) => FieldName,
 	rule: (from: KeySet, to: KeySet, input: Implication) => Dependency
 ): ReadonlyArray<Dependency> =>
 	determinantsOf(input).flatMap((d) => {
@@ -1621,11 +1633,11 @@ const carried = (
  * right side reaches, each right column at the left columns paired with it, by the right side's derivation.
  */
 const pairedDependencies = (
-	on: ReadonlyArray<{ readonly left: string; readonly right: string }>,
+	on: ReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }>,
 	right: Props
 ): ReadonlyArray<Dependency> => {
 	const attributes = right.stated.attributes
-	const leftOf = (column: string): ReadonlyArray<string> =>
+	const leftOf = (column: FieldName): ReadonlyArray<FieldName> =>
 		on.flatMap((p) => (p.right === column ? [p.left] : []))
 	return determinantsOf(right).flatMap((d) => {
 		const paired = d.columns.flatMap((c) => leftOf(c).slice(0, 1))
@@ -1650,7 +1662,7 @@ const pairedDependencies = (
  * first pairs that equate them.
  */
 const pairedEqualities = (
-	on: ReadonlyArray<{ readonly left: string; readonly right: string }>,
+	on: ReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }>,
 	right: Props
 ): ReadonlyArray<Equality> => {
 	const out: Array<Equality> = []
@@ -1679,21 +1691,24 @@ const pairedEqualities = (
 }
 
 /** The name every attribute of an input keeps at a node keeping its rows under the input's own names. */
-const sameName = (attribute: string): string => attribute
+const sameName = (attribute: FieldName): FieldName => attribute
 
 /**
  * The name a node that delivers some of its input's columns under their names gives each input attribute: a delivered
  * column its own, any other column a hidden attribute of the input's label, a hidden attribute its own.
  */
 const hiddenUnless =
-	(input: Props, delivered: (column: string) => boolean) =>
-	(attribute: string): string =>
+	(input: Props, delivered: (column: FieldName) => boolean) =>
+	(attribute: FieldName): FieldName =>
 		delivered(attribute) || isHidden(attribute)
 			? attribute
 			: hiddenAttribute(input.node.id, attribute)
 
 /** The hidden attributes of a node naming its input's attributes by `nameOf`: those it does not deliver. */
-const hiddenOf = (input: Props, nameOf: (attribute: string) => string): ReadonlyArray<string> =>
+const hiddenOf = (
+	input: Props,
+	nameOf: (attribute: FieldName) => FieldName
+): ReadonlyArray<FieldName> =>
 	attributesOf(input)
 		.names.map(nameOf)
 		.filter((a) => isHidden(a))
@@ -1702,9 +1717,9 @@ const hiddenOf = (input: Props, nameOf: (attribute: string) => string): Readonly
 interface Rest {
 	/** Exactly one row, when the node's input is one and its rule keeps it: a closed fact, a group over one row. */
 	readonly exactlyOne: boolean
-	readonly provenance: (column: string) => ReadonlyArray<Provenance>
+	readonly provenance: (column: FieldName) => ReadonlyArray<Provenance>
 	readonly context: EvidenceContext
-	readonly discriminant: ReadonlyArray<string>
+	readonly discriminant: ReadonlyArray<FieldName>
 	/**
 	 * The keys the node's rows of several heading groups are told apart by (a kept input's): none for one heading group,
 	 * whose rows are distinct tuples of its heading.
@@ -1730,13 +1745,13 @@ interface Rest {
  * a path of them (pathOf), as a union's equal columns read in every arm.
  */
 const forestOf = (
-	columns: ReadonlyArray<string>,
+	columns: ReadonlyArray<FieldName>,
 	equal: ReadonlyArray<Equality>
-): ReadonlyMap<string, Edge> => {
+): ReadonlyMap<FieldName, Edge> => {
 	const heading = new Set(columns)
-	const forest = new Map<string, Edge>()
+	const forest = new Map<FieldName, Edge>()
 	/** Re-roots a column's tree at it: each edge on its way up reversed. */
-	const evert = (column: string): void => {
+	const evert = (column: FieldName): void => {
 		let below = column
 		let edge = forest.get(column)
 		forest.delete(column)
@@ -1761,16 +1776,16 @@ const forestOf = (
 
 /** A forest's classes: each in heading order, its first column its representative, every column of the heading in one. */
 const classesIn = (
-	columns: ReadonlyArray<string>,
-	forest: ReadonlyMap<string, Edge>
-): ReadonlyMap<string, NonEmptyReadonlyArray<string>> => {
-	const byRoot = new Map<string, [string, ...Array<string>]>()
-	const out = new Map<string, NonEmptyReadonlyArray<string>>()
+	columns: ReadonlyArray<FieldName>,
+	forest: ReadonlyMap<FieldName, Edge>
+): ReadonlyMap<FieldName, NonEmptyReadonlyArray<FieldName>> => {
+	const byRoot = new Map<FieldName, [FieldName, ...Array<FieldName>]>()
+	const out = new Map<FieldName, NonEmptyReadonlyArray<FieldName>>()
 	for (const c of columns) {
 		const root = rootIn(forest, c)
 		const members = byRoot.get(root)
 		if (members === undefined) {
-			const started: [string, ...Array<string>] = [c]
+			const started: [FieldName, ...Array<FieldName>] = [c]
 			byRoot.set(root, started)
 			out.set(c, started)
 		} else {
@@ -1853,7 +1868,7 @@ const oneValuePerRow =
 	}
 
 /** Each column that is a field of one fact, with the sets of columns that hold that fact's key (Props factFields). */
-type FactFields = ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>
+type FactFields = ReadonlyMap<FieldName, ReadonlyArray<ReadonlyArray<FieldName>>>
 
 const noFactFields: FactFields = new Map()
 
@@ -1862,9 +1877,9 @@ const readsNoColumn = (e: ScalarExpr): boolean => e.deps.nodes.length === 0
 
 /** `fields` with `key` added among column `column`'s keys, a key it already holds once. */
 const addFactKey = (
-	fields: Map<string, Array<ReadonlyArray<string>>>,
-	column: string,
-	key: ReadonlyArray<string>
+	fields: Map<FieldName, Array<ReadonlyArray<FieldName>>>,
+	column: FieldName,
+	key: ReadonlyArray<FieldName>
 ): void => {
 	const keys = fields.get(column) ?? []
 	if (!keys.some((k) => sameOrder(k, key))) {
@@ -1874,12 +1889,12 @@ const addFactKey = (
 }
 
 /** The fact fields of a node keeping some of `input`'s rows (or all) under the input's names: those among `columns`. */
-const keptFactFields = (input: FactFields, columns: ReadonlyArray<string>): FactFields => {
+const keptFactFields = (input: FactFields, columns: ReadonlyArray<FieldName>): FactFields => {
 	if (input.size === 0) {
 		return noFactFields
 	}
 	const held = new Set(columns)
-	const out = new Map<string, Array<ReadonlyArray<string>>>()
+	const out = new Map<FieldName, Array<ReadonlyArray<FieldName>>>()
 	for (const [column, keys] of input) {
 		if (!held.has(column)) {
 			continue
@@ -1912,18 +1927,18 @@ const factFieldsOf = (node: RelNode, reading: PropsReading): FactFields => {
 			return new Map(all.map((c) => [c, [[]]] as const))
 		case "MatchRegion": {
 			const heading = new Set(all)
-			const out = new Map<string, Array<ReadonlyArray<string>>>()
+			const out = new Map<FieldName, Array<ReadonlyArray<FieldName>>>()
 			for (const o of reading.occurrences) {
 				const fixed = new Set(o.constants.flatMap((k) => (readsNoColumn(k.expr) ? [k.column] : [])))
-				const varOf = new Map<string, string>()
+				const varOf = new Map<FieldName, FieldName>()
 				for (const b of o.bindings) {
 					if (!varOf.has(b.column)) {
 						varOf.set(b.column, b.var.name)
 					}
 				}
 				/** A key of the source's, read here: the variables bound to its columns no literal or parameter fixes. */
-				const keyHere = (key: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
-					const vars: Array<string> = []
+				const keyHere = (key: ReadonlyArray<FieldName>): ReadonlyArray<FieldName> | undefined => {
+					const vars: Array<FieldName> = []
 					for (const c of key) {
 						if (fixed.has(c)) {
 							continue
@@ -1967,14 +1982,14 @@ const factFieldsOf = (node: RelNode, reading: PropsReading): FactFields => {
 				return noFactFields
 			}
 			const input = reading.input.factFields
-			const copyOf = new Map<string, string>()
+			const copyOf = new Map<FieldName, FieldName>()
 			for (const o of node.out) {
 				const column = copiedColumn(o.expr)
 				if (column !== undefined && !copyOf.has(column)) {
 					copyOf.set(column, o.name)
 				}
 			}
-			const out = new Map<string, Array<ReadonlyArray<string>>>()
+			const out = new Map<FieldName, Array<ReadonlyArray<FieldName>>>()
 			for (const o of node.out) {
 				const column = copiedColumn(o.expr)
 				for (const key of column === undefined ? [] : (input.get(column) ?? [])) {
@@ -2154,10 +2169,10 @@ const viewsOf = (reading: PropsReading): ViewReading =>
 const keysOf = (
 	steps: Steps,
 	rest: Rest,
-	classes: ReadonlyMap<string, NonEmptyReadonlyArray<string>>,
+	classes: ReadonlyMap<FieldName, NonEmptyReadonlyArray<FieldName>>,
 	reachOf: (key: Bits) => Reach | undefined,
 	proofOf: (key: KeySet, reach: Reach) => KeyProof,
-	membersOf: (cs: ReadonlyArray<string>) => ReadonlyArray<KeyMember>
+	membersOf: (cs: ReadonlyArray<FieldName>) => ReadonlyArray<KeyMember>
 ): ReadonlyArray<KeyProof> => {
 	const attributes = attributesOf(steps)
 	const heading = attributes.heading
@@ -2435,7 +2450,7 @@ const liveTable = (
 	}
 	const live = dependencies.filter(fires)
 	const read = new Set(live.flatMap((d) => d.from))
-	const reachers = (h: string): string =>
+	const reachers = (h: FieldName): string =>
 		live.flatMap((d, i) => (d.to.includes(h) ? [i] : [])).join(" ")
 	const kept = new Set<string>()
 	return {
@@ -2485,7 +2500,7 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	 * Each other column of the classes of `cs`, in heading order, with its path to the column it stands for. A hidden
 	 * attribute is of no class.
 	 */
-	const membersOf = (cs: ReadonlyArray<string>): ReadonlyArray<KeyMember> => {
+	const membersOf = (cs: ReadonlyArray<FieldName>): ReadonlyArray<KeyMember> => {
 		const held = new Set(cs)
 		return cs.flatMap((k) =>
 			(classes.get(k) ?? []).flatMap((m) => {
@@ -2523,7 +2538,7 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 				)
 	/** Rows told apart as a set's members alone, two of which may be natively equal, have no key (Distinctness). */
 	const keyed = subject.distinct === "native"
-	const prove = (cs: ReadonlyArray<string>): KeyProof | undefined => {
+	const prove = (cs: ReadonlyArray<FieldName>): KeyProof | undefined => {
 		const key = intersect(bitsOf(attributes, cs), heading)
 		const reach = keyed ? reachOf(key) : undefined
 		return reach === undefined ? undefined : proofOf(attributeNames(attributes, key), reach)
@@ -2716,7 +2731,7 @@ const leafProps = (
 	subject: Subject,
 	anchor: object,
 	text: string,
-	provenance: ReadonlyMap<string, ReadonlyArray<Provenance>>,
+	provenance: ReadonlyMap<FieldName, ReadonlyArray<Provenance>>,
 	compute: () => Props
 ): Props => {
 	const byText = leaves.get(anchor) ?? new Map<string, Props>()
@@ -2760,7 +2775,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 	 */
 	const oneGroup = (
 		rest: Omit<Rest, "discriminant" | "inner" | "groups" | "attributes">,
-		hidden: ReadonlyArray<string>
+		hidden: ReadonlyArray<FieldName>
 	): Rest => ({
 		...rest,
 		discriminant: [],
@@ -2831,7 +2846,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			const equal: Array<Equality> = []
 			/** Each class's first column so far, with its type and its values' identities fact by fact. */
 			const firsts: Array<{
-				readonly column: string
+				readonly column: FieldName
 				readonly type: ScalarType
 				readonly values: ReadonlyArray<string>
 			}> = []
@@ -2999,7 +3014,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			 * row the semi-join keeps agrees there with one row of the right, the same row at every pair, so the right's
 			 * provenance of the column is the left's, beside its own.
 			 */
-			const provenance = (c: string): ReadonlyArray<Provenance> => [
+			const provenance = (c: FieldName): ReadonlyArray<Provenance> => [
 				...rest.provenance(c),
 				...pairs.flatMap((pair) => (pair.left === c ? provenanceOf(right, pair.right) : []))
 			]
@@ -3013,7 +3028,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			const left = reading.left
 			const right = reading.right
 			/** The right's rows are the left's, column for column; its hidden attributes are its own rows' others. */
-			const rightName = (a: string) => (isHidden(a) ? hiddenAttribute(right.node.id, a) : a)
+			const rightName = (a: FieldName) => (isHidden(a) ? hiddenAttribute(right.node.id, a) : a)
 			const deps = [...carried(left, sameName, rowsKeep), ...carried(right, rightName, rightKeeps)]
 			const rest = keptRest(reading, left, strongest([left.context, right.context]))
 			return finish(subject, deps, {
@@ -3089,7 +3104,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			const input = reading.input
 			const out = reading.out
 			const one = piecesPerBinding[reading.producer] === "atMostOne"
-			const inCarried = (c: string) => reading.carried.includes(c)
+			const inCarried = (c: FieldName) => reading.carried.includes(c)
 			/** Each input key, by the carried columns of its class when its own are not all carried. */
 			const produced = input.keys.flatMap((k) => {
 				const within = keyIn(k, inCarried)
@@ -3168,9 +3183,9 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 	const region = subject.node.id
 	const deps: Array<Dependency> = []
 	/** Each binding's variable with the facts its column was read from, in occurrence and binding order. */
-	const bound = new Map<string, Array<Provenance>>()
+	const bound = new Map<FieldName, Array<Provenance>>()
 	/** The source attributes the region binds to no variable of its heading, each under its occurrence. */
-	const hidden: Array<string> = []
+	const hidden: Array<FieldName> = []
 	const locals = regionLocals(region, node)
 	const bySource = Map.groupBy(node.occurrences, (o) => o.source.node.id)
 	/**
@@ -3178,7 +3193,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 	 * the variable the one occurrence over that source binds the column to otherwise.
 	 */
 	const heading = new Set(node.heading.map((c) => c.name))
-	const varOf = (ref: NodeColumn): string | undefined => {
+	const varOf = (ref: NodeColumn): FieldName | undefined => {
 		if (ref.node === region) {
 			return heading.has(ref.column) ? ref.column : undefined
 		}
@@ -3191,7 +3206,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		return v !== undefined && heading.has(v) ? v : undefined
 	}
 	/** The variables equal to the region's own columns a value reads, or undefined when one of them has none. */
-	const varsOf = (refs: ReadonlyArray<NodeColumn>): ReadonlyArray<string> | undefined => {
+	const varsOf = (refs: ReadonlyArray<NodeColumn>): ReadonlyArray<FieldName> | undefined => {
 		const vars = refs.map(varOf)
 		return vars.every((v) => v !== undefined) ? [...new Set(vars)] : undefined
 	}
@@ -3202,7 +3217,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		contexts.push(src.context)
 		const sourceNode = src.node
 		/** Each source column's variables, in binding order; a column bound to several equates them. */
-		const varsAt = new Map<string, [string, ...Array<string>]>()
+		const varsAt = new Map<FieldName, [FieldName, ...Array<FieldName>]>()
 		for (const b of o.bindings) {
 			const v = b.var.name
 			const facts = bound.get(v) ?? []
@@ -3274,11 +3289,11 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			}
 		}
 		/** A source attribute bound to no variable of the heading: a hidden attribute of the region, by its occurrence. */
-		const hide = (c: string) => hiddenAttribute(o.id, c)
+		const hide = (c: FieldName) => hiddenAttribute(o.id, c)
 		const srcAttributes = attributesOf(src)
 		/** Each source attribute's hidden attribute of the region, by its position: one bound to no variable alone has one. */
 		const hiddenNames = srcAttributes.names.map((c) => (varsAt.has(c) ? undefined : hide(c)))
-		const hiddenAt = (p: number): string =>
+		const hiddenAt = (p: number): FieldName =>
 			defined(hiddenNames[p], "a position of the source's attributes bound to no variable")
 		for (const name of hiddenNames) {
 			if (name !== undefined) {
@@ -3290,7 +3305,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			continue
 		}
 		/** What a constant's source column follows from: nothing when it reads no region column, else those variables. */
-		const constant = new Map<string, ReadonlyArray<string> | undefined>(
+		const constant = new Map<FieldName, ReadonlyArray<FieldName> | undefined>(
 			o.constants.map((k) => [
 				k.column,
 				valueAt(k.expr, locals).kind !== "local" ? [] : varsOf(localRefs(k.expr, locals))
@@ -3305,9 +3320,9 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		 * a region column no variable is equal to, bound to none.
 		 */
 		const givenBy = (
-			c: string
+			c: FieldName
 		):
-			| { readonly given: ReadonlyArray<string>; readonly from: ReadonlyArray<string> }
+			| { readonly given: ReadonlyArray<FieldName>; readonly from: ReadonlyArray<FieldName> }
 			| undefined => {
 			const needs = constant.get(c)
 			if (needs !== undefined) {
@@ -3342,8 +3357,8 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			if (!givens.every((g) => g !== undefined)) {
 				continue
 			}
-			const given: Array<string> = []
-			const from = new Set<string>(reads)
+			const given: Array<FieldName> = []
+			const from = new Set<FieldName>(reads)
 			for (const g of givens) {
 				appendAll(given, g.given)
 				for (const f of g.from) {
@@ -3352,7 +3367,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 			}
 			const reached = reachedFrom(src, bitsOf(srcAttributes, given))
 			/** The variables, or hidden attributes, the closure reaches past `from`, each once, in the order reached. */
-			const to = new Set<string>()
+			const to = new Set<FieldName>()
 			for (const p of reached.sequence) {
 				const vars = varsAt.get(attributeAt(srcAttributes, p))
 				if (vars === undefined) {
@@ -3430,7 +3445,7 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 const sourceEqualities = (
 	src: Props,
 	occurrence: OccurrenceId,
-	varsAt: ReadonlyMap<string, ReadonlyArray<string>>
+	varsAt: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
 ): ReadonlyArray<Equality> => {
 	const out: Array<Equality> = []
 	for (const [column, members] of src.classes) {
@@ -3474,10 +3489,10 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 	const inputId = input.node.id
 	const all = node.heading.map((c) => c.name)
 	/** The input column each copying output copies, and each input column's first copy. */
-	const copyOf = new Map<string, string>()
-	const copies = new Map<string, string>()
+	const copyOf = new Map<FieldName, FieldName>()
+	const copies = new Map<FieldName, FieldName>()
 	/** The input columns each computed or constant output reads. */
-	const reads = new Map<string, ReadonlyArray<string>>()
+	const reads = new Map<FieldName, ReadonlyArray<FieldName>>()
 	for (const o of node.out) {
 		const col = copiedColumn(o.expr)
 		if (col !== undefined) {
@@ -3490,14 +3505,14 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 		reads.set(o.name, readColumns(o.expr, inputId))
 	}
 	/** Each input attribute's name here: the output copying it first, or a hidden attribute. */
-	const nameOf = (a: string): string =>
+	const nameOf = (a: FieldName): FieldName =>
 		copies.get(a) ?? (isHidden(a) ? a : hiddenAttribute(inputId, a))
 	/** Each name here of an input attribute, but a copy's: the attribute it names. */
 	const hiddenFrom = new Map(
 		attributesOf(input).names.flatMap((a) => (copies.has(a) ? [] : [[nameOf(a), a] as const]))
 	)
 	/** The input attributes an attribute here reads: a copy's column, a computed output's, a hidden one's own. */
-	const readsOf = (o: string): ReadonlyArray<string> => {
+	const readsOf = (o: FieldName): ReadonlyArray<FieldName> => {
 		const col = copyOf.get(o) ?? hiddenFrom.get(o)
 		return col !== undefined ? [col] : (reads.get(o) ?? [])
 	}
@@ -3654,9 +3669,9 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 
 /** Each of `sets` once, by its columns in their order, in the order of their first. */
 const distinctSets = (
-	sets: ReadonlyArray<ReadonlyArray<string>>
-): ReadonlyArray<ReadonlyArray<string>> => {
-	const distinct = new TupleSet<ReadonlyArray<string>>()
+	sets: ReadonlyArray<ReadonlyArray<FieldName>>
+): ReadonlyArray<ReadonlyArray<FieldName>> => {
+	const distinct = new TupleSet<ReadonlyArray<FieldName>>()
 	for (const cs of sets) {
 		distinct.add(cs)
 	}
@@ -3665,8 +3680,8 @@ const distinctSets = (
 
 /** The sets of `sets` no other of them is within, each once, in their order. */
 const leastSets = (
-	sets: ReadonlyArray<ReadonlyArray<string>>
-): ReadonlyArray<ReadonlyArray<string>> => {
+	sets: ReadonlyArray<ReadonlyArray<FieldName>>
+): ReadonlyArray<ReadonlyArray<FieldName>> => {
 	const unique = distinctSets(sets)
 	return unique.filter(
 		(cs) => !unique.some((other) => other.length < cs.length && other.every((c) => cs.includes(c)))
@@ -3699,7 +3714,7 @@ const everyArm = <A, B>(
  * both fixed to one literal its head delivers at both (headLiteralOf), each by a derivation from nothing naming it
  * (fixedNames), the fact a literal separation reads apart read alike (ir/keys.ts LiteralFixes).
  */
-const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined => {
+const armEquality = (a: Props, c: FieldName, o: FieldName): ArmEquality | undefined => {
 	const chain = equalPath(a, c, o)
 	if (chain !== undefined) {
 		return { kind: "chain", derivation: chain }
@@ -3708,7 +3723,7 @@ const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined =>
 	if (literal === undefined || literal !== headLiteralOf(a, o)) {
 		return undefined
 	}
-	const named = (column: string) =>
+	const named = (column: FieldName) =>
 		fixedNames(a, column)?.find((v) => v.name.kind === "literal" && v.name.key === literal)
 	const x = named(c)
 	const y = named(o)
@@ -3723,7 +3738,7 @@ const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined =>
  * a union's separators read (unionProps, types/evidence/evidence.ts SeparatorsOf), so the arm fixes two columns alike
  * exactly where its head delivers one literal at both.
  */
-const headLiteralOf = (a: Props, column: string): EqualityKey | undefined => {
+const headLiteralOf = (a: Props, column: FieldName): EqualityKey | undefined => {
 	const reading = a.view.reading
 	if (reading.kind !== "ProjectSet") {
 		return undefined
@@ -3787,7 +3802,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const all = node.heading.map((c) => c.name)
 	const attributes = attributesOver(all, [])
 	/** The columns of the heading among `cs`, each once, in heading order. */
-	const inHeading = (cs: Iterable<string>): KeySet =>
+	const inHeading = (cs: Iterable<FieldName>): KeySet =>
 		attributeNames(attributes, bitsOf(attributes, cs))
 	const arms = unionArms(node.groups)
 	/** Rows of several heading groups: the union's own groups, or one group whose arms are of several themselves. */
@@ -3800,7 +3815,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	 */
 	const literalAt = (
 		a: Props,
-		c: string
+		c: FieldName
 	): { readonly key: EqualityKey; readonly derivation: Implication } | undefined => {
 		const [only, ...more] = (fixedNames(a, c) ?? []).flatMap((v) =>
 			v.name.kind === "literal" ? [{ key: v.name.key, derivation: v.derivation }] : []
@@ -3842,7 +3857,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	)
 	/** The separation of two arms on `cs`: a column each fixes to one literal, the two different. */
 	const separation = (
-		cs: ReadonlyArray<string>,
+		cs: ReadonlyArray<FieldName>,
 		i: number,
 		j: number,
 		a: Props,
@@ -3862,7 +3877,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	 * other's absences among `cs` from one occurrence of its relation at the absence's fields, then the second.
 	 */
 	const absentSeparation = (
-		cs: ReadonlyArray<string>,
+		cs: ReadonlyArray<FieldName>,
 		i: number,
 		j: number,
 		a: Props,
@@ -3885,7 +3900,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 					scans.every((held) => held.has(scan))
 				)
 				/** The absence keyed by column: each column once, as it is first paired, with each field once. */
-				const fieldsOf = new Map<string, Set<string>>()
+				const fieldsOf = new Map<FieldName, Set<FieldName>>()
 				for (const { column, field } of absent.pairs) {
 					fieldsOf.getOrInsertComputed(column, () => new Set()).add(field)
 				}
@@ -3912,7 +3927,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	 * `cs` at the fields of a declared key of it, the two fixing one field to literals that differ.
 	 */
 	const keyedSeparation = (
-		cs: ReadonlyArray<string>,
+		cs: ReadonlyArray<FieldName>,
 		i: number,
 		j: number,
 		a: Props,
@@ -3921,7 +3936,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		const readOf = (p: Props) => {
 			const scans = new Map<
 				OccurrenceId,
-				{ readonly first: Provenance; readonly at: Array<[string, string]> }
+				{ readonly first: Provenance; readonly at: Array<[FieldName, FieldName]> }
 			>()
 			for (const column of cs) {
 				for (const v of provenanceOf(p, column)) {
@@ -3986,7 +4001,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const separators = all.filter((c) => arms.every((a) => literalAt(a, c) !== undefined))
 	/** The literal separations of every two arms on `cs`, undefined when some two are not told apart on them. */
 	const separationsOn = (
-		cs: ReadonlyArray<string>
+		cs: ReadonlyArray<FieldName>
 	): ReadonlyArray<LiteralSeparation> | undefined => {
 		const out: Array<LiteralSeparation> = []
 		for (const [i, j, a, b] of pairs) {
@@ -4000,7 +4015,9 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	}
 	/** The separations of every two arms on `cs`, by a literal or else an absence, undefined where some two are not
 	 * told apart on them. */
-	const unionSeparationsOn = (cs: ReadonlyArray<string>): ReadonlyArray<Separation> | undefined => {
+	const unionSeparationsOn = (
+		cs: ReadonlyArray<FieldName>
+	): ReadonlyArray<Separation> | undefined => {
 		const out: Array<Separation> = []
 		for (const [i, j, a, b] of pairs) {
 			const s =
@@ -4016,10 +4033,10 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	}
 	/** Columns that tell every two arms apart, with the separations on them; undefined when they do not. */
 	const toldApartBy = (
-		cs: ReadonlyArray<string>
+		cs: ReadonlyArray<FieldName>
 	):
 		| {
-				readonly columns: ReadonlyArray<string>
+				readonly columns: ReadonlyArray<FieldName>
 				readonly separations: ReadonlyArray<LiteralSeparation>
 		  }
 		| undefined => {
@@ -4076,7 +4093,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	 * derives (above) give the rest of the keys their factors choose among. Arms keyed alike give each listed key once.
 	 * Then the whole heading: minimizing it from the end finds a key holding a key of each arm beside other separations.
 	 */
-	const candidates: ReadonlyArray<ReadonlyArray<string>> = [
+	const candidates: ReadonlyArray<ReadonlyArray<FieldName>> = [
 		...arms
 			.map((a) =>
 				a.keys.flatMap((k) =>
@@ -4087,7 +4104,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 					)
 				)
 			)
-			.reduce<ReadonlyArray<ReadonlyArray<string>>>(
+			.reduce<ReadonlyArray<ReadonlyArray<FieldName>>>(
 				(sofar, listed) =>
 					leastSets(sofar.flatMap((s) => listed.map((l) => inHeading([...s, ...l])))),
 				[[]]
@@ -4096,7 +4113,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		all
 	]
 	/** The union proof of `cs`: every arm proves it, and every two arms are told apart on it. */
-	const unionProof = (given: ReadonlyArray<string>): KeyProof | undefined => {
+	const unionProof = (given: ReadonlyArray<FieldName>): KeyProof | undefined => {
 		const cs = inHeading(given)
 		const proofs = everyArm(arms, (a) => a.prove(cs))
 		const separations = unionSeparationsOn(cs)
@@ -4164,13 +4181,13 @@ const excludedAt = (
 	node: RelNode
 ): ReadonlyArray<{
 	readonly source: RowSource
-	readonly pairs: ReadonlyArray<{ readonly column: string; readonly field: string }>
+	readonly pairs: ReadonlyArray<{ readonly column: FieldName; readonly field: FieldName }>
 }> => {
 	/** The source `n` reads every row of, and the field each of its columns is. */
 	const whole = (
 		n: RelNode
 	):
-		| { readonly source: RowSource; readonly field: (column: string) => string | undefined }
+		| { readonly source: RowSource; readonly field: (column: FieldName) => FieldName | undefined }
 		| undefined => {
 		if (n.kind === "ProjectSet") {
 			const inner = whole(n.input)

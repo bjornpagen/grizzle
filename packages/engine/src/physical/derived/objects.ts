@@ -8,6 +8,7 @@ import type { CatalogKey } from "#compiler/analysis/physical/evidence.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
@@ -144,7 +145,7 @@ type StoredNative =
 	| {
 			readonly kind: "unique"
 			readonly named: ConstraintNamed
-			readonly columns: NonEmptyReadonlyArray<string>
+			readonly columns: NonEmptyReadonlyArray<FieldName>
 			readonly laws: ReadonlyArray<LawId>
 	  }
 	| {
@@ -204,7 +205,7 @@ const storedNatives = (b: InstallBuilder, name: string): ReadonlyArray<StoredNat
  */
 interface KeyPlan {
 	readonly constraint: ConstraintName
-	readonly columns: NonEmptyReadonlyArray<string>
+	readonly columns: NonEmptyReadonlyArray<FieldName>
 	readonly reasons: ReadonlyArray<PhysicalReason>
 }
 

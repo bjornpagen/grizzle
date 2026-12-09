@@ -22,6 +22,7 @@ import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } fro
 import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
 import { keyCarried } from "#compiler/analysis/logical/derived.ts"
 import type { DerivedRefusal, KeyFault } from "#compiler/core/causes.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -66,9 +67,9 @@ export type KeyFeature =
  */
 const keyOrder = (r: {
 	readonly name: string
-	readonly heading: ReadonlyArray<{ readonly name: string }>
+	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly query: LogicalQuery
-}): ReadonlyArray<string> => {
+}): ReadonlyArray<FieldName> => {
 	const [root] = r.query.dag.roots
 	const carried = keyCarried(defined(root, `${r.name}: a definition's root`))
 	return [
@@ -88,11 +89,11 @@ const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolea
  */
 export const keyRules = (r: {
 	readonly name: string
-	readonly heading: ReadonlyArray<{ readonly name: string }>
+	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly keys: ReadonlyArray<{ readonly fields: ReadonlyArray<string> }>
 	readonly query: LogicalQuery
 }): void => {
-	const position = new Map(Arr.map(keyOrder(r), (name, i) => [name, i]))
+	const position = new Map<string, number>(Arr.map(keyOrder(r), (name, i) => [name, i]))
 	const at = (field: string) => defined(position.get(field), `${r.name}.${field} in the heading`)
 	const keys = Arr.map(r.keys, (k) => k.fields)
 	assert.ok(keys.length > 0, `${r.name} has a key`)
@@ -1239,7 +1240,7 @@ const storableOf = (c: StorableCase) => {
 
 /** A column of D's heading as the model reads it: its name and the descriptor its field or aggregate gives it. */
 interface ModelColumn {
-	readonly name: string
+	readonly name: FieldName
 	readonly desc: FieldDesc
 }
 
@@ -1294,7 +1295,7 @@ const keyed = (
 /** The model of what the analysis answers a case. */
 const storableModel = (c: StorableCase): Expected => {
 	const column = (i: number): ModelColumn => ({
-		name: columnName(i),
+		name: statedFieldName(columnName(i)),
 		desc: i === 0 ? descOf(Id) : descOf(storedField(storedAt(c, i)))
 	})
 	const count = descOf(natural)
@@ -1322,14 +1323,14 @@ const storableModel = (c: StorableCase): Expected => {
 		case "grouped": {
 			const group = inHeadingOrder(Arr.map(shape.group, column))
 			return keyed(
-				inHeadingOrder(Arr.append(group, { name: "n", desc: count })),
+				inHeadingOrder(Arr.append(group, { name: statedFieldName("n"), desc: count })),
 				Arr.contains(shape.group, 0) ? [[column(0)]] : [group]
 			)
 		}
 		case "global": {
 			const heading = inHeadingOrder(
 				Arr.map(shape.aggregates, (a, i): ModelColumn => ({
-					name: `a${i}`,
+					name: statedFieldName(`a${i}`),
 					desc: a.kind === "count" ? count : column(a.column).desc
 				}))
 			)
@@ -1349,7 +1350,7 @@ const storableModel = (c: StorableCase): Expected => {
 			const heading = inHeadingOrder(
 				nonEmpty(
 					Arr.map(indices(shape.width), (i): ModelColumn => ({
-						name: wideName(i),
+						name: statedFieldName(wideName(i)),
 						desc: descOf(int4)
 					})),
 					"the wide heading"

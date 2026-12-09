@@ -16,7 +16,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { chainSteps, type ChainStep, rootChain } from "#compiler/lower/optimize/cte-policy/index.ts"
 import {
 	caseGen,
@@ -41,7 +42,15 @@ export const aRegionsChainStepsEachAfterWhatItReadsItsLeadAmongThem = property.e
 				const chains: ReadonlyArray<
 					readonly [string, ReadonlyArray<ChainStep>, ReadonlyArray<string>]
 				> = [
-					["chainSteps", chainSteps(region, region.occurrences, c.bound), c.bound],
+					[
+						"chainSteps",
+						chainSteps(
+							region,
+							region.occurrences,
+							Arr.map(c.bound, (b) => statedFieldName(b))
+						),
+						c.bound
+					],
 					["rootChain", rootChain(region, region.occurrences) ?? [], []]
 				]
 				for (const [name, steps, bound] of chains) {

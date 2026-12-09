@@ -21,6 +21,7 @@ import {
 	property
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
@@ -225,7 +226,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 				kind: "Attach",
 				parent,
 				child,
-				name: `contained${i}`,
+				name: statedFieldName(`contained${i}`),
 				correlation: Arr.map(k.from.fields, (f, j) => ({
 					parent: f,
 					child: defined(k.to.fields[j])
@@ -338,7 +339,7 @@ const coveredApart = (c: QueryCase, k: GenContainment): boolean => {
 	const source = relationNamed(c.schema, k.from.relation)
 	const target = relationNamed(c.schema, k.to.relation)
 	const scalars = k.from.fields.length - 1
-	const keyOf = (r: GenRelation, fields: ReadonlyArray<string>, row: StoredRow) =>
+	const keyOf = (r: GenRelation, fields: ReadonlyArray<FieldName>, row: StoredRow) =>
 		literalRowKey(rowValues(row), keyIndices(r, fields))
 	const targets = c.facts[target.name] ?? []
 	const whole = new Set(Arr.map(targets, (t) => keyOf(target, k.to.fields, t)))
@@ -474,48 +475,54 @@ const builtSchema: GenSchema = {
 	relations: [
 		{
 			name: "A",
-			columns: [{ name: "id", type: int4 }],
-			primaryKey: ["id"],
+			columns: [{ name: statedFieldName("id"), type: int4 }],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "B",
 			columns: [
-				{ name: "id", type: int4 },
-				{ name: "a", type: int4 },
-				{ name: "x", type: float8 }
+				{ name: statedFieldName("id"), type: int4 },
+				{ name: statedFieldName("a"), type: int4 },
+				{ name: statedFieldName("x"), type: float8 }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "T",
 			columns: [
-				{ name: "k", type: int4 },
-				{ name: "r", type: range4 }
+				{ name: statedFieldName("k"), type: int4 },
+				{ name: statedFieldName("r"), type: range4 }
 			],
-			primaryKey: ["k", "r"],
+			primaryKey: [statedFieldName("k"), statedFieldName("r")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "S",
 			columns: [
-				{ name: "id", type: int4 },
-				{ name: "k", type: int4 },
-				{ name: "r", type: range4 }
+				{ name: statedFieldName("id"), type: int4 },
+				{ name: statedFieldName("k"), type: int4 },
+				{ name: statedFieldName("r"), type: range4 }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		}
 	],
 	closed: [],
 	containments: [
-		{ from: { relation: "B", fields: ["a"] }, to: { relation: "A", fields: ["id"] } },
-		{ from: { relation: "S", fields: ["k", "r"] }, to: { relation: "T", fields: ["k", "r"] } }
+		{
+			from: { relation: "B", fields: [statedFieldName("a")] },
+			to: { relation: "A", fields: [statedFieldName("id")] }
+		},
+		{
+			from: { relation: "S", fields: [statedFieldName("k"), statedFieldName("r")] },
+			to: { relation: "T", fields: [statedFieldName("k"), statedFieldName("r")] }
+		}
 	]
 }
 
@@ -582,7 +589,7 @@ const oneRowFiltered = builtCase((q) => {
 		kind: "Closed",
 		closed: "One",
 		rows: [[intOf(1)]],
-		heading: [{ name: "v", type: int4 }],
+		heading: [{ name: statedFieldName("v"), type: int4 }],
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -636,7 +643,7 @@ const lateralTake = lateralOverA((q, outerId) => {
 		input: b,
 		orders: [asc("id", "a", "x")],
 		bound: { kind: "literal", k: 1n },
-		correlation: [{ column: "a", expr: outerId }],
+		correlation: [{ column: statedFieldName("a"), expr: outerId }],
 		heading: b.heading,
 		loc: undefined,
 		meta: conservativeMeta
@@ -663,7 +670,7 @@ const nearest = builtCase((q) => {
 	return q.b.node({
 		kind: "ApproximateNearest",
 		source: b,
-		score: "x",
+		score: statedFieldName("x"),
 		take: 1n,
 		params: [],
 		sealed: true,

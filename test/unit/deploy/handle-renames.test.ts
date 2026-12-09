@@ -145,7 +145,7 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\tconst handled = new Map(heading.map((c) => [c.name, typeHandled(c.type)] as const))\n",
+					"\tconst handled = new Map<string, Handled | undefined>(\n\t\theading.map((c) => [c.name, typeHandled(c.type)] as const)\n\t)\n",
 				replacement: "\tconst handled = new Map<string, Handled | undefined>()\n",
 				why: "A live derived relation's head typed by nothing, as before Neon laws.4 #1's follow-up: the literals D's selection holds its code and its tag apart from keep the target's handles, and its cases read the arms by them, so a rename of the handles restates D's containment to a law the first installation never stated."
 			},

@@ -5,6 +5,7 @@ import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { floatSpecialNames } from "#compiler/core/canonical.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { decodedFieldName } from "#compiler/core/field-name.ts"
 import { admittedFunctionDigest } from "#compiler/core/fingerprint.ts"
 import { functionVolatilities } from "#compiler/core/function.ts"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
@@ -727,7 +728,10 @@ const exprIdShape = S.branded(ExprId, S.nonEmptyString)
 const nodeIdShape = S.branded(NodeId, S.nonEmptyString)
 const paramIdShape = S.branded(ParamId, S.nonEmptyString)
 
-const columnRefShape: S.Shape<ColumnRef> = S.struct({ node: nodeIdShape, name: S.nonEmptyString })
+const columnRefShape: S.Shape<ColumnRef> = S.struct({
+	node: nodeIdShape,
+	name: S.branded(decodedFieldName, S.nonEmptyString)
+})
 
 const depsShape: S.Shape<ExprDeps> = S.struct({
 	params: S.uniqueIds("parameter ids", S.branded(ParamId, S.nonEmptyString)),

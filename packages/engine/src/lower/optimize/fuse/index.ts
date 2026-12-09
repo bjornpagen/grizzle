@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { localCertificate } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -49,14 +50,14 @@ const shapedFusion = (cx: RewriteCx, cell: Cell, o: Occurrence, chain: RegionCha
 	if (columnReads(inner.occurrences.flatMap((x) => x.constants.map((c) => c.expr))).length > 0) {
 		return false
 	}
-	const innerOf = (column: string) => chain.columns.get(column)?.name
+	const innerOf = (column: FieldName) => chain.columns.get(column)?.name
 	const predVars = predicateVars(chain)
 	const equated = new Set(inner.equalities.flatMap((e) => [e.a.name, e.b.name]))
 	/**
 	 * Each inner variable fixed at most once: two columns carrying one inner variable and fixed to two expressions
 	 * state that the expressions are equal, a condition the fused region would lose.
 	 */
-	const fixed = new Set<string>()
+	const fixed = new Set<FieldName>()
 	for (const c of o.constants) {
 		const x = innerOf(c.column)
 		if (x === undefined || fixed.has(x)) {

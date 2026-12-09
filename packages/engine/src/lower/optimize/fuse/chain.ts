@@ -1,3 +1,4 @@
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Cell, EditNode, EditRefs, KindOver, VarDecl } from "#compiler/ir/rel.ts"
 
@@ -5,7 +6,7 @@ interface ChainPredicate {
 	readonly pred: ScalarExpr
 	/** The cell whose columns the predicate reads, and those columns' region variables by name. */
 	readonly over: Cell
-	readonly columns: ReadonlyMap<string, VarDecl>
+	readonly columns: ReadonlyMap<FieldName, VarDecl>
 }
 
 export interface RegionChain {
@@ -16,7 +17,7 @@ export interface RegionChain {
 	readonly regionCell: Cell
 	readonly region: KindOver<"MatchRegion", EditRefs>
 	/** Each column of the chain's top, by name, to the region variable it carries. */
-	readonly columns: ReadonlyMap<string, VarDecl>
+	readonly columns: ReadonlyMap<FieldName, VarDecl>
 	readonly preds: ReadonlyArray<ChainPredicate>
 }
 
@@ -47,8 +48,8 @@ export const regionChain = (top: Cell): RegionChain | undefined => {
 	}
 	const region = link
 	const delivered = new Set(region.heading.map((c) => c.name))
-	let columns: ReadonlyMap<string, VarDecl> = new Map(
-		region.vars.flatMap((v): ReadonlyArray<readonly [string, VarDecl]> =>
+	let columns: ReadonlyMap<FieldName, VarDecl> = new Map(
+		region.vars.flatMap((v): ReadonlyArray<readonly [FieldName, VarDecl]> =>
 			delivered.has(v.name) ? [[v.name, v]] : []
 		)
 	)
@@ -84,9 +85,9 @@ const linkInput = (node: EditNode): Cell | undefined => {
 /** The region variable each output of a renaming projection carries, given what its input's columns carry. */
 const renamedThrough = (
 	node: KindOver<"ProjectSet", EditRefs>,
-	below: ReadonlyMap<string, VarDecl>
-): ReadonlyMap<string, VarDecl> | undefined => {
-	const next = new Map<string, VarDecl>()
+	below: ReadonlyMap<FieldName, VarDecl>
+): ReadonlyMap<FieldName, VarDecl> | undefined => {
+	const next = new Map<FieldName, VarDecl>()
 	for (const o of node.out) {
 		const e = o.expr
 		const v = e.kind === "column" ? below.get(e.column.name) : undefined

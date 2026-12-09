@@ -4,6 +4,7 @@
  * only within the units it writes. The judge reads the rule's violation over those units alone (physical/ddl/rules.ts).
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 export interface Unit {
@@ -13,7 +14,7 @@ export interface Unit {
 	 * fields, one per position of `key`. */
 	readonly holders: NonEmptyReadonlyArray<{
 		readonly relation: string
-		readonly fields: NonEmptyReadonlyArray<string>
+		readonly fields: NonEmptyReadonlyArray<FieldName>
 	}>
 }
 
@@ -27,7 +28,7 @@ export interface Unit {
 export interface StoredUnit {
 	readonly kind: "unit"
 	readonly unit: Unit
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<FieldName>
 	/**
 	 * The declared unit its rows sit under (schema/own.ts OwnedUnit), the one its every holder sits in, whose key leads
 	 * `unit`'s, and the fields of the stored relation that carry that unit's key, the first of `fields`: the judge of
@@ -35,7 +36,7 @@ export interface StoredUnit {
 	 * anything (physical/ddl/rules.ts judgeBorrow), so grizzle writes the stored rows at COMMIT under that borrow, and a
 	 * write that reads them borrows it shared, as it does to read its holders.
 	 */
-	readonly declared: { readonly unit: string; readonly fields: NonEmptyReadonlyArray<string> }
+	readonly declared: { readonly unit: string; readonly fields: NonEmptyReadonlyArray<FieldName> }
 	/**
 	 * The relations of sealed units its definition reads by reference, in name order, none where it reads none
 	 * (analysis/theory/unit.ts storedUnit): each sits under a sealed unit other than `declared`, whose rows at a key never

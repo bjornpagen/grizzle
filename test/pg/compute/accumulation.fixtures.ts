@@ -9,6 +9,7 @@ import {
 	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -66,13 +67,13 @@ const ledger: GenSchema = {
 		{
 			name: "Entry",
 			columns: [
-				{ name: "id", type: int8 },
-				{ name: "grp", type: int4 },
-				{ name: "x", type: float8 },
-				{ name: "r", type: float4 },
-				{ name: "cash", type: money }
+				{ name: statedFieldName("id"), type: int8 },
+				{ name: statedFieldName("grp"), type: int4 },
+				{ name: statedFieldName("x"), type: float8 },
+				{ name: statedFieldName("r"), type: float4 },
+				{ name: statedFieldName("cash"), type: money }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		}

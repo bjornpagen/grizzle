@@ -1,5 +1,6 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
@@ -63,7 +64,7 @@ const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<Fiel
 		}
 		const pairs = s.pairs.flatMap((p) =>
 			p.left.kind === "field" && p.right.kind === "field"
-				? [{ from: p.left.field, to: p.right.field }]
+				? [{ from: statedFieldName(p.left.field), to: statedFieldName(p.right.field) }]
 				: []
 		)
 		if (isNonEmpty(pairs)) {
@@ -82,7 +83,7 @@ const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<Fiel
  */
 const containmentDependencies = (
 	pairs: ReadonlyArray<FieldContainment["pairs"][number]>,
-	keys: ReadonlyArray<ReadonlyArray<string>>
+	keys: ReadonlyArray<ReadonlyArray<FieldName>>
 ): ReadonlyArray<ContainedDependency> =>
 	keys.flatMap((key) => {
 		const by = key.flatMap((f) => pairs.flatMap((p) => (p.to === f ? [p.from] : [])))
@@ -92,7 +93,7 @@ const containmentDependencies = (
 	})
 
 /** The declared keys of the ordinary relation `name` of `owned`, each its fields; none for any other relation. */
-const keysOf = (owned: Owned, name: string): ReadonlyArray<ReadonlyArray<string>> => {
+const keysOf = (owned: Owned, name: string): ReadonlyArray<ReadonlyArray<FieldName>> => {
 	const relation = owned.relations[name]
 	return relation?.kind === "relation" ? relation.keys.map((k) => k.fields) : []
 }
@@ -122,7 +123,7 @@ export const declaredDependencies = (
  */
 interface Draw {
 	readonly relation: string
-	readonly columns: ReadonlyMap<string, string>
+	readonly columns: ReadonlyMap<FieldName, FieldName>
 	readonly through: ReadonlyArray<ContainmentHop>
 }
 
@@ -175,7 +176,7 @@ const closedDraws = (
 /** The draws of `node`'s rows at `rename`'s columns, each renamed to the column it names, those it names alone kept. */
 const renamedDraws = (
 	draws: ReadonlyArray<Draw>,
-	rename: (column: string) => ReadonlyArray<string>
+	rename: (column: FieldName) => ReadonlyArray<FieldName>
 ): ReadonlyArray<Draw> =>
 	draws.flatMap((d) => {
 		const columns = new Map(
@@ -248,9 +249,9 @@ const drawn = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
  */
 const boundColumns = (
 	node: Extract<RelNode, { readonly kind: "MatchRegion" }>
-): ((o: Occurrence) => ReadonlyMap<string, ReadonlyArray<string>>) => {
+): ((o: Occurrence) => ReadonlyMap<FieldName, ReadonlyArray<FieldName>>) => {
 	const classOf = regionVarClasses(node)
-	const vars = new Map<string, VarDecl>()
+	const vars = new Map<FieldName, VarDecl>()
 	for (const v of node.vars) {
 		vars.getOrInsert(v.name, v)
 	}
@@ -259,7 +260,7 @@ const boundColumns = (
 		return v === undefined ? [] : [{ name: h.name, class: classOf(v) }]
 	})
 	return (o) => {
-		const classes = new Map<string, Set<VarId>>()
+		const classes = new Map<FieldName, Set<VarId>>()
 		for (const b of o.bindings) {
 			classes.getOrInsertComputed(b.column, () => new Set()).add(classOf(b.var))
 		}
@@ -304,7 +305,7 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 			})
 		}
 		case "ProjectSet": {
-			const named = new Map<string, Array<string>>()
+			const named = new Map<FieldName, Array<FieldName>>()
 			for (const o of node.out) {
 				if (o.expr.kind === "column" && o.expr.column.node === node.input.id) {
 					named.getOrInsertComputed(o.expr.column.name, () => []).push(o.name)

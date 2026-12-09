@@ -12,6 +12,7 @@ import {
 	type StatedMerge
 } from "#compiler/check/merge.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
@@ -138,9 +139,9 @@ export const referenceSchema = (s: ProgramSchema): GenSchema => ({
 	name: generatedSchemaName,
 	relations: Arr.map(s.relations, (r): GenRelation => ({
 		name: r.name,
-		columns: Arr.map(r.fields, (f) => ({ name: f.name, type: f.type })),
-		primaryKey: Arr.map(r.primaryKey, (f) => f.name),
-		keys: Arr.map(r.candidates, (k) => Arr.map(k, (f) => f.name)),
+		columns: Arr.map(r.fields, (f) => ({ name: statedFieldName(f.name), type: f.type })),
+		primaryKey: Arr.map(r.primaryKey, (f) => statedFieldName(f.name)),
+		keys: Arr.map(r.candidates, (k) => Arr.map(k, (f) => statedFieldName(f.name))),
 		mutable: false
 	})),
 	closed: [rosterRelation(s)],
@@ -169,7 +170,7 @@ interface Built {
 
 /** A rule's node, and the parent columns its correlation columns carry. */
 interface BuiltRule extends Built {
-	readonly correlation: ReadonlyArray<{ readonly parent: string; readonly child: string }>
+	readonly correlation: ReadonlyArray<{ readonly parent: FieldName; readonly child: FieldName }>
 }
 
 /**
@@ -192,13 +193,16 @@ type Outer = { readonly kind: "own" } | { readonly kind: "attached"; readonly pa
 
 const ownQuery: Outer = { kind: "own" }
 
-const columnOf = (name: string, type: ScalarType): HeadingColumn => ({ name, type })
+const columnOf = (name: string, type: ScalarType): HeadingColumn => ({
+	name: statedFieldName(name),
+	type
+})
 
 /** The name of a child's correlation column for its i-th parent binding: no head key is spelled so. */
-const correlationColumn = (i: number): string => `\u0001parent${i}`
+const correlationColumn = (i: number): FieldName => statedFieldName(`\u0001parent${i}`)
 
 const completed = (order: ReadonlyArray<OrderKey>): CompletedOrder => ({
-	keys: Arr.map(order, (k) => ({ column: k.column.name, dir: k.dir }))
+	keys: Arr.map(order, (k) => ({ column: statedFieldName(k.column.name), dir: k.dir }))
 })
 
 const refusal = (loc: SourceLoc, capability: string): CompileError =>
@@ -400,9 +404,9 @@ class Translation {
 	stored(source: Stored): Built {
 		const relation: GenRelation = {
 			name: source.name,
-			columns: Arr.map(source.fields, (f) => ({ name: f.name, type: f.type })),
-			primaryKey: Arr.map(source.primaryKey, (f) => f.name),
-			keys: Arr.map(source.candidates, (k) => Arr.map(k, (f) => f.name)),
+			columns: Arr.map(source.fields, (f) => ({ name: statedFieldName(f.name), type: f.type })),
+			primaryKey: Arr.map(source.primaryKey, (f) => statedFieldName(f.name)),
+			keys: Arr.map(source.candidates, (k) => Arr.map(k, (f) => statedFieldName(f.name))),
 			mutable: false
 		}
 		const heading = relationHeading(relation)
@@ -445,8 +449,8 @@ class Translation {
 	 */
 	closure(c: Closure): Built {
 		const type = c.from.type
-		const a: VarDecl = { id: this.b.ids.var(), name: "a", type }
-		const b: VarDecl = { id: this.b.ids.var(), name: "b", type }
+		const a: VarDecl = { id: this.b.ids.var(), name: statedFieldName("a"), type }
+		const b: VarDecl = { id: this.b.ids.var(), name: statedFieldName("b"), type }
 		const edge = this.region(
 			[
 				{
@@ -485,8 +489,8 @@ class Translation {
 			kind: "ProjectSet",
 			input: filtered,
 			out: [
-				{ name: "src", expr: merged(this.col(filtered, columnOf("a", type))) },
-				{ name: "dst", expr: merged(this.col(filtered, columnOf("b", type))) }
+				{ name: statedFieldName("src"), expr: merged(this.col(filtered, columnOf("a", type))) },
+				{ name: statedFieldName("dst"), expr: merged(this.col(filtered, columnOf("b", type))) }
 			],
 			heading: state
 		})
@@ -498,9 +502,9 @@ class Translation {
 			recursive: rec,
 			heading: state
 		})
-		const vSrc: VarDecl = { id: this.b.ids.var(), name: "src", type }
-		const vMid: VarDecl = { id: this.b.ids.var(), name: "mid", type }
-		const vDst: VarDecl = { id: this.b.ids.var(), name: "dst", type }
+		const vSrc: VarDecl = { id: this.b.ids.var(), name: statedFieldName("src"), type }
+		const vMid: VarDecl = { id: this.b.ids.var(), name: statedFieldName("mid"), type }
+		const vDst: VarDecl = { id: this.b.ids.var(), name: statedFieldName("dst"), type }
 		const region = this.b.node({
 			loc: undefined,
 			meta: conservativeMeta,
@@ -512,8 +516,8 @@ class Translation {
 					id: this.b.ids.occurrence(),
 					source: self,
 					bindings: [
-						{ column: "src", var: vSrc },
-						{ column: "dst", var: vMid }
+						{ column: statedFieldName("src"), var: vSrc },
+						{ column: statedFieldName("dst"), var: vMid }
 					],
 					constants: []
 				},
@@ -521,8 +525,8 @@ class Translation {
 					id: this.b.ids.occurrence(),
 					source: edges,
 					bindings: [
-						{ column: "src", var: vMid },
-						{ column: "dst", var: vDst }
+						{ column: statedFieldName("src"), var: vMid },
+						{ column: statedFieldName("dst"), var: vDst }
 					],
 					constants: []
 				}
@@ -537,8 +541,8 @@ class Translation {
 			kind: "ProjectSet",
 			input: region,
 			out: [
-				{ name: "src", expr: merged(this.col(region, columnOf("src", type))) },
-				{ name: "dst", expr: merged(this.col(region, columnOf("dst", type))) }
+				{ name: statedFieldName("src"), expr: merged(this.col(region, columnOf("src", type))) },
+				{ name: statedFieldName("dst"), expr: merged(this.col(region, columnOf("dst", type))) }
 			],
 			heading: state
 		})
@@ -625,7 +629,7 @@ class Translation {
 			const id = this.b.ids.occurrence()
 			const bindings = Arr.flatMap(sourceFields(m.source), (field) => {
 				const decl = m.bound.get(field.name)
-				return decl === undefined ? [] : [{ column: field.name, var: decl }]
+				return decl === undefined ? [] : [{ column: statedFieldName(field.name), var: decl }]
 			})
 			occurrences.push({ id, source: m.node.node, bindings, constants: [] })
 		}
@@ -647,7 +651,7 @@ class Translation {
 	rule(rule: Rule<ParentColumn>, substitution: Substitution): BuiltRule {
 		const decls: Array<VarDecl> = []
 		const declare = (name: string, type: ScalarType): VarDecl => {
-			const decl: VarDecl = { id: this.b.ids.var(), name, type }
+			const decl: VarDecl = { id: this.b.ids.var(), name: statedFieldName(name), type }
 			decls.push(decl)
 			return decl
 		}
@@ -820,7 +824,7 @@ class Translation {
 			for (const b of n.bindings) {
 				const decl: VarDecl = {
 					id: this.b.ids.var(),
-					name: `n${negated.length}`,
+					name: statedFieldName(`n${negated.length}`),
 					type: b.field.type
 				}
 				negated.push(decl)
@@ -853,7 +857,10 @@ class Translation {
 				(spec) => this.b.expr(spec),
 				current.node,
 				right.node,
-				Arr.map(n.bindings, (b, i) => ({ left: declOf(b.var.id).name, right: `n${i}` }))
+				Arr.map(n.bindings, (b, i) => ({
+					left: declOf(b.var.id).name,
+					right: statedFieldName(`n${i}`)
+				}))
 			)
 			current = {
 				node: this.b.node({
@@ -869,7 +876,7 @@ class Translation {
 			}
 		}
 		const correlation = Arr.map(parents, (p, i) => ({
-			parent: p.column.name,
+			parent: statedFieldName(p.column.name),
 			child: correlationColumn(i)
 		}))
 		const carried = Arr.map(parents, (p, i) => ({ name: correlationColumn(i), decl: p.decl }))
@@ -883,7 +890,7 @@ class Translation {
 			}>
 		): Built => {
 			const heading = Arr.map(items, (it) => columnOf(it.name, it.type))
-			const out = Arr.map(items, (it) => ({ name: it.name, expr: it.expr }))
+			const out = Arr.map(items, (it) => ({ name: statedFieldName(it.name), expr: it.expr }))
 			return {
 				node: this.b.node({
 					loc: undefined,
@@ -991,7 +998,7 @@ class Translation {
 			if (h.kind !== "count" && h.kind !== "fold") {
 				continue
 			}
-			const name = `a${aggs.length}`
+			const name = statedFieldName(`a${aggs.length}`)
 			if (h.kind === "count") {
 				aggs.push({
 					name,
@@ -1148,7 +1155,7 @@ class Translation {
 					kind: "Attach",
 					parent: current.node,
 					child: child.node,
-					name: a.name,
+					name: statedFieldName(a.name),
 					correlation: child.correlation,
 					judged: "array",
 					delivered: "array",
@@ -1199,7 +1206,7 @@ class Translation {
 			meta: conservativeMeta,
 			kind: "Union",
 			groups: [firstGroup, ...moreGroups],
-			discriminant: root.discriminant,
+			discriminant: Arr.map(root.discriminant, (c) => statedFieldName(c)),
 			telling: unchosen,
 			heading
 		})

@@ -26,6 +26,7 @@ import {
 	type StatedMerge
 } from "#compiler/check/merge.ts"
 import type { StatedOrder } from "#compiler/check/order.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
@@ -1123,18 +1124,21 @@ const untagged: ArmTag = { kind: "untagged" }
  */
 const outOfDomain: TypedLiteral = { kind: "text", value: "abc" }
 
-const freshName = (base: string, taken: ReadonlySet<string>): string => {
+const freshName = (base: string, taken: ReadonlySet<string>): FieldName => {
 	if (!taken.has(base)) {
-		return base
+		return statedFieldName(base)
 	}
 	for (let k = 2; ; k++) {
 		if (!taken.has(`${base}_${k}`)) {
-			return `${base}_${k}`
+			return statedFieldName(`${base}_${k}`)
 		}
 	}
 }
 
-export const column = (name: string, type: ScalarType): HeadingColumn => ({ name, type })
+export const column = (name: string, type: ScalarType): HeadingColumn => ({
+	name: statedFieldName(name),
+	type
+})
 
 /** Whether a column is of an exact type, an exact integer or exact money, which no generated column is stored at. */
 const isExact = (t: ScalarType): boolean => exactDigitsOf(t) !== undefined
@@ -1718,7 +1722,7 @@ class QueryResolver {
 
 	/** A fresh variable `name` of the type of `c`. */
 	varOf(name: string, c: HeadingColumn): VarDecl {
-		return { id: this.b.ids.var(), name, type: c.type }
+		return { id: this.b.ids.var(), name: statedFieldName(name), type: c.type }
 	}
 
 	match(s: Extract<QuerySketch, { tag: "match" }>): Built {
@@ -1792,8 +1796,8 @@ class QueryResolver {
 			through: boolean
 		): Occurrence => {
 			const id = this.b.ids.occurrence()
-			const bindings: Array<{ column: string; var: VarDecl }> = []
-			const constants: Array<{ column: string; expr: ScalarExpr }> = []
+			const bindings: Array<{ column: FieldName; var: VarDecl }> = []
+			const constants: Array<{ column: FieldName; expr: ScalarExpr }> = []
 			for (const [ci, c] of source.heading.entries()) {
 				const forced = fixed.get(c.name)
 				if (forced !== undefined) {
@@ -2062,7 +2066,7 @@ class QueryResolver {
 
 	project(input: Built, out: ReadonlyArray<OutSketch>): Built {
 		const taken = new Set<string>()
-		const items: Array<{ name: string; expr: ScalarExpr }> = []
+		const items: Array<{ name: FieldName; expr: ScalarExpr }> = []
 		const heading: Array<HeadingColumn> = []
 		/**
 		 * Every column and every computed term may be projected, a merging projection included: a computed numeric or
@@ -2115,7 +2119,7 @@ class QueryResolver {
 	pairs(
 		left: Built,
 		right: Built
-	): ReadonlyArray<{ readonly left: string; readonly right: string }> {
+	): ReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }> {
 		return Arr.flatMap(left.heading, (l) =>
 			Arr.flatMap(right.heading, (r) =>
 				sameScalarType(l.type, r.type) ? [{ left: l.name, right: r.name }] : []
@@ -2129,7 +2133,7 @@ class QueryResolver {
 	 */
 	semi(kind: "SemiJoin" | "AntiJoin", left: Built, right: Built, on: ReadonlyArray<number>): Built {
 		const candidates = this.pairs(left, right)
-		const chosen: Array<{ left: string; right: string }> = []
+		const chosen: Array<{ left: FieldName; right: FieldName }> = []
 		for (const pick of candidates.length > 0 ? on : []) {
 			const p = at(candidates, pick)
 			if (!Arr.some(chosen, (q) => q.left === p.left && q.right === p.right)) {
@@ -2171,7 +2175,7 @@ class QueryResolver {
 		picks: ReadonlyArray<number>,
 		extra: ReadonlyArray<{ readonly column: HeadingColumn; readonly value: TypedLiteral }>
 	): Built {
-		const items: Array<{ name: string; expr: ScalarExpr }> = []
+		const items: Array<{ name: FieldName; expr: ScalarExpr }> = []
 		for (const [k, t] of target.entries()) {
 			const same = Arr.filter(input.heading, (c) => sameScalarType(c.type, t.type))
 			const pick = at(picks, k)
@@ -2791,8 +2795,8 @@ class QueryResolver {
 			kind: "ProjectSet",
 			input: source.node,
 			out: [
-				{ name: "src", expr: this.col(source.node, from) },
-				{ name: "dst", expr: this.col(source.node, to) }
+				{ name: statedFieldName("src"), expr: this.col(source.node, from) },
+				{ name: statedFieldName("dst"), expr: this.col(source.node, to) }
 			],
 			heading: state
 		})
@@ -2805,9 +2809,9 @@ class QueryResolver {
 			heading: state
 		})
 		const type = from.type
-		const vSrc: VarDecl = { id: this.b.ids.var(), name: "src", type }
-		const vMid: VarDecl = { id: this.b.ids.var(), name: "mid", type }
-		const vDst: VarDecl = { id: this.b.ids.var(), name: "dst", type }
+		const vSrc: VarDecl = { id: this.b.ids.var(), name: statedFieldName("src"), type }
+		const vMid: VarDecl = { id: this.b.ids.var(), name: statedFieldName("mid"), type }
+		const vDst: VarDecl = { id: this.b.ids.var(), name: statedFieldName("dst"), type }
 		const region = this.b.node({
 			loc: undefined,
 			meta: conservativeMeta,
@@ -2819,8 +2823,8 @@ class QueryResolver {
 					id: this.b.ids.occurrence(),
 					source: self,
 					bindings: [
-						{ column: "src", var: vSrc },
-						{ column: "dst", var: vMid }
+						{ column: statedFieldName("src"), var: vSrc },
+						{ column: statedFieldName("dst"), var: vMid }
 					],
 					constants: []
 				},
@@ -2828,8 +2832,8 @@ class QueryResolver {
 					id: this.b.ids.occurrence(),
 					source: edges,
 					bindings: [
-						{ column: "src", var: vMid },
-						{ column: "dst", var: vDst }
+						{ column: statedFieldName("src"), var: vMid },
+						{ column: statedFieldName("dst"), var: vDst }
 					],
 					constants: []
 				}
@@ -2844,8 +2848,8 @@ class QueryResolver {
 			kind: "ProjectSet",
 			input: region,
 			out: [
-				{ name: "src", expr: this.col(region, column("src", type)) },
-				{ name: "dst", expr: this.col(region, column("dst", type)) }
+				{ name: statedFieldName("src"), expr: this.col(region, column("src", type)) },
+				{ name: statedFieldName("dst"), expr: this.col(region, column("dst", type)) }
 			],
 			heading: state
 		})
@@ -2888,8 +2892,8 @@ class QueryResolver {
 			}
 		}
 		const fixed = s.form % 3 === 1
-		const vSrc: VarDecl = { id: this.b.ids.var(), name: "src", type }
-		const vDst: VarDecl = { id: this.b.ids.var(), name: "dst", type }
+		const vSrc: VarDecl = { id: this.b.ids.var(), name: statedFieldName("src"), type }
+		const vDst: VarDecl = { id: this.b.ids.var(), name: statedFieldName("dst"), type }
 		const heading = fixed ? [dst] : [src, dst]
 		const region = this.b.node({
 			loc: undefined,
@@ -2902,12 +2906,12 @@ class QueryResolver {
 					id: this.b.ids.occurrence(),
 					source: closure.node,
 					bindings: fixed
-						? [{ column: "dst", var: vDst }]
+						? [{ column: statedFieldName("dst"), var: vDst }]
 						: [
-								{ column: "src", var: vSrc },
-								{ column: "dst", var: vDst }
+								{ column: statedFieldName("src"), var: vSrc },
+								{ column: statedFieldName("dst"), var: vDst }
 							],
-					constants: fixed ? [{ column: "src", expr: value }] : []
+					constants: fixed ? [{ column: statedFieldName("src"), expr: value }] : []
 				}
 			],
 			equalities: [],
@@ -2935,7 +2939,7 @@ class QueryResolver {
 		parent: Built,
 		child: Built,
 		picks: ReadonlyArray<number>,
-		name: string,
+		name: FieldName,
 		drawnTake: Drawn<ChildTakeSketch>
 	): Built | undefined {
 		/**
@@ -2946,7 +2950,7 @@ class QueryResolver {
 		if (candidates.length === 0) {
 			return undefined
 		}
-		const correlation: Array<{ parent: string; child: string }> = []
+		const correlation: Array<{ parent: FieldName; child: FieldName }> = []
 		for (const pick of picks) {
 			const p = at(candidates, pick)
 			if (!Arr.some(correlation, (c) => c.parent === p.left && c.child === p.right)) {
@@ -3033,7 +3037,13 @@ class QueryResolver {
 		const below = this.nestedChain(this.query(level.child), deeper)
 		this.#parent = outer
 		return (
-			this.attach(child, below, level.correlation, `nested${deeper.length}`, level.take) ?? child
+			this.attach(
+				child,
+				below,
+				level.correlation,
+				statedFieldName(`nested${deeper.length}`),
+				level.take
+			) ?? child
 		)
 	}
 
@@ -3170,7 +3180,7 @@ class QueryResolver {
 			meta: conservativeMeta,
 			kind: "Union",
 			groups: nonEmptyList(resolved, "the heading groups"),
-			discriminant: ["tag"],
+			discriminant: [statedFieldName("tag")],
 			telling: unchosen,
 			heading
 		})

@@ -4,6 +4,7 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { boolean, constant, element, type Gen, recursive } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { builtExpr, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { ieeeForm } from "#compiler/lower/conservative/expr/total.ts"
@@ -122,7 +123,7 @@ export const render = (carrier: Carrier, tree: Sketch): Rendered => {
 		return builtExpr(
 			{
 				kind: "column",
-				column: { node: NodeId("n#0"), name: `x${id}` },
+				column: { node: NodeId("n#0"), name: statedFieldName(`x${id}`) },
 				args: [],
 				type: plainType(carrier),
 				nonNull: "storage"

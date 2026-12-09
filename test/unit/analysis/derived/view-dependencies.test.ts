@@ -20,6 +20,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	boxGen,
@@ -53,7 +54,7 @@ export const aViewsNumberDeterminesItsLearnerExactlyWhereEveryRuleDrawsThemFromA
 				)
 				const determined = Arr.some(
 					dependenciesOf(box),
-					(d) => Arr.join(d.by, ",") === "number" && d.fields.includes("child")
+					(d) => Arr.join(d.by, ",") === "number" && d.fields.includes(statedFieldName("child"))
 				)
 				assert.equal(
 					determined,

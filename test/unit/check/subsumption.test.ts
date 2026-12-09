@@ -23,6 +23,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { builtExpr, exprClosure } from "#compiler/ir/expr.ts"
@@ -220,7 +221,7 @@ export const anUpCastIsADefectWhereItIsBuilt = property.exhaust(
 				const column = builtExpr(
 					{
 						kind: "column",
-						column: { node: NodeId("n#0"), name: "number" },
+						column: { node: NodeId("n#0"), name: statedFieldName("number") },
 						args: [],
 						type: naturalType,
 						nonNull: "storage"

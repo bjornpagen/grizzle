@@ -3,6 +3,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { heldKey, type KeyClasses, type KeyFactors } from "#compiler/ir/keys.ts"
@@ -29,17 +30,17 @@ export interface OrderSubject {
 	 * Columns constant per evaluation (a parameter, an outer variable, a take's correlation): they break no tie and are
 	 * never appended.
 	 */
-	readonly fixed: ReadonlyArray<string>
+	readonly fixed: ReadonlyArray<FieldName>
 	/**
 	 * A key's columns in the order of the declared key they copy (logical/key-order.ts declaredKeyOrder), the order a
 	 * chosen key's columns are appended in.
 	 */
-	readonly keyOrder: (columns: ReadonlyArray<string>) => ReadonlyArray<string>
+	readonly keyOrder: (columns: ReadonlyArray<FieldName>) => ReadonlyArray<FieldName>
 	/** Where the order was stated, the prefix of every diagnostic. */
 	readonly loc: SourceLoc
 }
 
-const identity = (c: HeadingColumn): string => c.name
+const identity = (c: HeadingColumn): FieldName => c.name
 
 /**
  * What a delivered relation's order is completed over (completeGroups): the subject of its rows, where they are of one
@@ -52,7 +53,7 @@ export type GroupedSubject =
 	| {
 			readonly kind: "groups"
 			readonly common: OrderSubject
-			readonly discriminant: ReadonlyArray<string>
+			readonly discriminant: ReadonlyArray<FieldName>
 			readonly groups: NonEmptyReadonlyArray<OrderSubject>
 	  }
 
@@ -69,7 +70,7 @@ const statedKeys = (
 	user: ReadonlyArray<OrderKey>
 ): Result.Result<ReadonlyArray<OrderKey>, CompileError> => {
 	const columns = new Map(subject.heading.map((c) => [c.name, c]))
-	const named = new Set<string>()
+	const named = new Set<FieldName>()
 	const keys: Array<OrderKey> = []
 	for (const k of user) {
 		const column = columns.get(k.column)
@@ -225,16 +226,16 @@ const completeFrom = (
 	const keys: Array<OrderKey> = [...stated]
 	const ordered = new Set(keys.map((k) => k.column))
 	const fixed = new Set(subject.fixed)
-	const settled = (c: string) => ordered.has(c) || fixed.has(c)
+	const settled = (c: FieldName) => ordered.has(c) || fixed.has(c)
 	/** Appends `column`, ascending: never a settled one, which the key's classes and the heading's walk each skip. */
-	const append = (column: string) => {
+	const append = (column: FieldName) => {
 		ordered.add(column)
 		keys.push({ column, dir: "asc" })
 	}
 	if (subject.heading.length === 0 || holdsKey(subject, keys)) {
 		return Result.ok({ keys })
 	}
-	const orderable = (c: string): boolean => {
+	const orderable = (c: FieldName): boolean => {
 		const column = columns.get(c)
 		return column !== undefined && breaksTies(column.type)
 	}
@@ -242,8 +243,8 @@ const completeFrom = (
 	 * The columns a minimal key of a factor adds: each class not yet ordered or fixed, by its orderable column of least
 	 * name, sorted by name; undefined when such a class has no orderable column.
 	 */
-	const adding = (classes: KeyClasses): ReadonlyArray<string> | undefined => {
-		const chosen: Array<string> = []
+	const adding = (classes: KeyClasses): ReadonlyArray<FieldName> | undefined => {
+		const chosen: Array<FieldName> = []
 		for (const members of classes) {
 			if (members.some(settled)) {
 				continue
@@ -257,7 +258,7 @@ const completeFrom = (
 		return chosen.toSorted(compareStrings)
 	}
 	/** Fewer names first, then the sorted names compared in order. */
-	const fewer = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
+	const fewer = (a: ReadonlyArray<FieldName>, b: ReadonlyArray<FieldName>): number => {
 		if (a.length !== b.length) {
 			return a.length - b.length
 		}
@@ -278,7 +279,7 @@ const completeFrom = (
 	 */
 	const candidates = subject.keys
 		.flatMap((factors) => {
-			const chosen: Array<string> = []
+			const chosen: Array<FieldName> = []
 			let classes = 0
 			for (const alternatives of factors) {
 				const [best] = alternatives

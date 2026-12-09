@@ -35,6 +35,7 @@ import type {
 	Realization,
 	Uniqueness
 } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { castIdentity, castInjective, comparedValue } from "#compiler/ir/injective.ts"
 import { pairsOf } from "#compiler/logical/join-condition.ts"
 
@@ -122,7 +123,10 @@ const typeIdentity = (t: ScalarType): ReadonlyArray<CoercionIdentity> => {
 	return base.carrier === "text" ? [label, "collation:pg_catalog.pg_c_utf8"] : [label]
 }
 
-const columnTypes = (heading: Heading, columns: ReadonlyArray<string>): ReadonlyArray<ScalarType> =>
+const columnTypes = (
+	heading: Heading,
+	columns: ReadonlyArray<FieldName>
+): ReadonlyArray<ScalarType> =>
 	columns.map(
 		(c) =>
 			defined(
@@ -138,8 +142,10 @@ const comparing = (types: ReadonlyArray<ScalarType>): Justification =>
  * The native equality operators and type and collation identities comparing `columns` of a heading under native
  * equality, the equality DISTINCT and the key constraints use.
  */
-export const nativeComparison = (heading: Heading, columns: ReadonlyArray<string>): Justification =>
-	comparing(columnTypes(heading, columns))
+export const nativeComparison = (
+	heading: Heading,
+	columns: ReadonlyArray<FieldName>
+): Justification => comparing(columnTypes(heading, columns))
 
 /** A range a predicate holds to contain a point, and the expression the point is a function of. */
 interface HeldPoint {
@@ -216,7 +222,7 @@ const isFalse = (e: ScalarExpr): boolean =>
  */
 type ValueRep =
 	| { readonly kind: "fixed"; readonly fact: FixedFact }
-	| { readonly kind: "column"; readonly node: NodeId; readonly column: string }
+	| { readonly kind: "column"; readonly node: NodeId; readonly column: FieldName }
 	| { readonly kind: "unknown" }
 
 /** The node columns an expression reads, each once, in first-visit order (ir/expr.ts columnReads). */
@@ -422,7 +428,7 @@ const valueRep = (given: ScalarExpr, locals: ReadonlySet<NodeId>): ValueRep => {
  */
 interface Draft {
 	readonly fds: DependencyDraft
-	readonly fixed: ReadonlyMap<string, FixedFacts>
+	readonly fixed: ReadonlyMap<FieldName, FixedFacts>
 	/** The most rows the node can have. */
 	readonly maxCard: Cardinality
 	/** What the node's own exact duplicate elimination rests on when it is realized `distinct`. */
@@ -520,7 +526,7 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 	 * A column determined by nothing is fixed: to what an equal fixed column is fixed to, or to a computation. Its
 	 * justification keeps the outer columns its derivation read, so it stays fixed only per outer row.
 	 */
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	for (const c of columns) {
 		const f = draft.fixed.get(c)
 		if (f !== undefined) {
@@ -646,7 +652,7 @@ const regionFacts = (node: NodeOf<"MatchRegion">, cx: RuleContext): Justificatio
 /** A node's dependency table and the facts its fixed columns are fixed to. */
 interface FixedState {
 	readonly fds: DependencyDraft
-	readonly fixed: Map<string, FixedFacts>
+	readonly fixed: Map<FieldName, FixedFacts>
 }
 
 /**
@@ -655,7 +661,11 @@ interface FixedState {
  * a computation and a filter equates with a literal is fixed to the literal, as the logical analysis reads it
  * (logical/props.ts fixedNames), and one two filters equate with two values is fixed to both, in either order.
  */
-const recordFact = (fixed: Map<string, FixedFacts>, column: string, fact: FixedFact): void => {
+const recordFact = (
+	fixed: Map<FieldName, FixedFacts>,
+	column: FieldName,
+	fact: FixedFact
+): void => {
 	const held = fixed.get(column)
 	if (held === undefined || (held[0].fixed.kind === "expr" && fact.fixed.kind !== "expr")) {
 		fixed.set(column, [fact])
@@ -667,7 +677,7 @@ const recordFact = (fixed: Map<string, FixedFacts>, column: string, fact: FixedF
 /** Fixes `column` with `just`, recording `fact` among what it is fixed to (recordFact). */
 const fixColumn = (
 	state: FixedState,
-	column: string,
+	column: FieldName,
 	just: Justification,
 	fact: FixedFact
 ): void => {
@@ -685,9 +695,9 @@ const fixColumn = (
  */
 const inherit = (
 	fds: DependencyDraft,
-	fixed: Map<string, FixedFacts>,
+	fixed: Map<FieldName, FixedFacts>,
 	input: PhysicalProps,
-	reps: (column: string) => ReadonlyArray<Rep>,
+	reps: (column: FieldName) => ReadonlyArray<Rep>,
 	namespace: string,
 	rowAs: string
 ): void => {
@@ -713,9 +723,9 @@ const chain = <T>(members: ReadonlyArray<T>, f: (first: T, other: T) => void): v
 }
 
 const inheritFixed = (
-	fixed: Map<string, FixedFacts>,
+	fixed: Map<FieldName, FixedFacts>,
 	input: PhysicalProps,
-	reps: (column: string) => ReadonlyArray<Rep>
+	reps: (column: FieldName) => ReadonlyArray<Rep>
 ): void => {
 	for (const [c, facts] of input.fixed) {
 		for (const r of reps(c)) {
@@ -728,7 +738,7 @@ const inheritFixed = (
 
 const sameName =
 	(fds: DependencyDraft) =>
-	(c: string): ReadonlyArray<Rep> =>
+	(c: FieldName): ReadonlyArray<Rep> =>
 		fds.has(c) ? [{ column: c, just: structural }] : []
 
 /**
@@ -738,7 +748,7 @@ const sameName =
 const inheritSame = (node: RelNode, input: PhysicalProps): FixedState => {
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	inherit(fds, fixed, input, sameName(fds), "input", rowAttribute)
 	return { fds, fixed }
 }
@@ -753,7 +763,7 @@ const inheritSame = (node: RelNode, input: PhysicalProps): FixedState => {
 const extendSame = (node: RelNode, input: PhysicalProps): FixedState => {
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	if (!input.columns.every((c) => fds.has(c))) {
 		inherit(fds, fixed, input, sameName(fds), "input", rowAttribute)
 		return { fds, fixed }
@@ -765,8 +775,8 @@ const extendSame = (node: RelNode, input: PhysicalProps): FixedState => {
 
 /** An equality a filter's conjunct states between two of its input's columns, under the comparison that justifies it. */
 interface ColumnEquality {
-	readonly x: string
-	readonly y: string
+	readonly x: FieldName
+	readonly y: FieldName
 	readonly just: Justification
 }
 
@@ -778,7 +788,7 @@ interface ColumnEquality {
  * reversed fixed a column to other values (soundness.test.ts, rotating seed 0xbe8b74d0, case 213).
  */
 const closeFixed = (
-	fixed: Map<string, FixedFacts>,
+	fixed: Map<FieldName, FixedFacts>,
 	equalities: ReadonlyArray<ColumnEquality>
 ): void => {
 	for (let grew = true; grew;) {
@@ -1217,7 +1227,7 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
  */
 const declareKey = (
 	fds: DependencyDraft,
-	columns: ReadonlyArray<string>,
+	columns: ReadonlyArray<FieldName>,
 	constraint: KeyConstraint,
 	just: Justification
 ): void => {
@@ -1280,10 +1290,10 @@ const baseProps = (node: NodeOf<"Base">, cx: RuleContext): PhysicalProps => {
  */
 const catalogKey = (
 	fds: DependencyDraft,
-	columns: ReadonlyArray<string>,
+	columns: ReadonlyArray<FieldName>,
 	node: NodeOf<"Base" | "Delta">,
 	cx: RuleContext,
-	k: ReadonlyArray<string>,
+	k: ReadonlyArray<FieldName>,
 	reason: ElisionReason
 ): void => {
 	const constraint = cx.catalog.keyConstraint(node.relation, k)
@@ -1303,7 +1313,7 @@ const catalogKey = (
 const closedProps = (node: NodeOf<"Closed">, cx: RuleContext): PhysicalProps => {
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	const rows = node.rows
 	const facts = withReason(justify({ premises: [nodePremise(node.id)], context: "queryLocal" }), [
 		"finiteFacts"
@@ -1382,11 +1392,11 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 	const varType = new Map(node.vars.map((v) => [v.name, v.type]))
 	const universe = node.vars.map((v) => v.name)
 	const fds = new DependencyDraft(universe)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	const locals = regionLocals(node)
 	const joined: Array<JoinedOccurrence> = []
 	const cards: Array<Cardinality> = []
-	const eqJust = (vars: ReadonlyArray<string>) =>
+	const eqJust = (vars: ReadonlyArray<FieldName>) =>
 		comparing(
 			vars.flatMap((v) => {
 				const t = varType.get(v)
@@ -1394,7 +1404,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 			})
 		)
 	/** The variable a column of a local node is bound to: the region's own column, or an occurrence's binding. */
-	const varOf = (n: NodeId, column: string): string | undefined => {
+	const varOf = (n: NodeId, column: FieldName): FieldName | undefined => {
 		if (n === node.id) {
 			return universe.includes(column) ? column : undefined
 		}
@@ -1405,7 +1415,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 		return occ.bindings.find((x) => x.column === column)?.var.name
 	}
 	/** The variable a fixed value is bound to where it is a column of a local node bound to one: an outer value's. */
-	const equalVar = (value: Fixed): string | undefined => {
+	const equalVar = (value: Fixed): FieldName | undefined => {
 		switch (value.kind) {
 			case "outer":
 				return varOf(value.node, value.column)
@@ -1415,7 +1425,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 				return undefined
 		}
 	}
-	const fixVar = (v: string, fact: FixedFact): void => {
+	const fixVar = (v: FieldName, fact: FixedFact): void => {
 		fixColumn({ fds, fixed }, v, fact.just, fact)
 	}
 	/**
@@ -1427,9 +1437,9 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 	 */
 	const localize = (
 		just: Justification
-	): { readonly vars: ReadonlyArray<string>; readonly just: Justification } | undefined => {
+	): { readonly vars: ReadonlyArray<FieldName>; readonly just: Justification } | undefined => {
 		const r = resolveOuter(just, (n) => holdsLabel(node, n))
-		const vars: Array<string> = []
+		const vars: Array<FieldName> = []
 		for (const o of r.bound) {
 			const v = varOf(o.node, o.column)
 			if (v === undefined) {
@@ -1453,8 +1463,8 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 		 */
 		const evaluation = localize(evaluationReads(o.source))
 		cards.push(src.maxCard)
-		const colVar = new Map<string, string>()
-		const bind = (column: string, v: string): void => {
+		const colVar = new Map<FieldName, FieldName>()
+		const bind = (column: FieldName, v: FieldName): void => {
 			const prior = colVar.get(column)
 			if (prior !== undefined) {
 				fds.equate(prior, v, eqJust([prior, v]))
@@ -1470,8 +1480,8 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 		 * the variables a lateral constant equals.
 		 */
 		const known = new Map<
-			string,
-			{ readonly vars: ReadonlyArray<string>; readonly just: Justification }
+			FieldName,
+			{ readonly vars: ReadonlyArray<FieldName>; readonly just: Justification }
 		>()
 		/**
 		 * A column fixed to the value `f` names: the variable it is bound to is fixed by it where it holds outright, and
@@ -1479,7 +1489,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 		 * nodes, the variable bound to the one determines the variable bound to the other, the two being one value; a
 		 * column bound to no variable is known per evaluation.
 		 */
-		const fixedColumn = (c: string, f: FixedFact): void => {
+		const fixedColumn = (c: FieldName, f: FixedFact): void => {
 			const l = localize(f.just)
 			if (l === undefined) {
 				return
@@ -1551,7 +1561,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 		 * Each further value the source fixes a column to names the variable's value too, where it holds outright: the
 		 * variable is fixed by it where nothing fixed it yet.
 		 */
-		const furtherFact = (c: string, f: FixedFact): void => {
+		const furtherFact = (c: FieldName, f: FixedFact): void => {
 			const l = localize(f.just)
 			const v = colVar.get(c)
 			if (l === undefined || v === undefined || l.vars.length > 0) {
@@ -1652,7 +1662,9 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 const injectiveColumn = (
 	e: ScalarExpr,
 	input: NodeId
-): { readonly column: string; readonly coercions: ReadonlyArray<CoercionIdentity> } | undefined => {
+):
+	| { readonly column: FieldName; readonly coercions: ReadonlyArray<CoercionIdentity> }
+	| undefined => {
 	if (e.kind === "column") {
 		return e.column.node === input ? { column: e.column.name, coercions: [] } : undefined
 	}
@@ -1678,13 +1690,13 @@ const projectProps = (node: NodeOf<"ProjectSet">, cx: RuleContext): PhysicalProp
 	const inputId = node.input.id
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	const locals = new Set([inputId])
-	const reps = new Map<string, Array<Rep>>()
+	const reps = new Map<FieldName, Array<Rep>>()
 	/** A computed output, the input columns it reads, and what else it varies with: the outer columns it reads. */
 	const computed: Array<{
-		readonly out: string
-		readonly reads: ReadonlyArray<string>
+		readonly out: FieldName
+		readonly reads: ReadonlyArray<FieldName>
 		readonly just: Justification
 	}> = []
 	for (const o of node.out) {
@@ -1710,15 +1722,15 @@ const projectProps = (node: NodeOf<"ProjectSet">, cx: RuleContext): PhysicalProp
 		})
 	}
 	/** Copies of equal input columns are equal; inherit maps the rest. */
-	const repsOf = (c: string): ReadonlyArray<Rep> => reps.get(c) ?? []
+	const repsOf = (c: FieldName): ReadonlyArray<Rep> => reps.get(c) ?? []
 	inherit(fds, fixed, input, repsOf, "input", rowAttribute)
 	/** The columns a computed column is determined by, and why; none when a column it reads is not represented. */
 	const determinants = (
 		c: (typeof computed)[number]
 	):
-		| { readonly from: ReadonlyArray<string>; readonly just: ReadonlyArray<Justification> }
+		| { readonly from: ReadonlyArray<FieldName>; readonly just: ReadonlyArray<Justification> }
 		| undefined => {
-		const from: Array<string> = []
+		const from: Array<FieldName> = []
 		const just: Array<Justification> = [c.just]
 		for (const r of c.reads) {
 			const f = input.fixed.get(r)
@@ -1754,7 +1766,7 @@ const projectProps = (node: NodeOf<"ProjectSet">, cx: RuleContext): PhysicalProp
  */
 const literalFixed = (
 	props: PhysicalProps,
-	column: string
+	column: FieldName
 ): { readonly key: EqualityKey; readonly just: Justification } | undefined => {
 	const [only, ...more] = (props.fixed.get(column) ?? []).flatMap((f) =>
 		f.fixed.kind === "literal" ? [{ key: f.fixed.key, just: f.just }] : []
@@ -1776,7 +1788,7 @@ const unionProps = (node: NodeOf<"Union">, cx: RuleContext): PhysicalProps => {
 	const unionType = new Map(node.heading.map((c) => [c.name, c.type]))
 	const disjoint = withReason(justify({ premises: [nodePremise(node.id)] }), ["disjointArms"])
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	for (const c of columns) {
 		/** Each value the first arm fixes the column to that every arm does, with every arm's fact of it. */
 		const [first, ...others] = (arms[0].props.fixed.get(c) ?? []).flatMap(
@@ -1851,7 +1863,7 @@ const groupProps = (
 	const input = cx.props(node.input)
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
+	const fixed = new Map<FieldName, FixedFacts>()
 	inherit(
 		fds,
 		fixed,
@@ -1887,8 +1899,8 @@ const produceProps = (node: NodeOf<"Produce">, cx: RuleContext): PhysicalProps =
 	const input = cx.props(node.input)
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	const fixed = new Map<string, FixedFacts>()
-	const carried = (c: string): ReadonlyArray<Rep> =>
+	const fixed = new Map<FieldName, FixedFacts>()
+	const carried = (c: FieldName): ReadonlyArray<Rep> =>
 		node.carried.includes(c) && fds.has(c) ? [{ column: c, just: structural }] : []
 	const one = piecesPerBinding[node.producer] === "atMostOne"
 	const inputRow = one ? rowAttribute : hiddenIn("input", rowAttribute)

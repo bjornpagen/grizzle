@@ -72,7 +72,7 @@ export type GeneratedFeature =
 	| "a stable generation refused"
 
 /** The name of the generated field at `i`. */
-export const generatedName = (i: number): string => `g${i}`
+const generatedName = (i: number): string => `g${i}`
 
 /** The fields a generation reads, each once, in its expression's order. */
 export const readsOf = (g: Generation): ReadonlyArray<string> => {

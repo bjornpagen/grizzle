@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type Dependency, type Implication, implication } from "#compiler/ir/keys.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 import {
@@ -185,7 +186,7 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 }
 
 /** The set of a dependency's determinants `columns`, every one an attribute of its node. */
-const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<string>): Bits => {
+const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<FieldName>): Bits => {
 	const out = noBits(attributes)
 	for (const c of columns) {
 		addTo(
@@ -671,7 +672,7 @@ export const covers = <V, D>(c: Closure<V, D>, targets: Bits): boolean =>
 	subsetOf(targets, c.reached)
 
 /** Whether a closure holds the attribute named `column`: never a name its node lacks. */
-export const reaches = <V, D>(c: Closure<V, D>, column: string): boolean =>
+export const reaches = <V, D>(c: Closure<V, D>, column: FieldName): boolean =>
 	holdsName(c.rows.attributes, c.reached, column)
 
 /** The positions a closure reached past its start, in the order reached. */
@@ -739,7 +740,10 @@ const keyOrder = (a: Bits, b: Bits): number => {
 }
 
 /** The given columns that a heading has, each once, in heading order. */
-export const inHeadingOrder = (columns: ReadonlyArray<string>, given: Iterable<string>): KeySet => {
+export const inHeadingOrder = (
+	columns: ReadonlyArray<FieldName>,
+	given: Iterable<string>
+): KeySet => {
 	const set = new Set(given)
 	return columns.filter((c) => set.has(c))
 }

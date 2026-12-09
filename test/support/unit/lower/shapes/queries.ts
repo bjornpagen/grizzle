@@ -1,3 +1,4 @@
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { OpId, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { type CompletedOrder, conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
@@ -18,8 +19,8 @@ const kindLit = (q: Q, handle: "Automatic" | "Manual"): ScalarExpr =>
 
 const byIdThenKind: CompletedOrder = {
 	keys: [
-		{ column: "id", dir: "asc" },
-		{ column: "kind", dir: "asc" }
+		{ column: statedFieldName("id"), dir: "asc" },
+		{ column: statedFieldName("kind"), dir: "asc" }
 	]
 }
 
@@ -160,12 +161,24 @@ export const conditional = (
 	const node = q.b.node({
 		kind: "Group",
 		input: m,
-		bound: foldInputOf(m, ["id", "account", "amount"]),
-		keys: ["account"],
-		aggs: [{ name: "passed", fn: "sum", op: OpId("sum(integer)"), args: [c], filter: undefined }],
+		bound: foldInputOf(m, [
+			statedFieldName("id"),
+			statedFieldName("account"),
+			statedFieldName("amount")
+		]),
+		keys: [statedFieldName("account")],
+		aggs: [
+			{
+				name: statedFieldName("passed"),
+				fn: "sum",
+				op: OpId("sum(integer)"),
+				args: [c],
+				filter: undefined
+			}
+		],
 		heading: [
-			{ name: "account", type: T.uuid },
-			{ name: "passed", type: resultType }
+			{ name: statedFieldName("account"), type: T.uuid },
+			{ name: statedFieldName("passed"), type: resultType }
 		],
 		loc: undefined,
 		meta: conservativeMeta

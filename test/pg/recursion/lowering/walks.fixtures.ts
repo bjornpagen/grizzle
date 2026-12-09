@@ -3,6 +3,7 @@
 import { array, boolean, type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { keyFieldNames } from "#compiler/ir/law.ts"
@@ -131,8 +132,14 @@ const genSchema: GenSchema = {
 	}),
 	closed: [],
 	containments: [
-		{ from: { relation: "Follows", fields: ["from"] }, to: { relation: "Person", fields: ["id"] } },
-		{ from: { relation: "Follows", fields: ["to"] }, to: { relation: "Person", fields: ["id"] } }
+		{
+			from: { relation: "Follows", fields: [statedFieldName("from")] },
+			to: { relation: "Person", fields: [statedFieldName("id")] }
+		},
+		{
+			from: { relation: "Follows", fields: [statedFieldName("to")] },
+			to: { relation: "Person", fields: [statedFieldName("id")] }
+		}
 	]
 }
 

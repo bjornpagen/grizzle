@@ -1,6 +1,7 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import {
 	assembledDag,
@@ -109,7 +110,7 @@ const carriedBound = 64
  * at most `carriedBound` of them; undefined where `read` is, where `at` gives a field none, or past the bound. */
 const carriedThrough = (
 	read: ReadonlyArray<Restriction> | undefined,
-	at: (column: string) => string | undefined
+	at: (column: FieldName) => FieldName | undefined
 ): ReadonlyArray<Restriction> | undefined => {
 	const kept = new Map<string, Restriction>()
 	for (const r of read ?? []) {
@@ -156,7 +157,7 @@ export const carriedRestrictions = (
 			case "MatchRegion": {
 				const classOf = regionVarClasses(node)
 				const heading = new Set(node.heading.map((c) => c.name))
-				const columnOf = new Map<VarId, string>()
+				const columnOf = new Map<VarId, FieldName>()
 				for (const v of node.vars) {
 					if (heading.has(v.name) && !columnOf.has(classOf(v))) {
 						columnOf.set(classOf(v), v.name)
@@ -177,7 +178,7 @@ export const carriedRestrictions = (
 				return carriedThrough(read, (column) => column)
 			}
 			case "ProjectSet": {
-				const kept = new Map<string, string>()
+				const kept = new Map<FieldName, FieldName>()
 				for (const o of node.out) {
 					if (
 						o.expr.kind === "column" &&
@@ -237,7 +238,7 @@ export const carriedRestrictions = (
  */
 export interface Restriction {
 	readonly owner: Owning
-	readonly on: NonEmptyReadonlyArray<{ readonly left: string; readonly right: string }>
+	readonly on: NonEmptyReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }>
 }
 
 /**

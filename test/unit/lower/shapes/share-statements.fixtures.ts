@@ -4,6 +4,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { boolean, element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { withoutSourceLocs } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { functionDigest } from "#compiler/core/fingerprint.ts"
 import { type FunctionVolatility, functionVolatilities } from "#compiler/core/function.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
@@ -112,7 +113,7 @@ export const repeated = (subject: Repeated, reads: number) => {
 			case "closed":
 				return q.closed(
 					"Kind",
-					[{ name: "id", type: T.kind }],
+					[{ name: statedFieldName("id"), type: T.kind }],
 					[[{ kind: "handle", handle: "Automatic" }], [{ kind: "handle", handle: "Manual" }]]
 				)
 			case "step": {

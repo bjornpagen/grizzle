@@ -12,6 +12,7 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
@@ -539,7 +540,9 @@ export const channelBreaks: Readonly<
 				(s) => s.heading.length > 0,
 				(s) => ({
 					...s,
-					heading: Arr.map(s.heading, (c, i) => (i === 0 ? { ...c, name: "renamed" } : c))
+					heading: Arr.map(s.heading, (c, i) =>
+						i === 0 ? { ...c, name: statedFieldName("renamed") } : c
+					)
 				})
 			)
 	},

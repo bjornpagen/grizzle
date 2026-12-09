@@ -27,6 +27,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { structural } from "#compiler/analysis/physical/fds.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
 import { emptyEnv } from "#compiler/lower/conservative/context.ts"
 import { rankedOrder } from "#compiler/lower/conservative/take/order.ts"
@@ -191,9 +192,9 @@ export const theRuntimeMergeOfHeadingGroupsKeepsTheFirstKOfEveryGroupsRowsUnderT
 			Effect.sync(() => {
 				const order: CompletedOrder = {
 					keys: [
-						{ column: "score", dir: m.dirs.score },
-						{ column: "kind", dir: m.dirs.kind },
-						{ column: "id", dir: "asc" }
+						{ column: statedFieldName("score"), dir: m.dirs.score },
+						{ column: statedFieldName("kind"), dir: m.dirs.kind },
+						{ column: statedFieldName("id"), dir: "asc" }
 					]
 				}
 				const compare = succeeded(

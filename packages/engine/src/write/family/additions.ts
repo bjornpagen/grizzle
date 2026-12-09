@@ -72,6 +72,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { typedEq } from "#compiler/ir/compare.ts"
@@ -1351,7 +1352,7 @@ const filledRowsCte = (
 		filled,
 		() =>
 			relationColumns(
-				columns.map((c) => ({ name: c.key, type: c.type })),
+				columns.map((c) => ({ name: grizzleFieldName(c.key), type: c.type })),
 				() => supply.column(origin),
 				(t) => w.cx.baseTypeRef(t),
 				unchecked
@@ -1359,7 +1360,7 @@ const filledRowsCte = (
 		`a family write of ${relation.name}'s ${filled.kind === "walked" ? "nested rows" : "fresh members"}`
 	)
 	const raw = supply.relation(origin)
-	const arrayColumn = new Map(
+	const arrayColumn = new Map<string, string>(
 		placeholders[0].columns.map((c) => [c.name, c.definition.name] as const)
 	)
 	const rows = shapedCte(

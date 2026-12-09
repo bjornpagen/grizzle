@@ -17,6 +17,7 @@ import { aimed, constant, element, type Gen, int, map } from "@bjornpagen/testin
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str, Struct } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { loginRoleExchange } from "#compiler/deploy/diff/diff.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
@@ -648,10 +649,10 @@ const schemaOf = (m: Model): GenSchema => ({
 	relations: Arr.map(m.relations, (r) => ({
 		name: nameOf(r),
 		columns: [
-			{ name: "id", type: int8Type },
-			...Arr.map(r.fields, (f) => ({ name: f.name, type: scalarOf(m, f) }))
+			{ name: statedFieldName("id"), type: int8Type },
+			...Arr.map(r.fields, (f) => ({ name: statedFieldName(f.name), type: scalarOf(m, f) }))
 		],
-		primaryKey: ["id"],
+		primaryKey: [statedFieldName("id")],
 		keys: [],
 		mutable: false
 	})),

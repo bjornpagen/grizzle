@@ -3,6 +3,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { completeGroups, completeOrder, type OrderSubject } from "#compiler/logical/order.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Ir } from "#test/support/fixtures/ir/build.ts"
@@ -124,8 +125,8 @@ export const completingAnOrderIsThePolicysCompletionTheUsersFieldsTheLeastNarrow
 			},
 			{
 				file: "packages/engine/src/logical/order.ts",
-				original: "\tconst settled = (c: string) => ordered.has(c) || fixed.has(c)",
-				replacement: "\tconst settled = (c: string) => ordered.has(c)",
+				original: "\tconst settled = (c: FieldName) => ordered.has(c) || fixed.has(c)",
+				replacement: "\tconst settled = (c: FieldName) => ordered.has(c)",
 				why: "A fixed column appended to the order (logical/order.ts completeOrder); the completion property fails."
 			},
 			{
@@ -187,7 +188,7 @@ export const completingAnOrderOverAUnionOfDifferentHeadingsOrdersEveryGroupByThe
 							s.kind === "groups" && own.kind === "groups",
 							"a subject of two heading groups"
 						)
-						assert.deepEqual(s.discriminant, ["kind"])
+						assert.deepEqual(s.discriminant, [statedFieldName("kind")])
 						c.note(`${wrapper} ${form}`)
 						/** `subject` read where the union is: a filter that fixes its discriminant fixes it in every group. */
 						const here = (subject: OrderSubject): OrderSubject => ({
@@ -245,7 +246,7 @@ export const completingAnOrderOverAUnionOfDifferentHeadingsOrdersEveryGroupByThe
 						}
 						if (
 							form === "keyed, a group's own key first" &&
-							!named.has("id") &&
+							!named.has(statedFieldName("id")) &&
 							wrapper !== "filtered to one kind"
 						) {
 							/** The manual group alone would complete by its aid, which the union's one order never reads. */

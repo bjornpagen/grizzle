@@ -8,6 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
@@ -196,14 +197,18 @@ const subset = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
 interface Pending {
 	readonly placed: PlacedOccurrence
 	readonly reads: ReadonlySet<string>
-	readonly names: ReadonlyMap<string, string>
+	readonly names: ReadonlyMap<string, FieldName>
 }
 
 const pendingOf = (o: PlacedOccurrence, within: ReadonlySet<string>): Pending => {
-	const names = new Map<string, string>()
+	const heading = new Map<string, FieldName>(
+		o.occurrence.source.heading.map((c) => [c.name, c.name])
+	)
+	const names = new Map<string, FieldName>()
 	for (const [name, e] of o.map) {
-		if (e.kind === "column" && e.table === o.alias) {
-			names.set(e.column, name)
+		const column = heading.get(name)
+		if (e.kind === "column" && e.table === o.alias && column !== undefined) {
+			names.set(e.column, column)
 		}
 	}
 	return { placed: o, reads: itemReads(o.item, within), names }
@@ -713,10 +718,10 @@ interface HeldChain {
  */
 type KeyBinding = {
 	readonly occurrence: Occurrence
-	readonly column: string
+	readonly column: FieldName
 	readonly class: VarId
 } & (
-	| { readonly kind: "bound"; readonly bound: string }
+	| { readonly kind: "bound"; readonly bound: FieldName }
 	| { readonly kind: "correlated"; readonly type: ScalarType }
 )
 
@@ -782,7 +787,7 @@ const keyable = (type: ScalarType): boolean =>
 const keyBindings = (
 	region: NodeOf<"MatchRegion">,
 	o: Occurrence,
-	keys: ReadonlyArray<string>,
+	keys: ReadonlyArray<FieldName>,
 	before: ReadonlyArray<Occurrence>
 ): ReadonlyArray<KeyBinding> => {
 	const classOf = regionVarClasses(region)
@@ -915,7 +920,7 @@ const heldChain = (
 		fixed.flatMap((c) => region.vars.filter((v) => v.name === c).map((v) => classOf(v)))
 	)
 	/** The columns of a step's source the steps before it bind (its seek's, but for a code's or a literal's). */
-	const bound = (step: ChainStep): ReadonlyArray<string> =>
+	const bound = (step: ChainStep): ReadonlyArray<FieldName> =>
 		step.occurrence.bindings.flatMap((b) => (step.at.includes(b.column) ? [b.column] : []))
 	/**
 	 * Whether a step's key holds one value for each evaluation of the region: each class its bound columns bind and its
@@ -950,7 +955,7 @@ const heldChain = (
 	const atKeySet = (
 		s: ChainStep,
 		before: ReadonlyArray<ChainStep>,
-		keys: ReadonlyArray<string>
+		keys: ReadonlyArray<FieldName>
 	): StepRead => {
 		const bindings = keyBindings(
 			region,
@@ -999,7 +1004,7 @@ const heldChain = (
 	const prefixOf = (
 		s: ChainStep,
 		before: ReadonlyArray<ChainStep>
-	): ReadonlyArray<string> | undefined => chainPrefix(region, before, s, (n) => cx.computedAt(n))
+	): ReadonlyArray<FieldName> | undefined => chainPrefix(region, before, s, (n) => cx.computedAt(n))
 	return { lead, rest: rest.map((s, i) => ({ ...s, ...readOf(s, steps.slice(0, i + 1)) })) }
 }
 

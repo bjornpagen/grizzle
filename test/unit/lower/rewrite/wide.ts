@@ -1,5 +1,6 @@
 import { boolean, type Gen, int as intGen, map, option, uniqueArray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, type NodeId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
@@ -47,8 +48,8 @@ const relation = (
 	primaryKey: ReadonlyArray<string>
 ): GenRelation => ({
 	name,
-	columns: Arr.map(columns, ([c, type]) => ({ name: c, type })),
-	primaryKey,
+	columns: Arr.map(columns, ([c, type]) => ({ name: statedFieldName(c), type })),
+	primaryKey: Arr.map(primaryKey, statedFieldName),
 	keys: [],
 	mutable: false
 })
@@ -129,7 +130,7 @@ const wideSketchGen: Gen<WideSketch> = (source) => ({
 	correlated: source.draw(map(intGen(0, 3), (n) => n === 0))
 })
 
-const keyed = (key: ReadonlyArray<string>): MetaSpec => ({
+const keyed = (key: ReadonlyArray<FieldName>): MetaSpec => ({
 	...conservativeMeta,
 	logicalKeys: [statedKey(key)]
 })
@@ -137,7 +138,7 @@ const keyed = (key: ReadonlyArray<string>): MetaSpec => ({
 const resolveWide = (s: WideSketch): QueryCase => {
 	const b = new DagBuilder(makeIdSupply())
 	const column = (node: NodeId, name: string, type: ScalarType) =>
-		b.expr(storedColumn(node, name, type))
+		b.expr(storedColumn(node, statedFieldName(name), type))
 	const base = (r: GenRelation) =>
 		b.node({
 			kind: "Base",
@@ -160,7 +161,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 		if (known !== undefined) {
 			return known
 		}
-		const made: VarDecl = { id: b.ids.var(), name, type }
+		const made: VarDecl = { id: b.ids.var(), name: statedFieldName(name), type }
 		vars.set(name, made)
 		return made
 	}
@@ -168,9 +169,9 @@ const resolveWide = (s: WideSketch): QueryCase => {
 		id: b.ids.occurrence(),
 		source: base(Doc),
 		bindings: [
-			{ column: "id", var: v("id", int4Type) },
-			{ column: "body", var: v("body", wideText) },
-			{ column: "score", var: v("score", int4Type) }
+			{ column: statedFieldName("id"), var: v("id", int4Type) },
+			{ column: statedFieldName("body"), var: v("body", wideText) },
+			{ column: statedFieldName("score"), var: v("score", int4Type) }
 		],
 		constants: []
 	}
@@ -179,15 +180,18 @@ const resolveWide = (s: WideSketch): QueryCase => {
 				id: b.ids.occurrence(),
 				source: base(Ref),
 				bindings: [
-					{ column: "id", var: v("rid", int4Type) },
-					{ column: "doc", var: v("id", int4Type) }
+					{ column: statedFieldName("id"), var: v("rid", int4Type) },
+					{ column: statedFieldName("doc"), var: v("id", int4Type) }
 				],
 				constants: []
 			}
 		: undefined
 	const occurrences = refOcc === undefined ? [docOcc] : [refOcc, docOcc]
-	const names = s.join ? ["rid", "id", "body", "score"] : ["id", "body", "score"]
-	const key = s.join ? "rid" : "id"
+	const names = Arr.map(
+		s.join ? ["rid", "id", "body", "score"] : ["id", "body", "score"],
+		statedFieldName
+	)
+	const key = statedFieldName(s.join ? "rid" : "id")
 	const typeOf = (name: string): ScalarType => present(vars.get(name), `the variable ${name}`).type
 	let stage = b.node({
 		kind: "MatchRegion",
@@ -228,7 +232,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 			loc: undefined
 		})
 	}
-	const rename = (name: string) => (s.rename ? `${name}_out` : name)
+	const rename = (name: string) => statedFieldName(s.rename ? `${name}_out` : name)
 	if (s.rename) {
 		const input = stage
 		const out = Arr.map(heading, (c) => ({
@@ -247,9 +251,9 @@ const resolveWide = (s: WideSketch): QueryCase => {
 	}
 	const outer = b.reserve()
 	const outerVars = {
-		ref: { id: b.ids.var(), name: "ref", type: int4Type },
-		d: { id: b.ids.var(), name: "d", type: int4Type },
-		body: { id: b.ids.var(), name: "doc_body", type: wideText }
+		ref: { id: b.ids.var(), name: statedFieldName("ref"), type: int4Type },
+		d: { id: b.ids.var(), name: statedFieldName("d"), type: int4Type },
+		body: { id: b.ids.var(), name: statedFieldName("doc_body"), type: wideText }
 	}
 	const take = b.node({
 		kind: "Take",
@@ -278,8 +282,8 @@ const resolveWide = (s: WideSketch): QueryCase => {
 						id: b.ids.occurrence(),
 						source: base(Ref),
 						bindings: [
-							{ column: "id", var: outerVars.ref },
-							{ column: "doc", var: outerVars.d }
+							{ column: statedFieldName("id"), var: outerVars.ref },
+							{ column: statedFieldName("doc"), var: outerVars.d }
 						],
 						constants: []
 					},
@@ -296,18 +300,18 @@ const resolveWide = (s: WideSketch): QueryCase => {
 				equalities: [],
 				correlated: [],
 				heading: [
-					{ name: "ref", type: int4Type },
-					{ name: "d", type: int4Type },
-					{ name: "doc_body", type: wideText }
+					{ name: statedFieldName("ref"), type: int4Type },
+					{ name: statedFieldName("d"), type: int4Type },
+					{ name: statedFieldName("doc_body"), type: wideText }
 				],
 				meta: conservativeMeta,
 				loc: undefined
 			})
 		: take
-	const delivered: ReadonlyArray<readonly [string, ScalarType]> = s.correlated
+	const delivered: ReadonlyArray<readonly [FieldName, ScalarType]> = s.correlated
 		? [
-				["ref", int4Type],
-				["doc_body", wideText]
+				[statedFieldName("ref"), int4Type],
+				[statedFieldName("doc_body"), wideText]
 			]
 		: [
 				[rename("id"), int4Type],

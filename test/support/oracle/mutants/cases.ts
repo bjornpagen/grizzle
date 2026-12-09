@@ -10,6 +10,7 @@ import {
 	shuffled
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
@@ -337,7 +338,12 @@ const baseNode = (b: DagBuilder, r: GenRelation, keys: ReadonlyArray<ReadonlyArr
 		relation: r.name,
 		occurrence: b.ids.occurrence(),
 		primaryKey: nonEmptyList(r.primaryKey, "a primary key"),
-		keys: Arr.map(keys, (k) => nonEmptyList(k, "a candidate key")),
+		keys: Arr.map(keys, (k) =>
+			nonEmptyList(
+				Arr.map(k, (c) => statedFieldName(c)),
+				"a candidate key"
+			)
+		),
 		relationKind: "relation",
 		generated: [],
 		digests: [],
@@ -347,7 +353,7 @@ const baseNode = (b: DagBuilder, r: GenRelation, keys: ReadonlyArray<ReadonlyArr
 	})
 
 const columnExpr = (b: DagBuilder, node: RelNode, name: string) =>
-	b.expr(storedColumn(node.id, name, int4Type))
+	b.expr(storedColumn(node.id, statedFieldName(name), int4Type))
 
 const literalExpr = (b: DagBuilder, value: bigint) =>
 	b.expr({
@@ -405,10 +411,10 @@ export const noninjectiveKeyCaseGen: Gen<QueryCase> = map(
 					})
 		const out = keepB
 			? [
-					{ name: "h", expr: f },
-					{ name: "b", expr: columnExpr(b, base, "b") }
+					{ name: statedFieldName("h"), expr: f },
+					{ name: statedFieldName("b"), expr: columnExpr(b, base, "b") }
 				]
-			: [{ name: "h", expr: f }]
+			: [{ name: statedFieldName("h"), expr: f }]
 		const heading: Heading = Arr.map(out, (o) => ({ name: o.name, type: o.expr.type }))
 		const dag = buildDag(
 			b,

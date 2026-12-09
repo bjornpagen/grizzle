@@ -5,6 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
 import { relNode } from "#compiler/ir/dag.ts"
@@ -70,15 +71,15 @@ export type MergeRule =
 /** A rule's match of one source: the source fields it binds, each to its variable, and those it fixes to a constant. */
 interface Match {
 	readonly source: RelNode
-	readonly bindings: ReadonlyArray<{ readonly column: string; readonly variable: string }>
-	readonly constants: ReadonlyArray<string>
+	readonly bindings: ReadonlyArray<{ readonly column: FieldName; readonly variable: FieldName }>
+	readonly constants: ReadonlyArray<FieldName>
 }
 
 /** What a rule's region states of its matches for a merge's rule (regionMatches). */
 export interface RegionMatches {
 	readonly matches: ReadonlyArray<Match>
 	/** The float variables bound by two fields, or by a field and the outer value they are correlated with. */
-	readonly joined: ReadonlyArray<string>
+	readonly joined: ReadonlyArray<FieldName>
 }
 
 /** A projection whose floats a merge may take, with its rule and where it stands (MergeRule). */
@@ -127,9 +128,9 @@ export const regionMatches = (
  */
 export const pickFree = (
 	region: RegionMatches,
-	determined: ReadonlySet<string>,
-	keyed: (source: RelNode, fields: ReadonlyArray<string>) => boolean,
-	variable: string
+	determined: ReadonlySet<FieldName>,
+	keyed: (source: RelNode, fields: ReadonlyArray<FieldName>) => boolean,
+	variable: FieldName
 ): boolean => {
 	if (region.joined.includes(variable)) {
 		return false
@@ -229,10 +230,10 @@ export const declaredKeys = (
 export const groupedZeroed = (
 	region: RegionMatches,
 	input: ReadonlyArray<HeadingColumn>,
-	groupKeys: ReadonlySet<string>,
+	groupKeys: ReadonlySet<FieldName>,
 	keysOf: (source: RelNode) => NonEmptyReadonlyArray<SourceKey>
 ): ((c: HeadingColumn, delivered: "correlation" | "key" | "result") => boolean) => {
-	const keyedBy = (source: RelNode, fields: ReadonlyArray<string>): boolean =>
+	const keyedBy = (source: RelNode, fields: ReadonlyArray<FieldName>): boolean =>
 		keysOf(source).some((k) => k.native && k.fields.every((f) => fields.includes(f)))
 	const oneFact = (c: HeadingColumn): boolean =>
 		input.some((h) => h.name === c.name) && pickFree(region, groupKeys, keyedBy, c.name)
@@ -251,7 +252,7 @@ export const deliversNonIdentity = (projection: NodeOf<"ProjectSet">): boolean =
  * The outputs of a stated merge's projection that take the canonical zero, under the checked DAG's logical analysis:
  * every float for `always`; for a head, each float that reads a variable that is not one fact's field (pickFree).
  */
-const canonicalOuts = (analysis: LogicalAnalysis, merge: StatedMerge): ReadonlySet<string> => {
+const canonicalOuts = (analysis: LogicalAnalysis, merge: StatedMerge): ReadonlySet<FieldName> => {
 	const p = merge.projection
 	const floats = p.out.filter((o) => !equalityIsIdentity(o.expr.type))
 	const rule = merge.rule
@@ -265,7 +266,7 @@ const canonicalOuts = (analysis: LogicalAnalysis, merge: StatedMerge): ReadonlyS
 					defined(analysis.props.get(rule.input), "a merge's input, kept (mergeReads)")
 				)
 			)
-			const keyed = (source: RelNode, fields: ReadonlyArray<string>): boolean =>
+			const keyed = (source: RelNode, fields: ReadonlyArray<FieldName>): boolean =>
 				identifiesFacts(
 					defined(analysis.props.get(source), "a matched source, kept (mergeReads)"),
 					fields

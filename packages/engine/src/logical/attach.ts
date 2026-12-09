@@ -1,5 +1,6 @@
 import { sameMembers } from "@bjornpagen/grizzle-text/base/array"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import {
 	contextAdmits,
@@ -69,9 +70,9 @@ interface Delivery {
  */
 const commonScan = (
 	parent: Props,
-	columns: ReadonlyArray<string>,
+	columns: ReadonlyArray<FieldName>,
 	relation: string,
-	fields: ReadonlyArray<string>
+	fields: ReadonlyArray<FieldName>
 ): ReadonlyArray<OccurrenceId> => {
 	const [first, ...rest] = columns.map((c, i) =>
 		provenanceOf(parent, c)
@@ -143,7 +144,7 @@ const throughScan = (parent: PropsView, region: PropsView): ReadonlyArray<PropsV
 const scanSelects = (
 	parent: PropsView,
 	scan: OccurrenceId,
-	column: string,
+	column: FieldName,
 	value: TypedLiteral
 ): boolean => {
 	const found = scanOf(parent, scan)
@@ -169,7 +170,7 @@ const scanSelects = (
  * Whether `fields` are a key of a closed relation's facts: its facts are constants the node holds, so the fields are
  * one where no two facts agree at all of them.
  */
-const closedKey = (source: NodeOf<"Closed">, fields: ReadonlyArray<string>): boolean => {
+const closedKey = (source: NodeOf<"Closed">, fields: ReadonlyArray<FieldName>): boolean => {
 	const positions = fields.map((f) => source.heading.findIndex((c) => c.name === f))
 	if (positions.some((at) => at < 0)) {
 		return false
@@ -194,7 +195,9 @@ const closedKey = (source: NodeOf<"Closed">, fields: ReadonlyArray<string>): boo
  */
 const plainScan = (child: RelNode) => {
 	let root = child
-	let rename: ReadonlyMap<string, string> = new Map(child.heading.map((c) => [c.name, c.name]))
+	let rename: ReadonlyMap<FieldName, FieldName> = new Map(
+		child.heading.map((c) => [c.name, c.name])
+	)
 	if (root.kind === "ProjectSet") {
 		const input = root.input
 		rename = new Map(
@@ -222,19 +225,19 @@ const plainScan = (child: RelNode) => {
 		source.kind === "Base" && source.relationKind === "relation"
 			? {
 					relation: source.relation,
-					isKey: (fields: ReadonlyArray<string>) =>
+					isKey: (fields: ReadonlyArray<FieldName>) =>
 						[source.primaryKey, ...source.keys].some((k) => sameMembers(k, fields))
 				}
 			: source.kind === "Closed"
 				? {
 						relation: source.closed,
-						isKey: (fields: ReadonlyArray<string>) => closedKey(source, fields)
+						isKey: (fields: ReadonlyArray<FieldName>) => closedKey(source, fields)
 					}
 				: undefined
 	if (scanned === undefined) {
 		return undefined
 	}
-	const columnOfVar = new Map<string, string>()
+	const columnOfVar = new Map<FieldName, FieldName>()
 	for (const b of o.bindings) {
 		const v = b.var.name
 		if (columnOfVar.has(v) && columnOfVar.get(v) !== b.column) {
@@ -242,7 +245,7 @@ const plainScan = (child: RelNode) => {
 		}
 		columnOfVar.set(v, b.column)
 	}
-	const toSource = new Map<string, string>()
+	const toSource = new Map<FieldName, FieldName>()
 	for (const [out, v] of rename) {
 		const c = columnOfVar.get(v)
 		if (c !== undefined) {
@@ -254,13 +257,13 @@ const plainScan = (child: RelNode) => {
 
 /** Each of the distinct `fields` with what `of` maps it to, when `of` maps exactly those fields; undefined otherwise. */
 const mappedExactly = (
-	fields: ReadonlyArray<string>,
-	of: ReadonlyMap<string, string>
-): ReadonlyArray<{ readonly field: string; readonly to: string }> | undefined => {
+	fields: ReadonlyArray<FieldName>,
+	of: ReadonlyMap<FieldName, FieldName>
+): ReadonlyArray<{ readonly field: FieldName; readonly to: FieldName }> | undefined => {
 	if (fields.length !== of.size) {
 		return undefined
 	}
-	const out: Array<{ readonly field: string; readonly to: string }> = []
+	const out: Array<{ readonly field: FieldName; readonly to: FieldName }> = []
 	for (const field of fields) {
 		const to = of.get(field)
 		if (to === undefined) {
@@ -292,7 +295,7 @@ const containmentOne = (
 		return undefined
 	}
 	/** Child source column -> the parent column it is correlated with. */
-	const parentOf = new Map<string, string>()
+	const parentOf = new Map<FieldName, FieldName>()
 	for (const pair of attach.correlation) {
 		const c = scan.toSource.get(pair.child)
 		if (c === undefined || parentOf.has(c)) {
@@ -335,7 +338,7 @@ const containmentOne = (
  * literal.
  */
 type Sym =
-	| { readonly kind: "field"; readonly scan: OccurrenceId; readonly field: string }
+	| { readonly kind: "field"; readonly scan: OccurrenceId; readonly field: FieldName }
 	| { readonly kind: "literal"; readonly key: string }
 
 const symKey = (s: Sym): string =>
@@ -348,7 +351,7 @@ const symKey = (s: Sym): string =>
  */
 const evaluate = (
 	e: ScalarExpr,
-	column: (name: string) => Sym | undefined,
+	column: (name: FieldName) => Sym | undefined,
 	node: NodeId
 ): boolean | undefined => {
 	const sym = (a: ScalarExpr): Sym | undefined => {
@@ -442,9 +445,9 @@ const reflexiveOne = (attach: NodeOf<"Attach">, parent: Props, child: RelNode): 
 	 * What the child's region reads from the parent: a correlated variable or constant naming a parent column, and a
 	 * group key correlated with one.
 	 */
-	const parentColumnOf = (x: ScalarExpr): string | undefined =>
+	const parentColumnOf = (x: ScalarExpr): FieldName | undefined =>
 		x.kind === "column" && x.column.node === attach.parent.id ? x.column.name : undefined
-	const fromParent = new Map<string, string>()
+	const fromParent = new Map<FieldName, FieldName>()
 	for (const c of region.correlated) {
 		const pc = parentColumnOf(c.expr)
 		if (pc === undefined) {
@@ -463,13 +466,13 @@ const reflexiveOne = (attach: NodeOf<"Attach">, parent: Props, child: RelNode): 
 				.map((p) => p.scan)
 		)
 	)
-	const fieldOfParent = (pc: string, scan: OccurrenceId): string | undefined =>
+	const fieldOfParent = (pc: FieldName, scan: OccurrenceId): FieldName | undefined =>
 		provenanceOf(parent, pc).find((p) => p.scan === scan && storedRelationOf(p) === source.relation)
 			?.field
 	/** Each variable's parent field when `scan` is the parent fact, or none when the fact cannot be it. */
-	const symsOf = (scan: OccurrenceId): ReadonlyMap<string, Sym> | undefined => {
-		const sym = new Map<string, Sym>()
-		const bind = (v: string, s: Sym): boolean => {
+	const symsOf = (scan: OccurrenceId): ReadonlyMap<FieldName, Sym> | undefined => {
+		const sym = new Map<FieldName, Sym>()
+		const bind = (v: FieldName, s: Sym): boolean => {
 			const prior = sym.get(v)
 			sym.set(v, s)
 			return prior === undefined || symKey(prior) === symKey(s)

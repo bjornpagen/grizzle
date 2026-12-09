@@ -11,6 +11,7 @@ import { refuse } from "#compiler/core/canonical.ts"
 import { type BorrowLock, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -265,7 +266,7 @@ const heldBelow = (env: Env, node: RelNode, restriction: ColumnEqualities): Colu
 	)
 
 /** Whether `node`, or a node under it through inputs whose rows hold its own, holds `column` at `value` in `env`. */
-const holdsEntry = (env: Env, node: RelNode, column: string, value: ColumnValue): boolean => {
+const holdsEntry = (env: Env, node: RelNode, column: FieldName, value: ColumnValue): boolean => {
 	const placed = env.restricted.get(node)
 	return (
 		placed !== undefined &&
@@ -285,8 +286,8 @@ const holdsEntry = (env: Env, node: RelNode, column: string, value: ColumnValue)
  */
 const heldThrough = (
 	node: RelNode,
-	column: string
-): ReadonlyArray<{ readonly input: RelNode; readonly column: string }> => {
+	column: FieldName
+): ReadonlyArray<{ readonly input: RelNode; readonly column: FieldName }> => {
 	if (node.kind === "Filter" || node.kind === "Step") {
 		return [{ input: node.input, column }]
 	}
@@ -317,8 +318,8 @@ const heldThrough = (
  */
 const carriedThrough = (
 	node: RelNode,
-	column: string
-): ReadonlyArray<{ readonly input: RelNode; readonly column: string }> => {
+	column: FieldName
+): ReadonlyArray<{ readonly input: RelNode; readonly column: FieldName }> => {
 	if (node.kind === "MatchRegion") {
 		const classOf = regionVarClasses(node)
 		const v = node.vars.find((x) => x.name === column)
@@ -359,16 +360,22 @@ const carriedThrough = (
  */
 export const heldInside = <V>(
 	node: RelNode,
-	restriction: ReadonlyArray<{ readonly column: string; readonly value: V }>
-): ReadonlyMap<RelNode, ReadonlyArray<{ readonly column: string; readonly value: V }>> => {
+	restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
+): ReadonlyMap<RelNode, ReadonlyArray<{ readonly column: FieldName; readonly value: V }>> => {
 	const reads = new Map<RelNode, number>()
 	for (const at of postorder([node], inputsOf)) {
 		for (const input of edgesOf(at)) {
 			reads.set(input, (reads.get(input) ?? 0) + 1)
 		}
 	}
-	const placed = new Map<RelNode, ReadonlyArray<{ readonly column: string; readonly value: V }>>()
-	const carry = (at: RelNode, entry: { readonly column: string; readonly value: V }): boolean => {
+	const placed = new Map<
+		RelNode,
+		ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
+	>()
+	const carry = (
+		at: RelNode,
+		entry: { readonly column: FieldName; readonly value: V }
+	): boolean => {
 		if (at !== node && reads.get(at) !== 1) {
 			return false
 		}
@@ -1035,7 +1042,7 @@ interface Scope {
  * Where a statement computes a node once (Scope `once`): the columns of its key set, none where it computes it whole,
  * undefined where it computes it nowhere once.
  */
-export type ComputedAt = ReadonlyArray<string> | undefined
+export type ComputedAt = ReadonlyArray<FieldName> | undefined
 
 /** No node computed once: a lowering whose statement shares nothing. */
 const noneOnce = (_node: RelNode): ComputedAt => undefined
@@ -1757,9 +1764,9 @@ export class LowerContext {
 		if (known !== undefined) {
 			return known
 		}
-		const free = new Map<NodeId, Set<string>>()
+		const free = new Map<NodeId, Set<FieldName>>()
 		for (const e of this.#outerColumns(node)) {
-			const set = free.getOrInsertComputed(e.column.node, () => new Set<string>())
+			const set = free.getOrInsertComputed(e.column.node, () => new Set<FieldName>())
 			set.add(e.column.name)
 		}
 		this.#shared.free.set(node, free)
@@ -1980,7 +1987,7 @@ const valueRelations = (at: ColumnValue): ReadonlySet<string> =>
  * correlation pairs with two parent columns is equal to both, which holds only for a parent whose two columns agree.
  */
 export type ColumnEqualities = ReadonlyArray<{
-	readonly column: string
+	readonly column: FieldName
 	readonly value: ColumnValue
 }>
 
@@ -2083,7 +2090,7 @@ export const equalitiesTo = (
 	cx: LowerContext,
 	heading: Heading,
 	source: ColumnMap,
-	equalities: ReadonlyArray<{ readonly column: string; readonly value: Expr }>
+	equalities: ReadonlyArray<{ readonly column: FieldName; readonly value: Expr }>
 ): ReadonlyArray<Expr> =>
 	equalities.map((e) =>
 		cx.equal(columnType(heading, e.column), columnIn(source, e.column), e.value)

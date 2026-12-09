@@ -25,6 +25,7 @@ import { lowerAntiJoinAt } from "#compiler/lower/conservative/anti-join/index.ts
 import { parentEvaluations, statementEvaluations } from "#compiler/lower/conservative/call/index.ts"
 import {
 	type Carrying,
+	type ComputedAt,
 	cteAtFirstUse,
 	type CteTable,
 	emptyEnv,
@@ -402,7 +403,7 @@ const derivedOnce = (placement: NodePlacement): boolean =>
  * where it is not computed once (LowerContext computedAt): a CTE of the statement's at its key set or whole, a held CTE
  * PostgreSQL holds whole, or a union or a fold in place at its key set.
  */
-export const computedOnceAt = (placement: NodePlacement): ReadonlyArray<string> | undefined => {
+export const computedOnceAt = (placement: NodePlacement): ComputedAt => {
 	switch (placement.kind) {
 		case "atKeys":
 			return keySetColumns(placement.keys)

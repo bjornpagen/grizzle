@@ -19,6 +19,7 @@ import type { SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, derivedRefused, ruleRefused } from "#compiler/core/errors.ts"
+import { declaredFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	type DeclaredName,
 	DeclaredNamespace,
@@ -213,7 +214,7 @@ const declaredHeading = (
 					labeledChildLoc(loc, c.name, `field ${relation}.${c.name}`)
 				)
 			)
-			return { ...c, name }
+			return { ...c, name: declaredFieldName(name) }
 		})
 	})
 
@@ -391,7 +392,9 @@ export const storedRead = (owned: Owned, relation: string, read: ViewRead): View
 			s.kind === "key" && s.key.kind === "projected" && s.side.relation === relation
 				? candidateKeyFields(s.side)
 				: undefined
-		return fields === undefined || provesKey(read, fields) ? [] : [fields]
+		return fields === undefined || provesKey(read, fields)
+			? []
+			: [mapNonEmpty(fields, statedFieldName)]
 	})
 	if (!isNonEmpty(declared)) {
 		return read

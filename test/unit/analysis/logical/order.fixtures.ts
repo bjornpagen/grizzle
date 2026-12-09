@@ -5,6 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
@@ -57,11 +58,14 @@ const kindTypes: { readonly [K in ColumnKind]: ScalarType } = {
 	"search document": scalarOf({ kind: "search", configuration: "english" }, {})
 }
 
-const col = (name: string, type: ScalarType): HeadingColumn => ({ name, type })
+const col = (name: string, type: ScalarType): HeadingColumn => ({
+	name: statedFieldName(name),
+	type
+})
 
-const asc = (column: string): OrderKey => ({ column, dir: "asc" })
+const asc = (column: string): OrderKey => ({ column: statedFieldName(column), dir: "asc" })
 
-const desc = (column: string): OrderKey => ({ column, dir: "desc" })
+const desc = (column: string): OrderKey => ({ column: statedFieldName(column), dir: "desc" })
 
 /** Every subset of the items, as a list in their order. */
 const subsetsOf = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>
@@ -115,7 +119,7 @@ type Spec =
 export const specOrder = (
 	s: OrderSubject,
 	user: ReadonlyArray<OrderKey>,
-	kindOf: (column: string) => ColumnKind
+	kindOf: (column: FieldName) => ColumnKind
 ): Spec => {
 	const names = Arr.map(s.heading, (c) => c.name)
 	const ordered = new Set<string>()
@@ -194,7 +198,7 @@ export const specOrder = (
  */
 const names = ["a", "b", "c", "d"] as const
 
-const columnsOf = (heading: ReadonlyArray<string>, mask: number): ReadonlyArray<string> =>
+const columnsOf = (heading: ReadonlyArray<FieldName>, mask: number): ReadonlyArray<FieldName> =>
 	Arr.flatMap([...heading.entries()], ([i, c]) => (((mask >> i) & 1) === 1 ? [c] : []))
 
 /**
@@ -246,13 +250,13 @@ const caseDrawGen: Gen<CaseDraw> = (source) => ({
 
 /** A drawn case read as a subject, a user order, its rows and its columns' kinds. */
 const caseOf = (c: CaseDraw) => {
-	const heading: ReadonlyArray<string> = names.slice(0, c.width)
+	const heading = Arr.map(names.slice(0, c.width), (n) => statedFieldName(n))
 	/** Each column's class: the columns its links join it to, in heading order. */
 	const root = (i: number): number => {
 		const link = c.links[i] ?? i
 		return link === i ? i : root(link)
 	}
-	const classOf = (column: string): NonEmptyReadonlyArray<string> => {
+	const classOf = (column: FieldName): NonEmptyReadonlyArray<FieldName> => {
 		const r = root(heading.indexOf(column))
 		const [first, ...rest] = Arr.filter(heading, (other) => root(heading.indexOf(other)) === r)
 		return [defined(first, "a column's own class holds it"), ...rest]
@@ -260,7 +264,7 @@ const caseOf = (c: CaseDraw) => {
 	/** A mask's key: the classes of the columns it holds, each once. */
 	const keyOf = (mask: number): KeyClasses =>
 		Arr.dedupeWith(Arr.map(columnsOf(heading, mask), classOf), (x, y) => x[0] === y[0])
-	const kindOf = (column: string): ColumnKind =>
+	const kindOf = (column: FieldName): ColumnKind =>
 		defined(c.kinds[heading.indexOf(column)], "a heading column's kind")
 	const s = subject(
 		Arr.map(heading, (n) => col(n, kindTypes[kindOf(n)])),
@@ -269,7 +273,10 @@ const caseOf = (c: CaseDraw) => {
 	)
 	/** A column of the heading, or, past its width, one outside it. */
 	const user = Arr.map(c.user, (u): OrderKey => ({
-		column: u.column < heading.length ? defined(heading[u.column], "the ordered column") : "nope",
+		column:
+			u.column < heading.length
+				? defined(heading[u.column], "the ordered column")
+				: statedFieldName("nope"),
 		dir: u.dir
 	}))
 	/** A drawn row with each column holding its class's first column's value: the columns of a class are equal. */

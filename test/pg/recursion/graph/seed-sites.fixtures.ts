@@ -2,6 +2,7 @@
 
 import { type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -56,10 +57,22 @@ const Net = declareSchema(
 )
 
 const containments: ReadonlyArray<GenContainment> = [
-	{ from: { relation: "E", fields: ["from"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "E", fields: ["to"] }, to: { relation: "V", fields: ["id"] } },
-	{ from: { relation: "T", fields: ["from"] }, to: { relation: "W", fields: ["id"] } },
-	{ from: { relation: "T", fields: ["to"] }, to: { relation: "W", fields: ["id"] } }
+	{
+		from: { relation: "E", fields: [statedFieldName("from")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "E", fields: [statedFieldName("to")] },
+		to: { relation: "V", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "T", fields: [statedFieldName("from")] },
+		to: { relation: "W", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "T", fields: [statedFieldName("to")] },
+		to: { relation: "W", fields: [statedFieldName("id")] }
+	}
 ]
 
 const intLit = (n: number): TypedLiteral => ({ kind: "int", value: BigInt(n) })

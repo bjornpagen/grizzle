@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ConstraintName, LawId, NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 
@@ -56,13 +57,13 @@ export interface ExistenceConstraint {
 	readonly from: { readonly relation: string }
 	readonly to: { readonly relation: string }
 	/** Each field of the referencing fact with the field of the referenced one it equals, in the containment's order. */
-	readonly fields: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly fields: ReadonlyArray<{ readonly from: FieldName; readonly to: FieldName }>
 	readonly laws: ReadonlyArray<LawId>
 	readonly context: EvidenceContext
 }
 
 /** The referenced fields of a containment (ExistenceConstraint `fields`), in its order. */
-export const targetFields = (c: ExistenceConstraint): ReadonlyArray<string> =>
+export const targetFields = (c: ExistenceConstraint): ReadonlyArray<FieldName> =>
 	c.fields.map((f) => f.to)
 
 /**
@@ -74,8 +75,8 @@ export const targetFields = (c: ExistenceConstraint): ReadonlyArray<string> =>
  */
 export interface ClosedEvidence {
 	readonly kind: "roster" | "relation"
-	readonly key: NonEmptyReadonlyArray<string>
-	readonly payload: ReadonlyArray<string>
+	readonly key: NonEmptyReadonlyArray<FieldName>
+	readonly payload: ReadonlyArray<FieldName>
 	readonly facts: number
 }
 

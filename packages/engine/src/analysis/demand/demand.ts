@@ -39,6 +39,7 @@
  * number of references each node has, one per input position naming it: a node referenced twice, by two readers or
  * twice by one, is a sharing boundary the CTE policy decides about.
  */
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -64,7 +65,7 @@ export interface DemandAnalysis {
 	 * The heading columns of a reachable node some consumer's result depends on, and of each node a reachable one reads
 	 * laterally: none for a node nothing demands anything of.
 	 */
-	readonly demanded: (node: RelNode) => ReadonlySet<string>
+	readonly demanded: (node: RelNode) => ReadonlySet<FieldName>
 	/** The variables of a reachable region that must stay bound; a node that is no region binds none. */
 	readonly liveVars: (node: RelNode) => ReadonlySet<VarDecl>
 	/**
@@ -136,15 +137,15 @@ const lateralReadsOf = <V>(
 ): ReadonlyArray<ColumnRef> => order.flatMap((vertex) => columnReads(scope(vertex)))
 
 /** The columns of `input` the expression trees `roots` read (ir/expr.ts columnReads). */
-const exprColumns = (roots: ReadonlyArray<ScalarExpr>, input: NodeId): ReadonlyArray<string> =>
+const exprColumns = (roots: ReadonlyArray<ScalarExpr>, input: NodeId): ReadonlyArray<FieldName> =>
 	columnReads(roots).flatMap((c) => (c.node === input ? [c.name] : []))
 
-const all = (node: RelNode): ReadonlySet<string> => new Set(node.heading.map((c) => c.name))
+const all = (node: RelNode): ReadonlySet<FieldName> => new Set(node.heading.map((c) => c.name))
 
 /** The variables of a region that must stay bound, given the columns its readers demand. */
 const liveVariables = (
 	region: NodeOf<"MatchRegion">,
-	demanded: ReadonlySet<string>
+	demanded: ReadonlySet<FieldName>
 ): ReadonlySet<VarDecl> => {
 	const bindings = new Map<VarDecl, number>()
 	for (const o of region.occurrences) {
@@ -185,10 +186,10 @@ export const noPins: Pinned = () => false
 export const readerNeeds = <R extends RefKinds & { readonly expr: ScalarExpr }>(
 	reader: NodeOver<R>,
 	input: { readonly node: R["node"]; readonly label: NodeId; readonly heading: Heading },
-	demanded: ReadonlySet<string>,
+	demanded: ReadonlySet<FieldName>,
 	live: ReadonlySet<R["var"]>
-): ReadonlySet<string> => {
-	const whole = (): ReadonlySet<string> => new Set(input.heading.map((c) => c.name))
+): ReadonlySet<FieldName> => {
+	const whole = (): ReadonlySet<FieldName> => new Set(input.heading.map((c) => c.name))
 	switch (reader.kind) {
 		case "Filter":
 			return new Set([...demanded, ...exprColumns([reader.pred], input.label)])
@@ -270,9 +271,9 @@ export const analyzeDemand = (dag: RelDag, pinned: Pinned): DemandAnalysis => {
 		(node) => scopeLabels(node),
 		(node) => node.id
 	)
-	const demanded = new Map<NodeId, Set<string>>()
-	const add = (id: NodeId, columns: Iterable<string>) => {
-		const set = demanded.get(id) ?? new Set<string>()
+	const demanded = new Map<NodeId, Set<FieldName>>()
+	const add = (id: NodeId, columns: Iterable<FieldName>) => {
+		const set = demanded.get(id) ?? new Set<FieldName>()
 		for (const c of columns) {
 			set.add(c)
 		}
@@ -301,7 +302,7 @@ export const analyzeDemand = (dag: RelDag, pinned: Pinned): DemandAnalysis => {
 		if (pinned(node)) {
 			add(node.id, all(node))
 		}
-		const mine = demanded.get(node.id) ?? new Set<string>()
+		const mine = demanded.get(node.id) ?? new Set<FieldName>()
 		demanded.set(node.id, mine)
 		const live = node.kind === "MatchRegion" ? liveOf(node) : none
 		for (const input of inputsOf(node)) {

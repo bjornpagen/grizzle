@@ -1,4 +1,5 @@
 import type { ResolvedExpr } from "#compiler/check/params.ts"
+import { type FieldName, grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import {
 	type BindingsDesc,
@@ -22,6 +23,15 @@ export const entries = <V>(
 	Object.entries(record).toSorted(
 		mapInput(compareStrings, ([key]: readonly [string, unknown]) => key)
 	)
+
+/**
+ * The entries of a Description record keyed by columns' names, a match's bindings or a rule's head, in canonical order
+ * (`entries`), each key the name of the column the description states.
+ */
+export const columnEntries = <V>(
+	record: Readonly<Record<string, V>>
+): ReadonlyArray<readonly [FieldName, V]> =>
+	entries(record).map(([key, value]) => [statedFieldName(key), value] as const)
 
 /** A parameter reference an expression reads: a scalar one with its type, or a bind map's relation parameter. */
 export type LeafParam<P extends object, T> =
@@ -172,25 +182,25 @@ export const ruleLeaves = <P extends object, T>(
  * without colliding with the child's heading or its attachments.
  */
 export interface ParentUse {
-	readonly columns: Set<string>
-	readonly firstBound: Map<string, string>
-	readonly headAlias: Map<string, string>
-	readonly headKeys: Set<string>
-	readonly attachments: Set<string>
+	readonly columns: Set<FieldName>
+	readonly firstBound: Map<FieldName, FieldName>
+	readonly headAlias: Map<FieldName, FieldName>
+	readonly headKeys: Set<FieldName>
+	readonly attachments: Set<FieldName>
 }
 
 /** Whether a correlation column named `name` collides with a name the child's rows carry. */
-const rowName = (use: ParentUse, name: string): boolean =>
+const rowName = (use: ParentUse, name: FieldName): boolean =>
 	use.headKeys.has(name) || use.attachments.has(name)
 
 /**
  * The first of `names` that `taken` does not hold, `names` an endless sequence of distinct names, its n-th from 1: the
  * one way the checker names a column beside the columns already taken, every scheme below one sequence of it.
  */
-export const freeName = (
-	taken: (name: string) => boolean,
-	names: (n: number) => string
-): string => {
+export const freeName = <Name extends string>(
+	taken: (name: Name) => boolean,
+	names: (n: number) => Name
+): Name => {
 	let n = 1
 	while (taken(names(n))) {
 		n++
@@ -205,8 +215,15 @@ export const numbered =
 		n === 1 ? stem : `${stem}_${n}`
 
 /** `stem`, or `stem_n` for the least n from 2 that names no row of the child and that `taken` does not hold. */
-export const freshColumnName = (use: ParentUse, stem: string, taken: ReadonlySet<string>): string =>
-	freeName((name) => rowName(use, name) || taken.has(name), numbered(stem))
+export const freshColumnName = (
+	use: ParentUse,
+	stem: FieldName,
+	taken: ReadonlySet<FieldName>
+): FieldName =>
+	freeName(
+		(name) => rowName(use, name) || taken.has(name),
+		(n) => grizzleFieldName(numbered(stem)(n))
+	)
 
 export const parentUse = <P extends object, T>(
 	child: QueryDesc<Located, ParamsAs<P, T>>
@@ -220,21 +237,21 @@ export const parentUse = <P extends object, T>(
 	}
 	const rule = (r: RuleDesc<Located, ParamsAs<P, T>>): void => {
 		for (const a of r.attach) {
-			use.attachments.add(a.name)
+			use.attachments.add(statedFieldName(a.name))
 		}
 		const leaves = ruleLeaves(r, true)
 		for (const p of leaves.parents) {
-			use.columns.add(p)
+			use.columns.add(statedFieldName(p))
 		}
 		for (const [column, e] of r.matches.flatMap((m) => entries(m.bindings))) {
-			if (e.kind === "parent" && !use.firstBound.has(e.column)) {
-				use.firstBound.set(e.column, column)
+			if (e.kind === "parent" && !use.firstBound.has(statedFieldName(e.column))) {
+				use.firstBound.set(statedFieldName(e.column), statedFieldName(column))
 			}
 		}
 		for (const [key, h] of entries(r.head)) {
-			use.headKeys.add(key)
-			if (h.kind === "parent" && !use.headAlias.has(h.column)) {
-				use.headAlias.set(h.column, key)
+			use.headKeys.add(statedFieldName(key))
+			if (h.kind === "parent" && !use.headAlias.has(statedFieldName(h.column))) {
+				use.headAlias.set(statedFieldName(h.column), statedFieldName(key))
 			}
 		}
 	}
@@ -264,7 +281,7 @@ export const parentUse = <P extends object, T>(
 				}
 				return
 			case "attach":
-				use.attachments.add(s.attach.name)
+				use.attachments.add(statedFieldName(s.attach.name))
 				stage(s.input)
 				return
 			case "named":

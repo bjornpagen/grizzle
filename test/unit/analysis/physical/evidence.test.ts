@@ -14,6 +14,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { theoryCatalog, theoryIndex } from "#compiler/analysis/physical/evidence.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
@@ -65,7 +66,7 @@ export const catalogsResolvesEachPersonKeyToItsConstraintAndAScanProvesExactlyTh
 								kind: k.kind
 							})
 						}
-						assert.equal(catalog.keyConstraint("Person", ["city"]), undefined)
+						assert.equal(catalog.keyConstraint("Person", [statedFieldName("city")]), undefined)
 						/** The rules: every installed key holds at every statement; a scan proves the keys whose fields it reads. */
 						const proving = Arr.filter(personKeys, (k) =>
 							Arr.every(k.fields, (field) => read.includes(field))

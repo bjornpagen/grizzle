@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { Array as Arr } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
 import { exprsOf, type Heading, keptRowsOf, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
@@ -70,15 +71,18 @@ const spineOf = (start: RelNode) => {
 }
 
 /** The columns a subtree reads from each outer node, by its label: its correlation to the tuples in scope. */
-const freeColumns = (ref: Reference, root: RelNode): ReadonlyMap<NodeId, ReadonlySet<string>> => {
+const freeColumns = (
+	ref: Reference,
+	root: RelNode
+): ReadonlyMap<NodeId, ReadonlySet<FieldName>> => {
 	const reach = ref.reach(root)
 	const labels = new Set(Arr.map([...reach], (n) => n.id))
-	const out = new Map<NodeId, Set<string>>()
+	const out = new Map<NodeId, Set<FieldName>>()
 	for (const expr of exprClosure(Arr.flatMap([...reach], (n) => exprsOf(n)))) {
 		if (expr.kind !== "column" || labels.has(expr.column.node)) {
 			continue
 		}
-		const columns = out.get(expr.column.node) ?? new Set<string>()
+		const columns = out.get(expr.column.node) ?? new Set<FieldName>()
 		columns.add(expr.column.name)
 		out.set(expr.column.node, columns)
 	}

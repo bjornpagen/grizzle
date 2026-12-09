@@ -46,7 +46,7 @@ import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { isJudged } from "#compiler/ir/scalar.ts"
+import { isJudged, type ScalarType } from "#compiler/ir/scalar.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { familyInsertsOf } from "#compiler/program/preview.ts"
 import { compiledSchema } from "#compiler/program/schema.ts"
@@ -94,7 +94,7 @@ const placed = (refusal: RowRefusal): RowPlaced => ({
 
 /** A level over `normalize`, its judged fields read off `heading`, the heading its facts are admitted by. */
 const levelOf = (normalize: RelationNormalizer, heading: Heading): Level => {
-	const types = new Map(heading.map((c) => [c.name, c.type] as const))
+	const types = new Map<string, ScalarType>(heading.map((c) => [c.name, c.type] as const))
 	return {
 		normalize,
 		judged: normalize.fields.flatMap((name): ReadonlyArray<JudgedField> => {

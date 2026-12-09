@@ -5,6 +5,7 @@ import { boolean, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta, type Heading, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
@@ -192,7 +193,7 @@ export const closure = (step: Step, h: Heading): Built => {
 		meta: conservativeMeta
 	})
 	const state = Arr.map(h, (col) => col.name)
-	const money = Arr.contains(state, "paid")
+	const money = Arr.contains(state, statedFieldName("paid"))
 	const seed = () =>
 		q.project(
 			q.region([

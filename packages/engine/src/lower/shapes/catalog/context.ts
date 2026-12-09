@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { keyEvidence } from "#compiler/analysis/physical/evidence.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { assembledDag } from "#compiler/ir/dag.ts"
 import type { EvidenceCatalog, Grounds } from "#compiler/ir/evidence.ts"
@@ -100,7 +101,7 @@ export class CatalogContext {
 	/** The first declared key of a stored relation `covered` contains whose installed constraint the catalog resolves. */
 	#declaredKeyWithin(
 		source: KindOver<"Base", EditRefs>,
-		covered: ReadonlySet<string>
+		covered: ReadonlySet<FieldName>
 	): KeyGrounds | undefined {
 		for (const key of [source.primaryKey, ...source.keys].filter((k) =>
 			k.every((c) => covered.has(c))
@@ -156,7 +157,7 @@ export class CatalogContext {
 	 * the context its proof rests on, as a world relation's keys are its definition's, which no constraint of its view
 	 * installs. A logical key is read through its classes: the columns `covered` holds of each (ir/keys.ts keyIn).
 	 */
-	keyWithin(sourceCell: Cell, covered: ReadonlySet<string>): KeyGrounds | undefined {
+	keyWithin(sourceCell: Cell, covered: ReadonlySet<FieldName>): KeyGrounds | undefined {
 		const source = sourceCell.current
 		if (source.kind === "Base" && source.relationKind !== "world") {
 			return this.#declaredKeyWithin(source, covered)
@@ -198,14 +199,14 @@ export const sameSource = (x: Cell, y: Cell): boolean => {
 /** One binding of a region variable: the occurrence index and the source column. */
 interface RegionBinding {
 	readonly occurrence: number
-	readonly column: string
+	readonly column: FieldName
 }
 
 /** A region's bindings, by variable: every (occurrence index, source column) that binds it. */
 export const bindingsByVar = (
 	region: Region
 ): ReadonlyMap<VarDecl, ReadonlyArray<RegionBinding>> => {
-	const map = new Map<VarDecl, Array<{ occurrence: number; column: string }>>()
+	const map = new Map<VarDecl, Array<{ occurrence: number; column: FieldName }>>()
 	for (const [i, o] of region.occurrences.entries()) {
 		for (const b of o.bindings) {
 			const list = map.getOrInsertComputed(b.var, () => [])
@@ -216,7 +217,7 @@ export const bindingsByVar = (
 }
 
 /** The region's variable named `name`, the column the region delivers for it. */
-export const varByName = (region: Region, name: string): VarDecl | undefined =>
+export const varByName = (region: Region, name: FieldName): VarDecl | undefined =>
 	region.vars.find((v) => v.name === name)
 
 /**
@@ -226,21 +227,21 @@ export const varByName = (region: Region, name: string): VarDecl | undefined =>
 export const boundColumns = (
 	region: Region,
 	byVar: ReadonlyMap<VarDecl, ReadonlyArray<RegionBinding>>,
-	name: string
+	name: FieldName
 ): ReadonlyArray<RegionBinding> => {
 	const v = varByName(region, name)
 	return v === undefined ? [] : (byVar.get(v) ?? [])
 }
 
 /** A fresh column name for `stem` that `heading` does not use. */
-export const freshColumn = (taken: Iterable<string>, stem: string): string => {
+export const freshColumn = (taken: Iterable<string>, stem: string): FieldName => {
 	const used = new Set(taken)
 	if (!used.has(stem)) {
-		return stem
+		return grizzleFieldName(stem)
 	}
 	for (let n = 2; ; n++) {
 		if (!used.has(`${stem}_${n}`)) {
-			return `${stem}_${n}`
+			return grizzleFieldName(`${stem}_${n}`)
 		}
 	}
 }

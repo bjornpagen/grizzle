@@ -3,6 +3,7 @@
 import { array, boolean, constant, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { VarId } from "#compiler/core/ids.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
@@ -281,7 +282,11 @@ const equatedStudents = (dag: RootedDag) => {
 			Arr.findFirst(second.bindings, (b) => b.column === "student"),
 			() => new Error("the second occurrence binds the student")
 		).var
-		const own: VarDecl = { id: VarId("t.student"), name: "t_student", type: shared.type }
+		const own: VarDecl = {
+			id: VarId("t.student"),
+			name: statedFieldName("t_student"),
+			type: shared.type
+		}
 		const bindings = Arr.map(second.bindings, (b) =>
 			b.column === "student" ? { ...b, var: own } : b
 		)

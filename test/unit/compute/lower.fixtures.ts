@@ -16,6 +16,7 @@ import {
 import type { Case } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { CompareOp, ExprDesc } from "#compiler/ir/desc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -212,7 +213,7 @@ const castFields: Readonly<Record<string, TestField>> = {
 }
 
 const castHeading: Heading = Arr.map(Rec.toEntries(castFields), ([name, described]) => ({
-	name,
+	name: statedFieldName(name),
 	type: described.scalar
 }))
 
@@ -344,7 +345,7 @@ const combinedFields: Readonly<Record<string, TestField>> = {
 const typmods: Arr.NonEmptyReadonlyArray<string> = ["n52", "n22", "n3m2"]
 
 const combinedHeading: Heading = Arr.map(Rec.toEntries(combinedFields), ([name, described]) => ({
-	name,
+	name: statedFieldName(name),
 	type: described.scalar
 }))
 

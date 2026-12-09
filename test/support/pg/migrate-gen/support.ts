@@ -16,6 +16,7 @@ import {
 	String as Str
 } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	conversionOf as converts,
 	identity,
@@ -999,9 +1000,11 @@ const renameNames = (
 	relations: (name: string) => string,
 	columns: { readonly relation: string; readonly rename: (name: string) => string } | undefined
 ): TracedSchema => {
-	const col = (relation: string) => (name: string) =>
-		columns?.relation === relation ? columns.rename(name) : name
-	const side = (x: { readonly relation: string; readonly fields: ReadonlyArray<string> }) => ({
+	const col =
+		(relation: string) =>
+		(name: FieldName): FieldName =>
+			columns?.relation === relation ? statedFieldName(columns.rename(name)) : name
+	const side = (x: { readonly relation: string; readonly fields: ReadonlyArray<FieldName> }) => ({
 		relation: relations(x.relation),
 		fields: Arr.map(x.fields, col(x.relation))
 	})
@@ -1025,7 +1028,7 @@ const renameNames = (
 			() => new Error(`the column key ${key} holds a dot`)
 		)
 		const relation = Str.slice(0, dot)(key)
-		return `${relations(relation)}.${col(relation)(Str.slice(dot + 1)(key))}`
+		return `${relations(relation)}.${col(relation)(statedFieldName(Str.slice(dot + 1)(key)))}`
 	}
 	return {
 		schema,
@@ -1044,7 +1047,7 @@ const swap =
 		name === a ? b : name === b ? a : name
 
 /** Whether a field takes part in a containment, whose two sides must keep one type. */
-const contained = (schema: GenSchema, relation: string, field: string): boolean =>
+const contained = (schema: GenSchema, relation: string, field: FieldName): boolean =>
 	Arr.some(
 		schema.containments,
 		(c) =>
@@ -1946,15 +1949,31 @@ export const declarationsAlong = (
 ): Declarations =>
 	declarationsOf(from.version, to.version, choose ? chosenRenames(from, to) : noRenames)
 
+/** A column a test states: its name as the test spells it, and its type. */
+interface StatedColumn {
+	readonly name: string
+	readonly type: ScalarType
+}
+
+/** Stated columns as a generated relation's, each name minted where the test states it. */
+const statedColumns = (columns: ReadonlyArray<StatedColumn>): GenRelation["columns"] =>
+	Arr.map(columns, (c) => ({ name: statedFieldName(c.name), type: c.type }))
+
 /** Renamed paths stated by value, every candidate
  * kept, each relation with no candidate key and each value its first spelling (the edits that led to them are not restated: no property reads
  * a path's edits). */
 const statedRelation = (
 	name: string,
-	columns: GenRelation["columns"],
+	columns: ReadonlyArray<StatedColumn>,
 	primaryKey: ReadonlyArray<string>,
 	mutable: boolean
-): GenRelation => ({ name, columns, primaryKey, keys: [], mutable })
+): GenRelation => ({
+	name,
+	columns: statedColumns(columns),
+	primaryKey: Arr.map(primaryKey, (f) => statedFieldName(f)),
+	keys: [],
+	mutable
+})
 
 /** A roster stated by its handles, each holding the code of its position, as a fresh installation gives them. */
 const statedRoster = (name: string, handles: Arr.NonEmptyReadonlyArray<string>): GenClosed => ({
@@ -2005,8 +2024,8 @@ const containedIn = (
 	to: string,
 	toField: string
 ): GenContainment => ({
-	from: { relation: from, fields: [fromField] },
-	to: { relation: to, fields: [toField] }
+	from: { relation: from, fields: [statedFieldName(fromField)] },
+	to: { relation: to, fields: [statedFieldName(toField)] }
 })
 
 const plantedRenameWith = (
@@ -2121,9 +2140,12 @@ const referencedRenamedFirst: StatedRenamedPath = statedJoint(true)
 
 /** B widens R0's field b from int4 to int8 and renames its field c to Select, chosen: A's key over b and c is B's over b
  * and Select under the rename (a carried key must be built again over the converted column of b). */
-const keyedOver = (fields: ReadonlyArray<GenColumn>, key: ReadonlyArray<string>): GenRelation => ({
+const keyedOver = (
+	fields: ReadonlyArray<StatedColumn>,
+	key: ReadonlyArray<string>
+): GenRelation => ({
 	...statedRelation("R0", fields, ["a"], false),
-	keys: [key]
+	keys: [Arr.map(key, (f) => statedFieldName(f))]
 })
 
 const keyCarryOrigins = statedOrigins(
@@ -2198,7 +2220,7 @@ const keyOverB: GenRelation = {
 		["a"],
 		false
 	),
-	keys: [["b"]]
+	keys: [[statedFieldName("b")]]
 }
 
 const promotedTarget: GenSchema = {
@@ -2303,7 +2325,7 @@ const keyPromotedBesideChangedReference: StatedRenamedPath = plantedRename(
 							["e"],
 							false
 						),
-						keys: [["b"]]
+						keys: [[statedFieldName("b")]]
 					},
 					referrerOfB
 				],
@@ -2893,7 +2915,7 @@ const statisticsOfRenamedRelation: StatedRenamedPath = plantedRenameWith(
 /** A roster stated by its handles (statedRoster), carrying the text payload t, each handle's value its position. */
 const payloadRoster = (name: string, handles: Arr.NonEmptyReadonlyArray<string>): GenClosed => ({
 	...statedRoster(name, handles),
-	payload: [{ name: "t", type: textField }],
+	payload: statedColumns([{ name: "t", type: textField }]),
 	rows: Arr.map(handles, (handle, i): ReadonlyArray<TypedLiteral> => [
 		{ kind: "handle", handle },
 		{ kind: "text", value: `${i}` }

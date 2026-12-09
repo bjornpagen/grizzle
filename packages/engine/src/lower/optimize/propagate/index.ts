@@ -5,6 +5,7 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { groupedSets, membersOf } from "#compiler/core/set.ts"
@@ -49,7 +50,7 @@ const propagateRules = {
 } as const
 
 /** The columns of one node that hold one value of the statement's own, each by the expression that spells it. */
-type Values = ReadonlyMap<string, ScalarExpr>
+type Values = ReadonlyMap<FieldName, ScalarExpr>
 
 const none: Values = new Map()
 
@@ -154,7 +155,7 @@ const fixing = (
 	conjunct: ScalarExpr,
 	input: Cell,
 	valueOf: ValueOf
-): { readonly column: string; readonly value: ScalarExpr } | undefined => {
+): { readonly column: FieldName; readonly value: ScalarExpr } | undefined => {
 	const operands = equalityOperands(conjunct)
 	if (operands === undefined) {
 		return undefined
@@ -168,13 +169,13 @@ const fixing = (
 }
 
 /** The columns of `input` a conjunct `e` of a filter's predicate equates with a literal, PostgreSQL's equality. */
-const literalFixings = (e: ScalarExpr, input: Cell): ReadonlyArray<string> => {
+const literalFixings = (e: ScalarExpr, input: Cell): ReadonlyArray<FieldName> => {
 	const operands = equalityOperands(e)
 	if (operands === undefined) {
 		return []
 	}
 	const [x, y] = operands
-	const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<string> =>
+	const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<FieldName> =>
 		column.kind === "column" && column.column.node === input.id && value.kind === "literal"
 			? [column.column.name]
 			: []
@@ -185,7 +186,7 @@ const literalFixings = (e: ScalarExpr, input: Cell): ReadonlyArray<string> => {
  * The columns of `input` a conjunct of a filter's predicate `pred` equates with a literal (`literalFixings`): each
  * column whose canonical value is that literal (`fixings`).
  */
-const literalFixed = (pred: ScalarExpr, input: Cell): ReadonlySet<string> =>
+const literalFixed = (pred: ScalarExpr, input: Cell): ReadonlySet<FieldName> =>
 	new Set(conjuncts(pred).flatMap((e) => literalFixings(e, input)))
 
 /**
@@ -202,7 +203,7 @@ const fixings = (
 	pred: ScalarExpr,
 	input: Cell,
 	valueOf: ValueOf
-): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> => {
+): ReadonlyArray<{ readonly column: FieldName; readonly value: ScalarExpr }> => {
 	const literal = literalFixed(pred, input)
 	return conjuncts(pred).flatMap((e) => {
 		const f = fixing(e, input, valueOf)
@@ -374,8 +375,8 @@ const valuesOf = (
 	holds: Holds
 ): Values => {
 	const node = cell.current
-	const given: Array<readonly [string, ScalarExpr]> = []
-	const put = (column: string, value: ScalarExpr, byEquality: boolean): void => {
+	const given: Array<readonly [FieldName, ScalarExpr]> = []
+	const put = (column: FieldName, value: ScalarExpr, byEquality: boolean): void => {
 		const h = node.heading.find((c) => c.name === column)
 		if (h === undefined || (byEquality && !equalityIsIdentity(h.type))) {
 			return
@@ -389,7 +390,7 @@ const valuesOf = (
 			given.push([column, held])
 		}
 	}
-	const carry = (input: Cell, columns: ReadonlyArray<string> | undefined): void => {
+	const carry = (input: Cell, columns: ReadonlyArray<FieldName> | undefined): void => {
 		for (const [column, value] of of(input)) {
 			if (columns === undefined || columns.includes(column)) {
 				put(column, value, false)
@@ -674,7 +675,7 @@ const keptBy = (
 	valueOf: ValueOf
 ): ReadonlyArray<Values> => {
 	const node = reader.current
-	const at = (columns: ReadonlyArray<string>): Values =>
+	const at = (columns: ReadonlyArray<FieldName>): Values =>
 		new Map([...kept].filter(([c]) => columns.includes(c)))
 	switch (node.kind) {
 		case "Filter": {
@@ -842,9 +843,9 @@ const regionKept = (
  */
 const statable = (
 	source: EditNode,
-	constants: ReadonlyArray<{ readonly column: string }>,
+	constants: ReadonlyArray<{ readonly column: FieldName }>,
 	at: Values
-): ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }> =>
+): ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }> =>
 	[...at].flatMap(([column, expr]) => {
 		const h = source.heading.find((c) => c.name === column)
 		return h !== undefined && fits(h.type, expr.type) && !constants.some((k) => k.column === column)
@@ -864,7 +865,7 @@ const fixedAbove = (
 	cell: Cell,
 	region: Region,
 	valueOf: ValueOf
-): ReadonlyArray<{ readonly column: string }> => {
+): ReadonlyArray<{ readonly column: FieldName }> => {
 	const [o, ...others] = region.occurrences
 	const readers = cx.cells.readers(cell)
 	if (

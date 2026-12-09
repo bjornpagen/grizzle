@@ -4,6 +4,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { readerNeeds } from "#compiler/analysis/demand/demand.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import { searchBases } from "#compiler/check/approximate/trace.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -60,8 +61,8 @@ type Occurrence = OccurrenceOver<Cell, ScalarExpr, VarDecl>
  * correlated source (a take or an aggregate correlated to the region's variable) is evaluated per value
  * of what it reads.
  */
-const regionReads = (region: Cell, o: Occurrence): ReadonlySet<string> => {
-	const out = new Set<string>()
+const regionReads = (region: Cell, o: Occurrence): ReadonlySet<FieldName> => {
+	const out = new Set<FieldName>()
 	for (const c of DagEditor.subtree(o.source)) {
 		const reading = exprsOf(c.current).filter((e) => readsNode(e, region.id))
 		if (isNonEmpty(reading)) {
@@ -75,7 +76,7 @@ const regionReads = (region: Cell, o: Occurrence): ReadonlySet<string> => {
 const regionColumns = (
 	reading: NonEmptyReadonlyArray<ScalarExpr>,
 	node: NodeId,
-	out: Set<string>
+	out: Set<FieldName>
 ): void => {
 	for (const r of columnReads(reading)) {
 		if (r.node === node) {
@@ -104,7 +105,7 @@ const boundClasses = (region: Region): ((v: VarDecl) => VarId) =>
 const unreadBindings = (
 	node: Region,
 	o: Occurrence,
-	reads: ReadonlySet<string>,
+	reads: ReadonlySet<FieldName>,
 	classOf: (v: VarDecl) => VarId
 ): ReadonlySet<VarId> => {
 	const read = new Set(node.vars.filter((v) => reads.has(v.name)).map(classOf))
@@ -181,7 +182,7 @@ const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ExistenceSh
 	const classOf = boundClasses(region)
 	/** What each occurrence's source reads of the region (regionReads), index for index. */
 	const reads = region.occurrences.map((x) => regionReads(cell, x))
-	const readsAt = (at: number): ReadonlySet<string> =>
+	const readsAt = (at: number): ReadonlySet<FieldName> =>
 		defined(reads[at], "an occurrence's reads, index for index")
 	/**
 	 * Each occurrence's classes of variables it binds without reading them, index for index: a variable a where equates
@@ -397,7 +398,7 @@ const restrictionsAbove = (cx: RewriteCx, cell: Cell): ReadonlyArray<Above> => {
 }
 
 /** The names of the columns of `node` the expression tree `e` reads. */
-const readOf = (e: ScalarExpr, node: NodeId): ReadonlyArray<string> =>
+const readOf = (e: ScalarExpr, node: NodeId): ReadonlyArray<FieldName> =>
 	columnReads([e]).flatMap((r) => (r.node === node ? [r.name] : []))
 
 /**
@@ -534,7 +535,7 @@ const connects = (region: Region, e: Existential): boolean => {
 const keyedRead = (
 	physical: CellPhysical,
 	o: Occurrence,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): boolean =>
 	keyedBy(physical.props(o.source), [...columns, ...o.constants.map((c) => c.column)])?.just.outer
 		.length === 0
@@ -583,7 +584,7 @@ const onlyFilters = (physical: CellPhysical, region: Region, e: Existential): bo
  * The columns of `o` the region holds from outside it beside its constants: each it binds to a class the region's
  * correlation holds.
  */
-const heldColumns = (region: Region, o: Occurrence): ReadonlyArray<string> => {
+const heldColumns = (region: Region, o: Occurrence): ReadonlyArray<FieldName> => {
 	const classOf = regionVarClasses(region)
 	const held = new Set(region.correlated.map((c) => classOf(c.var)))
 	return o.bindings.flatMap((b) => (held.has(classOf(b.var)) ? [b.column] : []))
@@ -721,7 +722,7 @@ const redirectReads = (
 	ed: DagEditor,
 	region: Cell,
 	rest: ReadonlyArray<Occurrence>,
-	renamed: ReadonlyMap<string, string>
+	renamed: ReadonlyMap<FieldName, FieldName>
 ): { readonly occurrences: ReadonlyArray<Occurrence>; readonly cells: ReadonlyArray<NodeId> } => {
 	if (renamed.size === 0) {
 		return { occurrences: rest, cells: [] }
@@ -772,7 +773,7 @@ const existenceTest = (
 	region: Region,
 	right: Cell,
 	leaving: Leaving,
-	own: ReadonlySet<string>
+	own: ReadonlySet<FieldName>
 ): Cell => {
 	const conditions = leaving.filters.flatMap((f) =>
 		f.moving.map((part) => ({ below: f.below, part }))
@@ -822,7 +823,7 @@ const sideOf = (cell: Cell): { readonly id: NodeId; readonly heading: Heading } 
 const sidesCopy = (
 	ed: DagEditor,
 	below: ReadonlySet<NodeId>,
-	names: ReadonlySet<string>,
+	names: ReadonlySet<FieldName>,
 	region: Cell,
 	test: Cell
 ): Fold<ScalarExpr, ScalarExpr> =>
@@ -850,10 +851,10 @@ const sidesCopy = (
 const semiJoinOn = (
 	ed: DagEditor,
 	leaving: Leaving,
-	names: ReadonlySet<string>,
+	names: ReadonlySet<FieldName>,
 	left: Cell,
 	test: Cell,
-	pairs: ReadonlyArray<{ readonly left: string; readonly right: string }>
+	pairs: ReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }>
 ): ReadonlyArray<ScalarExpr> => {
 	const across = sidesCopy(ed, new Set(leaving.filters.map((f) => f.below.id)), names, left, test)
 	return [
@@ -870,7 +871,7 @@ const semiJoinOn = (
 const leftConditions = (
 	ed: DagEditor,
 	leaving: Leaving,
-	own: ReadonlySet<string>
+	own: ReadonlySet<FieldName>
 ): ReadonlyArray<NodeId> => {
 	const set: Array<NodeId> = []
 	for (const f of leaving.filters) {
@@ -1676,8 +1677,8 @@ const foldedRegion = (cx: RewriteCx, group: GroupNode): Folded | undefined => {
  */
 const carriedOf = (
 	folded: Folded,
-	names: ReadonlySet<string>
-): ReadonlyArray<string> | undefined => {
+	names: ReadonlySet<FieldName>
+): ReadonlyArray<FieldName> | undefined => {
 	const p = folded.projection
 	if (p === undefined) {
 		return folded.region.heading.flatMap((c) => (names.has(c.name) ? [c.name] : []))
@@ -1692,8 +1693,8 @@ const carriedOf = (
  */
 interface Unread {
 	readonly occurrence: Occurrence
-	readonly key: NonEmptyReadonlyArray<string>
-	readonly carried: ReadonlyArray<string>
+	readonly key: NonEmptyReadonlyArray<FieldName>
+	readonly carried: ReadonlyArray<FieldName>
 }
 
 /** Each editor's regions' factors that share nothing with the rest of them, by cell (unsharedFactors). */

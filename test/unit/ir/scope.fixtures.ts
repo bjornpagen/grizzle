@@ -15,6 +15,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, ScopeId, VarId } from "#compiler/core/ids.ts"
 import type { OuterRefs } from "#compiler/ir/dag.ts"
 import type { TableExpr } from "#compiler/ir/expr.ts"
@@ -372,7 +373,13 @@ const withReference = (
 		...holder,
 		occurrences: Arr.map(holder.occurrences, (o) =>
 			o === at
-				? { ...o, constants: [...o.constants, { column: `planted${o.constants.length}`, expr }] }
+				? {
+						...o,
+						constants: [
+							...o.constants,
+							{ column: statedFieldName(`planted${o.constants.length}`), expr }
+						]
+					}
 				: o
 		)
 	}
@@ -484,7 +491,7 @@ const withReaders = (d: DagTable, plants: ReadonlyArray<ReaderPlant>): DagTable 
 						kind: "Attach",
 						parent: site.parent.id,
 						child: site.child.id,
-						name: "attached",
+						name: statedFieldName("attached"),
 						correlation: [],
 						judged: "array",
 						delivered: "array",
@@ -589,7 +596,7 @@ const sketchedNode = (
 			kind: "Base",
 			relation: "Sketched",
 			occurrence: OccurrenceId(`o${i}`),
-			primaryKey: ["a"],
+			primaryKey: [statedFieldName("a")],
 			keys: [],
 			relationKind: "relation",
 			generated: [],
@@ -624,7 +631,7 @@ const sketchedNode = (
 				kind: "Attach",
 				parent: first,
 				child: second ?? first,
-				name: "attached",
+				name: statedFieldName("attached"),
 				correlation: [],
 				judged: "array",
 				delivered: "array",
@@ -725,20 +732,22 @@ export type Feature =
 export const reference = (
 	d: DagTable,
 	note: (f: Feature) => void
-): ReadonlyMap<NodeId, Map<NodeId, Set<string>>> => {
+): ReadonlyMap<NodeId, Map<NodeId, Set<FieldName>>> => {
 	const readers = readersOf(d)
-	const refs = new Map(Arr.map(Rec.values(d.nodes), (n) => [n.id, new Map<NodeId, Set<string>>()]))
+	const refs = new Map(
+		Arr.map(Rec.values(d.nodes), (n) => [n.id, new Map<NodeId, Set<FieldName>>()])
+	)
 	const noteAll = (features: ReadonlyArray<Feature>): void => {
 		for (const f of features) {
 			note(f)
 		}
 	}
 	/** Carries the reference to `target`'s `column` from `maker` up to every node above on a path that does not bind it. */
-	const carry = (maker: NodeId, target: NodeId, column: string): void => {
+	const carry = (maker: NodeId, target: NodeId, column: FieldName): void => {
 		const reached = new Set<NodeId>([maker])
 		/** Records the reference at `at`, and the readers above it the reference travels on to. */
 		const climb = (at: NodeId): ReadonlyArray<NodeId> => {
-			const here = refs.get(at) ?? new Map<NodeId, Set<string>>()
+			const here = refs.get(at) ?? new Map<NodeId, Set<FieldName>>()
 			here.set(target, new Set([...(here.get(target) ?? []), column]))
 			refs.set(at, here)
 			const above = readers.get(at) ?? []
@@ -824,7 +833,7 @@ const carriedFeatures = (
 /** The variables references name: a column of a region is its variable of that name. */
 export const namedVars = (
 	d: DagTable,
-	refs: ReadonlyMap<NodeId, ReadonlySet<string>>
+	refs: ReadonlyMap<NodeId, ReadonlySet<FieldName>>
 ): ReadonlyArray<VarId> =>
 	Arr.sort(
 		new Set(

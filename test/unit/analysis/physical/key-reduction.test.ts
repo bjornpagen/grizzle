@@ -21,6 +21,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { DependencyDraft, justify } from "#compiler/analysis/physical/fds.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type EvidenceContext, evidenceContexts, lessDemanding } from "#compiler/ir/evidence.ts"
 import { inHeadingOrder } from "#compiler/logical/closure.ts"
 import { specGen, subsetsOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
@@ -226,7 +227,10 @@ export const aKeyReductionDropsAColumnTheRestOfTheKeyDerivesWithNoClosure = prop
 				Effect.sync(() => {
 					/** The closures a reduction of the whole heading of the table `n` columns beside its key runs. */
 					const closuresAt = (n: number): number => {
-						const heading = ["k", ...Array.from({ length: n }, (_, at) => `c${at}`)]
+						const heading = Arr.map(
+							["k", ...Array.from({ length: n }, (_, at) => `c${at}`)],
+							statedFieldName
+						)
 						const draft = new DependencyDraft(heading)
 						for (const column of heading.slice(1)) {
 							draft.equate("k", column, justify({ context: "queryLocal" }))
@@ -238,7 +242,11 @@ export const aKeyReductionDropsAColumnTheRestOfTheKeyDerivesWithNoClosure = prop
 						const table = draft.freeze(heading)
 						const before = table.closures
 						const key = table.keyAmong(heading)
-						assert.deepEqual(key?.columns, ["k"], `the key among ${n + 1} columns is k`)
+						assert.deepEqual(
+							key?.columns,
+							[statedFieldName("k")],
+							`the key among ${n + 1} columns is k`
+						)
 						return table.closures - before
 					}
 					c.note(stages === 1 ? "one stage" : "two stages")

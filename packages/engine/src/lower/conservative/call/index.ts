@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
@@ -388,7 +389,7 @@ export const parentEvaluations = (
 		if (first === undefined) {
 			defect("a call's row, of at least one field")
 		}
-		const valueAt = (name: string): Expr => {
+		const valueAt = (name: FieldName): Expr => {
 			for (const [id, named] of free) {
 				const value = named.has(name) ? env.columns.get(id)?.get(name) : undefined
 				if (value !== undefined) {
@@ -422,7 +423,7 @@ export const parentEvaluations = (
  */
 interface ParentEvaluation extends DefinedCte {
 	readonly keys: ReadonlyArray<{
-		readonly name: string
+		readonly name: FieldName
 		readonly type: ScalarType
 		readonly column: string
 	}>

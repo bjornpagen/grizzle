@@ -71,8 +71,8 @@ export const aRangeProducersColumnIsTheFirstOfItsCandidatesNoGroupKeyTakes = pro
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: `\tcolumn: freeName(\n\t\t(c) => keyColumns.includes(c),\n\t\t(n) => (n === 1 ? name : numbered(\`__produced_\${name}\`)(n - 1))\n\t),\n`,
-				replacement: `\tcolumn: keyColumns.includes(name) ? \`__produced_\${name}\` : name,\n`,
+				original: `\tcolumn: freeName(\n\t\t(c) => keyColumns.includes(c),\n\t\t(n) => (n === 1 ? name : grizzleFieldName(numbered(\`__produced_\${name}\`)(n - 1)))\n\t),\n`,
+				replacement: `\tcolumn: keyColumns.includes(name) ? grizzleFieldName(\`__produced_\${name}\`) : name,\n`,
 				why: "The producer takes __produced_period once its own name is taken, whatever key holds __produced_period: a key reading parameter produced_period delivers it too, one name twice in the Produce node."
 			}
 		]

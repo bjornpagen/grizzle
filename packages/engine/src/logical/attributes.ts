@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 
 /**
  * A node's attributes interned, and sets of them as bitsets.
@@ -60,11 +61,11 @@ const bitOf = (p: number): number => 1 << (p % wordBits)
 /** A node's attributes, each at its position, and the words a set of them takes. */
 export interface Attributes {
 	/** Every attribute, the heading's columns and then the hidden attributes, each once, at its position. */
-	readonly names: ReadonlyArray<string>
+	readonly names: ReadonlyArray<FieldName>
 	/** The hidden attributes, in their order: the positions past the heading's. */
-	readonly hidden: ReadonlyArray<string>
+	readonly hidden: ReadonlyArray<FieldName>
 	/** Each attribute's position. */
-	readonly at: ReadonlyMap<string, number>
+	readonly at: ReadonlyMap<FieldName, number>
 	/** The words a set of them takes. */
 	readonly words: number
 	/** The heading's columns: the positions below the heading's length. */
@@ -91,17 +92,17 @@ const lowestOf = (word: number): number => highestBit - Math.clz32(word & -word)
  * in that order.
  */
 export const attributesOver = (
-	columns: ReadonlyArray<string>,
-	hidden: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>,
+	hidden: ReadonlyArray<FieldName>
 ): Attributes => {
-	const names: Array<string> = []
-	const at = new Map<string, number>()
+	const names: Array<FieldName> = []
+	const at = new Map<FieldName, number>()
 	for (const c of columns) {
 		at.set(c, names.length)
 		names.push(c)
 	}
 	const headingAt = [...at.values()]
-	const kept: Array<string> = []
+	const kept: Array<FieldName> = []
 	for (const h of hidden) {
 		if (at.has(h)) {
 			continue
@@ -131,7 +132,7 @@ export const capacityOf = (like: Bits): number => like.length * wordBits
 export const copyBits = (of: Bits): Bits => asBits(of.slice())
 
 /** The attributes among `names` a node has, as a set; any other name is none of them. */
-export const bitsOf = (attributes: Attributes, names: Iterable<string>): Bits => {
+export const bitsOf = (attributes: Attributes, names: Iterable<FieldName>): Bits => {
 	const out = noBits(attributes)
 	for (const n of names) {
 		const p = attributes.at.get(n)
@@ -145,7 +146,7 @@ export const bitsOf = (attributes: Attributes, names: Iterable<string>): Bits =>
 /** The positions of the attributes among `names` a node has, in their order; any other name has none. */
 export const positionsOf = (
 	attributes: Attributes,
-	names: Iterable<string>
+	names: Iterable<FieldName>
 ): ReadonlyArray<number> => {
 	const out: Array<number> = []
 	for (const n of names) {
@@ -171,7 +172,7 @@ export const holdsAt = (bits: Bits, p: number): boolean =>
 	(wordAt(bits, wordOf(p)) & bitOf(p)) !== 0
 
 /** Whether a set holds the attribute named `name` (Attributes at); never one the node lacks. */
-export const holdsName = (attributes: Attributes, bits: Bits, name: string): boolean => {
+export const holdsName = (attributes: Attributes, bits: Bits, name: FieldName): boolean => {
 	const p = attributes.at.get(name)
 	return p !== undefined && holdsAt(bits, p)
 }
@@ -348,12 +349,12 @@ export const imageOf = (attributes: Attributes, bits: Bits, image: ReadonlyArray
 }
 
 /** The name of the attribute at `p`, which the node has. */
-export const nameAt = (attributes: Attributes, p: number): string =>
+export const nameAt = (attributes: Attributes, p: number): FieldName =>
 	defined(attributes.names[p], "a set's position is one of its node's attributes")
 
 /** A set's attributes by name, in their order: the heading's columns in heading order, then the hidden attributes. */
-export const namesOf = (attributes: Attributes, bits: Bits): Array<string> => {
-	const out: Array<string> = []
+export const namesOf = (attributes: Attributes, bits: Bits): Array<FieldName> => {
+	const out: Array<FieldName> = []
 	for (let w = 0; w < bits.length; w++) {
 		for (let word = wordAt(bits, w); word !== 0; word &= word - 1) {
 			out.push(nameAt(attributes, w * wordBits + lowestOf(word)))

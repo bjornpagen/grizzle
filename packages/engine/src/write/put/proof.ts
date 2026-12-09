@@ -1,6 +1,7 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -16,7 +17,7 @@ import { castKeeps } from "#compiler/write/insert/statement.ts"
  * parameter, a literal or an outer column (logical/props.ts FixedName, the identity a fixed column's value has).
  */
 type KeyValue =
-	| { readonly kind: "column"; readonly name: string }
+	| { readonly kind: "column"; readonly name: FieldName }
 	| { readonly kind: "named"; readonly name: FixedName }
 
 /** The name an expression a node evaluates over the input `input` holds throughout, where it holds one (valueAt). */
@@ -26,10 +27,10 @@ const namedAt = (expr: ScalarExpr, input: ReadonlySet<NodeId>): FixedName | unde
 }
 
 /** Each node's columns fixed per evaluation, as the physical analysis proves them (analysis/physical/props.ts fixed). */
-type FixedColumns = (node: RelNode) => ReadonlyMap<string, FixedFacts>
+type FixedColumns = (node: RelNode) => ReadonlyMap<FieldName, FixedFacts>
 
 /** The value of output column `name` of a ProjectSet, in terms of its input. */
-const projected = (node: NodeOf<"ProjectSet">, name: string): KeyValue | undefined => {
+const projected = (node: NodeOf<"ProjectSet">, name: FieldName): KeyValue | undefined => {
 	const out = node.out.find((o) => o.name === name)
 	if (out === undefined) {
 		return undefined
@@ -46,9 +47,9 @@ const projected = (node: NodeOf<"ProjectSet">, name: string): KeyValue | undefin
  * column is computed. */
 const throughProjection = (
 	node: NodeOf<"ProjectSet">,
-	values: ReadonlyMap<string, KeyValue>
-): ReadonlyMap<string, KeyValue> | undefined => {
-	const next = new Map<string, KeyValue>()
+	values: ReadonlyMap<FieldName, KeyValue>
+): ReadonlyMap<FieldName, KeyValue> | undefined => {
+	const next = new Map<FieldName, KeyValue>()
 	for (const [field, v] of values) {
 		const p = v.kind === "named" ? v : projected(node, v.name)
 		if (p === undefined) {
@@ -62,14 +63,14 @@ const throughProjection = (
 /** A node and the key values each of its rows must carry: one question of the existing-keys proof. */
 interface KeyQuestion {
 	readonly node: RelNode
-	readonly values: ReadonlyMap<string, KeyValue>
+	readonly values: ReadonlyMap<FieldName, KeyValue>
 }
 
 /**
  * A question's identity over its node: each field, then its value's kind and its column's name or its name's identity
  * (fixedNameKey), so two questions over one node ask the same thing exactly when their identities are one tuple.
  */
-const questionKey = (vs: ReadonlyMap<string, KeyValue>): ReadonlyArray<string> =>
+const questionKey = (vs: ReadonlyMap<FieldName, KeyValue>): ReadonlyArray<string> =>
 	[...vs].flatMap(([field, v]) => [
 		field,
 		v.kind,
@@ -83,18 +84,18 @@ const questionKey = (vs: ReadonlyMap<string, KeyValue>): ReadonlyArray<string> =
  */
 const asFixedColumns = (
 	node: RelNode,
-	values: ReadonlyMap<string, KeyValue>,
+	values: ReadonlyMap<FieldName, KeyValue>,
 	fixed: FixedColumns
-): ReadonlyMap<string, KeyValue> => {
+): ReadonlyMap<FieldName, KeyValue> => {
 	if (![...values.values()].some((v) => v.kind === "named")) {
 		return values
 	}
 	const facts = fixed(node)
-	const columnOf = (name: FixedName): string | undefined =>
+	const columnOf = (name: FixedName): FieldName | undefined =>
 		node.heading.find((c) => facts.get(c.name)?.some((f) => fixedEqual(f.fixed, name)) ?? false)
 			?.name
 	return new Map(
-		[...values].map(([field, v]): readonly [string, KeyValue] => {
+		[...values].map(([field, v]): readonly [FieldName, KeyValue] => {
 			const column = v.kind === "named" ? columnOf(v.name) : undefined
 			return [field, column === undefined ? v : { kind: "column", name: column }]
 		})
@@ -113,11 +114,11 @@ const asFixedColumns = (
 const provesKeys = (
 	root: RelNode,
 	relation: RelationInfo,
-	values: ReadonlyMap<string, KeyValue>,
+	values: ReadonlyMap<FieldName, KeyValue>,
 	fixed: FixedColumns
 ): boolean => {
 	const asked = new Map<RelNode, TupleMap<ReadonlyArray<string>, KeyQuestion>>()
-	const question = (node: RelNode, vs: ReadonlyMap<string, KeyValue>): KeyQuestion => {
+	const question = (node: RelNode, vs: ReadonlyMap<FieldName, KeyValue>): KeyQuestion => {
 		const key = questionKey(vs)
 		const byNode = asked.getOrInsertComputed(
 			node,
@@ -176,7 +177,7 @@ const provesKeys = (
 				 * column a step's filter fixes to it (asFixedColumns).
 				 */
 				const wanted = new Map<
-					string,
+					FieldName,
 					| { readonly kind: "class"; readonly cls: VarId; readonly outer: FixedName }
 					| { readonly kind: "named"; readonly name: FixedName }
 				>()
@@ -196,7 +197,7 @@ const provesKeys = (
 					})
 				}
 				for (const o of node.occurrences) {
-					const next = new Map<string, KeyValue>()
+					const next = new Map<FieldName, KeyValue>()
 					for (const [field, w] of wanted) {
 						const name = w.kind === "class" ? w.outer : w.name
 						const column =
@@ -279,7 +280,7 @@ const provesKeys = (
  * the DELETE-then-insert pair, which is always admissible. */
 export const existingKeysProofOver = (
 	schema: CatalogSchema
-): ((node: RelNode, relation: RelationInfo, kept: ReadonlyArray<string>) => boolean) => {
+): ((node: RelNode, relation: RelationInfo, kept: ReadonlyArray<FieldName>) => boolean) => {
 	const physical = once((): PropsUnder =>
 		propsUnder({
 			context: "transaction",
@@ -309,7 +310,7 @@ export const existingKeysProofOver = (
  * reads (insert/input.ts keyGeneratedRead), those fields, since rows equal at them are equal at the generation, which
  * the key's CHECK holds every stored fact to. Each field once, in key order.
  */
-const keyedBy = (node: RelNode, relation: RelationInfo): ReadonlyArray<string> => [
+const keyedBy = (node: RelNode, relation: RelationInfo): ReadonlyArray<FieldName> => [
 	...new Set(
 		relation.primary.fields.flatMap((f) =>
 			f.writing.kind === "keyGenerated" && !node.heading.some((c) => c.name === f.name)

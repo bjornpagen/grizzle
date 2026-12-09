@@ -2,6 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { catchSignal } from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals, Refusal } from "#compiler/core/canonical.ts"
 import { unsupported } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { CompareOp } from "#compiler/ir/desc.ts"
 import {
@@ -189,7 +190,7 @@ export const sameExpr = (x: ScalarExpr, y: ScalarExpr): boolean => {
 export const colExpr = (
 	ed: CatalogEditor,
 	node: Cell,
-	name: string,
+	name: FieldName,
 	type: ScalarType
 ): ScalarExpr => ed.expr(storedColumn(node.id, name, type))
 

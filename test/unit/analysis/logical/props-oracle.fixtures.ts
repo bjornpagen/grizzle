@@ -9,6 +9,7 @@ import {
 	property
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Predicate as Pred, String as Str } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { edgeValues, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import { conservativeMeta, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
@@ -69,7 +70,7 @@ type Decided = Pick<
  * The column sets a node's proof of a key is asked of: each column alone, the heading, each key and each key without
  * one of its columns, the sets a key's reader asks of (logical/props.ts identifiesFacts, analysis/derived keyIn).
  */
-const asked = (props: Decided): ReadonlyArray<ReadonlyArray<string>> => [
+const asked = (props: Decided): ReadonlyArray<ReadonlyArray<FieldName>> => [
 	props.columns,
 	...Arr.map(props.columns, (c) => [c]),
 	...Arr.flatMap(props.keys, (k) => [
@@ -294,7 +295,10 @@ const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
 					],
 					bound: { kind: "literal", k: 1n },
 					correlation: [
-						{ column: "task", expr: q.outerCol(region, "id", q.column(task, "id").type) }
+						{
+							column: statedFieldName("task"),
+							expr: q.outerCol(region, "id", q.column(task, "id").type)
+						}
 					],
 					heading: notes.heading,
 					loc: undefined,

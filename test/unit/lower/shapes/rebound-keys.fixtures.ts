@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import {
@@ -200,7 +201,9 @@ const dagOf = (box: Box): ValidDag => {
 
 /** The ranges fold: the fold grouped by the presentation's at and k, which the durations fold reads. */
 const isRanges = (node: RelNode): boolean =>
-	node.kind === "Group" && node.keys.includes("at") && node.keys.includes("k")
+	node.kind === "Group" &&
+	node.keys.includes(statedFieldName("at")) &&
+	node.keys.includes(statedFieldName("k"))
 
 /**
  * The columns each read of the ranges fold reads it at: for a read or a write, every key set its reads read it at

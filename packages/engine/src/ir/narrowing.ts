@@ -1,3 +1,4 @@
+import type { FieldName } from "#compiler/core/field-name.ts"
 /**
  * The narrowing of a DAG's sources: of each scan of a stored relation and each delta the last prune narrows
  * (lower/optimize/prune lastPrune), the heading its statement reads of it, held beside the DAG, whose sources keep the
@@ -27,7 +28,7 @@ import type { Base, Delta, Heading, RefKinds, RelNode } from "#compiler/ir/rel.t
  */
 export const narrowedSource = <R extends RefKinds>(
 	node: Base<R> | Delta<R>,
-	keep: (name: string) => boolean
+	keep: (name: FieldName) => boolean
 ): Base<R> | Delta<R> => {
 	const heading = node.heading.filter((c) => keep(c.name))
 	const keys = node.keys.filter((k) => k.every(keep))
@@ -52,8 +53,8 @@ export const narrowedSource = <R extends RefKinds>(
  */
 export const sourceKeeps = <R extends RefKinds>(
 	node: Base<R> | Delta<R>,
-	demanded: ReadonlySet<string>
-): ((name: string) => boolean) | undefined => {
+	demanded: ReadonlySet<FieldName>
+): ((name: FieldName) => boolean) | undefined => {
 	if (node.kind === "Delta") {
 		const [primary] = node.keys
 		return (n) => demanded.has(n) || primary?.includes(n) === true

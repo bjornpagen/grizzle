@@ -6,6 +6,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { KeyedSeparation, KeyProof } from "#compiler/ir/keys.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { Ir } from "#test/support/fixtures/ir/build.ts"
@@ -95,9 +96,13 @@ export const forgedKeys = (proof: KeyProof): ReadonlyArray<KeyProof> => {
 			basis: { ...basis, separations: Arr.map(basis.separations, (x, i) => (i === at ? to : x)) }
 		})
 		return [
-			forged({ ...s, field: "account" }),
+			forged({ ...s, field: statedFieldName("account") }),
 			forged({ ...s, relation: "AutomaticTask" }),
-			forged({ ...s, key: ["account"], at: [{ column: "account", field: "account" }] })
+			forged({
+				...s,
+				key: [statedFieldName("account")],
+				at: [{ column: statedFieldName("account"), field: statedFieldName("account") }]
+			})
 		]
 	})
 }

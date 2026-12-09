@@ -1,6 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -452,14 +453,17 @@ export const writeStatementSpec = (
 		role: statement.role
 	})
 
-/** The spec of a single statement, unbound (UnboundSpec): its rows are a tag, the part's index, then its part's
- * columns, padded with empty texts to the widest part, every column a text but the tag. */
+/** The heading of a statement of tagged parts `width` wide: a tag, the part's index, then its part's columns, padded
+ * with empty texts to the widest part, every column a text but the tag. */
+export const taggedHeading = (width: number): Heading => [
+	{ name: grizzleFieldName("tag"), type: plainType("int4") },
+	...indices(width).map((i) => ({ name: grizzleFieldName(`column ${i + 1}`), type: wildcardText }))
+]
+
+/** The spec of a single statement, unbound (UnboundSpec): its rows are tagged parts (`taggedHeading`). */
 export const singleStatementSpec = (statement: SingleStatement): UnboundSpec =>
 	Object.freeze({
 		paramSlots: statement.params,
-		heading: [
-			{ name: "tag", type: plainType("int4") },
-			...indices(statement.width).map((i) => ({ name: `column ${i + 1}`, type: wildcardText }))
-		],
+		heading: taggedHeading(statement.width),
 		role: "member" as const
 	})

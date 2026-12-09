@@ -3,6 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { conservativeMeta, type ValidDag, type VarDecl } from "#compiler/ir/rel.ts"
@@ -25,8 +26,8 @@ export const productOf = (k: number, keyed: "both keys" | "a key and a payload")
 	const b = new DagBuilder(makeIdSupply())
 	const vars: Array<VarDecl> = []
 	const occurrences = Arr.map(indices(k), (i) => {
-		const bound = Arr.map(["a", "b"], (column) => {
-			const v: VarDecl = { id: b.ids.var(), name: `${column}${i}`, type: int4 }
+		const bound = Arr.map([statedFieldName("a"), statedFieldName("b")], (column) => {
+			const v: VarDecl = { id: b.ids.var(), name: statedFieldName(`${column}${i}`), type: int4 }
 			vars.push(v)
 			return { column, var: v }
 		})
@@ -36,16 +37,16 @@ export const productOf = (k: number, keyed: "both keys" | "a key and a payload")
 				kind: "Base",
 				relation: `R${i}`,
 				occurrence: b.ids.occurrence(),
-				primaryKey: ["a"],
-				keys: keyed === "both keys" ? [["b"]] : [],
+				primaryKey: [statedFieldName("a")],
+				keys: keyed === "both keys" ? [[statedFieldName("b")]] : [],
 				relationKind: "relation",
 				generated: [],
 				digests: [],
 				unit: [],
 				determined: [],
 				heading: [
-					{ name: "a", type: int4 },
-					{ name: "b", type: int4 }
+					{ name: statedFieldName("a"), type: int4 },
+					{ name: statedFieldName("b"), type: int4 }
 				],
 				loc: undefined,
 				meta: conservativeMeta
@@ -88,18 +89,22 @@ export const classesOf = (k: number, s: number): ValidDag => {
 			kind: "Base",
 			relation,
 			occurrence: b.ids.occurrence(),
-			primaryKey: [primaryKey],
-			keys,
+			primaryKey: [statedFieldName(primaryKey)],
+			keys: Arr.map(keys, (k) => Arr.map(k, (c) => statedFieldName(c))),
 			relationKind: "relation",
 			generated: [],
 			digests: [],
 			unit: [],
 			determined: [],
-			heading: Arr.map(columns, (name) => ({ name, type: int4 })),
+			heading: Arr.map(columns, (name) => ({ name: statedFieldName(name), type: int4 })),
 			loc: undefined,
 			meta: conservativeMeta
 		})
-	const variable = (name: string): VarDecl => ({ id: b.ids.var(), name, type: int4 })
+	const variable = (name: string): VarDecl => ({
+		id: b.ids.var(),
+		name: statedFieldName(name),
+		type: int4
+	})
 	const classes = Arr.map(indices(k), (i) => ({
 		a: variable(`a${i}`),
 		ys: Arr.map(indices(s - 1), (j) => variable(`y${i}_${j}`))
@@ -111,7 +116,7 @@ export const classesOf = (k: number, s: number): ValidDag => {
 	const r = {
 		id: b.ids.occurrence(),
 		source: base("R", ["id", ...shared], "id", [shared]),
-		bindings: Arr.map(classes, (c, i) => ({ column: `a${i}`, var: c.a })),
+		bindings: Arr.map(classes, (c, i) => ({ column: statedFieldName(`a${i}`), var: c.a })),
 		constants: []
 	}
 	const ss = Arr.map(classes, (c, i) => {
@@ -125,8 +130,8 @@ export const classesOf = (k: number, s: number): ValidDag => {
 				Arr.map(ys, (y) => [y] as const)
 			),
 			bindings: [
-				{ column: "x", var: c.a },
-				...Arr.map(c.ys, (v, j) => ({ column: `y${j}`, var: v }))
+				{ column: statedFieldName("x"), var: c.a },
+				...Arr.map(c.ys, (v, j) => ({ column: statedFieldName(`y${j}`), var: v }))
 			],
 			constants: []
 		}

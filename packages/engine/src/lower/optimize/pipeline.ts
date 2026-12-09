@@ -5,6 +5,7 @@ import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import { canonicalEquals, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
@@ -93,7 +94,7 @@ type OptimizedSubject =
 export interface PageLowering {
 	readonly kind: "page"
 	readonly order: CompletedOrder
-	readonly unitOf: (relation: string) => ReadonlyArray<string>
+	readonly unitOf: (relation: string) => ReadonlyArray<FieldName>
 }
 
 /**

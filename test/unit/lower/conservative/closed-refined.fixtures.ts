@@ -3,6 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { conservativeMeta, type Heading } from "#compiler/ir/rel.ts"
@@ -78,8 +79,8 @@ const handles = ["Automatic", "Manual"] as const
 export const lowered = (c: Case) => {
 	const q = new Q()
 	const heading: Heading = [
-		{ name: "id", type: T.kind },
-		{ name: "p0", type: T.code }
+		{ name: statedFieldName("id"), type: T.kind },
+		{ name: statedFieldName("p0"), type: T.code }
 	]
 	const rows: ReadonlyArray<ReadonlyArray<TypedLiteral>> = Arr.map(c.payload, (value, i) => [
 		{ kind: "handle", handle: handles[i] ?? "Automatic" },

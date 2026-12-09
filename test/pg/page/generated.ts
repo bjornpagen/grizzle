@@ -36,6 +36,7 @@ import { serverFailure } from "#adapter/wire/failure.ts"
 import { arrayTexts } from "#compiler/codec/recordset.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -459,10 +460,10 @@ const longCase = (facts: number): QueryCase => {
 	const r: GenRelation = {
 		name: "R0",
 		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "a", type: int4Type }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("a"), type: int4Type }
 		],
-		primaryKey: ["k"],
+		primaryKey: [statedFieldName("k")],
 		keys: [],
 		mutable: false
 	}

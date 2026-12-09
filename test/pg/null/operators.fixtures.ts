@@ -6,6 +6,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { agree, exact } from "@bjornpagen/testing/oracle"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { compareOps } from "#compiler/ir/desc.ts"
 import { builtExpr, predicateTable } from "#compiler/ir/expr.ts"
@@ -648,7 +649,7 @@ const roundingCase = (
 		const column = builtExpr(
 			{
 				kind: "column",
-				column: { node: NodeId("probe"), name: "d" },
+				column: { node: NodeId("probe"), name: statedFieldName("d") },
 				type: numericType,
 				args: [],
 				nonNull: "storage"

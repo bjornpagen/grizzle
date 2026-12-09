@@ -15,6 +15,7 @@ import {
 	regionFacts,
 	wholeRule
 } from "#compiler/analysis/theory/unit.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type {
 	InferredExpr,
@@ -643,7 +644,7 @@ export const withUnrelated = (facts: RegionFacts, n: number): RegionFacts =>
 			...Array.from({ length: n }, (_, i): FieldContainment => ({
 				from: `U${i}`,
 				to: `V${i}`,
-				pairs: [{ from: "k", to: "k" }],
+				pairs: [{ from: statedFieldName("k"), to: statedFieldName("k") }],
 				selection: []
 			}))
 		]

@@ -75,12 +75,12 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 					assert.deepEqual(
 						Arr.map([...artifacts.laws.theory.instants.places.values()], (p) => ({
 							relation: String(p.relation),
-							field: p.field.name,
-							group: Arr.map(p.child, (f) => f.name),
+							field: String(p.field.name),
+							group: Arr.map(p.child, (f) => String(f.name)),
 							order:
 								p.order.kind === "unordered"
 									? { kind: "unordered" }
-									: { kind: "by", by: p.order.field.name }
+									: { kind: "by", by: String(p.order.field.name) }
 						})),
 						[{ relation: "Session", field: "n", group: ["child", "item"], order: c.order }],
 						"the case's place, its group and its order"

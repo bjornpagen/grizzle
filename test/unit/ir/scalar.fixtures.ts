@@ -25,6 +25,7 @@ import { bigint, double, float } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
 import { Array as Arr, pipe, Record as Rec, String as Str } from "effect"
 import { canonicalTag } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, ParamId } from "#compiler/core/ids.ts"
 import { vectorMaxDimensions, MoneyText, VectorText, floatLiteral } from "#compiler/ir/carriers.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
@@ -786,7 +787,7 @@ export const broken: Arr.NonEmptyReadonlyArray<readonly [PredicateRule, ExprTabl
 		edited("e#1", (e) => ({
 			...e,
 			kind: "column",
-			column: { node: NodeId("n1"), name: "x" },
+			column: { node: NodeId("n1"), name: statedFieldName("x") },
 			args: [],
 			nonNull: "storage"
 		}))

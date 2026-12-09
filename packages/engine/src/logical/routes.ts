@@ -1,4 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { groupedSets, type NonEmptyReadonlySet } from "#compiler/core/set.ts"
@@ -31,7 +32,7 @@ export interface Footprint {
  * field every read fixes to two parameters routes by the one whose name is least in code point order, as a row the
  * answer depends on equals both. None routes every change of the table to every binding.
  */
-export type Routes = ReadonlyMap<string, string>
+export type Routes = ReadonlyMap<FieldName, string>
 
 /**
  * What a consumer reads of a node's rows: each column, to the parameters it is fixed to in every row the consumer's
@@ -40,12 +41,12 @@ export type Routes = ReadonlyMap<string, string>
  * built from its pairs of a column and a parameter (groupedSets), so no column's second parameter stands in for its
  * first, and no column is held to no parameter.
  */
-type Restriction = ReadonlyMap<string, NonEmptyReadonlySet<ParamId>>
+type Restriction = ReadonlyMap<FieldName, NonEmptyReadonlySet<ParamId>>
 
 const unrestricted: Restriction = new Map()
 
 /** The pairs a restriction is built from: each column with each parameter it is fixed to. */
-const fixings = (r: Restriction): ReadonlyArray<readonly [string, ParamId]> =>
+const fixings = (r: Restriction): ReadonlyArray<readonly [FieldName, ParamId]> =>
 	[...r].flatMap(([column, params]) => [...params].map((p) => [column, p] as const))
 
 /**
@@ -99,8 +100,8 @@ const closedUnder = (props: Pick<RouteFacts, "classes">, r: Restriction): Restri
 	)
 
 /** The restriction on the columns `columns` names, each kept under its own name. */
-const within = (r: Restriction, columns: Iterable<string>): Restriction => {
-	const out = new Map<string, NonEmptyReadonlySet<ParamId>>()
+const within = (r: Restriction, columns: Iterable<FieldName>): Restriction => {
+	const out = new Map<FieldName, NonEmptyReadonlySet<ParamId>>()
 	for (const column of columns) {
 		const params = r.get(column)
 		if (params !== undefined) {
@@ -120,7 +121,7 @@ const onHeading = (r: Restriction, heading: Heading): Restriction =>
 /** The restriction carried along `pairs`, each consumer column's parameters given to the input column it pairs with. */
 const carried = (
 	r: Restriction,
-	pairs: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	pairs: ReadonlyArray<{ readonly from: FieldName; readonly to: FieldName }>
 ): Restriction =>
 	groupedSets(
 		pairs.flatMap(({ from, to }) => [...(r.get(from) ?? [])].map((p) => [to, p] as const))
@@ -295,7 +296,7 @@ export const footprintOf = (
 	for (const relation of [...scans.keys()].toSorted(compareStrings)) {
 		const occurrences = scans.get(relation) ?? []
 		const fixed = common(occurrences.map((o) => o.r))
-		const routes: Array<readonly [string, string]> = []
+		const routes: Array<readonly [FieldName, string]> = []
 		for (const column of occurrences[0]?.heading ?? []) {
 			const [param] = [...(fixed.get(column.name) ?? [])]
 				.flatMap((p) => {

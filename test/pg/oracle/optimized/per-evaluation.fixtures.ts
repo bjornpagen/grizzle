@@ -5,6 +5,7 @@
  * attached by a key the attachment pairs with two parent columns, which each evaluation of the fold restricts to both.
  */
 import { Array as Arr, Record } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { foldKeyTwiceCase, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
@@ -265,8 +266,8 @@ const sharedLateralReaderCase = (): QueryCase => {
 const unheldCorrelationCase = (): QueryCase =>
 	keptCase([[integers("R0", ["k"], ["k"]), []]], (q) => {
 		const heading = [
-			{ name: "p0", type: int4Type },
-			{ name: "p1", type: int4Type }
+			{ name: statedFieldName("p0"), type: int4Type },
+			{ name: statedFieldName("p1"), type: int4Type }
 		]
 		const lead = q.closed(
 			"K0",
@@ -291,8 +292,8 @@ const unheldCorrelationCase = (): QueryCase =>
 			pool,
 			{
 				keys: [
-					{ column: "p0", dir: "asc" },
-					{ column: "p1", dir: "asc" }
+					{ column: statedFieldName("p0"), dir: "asc" },
+					{ column: statedFieldName("p1"), dir: "asc" }
 				]
 			},
 			{ kind: "literal", k: 2n },
@@ -379,8 +380,8 @@ const atRowClosureCase = (): QueryCase => {
 		],
 		(q, base) => {
 			const heading = [
-				{ name: "src", type: int4Type },
-				{ name: "dst", type: int4Type }
+				{ name: statedFieldName("src"), type: int4Type },
+				{ name: statedFieldName("dst"), type: int4Type }
 			]
 			const rec = q.b.reserve()
 			const self = q.node({

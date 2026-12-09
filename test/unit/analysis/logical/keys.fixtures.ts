@@ -17,6 +17,7 @@ import {
 	oneOf
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import { conservativeMeta, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -226,7 +227,7 @@ export type ForgeFeature =
 	| "three arms"
 
 /** A column no node of the cases has. */
-export const ghost = "ghost"
+export const ghost = statedFieldName("ghost")
 
 /**
  * A relation parameter's facts kept unmerged: optionally a region binding every column of them, then each of `filters`,

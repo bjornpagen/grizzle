@@ -1,6 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { array, boolean, constant, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Number as Num, Option, Order, Record as Rec } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
@@ -404,12 +405,12 @@ export const resolveGraph = (sketch: GraphSketch, limits: GraphLimits): GenGraph
 }
 
 const columns = (names: ReadonlyArray<string>, type: ScalarType) =>
-	Arr.map(names, (name) => ({ name, type }))
+	Arr.map(names, (name) => ({ name: statedFieldName(name), type }))
 
 const vertexRelation = (graph: GenGraph): GenRelation => ({
 	name: "V",
 	columns: columns(["id"], graph.vertexType),
-	primaryKey: ["id"],
+	primaryKey: [statedFieldName("id")],
 	keys: [],
 	mutable: false
 })
@@ -418,15 +419,15 @@ const edgeRelation = (graph: GenGraph): GenRelation =>
 	graph.keyed
 		? {
 				name: "E",
-				columns: [{ name: "id", type: int4Type }, ...columns(["from", "to"], graph.vertexType)],
-				primaryKey: ["id"],
+				columns: [...columns(["id"], int4Type), ...columns(["from", "to"], graph.vertexType)],
+				primaryKey: [statedFieldName("id")],
 				keys: [],
 				mutable: false
 			}
 		: {
 				name: "E",
 				columns: columns(["from", "to"], graph.vertexType),
-				primaryKey: ["from", "to"],
+				primaryKey: [statedFieldName("from"), statedFieldName("to")],
 				keys: [],
 				mutable: false
 			}
@@ -434,7 +435,7 @@ const edgeRelation = (graph: GenGraph): GenRelation =>
 const secondRelation = (graph: GenGraph): GenRelation => ({
 	name: "F",
 	columns: columns(["from", "to"], graph.vertexType),
-	primaryKey: ["from", "to"],
+	primaryKey: [statedFieldName("from"), statedFieldName("to")],
 	keys: [],
 	mutable: false
 })
@@ -442,7 +443,7 @@ const secondRelation = (graph: GenGraph): GenRelation => ({
 const blockedRelation = (graph: GenGraph): GenRelation => ({
 	name: "B",
 	columns: columns(["id"], graph.vertexType),
-	primaryKey: ["id"],
+	primaryKey: [statedFieldName("id")],
 	keys: [],
 	mutable: false
 })
@@ -456,8 +457,8 @@ const graphSchema = (graph: GenGraph): GenSchema => {
 	const containments = graph.contained
 		? Arr.flatMap(graph.second === undefined ? ["E"] : ["E", "F"], (r) =>
 				Arr.map(["from", "to"], (f) => ({
-					from: { relation: r, fields: [f] },
-					to: { relation: "V", fields: ["id"] }
+					from: { relation: r, fields: [statedFieldName(f)] },
+					to: { relation: "V", fields: [statedFieldName("id")] }
 				}))
 			)
 		: []
@@ -972,7 +973,7 @@ class GraphQueryBuilder {
 	}
 
 	variable(name: string, type: ScalarType): VarDecl {
-		return { id: this.b.ids.var(), name, type }
+		return { id: this.b.ids.var(), name: statedFieldName(name), type }
 	}
 
 	/** An unbound column is an existential witness. */
@@ -1035,7 +1036,7 @@ class GraphQueryBuilder {
 			meta: conservativeMeta,
 			kind: "ProjectSet",
 			input: input.node,
-			out: Arr.map(out, ([name, expr]) => ({ name, expr: expr(input) })),
+			out: Arr.map(out, ([name, expr]) => ({ name: statedFieldName(name), expr: expr(input) })),
 			heading
 		})
 		return { node: id, heading }
@@ -1067,7 +1068,7 @@ class GraphQueryBuilder {
 				(spec) => this.b.expr(spec),
 				left.node,
 				right.node,
-				Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+				Arr.map(on, ([l, r]) => ({ left: statedFieldName(l), right: statedFieldName(r) }))
 			),
 			heading: left.heading
 		})
@@ -1109,7 +1110,7 @@ class GraphQueryBuilder {
 	}
 
 	/** count over the distinct complete input tuples, grouped by `keys`. */
-	group(input: Built, keys: KeySet, countName: string): Built {
+	group(input: Built, keys: ReadonlyArray<string>, countName: string): Built {
 		return this.groupOver(
 			input,
 			keys,
@@ -1122,7 +1123,14 @@ class GraphQueryBuilder {
 	 * count over the distinct bound tuples `bound`, grouped by `keys` (only the bound tuple
 	 * contributes).
 	 */
-	groupOver(drawn: Built, keys: KeySet, drawnBound: KeySet, countName: string): Built {
+	groupOver(
+		drawn: Built,
+		stated: ReadonlyArray<string>,
+		statedBound: ReadonlyArray<string>,
+		countName: string
+	): Built {
+		const keys = Arr.map(stated, (k) => statedFieldName(k))
+		const drawnBound = Arr.map(statedBound, (k) => statedFieldName(k))
 		const keyed = keyedFoldInput(drawn.node, drawnBound)
 		/**
 		 * A bound tuple that holds no key of some fact the input reads would fold a projection, which the checker
@@ -1141,8 +1149,16 @@ class GraphQueryBuilder {
 			kind: "Group",
 			input: input.node,
 			bound: fold,
-			keys: [...keys],
-			aggs: [{ name: countName, fn: "count", op: OpId("count"), args: [], filter: undefined }],
+			keys,
+			aggs: [
+				{
+					name: statedFieldName(countName),
+					fn: "count",
+					op: OpId("count"),
+					args: [],
+					filter: undefined
+				}
+			],
 			heading
 		})
 		return { node: id, heading }
@@ -1175,8 +1191,11 @@ class GraphQueryBuilder {
 			kind: "Attach",
 			parent: parent.node,
 			child: child.node,
-			name,
-			correlation: Arr.map(correlation, ([p, c]) => ({ parent: p, child: c })),
+			name: statedFieldName(name),
+			correlation: Arr.map(correlation, ([p, c]) => ({
+				parent: statedFieldName(p),
+				child: statedFieldName(c)
+			})),
 			judged: "array",
 			delivered: "array",
 			heading: parent.heading,
@@ -1188,7 +1207,7 @@ class GraphQueryBuilder {
 	/** A recursive relation over `state`: its base, then its step reading the SelfRef handle. */
 	recursive(
 		state: Heading,
-		origin: KeySet,
+		origin: ReadonlyArray<string>,
 		estimate: bigint,
 		kind: "finiteCarrier" | "boundedState",
 		base: () => Built,
@@ -1216,7 +1235,7 @@ class GraphQueryBuilder {
 			step: stepBuilt.node,
 			self: self.node,
 			termination: { kind, stateEstimate: estimate, premises: [] },
-			origin: [...origin],
+			origin: Arr.map(origin, (c) => statedFieldName(c)),
 			heading: state
 		})
 		return { node: recursive, heading: state }

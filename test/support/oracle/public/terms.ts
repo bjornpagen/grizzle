@@ -1,5 +1,6 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { malformedDescription } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type ExprDesc, type GuardDesc, guardedExpr } from "#compiler/ir/desc.ts"
@@ -155,7 +156,7 @@ const loweredType = (desc: (name: (v: Var) => string) => ExprDesc): ScalarType =
 			const type = leaf.kind === "var" ? fields.get(leaf.var) : undefined
 			return leaf.kind !== "var" || type === undefined
 				? Engine.err(malformedDescription(loc, "a variable of the term"))
-				: Engine.ok(storedColumn(node, leaf.var, type))
+				: Engine.ok(storedColumn(node, statedFieldName(leaf.var), type))
 		},
 		params: noParams,
 		fieldType: (d, loc) => scalarTypeOf(d, bareEnv, loc),

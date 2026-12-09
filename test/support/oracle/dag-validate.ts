@@ -3,6 +3,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
 import { compileReasonText } from "#compiler/core/errors.ts"
+import { decodedFieldName, type FieldName } from "#compiler/core/field-name.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import {
 	type ConstraintName,
@@ -891,8 +892,8 @@ class Checker {
 		input: NodeId,
 		exprs: ReadonlyArray<ExprId>,
 		what: string
-	): ReadonlyArray<string> {
-		const columns: Array<string> = []
+	): ReadonlyArray<FieldName> {
+		const columns: Array<FieldName> = []
 		for (const expr of closureOf(this.table, exprs)) {
 			if (expr.kind !== "column") {
 				continue
@@ -915,7 +916,7 @@ class Checker {
 	 * its input's rows (rel.ts keptRowsOf), pages and law checks included, since a kept row's values are its input row's
 	 * (an arm may attach before it joins a union). The kind rules run once the data edges are acyclic, so the walk ends.
 	 */
-	literalBinding(arm: NodeId, column: string): TableExprOf<"literal"> | undefined {
+	literalBinding(arm: NodeId, column: FieldName): TableExprOf<"literal"> | undefined {
 		for (let node = nodeAt(this.table, arm); node !== undefined;) {
 			if (node.kind === "ProjectSet") {
 				const out = Arr.findFirst(node.out, (o) => o.name === column)
@@ -1312,7 +1313,7 @@ class Checker {
 		const card = child.meta.card
 		const bound = new Set(Arr.map(node.correlation, (c) => c.child))
 		const declared = child.kind === "Base" ? [child.primaryKey, ...child.keys] : []
-		const holds = (c: string) => bound.has(c)
+		const holds = (c: FieldName) => bound.has(c)
 		const keyBound =
 			Arr.some(child.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
 			Arr.some(declared, (k) => Arr.every(k, holds))
@@ -2287,8 +2288,11 @@ const varIdShape = S.branded(VarId, S.nonEmptyString)
 const occurrenceIdShape = S.branded(OccurrenceId, S.nonEmptyString)
 const paramIdShape = S.branded(ParamId, S.nonEmptyString)
 
+/** A column's name, as grizzle's decoder reads it back (core/field-name.ts decodedFieldName). */
+const fieldNameShape: S.Shape<FieldName> = S.branded(decodedFieldName, S.nonEmptyString)
+
 const headingColumnShape: S.Shape<HeadingColumn> = S.struct({
-	name: S.nonEmptyString,
+	name: fieldNameShape,
 	type: scalarTypeShape
 })
 
@@ -2306,12 +2310,12 @@ const headingShape: S.Shape<Heading> = S.uniqueArray(
 	"column names"
 )
 
-const keySetShape: S.Shape<KeySet> = S.uniqueStrings("key columns", S.nonEmptyString)
+const keySetShape: S.Shape<KeySet> = S.uniqueIds("key columns", fieldNameShape)
 /** A fold's bound tuple with the key of each matched fact it holds (ir/rel.ts FoldInput). */
 const foldInputShape: S.Shape<FoldInput> = S.struct({
 	columns: keySetShape,
 	keyed: S.array(S.struct({ occurrence: occurrenceIdShape, key: keySetShape })),
-	repeats: S.uniqueStrings("repeat columns", S.nonEmptyString)
+	repeats: S.uniqueIds("repeat columns", fieldNameShape)
 })
 
 /**
@@ -2354,14 +2358,14 @@ const literalSeparationShape: S.Shape<LiteralSeparation> = S.ref(
 const literalSeparationBody: S.Shape<LiteralSeparation> = S.struct({
 	kind: S.literalsShape(["literal"] as const),
 	arms: S.pairShape(S.nonNegativeInteger),
-	column: S.nonEmptyString,
+	column: fieldNameShape,
 	fixed: S.pairShape(implicationShape)
 })
 
 /** The shape of a union's telling columns (ir/rel.ts Telling): none chosen, or those its analysis chose. */
 const tellingShape: S.Shape<Telling> = S.tagged<Telling>()("kind", {
 	unchosen: S.struct({}),
-	chosen: S.struct({ columns: S.uniqueStrings("telling columns", S.nonEmptyString) })
+	chosen: S.struct({ columns: S.uniqueIds("telling columns", fieldNameShape) })
 })
 
 /** The shape of the rows a column is read from (ir/keys.ts RowSource): a stored relation's, fixing fields, or a node's. */
@@ -2369,7 +2373,7 @@ const rowSourceShape: S.Shape<RowSource> = S.tagged<RowSource>()("kind", {
 	stored: S.struct({
 		relation: S.nonEmptyString,
 		fixed: S.refine(
-			S.array(S.struct({ field: S.nonEmptyString, literal: literalShape })),
+			S.array(S.struct({ field: fieldNameShape, literal: literalShape })),
 			(fixed) => new Set(Arr.map(fixed, (f) => f.field)).size === fixed.length,
 			"a stored source's fixed fields, each once"
 		)
@@ -2381,7 +2385,7 @@ const rowSourceShape: S.Shape<RowSource> = S.tagged<RowSource>()("kind", {
 const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 	literal: S.struct({
 		arms: S.pairShape(S.nonNegativeInteger),
-		column: S.nonEmptyString,
+		column: fieldNameShape,
 		fixed: S.pairShape(implicationShape)
 	}),
 	absent: S.struct({
@@ -2391,8 +2395,8 @@ const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 		at: S.refine(
 			S.nonEmptyArray(
 				S.struct({
-					column: S.nonEmptyString,
-					fields: S.nonEmptyUniqueStrings("an absent column's fields")
+					column: fieldNameShape,
+					fields: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "an absent column's fields")
 				})
 			),
 			(at) => new Set(Arr.map(at, (e) => e.column)).size === at.length,
@@ -2402,13 +2406,13 @@ const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 	keyed: S.struct({
 		arms: S.pairShape(S.nonNegativeInteger),
 		relation: S.nonEmptyString,
-		key: S.nonEmptyUniqueStrings("a keyed separation's key"),
+		key: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "a keyed separation's key"),
 		at: S.refine(
-			S.nonEmptyArray(S.struct({ column: S.nonEmptyString, field: S.nonEmptyString })),
+			S.nonEmptyArray(S.struct({ column: fieldNameShape, field: fieldNameShape })),
 			(at) => new Set(Arr.map(at, (e) => e.field)).size === at.length,
 			"a keyed separation's fields, each once"
 		),
-		field: S.nonEmptyString,
+		field: fieldNameShape,
 		premise: premiseShape
 	})
 })
@@ -2422,11 +2426,11 @@ const keyProofBody: S.Shape<KeyProof> = S.struct({
 	premises: S.array(premiseShape),
 	context: evidenceContextShape,
 	members: S.array(
-		S.struct({ of: S.nonEmptyString, column: S.nonEmptyString, determines: implicationShape })
+		S.struct({ of: fieldNameShape, column: fieldNameShape, determines: implicationShape })
 	),
 	factors: S.array(
 		S.struct({
-			key: S.nonEmptyUniqueStrings("a factor's key columns"),
+			key: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "a factor's key columns"),
 			alternatives: S.array(S.struct({ columns: keySetShape, determines: implicationShape }))
 		})
 	),
@@ -2442,10 +2446,10 @@ const keyProofBody: S.Shape<KeyProof> = S.struct({
 
 /** The shape of a view's key, as the checker stamps it on a Base over the view (rel.ts ViewBase). */
 const viewKeyShape: S.Shape<ViewKey> = S.struct({
-	fields: S.nonEmptyUniqueStrings("view key columns"),
+	fields: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "view key columns"),
 	premises: S.array(premiseShape),
 	context: evidenceContextShape,
-	members: S.array(S.struct({ of: S.nonEmptyString, column: S.nonEmptyString })),
+	members: S.array(S.struct({ of: fieldNameShape, column: fieldNameShape })),
 	alternatives: S.array(
 		S.struct({
 			of: keySetShape,
@@ -2472,14 +2476,14 @@ const armEqualityShape: S.Shape<ArmEquality> = S.tagged<ArmEquality>()("kind", {
 const equalWitnessShape: S.Shape<EqualWitness> = S.tagged<EqualWitness>()("kind", {
 	conjunct: S.struct({ expr: exprIdShape }),
 	regionEquality: S.struct({ index: S.nonNegativeInteger }),
-	sharedColumn: S.struct({ occurrence: occurrenceIdShape, column: S.nonEmptyString }),
+	sharedColumn: S.struct({ occurrence: occurrenceIdShape, column: fieldNameShape }),
 	correlatedCopy: S.struct({ index: S.nonNegativeInteger }),
 	viewMember: S.struct({}),
 	arms: S.struct({ arms: S.nonEmptyArray(armEqualityShape) }),
 	closedColumns: S.struct({}),
 	lateralFixed: S.struct({
 		occurrence: occurrenceIdShape,
-		column: S.nonEmptyString,
+		column: fieldNameShape,
 		fixed: implicationShape
 	})
 })
@@ -2542,7 +2546,7 @@ const nodeMetaShape: S.Shape<NodeMeta> = S.struct({
 	paramDeps: S.uniqueIds("parameter dependencies", S.branded(ParamId, S.nonEmptyString)),
 	logicalKeys: S.array(
 		S.struct({
-			choices: S.array(S.nonEmptyArray(S.array(S.nonEmptyArray(S.nonEmptyString)))),
+			choices: S.array(S.nonEmptyArray(S.array(S.nonEmptyArray(fieldNameShape)))),
 			proof: keyProofShape
 		})
 	),
@@ -2560,7 +2564,7 @@ const orderedColumns = (orders: GroupOrders, heading: Heading): ReadonlyArray<Or
 
 const orderShape: S.Shape<CompletedOrder> = S.struct({
 	keys: S.uniqueArray(
-		S.struct({ column: S.nonEmptyString, dir: S.literalsShape(directions) }),
+		S.struct({ column: fieldNameShape, dir: S.literalsShape(directions) }),
 		(k) => k.column,
 		"order columns"
 	)
@@ -2598,7 +2602,7 @@ const frameShape: S.Shape<WindowFrame> = S.refine(
 	"a ROWS frame whose start does not lie after its end"
 )
 
-const correlationShape = S.array(S.struct({ column: S.nonEmptyString, expr: exprIdShape }))
+const correlationShape = S.array(S.struct({ column: fieldNameShape, expr: exprIdShape }))
 
 const terminationShape: S.Shape<TerminationCert> = S.struct({
 	kind: S.literalsShape(["finiteCarrier", "boundedState", "wellFounded"]),
@@ -2614,15 +2618,15 @@ const commonStated = { loc: S.sourceLoc } as const
  * below.
  */
 const produced = {
-	carried: S.uniqueStrings("carried columns", S.nonEmptyString),
-	out: S.nonEmptyString
+	carried: S.uniqueIds("carried columns", fieldNameShape),
+	out: fieldNameShape
 } as const
 
 const attachFields = {
 	parent: nodeIdShape,
 	child: nodeIdShape,
-	name: S.nonEmptyString,
-	correlation: S.array(S.struct({ parent: S.nonEmptyString, child: S.nonEmptyString })),
+	name: fieldNameShape,
+	correlation: S.array(S.struct({ parent: fieldNameShape, child: fieldNameShape })),
 	judged: S.literalsShape(["array", "option", "one"])
 } as const
 
@@ -2637,7 +2641,7 @@ const twoArgumentProducer = S.structStated(
 /** One aggregate of a Group, past its function: its arguments as many as the function's arity. */
 const aggregateCase = <A>(args: S.Shape<A>) =>
 	S.structStated(
-		{ name: S.nonEmptyString, op: S.branded(OpId, S.nonEmptyString), args },
+		{ name: fieldNameShape, op: S.branded(OpId, S.nonEmptyString), args },
 		{ filter: exprIdShape },
 		{}
 	)
@@ -2656,13 +2660,13 @@ const unorderedAttach = S.structStated(
 const baseFields = {
 	relation: S.nonEmptyString,
 	occurrence: occurrenceIdShape,
-	primaryKey: S.nonEmptyUniqueStrings("primary key columns"),
-	keys: S.array(S.nonEmptyUniqueStrings("key columns"))
+	primaryKey: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "primary key columns"),
+	keys: S.array(S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "key columns"))
 } as const
 
 /** A Base's dependencies (ir/rel.ts Base determined): each its determining fields and the fields they determine. */
 const determinedShape = S.array(
-	S.struct({ by: S.array(S.nonEmptyString), fields: S.array(S.nonEmptyString) })
+	S.struct({ by: S.array(fieldNameShape), fields: S.array(fieldNameShape) })
 )
 
 const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
@@ -2673,13 +2677,13 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 				...baseFields,
 				generated: S.array(
 					S.struct({
-						field: S.nonEmptyString,
-						reads: S.array(S.nonEmptyString),
+						field: fieldNameShape,
+						reads: S.array(fieldNameShape),
 						source: generationSourceShape
 					})
 				),
-				digests: S.array(S.struct({ text: S.nonEmptyString, digest: S.nonEmptyString })),
-				unit: S.array(S.nonEmptyString),
+				digests: S.array(S.struct({ text: fieldNameShape, digest: fieldNameShape })),
+				unit: S.array(fieldNameShape),
 				determined: determinedShape
 			},
 			commonStated,
@@ -2691,7 +2695,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 				...baseFields,
 				view: S.array(viewKeyShape),
 				determined: determinedShape,
-				unit: S.array(S.nonEmptyString)
+				unit: S.array(fieldNameShape)
 			},
 			commonStated,
 			{}
@@ -2702,7 +2706,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 				...baseFields,
 				view: S.array(viewKeyShape),
 				determined: determinedShape,
-				unit: S.array(S.nonEmptyString)
+				unit: S.array(fieldNameShape)
 			},
 			commonStated,
 			{}
@@ -2720,7 +2724,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			...common,
 			relation: S.nonEmptyString,
 			side: S.literalsShape(["added", "removed"]),
-			keys: S.array(S.nonEmptyUniqueStrings("key columns"))
+			keys: S.array(S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "key columns"))
 		},
 		commonStated,
 		{}
@@ -2729,13 +2733,13 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		{
 			...common,
 			scope: S.branded(ScopeId, S.nonEmptyString),
-			vars: S.array(S.struct({ id: varIdShape, name: S.nonEmptyString, type: scalarTypeShape })),
+			vars: S.array(S.struct({ id: varIdShape, name: fieldNameShape, type: scalarTypeShape })),
 			occurrences: S.array(
 				S.struct({
 					id: occurrenceIdShape,
 					source: nodeIdShape,
-					bindings: S.array(S.struct({ column: S.nonEmptyString, var: varIdShape })),
-					constants: S.array(S.struct({ column: S.nonEmptyString, expr: exprIdShape }))
+					bindings: S.array(S.struct({ column: fieldNameShape, var: varIdShape })),
+					constants: S.array(S.struct({ column: fieldNameShape, expr: exprIdShape }))
 				})
 			),
 			equalities: S.array(S.struct({ a: varIdShape, b: varIdShape })),
@@ -2749,7 +2753,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		{
 			...common,
 			input: nodeIdShape,
-			out: S.array(S.struct({ name: S.nonEmptyString, expr: exprIdShape }))
+			out: S.array(S.struct({ name: fieldNameShape, expr: exprIdShape }))
 		},
 		commonStated,
 		{}
@@ -2770,7 +2774,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			groups: S.nonEmptyArray(
 				S.struct({ heading: headingShape, arms: S.nonEmptyArray(nodeIdShape) })
 			),
-			discriminant: S.uniqueStrings("discriminant columns", S.nonEmptyString),
+			discriminant: S.uniqueIds("discriminant columns", fieldNameShape),
 			telling: tellingShape
 		},
 		commonStated,
@@ -2842,7 +2846,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		{
 			...common,
 			source: nodeIdShape,
-			score: S.nonEmptyString,
+			score: fieldNameShape,
 			take: S.refine(S.bigint, (k) => k > 0n, "a positive bound"),
 			params: S.uniqueIds("parameter ids", S.branded(ParamId, S.nonEmptyString)),
 			sealed: S.literalsShape([true])
@@ -2875,7 +2879,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			fn: S.literalsShape(windowFns),
 			op: S.branded(OpId, S.nonEmptyString),
 			args: S.array(exprIdShape),
-			out: S.nonEmptyString,
+			out: fieldNameShape,
 			rule: S.nonEmptyString
 		},
 		{ filter: exprIdShape, frame: frameShape, ...commonStated },
@@ -2890,7 +2894,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			op: S.branded(OpId, S.nonEmptyString),
 			order: orderShape,
 			fractions: S.array(exprIdShape),
-			outs: S.nonEmptyUniqueStrings("output columns"),
+			outs: S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "output columns"),
 			rule: S.nonEmptyString
 		},
 		commonStated,
@@ -2927,7 +2931,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 					rows: S.struct({
 						name: S.nonEmptyString,
 						rows: nodeIdShape,
-						columns: S.nonEmptyArray(S.struct({ name: S.nonEmptyString, type: scalarTypeShape }))
+						columns: S.nonEmptyArray(S.struct({ name: fieldNameShape, type: scalarTypeShape }))
 					})
 				})
 			)

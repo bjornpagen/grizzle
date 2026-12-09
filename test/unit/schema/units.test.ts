@@ -120,7 +120,9 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				const schema = succeeded(owned, caseText(c))
 				const expected = unitOfR(c)
 				const member = schema.unitOf.get("R")
-				assert.deepEqual(
+				assert.deepEqual<
+					{ readonly unit: string; readonly fields: ReadonlyArray<string> } | undefined
+				>(
 					member === undefined
 						? undefined
 						: { unit: member.unit, fields: Arr.fromIterable(member.fields) },

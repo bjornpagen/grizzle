@@ -34,7 +34,7 @@ export const equalQuery = (
 	loc: SourceLoc
 ): QueryDesc => {
 	const heading = writtenHeading(relation)
-	const names = heading.map((c) => c.name)
+	const names: ReadonlyArray<string> = heading.map((c) => c.name)
 	const stray = Object.keys(fields).find((f) => !names.includes(f))
 	if (stray !== undefined) {
 		throw new Refusal(

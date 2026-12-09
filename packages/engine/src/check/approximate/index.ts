@@ -8,6 +8,7 @@ import {
 import type { ApproximatePlugin, ApproximateStage, CheckServices } from "#compiler/check/context.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -141,7 +142,7 @@ const searchNode = (
 		{
 			kind: "ApproximateNearest",
 			source: input,
-			score: stage.by,
+			score: statedFieldName(stage.by),
 			take: BigInt(stage.take),
 			params: [...params],
 			sealed: true,

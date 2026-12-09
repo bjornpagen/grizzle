@@ -12,6 +12,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { builtExpr, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
@@ -116,8 +117,8 @@ const pairsOf = (t: Tree): ReadonlyArray<number> => {
 
 interface Order {
 	readonly order: ReadonlyArray<{
-		readonly b: string
-		readonly a: string
+		readonly b: FieldName
+		readonly a: FieldName
 		readonly dir: Direction
 	}>
 	readonly inclusive: boolean
@@ -163,7 +164,11 @@ const enumerated = (t: Tree): Order | undefined => {
 		if (chosen === undefined) {
 			return undefined
 		}
-		order.push({ b: `b${chosen.c}`, a: `a${chosen.c}`, dir: chosen.dir })
+		order.push({
+			b: statedFieldName(`b${chosen.c}`),
+			a: statedFieldName(`a${chosen.c}`),
+			dir: chosen.dir
+		})
 		fixed.set(chosen.c, 0)
 		remaining = Arr.filter(remaining, (p) => p !== chosen.c)
 	}
@@ -181,7 +186,7 @@ const bool = plainType("bool")
 const region = NodeId("region")
 
 const column = (name: string, at: string, type: FieldType): ScalarExpr =>
-	builtExpr(storedColumn(region, name, fieldTypes[type]), ExprId(`${at}.${name}`))
+	builtExpr(storedColumn(region, statedFieldName(name), fieldTypes[type]), ExprId(`${at}.${name}`))
 
 /** The native operator `fn` over the pair's two fields of `type`, in the leaf's order. */
 const pairExpr = (
@@ -291,7 +296,7 @@ export const deepened = (t: Tree, pattern: Arr.NonEmptyReadonlyArray<Wrapper>): 
 	return e
 }
 
-export const classify = (ref: { readonly name: string }) =>
+export const classify = (ref: { readonly name: FieldName }) =>
 	Str.startsWith("b")(ref.name)
 		? { side: "b" as const, id: ref.name }
 		: Str.startsWith("a")(ref.name)

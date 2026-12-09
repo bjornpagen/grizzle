@@ -20,6 +20,7 @@ import { Array as Arr, Predicate, String as Str } from "effect"
 import { TransientFailure } from "#adapter/errors/execution.ts"
 import { type FailureOrigin } from "#adapter/outcomes/index.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type ConstraintName, EntryName, type StoredRelationName } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
@@ -549,7 +550,7 @@ export const originOf = (
 								mode: "exact",
 								columns: [],
 								fields: ["id"],
-								key: ["id"]
+								key: [statedFieldName("id")]
 							},
 							rows: "facts",
 							width: 1

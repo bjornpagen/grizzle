@@ -12,6 +12,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
 import type { CompileReason } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -91,22 +92,22 @@ const blogFactsOf = (commentKey: CommentKey): GenSchema => ({
 		{
 			name: "Post",
 			columns: [
-				{ name: "id", type: int4Type },
-				{ name: "org", type: int4Type },
-				{ name: "views", type: int4Type }
+				{ name: statedFieldName("id"), type: int4Type },
+				{ name: statedFieldName("org"), type: int4Type },
+				{ name: statedFieldName("views"), type: int4Type }
 			],
-			primaryKey: ["id"],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "Comment",
 			columns: [
-				{ name: "id", type: int4Type },
-				{ name: "post", type: int4Type },
-				{ name: "author", type: int4Type }
+				{ name: statedFieldName("id"), type: int4Type },
+				{ name: statedFieldName("post"), type: int4Type },
+				{ name: statedFieldName("author"), type: int4Type }
 			],
-			primaryKey: commentKey,
+			primaryKey: Arr.map(commentKey, statedFieldName),
 			keys: [],
 			mutable: false
 		}

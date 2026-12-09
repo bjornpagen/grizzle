@@ -1,6 +1,7 @@
 /** What the properties of prune.test.ts read: its spaces, models and helpers. */
 
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -77,7 +78,7 @@ export const pruned = (
 }
 
 /** The heading of the node of `dag` labelled as `node` is, by name. */
-export const headingOf = (dag: RelDag, node: RelNode) => {
+export const headingOf = (dag: RelDag, node: RelNode): ReadonlyArray<string> | undefined => {
 	const found = nodesByLabel(dag).get(node.id)
 	return found === undefined ? undefined : Arr.map(found.heading, (c) => c.name)
 }
@@ -254,8 +255,12 @@ export const Generating: RelationSpec = {
 
 /** Generating's generations, each field with the fields its generation reads. */
 export const generations: ReadonlyArray<GeneratedRead> = [
-	{ field: "g", reads: ["a"], source: { kind: "stored" } },
-	{ field: "h", reads: ["b", "c"], source: { kind: "stored" } }
+	{ field: statedFieldName("g"), reads: [statedFieldName("a")], source: { kind: "stored" } },
+	{
+		field: statedFieldName("h"),
+		reads: [statedFieldName("b"), statedFieldName("c")],
+		source: { kind: "stored" }
+	}
 ]
 
 /** The columns of Generating a query may read beside its key. */

@@ -69,6 +69,7 @@ import {
 } from "#compiler/analysis/theory/unit.ts"
 import { countedOf, type DeltaBound, type UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
 import type { CompileError, LiveReason } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -434,14 +435,14 @@ type ProvenKey = DerivedRelationAnalysis["keys"][number]
 export type StoredPrimaryKey =
 	| {
 			readonly kind: "proven"
-			readonly fields: NonEmptyReadonlyArray<string>
-			readonly named: NonEmptyReadonlyArray<string>
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+			readonly named: NonEmptyReadonlyArray<FieldName>
 			readonly key: ProvenKey
 	  }
 	| {
 			readonly kind: "superkey"
-			readonly fields: NonEmptyReadonlyArray<string>
-			readonly named: NonEmptyReadonlyArray<string>
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+			readonly named: NonEmptyReadonlyArray<FieldName>
 			readonly of: ProvenKey
 	  }
 
@@ -449,13 +450,13 @@ export type StoredPrimaryKey =
  * one frozen at the installation, whose primary key is its narrowest (StoredPrimaryKey). */
 export const storedPrimaryKey = (
 	keys: ReadonlyArray<ProvenKey>,
-	unit: ReadonlyArray<string>
+	unit: ReadonlyArray<FieldName>
 ): StoredPrimaryKey => {
 	const [narrowest] = keys
 	if (narrowest === undefined) {
 		defect("the proven keys of a derived relation, its heading's at least")
 	}
-	const led = (fields: NonEmptyReadonlyArray<string>): NonEmptyReadonlyArray<string> => {
+	const led = (fields: NonEmptyReadonlyArray<FieldName>): NonEmptyReadonlyArray<FieldName> => {
 		const [first, ...rest] = [...unit, ...fields.filter((f) => !unit.includes(f))]
 		if (first === undefined) {
 			defect("a key of at least one field")
@@ -492,7 +493,7 @@ const storedRelationOf = (
 	ident: RelationIdent,
 	level: number,
 	unit: StoredHolding,
-	relationDigests: (relation: string) => ReadonlyMap<string, string>
+	relationDigests: (relation: string) => ReadonlyMap<FieldName, FieldName>
 ): StoredDerivedRelation => {
 	const fields = mapNonEmpty(a.heading, (c, position): LawField => ({
 		name: c.name,

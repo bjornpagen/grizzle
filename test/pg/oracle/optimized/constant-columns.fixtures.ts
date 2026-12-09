@@ -2,6 +2,7 @@
 
 import { type Aimed, aimed, constant, element } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
@@ -52,12 +53,16 @@ export const casesSpace: Aimed<ConstantColumnsCase, ConstantColumnsFeature> = ai
 )
 
 /** A session S(a) and its marks M(a, b), each keyed by a. */
-const S: RelationSpec = { name: "S", heading: [{ name: "a", type: int4Type }], primaryKey: ["a"] }
+const S: RelationSpec = {
+	name: "S",
+	heading: [{ name: statedFieldName("a"), type: int4Type }],
+	primaryKey: ["a"]
+}
 const M: RelationSpec = {
 	name: "M",
 	heading: [
-		{ name: "a", type: int4Type },
-		{ name: "b", type: int4Type }
+		{ name: statedFieldName("a"), type: int4Type },
+		{ name: statedFieldName("b"), type: int4Type }
 	],
 	primaryKey: ["a", "b"]
 }
@@ -124,8 +129,20 @@ const unionCase = (holding: ArmsHolding): QueryCase => {
 		schema: {
 			name: "ConstantColumns",
 			relations: [
-				{ name: "S", columns: S.heading, primaryKey: ["a"], keys: [], mutable: false },
-				{ name: "M", columns: M.heading, primaryKey: ["a", "b"], keys: [], mutable: false }
+				{
+					name: "S",
+					columns: S.heading,
+					primaryKey: [statedFieldName("a")],
+					keys: [],
+					mutable: false
+				},
+				{
+					name: "M",
+					columns: M.heading,
+					primaryKey: [statedFieldName("a"), statedFieldName("b")],
+					keys: [],
+					mutable: false
+				}
 			],
 			closed: [],
 			containments: []
@@ -151,8 +168,8 @@ const zeroCase = (): QueryCase => {
 	const V: RelationSpec = {
 		name: "V",
 		heading: [
-			{ name: "k", type: int4Type },
-			{ name: "x", type }
+			{ name: statedFieldName("k"), type: int4Type },
+			{ name: statedFieldName("x"), type }
 		],
 		primaryKey: ["k"]
 	}
@@ -166,7 +183,15 @@ const zeroCase = (): QueryCase => {
 	return {
 		schema: {
 			name: "ConstantColumns",
-			relations: [{ name: "V", columns: V.heading, primaryKey: ["k"], keys: [], mutable: false }],
+			relations: [
+				{
+					name: "V",
+					columns: V.heading,
+					primaryKey: [statedFieldName("k")],
+					keys: [],
+					mutable: false
+				}
+			],
 			closed: [],
 			containments: []
 		},
@@ -260,8 +285,20 @@ const fencedCase = (): QueryCase => {
 		schema: {
 			name: "ConstantColumns",
 			relations: [
-				{ name: "S", columns: S.heading, primaryKey: ["a"], keys: [], mutable: false },
-				{ name: "M", columns: M.heading, primaryKey: ["a", "b"], keys: [], mutable: false }
+				{
+					name: "S",
+					columns: S.heading,
+					primaryKey: [statedFieldName("a")],
+					keys: [],
+					mutable: false
+				},
+				{
+					name: "M",
+					columns: M.heading,
+					primaryKey: [statedFieldName("a"), statedFieldName("b")],
+					keys: [],
+					mutable: false
+				}
 			],
 			closed: [],
 			containments: []

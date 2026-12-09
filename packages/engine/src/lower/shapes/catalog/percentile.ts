@@ -1,4 +1,5 @@
 import { firstIndex } from "@bjornpagen/grizzle-text/base/array"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { floatLiteral as literalOfFloat } from "#compiler/ir/carriers.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
@@ -235,8 +236,8 @@ interface OrdinalUse {
 	readonly occ: Occurrence
 	readonly match: SelfMatch
 	/** The region variables the occurrence binds: the value, the ordinal. */
-	readonly value: string
-	readonly ordinal: string
+	readonly value: FieldName
+	readonly ordinal: FieldName
 }
 
 interface PercentileResult {
@@ -387,7 +388,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		cOcc.constants.length === 0 && sameSource(cOcc.source, source),
 		"a count over the whole source"
 	)
-	const cColumn = (name: string): string | undefined =>
+	const cColumn = (name: FieldName): FieldName | undefined =>
 		cOcc.bindings.find((b) => b.var.name === name)?.column
 	const covered = new Set(
 		c.group.bound.columns.flatMap((b) => {
@@ -403,8 +404,8 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		"the count keyed by the ordinals' group"
 	)
 	/** The group variables, by name: one per partition column, the same on every stage. */
-	const groupVar = new Map<string, string>()
-	const bindGroup = (column: string, v: string) => {
+	const groupVar = new Map<FieldName, FieldName>()
+	const bindGroup = (column: FieldName, v: FieldName) => {
 		const known = groupVar.get(column)
 		demand(known === undefined || known === v, "one variable per group column")
 		groupVar.set(column, v)
@@ -454,7 +455,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		}
 	}
 	const n: ColumnRef = { node: regionCell.id, name: countVar }
-	const selected = new Map<string, Selection>()
+	const selected = new Map<FieldName, Selection>()
 	/** The first ordinal a condition selects, with its selection. */
 	const selects = (
 		cj: ScalarExpr
@@ -477,7 +478,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 	const sel = ordinals.map((o) =>
 		required(selected.get(o.ordinal), `the selection of ${o.ordinal}`)
 	)
-	const groupOut = (name: string): string | undefined =>
+	const groupOut = (name: FieldName): FieldName | undefined =>
 		[...groupVar].find(([, v]) => v === name)?.[0]
 	const sourceNode = source.current
 	const valueType = required(

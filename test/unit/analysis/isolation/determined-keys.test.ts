@@ -27,6 +27,7 @@ import { Array as Arr, Effect } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts, RelationFacts } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 type Read = "Assignment" | "Event" | "Mark"
@@ -68,7 +69,7 @@ const onto = (
 ): RelationFacts["containments"][number] => ({
 	from,
 	to,
-	pairs: Arr.map(fields, (f) => ({ from: f, to: f })),
+	pairs: Arr.map(fields, (f) => ({ from: statedFieldName(f), to: statedFieldName(f) })),
 	selection: []
 })
 

@@ -6,6 +6,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { ExprId, LawId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -84,11 +85,11 @@ import type { DeclaredKey, HeadingColumn, KeySet } from "#compiler/ir/rel.ts"
  * attributes under their names, rows being their input's; a region names every source attribute it does not bind by its
  * occurrence, since two occurrences of one source are two rows. No declared name holds the separator.
  */
-export const hiddenAttribute = (scope: string, attribute: string): string =>
-	`${scope}\u0000${attribute}`
+export const hiddenAttribute = (scope: string, attribute: FieldName): FieldName =>
+	grizzleFieldName(`${scope}\u0000${attribute}`)
 
 /** Whether an attribute is hidden: no column of a heading, an input's attribute a node holds without delivering it. */
-export const isHidden = (attribute: string): boolean => attribute.includes("\u0000")
+export const isHidden = (attribute: FieldName): boolean => attribute.includes("\u0000")
 
 /** What fixes a column per evaluation. */
 export type FixedWitness =
@@ -107,7 +108,7 @@ export type FixedWitness =
 export type EqualWitness =
 	| { readonly kind: "conjunct"; readonly expr: ExprId }
 	| { readonly kind: "regionEquality"; readonly index: number }
-	| { readonly kind: "sharedColumn"; readonly occurrence: OccurrenceId; readonly column: string }
+	| { readonly kind: "sharedColumn"; readonly occurrence: OccurrenceId; readonly column: FieldName }
 	| { readonly kind: "correlatedCopy"; readonly index: number }
 	| { readonly kind: "viewMember" }
 	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<ArmEquality> }
@@ -115,7 +116,7 @@ export type EqualWitness =
 	| {
 			readonly kind: "lateralFixed"
 			readonly occurrence: OccurrenceId
-			readonly column: string
+			readonly column: FieldName
 			readonly fixed: Implication
 	  }
 
@@ -194,7 +195,7 @@ export type GenerationSource =
  * (scalar/values/identity.ts), so its equality is its identity.
  */
 export interface GeneratedRead {
-	readonly field: string
+	readonly field: FieldName
 	readonly reads: KeySet
 	readonly source: GenerationSource
 }
@@ -253,7 +254,7 @@ export interface LiteralSeparation {
 	readonly kind: "literal"
 	/** The arms' indexes in the union's arm order, the first the lower. */
 	readonly arms: readonly [number, number]
-	readonly column: string
+	readonly column: FieldName
 	/** Each arm's derivation that the column is fixed, whose last step fixes it to a literal. */
 	readonly fixed: LiteralFixes
 }
@@ -281,7 +282,7 @@ export type RowSource =
 			readonly kind: "stored"
 			readonly relation: string
 			/** Each field the rows fix, and its literal, compared by PostgreSQL's equality (ir/expr.ts nativeEqualityKey). */
-			readonly fixed: ReadonlyArray<{ readonly field: string; readonly literal: TypedLiteral }>
+			readonly fixed: ReadonlyArray<{ readonly field: FieldName; readonly literal: TypedLiteral }>
 	  }
 	| { readonly kind: "node"; readonly node: NodeId }
 
@@ -303,8 +304,8 @@ export interface AbsentSeparation {
 	readonly drawing: 0 | 1
 	readonly source: RowSource
 	readonly at: NonEmptyReadonlyArray<{
-		readonly column: string
-		readonly fields: NonEmptyReadonlyArray<string>
+		readonly column: FieldName
+		readonly fields: NonEmptyReadonlyArray<FieldName>
 	}>
 }
 
@@ -320,9 +321,9 @@ export interface KeyedSeparation {
 	/** The arms' indexes in the union's arm order, the first the lower. */
 	readonly arms: readonly [number, number]
 	readonly relation: string
-	readonly key: NonEmptyReadonlyArray<string>
-	readonly at: NonEmptyReadonlyArray<{ readonly column: string; readonly field: string }>
-	readonly field: string
+	readonly key: NonEmptyReadonlyArray<FieldName>
+	readonly at: NonEmptyReadonlyArray<{ readonly column: FieldName; readonly field: FieldName }>
+	readonly field: FieldName
 	/** The key's constraint, which the separation rests on (logical/props.ts storedKeyPremise). */
 	readonly premise: Premise
 }
@@ -373,8 +374,8 @@ export interface KeyProof extends Grounds {
 /** A column equal to a column of a proof's keys: it determines that column, so it can stand for it. */
 export interface KeyMember {
 	/** The column it stands for: a key column or an alternative's. */
-	readonly of: string
-	readonly column: string
+	readonly of: FieldName
+	readonly column: FieldName
 	/** The derivation, at the proof's node, that `column` determines `of`. */
 	readonly determines: Implication
 }
@@ -384,7 +385,7 @@ export interface KeyMember {
  * before it, and its other minimal keys, each a key of the factor's own columns.
  */
 export interface KeyFactor {
-	readonly key: NonEmptyReadonlyArray<string>
+	readonly key: NonEmptyReadonlyArray<FieldName>
 	readonly alternatives: ReadonlyArray<KeyAlternative>
 }
 
@@ -407,8 +408,8 @@ export interface KeyAlternative {
  * rewrite states lists it, without its derivation.
  */
 export interface ClassMember {
-	readonly of: string
-	readonly column: string
+	readonly of: FieldName
+	readonly column: FieldName
 }
 
 /**
@@ -451,14 +452,14 @@ export interface ViewRead {
 	 */
 	readonly determined: ReadonlyArray<ContainedDependency>
 	/** The unit key its definition proves of its heading, none where its rows are no one unit's (ir/unit.ts unitColumns). */
-	readonly unit: ReadonlyArray<string>
+	readonly unit: ReadonlyArray<FieldName>
 }
 
 /** Each column a member stands for, with the members standing for it, in their order. */
 const standIns = (
 	members: ReadonlyArray<ClassMember>
-): ReadonlyMap<string, ReadonlyArray<string>> => {
-	const out = new Map<string, Array<string>>()
+): ReadonlyMap<FieldName, ReadonlyArray<FieldName>> => {
+	const out = new Map<FieldName, Array<FieldName>>()
 	for (const m of members) {
 		out.getOrInsertComputed(m.of, () => []).push(m.column)
 	}
@@ -475,7 +476,9 @@ const choicesOf = (
 ): ReadonlyArray<NonEmptyReadonlyArray<KeySet>> =>
 	proof.factors
 		.flatMap(
-			(f): ReadonlyArray<{ readonly at: string; readonly keys: NonEmptyReadonlyArray<KeySet> }> =>
+			(
+				f
+			): ReadonlyArray<{ readonly at: FieldName; readonly keys: NonEmptyReadonlyArray<KeySet> }> =>
 				f.alternatives.length === 0
 					? f.key.map((c) => ({ at: c, keys: [[c]] }))
 					: [{ at: f.key[0], keys: [f.key, ...f.alternatives.map((a) => a.columns)] }]
@@ -484,7 +487,7 @@ const choicesOf = (
 		.map((choice) => choice.keys)
 
 /** A key over classes of equal columns: each class's columns, its key column first. */
-export type KeyClasses = ReadonlyArray<NonEmptyReadonlyArray<string>>
+export type KeyClasses = ReadonlyArray<NonEmptyReadonlyArray<FieldName>>
 
 /**
  * Keys over choices and classes: each choice's minimal keys, a proof's own key first, each over its classes. One minimal
@@ -493,8 +496,10 @@ export type KeyClasses = ReadonlyArray<NonEmptyReadonlyArray<string>>
  */
 export type KeyFactors = ReadonlyArray<NonEmptyReadonlyArray<KeyClasses>>
 
-const classesOf = (key: KeySet, members: ReadonlyMap<string, ReadonlyArray<string>>): KeyClasses =>
-	key.map((k): NonEmptyReadonlyArray<string> => [k, ...(members.get(k) ?? [])])
+const classesOf = (
+	key: KeySet,
+	members: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
+): KeyClasses => key.map((k): NonEmptyReadonlyArray<FieldName> => [k, ...(members.get(k) ?? [])])
 
 /** A proof's keys over its choices and classes (KeyFactors). */
 export const keyFactors = (proof: KeyProof): KeyFactors => {
@@ -509,15 +514,15 @@ export const keyFactors = (proof: KeyProof): KeyFactors => {
  */
 export const heldKey = (
 	choices: KeyFactors,
-	holds: (column: string) => boolean
+	holds: (column: FieldName) => boolean
 ): KeySet | undefined => {
-	const out: Array<string> = []
+	const out: Array<FieldName> = []
 	for (const alternatives of choices) {
 		const found = alternatives
-			.map((classes): ReadonlyArray<string | undefined> =>
+			.map((classes): ReadonlyArray<FieldName | undefined> =>
 				classes.map((members) => members.find(holds))
 			)
-			.find((key): key is ReadonlyArray<string> => key.every((c) => c !== undefined))
+			.find((key): key is ReadonlyArray<FieldName> => key.every((c) => c !== undefined))
 		if (found === undefined) {
 			return undefined
 		}
@@ -527,7 +532,7 @@ export const heldKey = (
 }
 
 /** A key of a proof whose columns `holds` holds: one over its choices and classes (heldKey). */
-export const keyIn = (proof: KeyProof, holds: (column: string) => boolean): KeySet | undefined =>
+export const keyIn = (proof: KeyProof, holds: (column: FieldName) => boolean): KeySet | undefined =>
 	heldKey(keyFactors(proof), holds)
 
 /**
@@ -557,12 +562,12 @@ export const claimOf = (proof: KeyProof): KeyClaim =>
  */
 export const claimsWithin = (
 	of: ReadonlyArray<KeyClaim>,
-	holds: (column: string) => boolean
+	holds: (column: FieldName) => boolean
 ): ReadonlyArray<KeyClaim> =>
 	of.flatMap((claim) => {
 		const choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>
 			alternatives.flatMap((classes) => {
-				const kept: ReadonlyArray<ReadonlyArray<string>> = classes.map((members) =>
+				const kept: ReadonlyArray<ReadonlyArray<FieldName>> = classes.map((members) =>
 					members.filter(holds)
 				)
 				return kept.every(isNonEmpty) ? [kept] : []
@@ -647,15 +652,15 @@ export const viewAlternative = (
 }
 
 /** A fixed column is determined by nothing. */
-export const fixedColumn = (column: string, witness: FixedWitness): Dependency =>
+export const fixedColumn = (column: FieldName, witness: FixedWitness): Dependency =>
 	dependency([], [column], { rule: "fixed", witness })
 
 /** Equal columns determine each other: `a` determines `b`. */
-export const equalColumns = (a: string, b: string, witness: EqualWitness): Dependency =>
+export const equalColumns = (a: FieldName, b: FieldName, witness: EqualWitness): Dependency =>
 	dependency([a], [b], { rule: "equal", witness })
 
 /** A correlated variable follows from the region variables its expression reads. */
-export const correlatedVariable = (reads: KeySet, variable: string, index: number): Dependency =>
+export const correlatedVariable = (reads: KeySet, variable: FieldName, index: number): Dependency =>
 	dependency(reads, [variable], { rule: "correlated", index })
 
 /** A match determines what it binds from its source's dependency. */
@@ -714,16 +719,18 @@ export const producedFact = (from: KeySet, heading: KeySet, input: KeyProof): De
 	dependency(from, heading, { rule: "produced", input })
 
 /** A window's input row determines its value. */
-export const windowValue = (inputHeading: KeySet, out: string): Dependency =>
+export const windowValue = (inputHeading: KeySet, out: FieldName): Dependency =>
 	dependency(inputHeading, [out], { rule: "ranked" })
 
 /** A row number within its partition, with the partition, determines the row it numbers. */
-export const numberedRow = (partition: KeySet, out: string, heading: KeySet): Dependency =>
+export const numberedRow = (partition: KeySet, out: FieldName, heading: KeySet): Dependency =>
 	dependency([...partition, out], heading, { rule: "numbered" })
 
 /** A union column every arm fixes alike is fixed. */
-export const armsAgree = (column: string, arms: NonEmptyReadonlyArray<Implication>): Dependency =>
-	dependency([], [column], { rule: "agreed", arms })
+export const armsAgree = (
+	column: FieldName,
+	arms: NonEmptyReadonlyArray<Implication>
+): Dependency => dependency([], [column], { rule: "agreed", arms })
 
 /** A union's key determines its row. */
 export const unionKeyDetermines = (proof: KeyProof, heading: KeySet): Dependency =>
@@ -1093,7 +1100,7 @@ const proved = (
 }
 
 /** A column that stands for key column `of`: `determines` derives `of` from it. */
-export const keyMember = (of: string, column: string, determines: Implication): KeyMember =>
+export const keyMember = (of: FieldName, column: FieldName, determines: Implication): KeyMember =>
 	Object.freeze({ of, column, determines })
 
 /** Another minimal key of a factor: `columns`, which `determines` derives the factor from, beside earlier key columns. */
@@ -1102,7 +1109,7 @@ export const keyAlternative = (columns: KeySet, determines: Implication): KeyAlt
 
 /** A factor of a proof's key: its key columns and its other minimal keys. */
 export const keyFactor = (
-	key: NonEmptyReadonlyArray<string>,
+	key: NonEmptyReadonlyArray<FieldName>,
 	alternatives: ReadonlyArray<KeyAlternative>
 ): KeyFactor => Object.freeze({ key, alternatives: Object.freeze([...alternatives]) })
 

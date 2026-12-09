@@ -1,6 +1,7 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -277,9 +278,9 @@ export const sentHeading = (parts: PartDivision, roots: StatementRoots<Delivered
 			0
 		)
 		return [
-			{ name: partTagColumn, type: wildcardText },
+			{ name: grizzleFieldName(partTagColumn), type: wildcardText },
 			...Array.from({ length: width }, (_, i) => ({
-				name: `${partCellColumn}${i + 1}`,
+				name: grizzleFieldName(`${partCellColumn}${i + 1}`),
 				type: wildcardText
 			}))
 		]

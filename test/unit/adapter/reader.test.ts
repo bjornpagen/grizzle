@@ -7,6 +7,7 @@ import { ReadFailure } from "#adapter/errors/execution.ts"
 import { hostParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { RelationParamDecl } from "#compiler/ir/products.ts"
@@ -149,7 +150,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 					id: ParamId("p1"),
 					name: "ids",
 					kind: "relation",
-					heading: Arr.map(heading, (name) => ({ name, type: uuidScalar }))
+					heading: Arr.map(heading, (name) => ({ name: statedFieldName(name), type: uuidScalar }))
 				}
 				const account = uuidAt(c.account)
 				const declared = [

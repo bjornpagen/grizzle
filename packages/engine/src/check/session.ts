@@ -8,6 +8,7 @@ import type {
 import type { Resolved, ResolvedQuery } from "#compiler/check/params.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
@@ -174,7 +175,7 @@ export class CheckSession {
 			.getOrInsertComputed(reading, () => new Map())
 	}
 
-	readonly #carried = new WeakMap<ResolvedQuery, Map<string, Carrying>>()
+	readonly #carried = new WeakMap<ResolvedQuery, Map<FieldName, Carrying>>()
 
 	/**
 	 * The query `query` carrying the digest of its column `column` (check/carry.ts CarryingMemo), `build`'s at the
@@ -188,7 +189,7 @@ export class CheckSession {
 			return found
 		}
 		const built = build()
-		const at = known ?? new Map<string, Carrying>()
+		const at = known ?? new Map<FieldName, Carrying>()
 		at.set(column, built)
 		this.#carried.set(query, at)
 		return built

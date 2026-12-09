@@ -551,12 +551,10 @@ export const hostAnswers = (
 	const evaluate = compiledExpr(table)
 	return Arr.flatMap(keys, (key) =>
 		Arr.map(keys, (other) => {
-			const handles = { key, other }
 			const value = evaluate(
 				{
 					value: undefined,
-					column: (ref) =>
-						ref.name === "key" || ref.name === "other" ? handles[ref.name] : undefined,
+					column: (ref) => (ref.name === "key" ? key : ref.name === "other" ? other : undefined),
 					closed: (read, args) => {
 						const at = args[0] === "k0" ? 0 : args[0] === "k1" ? 1 : 2
 						if (read.kind !== "closedAt" || (read.field !== "n" && read.field !== "t")) {

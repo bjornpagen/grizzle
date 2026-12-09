@@ -4,6 +4,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, boolean, constant, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { assembledDag } from "#compiler/ir/dag.ts"
 import { type Dependency, implication, projectionCloses } from "#compiler/ir/keys.ts"
 import {
@@ -37,11 +38,11 @@ const startedGen: Gen<Started> = (source) => {
 }
 
 /** A drawn table's columns, c0 to c(width − 1). */
-export const columnsOf = (table: Table): ReadonlyArray<string> =>
-	Arr.map(indices(table.width), (i) => `c${i}`)
+export const columnsOf = (table: Table): ReadonlyArray<FieldName> =>
+	Arr.map(indices(table.width), (i) => statedFieldName(`c${i}`))
 
 /** The columns of `mask`, in heading order. */
-export const columnsIn = (table: Table, mask: number): ReadonlyArray<string> =>
+export const columnsIn = (table: Table, mask: number): ReadonlyArray<FieldName> =>
 	Arr.filter(columnsOf(table), (_, i) => (mask & (1 << i)) !== 0)
 
 /** A drawn table's dependencies, each a projection's closing over an input of no steps. */
@@ -271,7 +272,7 @@ export const targetSites = Object.freeze({
  * column by its first row, and every other row is then due and visited with no target left to reach.
  */
 export const closedTable = (n: number) => {
-	const columns = Arr.map(indices(n), (i) => `c${i}`)
+	const columns = Arr.map(indices(n), (i) => statedFieldName(`c${i}`))
 	const attributes = attributesOver(columns, [])
 	const dependencies = Arr.map(columns, (c) =>
 		projectionCloses(
@@ -280,7 +281,7 @@ export const closedTable = (n: number) => {
 			implication([c], [])
 		)
 	)
-	return { attributes, dependencies, start: bitsOf(attributes, ["c0"]) }
+	return { attributes, dependencies, start: bitsOf(attributes, [statedFieldName("c0")]) }
 }
 
 /**
@@ -510,7 +511,7 @@ export type SetsPoint = "from n = 16" | "from n = 18"
 
 /** The attributes of sixty columns, two words of them. */
 const sixty = attributesOver(
-	Arr.map(indices(60), (i) => `c${i}`),
+	Arr.map(indices(60), (i) => statedFieldName(`c${i}`)),
 	[]
 )
 
@@ -536,13 +537,21 @@ export type ScratchPoint = "from m = 8" | "from m = 12"
  * keys are every a_i and b_i, so its factors are each of them alone, in that order.
  */
 export const redundantTable = (m: number) => {
-	const columns = [
-		...Arr.flatMap(indices(m), (i) => [`a${i}`, `b${i}`, `c${i}`]),
-		...Arr.map(indices(m), (j) => `g${j}`)
-	]
+	const columns = Arr.map(
+		[
+			...Arr.flatMap(indices(m), (i) => [`a${i}`, `b${i}`, `c${i}`]),
+			...Arr.map(indices(m), (j) => `g${j}`)
+		],
+		(c) => statedFieldName(c)
+	)
 	const attributes = attributesOver(columns, [])
-	const at = (names: ReadonlyArray<string>) => bitsOf(attributes, names)
-	const position = (name: string) => defined(attributes.at.get(name), `the position of ${name}`)
+	const at = (names: ReadonlyArray<string>) =>
+		bitsOf(
+			attributes,
+			Arr.map(names, (n) => statedFieldName(n))
+		)
+	const position = (name: string) =>
+		defined(attributes.at.get(statedFieldName(name)), `the position of ${name}`)
 	return {
 		attributes,
 		columns: attributes.heading,
@@ -553,7 +562,10 @@ export const redundantTable = (m: number) => {
 			]),
 			...Arr.map(indices(m), (j) => ({ from: at([]), to: [position(`g${j}`)] }))
 		],
-		factors: Arr.flatMap(indices(m), (i) => [[`a${i}`], [`b${i}`]])
+		factors: Arr.flatMap(indices(m), (i) => [
+			[statedFieldName(`a${i}`)],
+			[statedFieldName(`b${i}`)]
+		])
 	}
 }
 

@@ -5,6 +5,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	assembledDag,
@@ -532,7 +533,7 @@ export const orderSubjectOf = (
 	node: RelNode,
 	props: Props,
 	/** Columns constant per evaluation besides the props' own, which break no tie: none for a delivered relation. */
-	fixed: ReadonlyArray<string>,
+	fixed: ReadonlyArray<FieldName>,
 	/** Which proofs the reading context admits: a page's, read in either context, only those holding in a transaction. */
 	admits: (proof: KeyProof) => boolean
 ): GroupedSubject => {
@@ -547,7 +548,7 @@ export const orderSubjectOf = (
 		of: RelNode,
 		keys: ReadonlyArray<KeyProof>,
 		distinct: Props["distinct"],
-		own: ReadonlyArray<string>
+		own: ReadonlyArray<FieldName>
 	): OrderSubject => ({
 		heading: of.heading,
 		keys: keys.filter(admits).map(keyFactors),

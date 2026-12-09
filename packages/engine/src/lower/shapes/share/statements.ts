@@ -6,6 +6,7 @@ import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import { catchRefusal, maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
 import { freeVars, type NodeScope, nodeScopes, nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
@@ -943,7 +944,7 @@ export class StatementSharing {
 	/** What each carried copy reads, by the copy's label. */
 	readonly #carried = new Map<
 		NodeId,
-		{ readonly key: string; readonly source: SharedSource; readonly at: ReadonlyArray<string> }
+		{ readonly key: string; readonly source: SharedSource; readonly at: ReadonlyArray<FieldName> }
 	>()
 	/**
 	 * The CTE of the single statement that holds a call's evaluation as a part (carryEvaluation), by the call's

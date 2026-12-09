@@ -5,6 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { constant, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	ExprId,
 	type IdSupply,
@@ -234,7 +235,7 @@ export const build = (yFirst: boolean) => {
 		kind: "Base",
 		relation: "P",
 		occurrence: b.ids.occurrence(),
-		primaryKey: ["x", "y"],
+		primaryKey: [statedFieldName("x"), statedFieldName("y")],
 		keys: [],
 		relationKind: "relation",
 		generated: [],
@@ -248,8 +249,8 @@ export const build = (yFirst: boolean) => {
 	const first = b.ids.var()
 	const second = b.ids.var()
 	const [vy, vx] = yFirst ? [first, second] : [second, first]
-	const declX: VarDecl = { id: vx, name: "x", type: scalarTypes.uuid }
-	const declY: VarDecl = { id: vy, name: "y", type: scalarTypes.uuid }
+	const declX: VarDecl = { id: vx, name: statedFieldName("x"), type: scalarTypes.uuid }
+	const declY: VarDecl = { id: vy, name: statedFieldName("y"), type: scalarTypes.uuid }
 	const region = b.node({
 		kind: "MatchRegion",
 		scope: b.ids.scope(),
@@ -259,8 +260,8 @@ export const build = (yFirst: boolean) => {
 				id: b.ids.occurrence(),
 				source: base,
 				bindings: [
-					{ column: "x", var: declX },
-					{ column: "y", var: declY }
+					{ column: statedFieldName("x"), var: declX },
+					{ column: statedFieldName("y"), var: declY }
 				],
 				constants: []
 			}
@@ -303,15 +304,15 @@ export const build = (yFirst: boolean) => {
 		orders: [
 			{
 				keys: [
-					{ column: "x", dir: "asc" },
-					{ column: "y", dir: "asc" }
+					{ column: statedFieldName("x"), dir: "asc" },
+					{ column: statedFieldName("y"), dir: "asc" }
 				]
 			}
 		],
 		bound: { kind: "literal", k: 1n },
 		correlation: [
-			{ column: "x", expr: x.col(region, "x", scalarTypes.uuid) },
-			{ column: "y", expr: x.col(region, "y", scalarTypes.uuid) }
+			{ column: statedFieldName("x"), expr: x.col(region, "x", scalarTypes.uuid) },
+			{ column: statedFieldName("y"), expr: x.col(region, "y", scalarTypes.uuid) }
 		],
 		heading: heading(["x", scalarTypes.uuid], ["y", scalarTypes.uuid]),
 		loc: undefined,
@@ -321,8 +322,8 @@ export const build = (yFirst: boolean) => {
 		kind: "Attach",
 		parent,
 		child,
-		name: "probe",
-		correlation: [{ parent: "x", child: "x" }],
+		name: statedFieldName("probe"),
+		correlation: [{ parent: statedFieldName("x"), child: statedFieldName("x") }],
 		judged: "array",
 		delivered: "array",
 		heading: heading(["x", scalarTypes.uuid], ["y", scalarTypes.uuid]),
@@ -425,7 +426,7 @@ export const buildNeed = {
 				kind: "Base",
 				relation: "Price",
 				occurrence: b.ids.occurrence(),
-				primaryKey: ["amount"],
+				primaryKey: [statedFieldName("amount")],
 				keys: [],
 				relationKind: "relation",
 				generated: [],

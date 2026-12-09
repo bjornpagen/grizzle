@@ -5,6 +5,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { Heading, HeadingColumn, NodeOf } from "#compiler/ir/rel.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -36,7 +37,9 @@ export type StatementRole =
 /** The name of the private column a zero-column relation carries. */
 const unitColumn = "__unit"
 
-const unitHeading: Heading = Object.freeze([{ name: unitColumn, type: plainType("bool") }])
+const unitHeading: Heading = Object.freeze([
+	{ name: grizzleFieldName(unitColumn), type: plainType("bool") }
+])
 
 /** The output columns of a delivered relation: its heading, or the private unit column. */
 export const deliveredHeading = (heading: Heading): Heading =>

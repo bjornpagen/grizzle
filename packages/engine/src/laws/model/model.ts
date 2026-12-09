@@ -48,6 +48,7 @@ import {
 } from "#compiler/analysis/theory/unit.ts"
 import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import {
 	type DeclaredName,
 	identifierOf,
@@ -1179,7 +1180,7 @@ class ColumnLowering {
 			leaf: (desc: LeafDesc, at: SourceLoc): Result.Result<ExprSpec, CompileError> => {
 				const type = desc.kind === "field" ? lawColumns.get(desc.field) : undefined
 				return desc.kind === "field" && type !== undefined
-					? Result.ok(storedColumn(row.region.id, desc.field, type))
+					? Result.ok(storedColumn(row.region.id, grizzleFieldName(desc.field), type))
 					: row.leaf(desc, at)
 			}
 		}
@@ -1859,7 +1860,9 @@ class Specializer {
 				}
 				switch (named.kind) {
 					case "law":
-						return Result.ok(storedColumn(node, this.#lawColumn(named.column), named.type))
+						return Result.ok(
+							storedColumn(node, grizzleFieldName(this.#lawColumn(named.column)), named.type)
+						)
 					case "literal":
 						return Result.ok({
 							kind: "literal",

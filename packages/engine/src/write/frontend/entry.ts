@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { CheckedEntry, ClaimsMembership } from "#compiler/analysis/schema.ts"
 import type { MemberRelation } from "#compiler/check/schema.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { EntryName, ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -61,7 +62,7 @@ export const entryFillable = (entry: CheckedEntry, claims: EntryClaims): boolean
 export const entryRelation = (entry: CheckedEntry): MemberRelation => ({
 	name: entry.entry,
 	heading: [...entry.head].map(([head, { field }]) => ({
-		name: head,
+		name: statedFieldName(head),
 		type: field.type,
 		writing: field.writing
 	}))
@@ -78,7 +79,7 @@ const varOf = (id: string): ExprDesc => ({ kind: "var", var: id })
  * name reads past.
  */
 export const fillQuery = (entry: CheckedEntry, input: Heading, loc: SourceLoc): QueryDesc => {
-	const carried = new Set(input.map((c) => c.name))
+	const carried = new Set<string>(input.map((c) => c.name))
 	const heading: Array<readonly [string, FieldDesc]> = []
 	const rowBindings: Array<readonly [string, ExprDesc]> = []
 	const vars: Array<VarDesc> = []
@@ -218,7 +219,9 @@ const witnessEntry = (entry: CheckedEntry): WitnessEntry => ({
  * a no-op and is dropped. With every context present, an addition is prechecked against the entry's membership before
  * it writes. */
 export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts => {
-	const headOf = new Map([...entry.head].map(([head, { field }]) => [field.name, head] as const))
+	const headOf = new Map<string, string>(
+		[...entry.head].map(([head, { field }]) => [field.name, head])
+	)
 	const mapped = (fields: ReadonlyArray<HostKeyField>): ReadonlyArray<HostKeyField> =>
 		fields.flatMap((f) => {
 			const head = headOf.get(f.field)

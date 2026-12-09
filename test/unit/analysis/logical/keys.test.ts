@@ -25,6 +25,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { allOf, assertThat, isSortedBy, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	type Dependency,
@@ -89,7 +90,7 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 		budget: { floor: 125 },
 		check: (_, c: Case<KeysFeature>) => (table) =>
 			Effect.sync(() => {
-				const columns = Arr.map(indices(table.width), (i) => `c${i}`)
+				const columns = Arr.map(indices(table.width), (i) => statedFieldName(`c${i}`))
 				const of = (mask: number) =>
 					Arr.flatMap([...columns.entries()], ([i, column]) =>
 						(mask & (1 << i)) !== 0 ? [column] : []
@@ -122,7 +123,9 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 				/** A key with no proper subset a key, ordered by size and then heading position. */
 				const keyOrder = Order.combine(
 					Order.mapInput(Order.Number, (key: ReadonlyArray<string>) => key.length),
-					Arr.makeOrder(Order.mapInput(Order.Number, (column: string) => columns.indexOf(column)))
+					Arr.makeOrder(
+						Order.mapInput(Order.Number, (column: FieldName) => columns.indexOf(column))
+					)
 				)
 				const oracle = Arr.map(
 					Arr.filter(
@@ -196,16 +199,16 @@ export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2
 			Effect.sync(() => {
 				/** Class i's columns c<i>_<j>, in the order the filter chains them. */
 				const classes = Arr.map(drawnCase.sizes, (size, i) =>
-					Arr.map(indices(size), (j) => `c${i}_${j}`)
+					Arr.map(indices(size), (j) => statedFieldName(`c${i}_${j}`))
 				)
 				const declared = Arr.flatten(classes)
-				const position = (column: string) =>
+				const position = (column: FieldName) =>
 					defined(drawnCase.positions[declared.indexOf(column)], "a column's position")
 				const heading = Arr.sort(
 					declared,
 					Order.combine(
 						Order.mapInput(Order.Number, position),
-						Order.mapInput(Order.Number, (column: string) => declared.indexOf(column))
+						Order.mapInput(Order.Number, (column: FieldName) => declared.indexOf(column))
 					)
 				)
 				const several = Arr.filter(classes, (members) => members.length > 1)
@@ -255,7 +258,7 @@ export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2
 				const kernel = new KeyKernel(analysis.dag, {
 					keyedViews: false
 				})
-				const check = (at: RelNode, columns: ReadonlyArray<string>) => {
+				const check = (at: RelNode, columns: ReadonlyArray<FieldName>) => {
 					const props = defined(analysis.props.get(at), "the node's properties, kept")
 					/** Each class's columns the node has, in its heading order. */
 					const present = Arr.filter(
@@ -337,7 +340,7 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 		budget: { floor: 75 },
 		check: (_, c: Case<KeyUnionFeature>) => (drawnCase) =>
 			Effect.sync(() => {
-				const columns = Arr.map(indices(drawnCase.width), (j) => `c${j}`)
+				const columns = Arr.map(indices(drawnCase.width), (j) => statedFieldName(`c${j}`))
 				const name = (j: number) => defined(columns[j], "a column")
 				const q = new Ir(workModel())
 				/** Per arm, the input column each output copies, and the classes of its outputs. */
@@ -413,7 +416,7 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 				})
 				const props = defined(analysis.props.get(union), "the node's properties, kept")
 				assert.ok(props.keys.length > 0, "the union is keyed by tag and its columns")
-				const index = (column: string) => columns.indexOf(column)
+				const index = (column: FieldName) => columns.indexOf(column)
 				for (const proof of props.keys) {
 					assert.deepEqual(
 						kernel.check(proof, analysis.of(union).node),
@@ -565,7 +568,7 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 						}
 					})
 					/** Each arm's chain (ArmEquality) that `from` determines b: a projection step over its input's x and y. */
-					const derivations = (from: string) =>
+					const derivations = (from: FieldName) =>
 						Arr.map(arms, ({ input, mapping }) => {
 							const inputProps = defined(analysis.props.get(input), "the node's properties, kept")
 							const through =
@@ -586,12 +589,23 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 								kind: "chain" as const,
 								derivation: implication(
 									[from],
-									[projectionCloses([from], ["b"], implication(["x"], through))]
+									[
+										projectionCloses(
+											[from],
+											[statedFieldName("b")],
+											implication([statedFieldName("x")], through)
+										)
+									]
 								)
 							}
 						})
 					const faults = kernel.check(
-						forged(equalColumns("a", "b", { kind: "arms", arms: derivations("a") })),
+						forged(
+							equalColumns(statedFieldName("a"), statedFieldName("b"), {
+								kind: "arms",
+								arms: derivations(statedFieldName("a"))
+							})
+						),
 						held
 					)
 					assert.equal(
@@ -603,14 +617,24 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 					)
 					assert.ok(
 						kernel.check(
-							forged(equalColumns("a", ghost, { kind: "arms", arms: derivations("a") })),
+							forged(
+								equalColumns(statedFieldName("a"), ghost, {
+									kind: "arms",
+									arms: derivations(statedFieldName("a"))
+								})
+							),
 							held
 						).length > 0,
 						"the kernel refuses an equal step citing a column the union lacks"
 					)
 					assert.ok(
 						kernel.check(
-							forged(equalColumns("a", "b", { kind: "arms", arms: derivations(ghost) })),
+							forged(
+								equalColumns(statedFieldName("a"), statedFieldName("b"), {
+									kind: "arms",
+									arms: derivations(ghost)
+								})
+							),
 							held
 						).length > 0,
 						"the kernel refuses arm derivations from a column the arms lack"
@@ -716,7 +740,7 @@ export const aFloatARegionReadsOfOneFactIsKeyedByThatFactsKeyAndHoldsItsZerosSig
 				switch (fact.id) {
 					case "delivered":
 						assert.equal(props.distinct, "native", "x is a field of the one fact id keys")
-						assert.deepEqual(keys, [["id"]], "keyed by the id x was read with")
+						assert.deepEqual(keys, [[statedFieldName("id")]], "keyed by the id x was read with")
 						return
 					case "fixed":
 						assert.equal(
@@ -783,7 +807,7 @@ export const aRelationKeyedTwiceIsKeyedByEitherKeyWhereverANodeReadsItByThatKey 
 				)
 				assert.deepEqual(
 					Arr.map(props.keys, (k) => keyIn(k, (column) => column === doubly.key)),
-					[[doubly.key]],
+					[[statedFieldName(doubly.key)]],
 					`the ${doubly.reader} is keyed by ${doubly.key}`
 				)
 			}),

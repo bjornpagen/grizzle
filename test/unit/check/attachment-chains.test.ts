@@ -92,7 +92,7 @@ export const anAttachmentIsRefusedAsAttachedTwiceExactlyWhereOneChainAttachesIts
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\tif (carried.has(desc.name)) {\n",
+				original: "\t\tif (carried.has(attachment)) {\n",
 				replacement: "\t\tif (false) {\n",
 				why: "No attachment is refused as attached twice, so a chain attaching a twice, read as the query or imported, is admitted."
 			}

@@ -10,6 +10,7 @@ import {
 	lastNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type Dependency, type Implication, implication } from "#compiler/ir/keys.ts"
 import {
 	type Attributes,
@@ -162,7 +163,7 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 }
 
 /** The set of a dependency's determinants `columns`, every one an attribute of its node. */
-const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<string>): Bits => {
+const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<FieldName>): Bits => {
 	const out = noBits(attributes)
 	for (const c of columns) {
 		addTo(
@@ -176,7 +177,7 @@ const determinantsAt = (attributes: Attributes, columns: ReadonlyArray<string>):
 /** The positions of the attributes among `columns`, in their order; a name the node lacks has none. */
 const positionsIn = (
 	attributes: Attributes,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): ReadonlyArray<number> => {
 	const out: Array<number> = []
 	for (const c of columns) {
@@ -648,7 +649,7 @@ export const covers = <V, D>(c: Closure<V, D>, targets: Bits): boolean =>
 	subsetOf(targets, c.reached)
 
 /** Whether a closure holds the attribute named `column`: never a name its node lacks. */
-export const reaches = <V, D>(c: Closure<V, D>, column: string): boolean =>
+export const reaches = <V, D>(c: Closure<V, D>, column: FieldName): boolean =>
 	holdsName(c.rows.attributes, c.reached, column)
 
 /** The positions a closure reached past its start, in the order reached. */

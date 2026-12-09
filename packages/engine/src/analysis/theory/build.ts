@@ -2,6 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal, refuse, refuseWith } from "#compiler/core/canonical.ts"
 import { type RuleBreach, breachReason, ruleRefused, resourceBound } from "#compiler/core/errors.ts"
+import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type LawId, makeIdSupply } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -109,8 +110,8 @@ export interface Met {
 
 /** The met column of `type` under its name on each side. */
 export const metColumn = (type: ScalarType, left: string, right: string): Met => ({
-	left: { name: left, type },
-	right: { name: right, type }
+	left: { name: grizzleFieldName(left), type },
+	right: { name: grizzleFieldName(right), type }
 })
 
 /** A column of a join's left projection: one a met column of the spec meets on, or one of its own. */
@@ -130,7 +131,7 @@ interface GroupAggregate {
  * scanned fact read once by its source's primary key, which the scan binds. Any other input is a defect of the
  * builder.
  */
-const scannedFacts = (input: RelNode, columns: ReadonlyArray<string>): FoldInput => {
+const scannedFacts = (input: RelNode, columns: ReadonlyArray<FieldName>): FoldInput => {
 	const region = input.kind === "Filter" ? input.input : input
 	if (region.kind !== "MatchRegion") {
 		defect(`a violation fold over a scan of facts, not over ${region.kind}`)
@@ -450,8 +451,8 @@ export class ViolationBuilder {
 			shared.has(f)
 				? { left: f, right: f }
 				: {
-						left: { name: `${f.name}#1`, type: f.type },
-						right: { name: `${f.name}#2`, type: f.type }
+						left: { name: grizzleFieldName(`${f.name}#1`), type: f.type },
+						right: { name: grizzleFieldName(`${f.name}#2`), type: f.type }
 					}
 		const left = this.source(r)
 		const leftId = this.b.ids.occurrence()
@@ -535,11 +536,12 @@ export class ViolationBuilder {
 
 	/** find: each output a column of the input, or an expression with the type it computes. */
 	project(input: RelNode, out: ReadonlyArray<readonly [string, ScalarExpr]>): RelNode {
+		const named = out.map(([name, expr]) => ({ name: grizzleFieldName(name), expr }))
 		return this.node({
 			kind: "ProjectSet",
 			input,
-			out: out.map(([name, expr]) => ({ name, expr })),
-			heading: out.map(([name, expr]) => ({ name, type: expr.type })),
+			out: named,
+			heading: named.map(({ name, expr }) => ({ name, type: expr.type })),
 			loc: undefined,
 			meta: conservativeMeta
 		})
@@ -585,14 +587,14 @@ export class ViolationBuilder {
 		carried: ReadonlyArray<HeadingColumn>,
 		out: string
 	): { readonly node: RelNode; readonly out: HeadingColumn } {
-		const segment = { name: out, type: range.type }
+		const segment = { name: grizzleFieldName(out), type: range.type }
 		const node = this.node({
 			kind: "Produce",
 			input,
 			producer: "rangePack",
 			args: [this.col(input, range)],
 			carried: carried.map((c) => c.name),
-			out,
+			out: segment.name,
 			heading: [...carried.map((c) => ({ name: c.name, type: c.type })), segment],
 			loc: undefined,
 			meta: conservativeMeta

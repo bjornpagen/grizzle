@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -270,6 +271,7 @@ export const conservativeInput = (query: Pick<LogicalQuery, "dag">): Conservativ
  * element type of its array, and what checks its array as it is bound (sql/ast.ts ArrayCheck).
  */
 export interface RelationColumn extends SlotColumn {
+	readonly name: FieldName
 	readonly definition: ColumnDefinition
 	readonly check: ArrayCheck
 }

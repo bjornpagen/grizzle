@@ -5,6 +5,7 @@ import {
 	hiddenIn,
 	justify
 } from "#compiler/analysis/physical/fds.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { EvidenceContext } from "#compiler/ir/evidence.ts"
 
 /**
@@ -66,5 +67,5 @@ export const tableOf = (s: Spec): Dependencies => {
 			justify({})
 		)
 	}
-	return draft.freeze(s.heading)
+	return draft.freeze(Arr.map(s.heading, (c) => statedFieldName(c)))
 }

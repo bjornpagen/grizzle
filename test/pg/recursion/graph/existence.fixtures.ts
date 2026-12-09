@@ -2,6 +2,7 @@
 
 import { element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
@@ -52,8 +53,14 @@ const Network = declareSchema(
 )
 
 const containments: ReadonlyArray<GenContainment> = [
-	{ from: { relation: "Follows", fields: ["from"] }, to: { relation: "Person", fields: ["id"] } },
-	{ from: { relation: "Follows", fields: ["to"] }, to: { relation: "Person", fields: ["id"] } }
+	{
+		from: { relation: "Follows", fields: [statedFieldName("from")] },
+		to: { relation: "Person", fields: [statedFieldName("id")] }
+	},
+	{
+		from: { relation: "Follows", fields: [statedFieldName("to")] },
+		to: { relation: "Person", fields: [statedFieldName("id")] }
+	}
 ]
 
 /**

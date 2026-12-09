@@ -80,6 +80,7 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
 import {
@@ -514,7 +515,7 @@ export const aClosureVisitDecidesARowWithNothingLeftToReachInAFewWordsReadsLinea
 					)
 					assert.deepEqual(
 						namesOf(table.attributes, reached.reached),
-						Arr.map(indices(n), (i) => `c${i}`),
+						Arr.map(indices(n), (i) => statedFieldName(`c${i}`)),
 						"every column"
 					)
 					assert.deepEqual(reached.fired, [0], "by the first row alone")
@@ -563,7 +564,7 @@ export const aKeySearchTestsACandidateAgainstTheKeysFoundByTheirTrieNeverOneByOn
 				c.note(half === 2 ? "from n = 4" : "from n = 6")
 				const counted = new Map<number, number>()
 				for (const n of [2 * half, 4 * half, 6 * half]) {
-					const columns = Arr.map(indices(n), (i) => `c${i}`)
+					const columns = Arr.map(indices(n), (i) => statedFieldName(`c${i}`))
 					const attributes = attributesOver(columns, [])
 					/** Each column determines the next, the last the first: every column alone determines all. */
 					const isKey = (cs: Bits): boolean => !isEmpty(cs)

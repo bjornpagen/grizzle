@@ -1,4 +1,5 @@
 import { Array as Arr, Option } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { FoldInput, KeyedOccurrence, KeySet, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 
 /**
@@ -110,10 +111,10 @@ const regionUnder = (input: RelNode): RelNode => {
  */
 export const keyedFoldInput = (
 	input: RelNode,
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): FoldInput | undefined => {
 	const region = regionUnder(input)
-	const keyOf = (source: RelNode, bound: ReadonlySet<string>): KeySet | undefined =>
+	const keyOf = (source: RelNode, bound: ReadonlySet<FieldName>): KeySet | undefined =>
 		Option.getOrUndefined(
 			Arr.findFirst(sourceKeys(source), (k) => Arr.every(k, (f) => bound.has(f)))
 		)
@@ -177,7 +178,7 @@ export const keyedFoldInput = (
  * The fold input of a Group a fixture builds (keyedFoldInput). A fixture whose fold reads a projection is a defect of
  * the fixture, never a case for the code under test.
  */
-export const foldInputOf = (input: RelNode, columns: ReadonlyArray<string>): FoldInput => {
+export const foldInputOf = (input: RelNode, columns: ReadonlyArray<FieldName>): FoldInput => {
 	const fold = keyedFoldInput(input, columns)
 	if (fold === undefined) {
 		throw new Error(

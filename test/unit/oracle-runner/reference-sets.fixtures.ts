@@ -2,6 +2,7 @@
 
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import { canonicalSpec } from "#compiler/scalar/compute/registry.ts"
@@ -91,7 +92,7 @@ export const specified = (c: SetCase): ReadonlyArray<string> =>
 export const evaluated = (c: SetCase): ReadonlyArray<string> => {
 	const q = new Q()
 	const columns: Heading = Arr.map(c.carriers, (carrier, i) => ({
-		name: `c${i}`,
+		name: statedFieldName(`c${i}`),
 		type: carrier === "float4" ? float4Type : float8Type
 	}))
 	const input = q.input("r", columns)

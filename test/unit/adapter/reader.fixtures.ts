@@ -15,6 +15,7 @@ import {
 import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Record as Rec, String as Str, Stream } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { RelationColumn } from "#compiler/lower/conservative/types.ts"
 import { closedId, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
@@ -443,7 +444,7 @@ export const refusedSlot = (c: InputCase): string | undefined => {
 
 /** A statement slot's column `name`, of type uuid, under the generated name `column`. */
 export const slotColumn = (name: string, column: string): RelationColumn => ({
-	name,
+	name: statedFieldName(name),
 	type: uuidScalar,
 	definition: columnDefinition(column, types.uuid),
 	check: baseCheck

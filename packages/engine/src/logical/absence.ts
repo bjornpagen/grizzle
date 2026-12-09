@@ -13,6 +13,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { AbsentSeparation, RowSource } from "#compiler/ir/keys.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
@@ -37,7 +38,7 @@ export type AbsentAt = AbsentSeparation["at"][number]
  * paired, with each field it is paired against once, in that order.
  */
 const keyedByColumn = (
-	pairs: NonEmptyReadonlyArray<{ readonly column: string; readonly field: string }>
+	pairs: NonEmptyReadonlyArray<{ readonly column: FieldName; readonly field: FieldName }>
 ): NonEmptyReadonlyArray<AbsentAt> => {
 	const [first, ...rest] = pairs
 	return rest.reduce<NonEmptyReadonlyArray<AbsentAt>>(
@@ -63,7 +64,9 @@ const keyedByColumn = (
  */
 const completeRead = (
 	node: RelNode
-): { readonly source: RowSource; readonly fieldOf: ReadonlyMap<string, string> } | undefined => {
+):
+	| { readonly source: RowSource; readonly fieldOf: ReadonlyMap<FieldName, FieldName> }
+	| undefined => {
 	switch (node.kind) {
 		case "MatchRegion": {
 			const [occurrence, ...more] = node.occurrences
@@ -126,7 +129,7 @@ const completeRead = (
  */
 const readSource = (
 	read: RelNode,
-	constants: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
+	constants: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
 ): RowSource | undefined => {
 	if (read.kind !== "Base") {
 		return constants.length === 0 ? { kind: "node", node: read.id } : undefined
@@ -142,8 +145,8 @@ const readSource = (
 /** Each output of `node` that copies a column of its input, by name, to what `of` holds of that column. */
 const projectedFields = <T>(
 	node: NodeOf<"ProjectSet">,
-	of: ReadonlyMap<string, T>
-): ReadonlyMap<string, T> =>
+	of: ReadonlyMap<FieldName, T>
+): ReadonlyMap<FieldName, T> =>
 	new Map(
 		node.out.flatMap((o) => {
 			const held =
@@ -185,7 +188,7 @@ export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 			return absencesOf(node.input)
 		case "ProjectSet": {
 			/** Each input column the projection copies, to the first output that copies it. */
-			const renamed = new Map<string, string>()
+			const renamed = new Map<FieldName, FieldName>()
 			for (const o of node.out) {
 				if (o.expr.kind === "column" && o.expr.column.node === node.input.id) {
 					renamed.set(o.expr.column.name, renamed.get(o.expr.column.name) ?? o.name)

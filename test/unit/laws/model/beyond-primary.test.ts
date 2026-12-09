@@ -185,7 +185,7 @@ export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFa
 						`${u.name}'s guards each read kind, R's one selection`
 					)
 					if (u.kind === "range") {
-						assert.equal(u.range.name, "during", `${u.name}'s range`)
+						assert.equal<string>(u.range.name, "during", `${u.name}'s range`)
 					}
 				}
 				for (const u of others) {

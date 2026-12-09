@@ -1,4 +1,5 @@
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { columnReads, type ColumnRef, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
@@ -31,7 +32,7 @@ type Region = NodeOf<"MatchRegion">
 /** How the head reads a field of the relation below it: as a column of the node below the head, a variable of the
  * region; or as a value that reads no row, a parameter or a literal, which the occurrence must fix the field to. */
 type HeadRead =
-	| { readonly kind: "column"; readonly name: string }
+	| { readonly kind: "column"; readonly name: FieldName }
 	| { readonly kind: "value"; readonly expr: ScalarExpr }
 
 /** How a head's expression over `input` reads its field (`HeadRead`); none for any other expression. */
@@ -103,7 +104,7 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	}
 	/** Each field, as the head reads it from the node below it. */
 	const below: RelNode = head.kind === "ProjectSet" ? head.input : head
-	const readAs = new Map<string, HeadRead>()
+	const readAs = new Map<FieldName, HeadRead>()
 	if (head.kind === "ProjectSet") {
 		for (const out of head.out) {
 			const read = headRead(out.expr, head.input)
@@ -141,7 +142,7 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	 * occurrence fixes that column to. */
 	const varOf = new Map(region.vars.map((v) => [v.name, v]))
 	/** Whether the occurrence holds the field `f` as the head reads it (`HeadRead`). */
-	const heldAs = (f: string, read: HeadRead): boolean => {
+	const heldAs = (f: FieldName, read: HeadRead): boolean => {
 		switch (read.kind) {
 			case "column": {
 				const v = varOf.get(read.name)

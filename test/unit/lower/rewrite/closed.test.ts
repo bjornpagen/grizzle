@@ -19,6 +19,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type Heading } from "#compiler/ir/rel.ts"
 import { closedPass } from "#compiler/lower/optimize/closed/index.ts"
@@ -119,7 +120,7 @@ export const r07OverClosedConstantsNamesAClosedNodeTheSimplifierNarrowsAfterNoDe
 		] satisfies ReadonlyArray<Reached<NarrowedFeature>>,
 		check: (_, c: Case<NarrowedFeature>) => (p) =>
 			Effect.sync(() => {
-				const heading: Heading = [{ name: "id", type: T.kind }]
+				const heading: Heading = [{ name: statedFieldName("id"), type: T.kind }]
 				const q = new Q()
 				const source = q.closed(
 					"Kind",
@@ -196,7 +197,7 @@ export const r07BesideALateralReadKeepsAClosedOccurrenceWhoseSourceAnotherOccurr
 						const q = new Q()
 						const roster = q.closed(
 							"Kind",
-							[{ name: "id", type: T.kind }],
+							[{ name: statedFieldName("id"), type: T.kind }],
 							Arr.map(kindHandles, (h) => [kindHandle(h)])
 						)
 						const task = q.base(Task, conservativeMeta)

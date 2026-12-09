@@ -1,4 +1,5 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { type NodeOf, type Occurrence, regionVarClasses, type VarDecl } from "#compiler/ir/rel.ts"
 import {
@@ -29,9 +30,9 @@ import {
  */
 export const chainBound = (
 	region: NodeOf<"MatchRegion">,
-	restricted: ReadonlyArray<string>,
+	restricted: ReadonlyArray<FieldName>,
 	sites: ReadonlyArray<CorrelatedSite>
-): ReadonlyArray<string> => [
+): ReadonlyArray<FieldName> => [
 	...new Set([
 		...restricted,
 		...(isNonEmpty(sites)
@@ -57,7 +58,7 @@ export const chainBound = (
  */
 export const regionChain = (
 	region: NodeOf<"MatchRegion">,
-	restricted: ReadonlyArray<string>,
+	restricted: ReadonlyArray<FieldName>,
 	sites: ReadonlyArray<CorrelatedSite>
 ): ReadonlyArray<ChainStep> | undefined => {
 	const bound = chainBound(region, restricted, sites)
@@ -73,9 +74,9 @@ export const regionChain = (
 
 /** One column a row site is read at: its source's column, at the column `at` of `occurrence`, a step before it. */
 export interface SiteColumn {
-	readonly column: string
+	readonly column: FieldName
 	readonly occurrence: Occurrence
-	readonly at: string
+	readonly at: FieldName
 }
 
 /**
@@ -85,7 +86,7 @@ export interface SiteColumn {
 export interface ChainSite {
 	readonly occurrence: Occurrence
 	readonly columns: ReadonlyArray<SiteColumn>
-	readonly held: ReadonlyArray<{ readonly column: string; readonly variable: string }>
+	readonly held: ReadonlyArray<{ readonly column: FieldName; readonly variable: FieldName }>
 }
 
 /**
@@ -104,7 +105,7 @@ export interface ChainSite {
 export const chainSites = (
 	region: NodeOf<"MatchRegion">,
 	steps: ReadonlyArray<ChainStep>,
-	restricted: ReadonlyArray<string>
+	restricted: ReadonlyArray<FieldName>
 ): ReadonlyArray<ChainSite> => {
 	const classOf = regionVarClasses(region)
 	const heldClasses = new Map(
@@ -113,7 +114,10 @@ export const chainSites = (
 		)
 	)
 	/** Each class the steps so far bind, at the first step's column that binds it. */
-	const binds = new Map<VarDecl["id"], { readonly occurrence: Occurrence; readonly at: string }>()
+	const binds = new Map<
+		VarDecl["id"],
+		{ readonly occurrence: Occurrence; readonly at: FieldName }
+	>()
 	const out: Array<ChainSite> = []
 	for (const [i, step] of steps.entries()) {
 		const o = step.occurrence

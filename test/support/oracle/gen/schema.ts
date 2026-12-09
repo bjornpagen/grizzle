@@ -12,6 +12,7 @@ import {
 import { exact, set } from "@bjornpagen/testing/oracle"
 import { fullSwarm, keep, type Swarm, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
@@ -72,7 +73,7 @@ export type DataFeature = (typeof dataFeatures)[number]
 export const fullDataSwarm: Swarm<DataFeature> = fullSwarm(dataFeatures)
 
 interface GenColumn {
-	readonly name: string
+	readonly name: FieldName
 	readonly type: ScalarType
 }
 
@@ -92,8 +93,8 @@ export const integers = (
 	key: ReadonlyArray<string>
 ): GenRelation => ({
 	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: key,
+	columns: Arr.map(columns, (c) => ({ name: statedFieldName(c), type: int4Type })),
+	primaryKey: Arr.map(key, statedFieldName),
 	keys: [],
 	mutable: false
 })
@@ -113,8 +114,8 @@ export interface GenClosed {
 
 /** contained(from, to): a native FK from some fields of `from` into the primary key of `to`, an earlier relation. */
 export interface GenContainment {
-	readonly from: { readonly relation: string; readonly fields: ReadonlyArray<string> }
-	readonly to: { readonly relation: string; readonly fields: ReadonlyArray<string> }
+	readonly from: { readonly relation: string; readonly fields: ReadonlyArray<FieldName> }
+	readonly to: { readonly relation: string; readonly fields: ReadonlyArray<FieldName> }
 }
 
 /**
@@ -164,7 +165,7 @@ export const schemaCodes = (schema: Pick<GenSchema, "closed">): Codebook => ({
 	spellings: noSpellings
 })
 
-const columnIndex = (relation: GenRelation, name: string): number => {
+const columnIndex = (relation: GenRelation, name: FieldName): number => {
 	const i = Arr.findFirstIndex(relation.columns, (c) => c.name === name)
 	if (Option.isNone(i)) {
 		throw new Error(`${relation.name} has no column ${name}`)
@@ -200,7 +201,7 @@ export const closedIdType = (closed: Pick<GenClosed, "name" | "handles">): Scala
 
 /** A closed relation's heading: the handle column `id`, typed by its roster, then the payload. */
 export const closedHeading = (closed: GenClosed): Heading => [
-	{ name: "id", type: closedIdType(closed) },
+	{ name: statedFieldName("id"), type: closedIdType(closed) },
 	...Arr.map(closed.payload, (c) => ({ name: c.name, type: c.type }))
 ]
 
@@ -489,7 +490,7 @@ const maskColumns = (mask: number, width: number): ReadonlyArray<number> => {
 }
 
 /** Two keys are one key when they hold the same columns, in any order. */
-const sameKey = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+const sameKey = (a: ReadonlyArray<FieldName>, b: ReadonlyArray<FieldName>): boolean =>
 	Option.isNone(set(exact).diff(a, b))
 
 /**
@@ -510,7 +511,7 @@ export const resolveSchema =
 			const handles = liveOf(c.pattern)
 			const codes = codesOf(c.pattern)
 			const payload: Array<GenColumn> = Arr.map(c.payload, (p, pi) => ({
-				name: `p${pi}`,
+				name: statedFieldName(`p${pi}`),
 				type: scalarOfSpec(elementAt(baseTypeSpecs, p.type, "the base type specs"))
 			}))
 			const rows = Arr.map(handles, (handle) => {
@@ -549,7 +550,7 @@ export const resolveSchema =
 		for (const [ri, rs] of sketch.relations.entries()) {
 			const name = `R${ri}`
 			const picked: ReadonlyArray<GenColumn> = Arr.map(rs.columns, (pick, ci) => ({
-				name: elementAt(columnNames, ci, "the column names"),
+				name: statedFieldName(elementAt(columnNames, ci, "the column names")),
 				type: cyclicAt(palette, pick, "the palette")
 			}))
 			const all = Arr.map(picked, (c) => c.name)
@@ -624,9 +625,9 @@ export const resolveSchema =
 			 * The columns matched to `target`'s primary key fields in order, each retyped to its field's type where needed;
 			 * the matching stops at the first field no column matches.
 			 */
-			const matchedFields = (target: GenRelation): ReadonlyArray<string> => {
-				const used = new Set<string>()
-				const fields: Array<string> = []
+			const matchedFields = (target: GenRelation): ReadonlyArray<FieldName> => {
+				const used = new Set<FieldName>()
+				const fields: Array<FieldName> = []
 				for (const pkName of target.primaryKey) {
 					const pkType = Option.getOrThrowWith(
 						Arr.findFirst(target.columns, (c) => c.name === pkName),

@@ -8,6 +8,7 @@
  * reference evaluator reads its existence tests' pairs here too (oracle/reference/evaluate.ts planExistence), refused
  * the logical modules alike. Test-only.
  */
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { ColumnPair } from "#compiler/ir/rel.ts"
@@ -15,7 +16,7 @@ import { baseOf } from "#compiler/ir/scalar.ts"
 import { carrierEquality } from "#compiler/scalar/compute/registry.ts"
 
 /** The column `e` reads of `node`, where `e` is a column reference to it. */
-const columnAt = (e: ScalarExpr, node: NodeId): string | undefined =>
+const columnAt = (e: ScalarExpr, node: NodeId): FieldName | undefined =>
 	e.kind === "column" && e.column.node === node ? e.column.name : undefined
 
 /**

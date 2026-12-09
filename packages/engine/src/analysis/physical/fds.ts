@@ -1,6 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { CoercionIdentity, ElisionReason } from "#compiler/ir/certificate.ts"
@@ -45,7 +46,7 @@ const mintJustification = nominal<Grounding, Justification>()
 /** A column of a node outside the fragment, read per evaluation. */
 export interface OuterColumn {
 	readonly node: NodeId
-	readonly column: string
+	readonly column: FieldName
 }
 
 export const structural: Justification = mintJustification(
@@ -302,7 +303,7 @@ export interface Identification {
 
 /** A column of a draft standing for a column of an embedded fragment, and what representing it rests on. */
 export interface Rep {
-	readonly column: string
+	readonly column: FieldName
 	readonly just: Justification
 }
 
@@ -319,7 +320,7 @@ interface Localized {
  */
 export interface Embedding {
 	readonly namespace: string
-	readonly column: (column: string) => ReadonlyArray<Rep>
+	readonly column: (column: FieldName) => ReadonlyArray<Rep>
 	readonly row: string
 	readonly localize: (just: Justification) => Localized | undefined
 }
@@ -619,7 +620,7 @@ class FactClosing {
  * fact, once learned, decrements the count of every implication and point rule waiting on it, which fires at zero.
  */
 export class Dependencies {
-	readonly columns: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<FieldName>
 	readonly implications: ReadonlyArray<Implication>
 	readonly points: ReadonlyArray<PointRule>
 	/** The heading's columns, which a closure's start is read among. */
@@ -632,7 +633,7 @@ export class Dependencies {
 	#explanations = 0
 
 	private constructor(
-		columns: ReadonlyArray<string>,
+		columns: ReadonlyArray<FieldName>,
 		implications: ReadonlyArray<Implication>,
 		points: ReadonlyArray<PointRule>
 	) {
@@ -655,7 +656,7 @@ export class Dependencies {
 	 * holds the columns, the row and those points the whole table's holds, each by the same derivation.
 	 */
 	static reduce(
-		columns: ReadonlyArray<string>,
+		columns: ReadonlyArray<FieldName>,
 		implications: ReadonlyArray<Implication>,
 		points: ReadonlyArray<PointRule>
 	): Dependencies {
@@ -1166,7 +1167,7 @@ export class DependencyDraft {
 	 * has a namespace of its own, so the draft names no two embedded attributes alike.
 	 */
 	embed(table: Dependencies, embedding: Embedding): void {
-		const heading = new Set(table.columns)
+		const heading = new Map<string, FieldName>(table.columns.map((c) => [c, c]))
 		const ns = embedding.namespace
 		if (this.#namespaces.has(ns)) {
 			defect(`physical: two embeddings of one dependency draft under the namespace ${ns}`)
@@ -1184,15 +1185,17 @@ export class DependencyDraft {
 		/** Each origin of the embedded table's, within the embedding: one cell for every implication that shares it. */
 		const origins = new Map<Origin, Origin>()
 		const originOf = (o: Origin): Origin => origins.getOrInsertComputed(o, () => embeddedIn(ns, o))
-		const read = (a: string): Rep => {
-			const first = heading.has(a) ? embedding.column(a)[0] : undefined
+		const read = (a: string): { readonly column: string; readonly just: Justification } => {
+			const column = heading.get(a)
+			const first = column === undefined ? undefined : embedding.column(column)[0]
 			return first ?? { column: rename(a), just: structural }
 		}
 		/** The names `to` is written under in the embedding, each target's in turn. */
 		const written = (to: ReadonlyArray<string>): ReadonlyArray<string> => {
 			const out: Array<string> = []
 			for (const a of to) {
-				const reps = heading.has(a) ? embedding.column(a) : []
+				const column = heading.get(a)
+				const reps = column === undefined ? [] : embedding.column(column)
 				if (reps.length === 0) {
 					out.push(rename(a))
 				} else {
@@ -1282,7 +1285,7 @@ export class DependencyDraft {
 	}
 
 	/** The table of this draft for a fragment of heading `columns`, reduced (Dependencies reduce). */
-	freeze(columns: ReadonlyArray<string>): Dependencies {
+	freeze(columns: ReadonlyArray<FieldName>): Dependencies {
 		return Dependencies.reduce(columns, this.#imps, this.#points)
 	}
 

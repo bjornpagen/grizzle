@@ -2,6 +2,7 @@
 
 import { array, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { capabilitySet, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { PartDivision } from "#compiler/lower/parts.ts"
@@ -71,7 +72,7 @@ export const programOf = (
 		{
 			statement: {
 				role: { kind: "main" },
-				heading: [{ name: "v", type: columnType(column) }],
+				heading: [{ name: statedFieldName("v"), type: columnType(column) }],
 				fused: [],
 				answer: 0
 			},

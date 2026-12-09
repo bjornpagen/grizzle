@@ -14,6 +14,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { fusedElement, type FusedLayout } from "#compiler/runtime/lower/fused.ts"
 import { T } from "#test/support/unit/lower/conservative/fixtures.ts"
 import { present } from "#test/support/unit/lower/support.ts"
@@ -122,8 +123,11 @@ export const fusedCaseGen: Gen<FusedCase> = (source) => {
 	const children = source.draw(int(0, 3))
 	const layout: FusedLayout = {
 		columns: Arr.map(roles, (role, i) => ({
-			column: { name: `c${i}`, type: T.text },
-			source: role === "element" ? { from: "element" } : { from: "parent", parent: `p_c${i}` }
+			column: { name: statedFieldName(`c${i}`), type: T.text },
+			source:
+				role === "element"
+					? { from: "element" }
+					: { from: "parent", parent: statedFieldName(`p_c${i}`) }
 		}))
 	}
 	const fields = fusedElement(layout)

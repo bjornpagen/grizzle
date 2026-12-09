@@ -289,7 +289,7 @@ export const aPutOfAFamilysOwnerHeldToItsRolesClaimsIsAdmittedOnceTheCountItsSlo
 				assert.equal(admits.length, 1, `${at}: the actions the admission admits, the put alone`)
 				const { carrier } = admits[0]
 				const count = input === "enumerated" ? ["items"] : []
-				assert.deepEqual(
+				assert.deepEqual<ReadonlyArray<string>>(
 					Arr.map(carrier.heading, (c) => c.name),
 					["doc", "label", ...count],
 					`${at}: the admission's carrier, the shelf's facts and the count its slot carries`

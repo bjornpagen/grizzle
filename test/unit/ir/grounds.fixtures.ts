@@ -3,6 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { aimed, type Aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import {
 	type EvidenceContext,
@@ -219,47 +220,65 @@ export const built = (
 		switch (step.rule) {
 			case "declared":
 				return declaredKey(
-					["a"],
-					["a", "b"],
+					[statedFieldName("a")],
+					[statedFieldName("a"), statedFieldName("b")],
 					Arr.map(step.premises, (i) => defined(premisePool[i], "a premise of the pool")),
 					step.context
 				)
 			case "kept":
-				return rowsKeep(["a"], ["b"], derivation(step.input))
+				return rowsKeep([statedFieldName("a")], [statedFieldName("b")], derivation(step.input))
 			case "projection":
-				return projectionCloses(["a"], ["b"], derivation(step.input))
+				return projectionCloses(
+					[statedFieldName("a")],
+					[statedFieldName("b")],
+					derivation(step.input)
+				)
 			case "grouped":
-				return groupKeeps(["a"], ["b"], derivation(step.input))
+				return groupKeeps([statedFieldName("a")], [statedFieldName("b")], derivation(step.input))
 			case "intersected":
-				return rightKeeps(["a"], ["b"], derivation(step.input))
+				return rightKeeps([statedFieldName("a")], [statedFieldName("b")], derivation(step.input))
 			case "agreed":
-				return armsAgree("a", [
+				return armsAgree(statedFieldName("a"), [
 					derivation(step.arms[0]),
 					...Arr.map(step.arms.slice(1), derivation)
 				])
 			case "paired":
-				return pairedKeeps(["a"], ["b"], derivation(step.input))
+				return pairedKeeps([statedFieldName("a")], [statedFieldName("b")], derivation(step.input))
 			case "closedValue":
-				return fixedColumn("a", { kind: "closedValue" })
+				return fixedColumn(statedFieldName("a"), { kind: "closedValue" })
 			case "unionKey":
-				return unionKeyDetermines(proof(step.proof), ["a", "b"])
+				return unionKeyDetermines(proof(step.proof), [statedFieldName("a"), statedFieldName("b")])
 			case "produced":
-				return producedFact(["a"], ["a", "b"], proof(step.proof))
+				return producedFact(
+					[statedFieldName("a")],
+					[statedFieldName("a"), statedFieldName("b")],
+					proof(step.proof)
+				)
 		}
 	}
 	for (const item of recipe) {
 		if (item.kind === "derivation") {
-			out.push({ kind: "derivation", value: implication(["a"], Arr.map(item.steps, dependencyOf)) })
+			out.push({
+				kind: "derivation",
+				value: implication([statedFieldName("a")], Arr.map(item.steps, dependencyOf))
+			})
 		} else {
 			out.push({
 				kind: "proof",
 				value: rowsKey(
-					["a"],
+					[statedFieldName("a")],
 					derivation(item.determines),
-					item.member === undefined ? [] : [keyMember("a", "b", derivation(item.member))],
+					item.member === undefined
+						? []
+						: [keyMember(statedFieldName("a"), statedFieldName("b"), derivation(item.member))],
 					item.alternative === undefined
 						? []
-						: [keyFactor(["a"], [keyAlternative(["c"], derivation(item.alternative))])]
+						: [
+								keyFactor(
+									[statedFieldName("a")],
+									[keyAlternative([statedFieldName("c")], derivation(item.alternative))]
+								)
+							]
 				)
 			})
 		}

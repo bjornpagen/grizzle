@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type CompileError, reportedAt } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
 import type { GroupOrders, OrderKey, RelNode } from "#compiler/ir/rel.ts"
@@ -17,7 +18,7 @@ export interface StatedOrder {
 	readonly keys: ReadonlyArray<OrderKey>
 	readonly at: SourceLoc
 	readonly input: RelNode
-	readonly fixed: ReadonlyArray<string>
+	readonly fixed: ReadonlyArray<FieldName>
 	readonly withOrder: (orders: GroupOrders) => RelNode
 }
 

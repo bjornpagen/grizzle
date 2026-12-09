@@ -5,6 +5,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { admittedFunctionDigest } from "#compiler/core/fingerprint.ts"
 import { NodeId } from "#compiler/core/ids.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -166,8 +167,8 @@ const smallint = (out: Sink, value: bigint): ScalarExpr =>
 export const negativeTerm = (negative: Negative): ScalarExpr => {
 	const out = sink()
 	const row = NodeId("row")
-	const kind = out.emit(storedColumn(row, "kind", int2))
-	const base = out.emit(storedColumn(row, "base", int2))
+	const kind = out.emit(storedColumn(row, statedFieldName("kind"), int2))
+	const base = out.emit(storedColumn(row, statedFieldName("base"), int2))
 	const subject =
 		negative !== "a held arm that calls a function"
 			? eqOver(
@@ -276,8 +277,8 @@ export const connectiveOfShape = {
 export const constantArmTerm = (shape: ConstantArmShape): ScalarExpr => {
 	const out = sink()
 	const row = NodeId("row")
-	const kind = out.emit(storedColumn(row, "kind", int2))
-	const base = out.emit(storedColumn(row, "base", int2))
+	const kind = out.emit(storedColumn(row, statedFieldName("kind"), int2))
+	const base = out.emit(storedColumn(row, statedFieldName("base"), int2))
 	const s = eqOver(out, kind, smallint(out, 633n))
 	const e = eqOver(out, base, smallint(out, 3n))
 	switch (shape) {

@@ -12,6 +12,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { bigint, double } from "@bjornpagen/testing/values"
 import { Array as Arr, Option, Order, Ordering, pipe, String as Str } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -294,7 +295,7 @@ export const decimalOrder = (a: DecimalCase, b: DecimalCase): number => {
 
 export const exact = succeeded(
 	mergeComparator({
-		order: { keys: [{ column: "x", dir: "asc" }] },
+		order: { keys: [{ column: statedFieldName("x"), dir: "asc" }] },
 		types: { x: T.numeric },
 		codes: emptyCodebook
 	})

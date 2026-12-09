@@ -5,6 +5,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { keyFactors } from "#compiler/ir/keys.ts"
 import { analyzeLogical, checkerEvidence, everyNode } from "#compiler/logical/annotate.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -98,7 +99,7 @@ export const theAnalysisOfKClassesOfSColumnsThatDetermineOneAnotherInOneFactorCo
 					assert.equal(props.keys.length, 1, "one proof of the region's keys")
 					assert.deepEqual(
 						proof.key,
-						Arr.map(indices(k), (i) => `a${i}`),
+						Arr.map(indices(k), (i) => statedFieldName(`a${i}`)),
 						"the key is each class's first column"
 					)
 					assert.deepEqual(
@@ -188,7 +189,7 @@ export const theKeySearchsWitnessesFireRowsLinearInTheFactorsNeverClosingTheWhol
 					)
 					assert.deepEqual(
 						proof.key,
-						Arr.map(indices(k), (i) => `a${i}`),
+						Arr.map(indices(k), (i) => statedFieldName(`a${i}`)),
 						"the key is every a_i"
 					)
 					assert.equal(proof.factors.length, k, "a factor each")

@@ -68,6 +68,7 @@ import { successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { canonicalEquals, canonicalTextOf, refuse } from "#compiler/core/canonical.ts"
 import type { UnitLocality } from "#compiler/core/causes.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	combineAll,
@@ -1333,6 +1334,12 @@ const sidesAt = (polarity: Yields): ReadonlyArray<ProbeSide> => {
 	}
 }
 
+/** A field of a containment's source and the field of its target it is paired with. */
+interface FieldPair {
+	readonly from: FieldName
+	readonly to: FieldName
+}
+
 /**
  * A containment of one relation's fields in another's, field for field, over the rows of its source its selection
  * admits: each row of `from` every conjunct of `selection` holds of, every row where it states none, holds at
@@ -1344,7 +1351,7 @@ const sidesAt = (polarity: Yields): ReadonlyArray<ProbeSide> => {
 export interface FieldContainment {
 	readonly from: string
 	readonly to: string
-	readonly pairs: NonEmptyReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly pairs: NonEmptyReadonlyArray<FieldPair>
 	/** The conjuncts of its source's selection, each a predicate of a row of `from` over its fields. */
 	readonly selection: ReadonlyArray<ExprDesc>
 }
@@ -1425,21 +1432,17 @@ const definedOf = (
 		return []
 	}
 	/** The pairs of D's head fields and N's fields a rule's match `m` binds alike. */
-	const pairsOf = (
-		rule: RuleDesc,
-		m: MatchDesc
-	): ReadonlyArray<{ readonly from: string; readonly to: string }> =>
+	const pairsOf = (rule: RuleDesc, m: MatchDesc): ReadonlyArray<FieldPair> =>
 		Object.entries(rule.head).flatMap(([from, h]) =>
 			h.kind === "var"
 				? Object.entries(m.bindings).flatMap(([to, b]) =>
-						b.kind === "var" && b.var === h.var ? [{ from, to }] : []
+						b.kind === "var" && b.var === h.var
+							? [{ from: statedFieldName(from), to: statedFieldName(to) }]
+							: []
 					)
 				: []
 		)
-	const same = (
-		a: { readonly from: string; readonly to: string },
-		b: { readonly from: string; readonly to: string }
-	) => a.from === b.from && a.to === b.to
+	const same = (a: FieldPair, b: FieldPair) => a.from === b.from && a.to === b.to
 	const [first, ...rest] = stage.arms
 	return first.matches.flatMap((m) => {
 		const n = m.source.kind === "relation" ? m.source.name : undefined
@@ -1451,7 +1454,7 @@ const definedOf = (
 				rule.matches
 					.filter((o) => o.source.kind === "relation" && o.source.name === n)
 					.map((o) => kept.filter((p) => pairsOf(rule, o).some((q) => same(p, q))))
-					.reduce<ReadonlyArray<{ readonly from: string; readonly to: string }>>(
+					.reduce<ReadonlyArray<FieldPair>>(
 						(best, next) => (next.length > best.length ? next : best),
 						[]
 					),
@@ -1471,7 +1474,7 @@ const statedOf = (
 		case "contained": {
 			const pairs = s.pairs.flatMap((p) =>
 				p.left.kind === "field" && p.right.kind === "field"
-					? [{ from: p.left.field, to: p.right.field }]
+					? [{ from: statedFieldName(p.left.field), to: statedFieldName(p.right.field) }]
 					: []
 			)
 			return stored(s.left.relation) !== undefined &&
@@ -1504,7 +1507,7 @@ const statedOf = (
 						]
 			const pairs = owner.primary.fields.flatMap((key, j) => {
 				const term = group[j]
-				return term?.kind === "field" ? [{ from: term.field, to: key.name }] : []
+				return term?.kind === "field" ? [{ from: statedFieldName(term.field), to: key.name }] : []
 			})
 			return isNonEmpty(pairs) && pairs.length === owner.primary.fields.length
 				? [{ from: member.name, to: owner.name, pairs, selection: [] }]
@@ -2369,7 +2372,7 @@ const widestOf = (stored: NonEmptyReadonlyArray<HolderRelation>): number =>
  * unit's key, its primary key's first. */
 export interface DeclaredMember {
 	readonly unit: string
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<FieldName>
 }
 
 /**
@@ -2382,9 +2385,9 @@ export interface DeclaredMember {
  */
 const declaredOf = (
 	unit: Unit,
-	fields: NonEmptyReadonlyArray<string>,
+	fields: NonEmptyReadonlyArray<FieldName>,
 	memberOf: (relation: string) => DeclaredMember | undefined
-): { readonly unit: string; readonly fields: NonEmptyReadonlyArray<string> } | UnitLocality => {
+): DeclaredMember | UnitLocality => {
 	const [h0, ...hs] = unit.holders
 	const first = memberOf(h0.relation)
 	if (first === undefined) {
@@ -2416,7 +2419,7 @@ const declaredOf = (
 			detail: `unit ${first.unit}'s key (${first.fields.join(", ")}) is wider than its own (${h0.fields.join(", ")}), so its rows at one unit read several of ${first.unit}'s`
 		}
 	}
-	const carrying: NonEmptyReadonlyArray<string> = [f0, ...fs]
+	const carrying: NonEmptyReadonlyArray<FieldName> = [f0, ...fs]
 	return Object.freeze({ unit: first.unit, fields: carrying })
 }
 
@@ -2433,7 +2436,7 @@ const declaredOf = (
 export interface HiddenUnit {
 	readonly kind: "hidden"
 	readonly lacks: UnitLocality
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<FieldName>
 	readonly vars: ReadonlyArray<NonEmptyReadonlyArray<string>>
 }
 
@@ -2695,7 +2698,8 @@ export const storedUnit = (
 			continue
 		}
 		if (delivered.kind === "at" && isNonEmpty(delivered.fields)) {
-			const declared = declaredOf(found.unit, delivered.fields, units.memberOf)
+			const fields = mapNonEmpty(delivered.fields, statedFieldName)
+			const declared = declaredOf(found.unit, fields, units.memberOf)
 			if ("condition" in declared) {
 				return declared
 			}
@@ -2705,7 +2709,7 @@ export const storedUnit = (
 				: Object.freeze({
 						kind: "unit",
 						unit: found.unit,
-						fields: delivered.fields,
+						fields,
 						declared,
 						references: [...references].toSorted(compareStrings)
 					})

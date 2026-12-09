@@ -29,6 +29,7 @@ import {
 	rowAttribute,
 	structural
 } from "#compiler/analysis/physical/fds.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 
 type Situation =
 	| "a chain of one embedding"
@@ -47,19 +48,19 @@ const chainOf = (depth: number): ReadonlyArray<Dependencies> => {
 	const scan = new DependencyDraft(["a", "b"])
 	scan.imply(["a"], ["b"], structural)
 	scan.identify(["b"], structural)
-	const tables: Array<Dependencies> = [scan.freeze(["a", "b"])]
+	const tables: Array<Dependencies> = [scan.freeze([statedFieldName("a"), statedFieldName("b")])]
 	for (let k = 0; k < depth; k++) {
 		const below = defined(tables[k], "the table below")
 		const draft = new DependencyDraft(["a"])
 		const row = hiddenIn("input", rowAttribute)
 		draft.embed(below, {
 			namespace: "input",
-			column: (c) => (c === "a" ? [{ column: "a", just: structural }] : []),
+			column: (c) => (c === "a" ? [{ column: statedFieldName("a"), just: structural }] : []),
 			row,
 			localize: asTheyAre
 		})
 		draft.identify([row], structural)
-		tables.push(draft.freeze(["a"]))
+		tables.push(draft.freeze([statedFieldName("a")]))
 	}
 	return tables
 }
@@ -89,7 +90,7 @@ export const aChainOfEmbeddingsNamesItsHiddenAttributesAlikeAtEveryDepthAndEachO
 					const top = defined(tables[depth], "the table atop the chain")
 					assert.deepEqual(
 						top.keyAmong(["a"])?.columns,
-						["a"],
+						[statedFieldName("a")],
 						`a is the key of the table atop a chain of ${depth}`
 					)
 					/** A hidden attribute's name: the namespace's, and its number among the fewer than `depth` the draft names. */

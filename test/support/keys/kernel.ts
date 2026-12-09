@@ -2,6 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ExprId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -59,10 +60,10 @@ export interface KernelEnv {
 	readonly keyedViews: boolean
 }
 
-const sameSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+const sameSet = (a: ReadonlyArray<FieldName>, b: ReadonlyArray<FieldName>): boolean =>
 	a.length === b.length && Arr.every(a, (c) => b.includes(c))
 
-const within = (a: ReadonlyArray<string>, b: Iterable<string>): boolean => {
+const within = (a: ReadonlyArray<FieldName>, b: Iterable<FieldName>): boolean => {
 	const set = new Set(b)
 	return Arr.every(a, (c) => set.has(c))
 }
@@ -77,7 +78,7 @@ const within = (a: ReadonlyArray<string>, b: Iterable<string>): boolean => {
 type Value =
 	| { readonly kind: "literal"; readonly key: string }
 	| { readonly kind: "param"; readonly param: string }
-	| { readonly kind: "outer"; readonly node: NodeId; readonly column: string }
+	| { readonly kind: "outer"; readonly node: NodeId; readonly column: FieldName }
 	| { readonly kind: "opaque" }
 
 const sameValue = (a: Value, b: Value): boolean =>
@@ -140,15 +141,15 @@ export class KeyKernel {
 		return this.#nodes.get(id)
 	}
 
-	#heading(n: RelNode): ReadonlyArray<string> {
+	#heading(n: RelNode): ReadonlyArray<FieldName> {
 		return Arr.map(n.heading, (c) => c.name)
 	}
 
 	/** Each node's hidden attributes, read once: the kernel's own traversal state. */
-	readonly #hiddenOf = new Map<RelNode, ReadonlyArray<string>>()
+	readonly #hiddenOf = new Map<RelNode, ReadonlyArray<FieldName>>()
 
 	/** A node's attributes: its heading, then its hidden attributes. */
-	#attributes(n: RelNode): ReadonlyArray<string> {
+	#attributes(n: RelNode): ReadonlyArray<FieldName> {
 		return [...this.#heading(n), ...this.#hidden(n)]
 	}
 
@@ -158,16 +159,16 @@ export class KeyKernel {
 	 * attributes it does not deliver, and a region's source attributes no variable of its heading is bound to, under
 	 * the occurrence. A source and a union have none.
 	 */
-	#hidden(n: RelNode): ReadonlyArray<string> {
+	#hidden(n: RelNode): ReadonlyArray<FieldName> {
 		const held = this.#hiddenOf.get(n)
 		if (held !== undefined) {
 			return held
 		}
-		const hide = (input: RelNode, delivered: (a: string) => boolean) =>
+		const hide = (input: RelNode, delivered: (a: FieldName) => boolean) =>
 			Arr.flatMap(this.#attributes(input), (a) =>
 				delivered(a) ? [] : [isHidden(a) ? a : hiddenAttribute(input.id, a)]
 			)
-		const out = ((): ReadonlyArray<string> => {
+		const out = ((): ReadonlyArray<FieldName> => {
 			switch (n.kind) {
 				case "Call":
 				case "Base":
@@ -260,7 +261,7 @@ export class KeyKernel {
 	 * The value a projection's output `o` holds where it is known only by its name: a parameter, a column of a node
 	 * outside the projection's input; none for a literal, a copy or a computation.
 	 */
-	#namedValue(n: NodeOf<"ProjectSet">, o: string): string | undefined {
+	#namedValue(n: NodeOf<"ProjectSet">, o: FieldName): string | undefined {
 		const e = Option.getOrUndefined(Arr.findFirst(n.out, (p) => p.name === o))?.expr
 		if (e?.kind === "param") {
 			return `param\u0000${e.param}`
@@ -285,7 +286,7 @@ export class KeyKernel {
 		)
 	}
 
-	#columnOf(e: ScalarExpr, node: NodeId): string | undefined {
+	#columnOf(e: ScalarExpr, node: NodeId): FieldName | undefined {
 		const value = comparedValue(e)
 		return value.kind === "column" && value.column.node === node ? value.column.name : undefined
 	}
@@ -321,7 +322,7 @@ export class KeyKernel {
 	 * Column `column` of node `node` as a value of node `n`: an outer value where `n` reads it from outside, so it holds
 	 * one value per evaluation of `n`; opaque where `n` binds it, so it holds one per row of `n` (Value).
 	 */
-	#outer(n: RelNode, node: NodeId, column: string): Value {
+	#outer(n: RelNode, node: NodeId, column: FieldName): Value {
 		return this.#scopes.of(n).outer.get(node)?.has(column) === true
 			? { kind: "outer", node, column }
 			: { kind: "opaque" }
@@ -331,7 +332,7 @@ export class KeyKernel {
 	 * The value `i`, a derivation at an input of node `n`, fixes the input's column `column` to, as a value of `n`: what
 	 * the input names it by, a column the input reads from outside read again at `n`, which may bind it (#outer).
 	 */
-	#carried(n: RelNode, i: Implication, held: RelNode | undefined, column: string): Value {
+	#carried(n: RelNode, i: Implication, held: RelNode | undefined, column: FieldName): Value {
 		const value = held === undefined ? undefined : this.#value(i, held, column)
 		if (value === undefined) {
 			return { kind: "opaque" }
@@ -340,9 +341,12 @@ export class KeyKernel {
 	}
 
 	/** The variables of a region its expression's local column references name, or undefined when one names none. */
-	#regionVars(region: NodeOf<"MatchRegion">, root: ScalarExpr): ReadonlyArray<string> | undefined {
+	#regionVars(
+		region: NodeOf<"MatchRegion">,
+		root: ScalarExpr
+	): ReadonlyArray<FieldName> | undefined {
 		const locals = new Set<NodeId>([region.id, ...Arr.map(region.occurrences, (o) => o.source.id)])
-		const out = new Set<string>()
+		const out = new Set<FieldName>()
 		const stack = [root]
 		const seen = new Set<ScalarExpr>()
 		for (let e = stack.pop(); e !== undefined; e = stack.pop()) {
@@ -363,7 +367,7 @@ export class KeyKernel {
 	}
 
 	/** The variable equal to a column of a region's own node: the heading's, or the one occurrence binding the column. */
-	#varFor(region: NodeOf<"MatchRegion">, node: NodeId, column: string): string | undefined {
+	#varFor(region: NodeOf<"MatchRegion">, node: NodeId, column: FieldName): FieldName | undefined {
 		if (node === region.id) {
 			return Arr.some(region.heading, (c) => c.name === column) ? column : undefined
 		}
@@ -679,12 +683,12 @@ export class KeyKernel {
 	 */
 	#keptInputs(n: RelNode): ReadonlyArray<{
 		readonly input: RelNode
-		readonly columns: ReadonlyArray<string>
+		readonly columns: ReadonlyArray<FieldName>
 		readonly discriminating: boolean
 		/** The name each input attribute has at the node. */
-		readonly name: (attribute: string) => string
+		readonly name: (attribute: FieldName) => FieldName
 	}> {
-		const same = (a: string) => a
+		const same = (a: FieldName) => a
 		const all = (input: RelNode, discriminating: boolean) => [
 			{ input, columns: this.#heading(input), discriminating, name: same }
 		]
@@ -708,7 +712,7 @@ export class KeyKernel {
 						input: right,
 						columns: this.#heading(right),
 						discriminating: false,
-						name: (a: string) => (isHidden(a) ? hiddenAttribute(right.id, a) : a)
+						name: (a: FieldName) => (isHidden(a) ? hiddenAttribute(right.id, a) : a)
 					}
 				]
 			}
@@ -726,7 +730,7 @@ export class KeyKernel {
 						input,
 						columns: carried,
 						discriminating: false,
-						name: (a: string) =>
+						name: (a: FieldName) =>
 							carried.includes(a) || isHidden(a) ? a : hiddenAttribute(input.id, a)
 					}
 				]
@@ -749,7 +753,7 @@ export class KeyKernel {
 	}
 
 	/** The columns an implication determines. */
-	#derived(i: Implication): ReadonlySet<string> {
+	#derived(i: Implication): ReadonlySet<FieldName> {
 		return new Set([...i.from, ...Arr.flatMap(i.steps, (s) => s.to)])
 	}
 
@@ -806,10 +810,12 @@ export class KeyKernel {
 					? []
 					: ["no alternative of a key of the view"]
 			}
-			case "fixed":
-				return d.from.length === 0 && d.to.length === 1
-					? this.#fixed(n, d.to[0] ?? "", r.witness)
+			case "fixed": {
+				const [column] = d.to
+				return d.from.length === 0 && d.to.length === 1 && column !== undefined
+					? this.#fixed(n, column, r.witness)
 					: ["a fixed column is one column from nothing"]
+			}
 			case "equal": {
 				const [a] = d.from
 				const [b] = d.to
@@ -848,7 +854,7 @@ export class KeyKernel {
 				}
 				const input = n.input
 				const keys = n.keys
-				const name = (a: string) =>
+				const name = (a: FieldName) =>
 					keys.includes(a) || isHidden(a) ? a : hiddenAttribute(input.id, a)
 				const attributes = [...keys, ...this.#hidden(n)]
 				return within(d.from, attributes) &&
@@ -935,10 +941,10 @@ export class KeyKernel {
 					: ["not the input row determining the window's value"]
 			}
 			case "agreed": {
-				if (n.kind !== "Union" || d.from.length > 0 || d.to.length !== 1) {
+				const [column] = d.to
+				if (n.kind !== "Union" || d.from.length > 0 || d.to.length !== 1 || column === undefined) {
 					return ["a column every arm fixes, outside a union"]
 				}
-				const column = d.to[0] ?? ""
 				const arms = armsOf(n)
 				if (arms.length !== r.arms.length) {
 					return ["one derivation per arm"]
@@ -997,7 +1003,7 @@ export class KeyKernel {
 	#apart(
 		arms: ReadonlyArray<RelNode>,
 		separations: ReadonlyArray<Separation>,
-		columns: ReadonlyArray<string>,
+		columns: ReadonlyArray<FieldName>,
 		checked: Checked
 	): ReadonlyArray<string> {
 		const faults: Array<string> = []
@@ -1126,7 +1132,7 @@ export class KeyKernel {
 
 	#fixed(
 		n: RelNode,
-		column: string,
+		column: FieldName,
 		w: Extract<Rule, { readonly rule: "fixed" }>["witness"]
 	): ReadonlyArray<string> {
 		switch (w.kind) {
@@ -1180,8 +1186,8 @@ export class KeyKernel {
 
 	#equal(
 		n: RelNode,
-		a: string,
-		b: string,
+		a: FieldName,
+		b: FieldName,
 		w: Extract<Rule, { readonly rule: "equal" }>["witness"],
 		checked: Checked
 	): ReadonlyArray<string> {
@@ -1243,7 +1249,7 @@ export class KeyKernel {
 				if (n.kind !== "Closed") {
 					return ["closed columns outside a closed relation"]
 				}
-				const at = (c: string) => Arr.findFirstIndex(n.heading, (h) => h.name === c)
+				const at = (c: FieldName) => Arr.findFirstIndex(n.heading, (h) => h.name === c)
 				const ia = at(a)
 				const ib = at(b)
 				if (Option.isNone(ia) || Option.isNone(ib)) {
@@ -1324,7 +1330,7 @@ export class KeyKernel {
 	 * its input derivation makes equal, every group's key values one input row's, ending at `b`. That one
 	 * column determines another is no equality: two arms of a union may each determine b from a, differently.
 	 */
-	#equalChain(i: Implication, n: RelNode, a: string, b: string): ReadonlyArray<string> {
+	#equalChain(i: Implication, n: RelNode, a: FieldName, b: FieldName): ReadonlyArray<string> {
 		if (!sameSet(i.from, [a])) {
 			return [`${n.id}: an equality from other than ${a}`]
 		}
@@ -1345,7 +1351,7 @@ export class KeyKernel {
 	}
 
 	/** The faults of one step of an equality at node `n`, from `x` to `y`, beside its rule's own. */
-	#equalChainStep(n: RelNode, r: Rule, x: string, y: string): ReadonlyArray<string> {
+	#equalChainStep(n: RelNode, r: Rule, x: FieldName, y: FieldName): ReadonlyArray<string> {
 		switch (r.rule) {
 			case "equal":
 				return []
@@ -1353,7 +1359,7 @@ export class KeyKernel {
 				if (n.kind !== "ProjectSet") {
 					return ["a projection step outside a projection"]
 				}
-				const copyOf = (o: string): string | undefined => {
+				const copyOf = (o: FieldName): FieldName | undefined => {
 					const out = Option.getOrUndefined(Arr.findFirst(n.out, (p) => p.name === o))
 					return out === undefined ? undefined : this.#columnOf(out.expr, n.input.id)
 				}
@@ -1486,7 +1492,7 @@ export class KeyKernel {
 		if (n.kind !== "ProjectSet") {
 			return ["a projection over another node"]
 		}
-		const copyOf = (o: string): string | undefined => {
+		const copyOf = (o: FieldName): FieldName | undefined => {
 			const out = Option.getOrUndefined(Arr.findFirst(n.out, (x) => x.name === o))
 			return out === undefined ? undefined : this.#columnOf(out.expr, n.input.id)
 		}
@@ -1511,8 +1517,8 @@ export class KeyKernel {
 			faults.push("an input derivation from attributes no determinant copies or hides")
 		}
 		const reached = this.#derived(input)
-		const readsIn = (root: ScalarExpr): ReadonlyArray<string> => {
-			const out = new Set<string>()
+		const readsIn = (root: ScalarExpr): ReadonlyArray<FieldName> => {
+			const out = new Set<FieldName>()
 			const stack = [root]
 			for (let e = stack.pop(); e !== undefined; e = stack.pop()) {
 				if (e.kind === "column" && e.column.node === n.input.id) {
@@ -1572,7 +1578,7 @@ export class KeyKernel {
 	 * that carries an input's column reads the input's value again at the node, where a column the node binds is opaque,
 	 * as the analysis names none by it.
 	 */
-	#value(i: Implication, n: RelNode, column: string): Value | undefined {
+	#value(i: Implication, n: RelNode, column: FieldName): Value | undefined {
 		return this.#derived(i).has(column) ? this.#valueAmong(i, n, i.steps, column) : undefined
 	}
 
@@ -1580,7 +1586,12 @@ export class KeyKernel {
 	 * The value `column` holds by the first of `steps`, a prefix of `i`'s (held at `n`), that names one; opaque where none
 	 * does.
 	 */
-	#valueAmong(i: Implication, n: RelNode, steps: ReadonlyArray<Dependency>, column: string): Value {
+	#valueAmong(
+		i: Implication,
+		n: RelNode,
+		steps: ReadonlyArray<Dependency>,
+		column: FieldName
+	): Value {
 		for (const [at, step] of steps.entries()) {
 			if (!step.to.includes(column)) {
 				continue
@@ -1599,7 +1610,7 @@ export class KeyKernel {
 		n: RelNode,
 		before: ReadonlyArray<Dependency>,
 		step: Dependency,
-		column: string
+		column: FieldName
 	): Value {
 		const r = step.rule
 		switch (r.rule) {
@@ -1686,7 +1697,7 @@ export class KeyKernel {
 	#witnessValue(
 		n: RelNode,
 		w: Extract<Rule, { readonly rule: "fixed" }>["witness"],
-		column: string
+		column: FieldName
 	): Value {
 		switch (w.kind) {
 			case "conjunct": {
@@ -1863,7 +1874,7 @@ export class KeyKernel {
 const absentFaults = (
 	s: AbsentSeparation,
 	[drawer, excluder]: readonly [RelNode, RelNode],
-	columns: ReadonlyArray<string>
+	columns: ReadonlyArray<FieldName>
 ): ReadonlyArray<string> => {
 	const named = Arr.map(s.at, (e) => e.column)
 	const at = new Map(Arr.map(s.at, (e) => [e.column, e.fields] as const))
@@ -1962,7 +1973,7 @@ interface DrawnScan {
 const drawnFrom = (
 	node: RelNode,
 	source: RowSource,
-	at: ReadonlyMap<string, ReadonlyArray<string>>
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
 ): boolean => {
 	switch (source.kind) {
 		case "stored":
@@ -1986,7 +1997,7 @@ const drawnFrom = (
  */
 const drawnScans = (
 	node: RelNode,
-	at: ReadonlyMap<string, ReadonlyArray<string>>
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
 ): ReadonlyArray<DrawnScan> => {
 	switch (node.kind) {
 		case "Group":
@@ -2003,7 +2014,7 @@ const drawnScans = (
 			return drawnScans(node.input, at)
 		case "SemiJoin": {
 			const pairs = pairsOf(node.on, node.left.id, node.right.id)
-			const right = new Map<string, ReadonlyArray<string>>()
+			const right = new Map<FieldName, ReadonlyArray<FieldName>>()
 			for (const [column, fields] of at) {
 				for (const pair of Arr.filter(pairs, (p) => p.left === column)) {
 					right.set(pair.right, fields)
@@ -2068,9 +2079,9 @@ const drawnScans = (
  */
 const boundThrough = (
 	o: NodeOf<"MatchRegion">["occurrences"][number],
-	at: ReadonlyMap<string, ReadonlyArray<string>>
-): ReadonlyMap<string, ReadonlyArray<string>> | undefined => {
-	const inner = new Map<string, Array<string>>()
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
+): ReadonlyMap<FieldName, ReadonlyArray<FieldName>> | undefined => {
+	const inner = new Map<FieldName, Array<FieldName>>()
 	for (const [column, fields] of at) {
 		const sources = Arr.filter(o.bindings, (b) => b.var.name === column)
 		if (sources.length === 0) {
@@ -2091,7 +2102,7 @@ const boundThrough = (
 /** Whether `o` binds each column's variable of `at` at every field `at` maps the column to. */
 const bindsAt = (
 	o: NodeOf<"MatchRegion">["occurrences"][number],
-	at: ReadonlyMap<string, ReadonlyArray<string>>
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
 ): boolean =>
 	Arr.every([...at], ([column, fields]) =>
 		Arr.every(fields, (field) =>
@@ -2106,7 +2117,7 @@ const bindsAt = (
  */
 const drawnOccurrence = (
 	node: RelNode,
-	at: ReadonlyMap<string, ReadonlyArray<string>>,
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>,
 	accepts: (o: NodeOf<"MatchRegion">["occurrences"][number]) => boolean
 ): boolean => {
 	switch (node.kind) {
@@ -2160,7 +2171,7 @@ const drawnOccurrence = (
 const excludedAt = (
 	node: RelNode,
 	source: RowSource,
-	at: ReadonlyMap<string, ReadonlyArray<string>>
+	at: ReadonlyMap<FieldName, ReadonlyArray<FieldName>>
 ): boolean => {
 	switch (node.kind) {
 		case "AntiJoin": {
@@ -2216,7 +2227,10 @@ const excludedAt = (
  * and correlating nothing, each variable bound once, under projections that copy its columns; a stored relation's a
  * Base of it fixing exactly the fields the source fixes, each to its literal, a node's that node fixing nothing.
  */
-const wholeOf = (node: RelNode, source: RowSource): ReadonlyMap<string, string> | undefined => {
+const wholeOf = (
+	node: RelNode,
+	source: RowSource
+): ReadonlyMap<FieldName, FieldName> | undefined => {
 	if (node.kind === "ProjectSet") {
 		const inner = wholeOf(node.input, source)
 		return inner === undefined
@@ -2269,9 +2283,9 @@ const wholeOf = (node: RelNode, source: RowSource): ReadonlyMap<string, string> 
 /** `at` read at the input of the projection `node`: each column's input column it copies, none where one is no copy. */
 const copiedThrough = <T>(
 	node: NodeOf<"ProjectSet">,
-	at: ReadonlyMap<string, T>
-): ReadonlyMap<string, T> | undefined => {
-	const inner = new Map<string, T>()
+	at: ReadonlyMap<FieldName, T>
+): ReadonlyMap<FieldName, T> | undefined => {
+	const inner = new Map<FieldName, T>()
 	for (const [column, field] of at) {
 		const o = Arr.findFirst(node.out, (x) => x.name === column).pipe(Option.getOrUndefined)
 		if (o?.expr.kind !== "column" || o.expr.column.node !== node.input.id) {

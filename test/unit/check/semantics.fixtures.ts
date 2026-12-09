@@ -38,6 +38,7 @@ import {
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { double } from "@bjornpagen/testing/values"
 import { Array as Arr, Option } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -109,18 +110,18 @@ export const taggedFacts: GenSchema = {
 	relations: [
 		{
 			name: "Item",
-			columns: [{ name: "id", type: int4Type }],
-			primaryKey: ["id"],
+			columns: [{ name: statedFieldName("id"), type: int4Type }],
+			primaryKey: [statedFieldName("id")],
 			keys: [],
 			mutable: false
 		},
 		{
 			name: "Tag",
 			columns: [
-				{ name: "item", type: int4Type },
-				{ name: "label", type: int4Type }
+				{ name: statedFieldName("item"), type: int4Type },
+				{ name: statedFieldName("label"), type: int4Type }
 			],
-			primaryKey: ["item", "label"],
+			primaryKey: [statedFieldName("item"), statedFieldName("label")],
 			keys: [],
 			mutable: false
 		}

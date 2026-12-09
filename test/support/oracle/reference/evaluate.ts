@@ -1,6 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { regex } from "arkregex"
 import { Array as Arr, Number as Num, Option, Record as Rec, Result, String as Str } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import {
@@ -222,7 +223,9 @@ const splitShape = <K extends string>(
 	id: NodeId
 ): ((values: { readonly [N in K]: Value }) => Row) => {
 	const names = Rec.values(kind)
-	const order = Arr.getSomes(Arr.map(heading, (c) => Arr.findFirst(names, (n) => n === c.name)))
+	const order = Arr.getSomes(
+		Arr.map(heading, (c) => Arr.findFirst(names, (n: string) => n === c.name))
+	)
 	if (
 		order.length !== heading.length ||
 		heading.length !== names.length ||
@@ -1063,7 +1066,7 @@ const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> =>
 	const given = new Set(Arr.map(node.correlated, (c) => c.var.name))
 	const reads = Arr.map(node.occurrences, (o) => {
 		const own = new Set(Arr.map(o.bindings, (b) => b.var.name))
-		const vars = new Set<string>()
+		const vars = new Set<FieldName>()
 		const after = new Set<Occurrence>()
 		const read = (ref: ColumnRef, ownGiven: boolean): void => {
 			const other = bySource.get(ref.node)

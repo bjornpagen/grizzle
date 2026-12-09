@@ -198,17 +198,18 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "{ name: srcsetHeading.url, type: this.#stretchedType(pieces.url, text, loc) }",
+				original:
+					"\t\t\t\t\t\tname: grizzleFieldName(srcsetHeading.url),\n\t\t\t\t\t\ttype: this.#stretchedType(pieces.url, text, loc)",
 				replacement:
-					"{ name: srcsetHeading.url, type: this.#stretchedType(pieces.descriptor, text, loc) }",
+					"\t\t\t\t\t\tname: grizzleFieldName(srcsetHeading.url),\n\t\t\t\t\t\ttype: this.#stretchedType(pieces.descriptor, text, loc)",
 				why: "A url is typed as a descriptor is, whitespace and a comma at its ends among it, so a url cast into a run of no whitespace that starts and ends with no comma is refused and the fixture does not compile."
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
 				original:
-					"\t\t\t\t\t{ name: srcsetTrailHeading.trail, type: this.#stretchedType(pieces.trail, text, loc) }",
+					"\t\t\t\t\t\tname: grizzleFieldName(srcsetTrailHeading.trail),\n\t\t\t\t\t\ttype: this.#stretchedType(pieces.trail, text, loc)",
 				replacement:
-					"\t\t\t\t\t{ name: srcsetTrailHeading.trail, type: this.#stretchedType(pieces.descriptor, text, loc) }",
+					"\t\t\t\t\t\tname: grizzleFieldName(srcsetTrailHeading.trail),\n\t\t\t\t\t\ttype: this.#stretchedType(pieces.descriptor, text, loc)",
 				why: "A trail is typed as a descriptor is, any character after a whitespace, so a trail cast into whitespace and commas is refused and the fixture does not compile."
 			}
 		]

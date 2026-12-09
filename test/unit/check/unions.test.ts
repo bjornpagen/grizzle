@@ -57,7 +57,7 @@ export const aUnionOfRulesIsGroupedByHeadingTypedPerColumnToldApartByItsDiscrimi
 					return
 				}
 				const union = Arr.findFirst(topoOrder(q.dag), (n) => n.kind === "Union")
-				assert.deepEqual(
+				assert.deepEqual<{ readonly groups: number; readonly discriminant: ReadonlyArray<string> }>(
 					Option.match(union, {
 						onNone: () => ({ groups: 1, discriminant: [] }),
 						onSome: (n) => ({ groups: n.groups.length, discriminant: n.discriminant })

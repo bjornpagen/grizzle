@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ALLEN } from "#compiler/allen/mask.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
@@ -430,7 +431,7 @@ export type Left = "account ids" | "posting accounts"
 export type EvidenceContext = "snapshot" | "transaction"
 
 /** The name of Account's primary key in the ledger's catalog. */
-export const accountKey = keyConstraintName(ledgerCatalog, "Account", ["id"])
+export const accountKey = keyConstraintName(ledgerCatalog, "Account", [statedFieldName("id")])
 
 /** The names of the region's variables a source reads: the variables an occurrence over it is correlated on. */
 const regionReads = (region: NodeOf<"MatchRegion">, source: RelNode): ReadonlySet<string> =>

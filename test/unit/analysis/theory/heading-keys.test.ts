@@ -162,9 +162,9 @@ export const aKeyOverADerivedRelationThatHoldsAKeyItsDefinitionProvesStatesNoLaw
 			},
 			{
 				file: "packages/engine/src/analysis/derived/analyze.ts",
-				original: "\t\treturn fields === undefined || provesKey(read, fields) ? [] : [fields]\n",
+				original: "\t\treturn fields === undefined || provesKey(read, fields)\n",
 				replacement:
-					"\t\treturn fields === undefined ||\n\t\t\tread.keys.some((k) => k.fields.length === fields.length && k.fields.every((f) => fields.includes(f)))\n\t\t\t? []\n\t\t\t: [fields]\n",
+					"\t\treturn fields === undefined ||\n\t\t\tread.keys.some((k) => k.fields.length === fields.length && k.fields.every((f) => fields.includes(f)))\n",
 				why: "A stored relation's view takes a key wider than its proven one, (number, generation) of an aggregate by number, for a key of its own, which no law states and no UNIQUE evidences; the property fails."
 			},
 			{

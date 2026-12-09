@@ -3,11 +3,20 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { aimed, type Aimed, array, constant, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { KeyClasses, KeyFactors } from "#compiler/ir/keys.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 
 /** The columns a claim states and a reader holds. */
-const pool = ["a", "b", "c", "d", "e"] as const
+const [a, b, c, d, e] = [
+	statedFieldName("a"),
+	statedFieldName("b"),
+	statedFieldName("c"),
+	statedFieldName("d"),
+	statedFieldName("e")
+] as const
+
+const pool = [a, b, c, d, e] as const
 
 /** A non-empty run of drawn values, as the generator's size of at least one gives it. */
 const nonEmpty = <A>(values: ReadonlyArray<A>): Arr.NonEmptyReadonlyArray<A> => {
@@ -16,7 +25,7 @@ const nonEmpty = <A>(values: ReadonlyArray<A>): Arr.NonEmptyReadonlyArray<A> => 
 }
 
 /** One of the claim's classes: some of the pool's columns, the first the one the class is stated by. */
-const aClass: Gen<Arr.NonEmptyReadonlyArray<string>> = (source) =>
+const aClass: Gen<Arr.NonEmptyReadonlyArray<FieldName>> = (source) =>
 	nonEmpty(source.draw(subset(pool, { min: 1, max: 3 })))
 
 /** One minimal key of a choice: its classes. */
@@ -61,12 +70,12 @@ const leading =
  * a claim of one key none of whose columns are held; and one whose every column is held.
  */
 export const claimSpace: Aimed<ClaimCase, ClaimFeature> = aimed(cases, {
-	"a key kept only through another minimal key of its choice": leading([[["a"]], [["b"]]], ["b"]),
-	"a key kept only through another column of its class": leading([[["c", "d"]]], ["d"]),
-	"a claim held by none of its keys": constant({ choices: [[[["e"]]]], held: [] }),
+	"a key kept only through another minimal key of its choice": leading([[[a]], [[b]]], [b]),
+	"a key kept only through another column of its class": leading([[[c, d]]], [d]),
+	"a claim held by none of its keys": constant({ choices: [[[[e]]]], held: [] }),
 	"a claim kept whole": (source) => ({
-		choices: [[[["a", "b"]], [["c"]]]],
-		held: source.draw(int(0, 1)) === 0 ? pool : ["a", "b", "c"]
+		choices: [[[[a, b]], [[c]]]],
+		held: source.draw(int(0, 1)) === 0 ? pool : [a, b, c]
 	})
 })
 

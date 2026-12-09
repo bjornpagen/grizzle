@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { OpId } from "#compiler/ir/expr.ts"
 import type { OperandPremise, OperationProof } from "#compiler/ir/proof.ts"
@@ -53,7 +54,7 @@ const foldedRows = (
 	group: Group
 ): {
 	readonly source: Cell
-	readonly column: ReadonlyMap<string, string>
+	readonly column: ReadonlyMap<FieldName, FieldName>
 	readonly key: KeyGrounds
 } => {
 	const r = group.input.current
@@ -67,7 +68,7 @@ const foldedRows = (
 		"a fold over one unrestricted occurrence"
 	)
 	demand(occ.constants.length === 0, "a fold over every row of its source")
-	const column = new Map<string, string>()
+	const column = new Map<FieldName, FieldName>()
 	for (const b of occ.bindings) {
 		const name = b.var.name
 		demand(!column.has(name), "each variable bound once")
@@ -87,7 +88,7 @@ const foldedRows = (
 	return { source, column, key }
 }
 
-const countOf = (group: Group): string | undefined =>
+const countOf = (group: Group): FieldName | undefined =>
 	group.aggs.find((a) => a.fn === "count" && a.filter === undefined)?.name
 
 interface ShareResult {
@@ -234,7 +235,7 @@ const keyedShare = (cx: CatalogContext, cell: Cell, region: Region): ShareResult
 		}
 	}
 	/** Every key column joined to the input's same column. */
-	const partition: Array<string> = []
+	const partition: Array<FieldName> = []
 	for (const k of g.keys) {
 		const binding = required(
 			oc.bindings.find((y) => y.column === k),

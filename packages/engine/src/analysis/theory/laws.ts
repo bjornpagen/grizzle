@@ -74,6 +74,7 @@ import {
 } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, type Identity, identifierOf } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -890,11 +891,11 @@ export class LawSides {
 					}
 				})
 			}
-			return { column: field, value: typed.value, col }
+			return { column: col.name, value: typed.value, col }
 		}
 		const own = irLiteral(literal.value, this.type(literal.type, loc))
 		return typed.ok && outside === undefined && own.ok && canonicalEquals(own.value, typed.value)
-			? { column: field, value: typed.value, col }
+			? { column: col.name, value: typed.value, col }
 			: undefined
 	}
 
@@ -2573,7 +2574,7 @@ const domainViolation = (
 		kind: "Closed",
 		closed: name,
 		rows: [],
-		heading: [{ name: "value", type: base() }],
+		heading: [{ name: grizzleFieldName("value"), type: base() }],
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -2991,7 +2992,7 @@ const aggregateArms = (
 		aggregate === "count" || x === undefined
 			? countOverload()
 			: unwrap(unaryOverload(aggregate, x.type, loc))
-	const value: HeadingColumn = { name: "aggregate#", type: overload.result }
+	const value: HeadingColumn = { name: grizzleFieldName("aggregate#"), type: overload.result }
 	const grouped = b.group(facts, members.rel.fields, groupFields, [
 		{
 			column: value,
@@ -3025,7 +3026,7 @@ const aggregateArms = (
 	if (endValue === undefined) {
 		defect("an aggregate's owner side holds its key, then its end")
 	}
-	const end: HeadingColumn = { name: "end#", type: endValue.type }
+	const end: HeadingColumn = { name: grizzleFieldName("end#"), type: endValue.type }
 	const owners = b.project(ownerRows.rows, [
 		...met.map(
 			(m, j) =>
@@ -3075,8 +3076,8 @@ const pastCount = (
 		.map((v, j) =>
 			metColumn(meetType(v.type, defined(owners.values[j], slotGroup).type), `key#${j}`, `key#${j}`)
 		)
-	const i: HeadingColumn = { name: "index#", type: index.type }
-	const n: HeadingColumn = { name: "count#", type: count.type }
+	const i: HeadingColumn = { name: grizzleFieldName("index#"), type: index.type }
+	const n: HeadingColumn = { name: grizzleFieldName("count#"), type: count.type }
 	const left = b.project(members.rows, [
 		...met.map(
 			(m, j) => [m.left.name, b.as(defined(members.values[j], slotGroup), m.left.type)] as const

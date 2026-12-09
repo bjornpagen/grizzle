@@ -1,4 +1,5 @@
 import { nominal } from "#compiler/core/brand.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { JsonStrings } from "#compiler/core/json-strings.ts"
 import type { Cell, OutputText } from "#compiler/core/wire.ts"
 import type { Heading, HeadingColumn, NodeOf } from "#compiler/ir/rel.ts"
@@ -60,7 +61,7 @@ export const arrayElements = (text: string): ReadonlyArray<string> => {
  */
 type FusedSource =
 	| { readonly from: "element" }
-	| { readonly from: "parent"; readonly parent: string }
+	| { readonly from: "parent"; readonly parent: FieldName }
 
 export interface FusedColumn {
 	readonly column: HeadingColumn
@@ -106,8 +107,8 @@ export interface FusedLayout {
 export interface FusedAttachment {
 	/** The attachment it fuses, whose judged delivered type and correlation the reader reads. */
 	readonly attach: NodeOf<"Attach">
-	readonly name: string
-	readonly parentColumns: ReadonlyArray<string>
+	readonly name: FieldName
+	readonly parentColumns: ReadonlyArray<FieldName>
 	readonly layout: FusedLayout
 }
 

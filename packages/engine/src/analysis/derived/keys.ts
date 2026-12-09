@@ -1,6 +1,7 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { KeyFault } from "#compiler/core/causes.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { DeclaredKey } from "#compiler/ir/rel.ts"
 import { btreeKeyLayout } from "#compiler/schema/representability.ts"
@@ -13,7 +14,7 @@ export interface DerivedKeyLayout {
 
 /** A column of a derived relation's heading as a key's layout reads it: its name and its inferred field descriptor. */
 interface KeyColumn {
-	readonly name: string
+	readonly name: FieldName
 	readonly desc: FieldDesc
 }
 

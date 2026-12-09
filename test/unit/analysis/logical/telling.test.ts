@@ -19,6 +19,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { conservativeMeta, type Telling, unchosen } from "#compiler/ir/rel.ts"
 import { analyzeLogical, checkerEvidence, everyNode } from "#compiler/logical/annotate.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -34,7 +35,7 @@ type TellingFeature = `chosen ${Chosen}`
 const chosenGen: Gen<Chosen> = (s) => s.draw(element<Chosen>(["side", "fixed", "unchosen"]))
 
 const tellingOf = (c: Chosen): Telling =>
-	c === "unchosen" ? unchosen : { kind: "chosen", columns: [c] }
+	c === "unchosen" ? unchosen : { kind: "chosen", columns: [statedFieldName(c)] }
 
 /** The key the rule restated gives the union: its arms' id and the column chosen, `fixed` where none is. */
 const keyOf = (c: Chosen): string =>

@@ -3,6 +3,7 @@
 import { type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { keyFieldNames } from "#compiler/ir/law.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
@@ -88,8 +89,14 @@ const genSchema = (): GenSchema => {
 		}),
 		closed: [],
 		containments: [
-			{ from: { relation: "E", fields: ["from"] }, to: { relation: "V", fields: ["id"] } },
-			{ from: { relation: "E", fields: ["to"] }, to: { relation: "V", fields: ["id"] } }
+			{
+				from: { relation: "E", fields: [statedFieldName("from")] },
+				to: { relation: "V", fields: [statedFieldName("id")] }
+			},
+			{
+				from: { relation: "E", fields: [statedFieldName("to")] },
+				to: { relation: "V", fields: [statedFieldName("id")] }
+			}
 		]
 	}
 }

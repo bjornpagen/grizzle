@@ -1,4 +1,3 @@
-import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -17,6 +16,7 @@ import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { Borrow, BorrowFault, GroupRead, SweepFacts } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
+import { grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -89,7 +89,6 @@ import {
 } from "#compiler/lower/shapes/share/statements.ts"
 import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
-import { plainType } from "#compiler/scalar/native.ts"
 import type {
 	Cte,
 	Dml,
@@ -137,7 +136,6 @@ import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { noImmediate, type WriteImmediate } from "#compiler/runtime/write/flight.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
 import type { BorrowStep, FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.ts"
-import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
 import {
@@ -211,6 +209,7 @@ import {
 	resultHeading,
 	settledArtifact,
 	singleStatementSpec,
+	taggedHeading,
 	type WriteArtifact,
 	wholeText,
 	writeStatementSpec
@@ -918,10 +917,7 @@ export const placeFamily = (
 			sql: ridden.sql.text,
 			plan: ridden.sql.plan,
 			paramSlots: ridden.params,
-			heading: [
-				{ name: "tag", type: plainType("int4") },
-				...indices(ridden.width).map((i) => ({ name: `column ${i + 1}`, type: wildcardText }))
-			],
+			heading: taggedHeading(ridden.width),
 			role: "member"
 		}),
 		ridden.ast,
@@ -1301,7 +1297,7 @@ const filledAt = (frontend: RestatedFrontend, input: FilledInput): FilledAt => {
 	const columnsOf = (layout: {
 		readonly key: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 		readonly columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
-	}) => layoutColumns(layout).map((c) => ({ name: c.key, type: c.type }))
+	}) => layoutColumns(layout).map((c) => ({ name: grizzleFieldName(c.key), type: c.type }))
 	const rows = input.rows
 	switch (rows.kind) {
 		case "walked": {
@@ -1406,7 +1402,10 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 			const loc = SourceLoc(`context ${context} of role ${read.role.name}`, [])
 			const heading = Object.entries(
 				defined(desc, `the context ${context} of the write's role`).fields
-			).map(([name, d]) => ({ name, type: frontend.schema.fieldType(d, loc) }))
+			).map(([name, d]) => ({
+				name: statedFieldName(name),
+				type: frontend.schema.fieldType(d, loc)
+			}))
 			return isNonEmpty(heading) ? heading : defect(`the context ${context} of no field`)
 		},
 		/**

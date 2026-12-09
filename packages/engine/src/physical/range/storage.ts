@@ -1,4 +1,5 @@
 import { unwrap } from "#compiler/core/canonical.ts"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, identity } from "#compiler/core/identity.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -101,7 +102,7 @@ const endpointDomains = (endpoint: ScalarType): ReadonlyArray<PredicatedDomain> 
 
 /** The range a substituted endpoint node reads, which the lowering's scope resolves to the range value. */
 const rangeColumnNode = NodeId("range")
-const rangeField = "range"
+const rangeField = grizzleFieldName("range")
 
 /** The endpoint function of each bound. */
 const endpointFunctions = { lower: "lower(anyrange)", upper: "upper(anyrange)" } as const

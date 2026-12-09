@@ -2,6 +2,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { EvidenceCatalog, ExistenceConstraint } from "#compiler/ir/evidence.ts"
 import { type TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelDag } from "#compiler/ir/rel.ts"
@@ -49,7 +50,7 @@ const Referenced: SchemaDesc = {
 const referenced = ownedFixture(Referenced)
 
 /** The name of Account's primary key as ownership installs it. */
-export const accountKey = keyConstraintName(referenced.catalog, "Account", ["id"])
+export const accountKey = keyConstraintName(referenced.catalog, "Account", [statedFieldName("id")])
 
 /** The catalog of the installed ledger, with Account's key and the containment's foreign key. */
 export const installed = referenced.catalog

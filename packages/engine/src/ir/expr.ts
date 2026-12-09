@@ -13,6 +13,7 @@ import {
 import type { DecimalParts } from "#compiler/core/decimal.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
 import type { FunctionNullInput, FunctionVolatility } from "#compiler/core/function.ts"
 import type { IdentityValue } from "#compiler/core/identity.ts"
@@ -298,7 +299,7 @@ export type Volatility = "immutable" | "stable"
 
 export interface ColumnRef {
 	readonly node: NodeId
-	readonly name: string
+	readonly name: FieldName
 }
 
 /**
@@ -618,7 +619,7 @@ export type VariantOp =
 export type ExprSpec = ExprSpecOver<LiveArgs>
 
 /** A stored column's reference: the column `name` of `node` at `type`, its nullability its storage's. */
-export const storedColumn = (node: NodeId, name: string, type: ScalarType): ExprSpec => ({
+export const storedColumn = (node: NodeId, name: FieldName, type: ScalarType): ExprSpec => ({
 	kind: "column",
 	column: { node, name },
 	args: [],
@@ -1265,7 +1266,7 @@ export const columnReads = (roots: ReadonlyArray<ScalarExpr>): ReadonlyArray<Col
 	columnsAmong(exprClosure(roots))
 
 /** The fields the expression trees `roots` read of their row, by name, each once, in columnReads's order. */
-export const fieldReads = (roots: ReadonlyArray<ScalarExpr>): ReadonlyArray<string> => [
+export const fieldReads = (roots: ReadonlyArray<ScalarExpr>): ReadonlyArray<FieldName> => [
 	...new Set(columnReads(roots).map((c) => c.name))
 ]
 

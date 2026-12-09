@@ -412,7 +412,7 @@ export class Navigation {
 		const source = x.read.source
 		const keys = source.kind === "relation" ? (this.#keys.get(source.name) ?? []) : []
 		return this.#between(x.read, y.read).flatMap((c) => {
-			const paired = new Set(c.pairs.map((p) => p.from))
+			const paired = new Set<string>(c.pairs.map((p) => p.from))
 			return keys.some((key) => key.every((f) => x.bound.has(f) || paired.has(f)))
 				? [new Set(c.pairs.flatMap((p) => (x.keyed.has(p.from) ? [p.to] : [])))]
 				: []

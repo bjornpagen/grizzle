@@ -5,6 +5,7 @@ import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physic
 import type { PhysicalProps } from "#compiler/analysis/physical/props.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import {
 	type Certificate,
@@ -25,7 +26,7 @@ import { QuietCells } from "#compiler/lower/optimize/demand/quiet.ts"
  */
 export interface CellDemand {
 	readonly analysis: DemandAnalysis
-	readonly demanded: (cell: Cell) => ReadonlySet<string>
+	readonly demanded: (cell: Cell) => ReadonlySet<FieldName>
 	readonly liveVars: (cell: Cell) => ReadonlySet<VarDecl>
 }
 

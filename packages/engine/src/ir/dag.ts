@@ -14,6 +14,7 @@ import {
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type DigestDomain, digestCarrying } from "#compiler/core/fingerprint.ts"
 import {
 	allocatedKinds,
@@ -333,7 +334,7 @@ export const deliverySpine = (root: RelNode): DeliverySpine => {
 }
 
 /** Columns of other nodes, by the label of the node they belong to. */
-export type OuterRefs = ReadonlyMap<NodeId, ReadonlySet<string>>
+export type OuterRefs = ReadonlyMap<NodeId, ReadonlySet<FieldName>>
 
 export interface NodeScope {
 	/** The columns of nodes outside the node's own scope that its evaluation reads. */
@@ -409,7 +410,7 @@ const refsOf = (exprs: ReadonlyArray<ScalarExpr>, bound: (id: NodeId) => boolean
 	if (exprs.length === 0) {
 		return noRefs
 	}
-	const out = new Map<NodeId, Set<string>>()
+	const out = new Map<NodeId, Set<FieldName>>()
 	for (const e of exprClosure(exprs)) {
 		if (e.kind !== "column" || bound(e.column.node)) {
 			continue
@@ -491,11 +492,11 @@ const scopeOf = (
 	) {
 		return only.scope
 	}
-	const outer = new Map<NodeId, Set<string>>()
+	const outer = new Map<NodeId, Set<FieldName>>()
 	const add = (from: OuterRefs, rows: ReadonlyArray<NodeId>): void => {
 		for (const [id, columns] of from) {
 			if (!binds(rows, id)) {
-				const held = outer.getOrInsertComputed(id, () => new Set<string>())
+				const held = outer.getOrInsertComputed(id, () => new Set<FieldName>())
 				for (const column of columns) {
 					held.add(column)
 				}

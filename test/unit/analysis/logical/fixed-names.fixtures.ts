@@ -4,6 +4,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type DefinedOp, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
@@ -44,12 +45,15 @@ const filteredRegion = (
 	conjuncts: (t: Terms) => NonEmptyReadonlyArray<ScalarExpr>
 ): ValidDag => {
 	const b = new DagBuilder(makeIdSupply())
-	const heading: Heading = Arr.map(columns, (name) => ({ name, type: int8Type }))
+	const heading: Heading = Arr.map(columns, (name) => ({
+		name: statedFieldName(name),
+		type: int8Type
+	}))
 	const base = b.node({
 		kind: "Base",
 		relation: "R",
 		occurrence: b.ids.occurrence(),
-		primaryKey: [columns[0]],
+		primaryKey: [statedFieldName(columns[0])],
 		keys: [],
 		relationKind: "relation",
 		generated: [],
@@ -60,7 +64,11 @@ const filteredRegion = (
 		loc: undefined,
 		meta: conservativeMeta
 	})
-	const vars = Arr.map(columns, (name): VarDecl => ({ id: b.ids.var(), name, type: int8Type }))
+	const vars = Arr.map(columns, (name): VarDecl => ({
+		id: b.ids.var(),
+		name: statedFieldName(name),
+		type: int8Type
+	}))
 	const region = b.node({
 		kind: "MatchRegion",
 		scope: b.ids.scope(),
@@ -82,7 +90,7 @@ const filteredRegion = (
 	const op = (fn: DefinedOp, args: ReadonlyArray<ScalarExpr>): ScalarExpr =>
 		b.expr({ kind: "op", op: fn, args, type: boolType, nonNull: "strict", volatility: "immutable" })
 	const terms: Terms = {
-		column: (name) => b.expr(storedColumn(region.id, name, int8Type)),
+		column: (name) => b.expr(storedColumn(region.id, statedFieldName(name), int8Type)),
 		literal: (value) =>
 			b.expr({
 				kind: "literal",

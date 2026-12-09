@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import type { NodeOf, RelDag, RelNode } from "#compiler/ir/rel.ts"
@@ -155,7 +156,7 @@ export const readBackOf = (binder: Binder, form: Form) =>
  */
 const unplaceable = (
 	region: NodeOf<"MatchRegion">,
-	outer: (source: RelNode) => ReadonlyMap<NodeId, ReadonlySet<string>>
+	outer: (source: RelNode) => ReadonlyMap<NodeId, ReadonlySet<FieldName>>
 ): string | undefined => {
 	const valued = new Set(Arr.map(region.correlated, (c) => c.var.name))
 	const placed = new Set<NodeId>()

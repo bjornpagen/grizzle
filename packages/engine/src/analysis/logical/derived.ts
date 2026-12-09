@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { type KeyProof, keyWith } from "#compiler/ir/keys.ts"
 import { type HeadingColumn, type RelNode, unionArms } from "#compiler/ir/rel.ts"
 
@@ -54,7 +55,7 @@ export const inheritedKeys = <C extends HeadingColumn>(
 	definition: RelNode,
 	heading: NonEmptyReadonlyArray<C>,
 	proved: ReadonlyArray<KeyProof>,
-	prove: (columns: ReadonlyArray<string>) => KeyProof | undefined,
+	prove: (columns: ReadonlyArray<FieldName>) => KeyProof | undefined,
 	representable: (column: C) => boolean
 ): ReadonlyArray<InheritedKey<C>> => {
 	const carried = keyCarried(definition)
@@ -99,10 +100,10 @@ export const inheritedKeys = <C extends HeadingColumn>(
 }
 
 /** Each node's key-carried columns (keyCarried), for as long as the node lives. */
-const carriedOf = new WeakMap<RelNode, ReadonlySet<string>>()
+const carriedOf = new WeakMap<RelNode, ReadonlySet<FieldName>>()
 
 /** No column. */
-const none: ReadonlySet<string> = new Set()
+const none: ReadonlySet<FieldName> = new Set()
 
 /**
  * The columns of `node`'s heading its rows carry from a declared key of a relation it reads: a stored relation's
@@ -113,15 +114,15 @@ const none: ReadonlySet<string> = new Set()
  * carries. Every other column, a computed value, a value column of a source, an aggregate, carries none: a set the
  * statement holds, a call's rows, a window's, a recursion's and a produced fact's columns among them.
  */
-export const keyCarried = (node: RelNode): ReadonlySet<string> => {
+export const keyCarried = (node: RelNode): ReadonlySet<FieldName> => {
 	const known = carriedOf.get(node)
 	if (known !== undefined) {
 		return known
 	}
 	const own = new Set(node.heading.map((c) => c.name))
-	const kept = (input: RelNode): ReadonlySet<string> =>
+	const kept = (input: RelNode): ReadonlySet<FieldName> =>
 		new Set([...keyCarried(input)].filter((c) => own.has(c)))
-	const carried = ((): ReadonlySet<string> => {
+	const carried = ((): ReadonlySet<FieldName> => {
 		switch (node.kind) {
 			case "Base":
 				return new Set(

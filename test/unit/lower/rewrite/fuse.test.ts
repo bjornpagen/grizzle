@@ -107,7 +107,10 @@ export const theCompleteBoundTupleSurvivesFusionAFoldOverAnImportedStageKeepsIts
 						)
 						contains(rulesOf(ran.certificates), "R01.fusion")
 						const g = nodesByLabel(ran.query.dag).get(group.id)
-						assert.deepEqual(g?.kind === "Group" ? g.bound.columns : [], columns)
+						assert.deepEqual<ReadonlyArray<string>>(
+							g?.kind === "Group" ? g.bound.columns : [],
+							columns
+						)
 					}),
 			oracle: {
 				kind: "specification",

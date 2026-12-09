@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta, type NodeOf } from "#compiler/ir/rel.ts"
 import type { ChainStep } from "#compiler/lower/optimize/cte-policy/index.ts"
@@ -45,7 +46,7 @@ const factsOf = (rows: ReadonlyArray<ReadonlyArray<number>>) =>
 /** The case's region, as the normalized DAG states it. */
 export const regionOf = (c: Case): NodeOf<"MatchRegion"> => {
 	const q = new Q()
-	const column = (name: string) => ({ name, type: int4Type })
+	const column = (name: string) => ({ name: statedFieldName(name), type: int4Type })
 	const lead = q.base(
 		{ name: "R0", heading: [column("p0"), column("k"), column("p1")], primaryKey: c.key },
 		conservativeMeta
@@ -63,8 +64,8 @@ export const regionOf = (c: Case): NodeOf<"MatchRegion"> => {
 		pool,
 		{
 			keys: [
-				{ column: "p0", dir: "asc" },
-				{ column: "p1", dir: "asc" }
+				{ column: statedFieldName("p0"), dir: "asc" },
+				{ column: statedFieldName("p1"), dir: "asc" }
 			]
 		},
 		{ kind: "literal", k: 1n },

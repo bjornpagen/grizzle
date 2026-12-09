@@ -27,6 +27,7 @@ import {
 	malformedDescription,
 	undeclaredRelation
 } from "#compiler/core/errors.ts"
+import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { type IdentityDigest, schemaFingerprint } from "#compiler/core/fingerprint.ts"
 import {
 	admitSchemaName,
@@ -533,7 +534,7 @@ export interface SealedUnit extends UnitParts {
 export interface UnitMember {
 	readonly unit: string
 	readonly relation: string
-	readonly fields: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<FieldName>
 }
 
 /**
@@ -544,11 +545,11 @@ export interface UnitMember {
 const leadingFields = (
 	relation: OwnedRelation,
 	heading: NonEmptyReadonlyArray<UnitFieldDesc>
-): NonEmptyReadonlyArray<string> | undefined => {
+): NonEmptyReadonlyArray<FieldName> | undefined => {
 	switch (relation.kind) {
 		case "relation":
 			return leadsWithHeading(heading, relation.desc.primaryKey, (f) => relation.fields[f]?.desc)
-				? mapNonEmpty(heading, (f) => f.field)
+				? mapNonEmpty(heading, (f) => statedFieldName(f.field))
 				: undefined
 		case "closed":
 		case "closedRelation":
@@ -1215,7 +1216,7 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 	keys: KeyLedger,
 	name: string,
 	r: RelationDesc & { readonly kind: "relation" },
-	keyFields: DeclaredKey,
+	keyFields: NonEmptyReadonlyArray<string>,
 	role: { readonly primary: Primary; readonly named: Identity<Named> },
 	loc: SourceLoc
 ): OwnedKeyOf<Primary, Named> => {
@@ -1249,7 +1250,7 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 		})
 	}
 	return {
-		fields: keyFields,
+		fields: mapNonEmpty(keyFields, statedFieldName),
 		primary: role.primary,
 		named: role.named,
 		constraint: identifierOf(role.named),
