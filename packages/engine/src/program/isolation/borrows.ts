@@ -35,7 +35,7 @@ import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
-	type ChangeLogin,
+	type ChangeLoginInput,
 	type KeptMembers,
 	noneKept,
 	type Variants,
@@ -57,7 +57,7 @@ import type { LockProof } from "#compiler/write/program/compile.ts"
  */
 export const installationWrites = <S extends ParamSource>(
 	artifacts: SchemaArtifacts,
-	logins: ReadonlyArray<ChangeLogin<S>>
+	logins: ReadonlyArray<ChangeLoginInput<S>>
 ): Result.Result<ReadonlyArray<InstalledWrite>, CompileError> => {
 	const writes = new Map<string, Set<TablePrivilege>>()
 	/** Each relation's writers by direct SQL: the roles none of whose programs is a ChangeSet, by name. */
@@ -70,13 +70,8 @@ export const installationWrites = <S extends ParamSource>(
 				return checked
 			}
 			const parsed = login.roles.find((r) => r.desc.name === role.owned.name)
-			const running = parsed === undefined ? Result.ok([]) : programsOn(parsed, login.workload)
-			if (!running.ok) {
-				return running
-			}
-			const changes = running.value.flatMap((p) =>
-				p.kind === "changeSet" ? [p.desc.changeSet] : []
-			)
+			const running = parsed === undefined ? [] : programsOn(parsed, login.workload)
+			const changes = running.flatMap((p) => (p.kind === "changeSet" ? [p.desc.changeSet] : []))
 			for (const change of changes) {
 				served.member(change)
 			}

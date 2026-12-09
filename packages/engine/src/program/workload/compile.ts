@@ -1,5 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
@@ -53,7 +53,7 @@ import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import type { CheckedRead } from "#compiler/program/compile.ts"
-import type { ParsedRole, SchemaInput } from "#compiler/program/input.ts"
+import type { ParsedRole, SchemaInput, WorkloadSchema } from "#compiler/program/input.ts"
 import {
 	installationWrites,
 	installedBorrows,
@@ -66,9 +66,11 @@ import {
 } from "#compiler/program/isolation/certification.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
-	type ChangeLogin,
+	type ChangeLoginInput,
 	type ChangeRefused,
 	changeRefusedText,
+	compilingLogin,
+	type RoleViews,
 	servableChanges,
 	type ServableEntry,
 	type ServableRole,
@@ -88,10 +90,11 @@ import {
 	RoleReaders,
 	type RoleReads
 } from "#compiler/program/workload/reads.ts"
-import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
-import { workloadState } from "#compiler/program/workload/value.ts"
+import { loginRole, programsOn, runsOn } from "#compiler/program/workload/roles.ts"
+import { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { inlineWorlds } from "#compiler/program/workload/world.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
+import { isLevelOf } from "#compiler/schema/levels.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -105,12 +108,26 @@ interface WorkloadOptions {
 }
 
 /**
+ * A workload as its plan reads it: one workload(...) built, parsed where its login admitted it (value.ts
+ * ParsedWorkload), or a WorkloadDesc over the schema the plan names, which carries no program value, so it runs on no
+ * role's reader (workloadReader). A value enters by plannedWorkload, once.
+ */
+export type PlannedWorkload =
+	| { readonly kind: "parsed"; readonly workload: ParsedWorkload }
+	| { readonly kind: "described"; readonly desc: WorkloadDesc }
+
+/** A login's admitted workloads as its plan reads them (PlannedWorkload `parsed`). */
+export const parsedWorkloads = (
+	workloads: ReadonlyArray<ParsedWorkload>
+): ReadonlyArray<PlannedWorkload> => workloads.map((workload) => ({ kind: "parsed", workload }))
+
+/**
  * One login's workloads, as the migration generator and the layer plan them: the login's name and its workloads,
- * each a workload value (program/workload/value.ts) or a WorkloadDesc over the schema the caller names.
+ * each parsed (PlannedWorkload).
  */
 export interface LoginWorkloads {
 	readonly login: string
-	readonly workloads: ReadonlyArray<unknown>
+	readonly workloads: ReadonlyArray<PlannedWorkload>
 }
 
 /**
@@ -125,7 +142,7 @@ export interface LoginWorkloads {
 export interface ServedLoginWorkloads {
 	readonly login: OwnedLogin
 	readonly roles: ReadonlyArray<ParsedRole>
-	readonly workloads: ReadonlyArray<unknown>
+	readonly workloads: ReadonlyArray<ParsedWorkload>
 	readonly artifacts: SchemaArtifacts
 }
 
@@ -384,17 +401,19 @@ interface WorkloadReader {
  * CheckedSchema roleOver). None where no such role runs it, or its reader is refused: the plan checks its reads over the base.
  */
 const workloadReader = (
-	input: unknown,
-	over: SchemaInput,
+	input: PlannedWorkload,
 	readers: ReadonlyArray<LoginReader>,
 	schema: CheckedSchema
 ): WorkloadReader | undefined => {
+	if (input.kind === "described") {
+		return undefined
+	}
+	const { workload } = input
 	for (const reader of readers) {
-		if (over.kind !== "role" && !reader.owned.full) {
+		if (workload.schema.kind !== "role" && !reader.owned.full) {
 			continue
 		}
-		const running = programsOn(reader.input, [input])
-		if (!running.ok || running.value.length === 0) {
+		if (!runsOn(reader.input, workload) || workload.programs.length === 0) {
 			continue
 		}
 		const world = schema.roleOver(readerRole(reader.owned))
@@ -576,15 +595,11 @@ const servedWorldViews = (
  */
 const servedPrograms = (
 	login: string,
-	workloads: ReadonlyArray<unknown>,
+	workloads: ReadonlyArray<ParsedWorkload>,
 	plans: ReadonlyArray<readonly [string, ReadonlyArray<ReadPlan<AccessIndexRequest>>]>
 ): ReadonlyArray<ServedProgram> => {
 	/** Each program of the login's workloads by its name, with its Description (WorkloadProgram `desc`). */
-	const descs = new Map(
-		workloads.flatMap((w) =>
-			(workloadState(w)?.programs ?? []).map((p) => [p.name, p.desc] as const)
-		)
-	)
+	const descs = new Map(workloads.flatMap((w) => w.programs.map((p) => [p.name, p.desc] as const)))
 	const byProgram = new Map<string, Array<ReadPlan<AccessIndexRequest>>>()
 	for (const [program, of] of plans) {
 		appendAll(
@@ -603,25 +618,26 @@ const servedPrograms = (
 }
 
 /**
- * A workload input: a workload value, or a WorkloadDesc with the schema it belongs to. A Description carries no content
- * of its schema, only the name it was recorded under, which the schema the caller names must have.
+ * A workload a plan is given, parsed once (PlannedWorkload): a workload value workload(...) built, or a WorkloadDesc
+ * with the schema it belongs to, the caller's value read once at the builder's boundary before it is decoded. A
+ * Description carries no content of its schema, only the name it was recorded under, which the schema the caller names
+ * must have.
  */
-const workloadInput = (
+export const plannedWorkload = (
 	input: unknown,
 	schema: SchemaInput
-): Result.Result<{ readonly schema: SchemaInput; readonly desc: WorkloadDesc }, CompileError> => {
-	const state = workloadState(input)
-	if (state !== undefined) {
-		return Result.ok({ schema: state.schema, desc: state.desc })
+): Result.Result<PlannedWorkload, CompileError> => {
+	const workload = parseWorkload(input)
+	if (workload !== undefined) {
+		return Result.ok({ kind: "parsed", workload })
 	}
-	/** A workload Description is the caller's value, read once at the builder's boundary before it is decoded. */
 	const read = catchCompileError(() => hostArguments("compileWorkload", [input]))
 	if (!read.ok) {
 		return Result.err(read.error)
 	}
 	return Result.flatMap(decodeDesc("workload", input), (desc) =>
 		baseName(schema) === desc.schema
-			? Result.ok({ schema, desc })
+			? Result.ok({ kind: "described", desc })
 			: Result.err(
 					malformedDescription(
 						SourceLoc("compileWorkload", []),
@@ -632,6 +648,36 @@ const workloadInput = (
 }
 
 /**
+ * The schema a planned workload's programs are planned over, with its Description: a parsed workload's own, held to a
+ * level of `schema`, the plan's, by content (schema/levels.ts isLevelOf), a role's base among them; a described one's,
+ * `schema` itself, whose name its Description records (plannedWorkload).
+ */
+const workloadInput = (
+	input: PlannedWorkload,
+	schema: SchemaInput
+): Result.Result<{ readonly schema: SchemaInput; readonly desc: WorkloadDesc }, CompileError> => {
+	switch (input.kind) {
+		case "described":
+			return Result.ok({ schema, desc: input.desc })
+		case "parsed": {
+			const over = input.workload.schema
+			return schema.kind !== "role" && isLevelOf(workloadContent(over), schema.content)
+				? Result.ok({ schema: over, desc: input.workload.desc })
+				: Result.err(
+						malformedDescription(
+							SourceLoc("compileWorkload", []),
+							`a workload over a level of the schema ${baseName(schema)}, not over ${over.desc.name}`
+						)
+					)
+		}
+	}
+}
+
+/** The content of what a workload is over: a schema's own, a role's base's. */
+const workloadContent = (over: WorkloadSchema) =>
+	over.kind === "role" ? over.level.base : over.content
+
+/**
  * Why a workload plan refused: one program of a workload, the checker's or its plan's refusal of it, with the workload
  * value it is a member of and its name there, which a login's compile places at the program on a role the workload runs
  * on (adapter/served/compile.ts planRefusal); or the plan itself (a value no workload(...) built, a workload's reads, a
@@ -640,7 +686,7 @@ const workloadInput = (
 export type WorkloadPlanRefused =
 	| {
 			readonly kind: "program"
-			readonly workload: unknown
+			readonly workload: PlannedWorkload
 			readonly program: string
 			readonly error: CompileError
 	  }
@@ -704,7 +750,7 @@ const loginPlans = (
  */
 const workloadPlans = (
 	login: PlannedLoginWorkloads,
-	input: unknown,
+	input: PlannedWorkload,
 	schema: SchemaInput,
 	keep: PlanKeep
 ): Result.Result<ReadonlyArray<readonly [string, ProgramPlan]>, WorkloadPlanRefused> => {
@@ -717,7 +763,7 @@ const workloadPlans = (
 	if (!reads.ok) {
 		return Result.err(planRefused(reads.error))
 	}
-	const reader = workloadReader(input, workload.value.schema, login.readers, artifacts.checked)
+	const reader = workloadReader(input, login.readers, artifacts.checked)
 	const programs: Array<readonly [string, ProgramPlan]> = []
 	for (const [name, program] of Object.entries(workload.value.desc.programs)) {
 		const planned = Result.mapError(
@@ -818,12 +864,12 @@ const programFootprint = (
  * program the checker refuses is refused as the plan refuses it (WorkloadPlanRefused).
  */
 export const loginFootprints = (
-	workloads: ReadonlyArray<unknown>,
+	workloads: ReadonlyArray<ParsedWorkload>,
 	schema: SchemaInput,
 	artifacts: SchemaArtifacts
 ): Result.Result<ProgramFootprints, WorkloadPlanRefused> => {
 	const footprints = new Map<string, Footprint>()
-	for (const input of workloads) {
+	for (const input of parsedWorkloads(workloads)) {
 		const workload = workloadInput(input, schema)
 		if (!workload.ok) {
 			return Result.err(planRefused(workload.error))
@@ -944,7 +990,7 @@ export const planWorkload = (
 		workloadPlanned(
 			logins.map(({ login, roles, workloads, artifacts }) => ({
 				login: login.name,
-				workloads,
+				workloads: parsedWorkloads(workloads),
 				artifacts,
 				readers: roles.map((input) => ({ input, owned: loginRole(input, login) }))
 			})),
@@ -1029,9 +1075,15 @@ const loginViewTypes = (
 	return Result.ok(types)
 }
 
-/** A login of the installation as generate compiles it (ChangeLogin), by its name. */
-export interface WorkloadLogin<S extends ParamSource = ParamSource> extends ChangeLogin<S> {
+/**
+ * A login of the installation as generate compiles it, by its name: what its change members compile from
+ * (ChangeLoginInput), and the view of each of its roles over its artifacts (RoleViews). Its roles' bases, and the
+ * front ends they take from its plan (planned.ts PlannedFrontends take), are made where its change members compile and
+ * die once they have (servedChanges), so none lives on through its certification and its reads' compile.
+ */
+export interface WorkloadLogin<S extends ParamSource = ParamSource> extends ChangeLoginInput<S> {
 	readonly name: string
+	readonly views: RoleViews<S>
 }
 
 /**
@@ -1133,18 +1185,12 @@ const definitionsOf =
  * write's of one of its holders among them, and calls only immutable functions (analysis/derived/storage.ts), which
  * read no data, so a relation the installation moves between stored and live never moves a grant.
  */
-const servedCalls = (
-	logins: ReadonlyArray<WorkloadLogin>
-): Result.Result<ReadonlyArray<RoleCall>, ServedWorkloadRefused> => {
+const servedCalls = (logins: ReadonlyArray<WorkloadLogin>): ReadonlyArray<RoleCall> => {
 	const out: Array<RoleCall> = []
 	for (const login of logins) {
 		for (const role of login.roles) {
-			const running = programsOn(role, login.workload)
-			if (!running.ok) {
-				return Result.err({ kind: "workload", error: running.error })
-			}
 			const functions = callsThrough(
-				running.value.map((p) => p.desc),
+				programsOn(role, login.workload).map((p) => p.desc),
 				definitionsOf(loginRole(role, login.named.owned))
 			)
 			for (const fn of [...functions].toSorted(compareStrings)) {
@@ -1152,7 +1198,7 @@ const servedCalls = (
 			}
 		}
 	}
-	return Result.ok(out)
+	return out
 }
 
 /** The plan of the logins refused: the certification of their writes, or a login's change compile. */
@@ -1173,6 +1219,62 @@ const servedRefusals = <A>(
 			? refused.error.message
 			: `login ${refused.login}, ${changeRefusedText(refused.refused)}`
 	]
+}
+
+/**
+ * Every login's change members compiled as servedWorkload proves them (program/isolation/borrows.ts regroupedChanges):
+ * each login's roles' bases made once for both of its passes (change.ts compilingLogin) over its views, and dropped
+ * when the regrouping answers, with every front end they took from the plan (planned.ts PlannedFrontends take), so
+ * what lives on past it is the servable roles alone (change.ts ServableRole). Each login's change compile is a phase
+ * reported to `phases` (`loginChanges`), its defect kept in `log` at its login.
+ */
+const servedChanges = <S extends ParamSource>(
+	writes: ReadonlyArray<InstalledWrite>,
+	logins: ReadonlyArray<WorkloadLogin<S>>,
+	options: WorkloadOptions,
+	phases: Phases,
+	log: DefectLog
+): Result.Result<
+	{
+		readonly changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
+		readonly writes: ReadonlyArray<InstalledWrite>
+	},
+	ServedWorkloadRefused
+> => {
+	const compiling = logins.map((login) => ({
+		name: login.name,
+		login: compilingLogin(login, login.views)
+	}))
+	return regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
+		writes,
+		(w) => installedBorrows(options.artifacts, w),
+		(
+			installation,
+			kept
+		): Result.Result<
+			ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
+			ServedWorkloadRefused
+		> => {
+			const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
+			for (const { name, login } of compiling) {
+				const roles = log.kept(`login ${name}`, () =>
+					phased(phases, { name: "loginChanges", of: [name] }, () =>
+						servableChanges(login, installation, phases, (role, program) =>
+							kept(name, role, program)
+						)
+					)
+				)
+				if (!roles.ok) {
+					continue
+				}
+				if (!roles.value.ok) {
+					return Result.err({ kind: "login", login: name, refused: roles.value.error })
+				}
+				each.set(name, roles.value.value)
+			}
+			return Result.ok(each)
+		}
+	)
 }
 
 /**
@@ -1201,44 +1303,12 @@ export const servedWorkload = <S extends ParamSource>(
 		return Result.err({ kind: "workload", error: writes.error })
 	}
 	return defectsKept((log): Result.Result<ServedWorkloadPlan<S>, ServedWorkloadRefused> => {
-		const compiled = regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
-			writes.value,
-			(w) => installedBorrows(options.artifacts, w),
-			(
-				installation,
-				kept
-			): Result.Result<
-				ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
-				ServedWorkloadRefused
-			> => {
-				const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
-				for (const login of logins) {
-					const roles = log.kept(`login ${login.name}`, () =>
-						phased(phases, { name: "loginChanges", of: [login.name] }, () =>
-							servableChanges(login, installation, phases, (role, program) =>
-								kept(login.name, role, program)
-							)
-						)
-					)
-					if (!roles.ok) {
-						continue
-					}
-					if (!roles.value.ok) {
-						return Result.err({ kind: "login", login: login.name, refused: roles.value.error })
-					}
-					each.set(login.name, roles.value.value)
-				}
-				return Result.ok(each)
-			}
-		)
+		const compiled = servedChanges(writes.value, logins, options, phases, log)
 		if (!compiled.ok) {
 			return compiled
 		}
 		const changes = compiled.value.changes
 		const calls = servedCalls(logins)
-		if (!calls.ok) {
-			return calls
-		}
 		const certified = phased(phases, { name: "certification", of: [] }, () =>
 			certification(options.artifacts.laws, changes)
 		)
@@ -1294,7 +1364,7 @@ export const servedWorkload = <S extends ParamSource>(
 			borrows: members,
 			writes: compiled.value.writes,
 			carriers: servedCarriers(served),
-			calls: calls.value,
+			calls,
 			programs,
 			worldViews: servedWorldViews(served, programs)
 		})

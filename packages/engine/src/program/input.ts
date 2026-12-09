@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { CompileError, malformedDescription, type RoleAccess } from "#compiler/core/errors.ts"
@@ -10,7 +11,8 @@ import {
 	type SchemaDesc
 } from "#compiler/ir/desc.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
-import { publicDesc, queryState } from "#compiler/query/build/state.ts"
+import type { OrderedValue, QueryValue } from "#compiler/query/build/query.ts"
+import { publicDesc, type QueryState, queryState } from "#compiler/query/build/state.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import { unheldOf } from "#compiler/schema/level.ts"
 import {
@@ -86,14 +88,7 @@ export const parseSchemaInput = (value: unknown): Result.Result<SchemaInput, Com
 	}
 	const built = ownedEntry(value, "schema")
 	if (built !== undefined) {
-		return Result.ok(
-			Object.freeze<SchemaInput>({
-				kind: "built",
-				value: built.value,
-				desc: built.desc,
-				content: built.content
-			})
-		)
+		return Result.ok(builtSchemaOf(built))
 	}
 	return Result.flatMap(
 		catchCompileError(() => hostArguments("schema", [value])),
@@ -190,19 +185,40 @@ export const parseBuiltSchema = (
 	loc: SourceLoc
 ): Result.Result<BuiltSchema, CompileError> => {
 	const entry = ownedEntry(value, "schema")
-	if (entry === undefined) {
-		return Result.err(
-			malformedDescription(loc, "a schema built by schema(...) or schema.extend(...)")
-		)
+	return entry === undefined
+		? Result.err(malformedDescription(loc, "a schema built by schema(...) or schema.extend(...)"))
+		: Result.ok(builtSchemaOf(entry))
+}
+
+/** A schema value's owned entry as the built schema it parses to. */
+const builtSchemaOf = (entry: {
+	readonly value: object
+	readonly desc: SchemaDesc
+	readonly content: BuiltSchemaContent
+}): BuiltSchema =>
+	Object.freeze({ kind: "built", value: entry.value, desc: entry.desc, content: entry.content })
+
+/** What a workload is over: a schema schema(...) or schema.extend built, or a role role(...) built. */
+export type WorkloadSchema = BuiltSchema | ParsedRole
+
+/**
+ * The schema or role a workload value is over, parsed once (WorkloadSchema), or the refusal at `loc` of any other value:
+ * an Owned, a bare SchemaDesc or a fragment among them.
+ */
+export const parseWorkloadSchema = (
+	value: unknown,
+	loc: SourceLoc
+): Result.Result<WorkloadSchema, CompileError> => {
+	const role = ownedEntry(value, "role")
+	if (role !== undefined) {
+		return Result.ok(builtRole(role))
 	}
-	return Result.ok(
-		Object.freeze<BuiltSchema>({
-			kind: "built",
-			value: entry.value,
-			desc: entry.desc,
-			content: entry.content
-		})
-	)
+	const entry = ownedEntry(value, "schema")
+	return entry === undefined
+		? Result.err(
+				malformedDescription(loc, "a schema built by schema(...), schema.extend(...) or role(...)")
+			)
+		: Result.ok(builtSchemaOf(entry))
 }
 
 /**
@@ -246,6 +262,13 @@ const levelOf = (carried: Over, named: SchemaInput): Level => {
 		? level
 		: outside({ kind: "wholeBase", base: named.desc.base.name })
 }
+
+/**
+ * Whether a value built over `carried` compiles against `named` (levelOf `level`): what a login's compile reads to
+ * place a workload's programs on the roles they run on, which mints no refusal for a role they do not.
+ */
+export const isLevelFor = (carried: Over, named: SchemaInput): boolean =>
+	levelOf(carried, named).kind === "level"
 
 /**
  * The schema a value built over the schema or fragment `carried` describes compiles against when the caller names
@@ -292,6 +315,28 @@ export type QueryInput =
 	| { readonly kind: "built"; readonly desc: QueryDesc; readonly schema: Over }
 	| { readonly kind: "described"; readonly desc: QueryDesc }
 
+/** A query or ordered value the builder made, parsed (QueryInput `built`). */
+export type BuiltQuery = Extract<QueryInput, { readonly kind: "built" }>
+
+/** The parse of a query state the builder recorded: its Description, refused while it spells a pending parent
+ * variable, and the schema it was built over, parsed. */
+const builtOf = (built: QueryState): Result.Result<BuiltQuery, CompileError> =>
+	Result.flatMap(
+		catchCompileError(() => publicDesc(built, "query")),
+		(desc) =>
+			Result.map(parseOver(built.schema.over.value), (schema): BuiltQuery => ({
+				kind: "built",
+				desc,
+				schema
+			}))
+	)
+
+/** The parse of a query or ordered value the builder made (BuiltQuery), its Description's refusal at its parse. */
+export const parseBuiltQuery = (
+	query: QueryValue | OrderedValue
+): Result.Result<BuiltQuery, CompileError> =>
+	builtOf(defined(queryState(query), "the state of a query value the builder made"))
+
 /**
  * The parse of a caller's query value, the one door from `unknown`: the Description of a query or ordered value with
  * the schema it was built over, or a QueryDesc given directly. A value the builder did not make is the caller's, read
@@ -301,15 +346,7 @@ export type QueryInput =
 export const queryInput = (query: unknown): Result.Result<QueryInput, CompileError> => {
 	const built = queryState(query)
 	if (built !== undefined) {
-		return Result.flatMap(
-			catchCompileError(() => publicDesc(built, "query")),
-			(desc) =>
-				Result.map(parseOver(built.schema.over.value), (schema): QueryInput => ({
-					kind: "built",
-					desc,
-					schema
-				}))
-		)
+		return builtOf(built)
 	}
 	return Result.flatMap(
 		catchCompileError(() => hostArguments("compile", [query])),

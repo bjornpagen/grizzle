@@ -55,7 +55,7 @@ import {
 import { phasedEffect } from "#cli/phases.ts"
 import { rosterRenames } from "#cli/renames.ts"
 import { nextTimestamp } from "#cli/timestamp.ts"
-import { compilingLogin, RoleViews, type ServableRole } from "#compiler/plan/change.ts"
+import { RoleViews, type ServableRole } from "#compiler/plan/change.ts"
 import {
 	type Codebook,
 	type CompileError,
@@ -546,17 +546,13 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 					workload,
 					Arr.map(loginsNamed, ({ login: l, named, artifacts }) => ({
 						name: l.owned.name,
-						...compilingLogin(
-							{
-								roles: l.login.roles,
-								workload: l.login.workload,
-								named,
-								artifacts,
-								clock: transactionClock,
-								planned: frontends
-							},
-							new RoleViews(artifacts)
-						)
+						roles: l.login.roles,
+						workload: l.login.workload,
+						named,
+						artifacts,
+						clock: transactionClock,
+						planned: frontends,
+						views: new RoleViews(artifacts)
 					})),
 					options,
 					phases
@@ -698,12 +694,10 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
 	/** The closed imports of each login's programs, with the level its base is (engine schema/reach.ts
 	 * servedImportsOf), which the installation stores where admission stores them. */
-	const served = yield* Effect.forEach(logins, (l) =>
-		Effect.mapBoth(workloadReach(l), {
-			onFailure: (refused) => refusedAt("workload")(refused.error),
-			onSuccess: (reach): ServedLevel => ({ content: l.login.base.content, served: reach.served })
-		})
-	)
+	const served = Arr.map(logins, (l): ServedLevel => ({
+		content: l.login.base.content,
+		served: workloadReach(l).served
+	}))
 	const basis = yield* Effect.mapError(
 		fromEngine(
 			phased(phases, { name: "basis", of: [] }, () =>

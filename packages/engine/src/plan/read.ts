@@ -73,7 +73,8 @@ export {
 	type ExecutionRequest,
 	templateFor
 } from "#compiler/program/template.ts"
-export { workloadState } from "#compiler/program/workload/value.ts"
+export { loginWorkloads } from "#compiler/program/workload/login.ts"
+export { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 export {
 	type CompiledRead,
 	loginReads,

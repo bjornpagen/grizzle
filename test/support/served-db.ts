@@ -18,7 +18,12 @@ import { projectWrite } from "#compiler/plan/change.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
-import { answeredMember, isAnswerableRead, workload } from "#compiler/program/workload/value.ts"
+import {
+	answeredMember,
+	isAnswerableRead,
+	parseWorkload,
+	workload
+} from "#compiler/program/workload/value.ts"
 import type { AnyLogin, AnyLoginRole, AnyRole } from "#compiler/public/schema.ts"
 import type { ServedMember, ServedRoleForm, ServedVariants } from "#compiler/served/forms.ts"
 import { servedText } from "#compiler/served/json.ts"
@@ -93,7 +98,10 @@ export const conservativeServed = <L extends AnyLogin>(
 					`role ${form.name} of login ${login.name}`
 				)
 				const role = yield* servedRoleContext(installed, reached)
-				const programs = yield* fromEngine(programsOn(role.schema, workloads))
+				const programs = programsOn(
+					role.schema,
+					Arr.map(workloads, (w) => defined(parseWorkload(w), "a workload built by workload(...)"))
+				)
 				const members: Array<ServedMember> = []
 				for (const member of form.members) {
 					if (member.kind !== "change") {

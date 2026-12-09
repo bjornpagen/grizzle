@@ -25,7 +25,7 @@ import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import { installationOver } from "#compiler/program/install.ts"
-import { compilingLogin, RoleViews } from "#compiler/program/workload/change.ts"
+import { RoleViews } from "#compiler/program/workload/change.ts"
 import {
 	planWorkload,
 	type ServedWorkloadPlan,
@@ -95,17 +95,13 @@ const servedPlan = (
 					[
 						{
 							name: ownedLogin.name,
-							...compilingLogin(
-								{
-									roles: login.roles,
-									workload: login.workload,
-									named,
-									artifacts,
-									clock: transactionClock,
-									planned: frontends
-								},
-								new RoleViews(artifacts)
-							)
+							roles: login.roles,
+							workload: login.workload,
+							named,
+							artifacts,
+							clock: transactionClock,
+							planned: frontends,
+							views: new RoleViews(artifacts)
 						}
 					],
 					options,
@@ -219,7 +215,7 @@ export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L> => 
 	const built = defined(builtLogin(login), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	return compiledSnapshot(built, owned, firstCodebook(rostersOf(owned))).pipe(
-		Effect.flatMap((snapshot) => compileServed(login, snapshot, [...built.workload])),
+		Effect.flatMap((snapshot) => compileServed(login, snapshot, login.workload)),
 		Effect.runSync
 	)
 }

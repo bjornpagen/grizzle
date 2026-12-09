@@ -5,13 +5,24 @@ import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { FunctionVolatility } from "#compiler/core/function.ts"
+import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { type AnyRole, derived, fn, relation, role, schema, unit } from "#compiler/public/schema.ts"
-import { loginBuilder as login } from "#compiler/schema/world.ts"
+import {
+	type AnyLogin,
+	type AnyRole,
+	type AnySchema,
+	derived,
+	fn,
+	relation,
+	role,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
+import type { Workload } from "#compiler/types/db/workload.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 
 /**
@@ -285,16 +296,26 @@ const roleOf = (
  * The world of a case under the declared name `name`: its schema's top level and the login `server` of its roles, each
  * running its own programs; and, by a role's name, the role, the role reached through the login and its programs.
  */
+/**
+ * login(...) as a JavaScript caller calls it: the roles' base is no part of its type, so a case's roles of a level its
+ * draw chose pass, and login(...) itself admits them.
+ */
+const loginOf: (
+	base: AnySchema,
+	name: string,
+	roles: readonly [AnyRole, ...ReadonlyArray<AnyRole>],
+	options: {
+		readonly workload: ReadonlyArray<Workload<AnyRole, Readonly<Record<string, unknown>>>>
+	}
+) => AnyLogin = login
+
 export const worldOf = (c: ReachedCase, name: string) => {
 	const levels = levelsOf(c.volatility, name)
 	const [first, ...rest] = Arr.map(c.roles, (rc) => ({ rc, ...roleOf(levels, rc) }))
 	const built = new Map(Arr.map([first, ...rest], (r) => [r.rc.name, r] as const))
-	const server = login(
-		levels.top,
-		"server",
-		[first.role, ...Arr.map(rest, (r) => r.role)],
-		[{ workload: Arr.map([first, ...rest], (r) => workload(r.role, r.programs)) }]
-	)
+	const server = loginOf(levels.top, "server", [first.role, ...Arr.map(rest, (r) => r.role)], {
+		workload: Arr.map([first, ...rest], (r) => workload(r.role, r.programs))
+	})
 	const of = (role: RoleName) => defined(built.get(role), `the case's role ${role}`)
 	return {
 		top: levels.top,

@@ -15,7 +15,7 @@ import { matching } from "@bjornpagen/testing/pattern"
 import type { Source } from "@bjornpagen/testing/source"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { workloadState } from "#compiler/program/workload/value.ts"
+import { parseWorkload } from "#compiler/program/workload/value.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
@@ -133,12 +133,12 @@ export const renamedNameGen = map(
 export const own = planOf(W.Work, { switchToManual: switchToManualDescribed })
 
 /** A Description reaches past the builder's level check: a query over Work's Account in Board's workload. */
-export const board = defined(workloadState(workload(Board, {}))?.desc, "Board's workload")
+export const board = defined(parseWorkload(workload(Board, {}))?.desc, "Board's workload")
 
 /** Work's accountsByPrefix as its workload's Description holds it: a program over Work, not Board. */
 export const foreign = defined(
 	defined(
-		workloadState(workload(W.Work, { accountsByPrefix: W.accountsByPrefix }))?.desc,
+		parseWorkload(workload(W.Work, { accountsByPrefix: W.accountsByPrefix }))?.desc,
 		"Work's workload"
 	).programs["accountsByPrefix"],
 	"accountsByPrefix's Description"

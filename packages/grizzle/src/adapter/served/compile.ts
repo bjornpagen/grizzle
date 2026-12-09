@@ -18,7 +18,7 @@ import {
 	type BorrowInstallation,
 	type ChangeRefused,
 	installedBorrows,
-	programsOn,
+	runsOn,
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
@@ -26,7 +26,6 @@ import {
 	type WorkloadPlace
 } from "#compiler/plan/change.ts"
 import {
-	type AnyWorkload,
 	type ClockSource,
 	type CompileError,
 	Engine,
@@ -47,7 +46,7 @@ import {
 	type UnservedMember,
 	type WorkloadPlanRefused
 } from "#compiler/plan/migration.ts"
-import { RoleReaders, type RoleReads } from "#compiler/plan/read.ts"
+import { type ParsedWorkload, RoleReaders, type RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
@@ -105,11 +104,15 @@ export const planRefusal = (login: ServedInput, refused: WorkloadPlanRefused): S
 	if (refused.kind === "role") {
 		return { place: { kind: "role", role: refused.role }, error: refused.error }
 	}
+	const { workload } = refused
 	return Option.match(
-		Arr.findFirst(login.login.roles, (role) => {
-			const running = programsOn(role, [refused.workload])
-			return running.ok && running.value.length > 0
-		}),
+		Arr.findFirst(
+			login.login.roles,
+			(role) =>
+				workload.kind === "parsed" &&
+				runsOn(role, workload.workload) &&
+				workload.workload.programs.length > 0
+		),
 		{
 			onNone: () => atLogin(refused.error),
 			onSome: (runs) => ({
@@ -274,7 +277,7 @@ export const servedEntry = (
 	Effect.flatMap(
 		Effect.gen(function* () {
 			const served = yield* servedOf(login, snapshot)
-			const { footprint } = yield* Effect.mapError(workloadReach(login), atPlace)
+			const { footprint } = workloadReach(login)
 			return yield* compileServed(
 				login,
 				served,
@@ -324,7 +327,7 @@ const sameImports = (a: ReadonlySet<QueryDesc>, b: ReadonlySet<QueryDesc>): bool
  */
 export interface SnapshotCompiler {
 	readonly compiled: (
-		workload: ReadonlyArray<AnyWorkload>,
+		workload: ReadonlyArray<ParsedWorkload>,
 		clock: ClockSource
 	) => Effect.Effect<SnapshotCompiled, ServedRefusal>
 }
@@ -355,7 +358,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 	}
 	return {
 		compiled: Effect.fn("snapshotCompiled")(function* (
-			workload: ReadonlyArray<AnyWorkload>,
+			workload: ReadonlyArray<ParsedWorkload>,
 			clock: ClockSource
 		): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
 			const login: ServedInput =
@@ -363,7 +366,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 					? input
 					: { ...input, login: { ...input.login, workload } }
 			const served = yield* Effect.mapError(fromEngine(servedSnapshot()), atLogin)
-			const reach = yield* Effect.mapError(workloadReach(login), atPlace)
+			const reach = workloadReach(login)
 			const over = yield* Effect.mapError(fromEngine(overOf(served, reach.served)), atLogin)
 			yield* Effect.mapError(
 				fromEngine(

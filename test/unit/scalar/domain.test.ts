@@ -603,8 +603,8 @@ export const aClockOrADeclaredFunctionMakesAConsumersDomainsValuesUnderItsKeysAl
 			},
 			{
 				file: "packages/engine/src/program/workload/value.ts",
-				original: "\t\tObject.keys(keys).some((name) => !Object.hasOwn(binding, name))",
-				replacement: '\t\tObject.keys(keys).some((name) => name === "")',
+				original: "\t\t\t\tif (!Object.hasOwn(binding, name)) {",
+				replacement: '\t\t\t\tif (name === "") {',
 				why: "A clocked member takes a key by a name its binding binds no parameter of; the property fails at one too many."
 			},
 			{

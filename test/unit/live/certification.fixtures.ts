@@ -7,7 +7,7 @@ import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { variantsEntries } from "#compiler/program/workload/change.ts"
-import { workload, workloadState } from "#compiler/program/workload/value.ts"
+import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -136,7 +136,7 @@ const readKinds: ReadonlySet<string> = new Set(["query", "ordered", "paged", "ke
 
 /** The names of `w`'s programs that read, in its record's order. */
 const readsOf = (w: AnyWorkload): ReadonlyArray<string> =>
-	Arr.flatMap(defined(workloadState(w), "a workload workload(...) built").programs, (p) =>
+	Arr.flatMap(defined(parseWorkload(w), "a workload workload(...) built").programs, (p) =>
 		readKinds.has(p.kind) ? [p.name] : []
 	)
 

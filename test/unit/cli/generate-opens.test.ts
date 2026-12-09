@@ -92,8 +92,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 					Effect.result
 				)
 				const codes = firstCodebook(rostersOf(compiledSchema.owned))
-				const compiled = yield* workloadReach(compiledLogin).pipe(
-					Effect.mapError((refused) => refused.error),
+				const compiled = yield* Effect.succeed(workloadReach(compiledLogin)).pipe(
 					Effect.flatMap((reach) =>
 						fromEngine(
 							Engine.flatMap(installBasis(compiledLogin.owned.base, codes, reach.served), (basis) =>

@@ -6,7 +6,8 @@ import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { unclocked } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { workload, workloadState } from "#compiler/program/workload/value.ts"
+import { login } from "#compiler/program/workload/login.ts"
+import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import {
 	type AnyClosed,
 	type AnyContext,
@@ -18,7 +19,6 @@ import {
 	role,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
-import { loginBuilder as login } from "#compiler/schema/world.ts"
 import type { DeclaredContexts, RoleRelations } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
 import { loginPassword, type SqlError } from "#test/support/pg.ts"
@@ -143,7 +143,7 @@ export const programWrites = (
 		}
 		return out
 	}
-	const described = defined(workloadState(workload(base, programs)), "the programs' workload")
+	const described = defined(parseWorkload(workload(base, programs)), "the programs' workload")
 	const written = Arr.flatMap(Rec.values(described.desc.programs), (program) => {
 		const of = unclocked(program)
 		return of.kind === "changeSet" ? Arr.flatMap(of.changeSet.strata, (s) => s.members) : []
@@ -213,7 +213,7 @@ export const writingWorld = <
 	const app = trusted<
 		Role<B, "app", RoleRelations<HeldOf<B>>, string, string, DeclaredContexts<C>, C[number]>
 	>(role(reality, "app", relations, { ...writes, contexts: declared }))
-	return { app, server: login(base, "server", [app], [{ workload: [workload(app, programs)] }]) }
+	return { app, server: login(base, "server", [app], { workload: [workload(app, programs)] }) }
 }
 /** The full world of a schema of B's relations whose login's workload holds P, as fullWorld types it. */
 export type FullWorld<

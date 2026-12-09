@@ -5,7 +5,7 @@ import { Array as Arr, Effect, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { workload, workloadState } from "#compiler/program/workload/value.ts"
+import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import {
 	Account,
 	addTask,
@@ -227,7 +227,7 @@ const roleReads = (
 	built: unknown,
 	roleValue: FixtureSchema
 ): Result.Result<unknown, CompileError> => {
-	const state = workloadState(built)
+	const state = parseWorkload(built)
 	if (state === undefined) {
 		throw new Error("workload() keeps the state of every value it builds")
 	}

@@ -1,7 +1,7 @@
-import { Array as Arr, Data, Effect, Record as Rec, Result } from "effect"
+import { Array as Arr, Data, Effect, Record as Rec } from "effect"
 import { typedContext, type TypedContext } from "#adapter/db/claims.ts"
 import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
-import { fromEngine, toResult } from "#adapter/engine.ts"
+import { fromEngine } from "#adapter/engine.ts"
 import { readFormOf, rowsFormOf } from "#adapter/served/forms.ts"
 import {
 	type BorrowInstallation,
@@ -28,7 +28,6 @@ import {
 	type LockOrder
 } from "#compiler/plan/change.ts"
 import {
-	type AnyWorkload,
 	baseArtifacts,
 	type BaseInput,
 	type BuiltSchema,
@@ -68,6 +67,8 @@ import {
 	type RowsMember,
 	type IndexResolver,
 	loginReads,
+	loginWorkloads,
+	type ParsedWorkload,
 	ReadCompiles,
 	RoleReaders,
 	type RoleReads
@@ -129,7 +130,7 @@ export interface LoginInput {
 	readonly desc: LoginDesc
 	readonly base: BaseInput
 	readonly roles: ReadonlyArray<ParsedRole>
-	readonly workload: ReadonlyArray<AnyWorkload>
+	readonly workload: ReadonlyArray<ParsedWorkload>
 	/**
 	 * The parameter types the login's workload plan serves beside the ones its programs state (physical/ddl/domains.ts
 	 * ServedTypes), which the draft's plan serves as its programs' (cli/generate.ts plannedLogins): none for a login
@@ -170,14 +171,15 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 	const base = parseBuiltSchema(entry.value.base, loc)
 	const listed = Rec.toEntries(entry.value.roles)
 	const roles = Arr.map(listed, ([, r]) => parseRole(r.role, loc))
-	return base.ok && Arr.every(roles, (r) => r.ok)
+	const workload = loginWorkloads(entry.value)
+	return base.ok && Arr.every(roles, (r) => r.ok) && workload !== undefined
 		? {
 				desc: entry.desc,
 				stem: stemOf(entry.value),
 				base: base.value,
 				roles: Arr.map(roles, (r) => r.value),
 				stems: Arr.map(listed, ([name, r]) => ({ name, stem: stemOf(r.role) })),
-				workload: entry.value.workload,
+				workload,
 				stated: noServedTypes,
 				relations: Rec.values(entry.value.base.relations)
 			}
@@ -255,30 +257,24 @@ export const ownLoginOver = (
 /**
  * What a login's workloads reach, over every program of them on each role of the login it runs on (programsOn): their
  * footprint, the relations they name (schema/reach.ts footprintOf), and their served imports, the closed imports the
- * installation serving them admits as stored canonical relations (schema/reach.ts servedImportsOf). A workload value no
- * workload(...) built is refused, as compiling the login's roles refuses it.
+ * installation serving them admits as stored canonical relations (schema/reach.ts servedImportsOf).
  */
 export const workloadReach = ({
 	login,
 	owned
-}: ServedInput): Effect.Effect<
-	{ readonly footprint: ReadonlySet<string>; readonly served: ReadonlySet<QueryDesc> },
-	WorkloadRefused
-> =>
-	Effect.gen(function* () {
-		const programs: Array<RoleProgram> = []
-		for (const role of login.roles) {
-			const running = yield* Effect.mapError(
-				fromEngine(programsOn(role, login.workload)),
-				roleRefused(role.desc.name)
-			)
-			const ownedRole = loginRole(role, owned)
-			for (const program of running) {
-				programs.push({ role: ownedRole, program: program.desc })
-			}
+}: ServedInput): {
+	readonly footprint: ReadonlySet<string>
+	readonly served: ReadonlySet<QueryDesc>
+} => {
+	const programs: Array<RoleProgram> = []
+	for (const role of login.roles) {
+		const ownedRole = loginRole(role, owned)
+		for (const program of programsOn(role, login.workload)) {
+			programs.push({ role: ownedRole, program: program.desc })
 		}
-		return { footprint: footprintOf(owned.base, programs), served: servedImportsOf(programs) }
-	})
+	}
+	return { footprint: footprintOf(owned.base, programs), served: servedImportsOf(programs) }
+}
 
 /**
  * A ChangeSet's variants as its login's change compile made them (program/workload/change.ts loginChanges), each entry
@@ -373,20 +369,15 @@ const programForm = (
 
 /**
  * The workload of a role: every program of the login's workloads that runs on the role (programsOn), its form from its
- * one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`. A workload
- * value no workload(...) built is WorkloadRefused at the role.
+ * one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`.
  */
 const compileRoleWorkload = (
-	name: string,
 	role: ParsedRole,
 	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
-	workloads: ReadonlyArray<AnyWorkload>
-): Result.Result<ReadonlyArray<WorkloadForm>, WorkloadRefused> =>
-	toResult(programsOn(role, workloads)).pipe(
-		Result.mapError(roleRefused(name)),
-		Result.map((running) => Arr.map(running, (program) => programForm(changes, reads, program)))
-	)
+	workloads: ReadonlyArray<ParsedWorkload>
+): ReadonlyArray<WorkloadForm> =>
+	Arr.map(programsOn(role, workloads), (program) => programForm(changes, reads, program))
 
 /**
  * The contexts the role declares (schema/own.ts OwnedRole.contexts), their fields typed against the base, each
@@ -439,7 +430,7 @@ const layerRole = (
 	name: string,
 	changes: ServableRole<InstalledSource>,
 	reads: RoleReads,
-	workload: ReadonlyArray<AnyWorkload>,
+	workload: ReadonlyArray<ParsedWorkload>,
 	resolve: IndexResolver
 ): Effect.Effect<LayerRole, WorkloadRefused> =>
 	Effect.gen(function* () {
@@ -450,9 +441,7 @@ const layerRole = (
 			return yield* refused(malformedDescription(loc, "a login's role built by role(...)"))
 		}
 		const contexts = yield* Effect.mapError(fromEngine(typedContexts(artifacts)), refused)
-		const forms = yield* Effect.fromResult(
-			compileRoleWorkload(name, input, changes, reads, workload)
-		)
+		const forms = compileRoleWorkload(input, changes, reads, workload)
 		return { schema: input, artifacts, resolve, theory, contexts, workload: forms }
 	})
 

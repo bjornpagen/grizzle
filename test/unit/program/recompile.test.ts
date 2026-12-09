@@ -82,8 +82,7 @@ export const compilingAgainEveryGeneratedReadCompilesAsADbCompilesItAndCompiling
 		kills: [
 			{
 				file: "packages/engine/src/program/input.ts",
-				original:
-					'\tif (built !== undefined) {\n\t\treturn Result.flatMap(\n\t\t\tcatchCompileError(() => publicDesc(built, "query")),\n\t\t\t(desc) =>\n\t\t\t\tResult.map(parseOver(built.schema.over.value), (schema): QueryInput => ({\n\t\t\t\t\tkind: "built",\n\t\t\t\t\tdesc,\n\t\t\t\t\tschema\n\t\t\t\t}))\n\t\t)\n\t}',
+				original: "\tif (built !== undefined) {\n\t\treturn builtOf(built)\n\t}",
 				replacement: "\t{}",
 				why: "Operator mutant (guard) at packages/engine/src/program/compile.ts:112 in queryInput: `if (built !== undefined) {\n\t\treturn Result.flatMap(\n\t\t\tcatchCompileError(() => p` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}

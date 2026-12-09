@@ -10,6 +10,7 @@ import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
+import { parseWorkload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { range, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -308,7 +309,18 @@ export const servedChanges = (
 		const base = yield* fromEngine(built.base.content.owned())
 		const owned = yield* fromEngine(ownLoginOver(built, base))
 		const compiled = yield* snapshotCompiled(
-			{ login: { ...built, workload: [workload(o.rig.worlds[role], programs)] }, owned },
+			{
+				login: {
+					...built,
+					workload: [
+						defined(
+							parseWorkload(workload(o.rig.worlds[role], programs)),
+							"the role's workload, built by workload(...)"
+						)
+					]
+				},
+				owned
+			},
 			snapshotValue(o.rig.installed.snapshot, o.rig.installed.installation),
 			transactionClock
 		)

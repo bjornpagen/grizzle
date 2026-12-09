@@ -329,10 +329,9 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 			},
 			{
 				file: "packages/engine/src/program/workload/roles.ts",
-				original: "\t\tif (levelSchema(state.schema, role, loc).ok) {",
-				replacement:
-					'\t\tif (state.schema.kind === "role" ? state.schema.value === role.value : levelSchema(state.schema, role, loc).ok) {',
-				why: "programsOn reads a role value again to tell a workload's role from the login's, where a parsed role holds none (program/input.ts ParsedRole): the writer's workload runs on the reader too, whose inserts its role refuses, and the draft is refused."
+				original: "\tisLevelFor(workload.schema, role)",
+				replacement: '\tworkload.schema.kind === "role" || isLevelFor(workload.schema, role)',
+				why: "runsOn runs a workload over a role on every role of its login: the writer's workload runs on the reader too, whose inserts its role refuses, and the draft is refused."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

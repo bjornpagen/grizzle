@@ -73,6 +73,8 @@ import { compiledFacts, extractNames } from "#compiler/program/isolation/member-
 import {
 	compileWorkload,
 	type LoginWorkloads,
+	type PlannedWorkload,
+	plannedWorkload,
 	type WorkloadPlan
 } from "#compiler/program/workload/compile.ts"
 import type { BoundStatement } from "#compiler/runtime/write/bind.ts"
@@ -448,11 +450,21 @@ export const locksOver = (
 }
 
 /**
+ * One login's workloads as a test gives them: the login's name and its workloads, each a workload value
+ * (program/workload/value.ts) or a WorkloadDesc over the schema the test names, parsed where the plan is given them
+ * (program/workload/compile.ts plannedWorkload).
+ */
+interface TestLoginWorkloads {
+	readonly login: string
+	readonly workloads: ReadonlyArray<unknown>
+}
+
+/**
  * Logins' workloads planned the way the generator plans them, over `schema`, against its artifacts under the test's
  * naming, with no world's write filter to plan: a fixture's worlds are full roles, whose filters are true.
  */
 export const compileTestWorkload = (
-	logins: ReadonlyArray<LoginWorkloads>,
+	logins: ReadonlyArray<TestLoginWorkloads>,
 	schema: FixtureSchema,
 	naming: TestNaming
 ): Result.Result<WorkloadPlan, CompileError> =>
@@ -463,13 +475,35 @@ export const compileTestWorkload = (
  * parsed at its own boundary, a value the compiler's door may refuse.
  */
 export const compileInputWorkload = (
-	logins: ReadonlyArray<LoginWorkloads>,
+	logins: ReadonlyArray<TestLoginWorkloads>,
 	input: SchemaInput,
 	naming: TestNaming
 ): Result.Result<WorkloadPlan, CompileError> =>
-	Result.flatMap(inputArtifacts(input, naming), (artifacts) =>
-		Result.mapError(compileWorkload(logins, input, { artifacts }), (r) => r.error)
+	Result.flatMap(plannedLogins(logins, input), (planned) =>
+		Result.flatMap(inputArtifacts(input, naming), (artifacts) =>
+			Result.mapError(compileWorkload(planned, input, { artifacts }), (r) => r.error)
+		)
 	)
+
+/** Each login's workloads parsed over `schema` (plannedWorkload), or the first refusal. */
+const plannedLogins = (
+	logins: ReadonlyArray<TestLoginWorkloads>,
+	schema: SchemaInput
+): Result.Result<ReadonlyArray<LoginWorkloads>, CompileError> => {
+	const out: Array<LoginWorkloads> = []
+	for (const { login, workloads } of logins) {
+		const planned: Array<PlannedWorkload> = []
+		for (const w of workloads) {
+			const parsed = plannedWorkload(w, schema)
+			if (!parsed.ok) {
+				return parsed
+			}
+			planned.push(parsed.value)
+		}
+		out.push({ login, workloads: planned })
+	}
+	return Result.ok(out)
+}
 
 /**
  * The types the declared parameters `params` of the one program `program` cast them to (physical/ddl/domains.ts

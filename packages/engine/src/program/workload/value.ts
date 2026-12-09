@@ -13,13 +13,13 @@ import {
 	type WorkloadDesc
 } from "#compiler/ir/desc.ts"
 import {
-	queryInput,
+	type BuiltQuery,
+	parseBuiltQuery,
 	levelSchema,
 	type Over,
-	parseBuiltSchema,
 	parseOver,
-	parseSchemaInput,
-	type SchemaInput
+	parseWorkloadSchema,
+	type WorkloadSchema
 } from "#compiler/program/input.ts"
 import { isKeyPosition, type KeyPosition, keyLookup } from "#compiler/query/build/key.ts"
 import {
@@ -29,12 +29,12 @@ import {
 	type QueryValue
 } from "#compiler/query/build/query.ts"
 import { builderLoc, builderRefusal, malformed } from "#compiler/schema/protocol.ts"
-import { roleDescOf } from "#compiler/schema/world.ts"
 import type { Answered, Clocked, Paged, Workload } from "#compiler/types/db/workload.ts"
 import {
 	type ChangeSetValue,
-	changeSetState,
-	isChangeSetValue
+	isChangeSetValue,
+	type ParsedChangeSet,
+	parseChangeSet
 } from "#compiler/write/changeset/value.ts"
 
 /**
@@ -74,21 +74,41 @@ export const readCalled = (desc: ReadDesc): ReadCalled => {
 }
 
 /**
- * A read program value of a workload, by kind, as the builders made it, with its Description (ReadDesc): a query, an
- * ordered query read only, or one that pages (paged), whose Description is its ordered query's, which a clock never
- * reads.
+ * A read program value of a workload, by kind, as the builders made it, with its query parsed once where its workload
+ * was built (`input`, program/input.ts BuiltQuery), which every compile of it reads, and its Description (ReadDesc): a
+ * query, an ordered query read only, or one that pages (paged), whose Description is its ordered query's, which a clock
+ * never reads.
  */
 type ReadValue =
-	| { readonly kind: "query"; readonly value: QueryValue; readonly desc: ReadDesc }
-	| { readonly kind: "ordered"; readonly value: OrderedValue; readonly desc: ReadDesc }
-	| { readonly kind: "paged"; readonly value: OrderedValue; readonly desc: UnclockedReadDesc }
+	| {
+			readonly kind: "query"
+			readonly value: QueryValue
+			readonly input: BuiltQuery
+			readonly desc: ReadDesc
+	  }
+	| {
+			readonly kind: "ordered"
+			readonly value: OrderedValue
+			readonly input: BuiltQuery
+			readonly desc: ReadDesc
+	  }
+	| {
+			readonly kind: "paged"
+			readonly value: OrderedValue
+			readonly input: BuiltQuery
+			readonly desc: UnclockedReadDesc
+	  }
 
-/** A program value of a workload, by kind, as the builders made it, with its Description: a read or a ChangeSet. */
+/**
+ * A program value of a workload, by kind, as the builders made it, with its Description: a read or a ChangeSet, parsed
+ * once where its workload was built (`change`, write/changeset/value.ts ParsedChangeSet), which every compile of it reads.
+ */
 type ProgramValue =
 	| ReadValue
 	| {
 			readonly kind: "changeSet"
 			readonly value: ChangeSetValue
+			readonly change: ParsedChangeSet
 			readonly desc: Extract<ProgramDesc, { readonly kind: "changeSet" }>
 			readonly clock: ClockBinding
 	  }
@@ -105,45 +125,45 @@ export type WorkloadProgram = { readonly name: string } & (
 	| {
 			readonly kind: "key"
 			readonly target: KeyPosition
-			readonly query: unknown
+			readonly query: QueryValue
+			readonly input: BuiltQuery
 			readonly desc: UnclockedReadDesc
 	  }
 	| Extract<ProgramValue, { readonly kind: "changeSet" }>
 )
 
-/** What a workload value carries: its schema parsed, its Description, and its programs in its record's order. */
-interface WorkloadState {
-	readonly schema: SchemaInput
+/**
+ * A workload value parsed, once, where workload(...) built it: the schema or role it is over (program/input.ts
+ * WorkloadSchema), its Description, and its programs in its record's order, each parsed (WorkloadProgram). What a
+ * login admits (program/workload/login.ts admitWorkloads) and every compile of the login's workloads reads; nothing
+ * past it reads a workload value again.
+ */
+export interface ParsedWorkload {
+	readonly schema: WorkloadSchema
 	readonly desc: WorkloadDesc
 	readonly programs: ReadonlyArray<WorkloadProgram>
 }
 
-const states = new WeakMap<object, WorkloadState>()
+const states = new WeakMap<object, ParsedWorkload>()
 
 const label = "workload"
 
-/**
- * One program value with its Description, and the schema or fragment it was written over, undefined for a query rebuilt
- * from its Description alone.
- */
+/** One program value with its Description, and the schema or fragment it was written over. */
 interface ProgramFound {
 	readonly program: ProgramValue
-	readonly schema: Over | undefined
+	readonly schema: Over
 }
 
 /**
- * A query or ordered query value, as `program` names it with its query's Description, and the schema it was written
- * over.
+ * A query or ordered query value, parsed (program/input.ts parseBuiltQuery), as `program` names it with its parse, and the
+ * schema it was written over.
  */
 const queryFound = (
-	program: (query: QueryDesc) => ProgramValue,
+	program: (input: BuiltQuery) => ProgramValue,
 	value: QueryValue | OrderedValue
 ): ProgramFound => {
-	const input = orThrow(queryInput(value))
-	return {
-		program: program(input.desc),
-		schema: input.kind === "built" ? input.schema : undefined
-	}
+	const input = orThrow(parseBuiltQuery(value))
+	return { program: program(input), schema: input.schema }
 }
 
 /** The ordered query each value paged(...) made pages (pagedMember). */
@@ -218,18 +238,29 @@ const admitClockKeys = (binding: ClockBinding, rest: ReadonlyArray<unknown>): vo
 	if (rest.length === 0) {
 		return
 	}
-	if (
-		extra.length > 0 ||
-		!isPlainRecord(keys) ||
-		Object.keys(keys).some((name) => !Object.hasOwn(binding, name))
-	) {
-		throw malformed(
+	const refused = (): CompileError =>
+		malformed(
 			"clocked",
 			"clocked(program, binding, keys): keys holds the key of each consumer's domain the binding binds a parameter of, by the parameter's name"
 		)
-	}
-	for (const name of Object.keys(keys)) {
-		admitHostKey(keys[name], `clocked key ${name}`)
+	/** The caller's record is read once at the boundary (core/host.ts hostRead) into a copy of its keys by name. */
+	const read = orThrow(
+		hostRead(refused, () => {
+			if (extra.length > 0 || !isPlainRecord(keys)) {
+				return Result.err(refused())
+			}
+			const copy = new Map<string, unknown>()
+			for (const name of Object.keys(keys)) {
+				if (!Object.hasOwn(binding, name)) {
+					return Result.err(refused())
+				}
+				copy.set(name, keys[name])
+			}
+			return Result.ok(copy)
+		})
+	)
+	for (const [name, key] of read) {
+		admitHostKey(key, `clocked key ${name}`)
 	}
 }
 
@@ -312,7 +343,7 @@ const programDescOf = (
 	const pagedQuery = hasProperties(program) ? pagedValues.get(program) : undefined
 	if (pagedQuery !== undefined) {
 		return queryFound(
-			(query) => ({ kind: "paged", value: pagedQuery, desc: served(query) }),
+			(input) => ({ kind: "paged", value: pagedQuery, input, desc: served(input.desc) }),
 			pagedQuery
 		)
 	}
@@ -329,17 +360,23 @@ const valueFound = (
 	clock: ClockBinding
 ): ProgramFound | undefined => {
 	if (isQueryValue(program)) {
-		return queryFound((query) => ({ kind: "query", value: program, desc: desc(query) }), program)
+		return queryFound(
+			(input) => ({ kind: "query", value: program, input, desc: desc(input.desc) }),
+			program
+		)
 	}
 	if (isOrderedValue(program)) {
-		return queryFound((query) => ({ kind: "ordered", value: program, desc: desc(query) }), program)
+		return queryFound(
+			(input) => ({ kind: "ordered", value: program, input, desc: desc(input.desc) }),
+			program
+		)
 	}
 	return changeSetFound(program, clock)
 }
 
 /** A ChangeSet value with its Description and the schema it was built over, its member binding `clock`. */
 const changeSetFound = (program: unknown, clock: ClockBinding): ProgramFound | undefined => {
-	const change = changeSetState(program)
+	const change = parseChangeSet(program)
 	if (change === undefined || !isChangeSetValue(program)) {
 		return undefined
 	}
@@ -348,6 +385,7 @@ const changeSetFound = (program: unknown, clock: ClockBinding): ProgramFound | u
 		program: {
 			kind: "changeSet",
 			value: program,
+			change,
 			desc: { kind: "changeSet", changeSet: change.desc },
 			clock
 		},
@@ -389,14 +427,15 @@ const workloadDescOf = (program: WorkloadProgram): ProgramDesc => {
 
 /**
  * One named program of a workload over `schema`, or the refusal of a value that is none: a query, ordered query or
- * ChangeSet over a level of the schema, or a key of a relation of it, whose lookup query is built over the schema; a
- * read answered where answered(...) made it (answeredMember).
+ * ChangeSet over a level of the schema (program/input.ts levelSchema, whose refusal it throws as it stands, OutsideRole
+ * among them), or a key of a relation of it, whose lookup query is built over the schema; a read answered where
+ * answered(...) made it (answeredMember).
  */
 const workloadProgram = (
 	name: string,
 	program: unknown,
 	schema: unknown,
-	built: SchemaInput
+	built: WorkloadSchema
 ): WorkloadProgram => {
 	const answered = hasProperties(program) ? answeredValues.get(program) : undefined
 	const read = answered === undefined ? program : answered
@@ -404,13 +443,7 @@ const workloadProgram = (
 		answered === undefined ? { kind: "query", query } : { kind: "answered", query }
 	const found = programDescOf(read, served)
 	if (found !== undefined) {
-		const over = found.schema
-		if (over !== undefined && !levelSchema(over, built, builderLoc(label, ["programs", name])).ok) {
-			throw malformed(
-				label,
-				`program ${JSON.stringify(name)}: a program over ${built.desc.name}, a schema it extends, a fragment one of them lists or the empty level, not over ${over.desc.name}`
-			)
-		}
+		orThrow(levelSchema(found.schema, built, builderLoc(label, ["programs", name])))
 		return { name, ...found.program }
 	}
 	const lookup = keyLookup(schema, read)
@@ -420,12 +453,14 @@ const workloadProgram = (
 			`program ${JSON.stringify(name)}: a query, an ordered query, a paged ordered query, a ChangeSet, a clocked one of them, a relation's key or an answered read the builders made`
 		)
 	}
+	const input = orThrow(parseBuiltQuery(lookup.query))
 	return {
 		name,
 		kind: "key",
 		target: lookup.target,
 		query: lookup.query,
-		desc: served(orThrow(queryInput(lookup.query)).desc)
+		input,
+		desc: served(input.desc)
 	}
 }
 
@@ -461,15 +496,7 @@ export const workload = <S, P extends object>(
 	if (extra.length > 0) {
 		throw malformed(label, "workload(schema, programs): two arguments")
 	}
-	/** A role, or a schema schema(...) or schema.extend(...) built. */
-	const built: SchemaInput = orThrow(
-		roleDescOf(schema) === undefined
-			? parseBuiltSchema(schema, builderLoc(label, []))
-			: parseSchemaInput(schema)
-	)
-	if (built.kind !== "built" && built.kind !== "role") {
-		throw malformed(label, "a schema built by schema(...), schema.extend(...) or role(...)")
-	}
+	const built = orThrow(parseWorkloadSchema(schema, builderLoc(label, [])))
 	/**
 	 * The caller's record is read once at the boundary (core/host.ts hostRead), its prototype and then its members into
 	 * the copy the value holds: a record whose reading throws is refused, never escaping as a defect.
@@ -508,6 +535,9 @@ export const workload = <S, P extends object>(
 	return value
 }
 
-/** The state of a workload value the builder made, or undefined. */
-export const workloadState = (value: unknown): WorkloadState | undefined =>
+/**
+ * The parse of a workload value workload(...) built (ParsedWorkload), or undefined for any other value: the one door a
+ * workload value passes, where a login admits it (program/workload/login.ts admitWorkloads).
+ */
+export const parseWorkload = (value: unknown): ParsedWorkload | undefined =>
 	hasProperties(value) ? states.get(value) : undefined

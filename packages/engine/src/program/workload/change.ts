@@ -22,12 +22,9 @@ import { compiledFacts, extractNames } from "#compiler/program/isolation/member-
 import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
+import type { ParsedWorkload, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
-import {
-	type ChangeSetValue,
-	parseChangeSet,
-	type ParsedChangeSet
-} from "#compiler/write/changeset/value.ts"
+import { parseChangeSet, type ParsedChangeSet } from "#compiler/write/changeset/value.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import { fillContexts } from "#compiler/write/frontend/entry.ts"
 import type { WriteNames } from "#compiler/write/insert/statement.ts"
@@ -337,16 +334,16 @@ type FrontendSource =
 const compiledFrontend: FrontendSource = Object.freeze({ kind: "compiled" })
 
 /**
- * The variants of `changes` for a role, parsed `role`, over its artifacts `artifacts`, over the fill contexts
- * `undecided`, the contexts after them already decided to hold or lack a fact, `holding` those that hold one, in the
- * fill contexts' order, each form's entry prepared where it is first read (PreparedVariants), the form in which every
- * context holds one over `frontend`, each other form's front end compiled.
+ * The variants of a workload ChangeSet, `member`, parsed where its workload was built (value.ts WorkloadProgram), for a
+ * role over its artifacts `artifacts`, over the fill contexts `undecided`, the contexts after them already decided to
+ * hold or lack a fact, `holding` those that hold one, in the fill contexts' order, each form's entry prepared where it
+ * is first read (PreparedVariants), the form in which every context holds one over `frontend`, each other form's front
+ * end compiled. The member's level was held to its workload's where the workload was built, and its workload's to the
+ * role where the role's programs were read (roles.ts programsOn), so its ChangeSet compiles against the role.
  */
 const preparedVariants = <S extends ParamSource>(
-	role: ParsedRole,
 	artifacts: SchemaArtifacts<S>,
-	changes: ChangeSetValue,
-	clock: ClockBinding,
+	member: ChangeMember,
 	source: ClockSource,
 	undecided: ReadonlyArray<string>,
 	holding: ReadonlyArray<string>,
@@ -355,43 +352,27 @@ const preparedVariants = <S extends ParamSource>(
 	const context = undecided.at(-1)
 	if (context === undefined) {
 		const claims = new Set(holding)
+		const { change, clock } = member
 		const entry = once(() =>
-			Result.flatMap(parsedChange(role, changes), (change) =>
-				frontend.kind === "planned"
-					? preparedFrom(artifacts, change, claims, clock, source, (schema, options) =>
-							preparedWrite(schema, frontend.frontend, options)
-						)
-					: preparedParsed(artifacts, change, claims, clock, source)
-			)
+			frontend.kind === "planned"
+				? preparedFrom(artifacts, change, claims, clock, source, (schema, options) =>
+						preparedWrite(schema, frontend.frontend, options)
+					)
+				: preparedParsed(artifacts, change, claims, clock, source)
 		)
-		return { kind: "form", entry, decoder: changes.reads }
+		return { kind: "form", entry, decoder: member.value.reads }
 	}
 	const before = undecided.slice(0, -1)
 	return {
 		kind: "split",
 		context,
-		holding: preparedVariants(
-			role,
-			artifacts,
-			changes,
-			clock,
-			source,
-			before,
-			[context, ...holding],
-			frontend
-		),
-		lacking: preparedVariants(
-			role,
-			artifacts,
-			changes,
-			clock,
-			source,
-			before,
-			holding,
-			compiledFrontend
-		)
+		holding: preparedVariants(artifacts, member, source, before, [context, ...holding], frontend),
+		lacking: preparedVariants(artifacts, member, source, before, holding, compiledFrontend)
 	}
 }
+
+/** A ChangeSet of a workload, as its workload parsed it (value.ts WorkloadProgram `changeSet`). */
+type ChangeMember = Extract<WorkloadProgram, { readonly kind: "changeSet" }>
 
 /**
  * Prepared variants compiled, each form's flight proved and borrowed by `locks` (write/program/compile.ts LockPlan): each
@@ -448,7 +429,8 @@ const variantsPrepared = <S extends ParamSource>(
  */
 export interface ChangeLoginInput<S extends ParamSource = ParamSource> {
 	readonly roles: ReadonlyArray<ParsedRole>
-	readonly workload: ReadonlyArray<unknown>
+	/** Its workloads, as its login admitted them (program/workload/login.ts loginWorkloads). */
+	readonly workload: ReadonlyArray<ParsedWorkload>
 	readonly named: NamedLogin
 	readonly artifacts: SchemaArtifacts<S>
 	/** Where its change members' readings of the clock count from: the transaction's for every served file `grizzle
@@ -605,16 +587,12 @@ const roleBase = <S extends ParamSource>(
 		return Result.err(refused(view.error))
 	}
 	const { artifacts, names } = view.value
-	const running = programsOn(role, login.workload)
-	if (!running.ok) {
-		return Result.err(refused(running.error))
-	}
 	return Result.ok({
 		input: role,
 		named,
 		artifacts,
 		names,
-		programs: running.value.flatMap((program) => {
+		programs: programsOn(role, login.workload).flatMap((program) => {
 			if (program.kind !== "changeSet") {
 				return []
 			}
@@ -631,10 +609,8 @@ const roleBase = <S extends ParamSource>(
 					name: program.name,
 					prepare: () => {
 						const variants = preparedVariants(
-							role,
 							artifacts,
-							program.value,
-							program.clock,
+							program,
 							login.clock,
 							fillContexts(owned.writes, program.desc.changeSet),
 							[],

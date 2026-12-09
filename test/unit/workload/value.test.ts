@@ -21,7 +21,7 @@ import { Array as Arr, Effect, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { formatLoc } from "#compiler/core/loc.ts"
 import { decodeDesc } from "#compiler/ir/desc.ts"
-import { workload as admitWorkload, workloadState } from "#compiler/program/workload/value.ts"
+import { workload as admitWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
@@ -78,7 +78,7 @@ export const workloadSchemaProgramsRecordsEachProgramsDescriptionUnderItsNameAnd
 						Rec.keys(value.programs),
 						Arr.map(entries, (e) => e.name)
 					)
-					const desc = defined(workloadState(value)?.desc, "the workload's Description")
+					const desc = defined(parseWorkload(value)?.desc, "the workload's Description")
 					succeeded(decodeDesc("workload", desc), "a valid WorkloadDesc")
 					assert.equal(desc.schema, c.name)
 					for (const e of entries) {

@@ -1,7 +1,7 @@
 import { defectsKept } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
-import { CompileError, prose } from "#compiler/core/errors.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -12,7 +12,7 @@ import {
 	statedOrderOf
 } from "#compiler/lower/shapes/page/compile.ts"
 import { type CheckedRead, readBinding } from "#compiler/program/compile.ts"
-import { type ParsedRole, queryInput } from "#compiler/program/input.ts"
+import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
 import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import { pagePlans, readPlans } from "#compiler/program/served.ts"
 import {
@@ -27,8 +27,7 @@ import {
 } from "#compiler/program/workload/change.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
-import type { ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
-import { queryState } from "#compiler/query/build/state.ts"
+import type { ParsedWorkload, ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import type { OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -63,35 +62,24 @@ export interface ReadTemplate {
  * check the one generate's workload plan made of it (`checked`), where that is the one its compile would make.
  */
 type ReadCompile = (
-	query: unknown,
+	query: BuiltQuery,
 	request: ExecutionRequest,
 	checked: CheckedRead | undefined
 ) => Result.Result<ReadTemplate, CompileError>
 
 /**
  * A paged member's page: its ordered query compiled for pages by `compile` and its page template compiled over the
- * stated order (lower/shapes/page/compile.ts compilePageOf), or the refusal of a query read inside its attachment, which
- * no page serves; what generate's workload plan reads the plans of and a served file serves.
+ * stated order (lower/shapes/page/compile.ts compilePageOf); what generate's workload plan reads the plans of and a
+ * served file serves. Its query spells no parent variable of an attachment: its Description was read where its
+ * workload was built (program/input.ts parseBuiltQuery), which refuses one.
  */
 const pagedTemplate = (
-	query: unknown,
+	query: BuiltQuery,
 	compile: ReadCompile
-): Result.Result<ReadTemplate & { readonly page: PageTemplate }, CompileError> => {
-	if ((queryState(query)?.pending.size ?? 0) > 0) {
-		return Result.err(
-			CompileError.make(
-				prose(
-					"AttachedPage",
-					SourceLoc("page", []),
-					"a page over a query read by an attachment: its rules read a parent variable, and a long child list is its own top-level query keyed by the parent"
-				)
-			)
-		)
-	}
-	return Result.flatMap(compile(query, pageRequest, undefined), (read) =>
+): Result.Result<ReadTemplate & { readonly page: PageTemplate }, CompileError> =>
+	Result.flatMap(compile(query, pageRequest, undefined), (read) =>
 		Result.map(pageOf(read), (page) => ({ ...read, page }))
 	)
-}
 
 /** The page template of a query compiled for pages, over the order its Description states (statedOrderOf). */
 export const pageOf = (read: ReadTemplate): Result.Result<PageTemplate, CompileError> => {
@@ -231,7 +219,7 @@ export class ReadCompiles {
 	readonly #compiled = new Map<
 		RoleReader,
 		Map<
-			unknown,
+			BuiltQuery,
 			Array<{
 				readonly request: ExecutionRequest
 				readonly read: Result.Result<ReadTemplate, CompileError>
@@ -252,7 +240,7 @@ export class ReadCompiles {
 	compiled(
 		reader: RoleReader,
 		role: ParsedRole,
-		query: unknown,
+		query: BuiltQuery,
 		request: ExecutionRequest,
 		checked: CheckedRead | undefined
 	): Result.Result<ReadTemplate, CompileError> {
@@ -264,12 +252,10 @@ export class ReadCompiles {
 			return kept.read
 		}
 		const read = Result.flatMap(reader.artifacts(), (artifacts) =>
-			Result.flatMap(queryInput(query), (input) =>
-				Result.map(templateFor(input, role, artifacts, request, checked), (compiled) => ({
-					compiled,
-					artifacts
-				}))
-			)
+			Result.map(templateFor(query, role, artifacts, request, checked), (compiled) => ({
+				compiled,
+				artifacts
+			}))
 		)
 		known.push({ request, read })
 		return read
@@ -293,9 +279,9 @@ const compiledRead = (
 	source: ClockSource,
 	checked: CheckedRead | undefined
 ): Result.Result<CompiledRead, CompileError> => {
-	const rowsOf = (rowsMember: RowsMember, query: unknown) =>
+	const rowsOf = (rowsMember: RowsMember) =>
 		Result.map(
-			compile(query, rowsRequest(rowsMember.desc, source), checked),
+			compile(rowsMember.input, rowsRequest(rowsMember.desc, source), checked),
 			(rows): CompiledRead => ({
 				kind: "rows",
 				member: rowsMember,
@@ -305,14 +291,13 @@ const compiledRead = (
 	switch (member.kind) {
 		case "query":
 		case "ordered":
-			return rowsOf(member, member.value)
 		case "key":
-			return rowsOf(member, member.query)
+			return rowsOf(member)
 		case "paged":
 			return Result.flatMap(
-				compile(member.value, rowsRequest(member.desc, source), checked),
+				compile(member.input, rowsRequest(member.desc, source), checked),
 				(rows) =>
-					Result.map(pagedTemplate(member.value, compile), (page): CompiledRead => ({
+					Result.map(pagedTemplate(member.input, compile), (page): CompiledRead => ({
 						kind: "paged",
 						member,
 						rows,
@@ -358,7 +343,7 @@ export type RoleReads = ReadonlyMap<string, CompiledRead>
  * invariant.ts defectsKept).
  */
 export const loginReads = (
-	workload: ReadonlyArray<unknown>,
+	workload: ReadonlyArray<ParsedWorkload>,
 	roles: ReadonlyMap<string, ServableRole>,
 	clock: ClockSource,
 	base: SchemaArtifacts,
@@ -369,13 +354,9 @@ export const loginReads = (
 	defectsKept((log): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
 		const out = new Map<string, RoleReads>()
 		for (const [name, role] of roles) {
-			const running = programsOn(role.input, workload)
-			if (!running.ok) {
-				return Result.err({ place: { kind: "role", role: name }, error: running.error })
-			}
 			const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)
 			const reads = new Map<string, CompiledRead>()
-			for (const member of running.value) {
+			for (const member of programsOn(role.input, workload)) {
 				if (member.kind === "changeSet") {
 					continue
 				}

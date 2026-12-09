@@ -51,7 +51,11 @@ import {
 	servableEntry,
 	type ServableEntry
 } from "#compiler/program/workload/change.ts"
-import { compileWorkload, loginFootprints } from "#compiler/program/workload/compile.ts"
+import {
+	compileWorkload,
+	loginFootprints,
+	parsedWorkloads
+} from "#compiler/program/workload/compile.ts"
 import { noPlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -231,9 +235,11 @@ export const aLoginsFootprintsReadAsItsWorkloadsPlanReadsThemCompileNoChangeSets
 				assert.equal(analyses, 0, "no ChangeSet's front end compiled for the footprints")
 				const plan = succeeded(
 					Result.mapError(
-						compileWorkload([{ login: owned.name, workloads: built.workload }], built.base, {
-							artifacts: watched
-						}),
+						compileWorkload(
+							[{ login: owned.name, workloads: parsedWorkloads(built.workload) }],
+							built.base,
+							{ artifacts: watched }
+						),
 						(r) => r.error
 					),
 					"the workload's plan"

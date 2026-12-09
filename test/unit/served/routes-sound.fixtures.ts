@@ -6,7 +6,7 @@ import { Result as Answered, Array as Arr, Formatter, Option, Record as Rec } fr
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Footprint } from "#compiler/logical/routes.ts"
 import { workloadQueryRead } from "#compiler/program/workload/compile.ts"
-import { workload, workloadState } from "#compiler/program/workload/value.ts"
+import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { role, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -435,7 +435,7 @@ export const worldSound = (
 		plan.footprints.get(loginName)?.get(programName),
 		"the footprint of the entry read"
 	)
-	const state = defined(workloadState(w), "the entry read's workload")
+	const state = defined(parseWorkload(w), "the entry read's workload")
 	const desc = defined(state.desc.programs[programName], "the entry read's program")
 	if (desc.kind !== "query") {
 		return

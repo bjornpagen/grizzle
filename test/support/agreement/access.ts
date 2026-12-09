@@ -11,6 +11,7 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type WriteMode, writeModes, writtenNames } from "#compiler/ir/desc.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
+import { login as loginValue } from "#compiler/program/workload/login.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { ownRole } from "#compiler/schema/own.ts"
@@ -25,8 +26,10 @@ import {
 	wholeWritesOf,
 	writableNamesOf
 } from "#compiler/schema/world.ts"
+import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
 	AnyContext,
+	AnyLogin,
 	AnyRole,
 	EntryValue,
 	RoleOptionRecord
@@ -869,6 +872,16 @@ const overVerdictOf = (spec: AccessSpec, first: AnyRole, builder: SchemaTaker): 
 	}).ok
 }
 
+/**
+ * login(...) as a JavaScript caller calls it: the roles' base is no part of its type, so the roles a case built over its
+ * level pass, and login(...) itself admits them.
+ */
+const admittedLogin: (
+	base: AnySchema,
+	name: string,
+	roles: readonly [AnyRole, ...ReadonlyArray<AnyRole>]
+) => AnyLogin = loginValue
+
 const verdictOf = (spec: AccessSpec): AccessVerdict => {
 	const values = Arr.map(spec.roles, (r) => builtRole(spec, r))
 	const reads = Arr.map(values, (v) => declaresOf(v).size > 0)
@@ -883,7 +896,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		(q) => compileTemplate(q, programRole, testCompile)
 	)
 	const level = spec.level === "Reports" ? Reports : Work
-	const built = login(level, "agreement", values, [])
+	const built = admittedLogin(level, "agreement", values)
 	const first = spec.roles[0].name
 	const opened: unknown =
 		spec.opener === "served role"

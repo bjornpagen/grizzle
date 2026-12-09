@@ -32,6 +32,7 @@ import {
 	transactionClock
 } from "#compiler/plan/common.ts"
 import { type CallStatements, servedStatements } from "#compiler/plan/migration.ts"
+import { type ParsedWorkload, parseWorkload } from "#compiler/plan/read.ts"
 import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 
 export type { ServedRefusal } from "#adapter/served/compile.ts"
@@ -56,6 +57,31 @@ export type {
 	OrderedSnapshotIndexKey,
 	SnapshotIndex
 } from "#compiler/plan/serve.ts"
+
+/**
+ * The workloads a compile is given in place of its login's own, each parsed once where it is given (engine
+ * program/workload/value.ts parseWorkload), or the refusal at the compile's own name of a value workload(...) did not
+ * build.
+ */
+const parsedWorkloads = (
+	caller: string,
+	workloads: ReadonlyArray<unknown>
+): Engine.Result<ReadonlyArray<ParsedWorkload>, CompileError> => {
+	const parsed: Array<ParsedWorkload> = []
+	for (const [i, w] of workloads.entries()) {
+		const workload = parseWorkload(w)
+		if (workload === undefined) {
+			return Engine.err(
+				malformedDescription(
+					SourceLoc(caller, ["workloads", String(i)]),
+					"a workload built by workload(...)"
+				)
+			)
+		}
+		parsed.push(workload)
+	}
+	return Engine.ok(parsed)
+}
 
 /** The refusal of the login's compile itself, at the login. */
 const atLogin = (error: ServedRefusal["error"]): ServedRefusal => ({
@@ -132,9 +158,13 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 					atLogin(malformedDescription(SourceLoc(caller, []), "a login built by login(...)"))
 				)
 			}
+			const parsed = parsedWorkloads(caller, workloads)
+			if (!parsed.ok) {
+				return Effect.fail(atLogin(parsed.error))
+			}
 			return fromEngine(over).pipe(
 				Effect.mapError(atLogin),
-				Effect.flatMap((c) => c.compiled(workloads, clock))
+				Effect.flatMap((c) => c.compiled(parsed.value, clock))
 			)
 		})
 	const servedLogin = <L extends AnyLogin>(

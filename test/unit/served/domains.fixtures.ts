@@ -351,7 +351,7 @@ export const checkCase = (c: TextDomainCase) =>
 		const codes = firstCodebook(rostersOf(owned))
 		const { installation, plan } = yield* compiledInstallation(built, owned, codes)
 		const snapshot = yield* compiledSnapshot(built, owned, codes)
-		yield* compileServed(login, snapshot, [...built.workload])
+		yield* compileServed(login, snapshot, login.workload)
 		const domains = new Set(
 			Arr.flatMap(installation.statements, (st) =>
 				st.kind === "createDomain" ? [st.name.name] : []

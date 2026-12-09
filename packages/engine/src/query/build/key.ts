@@ -2,7 +2,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import { type ExprDesc, exprFieldReads, type FieldDecl, mapExpr } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
-import { queryOver, varsOver } from "#compiler/query/build/query.ts"
+import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { predicateValue, termExpr } from "#compiler/scalar/compute/term.ts"
 import { ownedEntryOf } from "#compiler/schema/protocol.ts"
@@ -39,7 +39,7 @@ export interface KeyPosition {
 
 /** A keyed lookup: its query over the schema it was built over, and the key it reads through. */
 export interface KeyLookup {
-	readonly query: unknown
+	readonly query: QueryValue
 	readonly target: KeyPosition
 }
 
@@ -111,7 +111,7 @@ export const isKeyPosition = (value: unknown): boolean => keyTarget(value) !== u
  * (generationMet). A workload's key program, whose key position the workload admitted, reads through the one built
  * over its workload's schema (keyLookup) on each role it runs on.
  */
-const keyQuery = (schema: unknown, target: KeyPosition): unknown => {
+const keyQuery = (schema: unknown, target: KeyPosition): QueryValue => {
 	const { value, named } = target.relation
 	const descriptor = (field: string): unknown => named.descriptors[field]
 	return queryOver(schema).rule((r: RuleValue) => {
