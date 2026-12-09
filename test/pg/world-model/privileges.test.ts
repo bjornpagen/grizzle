@@ -70,9 +70,24 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"a whole entry's view of Doc redefined by hand under editor, then a migration to an installation without editor that keeps the whole view of Doc (alpha holds Doc whole), refused at drift, then a migration to one with no whole view of Doc, whose folder drops it: the run ends ok, where the model read the redefined view again through editor's entry in the installation migrated from, found none and kept the hand change standing (the coordinator's red at main a91b07a2, seed 0x339cde6c case 446; the model's healedBy)",
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:0.0.8.2.2.2.0.3.0.1.3.2.2.2.0.3.2.3.2.0.1.1.3.1.1.2.2.0.2.1.2.17cq.1.36.0.9.0.1.0.1.1.1.1bz2.vpx.3.2g.1.5.1.0.0.2r.1.1.1.1.1.0.5p.0.c.1.1.0.1.0.1.14gw.23.0.1107.0.0.1.0.2.0.1.0.1.2.3.0.0.1.2.2.3.2.3.0.0.3.1.1.5.0.3.1.1bccav1.1.n9ii69.1.1f79oqn.1.k3o71h.1.lkj4wn.1.r5tegx.1.1qasuu0.1.1gv2z2x.1.e8pia9.1.1fhw5q2.1.56efec.1.1pdkza7.1.19aa8ej.1.12112ds.1.de87em.1.123q73v.1.fw1r9m.1.b0i81v.1.ps0sjn.1.1riwzqt.1.15m177w.1.8lw089.1.b5f2im.1.hk7mie.1.1hyxz2z.1.17jihq7.1.lhxme6.1.kdrs6p.1.hfmyou.1.1j2v2zd.1.9c4j93.1.1xenx24.1.siky3u.1.17xu8ax.1.yw1zqf.1.1enovu9.1.1xpu26b.1.bx0vwm.1.x2i5an.1.htry8.1.oko78x.1.s9d3yo.1.186mhry.1.nrmf6h.1.qimz7y.1.1nnsil9.1.jqtwoc.1.v1it6.1.odbn0k.1.12ozeom.1.1hib39a.1.1av0f6g.1.d1re4h.1.16xxrz8.1.2905mj.1.tst6ag.1.1nhtis3.1.1ji2qxb.1.gefei7.1.my49in.1.qu1ios.1.g921ib.1.1hsi7wm.1.f1z77w.1.owx9zg.1.1vmmpqk.1.whl6ef.1.12nyjs3.1.1st4zf8.1.1h869uy.1.a321v6.1.2vycl7.1.1wixb2d.1.1qaiq90.1.12ku95h.1.rtnamn.1.43sooz.1.1yphr8j.1.79svpk.1.1joi01q.1.vddt6x.1.1clifax.1.15u1u80.1.9sv03c.1.kvi8m.1.vxeik.1.rnrm6l.1.ns0dfg.1.18llt0h.1.yser1x.1.1ln63ey.1.89ra2t.1.z9bz2h.1.mtevsz.1.sp9jbb.1.6apquv.1.9zr4es.1.1uvfkj3.1.s6oo96.1.q3llq6.1.192vrda.1.1ralj57.1.10lnjeb.1.93xn5j.1.148x239.1.1c0d3cs.1.1j2o5ac.1.5twec8.1.1634bqe.1.2ydlhz.1.146af0b.1.1bumedh.1.1bu3t9l.1.1e304r4.1.p5psll.1.jfrza5.1.1kz1h90.1.1a4xtcs.1.1wwagp9.1.pqu93m.1.cbs501.1.1x7ojut.1.1jql20k.1.s4jl4c.1.7o5bls.1.1n7d56j.1.zlksz9.1.19ckw9a.1.tjp94h.1.tex6zu.1.139xvrq.1.xgyphc.1.146azch.1.q571te.1.z8aw59.1.18qw8nl.1.1mwmgh1.1.1pp1tw6.1.1cr38sv.1.1r2g1oe.1.8ufvsf.1.tv26rz.1.x84vys.1.r5c4u4.1.1qwf6v.1.110cv4.1.v3j4ek.1.qb2jpq.1.z1cey8.1.prf4e4.1.15kwf37.1.1m0z2st.1.1cskzo0.1.bokanv.1.3lz7iq.1.1hxusdm.1.1el7kw1.1.cfxks4.1.1a1snc0.1.mo8bns.1.paw38v"
+			),
+			reason:
+				"two migrations that grow roster Tier by grown2, then grown3, then a Db opened over the stale snapshot, the one before the second: the login's programs, whose Tier holds grown3, compiled under that snapshot's codes, which hold no code for it, and the compile died at the defect \"grown3\" is a live handle of roster Tier (ir/codes.ts codeOf), where the model refuses the open at schema (R2-SCHEMA-A's red on 5caba2e4; adapter/served/compile.ts servedFor)",
+			since: "2026-12-09"
 		}
 	],
 	kills: [
+		{
+			file: "packages/grizzle/src/adapter/served/compile.ts",
+			original:
+				"\t\tEngine.map(servedCodebook(served.codes, rostersOf(login.owned.base)), () => served)\n",
+			replacement: "\t\tEngine.ok(served)\n",
+			why: "A login is served a snapshot's codes whatever rosters its base declares (adapter/served/compile.ts servedFor), so a Db opened over an older release's snapshot, whose roster has grown since, compiles its programs under codes that hold no code for the grown handle, and the compile dies at the defect of ir/codes.ts codeOf, where the open is refused at schema; the property fails."
+		},
 		{
 			file: "test/support/worlds/model/session/catalog.ts",
 			original:

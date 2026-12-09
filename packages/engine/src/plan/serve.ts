@@ -41,7 +41,7 @@ export {
 	type UninstalledRole
 } from "#compiler/deploy/snapshot/served.ts"
 export type { RealityReading } from "#compiler/analysis/schema.ts"
-export { rosterCodebook } from "#compiler/ir/codes.ts"
+export { rosterCodebook, servedCodebook } from "#compiler/ir/codes.ts"
 export {
 	type CompileFacts,
 	type DeploySnapshot,

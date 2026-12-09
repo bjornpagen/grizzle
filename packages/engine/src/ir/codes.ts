@@ -10,7 +10,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CompileError, unsupported } from "#compiler/core/errors.ts"
+import { type CompileError, malformedArtifact, unsupported } from "#compiler/core/errors.ts"
 import { bitInputText, hexText, setBit, wholeByteBits, zeroDigits } from "#compiler/core/hex.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -227,6 +227,36 @@ export const liveHex = (codec: RosterCodec): string => {
 		}
 	}
 	return hexText(digits)
+}
+
+/**
+ * `book`, a snapshot's recorded codes, read as the codebook of a schema that declares `rosters` (schema/own.ts
+ * rostersOf): every roster it declares held, its live handles exactly the roster's, so every handle the schema's
+ * programs and closed relations name has its code (codeOf) and every live code its handle (handleAt). A snapshot whose
+ * codes are another schema's, an older release's of a roster that grew or shrank since, is no snapshot of the schema:
+ * refused as MalformedArtifact at the first roster it does not hold so, before anything compiles under it.
+ */
+export const servedCodebook = (
+	book: Codebook,
+	rosters: ReadonlyArray<Roster>
+): Result.Result<Codebook, CompileError> => {
+	for (const roster of rosters) {
+		const live = book.rosters.get(roster.closed)?.rank
+		const held =
+			live !== undefined &&
+			live.size === roster.handles.length &&
+			roster.handles.every((h) => live.has(h))
+		if (!held) {
+			return Result.err(
+				malformedArtifact(
+					"snapshot",
+					["rosters", roster.closed],
+					`a snapshot.json whose codes hold roster ${roster.closed}'s live handles ${JSON.stringify(roster.handles)}: it holds ${JSON.stringify(live === undefined ? [] : [...live.keys()])}`
+				)
+			)
+		}
+	}
+	return Result.ok(book)
 }
 
 /**

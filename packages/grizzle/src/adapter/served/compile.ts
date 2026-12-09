@@ -35,6 +35,7 @@ import {
 	type NamedLogin,
 	once,
 	type QueryDesc,
+	rostersOf,
 	servedRecordsOf,
 	transactionClock
 } from "#compiler/plan/common.ts"
@@ -52,6 +53,7 @@ import {
 	installedRoles,
 	type ServedSnapshot,
 	servedAt,
+	servedCodebook,
 	snapshotResolver,
 	type UncoveredRead,
 	type UninstalledRole
@@ -130,18 +132,28 @@ export const atRole = (refused: ChangeRefused): ServedRefusal => ({
 })
 
 /**
- * What an application's DbLayer reads of `snapshot`, the snapshot.json beside `login`'s served file decoded once
- * (deploy/snapshot/served.ts decodedSnapshot), at the level `login` is over (servedAt); one that does not read there is
- * refused at the login.
+ * What `login` serves of `snapshot`, a snapshot.json decoded once (deploy/snapshot/served.ts decodedSnapshot): read at
+ * the level `login` is over (servedAt), its codes read as the codebook of the rosters the login's base declares
+ * (ir/codes.ts servedCodebook), so a snapshot that is no snapshot of the base, an older release's whose roster has
+ * grown since among them, is refused before anything compiles under its codes.
+ */
+const servedFor = (
+	login: ServedInput,
+	snapshot: DecodedSnapshot
+): Engine.Result<ServedSnapshot, CompileError> =>
+	Engine.flatMap(servedAt(snapshot, levelChain(login.login.base.desc).length - 1), (served) =>
+		Engine.map(servedCodebook(served.codes, rostersOf(login.owned.base)), () => served)
+	)
+
+/**
+ * What an application's DbLayer reads of `snapshot`, the snapshot.json beside `login`'s served file (servedFor); one
+ * that does not read so is refused at the login.
  */
 const servedOf = (
 	login: ServedInput,
 	snapshot: DecodedSnapshot
 ): Effect.Effect<ServedSnapshot, ServedRefusal> =>
-	Effect.mapError(
-		fromEngine(servedAt(snapshot, levelChain(login.login.base.desc).length - 1)),
-		atLogin
-	)
+	Effect.mapError(fromEngine(servedFor(login, snapshot)), atLogin)
 
 /**
  * The one compile of a login's workload: what `grizzle generate` writes to `migrations/<schema>/served/<login>.json`,
@@ -307,9 +319,7 @@ export interface SnapshotCompiler {
 /** The compiles of `input` under `snapshot` (SnapshotCompiler). */
 export const snapshotCompiler = (input: ServedInput, snapshot: unknown): SnapshotCompiler => {
 	const servedSnapshot = once(() =>
-		Engine.flatMap(decodedSnapshot(snapshot), (decoded) =>
-			servedAt(decoded, levelChain(input.login.base.desc).length - 1)
-		)
+		Engine.flatMap(decodedSnapshot(snapshot), (decoded) => servedFor(input, decoded))
 	)
 	const overs: Array<ImportsOver> = []
 	const overOf = (served: ServedSnapshot, imports: ReadonlySet<QueryDesc>): ImportsOver["over"] => {
