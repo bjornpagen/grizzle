@@ -26,7 +26,8 @@ import type {
 	BatchFailure,
 	CatalogRowRefused,
 	InputTooLarge,
-	ServerError
+	ServerError,
+	StatementTooLarge
 } from "#adapter/errors/failures.ts"
 import {
 	AdviceRefused,
@@ -1099,31 +1100,35 @@ const runFile = (
 			})),
 			...record(held)
 		]
-		return Effect.catch(session.transaction(staged), (failure: BatchFailure | InputTooLarge) => {
-			switch (failure._tag) {
-				case "BatchRefused": {
-					const { stage } = defined(staged[failure.index], "the statement the server refused")
-					return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-						Effect.fail(refusedAt(stage, refusal))
-					)
+		return Effect.catch(
+			session.transaction(staged),
+			(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
+				switch (failure._tag) {
+					case "BatchRefused": {
+						const { stage } = defined(staged[failure.index], "the statement the server refused")
+						return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+							Effect.fail(refusedAt(stage, refusal))
+						)
+					}
+					case "CommitRefused":
+					case "CommitLost":
+						return failure.pipe(commitFailed, Effect.fail)
+					case "BeginRefused":
+					case "RollbackRefused":
+					case "ConnectionLost":
+					case "DriverFailure":
+					case "UnreadableAnswer":
+					case "InputTooLarge":
+					case "StatementTooLarge":
+						return new TransactionFailed({
+							schema,
+							folder: folder.name,
+							file: file.name,
+							failure
+						}).pipe(stopped, Effect.fail)
 				}
-				case "CommitRefused":
-				case "CommitLost":
-					return failure.pipe(commitFailed, Effect.fail)
-				case "BeginRefused":
-				case "RollbackRefused":
-				case "ConnectionLost":
-				case "DriverFailure":
-				case "UnreadableAnswer":
-				case "InputTooLarge":
-					return new TransactionFailed({
-						schema,
-						folder: folder.name,
-						file: file.name,
-						failure
-					}).pipe(stopped, Effect.fail)
 			}
-		})
+		)
 	}
 	if (!file.noTransaction) {
 		return Effect.flatMap(
@@ -1348,7 +1353,7 @@ const recordAlone = (
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
 	return Effect.mapError(
 		session.transaction([...fence, ...rows]),
-		(failure: BatchFailure | InputTooLarge) => {
+		(failure: BatchFailure | InputTooLarge | StatementTooLarge) => {
 			switch (failure._tag) {
 				case "BatchRefused":
 					return failure.index < fence.length
@@ -1364,6 +1369,7 @@ const recordAlone = (
 				case "DriverFailure":
 				case "UnreadableAnswer":
 				case "InputTooLarge":
+				case "StatementTooLarge":
 					return failed(failure)
 			}
 		}
@@ -1645,7 +1651,7 @@ const recordProofs = (
 				(statement): StagedStatement => ({ stage: proofsStage, statement })
 			)
 		),
-		(failure: BatchFailure | InputTooLarge) =>
+		(failure: BatchFailure | InputTooLarge | StatementTooLarge) =>
 			stopped(
 				new ProofsUnrecorded({
 					schema,

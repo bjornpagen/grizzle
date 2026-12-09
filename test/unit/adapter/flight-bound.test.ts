@@ -34,7 +34,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { InputTooLarge } from "#adapter/errors/failures.ts"
+import { InputTooLarge, StatementTooLarge } from "#adapter/errors/failures.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import {
 	boundCallOf,
@@ -138,9 +138,9 @@ export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteO
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					"const accountFlight = (\n\tpipeline: ReadonlyArray<WireQuery>,\n\tmessageLimit: number,\n\tcontrols: ControlTexts\n): Result.Result<number, InputTooLarge> => {\n\tlet bytes = 0\n\tconst named = new Set<StatementName>()",
+					"const accountFlight = (\n\tpipeline: ReadonlyArray<WireQuery>,\n\tmessageLimit: number,\n\tcontrols: ControlTexts\n): Result.Result<number, InputTooLarge | StatementTooLarge> => {\n\tlet bytes = 0\n\tconst named = new Set<StatementName>()",
 				replacement:
-					"const everNamed = new Set<StatementName>()\n\nconst accountFlight = (\n\tpipeline: ReadonlyArray<WireQuery>,\n\tmessageLimit: number,\n\tcontrols: ControlTexts\n): Result.Result<number, InputTooLarge> => {\n\tlet bytes = 0\n\tconst named = everNamed",
+					"const everNamed = new Set<StatementName>()\n\nconst accountFlight = (\n\tpipeline: ReadonlyArray<WireQuery>,\n\tmessageLimit: number,\n\tcontrols: ControlTexts\n): Result.Result<number, InputTooLarge | StatementTooLarge> => {\n\tlet bytes = 0\n\tconst named = everNamed",
 				why: "A name's Parse is counted once per process, not once per flight; the flight bound's property fails."
 			}
 		]
@@ -276,16 +276,11 @@ export const aStatementsParseMessageIsRefusedBeforeAnyByteOfItsFlightIsWrittenEx
 						return
 					}
 					assert.ok(
-						Option.isSome(failure) && failure.value instanceof InputTooLarge,
-						"a Parse past the bound is refused as InputTooLarge"
+						Option.isSome(failure) && failure.value instanceof StatementTooLarge,
+						"a Parse past the bound is refused as StatementTooLarge, the statement's own failure, never the input's"
 					)
-					if (Option.isSome(failure) && failure.value instanceof InputTooLarge) {
-						assert.deepEqual(failure.value.bound, {
-							kind: "parse",
-							bytes: lengthOf(refused.value),
-							limit
-						})
-					}
+					assert.equal(failure.value.bytes, lengthOf(refused.value), "its Parse's length")
+					assert.equal(failure.value.limit, limit, "the server's longest message")
 					k.note(`${c.runner}: Parse refused`)
 					if (Buffer.byteLength(refused.value.text, "utf8") <= limit) {
 						k.note("refused within the Parse's fields")
@@ -300,6 +295,12 @@ export const aStatementsParseMessageIsRefusedBeforeAnyByteOfItsFlightIsWrittenEx
 		budget: { floor: 40, steered: 0 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: "\t\tif (parse > messageLimit) {",
+				replacement: "\t\tif (parse >= messageLimit) {",
+				why: "A Parse of exactly the longest message the server reads is refused: the call admitted at the bound is refused as StatementTooLarge."
+			},
 			{
 				file: "packages/text/src/regex/xsd.ts",
 				original: ", []",

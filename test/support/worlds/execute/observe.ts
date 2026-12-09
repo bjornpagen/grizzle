@@ -114,6 +114,7 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 				case "CompileError":
 					return Effect.succeed({ kind: "compile-refused" })
 				case "InputTooLarge":
+				case "StatementTooLarge":
 					return Effect.succeed({ kind: "resource-bound" })
 				case "ParamRejected":
 				case "EncodingFailure":
@@ -152,6 +153,7 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 		case "ParamRejected":
 			return Effect.succeed({ kind: "encoding-refused" })
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return Effect.succeed({ kind: "resource-bound" })
 		case "UnreadableAnswer":
 			return defect("a read grizzle could not decode", error)

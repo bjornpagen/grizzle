@@ -2,11 +2,12 @@ import { Array as Arr, Effect, Result, type Scope } from "effect"
 import {
 	type BatchFailure,
 	type CatalogRowRefused,
-	type ConnectRefusal,
 	ConnectionLost,
+	type ConnectRefusal,
 	type DriverFailure,
 	type InputTooLarge,
-	type ServerError
+	type ServerError,
+	type StatementTooLarge
 } from "#adapter/errors/failures.ts"
 import type { LoginSignIn } from "#adapter/types/config.ts"
 
@@ -86,7 +87,10 @@ export interface MigrationSession {
 			first: ReadonlyArray<BatchOutcome>
 		) => Result.Result<SecondFlight<A>, E>,
 		transaction: Uncommitting
-	) => Effect.Effect<Alongside<A, E>, ConnectionLost | DriverFailure | InputTooLarge>
+	) => Effect.Effect<
+		Alongside<A, E>,
+		ConnectionLost | DriverFailure | InputTooLarge | StatementTooLarge
+	>
 	/**
 	 * One step of statements in one transaction that ends with COMMIT, each at its stage: a transactional file with its
 	 * ledger rows, a ledger record alone, the drift proofs, or an uninstall's drops. A failure's index is the index of
@@ -94,7 +98,7 @@ export interface MigrationSession {
 	 */
 	readonly transaction: (
 		statements: ReadonlyArray<StagedStatement>
-	) => Effect.Effect<void, BatchFailure | InputTooLarge>
+	) => Effect.Effect<void, BatchFailure | InputTooLarge | StatementTooLarge>
 	/** How the installation's logins sign in, and the session their sign-in is set on (InstallationSignIns). */
 	readonly signIns: InstallationSignIns
 }
@@ -161,7 +165,9 @@ export const apartRow = <Row>(
  * BEGIN or of its ROLLBACK, the session's failure, a COMMIT whose answer never came (CommitLost, which may have committed), or a transaction longer
  * than one write carries, refused unwritten.
  */
-export const decidingFailure = (failure: BatchFailure | InputTooLarge): StatementFailure => {
+export const decidingFailure = (
+	failure: BatchFailure | InputTooLarge | StatementTooLarge
+): StatementFailure => {
 	switch (failure._tag) {
 		case "BatchRefused":
 		case "CommitRefused":
@@ -173,6 +179,7 @@ export const decidingFailure = (failure: BatchFailure | InputTooLarge): Statemen
 		case "DriverFailure":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return failure
 	}
 }

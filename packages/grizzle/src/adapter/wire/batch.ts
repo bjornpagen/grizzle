@@ -48,6 +48,7 @@ import {
 	RollbackRefused,
 	ServerError,
 	type StaleReason,
+	StatementTooLarge,
 	type TransactionFate,
 	UnreadableAnswer,
 	unreadableCells
@@ -274,6 +275,7 @@ export type FlightFailure =
 	| StaleSnapshot
 	| AdviceUnloaded
 	| InputTooLarge
+	| StatementTooLarge
 
 /** The prologue's steps: the ledger's lock NOWAIT and the guard's call. */
 export type FenceStep = "lock" | "guard"
@@ -318,6 +320,7 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 		case "DriverFailure":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return new ReadFailure({ reason: failure })
 	}
 }
@@ -868,7 +871,8 @@ interface Sent {
 /**
  * Writes `pipeline`, unless a Parse of it is longer than the session's server reads (Session.messageMaxBytes) or its
  * bytes as pg writes them pass what one write of the session's connection carries (Session.flightMaxBytes), both
- * counted by accountFlight: then nothing is written, and the flight is refused as InputTooLarge, so no flight is ever
+ * counted by accountFlight: then nothing is written, and the flight is refused, as StatementTooLarge or InputTooLarge
+ * (flight), so no flight is ever
  * cut short by its own length, nor ends its connection at a message the server cannot read. `statements` resolves once
  * the query at `awaited` has answered.
  */
@@ -876,7 +880,7 @@ const send = (
 	session: Session,
 	pipeline: ReadonlyArray<WireQuery>,
 	awaited: number
-): Result.Result<Sent, InputTooLarge> => {
+): Result.Result<Sent, InputTooLarge | StatementTooLarge> => {
 	const accounted = accountFlight(pipeline, session.messageMaxBytes, session.controls)
 	if (Result.isFailure(accounted)) {
 		return Result.fail(accounted.failure)
@@ -968,7 +972,12 @@ export type ApartAnswer = Result.Result<BatchOutcome, ServerError>
  * statement answered rows grizzle's SQL cannot deliver, which ran and committed at its own Sync; or, before anything is
  * written, the flight is longer than one write carries (InputTooLarge, send).
  */
-export type ApartFailure = ConnectionLost | DriverFailure | UnreadableAnswer | InputTooLarge
+export type ApartFailure =
+	| ConnectionLost
+	| DriverFailure
+	| UnreadableAnswer
+	| InputTooLarge
+	| StatementTooLarge
 
 /** Statement `index`'s answer in a flight of statements apart: a refusal is its answer; anything else fails the flight. */
 const apartAnswer = (
@@ -1100,7 +1109,10 @@ const sendPlan = <P, F>(
 	statements: ReadonlyArray<BatchStatement>,
 	transaction: Transaction,
 	carried: Carried
-): Effect.Effect<{ readonly plan: Plan<P, F>; readonly sent: Sent }, InputTooLarge> =>
+): Effect.Effect<
+	{ readonly plan: Plan<P, F>; readonly sent: Sent },
+	InputTooLarge | StatementTooLarge
+> =>
 	Effect.suspend(() => {
 		const plan = planOf(alone, principal, statements, transaction, carried)
 		return send(session, plan.pipeline, lastStatement(plan)).pipe(
@@ -1147,7 +1159,10 @@ const runEntered = <P, F>(
 	principal: Principal<P, F>,
 	statements: ReadonlyArray<BatchStatement>,
 	transaction: Transaction
-): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | F | InputTooLarge> =>
+): Effect.Effect<
+	ReadonlyArray<BatchOutcome>,
+	BatchFailure | F | InputTooLarge | StatementTooLarge
+> =>
 	onSession(session, (restore) =>
 		Effect.gen(function* () {
 			const { plan, sent } = yield* sendPlan(
@@ -1256,7 +1271,7 @@ export const runTransaction = (
 	session: Session,
 	statements: ReadonlyArray<BatchStatement>,
 	transaction: Transaction
-): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | InputTooLarge> =>
+): Effect.Effect<ReadonlyArray<BatchOutcome>, BatchFailure | InputTooLarge | StatementTooLarge> =>
 	runEntered(session, asLogin, statements, transaction)
 
 /**
@@ -1293,7 +1308,7 @@ export interface SecondFlight<A> {
 }
 
 /** How a call of runAlongside fails whole: its session failed, or its second flight is longer than one write carries. */
-type AlongsideFailure = ConnectionLost | DriverFailure | InputTooLarge
+type AlongsideFailure = ConnectionLost | DriverFailure | InputTooLarge | StatementTooLarge
 
 /**
  * What a transaction's first flight decided once it drained (runAlongside), and so what its second flight is for, the
@@ -1623,7 +1638,7 @@ const executionBytes = (statement: BatchStatement): number =>
 /**
  * The bytes of a flight as pg writes it in its one corked write (session.ts send), or its refusal: every query of
  * `pipeline`, a control's simple Query, or a statement's Parse, then its Bind, Describe, Execute and Sync. A Parse longer than `messageLimit`, the longest message the session's server reads, as its length word counts
- * it, is refused as InputTooLarge (parse): PostgreSQL ends the connection at it instead of answering, so the bound is
+ * it, is refused as StatementTooLarge: PostgreSQL ends the connection at it instead of answering, so the bound is
  * on the message, its statement's text with its name and fields, never on the text alone. A served statement's Parse
  * is counted at the first statement of the flight under its name, where pg sends it on a new connection: the count is
  * the flight's bytes on a new connection, the most it writes on any, since a connection that parsed the name already
@@ -1633,7 +1648,7 @@ const accountFlight = (
 	pipeline: ReadonlyArray<WireQuery>,
 	messageLimit: number,
 	controls: ControlTexts
-): Result.Result<number, InputTooLarge> => {
+): Result.Result<number, InputTooLarge | StatementTooLarge> => {
 	let bytes = 0
 	const named = new Set<StatementName>()
 	for (const query of pipeline) {
@@ -1650,9 +1665,7 @@ const accountFlight = (
 		}
 		const parse = parseLength(query)
 		if (parse > messageLimit) {
-			return Result.fail(
-				new InputTooLarge({ bound: { kind: "parse", bytes: parse, limit: messageLimit } })
-			)
+			return Result.fail(new StatementTooLarge({ bytes: parse, limit: messageLimit }))
 		}
 		bytes += messageFields.type + parse
 	}

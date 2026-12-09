@@ -24,16 +24,17 @@ import {
 } from "#adapter/errors/execution.ts"
 import {
 	type BatchRefused,
+	type BeginRefused,
 	type CallInputRefused,
 	type CommitRefused,
-	type BeginRefused,
 	type ConnectionLost,
 	type DriverFailure,
 	type InputTooLarge,
-	type RollbackRefused,
-	type ServerError,
 	literalBound,
 	messageBound,
+	type RollbackRefused,
+	type ServerError,
+	type StatementTooLarge,
 	UnreadableAnswer
 } from "#adapter/errors/failures.ts"
 import {
@@ -323,6 +324,7 @@ const sessionFailure = (
 		| RollbackRefused
 		| UnreadableAnswer
 		| InputTooLarge
+		| StatementTooLarge
 		| AdviceUnloaded
 ): ApplyError => {
 	switch (failure._tag) {
@@ -333,6 +335,7 @@ const sessionFailure = (
 		case "RollbackRefused":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return new ExecutionFailure({ reason: failure })
 		case "AdviceUnloaded":
 			return failure
@@ -365,6 +368,7 @@ const flightFailure = <R>(
 		case "DriverFailure":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 		case "AdviceUnloaded":
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "PrologueRefused":
@@ -458,6 +462,7 @@ const diagnosedRefusal = (
 		case "DriverFailure":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 		case "AdviceUnloaded":
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "CommitRefused":

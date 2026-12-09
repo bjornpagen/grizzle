@@ -906,9 +906,6 @@ export class ParamRejected extends Data.TaggedError("ParamRejected")<{
  * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
  *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
  *   connection with it, its end unsent;
- * - parse: a statement's Parse message, its text with its name and the message's fields, would be `bytes` long, as its
- *   length word counts it, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), past
- *   which the backend ends the connection instead of answering;
  * - input: the member `input`'s arrays, or one row of it for a nested write, would make a Bind message of at least
  *   `bytes`, past the longest message PostgreSQL reads, `limit` (ir/products.ts MessageBound), found from its values'
  *   lengths before any of its bytes is read or copied.
@@ -932,11 +929,6 @@ export type InputBound =
 	  }
 	| {
 			readonly kind: "flight"
-			readonly bytes: number
-			readonly limit: number
-	  }
-	| {
-			readonly kind: "parse"
 			readonly bytes: number
 			readonly limit: number
 	  }
@@ -965,11 +957,25 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 					: `the binary array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} bytes, the longest message PostgreSQL reads; split the input across calls`
 			case "flight":
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
-			case "parse":
-				return `a statement's Parse message would be ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}: its text is longer than one message carries`
 			case "input":
 				return `the arrays of input ${bound.input} would make a Bind message of at least ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
 		}
+	}
+}
+
+/**
+ * A statement no message carries, found on the host before its flight is sent: its Parse message, its text with its
+ * name and the message's fields, would be `bytes` long, as its length word counts it, past the longest message
+ * PostgreSQL reads, `limit` (messageMaxBytes), past which the backend ends the connection instead of answering. The
+ * statement's text sizes it, never a call's input, so it is the statement's own failure: no split of the input reaches
+ * it.
+ */
+export class StatementTooLarge extends Data.TaggedError("StatementTooLarge")<{
+	readonly bytes: number
+	readonly limit: number
+}> {
+	override get message(): string {
+		return `a statement's Parse message would be ${this.bytes} bytes, past PostgreSQL's limit of ${this.limit}: its text is longer than one message carries`
 	}
 }
 

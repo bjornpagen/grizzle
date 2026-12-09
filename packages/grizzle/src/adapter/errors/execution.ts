@@ -25,6 +25,7 @@ import {
 	ServedLoginRefused,
 	ServerError,
 	type StaleReason,
+	type StatementTooLarge,
 	type TokenMalformed,
 	type TokenRefused,
 	type TransientReason,
@@ -158,6 +159,7 @@ export type ReadReason =
 	| EncodingFailure
 	| InputRejected
 	| InputTooLarge
+	| StatementTooLarge
 	| CallInputRefused
 
 /** Where a read failed. */
@@ -204,6 +206,7 @@ const readStage = (reason: ReadReason): ReadStage => {
 		case "InputRejected":
 			return "encode"
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return "resource"
 		case "CallInputRefused":
 			return "input"
@@ -360,6 +363,7 @@ export type ExecutionReason =
 	| ParamRejected
 	| CompileError
 	| InputTooLarge
+	| StatementTooLarge
 	| UnreadableAnswer
 	| EncodingFailure
 	| CallInputRefused

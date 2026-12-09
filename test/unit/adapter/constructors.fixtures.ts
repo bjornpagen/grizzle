@@ -136,6 +136,7 @@ const constructors: {
 	SocketFailed: Failures.SocketFailed,
 	StaleSnapshot: Execution.StaleSnapshot,
 	StartupRefused: Failures.StartupRefused,
+	StatementTooLarge: Failures.StatementTooLarge,
 	TlsRefused: Failures.TlsRefused,
 	TokenMalformed: gRuntime.TokenMalformed,
 	TokenRefused: gRuntime.TokenRefused,

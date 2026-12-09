@@ -13,6 +13,7 @@ import type {
 	InputTooLarge,
 	RollbackRefused,
 	ServerError,
+	StatementTooLarge,
 	UnreadableAnswer
 } from "#adapter/errors/failures.ts"
 import {
@@ -215,6 +216,7 @@ type FlightFailure =
 	| RollbackRefused
 	| UnreadableAnswer
 	| InputTooLarge
+	| StatementTooLarge
 
 /** How a read fails: the server refused it, the session failed, or it answered what the read cannot. */
 type ReadFailure = RowFailure | FlightFailure
@@ -320,6 +322,7 @@ const failureText = (failure: StatementFailure): string => {
 		case "UnreadableAnswer":
 			return "it answered rows grizzle cannot read"
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return failure.message
 	}
 }
@@ -354,6 +357,7 @@ const serverReport = (failure: StatementFailure): ServerReport => {
 		case "DriverFailure":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return noServerReport
 	}
 }
@@ -1342,6 +1346,7 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "DriverFailure":
 			case "UnreadableAnswer":
 			case "InputTooLarge":
+			case "StatementTooLarge":
 				return serverReport(failure)
 		}
 	}
@@ -1366,6 +1371,7 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "DriverFailure":
 			case "UnreadableAnswer":
 			case "InputTooLarge":
+			case "StatementTooLarge":
 				return `the catalog of ${this.schema} could not be read: ${failureText(failure)}`
 		}
 	}
@@ -1483,6 +1489,7 @@ const failureFix = (failure: StatementFailure, refused: MigrateFix): MigrateFix 
 		case "BeginRefused":
 		case "RollbackRefused":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 			return refused
 		case "LockTableExhausted":
 			return "locks"

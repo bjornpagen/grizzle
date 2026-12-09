@@ -434,7 +434,7 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| the server's `ServerError`, 53200 and 54001 among them; `BeginRefused` and `RollbackRefused`, the server's refusal of a transaction's BEGIN or ROLLBACK, with its report; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
+| the server's `ServerError`, 53200 and 54001 among them; `BeginRefused` and `RollbackRefused`, the server's refusal of a transaction's BEGIN or ROLLBACK, with its report; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
 | `CredentialError`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused` | `credentialRefused` |
 | `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
@@ -465,8 +465,10 @@ that refusal's.
   their bytes is read or copied. Split the input across calls.
 - `flight`: the call's flight, every byte the driver writes for it in its one write, is longer than one write over
   TLS carries (1,908,342,784 bytes), with its length. Nothing was sent, so nothing ran. Split the input across calls.
-- `parse`: a statement's Parse message, its text with its name and fields, is longer than PostgreSQL reads
-  (1,073,741,822 bytes), with its length. Nothing was sent, so nothing ran.
+
+**`StatementTooLarge`**: a statement's Parse message, its text with its name and fields, is longer than PostgreSQL
+reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, never your input, so it reads as
+`failed`, not `input`. Nothing was sent, so nothing ran.
 
 **`CompileError`**'s reason holds where it refused, `at`, and:
 

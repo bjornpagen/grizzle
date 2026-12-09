@@ -132,6 +132,7 @@ const readReading = {
 	CompileError: "failed",
 	EncodingFailure: "input",
 	InputTooLarge: "input",
+	StatementTooLarge: "failed",
 	CallInputRefused: "input",
 	StaleSnapshot: "stale",
 	AdviceUnloaded: "failed"
@@ -159,6 +160,7 @@ const applyReading = {
 	RollbackRefused: "failed",
 	CompileError: "failed",
 	InputTooLarge: "input",
+	StatementTooLarge: "failed",
 	UnreadableAnswer: "failed",
 	EncodingFailure: "input",
 	CallInputRefused: "input",
@@ -185,6 +187,7 @@ const sourceFailures = {
 	DriverFailure: "failed",
 	SecretUnreadable: "failed",
 	InputTooLarge: "failed",
+	StatementTooLarge: "failed",
 	SenderTimeoutUnreadable: "failed",
 	MessageUnreadable: "failed",
 	ChangesUnroutable: "failed",
@@ -404,6 +407,7 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 		case "LeaderDied":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 		case "MessageUnreadable":
 		case "ChangesUnroutable":
 		case "SecretUnreadable":
@@ -447,6 +451,7 @@ export const sourceCallError = (
 		case "DriverFailure":
 		case "SecretUnreadable":
 		case "InputTooLarge":
+		case "StatementTooLarge":
 		case "SourceMigrated":
 			return messageErrors[watchReading[reason._tag]](message)
 	}

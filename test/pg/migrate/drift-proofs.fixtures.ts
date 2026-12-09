@@ -4,7 +4,12 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import type { DriftMismatch, ProofRow } from "#adapter/admission/drift.ts"
-import type { BatchFailure, InputTooLarge, ServerError } from "#adapter/errors/failures.ts"
+import type {
+	BatchFailure,
+	InputTooLarge,
+	ServerError,
+	StatementTooLarge
+} from "#adapter/errors/failures.ts"
 import { type MigrationSession, proofsStage } from "#adapter/migrate/session.ts"
 import { type ApartFailure, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import { textArrayParam } from "#compiler/codec/recordset.ts"
@@ -134,7 +139,7 @@ export const proofsHeld = (
 	m: MigrationSession,
 	statements: ProofStatements,
 	rows: ReadonlyArray<ProofRow>
-): Effect.Effect<void, BatchFailure | InputTooLarge> =>
+): Effect.Effect<void, BatchFailure | InputTooLarge | StatementTooLarge> =>
 	m.transaction(
 		Arr.map(
 			[

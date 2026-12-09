@@ -5,7 +5,8 @@ import type {
 	ConnectRefusal,
 	InputTooLarge,
 	ReplicationEnded,
-	ServerError
+	ServerError,
+	StatementTooLarge
 } from "#adapter/errors/failures.ts"
 import {
 	type ChangesUnroutable,
@@ -124,6 +125,7 @@ export type LeaderReason =
 	| ApartFailure
 	| BatchFailure
 	| InputTooLarge
+	| StatementTooLarge
 	| ReplicationFailure
 	| ReplicationEnded
 	| MessageUnreadable
@@ -350,7 +352,7 @@ interface Leading {
 const fanout = (
 	leading: Leading,
 	notifications: ReadonlyArray<Notification>
-): Effect.Effect<void, BatchFailure | InputTooLarge> =>
+): Effect.Effect<void, BatchFailure | InputTooLarge | StatementTooLarge> =>
 	Effect.gen(function* () {
 		const payloads: Array<string> = []
 		for (const batch of batchesOf(notifications)) {

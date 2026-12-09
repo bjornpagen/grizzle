@@ -541,6 +541,7 @@ export type Failure =
 	| { readonly tag: "DriverFailure" }
 	| { readonly tag: "UnreadableAnswer"; readonly index: number; readonly fate: TransactionFate }
 	| { readonly tag: "InputTooLarge"; readonly statement: number; readonly bytes: number }
+	| { readonly tag: "StatementTooLarge"; readonly bytes: number }
 
 type AloneResult =
 	| { readonly kind: "rows"; readonly rows: Rows }
@@ -596,6 +597,8 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 				? { tag: "InputTooLarge", statement: bound.statement, bytes: bound.bytes }
 				: { tag: "InputTooLarge", statement: -1, bytes: -1 }
 		}
+		case "StatementTooLarge":
+			return { tag: "StatementTooLarge", bytes: failure.bytes }
 	}
 }
 
