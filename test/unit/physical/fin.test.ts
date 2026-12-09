@@ -14,8 +14,8 @@
  *   field the fault breaks, by the builder that takes it or by the compiler: a row whose slot is past its owner's
  *   count (at that row's slot), a count past the slot roster's codes (at the count relation's row that states it), a count that is not natural, an owner key that does not pair with the
  *   key's first fields, a slot inside the owner prefix, two owner prefixes, a slot in the payload or in an ordinary
- *   relation, a fin over an ordinary relation, a family over a closed relation's fin, and a count relation outside the
- *   schema. Oracle: the planted fault, each with the site its rule names.
+ *   relation, a fin over an ordinary relation, a family over a closed relation's fin, a count relation outside the
+ *   schema, and a slot over another count relation of its name. Oracle: the planted fault, each with the site its rule names.
  * - **A payload code a bigint:** a payload space of n codes is refused exactly when n is past 2^63, whose greatest code,
  *   n - 1, is bigint's greatest value (payloadCodesBound), the refusal naming the constant, the bound and n; and a
  *   declared relation over five drawn payload rosters is planned exactly when the product of their sizes is within it.
@@ -139,6 +139,13 @@ export const aFaultPlantedInAValidSlottedDeclarationAdmitsAValidDeclarationAndRe
 					'if (\n\t\t\tx !== y &&\n\t\t\t!(typeof x === "number" && typeof y === "number" && Number.isNaN(x) && Number.isNaN(y))\n\t\t) {\n\t\t\treturn false\n\t\t}',
 				replacement: "{}",
 				why: 'Operator mutant fe4ffa61b6 at packages/text/src/base/tuple-map.ts:39 in sameFrom: `if (    x !== y &&    !(typeof x === "number" && typeof y === "number" && Number.isNaN(x) && Number.isNaN(y))   ) {    return false   }` becomes `{}`; the property fails (the census, lane TESTPOLICY2).'
+			},
+			{
+				file: "packages/engine/src/schema/schema.ts",
+				original:
+					"\t\t\t\townerDeclared !== undefined &&\n\t\t\t\t!sameContent(ownerDeclared, owner)\n",
+				replacement: "\t\t\t\townerDeclared !== undefined &&\n\t\t\t\tfalse\n",
+				why: "A slot over another closed relation of its count relation's name is admitted, its rows proved against that relation's counts and read against the schema's."
 			}
 		]
 	})

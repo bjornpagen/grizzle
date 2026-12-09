@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	lastNonEmpty,
 	mapNonEmpty,
@@ -198,7 +198,13 @@ const describedFields = (
  * type as the registry reads it and the term its value is.
  */
 type FieldEntry =
-	| { readonly kind: "slot"; readonly type: unknown; readonly slots: SlotsDesc }
+	| {
+			readonly kind: "slot"
+			readonly type: unknown
+			readonly slots: SlotsDesc
+			/** The closed relation whose count numbers the slots, as its builder described it. */
+			readonly owner: AdmittedClosedRelation
+	  }
 	| {
 			readonly kind: "written"
 			readonly writing: Extract<Writing, { readonly kind: "drawn" | "accumulated" | "place" }>
@@ -419,14 +425,14 @@ export const slotField = <F extends ClosedIdField<AnyRoster>, Fi>(
 		throw malformed("slot", slotType)
 	}
 	const fin = finOf(slots, "slot")
-	if (fin.owner.kind !== "closedRelation") {
+	if (fin.desc.kind !== "closedRelation") {
 		throw malformed(
 			"slot",
 			`a closed relation's count; ${fin.owner.name} is an ordinary relation, whose count a family draws`
 		)
 	}
 	const value: SlotField<F, Fi> = Object.freeze({ ...type, slots })
-	fieldEntries.set(value, { kind: "slot", type, slots: fin.slots })
+	fieldEntries.set(value, { kind: "slot", type, slots: fin.slots, owner: fin.desc })
 	return value
 }
 
@@ -1172,19 +1178,17 @@ const closedReadTyping = (
 	described: Readonly<Record<string, Described>>,
 	label: string
 ): ClosedReadTyping => {
-	const typeOf = (field: string): Described => {
-		const d = described[field]
-		if (d === undefined) {
-			throw malformed(label, `a key over the relation's own fields; ${field} is none`)
-		}
-		return d
-	}
+	const typeOf = (field: string): Described =>
+		defined(
+			described[field],
+			"an admitted closed relation's key is of its own fields (closedRelationOver)"
+		)
 	const types = new Map(Object.entries(described).map(([field, d]) => [field, d.scalar] as const))
 	const payload = new Set(Object.keys(described).filter((field) => !desc.key.includes(field)))
 	const last = lastNonEmpty(desc.key)
 	const { desc: lastDesc, scalar: lastType } = typeOf(last)
-	if (lastDesc.kind !== "closedId" || lastType.carrier !== "code") {
-		throw malformed(label, `a key of closed ids, each built by closedId(roster); ${last} is none`)
+	if (lastDesc.kind !== "closedId") {
+		return defect("an admitted closed relation's key fields are closed ids (closedRelationOver)")
 	}
 	const roster = lastDesc.roster
 	const env: ScalarEnv = {
@@ -1429,6 +1433,7 @@ export const finOf = (
 	label: string
 ): {
 	readonly owner: Extract<NamedRelation, { readonly kind: "relation" | "closedRelation" }>
+	readonly desc: OrdinaryRelationDesc | AdmittedClosedRelation
 	readonly slots: SlotsDesc
 } => {
 	if (!hasProperties(value) || value["kind"] !== "fin") {
@@ -1445,7 +1450,11 @@ export const finOf = (
 			`fields of ${owner.name}; ${JSON.stringify(count)} is not one of its fields`
 		)
 	}
-	return { owner, slots: { owner: owner.name, count } }
+	const desc = relationDescOf(value["owner"], `${label} owner`)
+	if (desc.kind === "closed") {
+		throw malformed(label, `an ordinary or a closed relation's count; ${owner.name} is neither`)
+	}
+	return { owner, desc, slots: { owner: owner.name, count } }
 }
 
 export const derivedDraftOf = (value: unknown): DerivedDraft | undefined =>
@@ -1550,6 +1559,15 @@ export const describeDeclared = (value: unknown, loc: SourceLoc): Described =>
  */
 export const rosterHandlesOf = (value: unknown): ReadonlyArray<string> | undefined =>
 	rosterOfField(value)?.handles
+
+/**
+ * The closed relation whose count numbers a slot's codes, as slot(type, fin(owner, count)) recorded it; undefined for a
+ * field value that is no slot.
+ */
+export const slotOwnerOf = (value: unknown): AdmittedClosedRelation | undefined => {
+	const entry = fieldEntryOf(value)
+	return entry?.kind === "slot" ? entry.owner : undefined
+}
 
 /** The roster a field value's closedId or bits descriptor references, as rosterHandlesOf reads it. */
 const rosterOfField = (value: unknown): IrRoster | undefined => {

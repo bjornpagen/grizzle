@@ -356,6 +356,7 @@ export type FaultKind =
 	| "a fin over an ordinary relation"
 	| "a family over a closed relation's fin"
 	| "a count relation the schema does not declare"
+	| "a slot of another count relation of its name"
 
 export const faultKinds: Arr.NonEmptyReadonlyArray<FaultKind> = [
 	"a slot past its owner's count",
@@ -368,7 +369,8 @@ export const faultKinds: Arr.NonEmptyReadonlyArray<FaultKind> = [
 	"a slot in an ordinary relation",
 	"a fin over an ordinary relation",
 	"a family over a closed relation's fin",
-	"a count relation the schema does not declare"
+	"a count relation the schema does not declare",
+	"a slot of another count relation of its name"
 ]
 
 /**
@@ -386,7 +388,8 @@ export const faultTags: { readonly [K in FaultKind]: "MalformedDescription" | "R
 	"a slot in an ordinary relation": "MalformedDescription",
 	"a fin over an ordinary relation": "MalformedDescription",
 	"a family over a closed relation's fin": "Refused",
-	"a count relation the schema does not declare": "MalformedDescription"
+	"a count relation the schema does not declare": "MalformedDescription",
+	"a slot of another count relation of its name": "MalformedDescription"
 }
 
 /** The carriers a count may be declared with that are not natural. */
@@ -415,6 +418,7 @@ type Fault =
 			readonly family: "ordered" | "counted"
 	  }
 	| { readonly kind: "a count relation the schema does not declare" }
+	| { readonly kind: "a slot of another count relation of its name" }
 
 interface Faulted {
 	readonly declaration: Declaration
@@ -449,6 +453,7 @@ const faultGen =
 			case "a slot in an ordinary relation":
 			case "a fin over an ordinary relation":
 			case "a count relation the schema does not declare":
+			case "a slot of another count relation of its name":
 				return { kind }
 		}
 	}
@@ -684,6 +689,21 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 				attempt: () => declaring({ Slotted: slottedOf(d, Model, undefined, false) }),
 				at: atSlot(firstSlot(d.shape))
 			}
+		case "a slot of another count relation of its name": {
+			const Other = modelOf(
+				Arr.map(counts, (c, owner) => (owner === 0 ? (c === undefined ? 1n : c + 1n) : c))
+			)
+			return {
+				stage: "builder",
+				attempt: () =>
+					schema(
+						"Fin",
+						[Version, Kind, Position, Label, Model, slottedOf(d, Other, undefined, false)],
+						[]
+					),
+				at: { path: [], label: "schema Fin relation Slotted" }
+			}
+		}
 	}
 }
 

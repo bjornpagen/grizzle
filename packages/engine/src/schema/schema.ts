@@ -50,7 +50,8 @@ import {
 	type DerivedDraft,
 	type OrdinaryRelationDesc,
 	relationDescOf,
-	rosterHandlesOf
+	rosterHandlesOf,
+	slotOwnerOf
 } from "#compiler/schema/relation.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { AnyFunction } from "#compiler/types/schema/function.ts"
@@ -244,10 +245,11 @@ const closedIdRoster = (desc: FieldDesc): string | undefined =>
 			: undefined
 
 /**
- * Each closed relation of a level's declarations held to the schema's rosters, `rosters` the schema's relations by
+ * Each closed relation of a level's declarations held to the schema's declarations, `rosters` the schema's relations by
  * name, the level's own among them: closed.relation() admitted its rows against the rosters its closed-id fields were
- * built over, so each of those rosters' handles must be one of the schema's roster of that name, and then each row's
- * is. A field over a roster the schema does not declare is ownership's refusal.
+ * built over and the closed relations whose counts number its slots, so each of those rosters' handles must be one of
+ * the schema's roster of that name, and each slot's closed relation the schema's of that name (sameContent), and then
+ * each row's is. A field over a roster or a slot over a relation the schema does not declare is ownership's refusal.
  */
 const heldToRosters = (
 	label: string,
@@ -260,6 +262,18 @@ const heldToRosters = (
 			continue
 		}
 		for (const [field, type] of Object.entries(desc.fields)) {
+			const owner = slotOwnerOf(fields[field])
+			const ownerDeclared = owner === undefined ? undefined : rosters.get(owner.name)
+			if (
+				owner !== undefined &&
+				ownerDeclared !== undefined &&
+				!sameContent(ownerDeclared, owner)
+			) {
+				throw malformed(
+					`${label} relation ${desc.name}`,
+					`a slot of the schema's closed relation ${owner.name}; its field ${field} is a slot of another closed relation of that name`
+				)
+			}
 			const roster = closedIdRoster(type)
 			const declared = roster === undefined ? undefined : rosters.get(roster)
 			const carried = rosterHandlesOf(fields[field])
