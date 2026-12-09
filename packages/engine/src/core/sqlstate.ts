@@ -157,7 +157,14 @@ export const sqlstates = {
 	 * (physical/ddl/session.ts): no seal of the installation's sealed the session, or the key is not its secret, so
 	 * whoever states the claims is not who sealed the session.
 	 */
-	grizzleClaimsRefused: brand("28Z01")
+	grizzleClaimsRefused: brand("28Z01"),
+	/**
+	 * grizzle's own, of class 25 (invalid transaction state), which the rule judge raises before its borrow
+	 * (physical/ddl/rules.ts judgeBorrow): a transaction that wrote a holder of a stored relation runs at another level
+	 * than READ COMMITTED, so its upkeep would read the unit at the snapshot its first query took, before the borrow,
+	 * and could miss a row committed after it. The same transaction at READ COMMITTED commits.
+	 */
+	grizzleJudgeIsolation: brand("25Z01")
 } as const
 
 /**

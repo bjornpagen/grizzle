@@ -58,6 +58,7 @@ import { once } from "#compiler/core/lazy.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
@@ -167,6 +168,7 @@ import {
 	gt,
 	lit,
 	lt,
+	ne,
 	notExists,
 	grouped,
 	objectName,
@@ -3690,7 +3692,7 @@ export const addRules = (
 	 *
 	 * So no upkeep reads a stored relation's definition at a unit, or writes its rows there, while another transaction
 	 * that wrote the unit's holders is open: every writer's judge takes its units here before its upkeeps read anything,
-	 * at any level and from any session (a served write, direct SQL), and at READ COMMITTED
+	 * from any session (a served write, direct SQL), and at READ COMMITTED
 	 * each statement after this one reads at a snapshot taken once the transaction holds its units, after every earlier
 	 * holder's commit. Two READ COMMITTED writers of one unit's holders, each keeping it at a snapshot that missed the
 	 * other's rows, left the stored relation there the union of two partial definitions, a join's row lost, a negation's
@@ -3709,6 +3711,37 @@ export const addRules = (
 	 * a bounded number of the server's lock table's entries however many unit keys it writes, where a lock for each key,
 	 * held to COMMIT, could exhaust the table every session of the server shares (lock.c SetupLockInTable, 53200).
 	 */
+	/**
+	 * The judge's refusal of a transaction at another level than READ COMMITTED, before its borrow: a REPEATABLE READ or
+	 * SERIALIZABLE transaction reads every statement at the snapshot its first query took, before the borrow's locks, so
+	 * its upkeep could keep a unit without a row another holder committed after that snapshot, a stored relation left
+	 * other than its definition with no error. It is refused (sqlstates.grizzleJudgeIsolation), never kept so.
+	 */
+	const readCommittedOnly: PlStatement = {
+		kind: "if",
+		branches: [
+			{
+				condition: ne(
+					call("current_setting", [lit.text("transaction_isolation", types.text)]),
+					lit.text("read committed", types.text)
+				),
+				body: [
+					{
+						kind: "raise",
+						message:
+							"a transaction that writes a holder of a stored relation runs READ COMMITTED: its upkeep reads each unit after the judge borrows it",
+						using: [
+							{
+								option: "ERRCODE",
+								value: lit.text(sqlstates.grizzleJudgeIsolation, types.text)
+							}
+						]
+					}
+				]
+			}
+		],
+		else: []
+	}
 	const judgeBorrow = ((): ReadonlyArray<PlStatement> => {
 		if (!isNonEmpty(judgeBorrows)) {
 			return []
@@ -3756,6 +3789,7 @@ export const addRules = (
 		const [borrowed] = columns
 		const alias = names.relation({ kind: "internal", purpose: "the judge's borrow" })
 		return [
+			readCommittedOnly,
 			{
 				kind: "perform",
 				query: core(

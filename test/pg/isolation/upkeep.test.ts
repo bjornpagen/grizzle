@@ -32,19 +32,30 @@
  * states `write` on Key, open in its unit, inserts Key. Both keep Matched and Unkeyed, each judge's upkeep borrowing the
  * learner's unit at the child it wrote, so two writers' upkeeps of one child take turns, and every call succeeds.
  * Oracle: the same law over the committed rows.
+ *
+ * Beside them, one direct transaction of the learner at each isolation level, inserting an answer or a key: at READ
+ * COMMITTED it commits and its stored relations are their definitions'; at REPEATABLE READ or SERIALIZABLE the judge
+ * refuses it before its borrow (25Z01), so nothing is stored, where before it kept the unit at its first query's
+ * snapshot and could miss a row committed after it.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
+import { finite, steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
 	aimedMixedRaces,
 	aimedUpkeepRaces,
+	type DirectLevel,
+	directAtGen,
+	directLevels,
 	featuresOf,
 	generatedShape,
 	mixedShape,
 	problemsOf,
+	runDirectAt,
 	runRace,
 	type UpkeepFeature
 } from "#test/pg/isolation/upkeep.fixtures.ts"
@@ -162,6 +173,73 @@ export const twoRolesThatKeepOneStoredRelationKeepItsRowsItsDefinitionsOverTheCo
 				original: "\t\t...judgeBorrow,\n",
 				replacement: "",
 				why: "The judge takes no borrow: the learner's and the grader's upkeeps of Matched and Unkeyed each read their definition at a snapshot that misses the other's open write of the child, so an answer and its key judged at once leave Matched without their row and Unkeyed with it."
+			}
+		],
+		show: Formatter.format
+	})
+
+/** A direct transaction that writes a holder of a stored relation commits at READ COMMITTED, its stored relations kept, and is refused at REPEATABLE READ or SERIALIZABLE by the judge (25Z01), storing nothing: at those levels its upkeep would read the unit at the snapshot its first query took, before the judge's borrow. */
+export const aDirectWriterOfAStoredRelationsHolderCommitsAtReadCommittedAndIsRefusedAtAnyOtherLevelStoringNothing =
+	property.exhaust(finite(directAtGen), {
+		needs: { fresh: Substrate.fresh(generatedShape) },
+		box: "a direct transaction of the learner at each isolation level, inserting an answer or a key at child 0, judged at its COMMIT or at its statement",
+		situations: directLevels satisfies ReadonlyArray<Reached<DirectLevel>>,
+		check:
+			({ fresh }, c: Case<DirectLevel>) =>
+			(d) =>
+				Effect.gen(function* () {
+					c.note(d.level)
+					const seat = yield* fresh
+					const ran = yield* Effect.provideService(
+						runDirectAt(seat.value, d),
+						Substrate,
+						seat.substrate
+					)
+					if (d.level === "READ COMMITTED") {
+						assert.equal(ran.failure, undefined, `${Formatter.format(d)} commits`)
+						assert.deepEqual(
+							ran.rows,
+							d.member === "answer"
+								? {
+										Answer: [["1"]],
+										Key: [["0"]],
+										Matched: [["0"]],
+										Tally: [["1"]],
+										Unkeyed: [["1"]]
+									}
+								: {
+										Answer: [["0"]],
+										Key: [["1"]],
+										Matched: [["0"]],
+										Tally: [["0"]],
+										Unkeyed: [["0"]]
+									},
+							`${Formatter.format(d)}: the stored relations are their definitions'`
+						)
+						return
+					}
+					assert.equal(
+						ran.failure,
+						sqlstates.grizzleJudgeIsolation,
+						`${Formatter.format(d)} is refused`
+					)
+					assert.deepEqual(
+						ran.rows,
+						{ Answer: [["0"]], Key: [["0"]], Matched: [["0"]], Tally: [["0"]], Unkeyed: [["0"]] },
+						`${Formatter.format(d)} stores nothing`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: 'docs/schema.md "Derived tables": the judge keeps a stored relation only at READ COMMITTED, and refuses a transaction at another level'
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "\t\t\treadCommittedOnly,\n",
+				replacement: "",
+				why: "The judge keeps a REPEATABLE READ or SERIALIZABLE transaction's stored relations at its first query's snapshot: the transaction commits where it is refused."
 			}
 		],
 		show: Formatter.format

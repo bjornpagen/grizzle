@@ -741,7 +741,9 @@ meets no such row, the call fails with the 42501.
 **A rule its judge holds at COMMIT need not hold between it and a served call.** Each judge reads at its own
 transaction's snapshot, and a served call's borrows hold no unit against a writer that takes none, so a direct writer
 and a served call that each keep a rule can break it together, both committing, wherever the judge takes no borrow of
-its own; a stored relation's upkeep takes one ([Derived tables](schema.md#derived-tables)). A containment into an open
+its own; a stored relation's upkeep takes one, and runs only at READ COMMITTED: a direct transaction that writes a
+holder of a stored relation at REPEATABLE READ or SERIALIZABLE is refused by its judge, SQLSTATE `25Z01`, and stores
+nothing ([Derived tables](schema.md#derived-tables)). A containment into an open
 relation is such a rule, held by its own row trigger's probes, which borrow nothing
 ([Rules over queries](schema.md#rules-over-queries)): a direct delete of a document beside a served insertion of a
 note on it can commit with the note standing, at READ COMMITTED where both judges read before either commits, and at

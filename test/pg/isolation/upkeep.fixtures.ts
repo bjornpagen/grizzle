@@ -778,3 +778,80 @@ export const featuresOf = (race: UpkeepRace, run: RaceRun): ReadonlyArray<Upkeep
 			: [])
 	]
 }
+
+/** The isolation levels a direct transaction may begin at, by the clause BEGIN names it with. */
+export const directLevels = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"] as const
+export type DirectLevel = (typeof directLevels)[number]
+
+/** One direct transaction of the learner, at `level`, inserting one answer or key at child 0, judged as `judged`. */
+interface DirectAt {
+	readonly level: DirectLevel
+	readonly member: UpkeepCall["member"]
+	readonly judged: UpkeepCall["judged"]
+}
+
+export const directAtGen: Gen<DirectAt> = (s) => ({
+	level: s.draw(element(directLevels)),
+	member: s.draw(element(["answer", "key"] as const)),
+	judged: s.draw(element(["atCommit", "atStatement"] as const))
+})
+
+/**
+ * A direct transaction of the role that writes `c`'s member, begun at `c.level` over an empty installation, its claims
+ * entered, its one INSERT sent and committed: the SQLSTATE the transaction failed with, none where it committed, and
+ * the rows every relation then holds.
+ */
+export const runDirectAt = (s: InstalledShape, c: DirectAt) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const substrate = yield* Substrate
+			const env = yield* exploreEnv(substrate)
+			yield* Effect.provideService(
+				loadMigrated(s.installed, { Answer: [], Key: [] }),
+				Substrate,
+				substrate
+			)
+			const by = roleOf("oneLearner", c.member)
+			const world = s.installed.world(defined(s.shape.roles[by], `the role ${by}`))
+			const actors = yield* openActors(substrate, { s0: { kind: "raw" as const, as: world } })
+			const actor = defined(actors.s0, "session s0")
+			const of = c.member === "answer" ? Answer : Key
+			const t = s.names
+			const outcomes: Array<ScheduleOutcome> = []
+			for (const action of [
+				{ _tag: "BeginAs" as const, sql: `BEGIN ISOLATION LEVEL ${c.level} READ WRITE` },
+				...(c.judged === "atStatement"
+					? [{ _tag: "Sql" as const, sql: "SET CONSTRAINTS ALL IMMEDIATE" }]
+					: []),
+				{
+					_tag: "Sql" as const,
+					sql: `INSERT INTO ${t.table(of)} (${t.column(of, "child")}, ${t.column(of, "s")}, ${t.column(of, "n")}) VALUES (0, 0, 0)`
+				}
+			]) {
+				if (failureOf(outcomes) !== undefined) {
+					break
+				}
+				const outcome = yield* actor.perform(action)
+				outcomes.push(outcome)
+			}
+			const ended = yield* actor.perform(
+				failureOf(outcomes) === undefined ? { _tag: "Commit" } : { _tag: "Rollback" }
+			)
+			outcomes.push(ended)
+			const count = (table: string) =>
+				Effect.map(env.observer.queryValues(`SELECT count(*)::text FROM ${table}`, []), (found) =>
+					Arr.map(found, (row) => Arr.map(row, (x) => String(textOfValue(x))))
+				)
+			const { Matched, Tally, Unkeyed } = stored
+			return {
+				failure: failureOf(outcomes),
+				rows: {
+					Answer: yield* count(t.table(Answer)),
+					Key: yield* count(t.table(Key)),
+					Matched: yield* count(t.table(Matched)),
+					Tally: yield* count(t.table(Tally)),
+					Unkeyed: yield* count(t.table(Unkeyed))
+				}
+			}
+		})
+	)

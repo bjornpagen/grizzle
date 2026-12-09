@@ -1581,11 +1581,11 @@ definition.
   transaction removed are those it found and left absent: a row it put and removed again, or removed and put back,
   is none. Before any of them reads a row, the judge borrows each of those units
   exclusively, one lock a unit key, every one in one statement in the order of their ids ([Units](#units)), so no two
-  transactions keep one unit at once, whatever level they run at and wherever they come from. A READ COMMITTED
-  transaction, as every served write is, then reads every row of the unit that any earlier writer committed, and two
-  READ COMMITTED writers of one learner's rows at once never leave a join's row missing, a count short or a
-  negation's row standing; a REPEATABLE READ or SERIALIZABLE one keeps the unit at the snapshot its first query took,
-  before the borrow, and so can miss a row committed after it
+  transactions keep one unit at once, wherever they come from. The transaction then reads every row of the unit that
+  any earlier writer committed, and two writers of one learner's rows at once never leave a join's row missing, a
+  count short or a negation's row standing. It keeps them only at READ COMMITTED, as every served write runs: a
+  REPEATABLE READ or SERIALIZABLE transaction would read the unit at the snapshot its first query took, before the
+  borrow, so the judge refuses it before borrowing, SQLSTATE `25Z01`, and it stores nothing
   ([Direct SQL](errors-and-concurrency.md#read-committed-writes)). A stored row that stays
   is never touched. A definition that reads another
   stored relation reads its table, which the judge keeps first in the same COMMIT: it keeps each stored relation after
