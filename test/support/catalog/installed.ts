@@ -310,6 +310,38 @@ const constantsOf = (
 	)
 }
 
+/** The kinds of identity a world's function is named by (physical/ddl/roles.ts worldFunction). */
+const worldFunctionKinds: ReadonlySet<string> = new Set(["filter", "keyProbe", "uniqueProbe"])
+
+/**
+ * Each world's function the snapshot's manifest creates (`worldFunction` objects), with the world role whose entry it
+ * serves: its identity's first part (identity.filter, keyProbe, uniqueProbe), the role's, by the identifier the
+ * installation names it by. A world's function the installation names by no such identity is grizzle's defect.
+ */
+const worldFunctionsOf = (
+	installation: Installation,
+	snapshot: DeploySnapshot
+): ReadonlyArray<readonly [string, InstalledFunction]> => {
+	const roles = new Map<string, string>(
+		Arr.flatMap(installation.identities, (i) => {
+			const [role] = i.parts
+			return worldFunctionKinds.has(i.kind) &&
+				role !== undefined &&
+				typeof role !== "string" &&
+				"canonical" in role
+				? [[identifierOf(i), identifierOf(role)] as const]
+				: []
+		})
+	)
+	return Arr.map([...created(snapshot, "worldFunction", functionOf)], (name) => [
+		name,
+		{
+			kind: "world",
+			role: defined(roles.get(name), `the role whose entry the world function ${name} serves`)
+		}
+	])
+}
+
 /**
  * The scope an installation and its snapshot declare: the erasure expectation and each world's role's closed whole
  * relations.
@@ -464,7 +496,7 @@ export const installedScope = (
 						name === sessionSealName ? { kind: "sessionSeal" } : { kind: "claims" }
 					]
 				),
-				...functionsOf("worldFunction", { kind: "world" }),
+				...worldFunctionsOf(installation, snapshot),
 				...functionsOf("headStamp", { kind: "stamp" }),
 				...constantsOf(installation),
 				...Arr.flatMap(snapshot.manifest.objects, (o) =>

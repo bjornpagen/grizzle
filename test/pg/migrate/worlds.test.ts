@@ -250,6 +250,13 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 	kills: [
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
+			original:
+				'\t\t? [grant(["EXECUTE"], { kind: "FUNCTION", names: mapNonEmpty(probes, (p) => p.name) })]\n',
+			replacement: "\t\t? []\n",
+			why: "A writable entry's key probes are granted to no one, so the role's first write through the entry fails its precheck with 42501; the checker passed it while it held a world function to at most one executor, never to the role whose entry it serves (neon-r2 h-judge#b11)."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/roles.ts",
 			original: "\t\tviewSchemas.set(view.schema.name, view.schema.node)\n",
 			replacement:
 				"\t\tfor (const w of whole.values()) {\n\t\t\tviewSchemas.set(w.schema.name, w.schema.node)\n\t\t}\n",

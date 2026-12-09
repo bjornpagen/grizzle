@@ -22,7 +22,12 @@ import type {
  * a side's constant, named by its content's digest.
  */
 export type InstalledFunction =
-	| { readonly kind: "world" }
+	| {
+			/** A world's function, a writable entry's filter function, key probe or unique probe, of the one world role
+			 * whose entry it serves (identity.filter, keyProbe, uniqueProbe), which alone executes it. */
+			readonly kind: "world"
+			readonly role: string
+	  }
 	| {
 			/**
 			 * A declared function (physical/ddl/functions.ts), of its declared volatility, as pg_proc spells it, and its
@@ -260,6 +265,7 @@ export type ErasureProblem =
 	| {
 			readonly kind: "worldFunctionExecutors"
 			readonly function: string
+			readonly role: string
 			readonly executors: ReadonlyArray<string>
 	  }
 	| { readonly kind: "foreignFunction"; readonly function: string }
@@ -799,9 +805,10 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 					required: "STABLE"
 				}),
 				...grantProblems(j, held, allowed.function, allowed.none),
-				...unless(executors.size <= 1, {
+				...unless(executors.size === 1 && executors.has(expected.role), {
 					kind: "worldFunctionExecutors",
 					function: f.name,
+					role: expected.role,
 					executors: Arr.sort([...executors], Order.String)
 				})
 			]
