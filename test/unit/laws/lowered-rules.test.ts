@@ -19,7 +19,11 @@ import {
 	levelGen,
 	levelSchemaOf,
 	type LevelFeature,
-	loweringSituations
+	loweringSituations,
+	sharedGen,
+	sharedSchemaOf,
+	assertShared,
+	type SharedFeature
 } from "#test/unit/laws/lowered-rules.fixtures.ts"
 
 /**
@@ -142,6 +146,47 @@ export const aContainmentAcrossLevelsReachesARelationOfTheOtherLevelExactlyThrou
 				replacement:
 					"(target !== undefined || d.right.selection.conjuncts.length > 0 || !fieldSide(d.left, source) || !keyed)",
 				why: "A source on the level below refused into a selected target, its constants columns of the lower table (schema/own.ts checkLevels); the level rule's box fails."
+			}
+		]
+	})
+
+/** A foreign key a stated containment and a lowered rule's part both plan is one constraint, immediate where the stated containment's is, naming both laws. */
+export const aForeignKeyAStatedContainmentAndALoweredRulesPartBothPlanIsOneConstraintImmediateWhereTheStatedContainmentsIsNamingBothLaws =
+	property.exhaust(finite(sharedGen), {
+		needs: {},
+		situations: Arr.flatMap(["immediate", "deferred"] as const, (deferral) =>
+			Arr.map(["one law", "both laws"] as const, (laws) => [deferral, laws] as const)
+		) satisfies ReadonlyArray<Reached<SharedFeature>>,
+		check: (_, k: Case<SharedFeature>) => (c) =>
+			Effect.sync(() => {
+				const [deferral, laws] = assertShared(
+					c,
+					succeeded(compiled(sharedSchemaOf(c), compileInstallation))
+				)
+				k.pair(deferral, laws)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "one foreign key from S's x into R2's id, naming each law the case states, deferred exactly where no stated containment holds it immediate or R2 holds a field it does not reference"
+		},
+		box: "R2 keyed by id, with a second field or not, S on its level or the one above it, and a containment of S's x into R2's id, the rule of S's x into R2's ids, or both",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original:
+					"\t\t\t\tobject.target.name,\n\t\t\t\tcolumnNames(object.pairs.map((p) => p.target))\n\t\t\t)\n\t}\n}",
+				replacement:
+					"\t\t\t\tobject.target.name,\n\t\t\t\tcolumnNames(object.pairs.map((p) => p.target)),\n\t\t\t\tString(object.deferrable)\n\t\t\t)\n\t}\n}",
+				why: "A foreign key's deferral in its identity (laws/model/model.ts partsKey): an immediate plan and a deferred one over S's x into R2's id are two objects of one name, which the installation refuses as a defect; the shared box fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original:
+					'\tentry.object.deferrable &&\n\tobject.kind === "ForeignKey" &&\n\t!object.deferrable\n\t\t? { ...entry, object: { ...entry.object, deferrable: false } }',
+				replacement:
+					'\t!entry.object.deferrable &&\n\tobject.kind === "ForeignKey" &&\n\tobject.deferrable\n\t\t? { ...entry, object: { ...entry.object, deferrable: true } }',
+				why: "A merged foreign key deferred where any plan of it is (laws/model/model.ts replanned): the rule's part defers the stated containment's immediate one; the shared box fails."
 			}
 		]
 	})

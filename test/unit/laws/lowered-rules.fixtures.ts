@@ -86,12 +86,22 @@ import {
  * upper level installs, from a source on the level above or below it, whose table then holds the constants as
  * generated columns.
  *
+ * A third box states, over R2 keyed by id, holding a second field a or not, and S on R2's level or the one above it, a
+ * containment of S's x into R2's id on S's level, and the rule of S's x into D, R2's ids, one match of R2 binding id to
+ * the head term, on the level above R2's, one or both. Each plans one foreign key from S's x into R2's id, the rule's
+ * part deferred to COMMIT and the stated containment's as the schema-wide rule decides it (laws/model/model.ts
+ * #deferral): immediate into a target whose every field it references, deferred into one with a field beyond them,
+ * which a write may replace. The two are one constraint, its name read off its sides alone (laws/model/model.ts
+ * nativeIdentity), immediate where the stated containment's is and naming both laws; one of each deferral, under one
+ * name, was a defect of the installation (physical/obligations/graph.ts add).
+ *
  * Planted in a scratch copy, each of these fails the first box: a lowering that drops a match's constant column; one
  * whose superkey plans no UNIQUE; and one that ignores condition 4, lowering a definition whose matches share a
  * variable of their own.
  *
  * Features: each condition met or broken, one match or two, constants, S and R1 on either level, lowered and kept for
- * the lowering; each target side's key and selection, from above and below, for the level rule.
+ * the lowering; each target side's key and selection, from above and below, for the level rule; each deferral, of one
+ * law's foreign key and of two laws', for the shared box.
  */
 
 type Target = "R0" | "R1"
@@ -627,8 +637,8 @@ const tableOf = (installation: Installation, relation: string): RelationIdent =>
 const holding = <A>(found: Option.Option<A>, what: string): A =>
 	Option.getOrThrowWith(found, () => new Error(`the catalog holds ${what}`))
 
-/** The rule's law as the installation names it: the one law S's table holds beside its primary key's. */
-export const ruleLaw = (installation: Installation): LawId => {
+/** The laws S's table holds beside its primary key's, as the installation names them. */
+const lawsBesidePrimary = (installation: Installation): ReadonlyArray<LawId> => {
 	const table = tableOf(installation, "S")
 	const primaryName = holding(
 		Arr.findFirst(
@@ -640,10 +650,15 @@ export const ruleLaw = (installation: Installation): LawId => {
 	const primaryLaws =
 		lawsOfConstraint(installation.constraintToLaw, { kind: "table", name: table }, primaryName) ??
 		[]
-	const laws = Arr.filter(
+	return Arr.filter(
 		Arr.dedupe(Arr.flatten(Rec.values(installation.constraintToLaw.tables[table] ?? {}))),
 		(l) => !Arr.contains(primaryLaws, l)
 	)
+}
+
+/** The rule's law as the installation names it: the one law S's table holds beside its primary key's. */
+export const ruleLaw = (installation: Installation): LawId => {
+	const laws = lawsBesidePrimary(installation)
 	assert.equal(laws.length, 1, "S's table names one law beside its primary key's")
 	return defined(laws[0], "the rule's law")
 }
@@ -955,3 +970,115 @@ export const caseSpace: Steered<LoweringCase, Shape> = steeredAtList(
 			[situation, aimOf(typeof situation === "string" ? situation : situation[1])] as const
 	)
 )
+
+/** A case of the shared box: whether R2 holds a field beyond its key, whether S stands on R2's level or the one above
+ * it, and which of the two laws over S's x into R2's id the schema states, at least one. */
+export interface SharedCase {
+	readonly wide: boolean
+	readonly source: Level
+	readonly stated: boolean
+	readonly rule: boolean
+}
+
+export const sharedGen: Gen<SharedCase> = (s) => {
+	const stated = s.draw(element([false, true]))
+	return {
+		wide: s.draw(element([false, true])),
+		source: s.draw(element<Level>(["base", "ledger"])),
+		stated,
+		rule: !stated || s.draw(element([false, true]))
+	}
+}
+
+/** D, R2's ids: one match of R2 binding its id to the head term. */
+const idsOfR2 = decodedQuery({
+	kind: "rules",
+	arms: [
+		{
+			vars: [{ id: headVar(0), origin: { relation: "R2", field: "id" } }],
+			matches: [{ source: relationSource("R2"), bindings: { id: varRef(headVar(0)) } }],
+			where: [],
+			head: { t0: varRef(headVar(0)) },
+			interiors: [],
+			attach: []
+		}
+	]
+})
+
+/** The shared box's schema: R2, keyed by id and holding a when wide, on the base level, S on it or on the one above
+ * it, and each law the case states on S's level or above it: S's x in R2's id, then the rule of S's x in D's t0, D on
+ * the level above R2's. */
+export const sharedSchemaOf = (c: SharedCase): SchemaDesc => {
+	const r2 = relation("R2", c.wide ? { id: f.integer, a: f.integer } : { id: f.integer }, ["id"])
+	const stated = c.stated ? [contained(on("S", ["x"]), on("R2", ["id"]))] : []
+	const below = c.source === "base"
+	return layered([
+		{ relations: below ? [r2, S] : [r2], statements: below ? stated : [] },
+		{
+			relations: [
+				...(below ? [] : [S]),
+				...(c.rule ? [{ kind: "derived" as const, name: "D", level: 1, query: idsOfR2 }] : [])
+			],
+			statements: [
+				...(below ? [] : stated),
+				...(c.rule ? [contained(on("S", ["x"]), on("D", ["t0"]))] : [])
+			]
+		}
+	])
+}
+
+/** What the shared box notes: the foreign key's deferral, and how many laws it names. */
+export type SharedFeature = "immediate" | "deferred" | "one law" | "both laws"
+
+/**
+ * Asserts `installation` holds one foreign key from S, from its x into R2's id, naming every law S's table holds
+ * beside its primary key's, one per law the case states, and deferred exactly where the schema states no containment
+ * of S's x in R2's id or R2 holds a field it does not reference: the rule's part is deferred to COMMIT, and the stated
+ * containment's is the schema-wide rule's, immediate into a target whose every field it references. Its deferral and
+ * its laws' count.
+ */
+export const assertShared = (
+	c: SharedCase,
+	installation: Installation
+): readonly [SharedFeature, SharedFeature] => {
+	const keys = foreignKeysFromS(installation)
+	assert.equal(keys.length, 1, "one foreign key from S")
+	const fk = defined(keys[0], "the foreign key from S")
+	const sides: readonly [ReadonlyArray<string>, string, ReadonlyArray<string>] = [
+		Arr.map(fk.columns, (col) => col.column),
+		fk.references.name,
+		Arr.map(fk.referencedColumns, (col) => col.column)
+	]
+	assert.deepEqual(
+		sides,
+		[
+			[installation.names.column("S", "x")],
+			tableOf(installation, "R2"),
+			[installation.names.column("R2", "id")]
+		],
+		"the foreign key is S's x into R2's id"
+	)
+	const laws = lawsBesidePrimary(installation)
+	const named = (c.stated ? 1 : 0) + (c.rule ? 1 : 0)
+	assert.equal(laws.length, named, "S's table names one law per law the case states")
+	assert.deepEqual(
+		new Set(
+			lawsOfConstraint(
+				installation.constraintToLaw,
+				{ kind: "table", name: tableOf(installation, "S") },
+				fk.name
+			)
+		),
+		new Set(laws),
+		"the foreign key names every law S's table holds beside its primary key's"
+	)
+	const deferred = !c.stated || c.wide
+	assert.equal(
+		fk.deferrable,
+		deferred ? "INITIALLY DEFERRED" : undefined,
+		deferred
+			? "the foreign key is deferred: no stated containment holds it immediate, or R2 holds a field it does not reference"
+			: "the foreign key is immediate, as the stated containment's is"
+	)
+	return [deferred ? "deferred" : "immediate", named === 2 ? "both laws" : "one law"]
+}

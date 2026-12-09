@@ -265,6 +265,21 @@ type Merged =
 			readonly law: TheoryLaw
 	  }
 
+/**
+ * A merged object as a later plan of it, `object`, leaves it: a foreign key immediate where that plan's is, else as it
+ * was. Its identity holds no deferral (`nativeIdentity`), so a stated containment the schema-wide rule holds immediate
+ * and a lowered rule's part deferred to COMMIT over its columns are one constraint, and an immediate one refuses every
+ * state a deferred one over its columns does, earlier, so it holds both laws; its law list is the entry's own.
+ */
+const replanned = (entry: Merged, object: TableNative): Merged =>
+	entry.kind === "native" &&
+	entry.object.kind === "ForeignKey" &&
+	entry.object.deferrable &&
+	object.kind === "ForeignKey" &&
+	!object.deferrable
+		? { ...entry, object: { ...entry.object, deferrable: false } }
+		: entry
+
 /** A primary key's planned object as the model holds it, discharging `lawIds`, each column a field. */
 const primaryNative = (
 	plan: PrimaryKeyPlan,
@@ -677,7 +692,9 @@ type NativeIdentity = readonly [string, ...Array<string>]
  * parts (`keyOf`): its kind and what of it the database states, each handle by its name, each column by its name (a
  * field's, or a law column's identifier), an identity by its canonical text, a lowered predicate by its expression's
  * label, which names exactly one expression, a closed side by its number among the sides the recognizer built, one per
- * content (`sideOrdinal`, plan.ts closedSidesOf).
+ * content (`sideOrdinal`, plan.ts closedSidesOf). A foreign key is its columns and its target's, never its deferral:
+ * its name is read off its sides alone (`#name`), so two plans of it are one constraint, which the merge holds
+ * immediate where any plan of it is (`replanned`).
  */
 const nativeIdentity = (
 	object: TableNative,
@@ -758,8 +775,7 @@ const partsKey = (
 				object.relation.name,
 				columnNames(object.pairs.map((p) => p.source)),
 				object.target.name,
-				columnNames(object.pairs.map((p) => p.target)),
-				String(object.deferrable)
+				columnNames(object.pairs.map((p) => p.target))
 			)
 	}
 }
@@ -1356,10 +1372,11 @@ class Specializer {
 				: mergeDags(this.theory.dag, ext.b.build(roots), () => undefined)
 
 		/** Native objects, merged by identity (`nativeIdentity`): each first seen with its law list, which every later plan
-		 * of the same object extends, so the object holds every law it discharges once all plans are read. Each ordinary
-		 * relation's primary key is seen first, with its own law, so a plan of a UNIQUE over its set extends it, and key
-		 * laws are read before every other law, so a declared key's plan precedes every reference's plan of its
-		 * KeyColumnSet: a key keeps the order its first plan gives it, a declared key its declared order. */
+		 * of the same object extends, so the object holds every law it discharges once all plans are read, and a foreign
+		 * key is immediate where any plan of it is (`replanned`), set again in its place. Each ordinary relation's primary
+		 * key is seen first, with its own law, so a plan of a UNIQUE over its set extends it, and key laws are read before
+		 * every other law, so a declared key's plan precedes every reference's plan of its KeyColumnSet: a key keeps the
+		 * order its first plan gives it, a declared key its declared order. */
 		const byKey = new TupleMap<NativeIdentity, Merged>()
 		for (const pk of this.theory.primaryKeys) {
 			if (this.ordinary.has(pk.relation.name)) {
@@ -1382,18 +1399,18 @@ class Specializer {
 				const key = nativeIdentity(object, (side) => this.recognizer.closedSideOrdinal(side))
 				const known = byKey.get(key)
 				const entry: Merged =
-					known ??
-					((): Merged => {
-						const laws = this.#firstLaws(n, plan, implyingKey)
-						const made: Merged = {
-							kind: "native",
-							object: { ...object, lawIds: laws },
-							laws,
-							law: this.#lawOf(laws[0])
-						}
-						byKey.set(key, made)
-						return made
-					})()
+					known === undefined
+						? ((): Merged => {
+								const laws = this.#firstLaws(n, plan, implyingKey)
+								return {
+									kind: "native",
+									object: { ...object, lawIds: laws },
+									laws,
+									law: this.#lawOf(laws[0])
+								}
+							})()
+						: replanned(known, object)
+				byKey.set(key, entry)
 				if (!entry.laws.includes(plan.law.id)) {
 					entry.laws.push(plan.law.id)
 				}
