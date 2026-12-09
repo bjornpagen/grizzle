@@ -97,6 +97,7 @@ export type BindFeature =
 	| "an extension's equality bound"
 	| "a column no B-tree holds left a filter"
 	| "a derived table joined to an earlier item by a hash"
+	| "a derived table over a stored read that no key of it binds, joined to an earlier item by a hash"
 	| "a derived table read per earlier row at its stored read's key"
 	| "a whole view's read named by its body's alias"
 	| "a whole view read twice at one level, the second a level of its own"
@@ -135,6 +136,7 @@ export const bindFeatures = [
 	"an extension's equality bound",
 	"a column no B-tree holds left a filter",
 	"a derived table joined to an earlier item by a hash",
+	"a derived table over a stored read that no key of it binds, joined to an earlier item by a hash",
 	"a derived table read per earlier row at its stored read's key",
 	"a whole view's read named by its body's alias",
 	"a whole view read twice at one level, the second a level of its own",
@@ -596,9 +598,18 @@ export const bindAims = {
 		caseAt({ kind: "tagged" }),
 	"a whole read beneath a window, at no partition": caseAt({ kind: "window", at: "b" }),
 	"a seek beneath a window, at its partition": caseAt({ kind: "window", at: "a" }),
+	"a derived table over a stored read that no key of it binds, joined to an earlier item by a hash":
+		(source): BindCase => ({
+			place: { kind: "joined", over: "stored" },
+			fixed: Arr.filter(fixedColumns, (f) => f !== "a" && f !== "b" && source.draw(boolean)),
+			ranged: false
+		}),
 	"a derived table read per earlier row at its stored read's key": (source): BindCase => ({
 		place: { kind: "joined", over: "stored" },
-		fixed: Arr.filter(fixedColumns, (f) => f !== "b" && source.draw(boolean)),
+		fixed: [
+			"a",
+			...Arr.filter(fixedColumns, (f) => f !== "a" && f !== "b" && source.draw(boolean))
+		],
 		ranged: false
 	}),
 	"a whole read of few values alone": (): BindCase => ({
@@ -1012,31 +1023,42 @@ export const statementOf = (c: BindCase): Select => {
 }
 
 /**
- * A conjunct joining S to the groups of T by b and f: at b, a B-tree column of many values the groups' read keys
- * (`keyed`), or at f, of few values, which keys nothing (`few`).
+ * A conjunct joining S to the groups of T by a column of many values and f: at that column (`grouped`), or at f, of few
+ * values, which keys nothing (`few`).
  */
-type GroupJoin = "keyed" | "few"
+export type GroupJoin = "grouped" | "few"
 
-/** Each order the WHERE joining S to T's groups states its two conjuncts in. */
-export const groupJoinOrders: Arr.NonEmptyReadonlyArray<ReadonlyArray<GroupJoin>> = [
-	["keyed", "few"],
-	["few", "keyed"]
+/**
+ * The column of many values T's groups are grouped by beside f: a, T's key, which the join's equality then binds whole,
+ * or b, which no key of T holds, an index's alone.
+ */
+export type GroupColumn = "a" | "b"
+
+/** Each grouping column of T's groups, and each order the WHERE joining S to them states its two conjuncts in. */
+export const groupJoins: Arr.NonEmptyReadonlyArray<{
+	readonly by: GroupColumn
+	readonly order: ReadonlyArray<GroupJoin>
+}> = [
+	{ by: "a", order: ["grouped", "few"] },
+	{ by: "a", order: ["few", "grouped"] },
+	{ by: "b", order: ["grouped", "few"] },
+	{ by: "b", order: ["few", "grouped"] }
 ]
 
 /**
- * A read of S joined to the groups of T by b and f, `g`, at g.b = s.k and g.f = s.w, its WHERE stating them in `order`:
- * one conjunct keys the groups' read of T, the other, of few values, does not, so a table read per row of S takes both
- * and a table derived once takes neither.
+ * A read of S joined to the groups of T by `by` and f, `g`, at g.<by> = s.k and g.f = s.w, its WHERE stating them in
+ * `order`: pushed into the groups, the two bind T's key whole where `by` is a, so a table read per row of S takes both,
+ * and bind an index of b alone, no key, where `by` is b, so the groups are derived once and take neither.
  */
-export const groupJoinStatement = (order: ReadonlyArray<GroupJoin>): Select => {
+export const groupJoinStatement = (by: GroupColumn, order: ReadonlyArray<GroupJoin>): Select => {
 	const groups: OperandSelect = operandSelect(
 		grouped(
 			core(
-				[target(col("t", "b")), target(col("t", "f")), targetAs(countStar(), "n")],
+				[target(col("t", by)), target(col("t", "f")), targetAs(countStar(), "n")],
 				[table("app", "t", "t")],
 				undefined
 			),
-			[col("t", "b"), col("t", "f")]
+			[col("t", by), col("t", "f")]
 		)
 	)
 	return select(
@@ -1045,10 +1067,10 @@ export const groupJoinStatement = (order: ReadonlyArray<GroupJoin>): Select => {
 			[table("app", "s", "s"), derived(groups, "g", false)],
 			whereOf(
 				Arr.map(order, (j) =>
-					j === "keyed" ? eq(col("g", "b"), col("s", "k")) : eq(col("g", "f"), col("s", "w"))
+					j === "grouped" ? eq(col("g", by), col("s", "k")) : eq(col("g", "f"), col("s", "w"))
 				)
 			),
-			"a read of S joined to groups of T by b and f"
+			`a read of S joined to groups of T by ${by} and f`
 		)
 	)
 }
@@ -1167,7 +1189,7 @@ export const specified = (c: BindCase): SpecifiedRead => {
 			return many ? { kind: "index", probe: false, bound: sorted(held) } : { kind: "whole" }
 		}
 		case "joined": {
-			if (c.place.over === "stored") {
+			if (c.place.over === "stored" && Arr.contains(held, "a")) {
 				return { kind: "index", probe: false, bound: sorted(["b", ...held]) }
 			}
 			const many = Arr.some(held, (f) => f !== "f")

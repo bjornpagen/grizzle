@@ -7909,34 +7909,38 @@ class Binder {
 	}
 
 	/**
-	 * Whether a conjunct reading the derived table `written`, whose query is `q`, binds a stored read of its query's own
-	 * level, every column of `written` it reads one of a stored table that level reads, a B-tree's of many values: pushed
-	 * in, it is that read's key, so the table read per row before it reads its rows at the key, as a probe does.
+	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), binds a whole unique key of a
+	 * stored read of its own level (`holdsKey`) by equalities of values that read no item of that level, a parameter, a
+	 * literal or a reader's column among them (`btreeBindings`): read per row before it, it reads one row at most at
+	 * each, a probe. An index that merely matches the equalities proves no bound on the rows each reads, which a nested
+	 * loop multiplies by the rows before it, so no other query is read per row.
 	 */
-	#keyedBy(q: OperandSelect, written: string, c: Expr): boolean {
+	#bindsKey(q: OperandSelect): boolean {
 		const body = q.body
 		if (body.kind !== "core") {
 			return false
 		}
-		const names = selectColumns(q)
-		const stored = new Map(
-			entriesOf(body.from).flatMap((e) => {
-				const t = e.source.kind === "table" ? this.#stored(e.source.table)?.table : undefined
-				return e.source.kind === "table" && t !== undefined ? [[e.source.alias, t] as const] : []
-			})
-		)
-		let keyed = true
-		eachColumn(c, (table, column) => {
-			if (table !== written) {
-				return
+		const entries = entriesOf(body.from)
+		const items = writtenAliases(entries)
+		const where = [...conjunctsOf(body.where)]
+		const fixed = fixedBy((a) => !items.has(a))
+		return entries.some(({ source }) => {
+			if (source.kind !== "table") {
+				return false
 			}
-			const t = body.targets[names.indexOf(column)]
-			const ref = t === undefined ? undefined : columnOf(t.expr)
-			const read = ref === undefined ? undefined : stored.get(ref.table)
-			keyed &&=
-				ref !== undefined && read !== undefined && btreeColumn(read, ref.column)?.holds === "many"
+			const table = this.#stored(source.table)?.table
+			return (
+				table !== undefined &&
+				holdsKey(
+					table,
+					new Set(
+						btreeBindings(where, source.alias, table)
+							.filter((b) => b.op === "=" && fixed(b.value))
+							.map((b) => b.column)
+					)
+				)
+			)
 		})
-		return keyed
 	}
 
 	/**
@@ -7944,9 +7948,9 @@ class Binder {
 	 * parameter, a literal or an enclosing level's column, and that its query takes (`pushedInto`), pushed in first; its
 	 * query as PostgreSQL plans it (`#derivedText`) bound as the members of the append relation PostgreSQL pulls up into
 	 * its reader's level (`pulledUnion`), else as a level its alias names, fenced where PostgreSQL would pull it up. The
-	 * table is LATERAL, read per row before it, where the lowering wrote it so or where a conjunct that also reads an
-	 * earlier item of its level binds a stored read of its query (`#keyedBy`), read at that key as a probe is, and then
-	 * every conjunct reading earlier items is pushed in too: the table's decision, made once over every conjunct before
+	 * table is LATERAL, read per row before it, where the lowering wrote it so or where the conjuncts that also read
+	 * earlier items of its level, pushed in, bind a whole unique key of a stored read of its query (`#bindsKey`), read at
+	 * that key as a probe is, and then every conjunct reading earlier items is pushed in too: the table's decision, made once over every conjunct before
 	 * any moves, so no conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
 	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
 	 * level's, a set join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived
@@ -7970,30 +7974,32 @@ class Binder {
 		/** Whether `c` reads the table beside values its place fixes and earlier items `admitted` names alone. */
 		const placed = (c: Expr, admitted: (a: string) => boolean): boolean =>
 			[...qualifiersOf(c)].every((a) => a === written || enclosing(a) || admitted(a))
+		/** The query with each conjunct `admitted` places pushed in, and the conjuncts pushed. */
+		const pushing = (admitted: (a: string) => boolean) => {
+			let query = source.query
+			const pushed: Array<Expr> = []
+			for (const c of pool) {
+				const into = placed(c, admitted)
+					? pushedInto(query, written, c, "fences", folds)
+					: undefined
+				if (into !== undefined) {
+					query = into
+					pushed.push(c)
+				}
+			}
+			return { query, pushed }
+		}
+		const perRow = pushing(earlier)
 		const lateral =
 			source.lateral !== false
 				? source.lateral
-				: pool.some(
-						(c) =>
-							placed(c, earlier) &&
-							[...qualifiersOf(c)].some(earlier) &&
-							this.#keyedBy(source.query, written, c) &&
-							pushedInto(source.query, written, c, "fences", folds) !== undefined
-					)
-		let query = source.query
-		let widened = false
-		for (const c of pool.slice()) {
-			if (!placed(c, (a) => lateral !== false && earlier(a))) {
-				continue
-			}
-			const pushed = pushedInto(query, written, c, "fences", folds)
-			if (pushed === undefined) {
-				continue
-			}
+				: perRow.pushed.some((c) => [...qualifiersOf(c)].some(earlier)) &&
+					this.#bindsKey(perRow.query)
+		const { query, pushed } = lateral === false ? pushing(() => false) : perRow
+		for (const c of pushed) {
 			pool.splice(pool.indexOf(c), 1)
-			query = pushed
-			widened ||= [...qualifiersOf(c)].some(earlier)
 		}
+		const widened = pushed.some((c) => [...qualifiersOf(c)].some(earlier))
 		/** Read once a value of what it reads only where it reads what the lowering wrote it to (sql/ast.ts Lateral) and
 		 * calls no VOLATILE function, whose calls a cache hit would skip; else per row before it. */
 		const reading = lateral === "perValue" && (widened || callsVolatile(query)) ? true : lateral

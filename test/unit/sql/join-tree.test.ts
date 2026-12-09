@@ -332,8 +332,8 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\twidened ||= [...qualifiersOf(c)].some(earlier)\n",
-				replacement: "",
+				original: "\t\tconst widened = pushed.some((c) => [...qualifiersOf(c)].some(earlier))\n",
+				replacement: "\t\tconst widened = false\n",
 				why: "An entry read once a value stays so with a conjunct of its level reading an earlier entry pushed into it, a lateral read the lowering never vouched hashes: the advice names a memoized nested loop keyed by a value PostgreSQL may have no hash for."
 			}
 		]

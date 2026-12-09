@@ -15,17 +15,19 @@
  * (bind.fixtures.ts `specified`), its scan, whether a probe's, and its bound columns; every alias the plan names is the
  * scope's, once; a read through T's whole view is planned under the alias its body names T by (sql/naming.ts
  * wholeViewAlias), which PostgreSQL plans T under once it flattens the view, bound as T's, and a second read of the view
- * at its level is a level of its own, T planned there under that alias; and groups joined to S are read per row of S at
- * T's key where they group T itself, and where they group
- * a CTE of T's rows are derived once, no LATERAL, their join's condition left their level's and the level joining them
- * by a hash, never derived again for each row of S (read-once's CTE scan run 52 times, 1,800 rows each).
+ * at its level is a level of its own, T planned there under that alias; and groups of T joined to S at b, read at a
+ * fixed key a of T, are read per row of S at a and b, and joined so with no key of T fixed, whether they group T itself
+ * or a CTE of T's rows, are derived once, no LATERAL, their join's condition left
+ * their level's and the level joining them by a hash, never derived again for each row of S (read-once's CTE scan run
+ * 52 times, 1,800 rows each).
  *
  * Oracle: the specification of the binding rules.
  *
  * Features: a seek at a literal; a whole read of few values alone; a probe driven by an earlier item; a seek at an
  * enclosing level's column; a seek beneath a window at its partition, and a whole read beneath it at no partition; an
  * extension's equality bound; a column no B-tree holds left a filter; a derived table joined to an earlier item by a
- * hash; a derived table read per earlier row at its stored read's key; a whole view's read named by its body's alias;
+ * hash; a derived table over a stored read that no key of it binds, joined to an earlier item by a hash, and one read
+ * per earlier row at its stored read's key; a whole view's read named by its body's alias;
  * a whole view read twice at one level, the second a level of its own; a reader's conjunct moved through every arm of a
  * fenced UNION nested in another's arm, binding the read there; a reader's conjunct over a column its derived table
  * fixes, placed where the value is, and over one it holds at two values, S's key and a literal, stated in its rows as
@@ -106,7 +108,9 @@ import {
 	type GatedFeature,
 	gatedItems,
 	gatedStatement,
-	groupJoinOrders,
+	type GroupColumn,
+	type GroupJoin,
+	groupJoins,
 	groupJoinStatement,
 	type Valued,
 	boundsBelowTen,
@@ -533,20 +537,24 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 							c.note(
 								"a reader's conjunct over a column its derived table fixes, placed where the value is"
 							)
-						} else if (drawn.place.over === "stored") {
+						} else if (drawn.place.over === "stored" && Arr.contains(drawn.fixed, "a")) {
 							assert.deepEqual(
 								joins,
 								{ lateral: [true], where: false, hashed: false },
-								"T's groups are read per row of S at T's key, the join's condition their read's binding"
+								"T's groups at a = 7 read T at its key a, so they are read per row of S at it and b, the join's condition their read's binding"
 							)
 							c.note("a derived table read per earlier row at its stored read's key")
 						} else {
 							assert.deepEqual(
 								joins,
 								{ lateral: [false], where: true, hashed: true },
-								"the groups of T's rows are derived once, joined to S by a hash at a condition their level keeps"
+								"the groups of T's rows are derived once, joined to S by a hash at a condition their level keeps: b, which they group by, is no key of T"
 							)
-							c.note("a derived table joined to an earlier item by a hash")
+							c.note(
+								drawn.place.over === "stored"
+									? "a derived table over a stored read that no key of it binds, joined to an earlier item by a hash"
+									: "a derived table joined to an earlier item by a hash"
+							)
 						}
 						break
 					}
@@ -714,12 +722,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\tthis.#keyedBy(source.query, written, c) &&\n",
-				replacement: "\t\t\t\t\tfalse &&\n",
-				why: "No join's condition keys the derived table's stored read: groups of T joined to S at b derive every group and hash them, where each row of S needs its group alone, read at T's key."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
 				original:
 					"\t\t\t[...bindings.map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)\n",
 				replacement:
@@ -766,62 +768,94 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 		]
 	})
 
-/** Where the WHERE joining S to T's groups states the conjunct that keys the groups' read, as a situation. */
-const groupJoinSituation = {
-	keyed: "the keyed conjunct stated first",
-	few: "the keyed conjunct stated after one of few values"
-} as const
+/** How S is joined to T's groups (`groupJoins`), as a situation. */
+const groupJoinSituation = (by: GroupColumn, first: GroupJoin) =>
+	by === "a"
+		? first === "grouped"
+			? "T's key bound, the conjunct at it stated first"
+			: "T's key bound, the conjunct at it stated after one of few values"
+		: "an index of no key bound, whatever the order"
 
 /**
- * A derived table read per row of an item before it, where one conjunct joining them keys its stored read, takes every
- * conjunct joining them, whatever order its level states them in (sql/bind.ts Binder derivedEntry): the table decides
- * LATERAL once, over every conjunct before any is pushed, so a conjunct that keys nothing, stated before the one that
- * keys the read, is pushed in beside it, never left the level's condition over a table read per row anyway. Over S
- * joined to T's groups by b and f at g.b = s.k, T's column of many values, and g.f = s.w, of few, in each order: the
- * groups LATERAL, the level's WHERE empty, T's one read a seek at b and f. Serving's read of ToRegproc beside Ivf
- * (lane S-PUSH, main 97f9b424) left the level's `r16.c142 = r15.c25`, whose target `isparallel + 0` is no column,
- * stated before the conjunct at Ivf's key: the table was read per row of r1 with ToRegproc read whole beneath its EXISTS
- * and LIMIT, 3,448 rows for each of 2,300, 7.93 million probes, where the pushed equality seeks isparallel's index.
+ * A derived table is read per row of an item before it exactly where the conjuncts joining them, pushed in, bind a whole
+ * unique key of a stored read of its query (sql/bind.ts Binder derivedEntry, `#bindsKey`): then it reads one row at most
+ * at each, and takes every conjunct joining them, whatever order its level states them in, the table deciding LATERAL
+ * once over every conjunct before any is pushed; else it is derived once and joined by a hash at them, none pushed in.
+ * An index that merely matches the conjuncts proves no bound on the rows each read reaches, which a nested loop
+ * multiplies by the rows before it. Over S joined to T's groups by a or b and f at g.<a or b> = s.k and g.f = s.w, f of
+ * few values, in each order: grouped by a, T's key, the groups LATERAL, the level's WHERE empty, T's one read a key
+ * lookup at a and f; grouped by b, of many values but no key of T, the groups derived once, the level's WHERE keeping
+ * both conjuncts, joined by a hash. Serving's fuzz-c7b1 read of an attachment's chain made a derived table LATERAL at a
+ * pushed equality an index of a roster's codes matched, 4,444 rows a read for each of 13,333 parents; serving's read of
+ * ToRegproc beside Ivf (lane S-PUSH, main 97f9b424) had left a conjunct the level's beside a table read per row anyway.
  *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ * Its budget is the runner's: a property whose cases changed, with no suite before it to carry a count from.
  */
-export const aDerivedTableReadPerRowTakesEveryConjunctJoiningItWhateverTheirOrder =
+export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyOfItsStoredRead =
 	property.exhaust(
-		finite((source) => source.draw(element(groupJoinOrders))),
+		finite((source) => source.draw(element(groupJoins))),
 		{
 			needs: {},
 			situations: [
-				"the keyed conjunct stated first",
-				"the keyed conjunct stated after one of few values"
+				"T's key bound, the conjunct at it stated first",
+				"T's key bound, the conjunct at it stated after one of few values",
+				"an index of no key bound, whatever the order"
 			],
 			check:
-				(_, c: Case<(typeof groupJoinSituation)[keyof typeof groupJoinSituation]>) => (order) =>
+				(_, c: Case<ReturnType<typeof groupJoinSituation>>) =>
+				({ by, order }) =>
 					Effect.sync(() => {
-						c.note(groupJoinSituation[order[0] ?? "keyed"])
-						const bound = bindSelect(groupJoinStatement(order), new AdviceScope(), catalog)
-						assert.deepEqual(
-							topJoins(bound.statement, bound.plan),
-							{ lateral: [true], where: false, hashed: false },
-							`T's groups are read per row of S, each conjunct joining them pushed in\n${printStatement(bound.statement)}`
+						c.note(groupJoinSituation(by, order[0] ?? "grouped"))
+						const bound = bindSelect(groupJoinStatement(by, order), new AdviceScope(), catalog)
+						const text = printStatement(bound.statement)
+						const requests = Arr.map(
+							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
 						)
-						assert.deepEqual(
-							Arr.map(
-								Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-								(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
-							),
-							[["b", "f"]],
-							`T's one read is a seek at b and f, the values of S's row\n${printStatement(bound.statement)}`
-						)
+						if (by === "a") {
+							assert.deepEqual(
+								topJoins(bound.statement, bound.plan),
+								{ lateral: [true], where: false, hashed: false },
+								`T's groups are read per row of S at T's key, each conjunct joining them pushed in\n${text}`
+							)
+							assert.deepEqual(
+								requests,
+								[["a", "f"]],
+								`T's one read is a lookup at its key a and at f, the values of S's row\n${text}`
+							)
+						} else {
+							assert.deepEqual(
+								topJoins(bound.statement, bound.plan),
+								{ lateral: [false], where: true, hashed: true },
+								`T's groups are derived once and joined to S by a hash at both conjuncts\n${text}`
+							)
+							assert.deepEqual(requests, [], `T is read whole, once\n${text}`)
+						}
 					}),
 			oracle: { kind: "specification", name: "the binding rules" },
-			box: "S joined to T's groups by b and f at both, in each order",
+			box: "S joined to T's groups by a or b and f at both, in each order",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t: pool.some(\n",
-					replacement: "\t\t\t\t: pool.slice(0, 1).some(\n",
-					why: "A derived table's LATERAL decided by the conjunct its level states first: S joined to T's groups at g.f = s.w then g.b = s.k derives every group once and joins them by a hash, where stated the other way the groups are read per row of S at T's key, so the order of a WHERE's conjuncts decides how T is read."
+					original: "\t\t\t\t\tthis.#bindsKey(perRow.query)\n",
+					replacement: "\t\t\t\t\ttrue\n",
+					why: "A derived table read per row wherever a conjunct joining it pushes in: S joined to T's groups by b at g.b = s.k reads the groups again at each row of S, every row of T at b each time, where they are derived once and joined by a hash (fuzz-c7b1's 13,333 parents times 4,444 rows)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\t\tholdsKey(\n\t\t\t\t\ttable,\n\t\t\t\t\tnew Set(\n\t\t\t\t\t\tbtreeBindings(where, source.alias, table)\n",
+					replacement:
+						"\t\t\t\t((_t: BindTable, b: ReadonlySet<string>) => b.size > 0)(\n\t\t\t\t\ttable,\n\t\t\t\t\tnew Set(\n\t\t\t\t\t\tbtreeBindings(where, source.alias, table)\n",
+					why: "Any bound column keys a derived table's read: T's groups by b, read at b alone, are read per row of S, where no key of T bounds the rows each read reaches."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\tconst { query, pushed } = lateral === false ? pushing(() => false) : perRow\n",
+					replacement: "\t\tconst { query, pushed } = perRow\n",
+					why: "The conjuncts tried for a LATERAL that binds no key stay pushed into a table derived once: its query reads S's columns it cannot see, the level joining the groups by no condition."
 				}
 			]
 		}
