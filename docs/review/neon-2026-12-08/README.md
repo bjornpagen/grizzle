@@ -147,11 +147,11 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main a37d2e6b: 79 fixed, 22 wrong, 285 open.
+the tables below read the last such line of each finding at main 86b4e14a: 82 fixed, 21 wrong, 283 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
-| [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 3 | 3 | 0 |
+| [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 4 | 2 | 0 |
 | [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 2 | 1 | 5 |
 | [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 1 | 0 | 1 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
@@ -178,7 +178,7 @@ the tables below read the last such line of each finding at main a37d2e6b: 79 fi
 | [schema.1](schema.1.md) | N-SCHEMA | 4 | 0 | 0 | 4 | 0 | 4 | 0 |
 | [schema.2-r3](schema.2-r3.md) | N-SCHEMA | 8 | 6 | 1 | 1 | 7 | 1 | 0 |
 | [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 4 | 1 | 0 |
-| [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 0 | 0 | 2 |
+| [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 2 | 0 | 0 |
 | [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
 | [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 5 | 0 | 4 |
@@ -219,7 +219,7 @@ the tables below read the last such line of each finding at main a37d2e6b: 79 fi
 
 | Lane | Calls | Findings | Fixed | Wrong | Open |
 |---|---|---|---|---|---|
-| N-BORROWS | borrows.4, seals.2-r2 | 8 | 3 | 3 | 2 |
+| N-BORROWS | borrows.4, seals.2-r2 | 8 | 6 | 2 | 0 |
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 4 | 1 | 15 |
 | N-CHECKER | checker.1 | 8 | 2 | 1 | 5 |
 | N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
@@ -254,7 +254,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 
 | Id | Summary | Verdict | Owner | Lane | Size | Priority | Status |
 |---|---|---|---|---|---|---|---|
-| [borrows.4#1](borrows.4.md) | writtenRow ignores the guard fields of a generated law column | ACCEPTED | S-ISO | N-BORROWS | small | 1 | wrong |
+| [borrows.4#1](borrows.4.md) | writtenRow ignores the guard fields of a generated law column | ACCEPTED | S-ISO | N-BORROWS | small | 1 | fixed e2d0df8e |
 | [laws.1#1](laws.1.md) | immediateOf marks containments immediate when any native is a check | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 1 | fixed 0ec56cac |
 | [schema.2-r3#1](schema.2-r3.md) | FragmentRefused bypass: extension statements never checked against lower levels' fragments | ACCEPTED | S-MODEL | N-SCHEMA | small | 1 | fixed e9e20730 |
 | [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 1 | open |
@@ -433,8 +433,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [schema.2-r3#7](schema.2-r3.md) | levelFunctions doc and set contradict declaresFunction; unused boolean return | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | fixed 933bb5e3 |
 | [schema.2-r3#8](schema.2-r3.md) | Built Schema values leave their bases arrays unfrozen | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | fixed 933bb5e3 |
 | [seals.1#3](seals.1.md) | Series lock not explained in the write and read sections | ADAPTED | S-ISO | N-DOCS | small | 4 | fixed 9a22d871 |
-| [seals.2-r2#1](seals.2-r2.md) | derivedKeys keeps superkeys and keys a map by JSON text | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
-| [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
+| [seals.2-r2#1](seals.2-r2.md) | derivedKeys keeps superkeys and keys a map by JSON text | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed f0505aa9 |
+| [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed 308f0e4d |
 | [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
