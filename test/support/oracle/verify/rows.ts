@@ -114,7 +114,7 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 			return (
 				(e.operand !== undefined && anyCall(e.operand, test)) ||
 				Arr.some(e.whens, (branch) => any([branch.when, branch.result])) ||
-				anyCall(e.else, test)
+				(e.else !== undefined && anyCall(e.else, test))
 			)
 		case "call":
 			return (

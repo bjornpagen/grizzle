@@ -981,7 +981,7 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 					return evaluate(w.result, scope)
 				}
 			}
-			return evaluate(e.else, scope)
+			return e.else === undefined ? undefined : evaluate(e.else, scope)
 		}
 		case "column":
 			return scope.columns.has(`${e.table ?? ""}.${e.column}`)
@@ -1138,7 +1138,7 @@ const callsAggregate = (e: Expr): boolean => {
 			return (
 				(e.operand !== undefined && callsAggregate(e.operand)) ||
 				Arr.some(e.whens, (w) => callsAggregate(w.when) || callsAggregate(w.result)) ||
-				callsAggregate(e.else)
+				(e.else !== undefined && callsAggregate(e.else))
 			)
 		case "between":
 			return callsAggregate(e.expr) || callsAggregate(e.low) || callsAggregate(e.high)

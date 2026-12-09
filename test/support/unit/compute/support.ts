@@ -1,5 +1,9 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Record as Rec } from "effect"
 import { canonicalTag } from "#compiler/core/canonical.ts"
@@ -430,6 +434,12 @@ const withLiterals = (e: ExprDesc, vars: Readonly<Record<string, LeafBinding>>):
 			return { ...e, arg: go(e.arg) }
 		case "cond":
 			return { ...e, pred: go(e.pred), onTrue: go(e.onTrue), onFalse: go(e.onFalse) }
+		case "cases":
+			return {
+				...e,
+				subject: go(e.subject),
+				arms: mapNonEmpty(e.arms, (arm) => ({ handle: arm.handle, branch: go(arm.branch) }))
+			}
 		case "when":
 			return { ...e, subject: go(e.subject), proved: go(e.proved), otherwise: go(e.otherwise) }
 		case "compare":
@@ -739,6 +749,31 @@ export const sqlOf = (root: ScalarExpr, options: RenderOptions): Expr => {
 					else: arg(2),
 					operand: undefined
 				}
+			case "cases": {
+				const [subject, ...branches] = e.args
+				const roster = rosterOf(subject.type)
+				if (roster === undefined) {
+					throw new Error(`a cases over ${subject.type.carrier}, no closed id`)
+				}
+				const codec = codecOf(testCodes, roster)
+				const arms = sortNonEmpty(
+					mapNonEmpty(e.handles, (handle, at) => ({
+						handle,
+						code: codeOf(codec, handle),
+						branch: defined(branches[at], "a cases' branch for each of its handles")
+					})),
+					(a, b) => a.code - b.code
+				)
+				return {
+					kind: "case",
+					operand: go(subject),
+					whens: mapNonEmpty(arms, (a) => ({
+						when: literalExpr({ kind: "handle", handle: a.handle }, subject.type, options),
+						result: go(a.branch)
+					})),
+					else: undefined
+				}
+			}
 			case "op": {
 				const rendered = defaultOps(
 					e,

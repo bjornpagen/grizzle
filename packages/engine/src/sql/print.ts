@@ -1019,7 +1019,10 @@ const expr = (e: Expr): Printed => {
 			for (const branch of e.whens) {
 				parts.push(`WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
 			}
-			parts.push(`ELSE ${exprText(e.else)}`, "END")
+			if (e.else !== undefined) {
+				parts.push(`ELSE ${exprText(e.else)}`)
+			}
+			parts.push("END")
 			return printedOf(parts.join(" "), "atom")
 		}
 		case "call":

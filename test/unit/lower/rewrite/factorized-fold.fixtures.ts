@@ -149,6 +149,6 @@ export const weighed = (sum: AggregateCall): boolean => {
 		arg !== undefined &&
 		((arg.kind === "binary" && arg.op === "*") ||
 			(arg.kind === "cast" && arg.type.kind === "builtin" && arg.type.name === "numeric") ||
-			(arg.kind === "case" && floatZero(arg.else)))
+			(arg.kind === "case" && arg.else !== undefined && floatZero(arg.else)))
 	)
 }

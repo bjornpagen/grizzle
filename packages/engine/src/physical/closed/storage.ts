@@ -1,5 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, sortNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identity } from "#compiler/core/identity.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -12,7 +12,8 @@ import { isIn, lit, types } from "#compiler/sql/build.ts"
  *
  * closedId(R, { only }) or closedId(R, { except }) holds a subset S of R's handles (ir/scalar.ts CodeType `only`). Its
  * column is the roster's domain, which holds every live code of R, so the column, and a variant's arm field of it, carries
- * the named CHECK of S's codes in the installation's codes, `value IN (<the subset's codes>)`:
+ * the named CHECK of S's codes in the installation's codes, in code order, `value IN (<the subset's codes>)`, so a
+ * rename, which keeps each code and may reorder an unordered roster's handles and so S's, leaves it as it was:
  *
  *     CONSTRAINT "__open_attribute_subset_class_<digest>" CHECK ("class" IN (3, 5, 8))
  *
@@ -36,7 +37,13 @@ export const closedSubset = (
 		cx.names.codes.rosters.get(roster.closed),
 		"the codebook holds every roster"
 	)
-	const codes = mapNonEmpty(only, (handle) => lit.int(codeOf(codec, handle), types.smallint))
+	const codes = mapNonEmpty(
+		sortNonEmpty(
+			mapNonEmpty(only, (handle) => codeOf(codec, handle)),
+			(a, b) => a - b
+		),
+		(code) => lit.int(code, types.smallint)
+	)
 	return [
 		{
 			generationProves: true,

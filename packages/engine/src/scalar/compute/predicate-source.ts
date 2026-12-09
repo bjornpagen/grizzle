@@ -148,6 +148,11 @@ export const predicateSource = (
 			return go(e.arg)
 		case "cond":
 			return call(spelling.cond, [go(e.pred), go(e.onTrue), go(e.onFalse)])
+		case "cases":
+			return call("cases", [
+				go(e.subject),
+				`{ ${e.arms.map((arm) => `${JSON.stringify(arm.handle)}: ${go(arm.branch)}`).join(", ")} }`
+			])
 		case "variant":
 			switch (e.op.kind) {
 				case "tag":

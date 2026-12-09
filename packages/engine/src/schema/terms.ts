@@ -454,6 +454,7 @@ const rowForeign: { readonly [K in ExprDesc["kind"]]: RowForeign | undefined } =
 	retype: undefined,
 	guarded: undefined,
 	cond: undefined,
+	cases: undefined,
 	variant: undefined,
 	when: undefined,
 	compare: undefined,

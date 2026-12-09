@@ -393,7 +393,7 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 		case "case":
 			return (
 				(e.operand !== undefined && readsAlias(e.operand, alias)) ||
-				readsAlias(e.else, alias) ||
+				(e.else !== undefined && readsAlias(e.else, alias)) ||
 				Arr.some(e.whens, (w) => readsAlias(w.when, alias) || readsAlias(w.result, alias))
 			)
 		case "domainValue":

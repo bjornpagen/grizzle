@@ -457,6 +457,8 @@ const alikeByName = (x: ScalarExpr, y: ScalarExpr): boolean => {
 		case "domainCast":
 		case "cond":
 			return true
+		case "cases":
+			return y.kind === "cases" && Arr.join(x.handles, ",") === Arr.join(y.handles, ",")
 		case "variant":
 			return y.kind === "variant" && x.op.kind === y.op.kind
 	}

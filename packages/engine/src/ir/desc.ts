@@ -544,6 +544,14 @@ export type VariantOpDesc =
 	| { readonly kind: "field"; readonly handle: string; readonly field: string }
 	| { readonly kind: "make"; readonly variant: FieldDesc; readonly handle: string }
 
+/**
+ * One arm of a cases (ExprDesc `cases`): the handle of its subject's roster it takes, and the term it is there.
+ */
+export interface CasesArmDesc<L = Located, R extends Refs = Spelled> {
+	readonly handle: string
+	readonly branch: ExprDesc<L, R>
+}
+
 export type ExprDesc<L = Located, R extends Refs = Spelled> =
 	| ExprLeaf<R>
 	| {
@@ -567,6 +575,18 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 			readonly pred: ExprDesc<L, R>
 			readonly onTrue: ExprDesc<L, R>
 			readonly onFalse: ExprDesc<L, R>
+	  }
+	| {
+			/**
+			 * A case analysis of a closed id `subject` (Variant.cases over a variant's tag): one arm per handle its type
+			 * admits, each once, in its roster's order, the value the arm's branch is where `subject` is that handle, and
+			 * NULL where `subject` is. The arms are a set by handle, so no order of theirs is a meaning: a rename that
+			 * reorders a roster's spellings reorders the arms and leaves the term's value, its SQL (each arm at its code,
+			 * lower/conservative/expr/index.ts casesSql) and its meaning form (ir/meaning-form.ts) as they were.
+			 */
+			readonly kind: "cases"
+			readonly subject: ExprDesc<L, R>
+			readonly arms: NonEmptyReadonlyArray<CasesArmDesc<L, R>>
 	  }
 	| {
 			readonly kind: "variant"
@@ -791,6 +811,11 @@ export const exprChildren = <L, R extends Refs>(
 				{ term: e.onTrue, at: named.onTrue },
 				{ term: e.onFalse, at: named.onFalse }
 			]
+		case "cases":
+			return [
+				{ term: e.subject, at: named.subject },
+				...e.arms.map((arm) => ({ term: arm.branch, at: ["arms", arm.handle] }))
+			]
 		case "when":
 			return [
 				{ term: e.subject, at: named.subject },
@@ -945,6 +970,12 @@ export const mapExpr = <L, R extends Refs, S extends Refs>(
 			return { ...e, arg: term(e.arg) }
 		case "cond":
 			return { ...e, pred: term(e.pred), onTrue: term(e.onTrue), onFalse: term(e.onFalse) }
+		case "cases":
+			return {
+				...e,
+				subject: term(e.subject),
+				arms: mapNonEmpty(e.arms, (arm) => ({ handle: arm.handle, branch: term(arm.branch) }))
+			}
 		case "when":
 			return {
 				...e,
@@ -2879,6 +2910,7 @@ class ParamReads<T> {
 			case "not":
 			case "in":
 			case "cond":
+			case "cases":
 			case "when":
 			case "compare":
 			case "allen":
@@ -3376,6 +3408,15 @@ const exprCases = {
 		pred: S.ref("an expression", () => exprDescShape),
 		onTrue: S.ref("an expression", () => exprDescShape),
 		onFalse: S.ref("an expression", () => exprDescShape)
+	}),
+	cases: S.struct({
+		subject: S.ref("an expression", () => exprDescShape),
+		arms: S.nonEmptyArray(
+			S.struct({
+				handle: S.nonEmptyString,
+				branch: S.ref("an expression", () => exprDescShape)
+			})
+		)
 	}),
 	variant: S.struct({
 		op: S.tagged<VariantOpDesc>()("kind", {

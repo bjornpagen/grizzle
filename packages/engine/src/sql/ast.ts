@@ -615,10 +615,15 @@ export type Expr =
 			readonly items: NonEmptyReadonlyArray<Expr>
 	  }
 	| {
+			/**
+			 * A CASE: simple over `operand`, or searched where it is undefined; `else` undefined where the whens are
+			 * exhaustive of every value but NULL, a cases' over a closed id (lower/conservative/expr/index.ts casesSql),
+			 * whose NULL subject is NULL.
+			 */
 			readonly kind: "case"
 			readonly operand: Expr | undefined
 			readonly whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
-			readonly else: Expr
+			readonly else: Expr | undefined
 	  }
 	| FunctionCall
 	| { readonly kind: "greatest" | "least"; readonly args: NonEmptyReadonlyArray<Expr> }

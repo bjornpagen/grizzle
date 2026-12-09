@@ -600,7 +600,7 @@ export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource
 					const [arm, ...more] = at.whens
 					assert.equal(more.length, 0, "one condition")
 					expected(desc.onTrue, defined(arm, "the condition's arm").result)
-					expected(desc.onFalse, at.else)
+					expected(desc.onFalse, at.else ?? assert.fail("a conditional's CASE states its ELSE"))
 				}
 				expected(spelling.desc, sql.right)
 			}),

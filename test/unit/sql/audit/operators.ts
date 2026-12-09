@@ -608,7 +608,7 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 			return (
 				(e.operand !== undefined && holdsNullOnEmpty(e.operand)) ||
 				Arr.some(e.whens, (w) => holdsNullOnEmpty(w.when) || holdsNullOnEmpty(w.result)) ||
-				holdsNullOnEmpty(e.else)
+				(e.else !== undefined && holdsNullOnEmpty(e.else))
 			)
 		case "exists":
 		case "subquery":

@@ -422,7 +422,7 @@ export class Transform {
 					const result = this.expr(w.result)
 					return when === w.when && result === w.result ? w : { ...w, when, result }
 				})
-				const otherwise = this.expr(e.else)
+				const otherwise = e.else === undefined ? undefined : this.expr(e.else)
 				if (operand === e.operand && whens === e.whens && otherwise === e.else) {
 					return e
 				}
@@ -2318,7 +2318,7 @@ class Visit {
 					this.expr(w.when)
 					this.expr(w.result)
 				}
-				this.expr(e.else)
+				this.#maybe(e.else)
 				return
 			}
 			case "call": {

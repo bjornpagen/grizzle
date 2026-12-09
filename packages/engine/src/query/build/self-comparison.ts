@@ -51,6 +51,7 @@ const oneTerm = (a: ExprDesc, b: ExprDesc): boolean => {
 		case "base":
 		case "retype":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "when":
 		case "compare":

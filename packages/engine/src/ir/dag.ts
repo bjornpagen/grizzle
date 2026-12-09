@@ -42,12 +42,15 @@ import {
 } from "#compiler/ir/dag-digest.ts"
 import {
 	builtExpr,
+	type CasesRank,
 	type ExprSpec,
 	type ExprSpecOver,
 	exprClosure,
 	type LiveArgs,
 	mapArgs,
 	outsideSpec,
+	ownCasesRank,
+	rankedSpec,
 	type ScalarExpr,
 	sortedUnion,
 	sortedUnique,
@@ -59,6 +62,7 @@ import {
 import { drive, Fold } from "#compiler/ir/fold.ts"
 import {
 	type ClosedReadFacts,
+	casesRank,
 	factsUnder,
 	meaningForm,
 	type OutsideNames,
@@ -941,18 +945,21 @@ export const normalizeWithin = (
 	context: RelDag,
 	narrowing: Narrowing,
 	roots: Roots
-): Result.Result<DagTable, CompileError> => normalizeReach(context, narrowing, roots, "followed")
+): Result.Result<DagTable, CompileError> =>
+	normalizeReach(context, narrowing, roots, "followed", ownCasesRank)
 
 /**
  * normalizeWithin, every name of a node outside the roots' reach read as `outer` says (ir/dag-digest.ts
  * TableOuterNames): numbered by the one numbering of a normal form (ReachNumbering, numberReach), each node and
- * expression restated with the names it holds as it is read.
+ * expression restated with the names it holds as it is read, each cases' arms in the order `rank` gives them
+ * (ir/expr.ts CasesRank), so its branches are numbered in that order.
  */
 export const normalizeReach = (
 	context: RelDag,
 	narrowing: Narrowing,
 	roots: Roots,
-	outer: TableOuterNames
+	outer: TableOuterNames,
+	rank: CasesRank
 ): Result.Result<DagTable, CompileError> =>
 	catchRefusal(() => {
 		/** The context's labels, read only when a name the walk has not met needs its node. */
@@ -988,7 +995,7 @@ export const normalizeReach = (
 				return
 			}
 			const expr = met.expr
-			const args = withArgs<LiveArgs, TableArgs>(outsideSpec(expr), named.expr)
+			const args = withArgs<LiveArgs, TableArgs>(rankedSpec(outsideSpec(expr), rank), named.expr)
 			const id = numbering.exprs.name(expr.id)
 			const spec: ExprSpecOver<TableArgs> =
 				args.kind === "column"
@@ -1257,6 +1264,7 @@ const statedExpr = (e: TableExpr, stated: StatedFacts): object => {
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "call":
 			return e
@@ -1340,11 +1348,15 @@ export const meaningIdentityWithin = (
 				digest,
 				under: (outside) =>
 					unwrap(
-						digestOf(
-							meaningForm(normal, outside, {
-								read: (relation, payload) => stated.readUnder(relation, payload, outside),
-								key
-							})
+						Result.flatMap(
+							normalizeReach(context, narrowing, roots, "followed", casesRank(outside)),
+							(held) =>
+								digestOf(
+									meaningForm(held, outside, {
+										read: (relation, payload) => stated.readUnder(relation, payload, outside),
+										key
+									})
+								)
 						)
 					)
 			})

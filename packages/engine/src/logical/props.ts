@@ -528,6 +528,7 @@ export const valueAt = (e: ScalarExpr, locals: ReadonlySet<NodeId>): ValueAt => 
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":

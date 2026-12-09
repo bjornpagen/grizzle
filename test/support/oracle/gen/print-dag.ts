@@ -168,6 +168,11 @@ class ExprPrinter {
 				return `(domain ${args[0]} ${typeLabel(expr.type)})`
 			case "cond":
 				return `(case ${args[0]} ${args[1]} else ${args[2]})`
+			case "cases":
+				return `(cases ${args[0]} ${Arr.join(
+					Arr.map(expr.handles, (h, i) => `${h}: ${args[i + 1]}`),
+					", "
+				)})`
 			case "closedAt":
 				return `${expr.relation}.at(${expr.field}, ${Arr.join(args, ", ")})`
 			case "closedRow":

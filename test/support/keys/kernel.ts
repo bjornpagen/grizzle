@@ -311,6 +311,7 @@ export class KeyKernel {
 			case "cast":
 			case "domainCast":
 			case "cond":
+			case "cases":
 			case "closedAt":
 			case "closedRow":
 			case "call":

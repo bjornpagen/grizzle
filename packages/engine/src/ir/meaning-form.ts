@@ -43,12 +43,14 @@ import type { ExprId, VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tupleKeyedSet } from "#compiler/core/set.ts"
 import { digestedBase, Names } from "#compiler/ir/dag-digest.ts"
-import type {
-	ExprTable,
-	TableExpr,
-	TableExprOf,
-	TypedLiteral,
-	VariantOp
+import {
+	type CasesRank,
+	type ExprTable,
+	rankedTable,
+	type TableExpr,
+	type TableExprOf,
+	type TypedLiteral,
+	type VariantOp
 } from "#compiler/ir/expr.ts"
 import type { CompletedOrder, DagTable, Heading, KeySet, TableNode } from "#compiler/ir/rel.ts"
 import {
@@ -305,6 +307,11 @@ class HeldNames implements HeldForm {
 		)
 	}
 
+	/** A handle's rank in `roster` as named here (CasesRank), which a cases' arms stand in. */
+	rank(roster: Roster, handle: string): number {
+		return rankIn(this.roster(roster), this.handle(roster, handle))
+	}
+
 	/**
 	 * Handles of `roster`, each once, each by its name here, in the order of the roster as named here, as a set and a
 	 * closed id's subset hold handles in their roster's order.
@@ -320,16 +327,21 @@ class HeldNames implements HeldForm {
 		return this.#types.getOrInsertComputed(t, () => typeUnder(t, this))
 	}
 
-	/** A predicate's table, a domain's or an arm's check, each expression as named here (`expr`); none for none. */
+	/**
+	 * A predicate's table, a domain's or an arm's check, each expression as named here (`expr`), each cases' arms in the
+	 * order of its roster as named here and the table numbered again over them (ir/expr.ts rankedTable); none for none.
+	 */
 	predicate(table: ExprTable | undefined): unknown {
-		return table === undefined
-			? undefined
-			: {
-					root: table.root,
-					exprs: Object.fromEntries(
-						Object.entries(table.exprs).map(([id, e]) => [id, this.expr(e, table.exprs)] as const)
-					)
-				}
+		if (table === undefined) {
+			return undefined
+		}
+		const ranked = rankedTable(table, (roster, handle) => this.rank(roster, handle))
+		return {
+			root: ranked.root,
+			exprs: Object.fromEntries(
+				Object.entries(ranked.exprs).map(([id, e]) => [id, this.expr(e, ranked.exprs)] as const)
+			)
+		}
 	}
 
 	/** A literal of `type`, its handle or its set's handles, of the type's roster, as named here; any other as it is. */
@@ -408,6 +420,12 @@ class HeldNames implements HeldForm {
 				return { op: this.#variantOp(e, within) }
 			case "call":
 				return { params: e.params.map((p) => this.type(p)) }
+			case "cases": {
+				const roster = literalRoster(
+					defined(within[e.args[0]], "the closed id a cases' arms are handles of").type
+				)
+				return { handles: e.handles.map((h) => this.handle(roster, h)) }
+			}
 			case "column":
 			case "value":
 			case "param":
@@ -438,6 +456,16 @@ class HeldNames implements HeldForm {
 				return op
 		}
 	}
+}
+
+/**
+ * How a normal form under `outside` orders a cases' arms (ir/dag.ts normalizeReach): by each handle's rank in its
+ * subject's roster as `outside` names it (HeldNames rank), as a set's handles and a variant's arms stand there, so a
+ * rename that reorders a roster's handles numbers a cases' branches in the order the other installation's form did.
+ */
+export const casesRank = (outside: OutsideNames): CasesRank => {
+	const held = heldNames(outside)
+	return (roster, handle) => held.rank(roster, handle)
 }
 
 /** Each installation's names' HeldNames, made where a form under them first reads one: every form's under them. */
@@ -1021,6 +1049,7 @@ const exprForm = (e: TableExpr, n: FormNames, facts: FormFacts): object => {
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "call":
 			return held

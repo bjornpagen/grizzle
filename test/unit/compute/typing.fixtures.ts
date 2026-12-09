@@ -741,6 +741,7 @@ const nameOf = (e: ScalarExpr): string => {
 		case "value":
 		case "domainCast":
 		case "cond":
+		case "cases":
 			return ""
 	}
 }

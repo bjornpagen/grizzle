@@ -732,6 +732,7 @@ export const lengthBound = (measure: LengthMeasure, predicate: ExprDesc): number
 		case "base":
 		case "retype":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "when":
 		case "or":

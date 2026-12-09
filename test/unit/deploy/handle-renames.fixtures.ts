@@ -1,11 +1,12 @@
 /** What handle-renames.test.ts reads: its space of handle renames and the draft of each. */
 
-import { constant, element, shuffled, type Gen } from "@bjornpagen/testing/gen"
+import { element, shuffled, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
-import { Bit, bit, closedId, int4, variant } from "#compiler/public/fields.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
+import { Bit, bit, closedId, domain, int4, mintOf, variant } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	closed,
@@ -40,15 +41,22 @@ type Handle = (typeof handles)[number]
 
 const fresh = "d"
 
+/** The key of NotB, the domain over a code among a and b that holds every handle but b. */
+const notBKey = Symbol("NotB")
+
+/** A handle as a value of NotB, minted by its key. */
+const toNotB = mintOf(notBKey)
+
 /**
  * The schema over the roster spelled `spelled`, code order kept, ordered as `order` says: W, a closed relation keyed by
  * a code of it, a weight and a code among a and c for each handle; T holding one code of it, a set of it and a value
- * of a variant over it, whose arm a holds an integer and a code its check holds apart from c, b nothing and c an
- * integer and a code among b and c; and a containment
+ * of a variant over it, whose arm a holds an integer, a code its check holds apart from c and a code of NotB, a domain
+ * over a code among a and b whose predicate holds it apart from b, b nothing and c an integer and a code among b and c; and a containment
  * of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and whose value is not
  * the one a make of a and b makes, into U, so its selection reads each variant operation. Where it `derives`, over it
  * D, a live derived relation of T's facts, its set among them, joined to W's by their code, and a containment of the
- * rows of D whose code is not b and is in its set, whose code among a and c is not c, whose weight W reads at its code
+ * rows of D whose code is not b and is in its set, whose set is within the literal set of a and c, whose code among a
+ * and c is not c, whose weight W reads at its code
  * is its own or more, whose variant's tag is not b, whose arm's integer by cases is not negative and whose value is not
  * the one a make of a and b makes into U, a rule over a query whose selection reads a derived relation's head, typed by
  * its heading and by no descriptor, by a literal, a closed read, a set's membership and the variant operations over a
@@ -62,11 +70,14 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 		order === "ordered"
 			? closed.ordered("Kind", trusted<typeof handles>(spelled))
 			: closed.unordered("Kind", trusted<typeof handles>(spelled))
+	const NotB = domain(notBKey, "NotB", closedId(Kind, { only: [at("a"), at("b")] }), (h) =>
+		Logic.ne(h, at("b"))
+	)
 	const V = variant(
 		"V",
 		Kind,
 		{
-			[at("a")]: { n: int4, k: closedId(Kind) },
+			[at("a")]: { n: int4, k: closedId(Kind), q: NotB },
 			[at("b")]: {},
 			[at("c")]: { m: int4, j: closedId(Kind, { only: [at("b"), at("c")] }) }
 		},
@@ -101,7 +112,10 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 								}),
 								0
 							),
-							t.ne(t.v, V.make(at("a"), { n: 1, k: at("b") }))
+							t.ne(
+								t.v,
+								V.make(at("a"), { n: 1, k: at("b"), q: Type.literal(NotB, toNotB(at("a"))) })
+							)
 						])
 					),
 					"u"
@@ -135,6 +149,7 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 						d.and([
 							d.ne(d.k, at("b")),
 							Bit.subset(Bit.singleton(d.k), d.s),
+							Bit.subset(d.s, Bit.of(Kind, [at("a"), at("c")])),
 							d.ne(d.o, at("c")),
 							d.ge(W.at("w", d.k), d.w),
 							d.ne(V.tag(d.v), at("b")),
@@ -146,7 +161,10 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 								}),
 								0
 							),
-							d.ne(d.v, V.make(at("a"), { n: 1, k: at("b") }))
+							d.ne(
+								d.v,
+								V.make(at("a"), { n: 1, k: at("b"), q: Type.literal(NotB, toNotB(at("a"))) })
+							)
 						])
 					),
 					"u"
@@ -182,9 +200,6 @@ const renamingsOver =
 
 /** Every rename of the roster's handles, over the roster ordered and unordered; the simplest ordered. */
 export const renamingGen: Gen<HandleRenaming> = renamingsOver(element(["ordered", "unordered"]))
-
-/** Every rename of the roster's handles over the ordered roster. */
-export const orderedRenamingGen: Gen<HandleRenaming> = renamingsOver(constant("ordered"))
 
 /** The renaming's handle declarations, each handle whose name moves. */
 const declarationsOf = (r: HandleRenaming): Declarations => ({

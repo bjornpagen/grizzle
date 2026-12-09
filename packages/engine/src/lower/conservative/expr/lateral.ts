@@ -221,7 +221,7 @@ class CoreBinder {
 					const result = branch(w.result)
 					return when === w.when && result === w.result ? w : { when, result }
 				})
-				const otherwise = branch(e.else)
+				const otherwise = e.else === undefined ? undefined : branch(e.else)
 				return operand === e.operand &&
 					whens.every((w, i) => w === e.whens[i]) &&
 					otherwise === e.else

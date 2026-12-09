@@ -54,6 +54,7 @@ const operandOf = (e: ScalarExpr): RangeOperand => {
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":

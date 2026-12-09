@@ -797,9 +797,12 @@ class StatementAuditor {
 						})
 					})
 				}
-				this.at("else", () => {
-					this.expr(e.else, ctx)
-				})
+				if (e.else !== undefined) {
+					const otherwise = e.else
+					this.at("else", () => {
+						this.expr(otherwise, ctx)
+					})
+				}
 				return
 			case "call":
 				this.call(e, ctx)
@@ -2834,7 +2837,9 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 			for (const branch of e.whens) {
 				all([branch.when, branch.result])
 			}
-			forEachAggregateCall(e.else, f)
+			if (e.else !== undefined) {
+				forEachAggregateCall(e.else, f)
+			}
 			return
 		case "call":
 			if (e.over === undefined) {

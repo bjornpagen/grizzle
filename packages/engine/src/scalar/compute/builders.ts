@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
@@ -744,6 +745,42 @@ const cond = (p: unknown, then: unknown, otherwise: unknown): CarriedChecked => 
 		{ kind: "cond", pred: pred.real, onTrue: t.real, onFalse: e.real },
 		{ kind: "cond", pred: pred.ph, onTrue: t.ph, onFalse: e.ph },
 		t.carrier
+	)
+}
+
+/**
+ * A case analysis of the closed id `subject`, one arm per handle it takes in its roster's order (ir/desc.ts ExprDesc
+ * `cases`), each arm's branch a term or a JavaScript value. Some branch is a term, and the first one fixes the type a
+ * JavaScript value takes and the carrier the cases is delivered through, as a conditional's first branch does (cond);
+ * the arms' handles are the typing's to hold to the subject's (scalar/compute/typing.ts Typing.cases).
+ */
+const cases = (
+	label: SourceLoc,
+	subject: unknown,
+	arms: NonEmptyReadonlyArray<readonly [string, unknown]>
+): CarriedChecked => {
+	const call = new Call(label.label)
+	const s = call.term(subject, "the subject of a cases")
+	const first = arms.map(([, branch]) => typedTermOf(branch)).find((t) => t !== undefined)
+	if (first === undefined) {
+		return malformed(label, "a term in some branch of a cases, which its type is read from")
+	}
+	const branches = mapNonEmpty(
+		arms,
+		([handle, branch]) => [handle, call.operand(branch, first.type, "literal")] as const
+	)
+	return call.finishCarried(
+		{
+			kind: "cases",
+			subject: s.real,
+			arms: mapNonEmpty(branches, ([handle, b]) => ({ handle, branch: b.real }))
+		},
+		{
+			kind: "cases",
+			subject: s.ph,
+			arms: mapNonEmpty(branches, ([handle, b]) => ({ handle, branch: b.ph }))
+		},
+		first.carrier
 	)
 }
 
@@ -1766,6 +1803,14 @@ export const computeCore = Object.freeze({
 	minScale: (a: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.minScale(a, extra)),
 	cond: (p: unknown, then: unknown, otherwise: unknown): ScalarTerm => {
 		const checked = checks.cond(p, then, otherwise)
+		return scalarTerm(checked.expr, checked.type, checked.carrier)
+	},
+	cases: (
+		label: SourceLoc,
+		subject: unknown,
+		arms: NonEmptyReadonlyArray<readonly [string, unknown]>
+	): ScalarTerm => {
+		const checked = cases(label, subject, arms)
 		return scalarTerm(checked.expr, checked.type, checked.carrier)
 	},
 	/** A JavaScript caller's branch: its function, applied to the guard's parameter. */

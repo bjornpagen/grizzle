@@ -779,6 +779,24 @@ export const array = <A>(item: Shape<A>): Shape<ReadonlyArray<A>> => plain(array
 export const nonEmptyArray = <A>(item: Shape<A>): Shape<readonly [A, ...Array<A>]> =>
 	plain(nonEmptyOf(arrayOf(item), `a nonempty array of ${item.expected}`, "a nonempty array"))
 
+/** An array of at least two items, a head and a nonempty rest. */
+export const headAndNonEmpty = <A>(item: Shape<A>): Shape<readonly [A, A, ...Array<A>]> =>
+	plain({
+		expected: `an array of at least two ${item.expected}`,
+		parse: function* (value, path) {
+			const items = yield* arrayOf(item).parse(value, path)
+			if (!isNonEmpty(items)) {
+				return refuseAtPath(path, "an array of at least two items")
+			}
+			const [head, ...rest] = items
+			if (!isNonEmpty(rest)) {
+				return refuseAtPath(path, "an array of at least two items")
+			}
+			const [second, ...more] = rest
+			return Object.freeze([head, second, ...more] as const)
+		}
+	})
+
 /**
  * An array of exactly `n` items, built into its tuple by `of`: the caller's array read once (arrayRead), and a count
  * other than `n` refused before any item is decoded.

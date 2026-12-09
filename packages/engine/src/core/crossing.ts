@@ -300,6 +300,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-RANGES-SEARCH (pub-search#5) made an approximate search's take a take's bound, a literal or a parameter (ir/desc.ts approx stage TakeDesc), a stage's positive integer take now its literal bound",
 		step: approxTakeIsBound
+	},
+	{
+		pin: "3d669d8a66f494f323ed21b3aa981d09202cf552",
+		from: "14:54fb12fbd8ef2e730e7a2c66dafee241ed6f680651f7e0507c6b42af9d457e62",
+		to: "14:b6ac3ec17db58610cbd009c865267b3193798e4d2aa84ef6bd2cdb6b486c9f6a",
+		change:
+			"lane S-CASES added the expression kind cases (ir/desc.ts ExprDesc cases), a case analysis of a closed id held in its roster's order, which Variant.cases builds where it folded a conditional of the tag's equalities, which moved the record's type and no record: a recorded conditional fold is a conditional this grizzle reads as it stands, and the next generate compiles each cases anew from the schema, so a CHECK, a generated column or a law that holds one moves once, as any changed term does",
+		step: unchanged
 	}
 ]
 

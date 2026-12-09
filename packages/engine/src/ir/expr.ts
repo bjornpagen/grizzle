@@ -1,6 +1,10 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { type NonEmptyReadonlyArray, sortNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { compareCodePoints, isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
@@ -50,6 +54,7 @@ import {
 	type ScalarType,
 	type RangeCarrier,
 	type Roster,
+	rosterOf,
 	sameScalarType,
 	isRangeCarrier,
 	rangeCarriers,
@@ -249,6 +254,7 @@ const exprKinds = [
 	"cast",
 	"domainCast",
 	"cond",
+	"cases",
 	"closedAt",
 	"closedRow",
 	"closedHas",
@@ -540,6 +546,19 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			/**
+			 * A case analysis of a closed id, its first argument (ir/desc.ts ExprDesc `cases`): `handles` the handles its
+			 * type admits, each once, in its roster's order, and the argument after the subject at a handle's position
+			 * the value where the subject is that handle; NULL where the subject is. A rename that reorders the roster
+			 * reorders both alike, so the SQL, which states each arm at its code in code order (lowerScalar), and the
+			 * meaning form, which states them by handle, are unmoved.
+			 */
+			readonly kind: "cases"
+			readonly handles: NonEmptyReadonlyArray<string>
+			readonly args: readonly [R["expr"], R["expr"], ...Array<R["expr"]>]
+			readonly nonNull: "cases"
+	  }
+	| {
+			/**
 			 * A variant's operation (VariantOp) over its arguments: its tag, of its one argument; one field of an arm of
 			 * its one argument, NULL where the argument's tag is another arm, which only a cond of the tag's equality
 			 * guards, so no reader meets it there ("arm"); or a value of an arm, its fields its arguments in declared
@@ -685,6 +704,7 @@ const ownEffects = <R extends ArgKinds>(spec: ExprSpecOver<R>): Effects => {
 		case "param":
 		case "literal":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":
@@ -809,6 +829,8 @@ const pgTypeOf = (spec: ExprSpec): ScalarType => {
 			return spec.type
 		case "cond":
 			return commonPgType([spec.args[1], spec.args[2]], spec.type)
+		case "cases":
+			return commonPgType(spec.args.slice(1), spec.type)
 		case "op":
 			return commonPgType(spec.args, spec.type)
 	}
@@ -853,6 +875,17 @@ export function* mapArgs<R extends ArgKinds, S extends ArgKinds>(
 			const t: S["expr"] = yield spec.args[1]
 			const e: S["expr"] = yield spec.args[2]
 			return { ...spec, args: [p, t, e] }
+		}
+		case "cases": {
+			const [subject, first, ...rest] = spec.args
+			const s: S["expr"] = yield subject
+			const head: S["expr"] = yield first
+			const tail: Array<S["expr"]> = []
+			for (const a of rest) {
+				const value: S["expr"] = yield a
+				tail.push(value)
+			}
+			return { ...spec, args: [s, head, ...tail] }
 		}
 		case "closedAt":
 		case "closedHas": {
@@ -1291,6 +1324,7 @@ const predicateKinds: ReadonlyArray<ExprKind> = [
 	"op",
 	"cast",
 	"cond",
+	"cases",
 	"variant"
 ]
 
@@ -1335,6 +1369,104 @@ export const predicateTable = (root: ScalarExpr): ExprTable => {
 		})
 	}
 	return Object.freeze({ root: rootName, exprs: Object.freeze(exprs) })
+}
+
+/**
+ * How a normal form orders a cases' arms (ir/dag.ts normalizeReach, rankedTable): each handle by its rank among its
+ * subject's roster's handles as some installation names them, so two DAGs whose cases' arms a rename reordered number
+ * their branches alike under the names of either (ir/meaning-form.ts casesRank).
+ */
+export type CasesRank = (roster: Roster, handle: string) => number
+
+/** The rank a handle has in its own roster (Roster rank): a cases' arms in the order the DAG holds them. */
+export const ownCasesRank: CasesRank = (roster, handle) =>
+	defined(roster.rank.get(handle), "a cases' handle, one of its subject's roster's")
+
+/** The roster of a cases' subject, a closed id's (closedHandles). */
+const casesRoster = (subject: ScalarType): Roster =>
+	defined(rosterOf(subject), "a cases' subject, a closed id")
+
+/**
+ * A cases' handles and branches, each handle with its branch, in the order `rank` gives its handles among `roster`'s
+ * (CasesRank), its subject first.
+ */
+const rankedArms = <A>(
+	cases: {
+		readonly handles: NonEmptyReadonlyArray<string>
+		readonly args: readonly [A, A, ...Array<A>]
+	},
+	roster: Roster,
+	rank: CasesRank
+): {
+	readonly handles: NonEmptyReadonlyArray<string>
+	readonly args: readonly [A, A, ...Array<A>]
+} => {
+	const [subject, ...branches] = cases.args
+	const arms = sortNonEmpty(
+		mapNonEmpty(cases.handles, (handle, at) => ({
+			handle,
+			branch: defined(branches[at], "a cases' branch for each of its handles")
+		})),
+		(a, b) => rank(roster, a.handle) - rank(roster, b.handle)
+	)
+	const [first, ...rest] = arms
+	return {
+		handles: mapNonEmpty(arms, (arm) => arm.handle),
+		args: [subject, first.branch, ...rest.map((arm) => arm.branch)]
+	}
+}
+
+/** A live expression's spec with a cases' arms in the order `rank` gives them (rankedArms); any other as it is. */
+export const rankedSpec = (spec: ExprSpecOver<LiveArgs>, rank: CasesRank): ExprSpecOver<LiveArgs> =>
+	spec.kind === "cases"
+		? { ...spec, ...rankedArms(spec, casesRoster(spec.args[0].type), rank) }
+		: spec
+
+/**
+ * A predicate's table (predicateTable) with each cases' arms in the order `rank` gives them (rankedArms), numbered again
+ * as predicateTable numbers one: from the root, breadth-first through the arguments in operand order, each at its first
+ * occurrence. Under `ownCasesRank` it is the table itself.
+ */
+export const rankedTable = (table: ExprTable, rank: CasesRank): ExprTable => {
+	const names = new Map<ExprId, ExprId>()
+	const queue: Array<ExprId> = []
+	const nameOf = (id: ExprId): ExprId => {
+		const known = names.get(id)
+		if (known !== undefined) {
+			return known
+		}
+		const name = normalName(names.size)
+		names.set(id, name)
+		queue.push(id)
+		return name
+	}
+	const root = nameOf(table.root)
+	const exprs: Record<ExprId, TableExpr> = {}
+	for (const old of queue) {
+		const e = defined(tableAt(table.exprs, old), "a predicate's argument, an entry of its table")
+		const ordered: TableExpr =
+			e.kind === "cases"
+				? {
+						...e,
+						...rankedArms(
+							e,
+							casesRoster(
+								defined(tableAt(table.exprs, e.args[0]), "a cases' subject, an entry of its table")
+									.type
+							),
+							rank
+						)
+					}
+				: e
+		const id = nameOf(old)
+		exprs[id] = Object.freeze({
+			...withArgs<TableArgs, TableArgs>(ordered, nameOf),
+			volatility: e.volatility,
+			id,
+			deps: e.deps
+		})
+	}
+	return Object.freeze({ root, exprs: Object.freeze(exprs) })
 }
 
 /**
@@ -1461,6 +1593,42 @@ export const condProblems = (
 	]
 }
 
+/**
+ * The handles a closed id of `type` takes, each once, in its roster's order: its subset's, or its roster's every live
+ * handle; none for a type that is no closed id. A cases over a term of `type` holds one arm for each (ExprDesc
+ * `cases`).
+ */
+export const closedHandles = (type: ScalarType): ReadonlyArray<string> | undefined => {
+	const base = baseOf(type)
+	return base.carrier === "code" ? (base.only ?? base.roster.handles) : undefined
+}
+
+/**
+ * The problems of a cases, given its arguments, a dangling one left out: its subject is a closed id, its arms are the
+ * handles that closed id takes, in its roster's order (closedHandles), one argument after the subject each, and each
+ * branch stands at one of its branch types (branchTypes).
+ */
+export const casesProblems = (
+	expr: { readonly type: ScalarType; readonly handles: ReadonlyArray<string> },
+	args: ReadonlyArray<{ readonly type: ScalarType }>
+): ReadonlyArray<string> => {
+	const [subject, ...branches] = args
+	const handles = subject === undefined ? undefined : closedHandles(subject.type)
+	const typed = branchTypes(expr.type)
+	return [
+		...(subject !== undefined && handles === undefined ? ["a closed id as its subject"] : []),
+		...(handles !== undefined && !sameOrder(handles, expr.handles)
+			? [`one arm for each handle of its subject, in its roster's order: ${handles.join(", ")}`]
+			: []),
+		...(branches.length === expr.handles.length ? [] : ["one branch for each arm"]),
+		...(branches.every((b) => typed.some((branch) => subsumes(branch, b.type)))
+			? []
+			: [
+					`every branch of a type the cases' own type ${typeLabel(expr.type)} or its entered type subsumes`
+				])
+	]
+}
+
 /** The problems a predicate entry's kind has of its own, given its arguments' entries. */
 const kindProblems = (
 	expr: TableExpr,
@@ -1476,6 +1644,8 @@ const kindProblems = (
 		}
 		case "cond":
 			return condProblems(expr.type, args)
+		case "cases":
+			return casesProblems(expr, args)
 		case "variant":
 			return baseOf(base).carrier === "variant" && expr.op.kind === "field"
 				? []

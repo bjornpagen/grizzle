@@ -107,7 +107,8 @@ const connectiveOf = (e: ScalarExpr): "and" | "or" | undefined => {
  *
  * - a column, VALUE or parameter reads the row, and a literal is a constant;
  * - a CASE whose condition folds to a value is the arm it selects, the THEN arm where it holds and the ELSE arm where
- *   it is false or NULL, so a row read in the other arm is no read;
+ *   it is false or NULL, so a row read in the other arm is no read; a cases' simple CASE whose subject folds to a handle
+ *   is that handle's arm, its WHENs over constants each folded to its truth;
  * - an AND or OR one of whose operands folds to its deciding value, false for AND and true for OR, is that value, a row
  *   read in another operand no read;
  * - any other subterm, and an AND, OR or CASE that none of these decides, is a constant where every operand is, over
@@ -180,6 +181,14 @@ const plannedConstants = (
 						? over(e, forms)
 						: undefined
 					: forms.get(holds === true ? t : f)
+			}
+			case "cases": {
+				const [subject, ...branches] = e.args
+				const form = forms.get(subject)
+				const handle = form === undefined ? undefined : evaluated(form, closed)
+				const at = typeof handle === "string" ? e.handles.indexOf(handle) : -1
+				const branch = branches[at]
+				return branch === undefined ? (every ? over(e, forms) : undefined) : forms.get(branch)
 			}
 			case "op": {
 				const connective = connectiveOf(e)

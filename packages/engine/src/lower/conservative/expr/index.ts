@@ -1,4 +1,5 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, sortNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { catchRefusal, floatSpecials, refuse, refuseWith } from "#compiler/core/canonical.ts"
 import type { LoweringGap } from "#compiler/core/causes.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
@@ -237,6 +238,8 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 				operand: undefined
 			}
 		}
+		case "cases":
+			return casesSql(site.names, expr, lower)
 		case "op": {
 			const member = membershipOf(expr)
 			if (member !== undefined) {
@@ -409,6 +412,39 @@ const simpleCase = (
 }
 
 /**
+ * A cases (ir/expr.ts `cases`) as one simple CASE over its subject, `CASE s WHEN <code> THEN <branch> … END`, each arm
+ * at its handle's code under the installation's codebook (lowerLiteral), in code order, and no ELSE, so a NULL subject
+ * is NULL, as the host evaluates it. A code is a handle's for good (ir/codes.ts), so a rename, which keeps each code
+ * and may reorder the roster's handles and so the arms, leaves the text as it was: a generated column or a CHECK that
+ * holds a cases is not made again.
+ */
+const casesSql = (
+	names: PhysicalNames,
+	expr: ExprOf<"cases">,
+	lower: (a: ScalarExpr) => Expr
+): Expr => {
+	const [subject, ...branches] = expr.args
+	const codec = literalCodec(names, subject.type)
+	const arms = mapNonEmpty(expr.handles, (handle, at) => ({
+		handle,
+		code: codeOf(codec, handle),
+		branch: defined(branches[at], "a cases' branch for each of its handles")
+	}))
+	return {
+		kind: "case",
+		operand: lower(subject),
+		whens: mapNonEmpty(
+			sortNonEmpty(arms, (a, b) => a.code - b.code),
+			(arm) => ({
+				when: lowerLiteral(names, { kind: "handle", handle: arm.handle }, subject.type),
+				result: lower(arm.branch)
+			})
+		),
+		else: undefined
+	}
+}
+
+/**
  * How a site lowers what a Text.matches pattern reads (patternAre): any subterm, a subterm it folds to its value,
  * a str.pattern payload's ARE read by key, and the spelling the installation installs a pattern written as one as
  * (ir/pattern.ts InstalledSpellings `of`).
@@ -477,6 +513,7 @@ const patternAre = (pattern: ScalarExpr, lowering: PatternLowering): Expr => {
 		case "closedHas":
 		case "call":
 		case "variant":
+		case "cases":
 			defect("a Text.matches pattern is a literal, a str.pattern payload or a Logic.cond of them")
 	}
 }

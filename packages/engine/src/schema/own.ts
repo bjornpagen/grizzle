@@ -1106,6 +1106,7 @@ const canonicalizer = (): Canonicalizer => {
 			case "base":
 			case "retype":
 			case "cond":
+			case "cases":
 			case "variant":
 			case "when":
 			case "between":
@@ -2203,6 +2204,7 @@ class Owner {
 			case "base":
 			case "retype":
 			case "cond":
+			case "cases":
 			case "when":
 			case "allen":
 			case "pointIn":

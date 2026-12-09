@@ -2982,6 +2982,7 @@ export class Checker {
 			case "not":
 			case "in":
 			case "cond":
+			case "cases":
 			case "when":
 			case "compare":
 			case "allen":

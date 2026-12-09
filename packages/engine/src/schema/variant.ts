@@ -18,6 +18,7 @@
  * shapes in one result, is restated as one heading holding a variant cell (a census of every consumer, 2026-11-25,
  * found none to restate).
  */
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, heldCodeColumn, variantColumn } from "#compiler/core/decoder.ts"
@@ -25,7 +26,7 @@ import { type CompileError, malformedDescription, ruleRefused } from "#compiler/
 import { hostRead } from "#compiler/core/host.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark, isBuilt } from "#compiler/core/phantom.ts"
+import { type Built, builtMark } from "#compiler/core/phantom.ts"
 import { deepFreeze, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	decodeDesc,
@@ -43,7 +44,7 @@ import {
 	variantMake,
 	variantTag
 } from "#compiler/scalar/compute/builders.ts"
-import { heldPredicate, typedTermOf } from "#compiler/scalar/compute/term.ts"
+import { heldPredicate } from "#compiler/scalar/compute/term.ts"
 import {
 	carrierSql,
 	type Described,
@@ -298,16 +299,13 @@ const armChecks = (parts: VariantParts, checks: unknown): VariantParts => {
 const variantLoc = (name: unknown): SourceLoc =>
 	SourceLoc(`variant(${typeof name === "string" ? name : "?"})`, [])
 
-/** A cases branch's value as its handler returned it: a term, or a JavaScript value, which takes the other branch's type. */
-const isTerm = (value: unknown): boolean => typedTermOf(value) !== undefined
-
 /**
  * `cases(x, handlers)` over a variant (variantField): one term per arm, a handler for every arm, each given the arm's
  * fields of `x` as terms, each carried by its field's descriptor as readArms admitted it, its tag read by `tagColumn`,
- * the variant's: `CASE x.tag WHEN … END`, the last arm whose branch is a term the ELSE, so the case analysis is
- * exhaustive by construction and an arm's field is read only in its own branch. A branch whose handler returns a
- * JavaScript value takes the term's type, whatever arms it stands beside; some branch is a term, which the result's type
- * and carrier are read from, and a cases of none is refused.
+ * the variant's: one cases node over the tag (ir/desc.ts ExprDesc `cases`), an arm per arm in the roster's order, so
+ * the case analysis is exhaustive by construction, an arm's field is read only in its own branch, and no order of the
+ * arms is a meaning. A branch whose handler returns a JavaScript value takes the first term branch's type; some branch
+ * is a term, which the result's type and carrier are read from, and a cases of none is refused.
  */
 const variantCases = (
 	parts: VariantParts,
@@ -358,19 +356,10 @@ const variantCases = (
 			const branch = handler(Object.freeze(fields))
 			return [arm.handle, branch] as const
 		})
-		const tag = variantTag(value, tagColumn)
-		const elseAt = branches.findLastIndex(([, branch]) => isTerm(branch))
-		const elseBranch = branches[elseAt]?.[1]
-		if (!isBuilt(elseBranch)) {
+		if (!isNonEmpty(branches)) {
 			throw malformed(loc, "a term in some branch of a cases, which its type is read from")
 		}
-		let folded: Built = elseBranch
-		for (const [handle, branch] of branches.toSpliced(elseAt, 1).toReversed()) {
-			folded = isTerm(branch)
-				? computeCore.cond(computeCore.eq(tag, handle), branch, folded)
-				: computeCore.cond(computeCore.ne(tag, handle), folded, branch)
-		}
-		return folded
+		return computeCore.cases(loc, variantTag(value, tagColumn), branches)
 	}
 }
 

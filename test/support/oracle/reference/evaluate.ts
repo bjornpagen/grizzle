@@ -464,6 +464,8 @@ const appliedAtoms = (expr: OperationExpr): ReadonlyArray<Atom> => {
 		case "domainCast":
 		case "cond":
 			return []
+		case "cases":
+			return expr.handles
 	}
 }
 

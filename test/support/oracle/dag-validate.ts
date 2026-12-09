@@ -26,6 +26,7 @@ import {
 } from "#compiler/ir/evidence.ts"
 import {
 	builtExpr,
+	casesProblems,
 	condProblems,
 	describeOp,
 	exprEffects,
@@ -203,6 +204,7 @@ export type DagRule =
 	| "an expression's dependencies are the computed ones"
 	| "an expression is stable when an argument is"
 	| "a conditional has a boolean condition and branches of its type"
+	| "a cases has a closed id's subject, one arm for each of its handles in its roster's order, and branches of its type"
 	| "VALUE appears only in a domain predicate"
 	| "a column reference keeps its column's type"
 	| "a partial operation stands with a proof the kernel re-derives"
@@ -1178,6 +1180,11 @@ class Checker {
 			case "cond":
 				return Arr.map(condProblems(expr.type, args), (message) => ({
 					rule: "a conditional has a boolean condition and branches of its type",
+					message
+				}))
+			case "cases":
+				return Arr.map(casesProblems(expr, args), (message) => ({
+					rule: "a cases has a closed id's subject, one arm for each of its handles in its roster's order, and branches of its type",
 					message
 				}))
 			case "cast":

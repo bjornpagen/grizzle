@@ -177,6 +177,7 @@ export const sameExpr = (x: ScalarExpr, y: ScalarExpr): boolean => {
 		case "value":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":

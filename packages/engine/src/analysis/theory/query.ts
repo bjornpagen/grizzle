@@ -361,6 +361,7 @@ const foreignReads: { readonly [K in InferredExpr["kind"]]: ForeignRead | undefi
 	retype: undefined,
 	guarded: undefined,
 	cond: undefined,
+	cases: undefined,
 	variant: undefined,
 	when: undefined,
 	compare: undefined,

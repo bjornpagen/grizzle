@@ -632,9 +632,12 @@ class ScopeWalk {
 						})
 					}
 				})
-				this.#at("else", () => {
-					this.#expr(e.else, reach)
-				})
+				if (e.else !== undefined) {
+					const otherwise = e.else
+					this.#at("else", () => {
+						this.#expr(otherwise, reach)
+					})
+				}
 				return
 			case "call":
 				this.#call(e, reach)

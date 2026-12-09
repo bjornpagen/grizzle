@@ -1389,6 +1389,25 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 					return c.value === true ? then(leaves, patterns) : otherwise(leaves, patterns)
 				}
 			}
+			case "cases": {
+				const [subject, ...branches] = expr.args
+				const tag = node(subject)
+				const arms = new Map(
+					expr.handles.map(
+						(handle, at) => [handle, node(defined(branches[at], "a cases' branch"))] as const
+					)
+				)
+				return (leaves, patterns) => {
+					const s = tag(leaves, patterns)
+					if (!s.ok || s.value === sqlNull) {
+						return s
+					}
+					const arm = arms.get(hostOf("code", s.value))
+					return arm === undefined
+						? unsupported("a cases' subject outside its handles")
+						: arm(leaves, patterns)
+				}
+			}
 			case "cast":
 				return castExpr(expr.args[0], expr.type)
 			case "domainCast": {

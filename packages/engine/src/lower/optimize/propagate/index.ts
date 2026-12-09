@@ -93,6 +93,7 @@ const sameValue = (a: ScalarExpr, b: ScalarExpr): boolean => {
 		case "literal":
 		case "op":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":

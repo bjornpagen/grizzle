@@ -9,6 +9,7 @@ import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { derivationForm, type TableOuterNames } from "#compiler/ir/dag-digest.ts"
 import { normalizeReach } from "#compiler/ir/dag.ts"
+import { ownCasesRank } from "#compiler/ir/expr.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { RelDag, Roots } from "#compiler/ir/rel.ts"
 import { everyKind } from "#test/support/unit/ir/fixture.ts"
@@ -41,7 +42,7 @@ const derivationTable = (
 	roots: Roots,
 	outer: TableOuterNames
 ): Result.Result<unknown, CompileError> =>
-	Result.map(normalizeReach(dag, unnarrowed, roots, outer), (normal) => ({
+	Result.map(normalizeReach(dag, unnarrowed, roots, outer, ownCasesRank), (normal) => ({
 		roots: normal.roots,
 		nodes: Rec.map(normal.nodes, derivationForm),
 		exprs: normal.exprs

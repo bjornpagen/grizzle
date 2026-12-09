@@ -1183,6 +1183,18 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 				}
 				return run(c.success === true ? t : e)
 			}
+			case "cases": {
+				const [subject, ...branches] = expr.args
+				const s = run(subject)
+				if (Result.isFailure(s)) {
+					return s
+				}
+				const branch =
+					typeof s.success === "string" ? branches[expr.handles.indexOf(s.success)] : undefined
+				return branch === undefined
+					? unsupported("a cases' subject outside its handles")
+					: run(branch)
+			}
 			case "cast": {
 				const [operand] = expr.args
 				const v = run(operand)

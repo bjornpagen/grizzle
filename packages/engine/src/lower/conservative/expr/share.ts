@@ -177,7 +177,8 @@ const ownFieldRoster: { readonly [F in OwnField]: F } = {
 	relation: "relation",
 	field: "field",
 	function: "function",
-	params: "params"
+	params: "params",
+	handles: "handles"
 }
 
 const ownFields: ReadonlyArray<OwnField> = Object.values(ownFieldRoster)
@@ -445,7 +446,7 @@ class Sharing {
 	/**
 	 * Whether `s` is evaluated on every evaluation of `e`: `e` is `s`; an operation, a cast or a read, which evaluates
 	 * every argument, has an argument that evaluates it; a connective's first operand does, the one PostgreSQL always
-	 * evaluates; a conditional's condition does, or both its arms do.
+	 * evaluates; a conditional's condition does, or both its arms do; a cases' subject does, or every one of its arms.
 	 */
 	#anticipates(e: ScalarExpr, s: ScalarExpr): boolean {
 		if (e === s) {
@@ -460,6 +461,10 @@ class Sharing {
 			if (e.kind === "cond") {
 				const [c, t, f] = e.args
 				return this.#anticipates(c, s) || (this.#anticipates(t, s) && this.#anticipates(f, s))
+			}
+			if (e.kind === "cases") {
+				const [subject, ...branches] = e.args
+				return this.#anticipates(subject, s) || branches.every((b) => this.#anticipates(b, s))
 			}
 			if (connectiveOf(e) !== undefined) {
 				const first = e.args[0]
@@ -499,7 +504,7 @@ class Sharing {
 	/**
 	 * The values `e` takes, where the compiler knows them, finitely many, in a fixed order, each once: a literal's own,
 	 * a closed payload read's its field's over the relation's facts (ir/law.ts ClosedTheoryRelation `values`), a
-	 * conditional's its arms'.
+	 * conditional's and a cases' their arms'.
 	 * A boolean's are true and false, which the split reads of its type.
 	 */
 	#valuesOf(e: ScalarExpr): ReadonlyArray<TypedLiteral> | undefined {
@@ -519,6 +524,22 @@ class Sharing {
 					return a === undefined || b === undefined
 						? undefined
 						: [...a, ...b.filter((v) => !a.some((u) => canonicalEquals(u, v)))]
+				}
+				case "cases": {
+					const [, ...branches] = e.args
+					const known: Array<TypedLiteral> = []
+					for (const b of branches) {
+						const arm = this.#valuesOf(b)
+						if (arm === undefined) {
+							return undefined
+						}
+						for (const v of arm) {
+							if (!known.some((u) => canonicalEquals(u, v))) {
+								known.push(v)
+							}
+						}
+					}
+					return known
 				}
 				case "column":
 				case "value":
@@ -598,6 +619,8 @@ class Sharing {
 					const [c, t, f] = e.args
 					return this.#nonNullAt(t, this.#withTruths(facts, c)) && this.#nonNullAt(f, facts)
 				}
+				case "cases":
+					return e.args.every((a) => this.#nonNullAt(a, facts))
 				case "op": {
 					if (connectiveOf(e) === "and") {
 						let holding = facts

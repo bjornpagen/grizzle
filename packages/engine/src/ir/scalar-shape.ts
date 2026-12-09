@@ -896,6 +896,10 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 	),
 	domainCast: S.struct({ ...common(operand, strict), proof: proofShape }),
 	cond: S.struct(common(S.tripleShape(exprIdShape), S.literalsShape(["cond"]))),
+	cases: S.struct({
+		...common(S.headAndNonEmpty(exprIdShape), S.literalsShape(["cases"])),
+		handles: S.nonEmptyArray(S.nonEmptyString)
+	}),
 	closedAt: S.struct({
 		...common(S.nonEmptyArray(exprIdShape), S.literalsShape(["absentRefused"])),
 		relation: S.nonEmptyString,

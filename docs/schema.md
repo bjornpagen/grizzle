@@ -497,7 +497,10 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
   a range's its two endpoints'. It is a term like any other: a generated field a key is declared over, as
   `Multiple` does where an arm holds unbounded text, a query's join or a check.
 - **Case analysis is exhaustive.** `V.cases(value, { boolean: (a) => …, float: (a) => …, … })` takes a handler for
-  every arm, each given its arm's fields as terms, and is one term. `V.make("pair", { least, greatest })` is a value of
+  every arm, each given its arm's fields as terms, and is one term: one case analysis of the value's tag, its arms a
+  set by handle, which SQL states as `CASE tag WHEN <code> THEN … END` with each arm at its code, in code order, NULL
+  where the value is NULL. A rename of the roster's handles, which keeps each code, moves no CHECK, generated column
+  or law that holds one, whether the roster is ordered or not. `V.make("pair", { least, greatest })` is a value of
   one arm, each field a term that meets its type or a bare literal, which takes the field's type, as
   `V.make("integer", { value: 3 })` does. `r.match(V.arm(value, "string"), { value: text })` is a source, one row of an arm's fields where the value
   holds that arm and none where it holds another, so a rule reads an arm's fields as columns. Its key is its value. A

@@ -650,7 +650,7 @@ export const unhashedValue = (
 					? of(e.left)
 					: e.op === "/" && of(e.left) && !of(e.right)
 		case "case":
-			return e.whens.some((w) => of(w.result)) || of(e.else)
+			return e.whens.some((w) => of(w.result)) || (e.else !== undefined && of(e.else))
 		case "coalesce":
 		case "greatest":
 		case "least":

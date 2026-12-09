@@ -536,6 +536,7 @@ const hasTypeFacts = (node: TypedNode): boolean => {
 			return true
 		case "op":
 		case "cond":
+		case "cases":
 		case "closedAt":
 		case "closedRow":
 		case "closedHas":

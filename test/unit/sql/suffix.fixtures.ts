@@ -208,7 +208,13 @@ const evaluated = (e: Expr): Value => {
 				? when.kind === "bool" && when.value
 				: operand.kind === "int" && when.kind === "int" && operand.value === when.value
 		})
-		return taken.pipe(Option.match({ onNone: () => e.else, onSome: (w) => w.result }), evaluated)
+		return taken.pipe(
+			Option.match({
+				onNone: () => e.else ?? assert.fail("a range's CASE states its ELSE"),
+				onSome: (w) => w.result
+			}),
+			evaluated
+		)
 	}
 	return assert.fail(`the range holds no ${e.kind}`)
 }

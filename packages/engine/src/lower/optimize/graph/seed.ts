@@ -1,4 +1,4 @@
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { canonicalEquals, sameUnder } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
@@ -368,6 +368,8 @@ const sameAtSeed = (
 				x.volatility === "immutable" &&
 				argsAlike()
 			)
+		case "cases":
+			return y.kind === "cases" && sameOrder(x.handles, y.handles) && argsAlike()
 		case "value":
 		case "domainCast":
 		case "cond":

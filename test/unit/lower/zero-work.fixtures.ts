@@ -60,7 +60,12 @@ const workOf = (e: Expr): Work | undefined => {
 	}
 	if (e.kind === "call" && !e.star && e.fn.kind === "builtin") {
 		const [summed] = e.args
-		if (e.fn.name === "sum" && summed?.kind === "case" && floatZero(summed.else)) {
+		if (
+			e.fn.name === "sum" &&
+			summed?.kind === "case" &&
+			summed.else !== undefined &&
+			floatZero(summed.else)
+		) {
 			return "zero sum"
 		}
 		if (e.fn.name === "get_byte") {

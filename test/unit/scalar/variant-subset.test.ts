@@ -374,10 +374,11 @@ export const aCasesIsTypedByATermInSomeBranchWhereverItStands = property.exhaust
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/schema/variant.ts",
-				original: "\t\tconst elseAt = branches.findLastIndex(([, branch]) => isTerm(branch))\n",
-				replacement: "\t\tconst elseAt = branches.length - 1\n",
-				why: "The last arm is the ELSE whatever its handler returned, so a cases whose last two handlers return values folds a value into a value and is refused, though an earlier arm's is a term."
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original:
+					"\tconst first = arms.map(([, branch]) => typedTermOf(branch)).find((t) => t !== undefined)\n",
+				replacement: "\tconst first = arms.map(([, branch]) => typedTermOf(branch)).at(-1)\n",
+				why: "The last arm's branch read as the one its type is read from, whatever its handler returned, so a cases whose last two handlers return values is refused, though an earlier arm's is a term."
 			}
 		]
 	}

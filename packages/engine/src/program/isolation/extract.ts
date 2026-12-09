@@ -832,7 +832,7 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 			return [
 				...(e.operand === undefined ? [] : [e.operand]),
 				...e.whens.flatMap((w) => [w.when, w.result]),
-				e.else
+				...(e.else === undefined ? [] : [e.else])
 			]
 		case "call":
 			return callOperands(e)

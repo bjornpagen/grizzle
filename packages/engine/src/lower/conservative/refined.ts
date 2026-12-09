@@ -277,7 +277,7 @@ export class Tracer {
 			case "case":
 				return [
 					...e.whens.flatMap((w) => this.expr(w.result, scope, claim)),
-					...this.expr(e.else, scope, claim)
+					...(e.else === undefined ? [] : this.expr(e.else, scope, claim))
 				]
 			case "subquery":
 				return this.select(e.query, 0, scope, claim)

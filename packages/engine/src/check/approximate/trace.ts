@@ -305,6 +305,8 @@ const exprLabel = (e: ScalarExpr): string => {
 			return "a cast"
 		case "cond":
 			return "a conditional"
+		case "cases":
+			return "a cases"
 		case "variant":
 			return "a variant's operation"
 		case "value":

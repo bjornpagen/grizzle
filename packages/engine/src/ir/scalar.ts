@@ -2,6 +2,7 @@ import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import {
 	dedupeNonEmpty,
 	mapNonEmpty,
+	sortNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type TextBounds, textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
@@ -541,6 +542,21 @@ export const membersInRosterOrder = <A>(
 		case "unordered":
 		case "zones":
 			return members.toSorted((x, y) => compareStrings(handle(x), handle(y)))
+	}
+}
+
+/** membersInRosterOrder of members of which there is at least one: as many, a cases' arms among them. */
+export const nonEmptyInRosterOrder = <A>(
+	order: RosterOrder,
+	members: NonEmptyReadonlyArray<A>,
+	handle: (member: A) => string
+): NonEmptyReadonlyArray<A> => {
+	switch (order) {
+		case "ordered":
+			return members
+		case "unordered":
+		case "zones":
+			return sortNonEmpty(members, (x, y) => compareStrings(handle(x), handle(y)))
 	}
 }
 

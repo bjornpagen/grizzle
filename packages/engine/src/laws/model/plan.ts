@@ -1074,6 +1074,7 @@ const readsAlike = (e: ExprDesc): boolean => {
 		case "retype":
 		case "guarded":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "when":
 		case "allen":

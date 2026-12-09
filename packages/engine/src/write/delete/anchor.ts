@@ -48,6 +48,7 @@ const headRead = (expr: ScalarExpr, input: RelNode): HeadRead | undefined => {
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "call":
 		case "closedAt":
 		case "closedHas":

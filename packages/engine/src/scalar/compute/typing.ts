@@ -1,3 +1,4 @@
+import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
@@ -46,6 +47,7 @@ import {
 } from "#compiler/ir/desc.ts"
 import {
 	callNonNull,
+	closedHandles,
 	type ExprSpec,
 	type ExprSpecOver,
 	type ExprTable,
@@ -464,6 +466,7 @@ const partsUnder = <R extends Refs>(
 		case "exists":
 		case "call":
 		case "variant":
+		case "cases":
 			return [{ kind: "other", desc, branches }]
 	}
 }
@@ -1671,6 +1674,7 @@ const specText = (spec: TypedSpec): string => {
 		case "cast":
 		case "domainCast":
 		case "cond":
+		case "cases":
 			return "x"
 		case "closedAt":
 			return `${spec.relation}.at(${JSON.stringify(spec.field)}, …)`
@@ -1769,6 +1773,8 @@ export const sameNode = (a: TypedNode, b: TypedNode): boolean => {
 		case "domainCast":
 		case "cond":
 			return true
+		case "cases":
+			return y.kind === "cases" && sameOrder(x.handles, y.handles)
 		case "closedAt":
 			return y.kind === "closedAt" && x.relation === y.relation && x.field === y.field
 		case "closedRow":
@@ -2553,6 +2559,8 @@ class Typing<R extends Refs> {
 				return this.guarded(desc, at)
 			case "cond":
 				return this.cond(desc, at)
+			case "cases":
+				return this.cases(desc, at)
 			case "variant":
 				return this.variant(desc, at)
 			case "when":
@@ -4164,6 +4172,71 @@ class Typing<R extends Refs> {
 			this.exactBeside(onTrue, onFalse, childLoc(at, "cond", "else"))
 		}
 		return this.conditional(p, onTrue, onFalse, at)
+	}
+
+	/**
+	 * A cases over a closed id (ir/desc.ts ExprDesc `cases`), its arms the handles its subject takes, in its roster's
+	 * order (closedHandles): the first branch that is a term fixes the type a bare literal branch adopts
+	 * (branchOperand), every branch is converted into their common type as a conditional's two are (conditional), and
+	 * its values are its branches' hull. A subject of no closed id, an arm list of other handles or another order, or a
+	 * cases of bare literals alone is refused.
+	 */
+	cases(desc: Extract<ExprDesc<Located, R>, { readonly kind: "cases" }>, at: SourceLoc): Typed {
+		const subject = this.term(desc.subject, childLoc(at, "cases", "subject"))
+		const handles = closedHandles(subject.nominal)
+		const stated = mapNonEmpty(desc.arms, (arm) => arm.handle)
+		if (handles === undefined || !sameOrder(handles, stated)) {
+			return stop(
+				"MalformedDescription",
+				at,
+				`a cases over a closed id, one arm for each handle it takes, in its roster's order${handles === undefined ? `: ${typeLabel(subject.nominal)} is no closed id` : `: ${handles.join(", ")}`}`
+			)
+		}
+		const armLoc = (handle: string): SourceLoc => childLoc(at, "cases", handle)
+		const anchorArm = desc.arms.find((arm) => !isBareLiteral(arm.branch))
+		if (anchorArm === undefined) {
+			return stop(
+				"MalformedDescription",
+				at,
+				"a term in some branch of a cases, which its type is read from"
+			)
+		}
+		const anchor = this.term(anchorArm.branch, armLoc(anchorArm.handle))
+		const branches = mapNonEmpty(desc.arms, (arm): Typed => {
+			if (arm === anchorArm) {
+				return anchor
+			}
+			if (isBareLiteral(arm.branch)) {
+				return this.branchOperand(arm.branch, anchor, armLoc(arm.handle))
+			}
+			const branch = this.term(arm.branch, armLoc(arm.handle))
+			this.exactBeside(anchor, branch, armLoc(arm.handle))
+			return branch
+		})
+		const [head, ...tail] = branches
+		const type = tail.reduce((t, b) => commonType(t, b.nominal), head.nominal)
+		const converted = mapNonEmpty(branches, (b) => this.convert(b, type, at))
+		const [first, ...rest] = converted
+		const bounds = rest.reduce<Typed["bounds"]>(
+			(hull, b) =>
+				hull !== undefined && b.bounds !== undefined ? hullBounds(hull, b.bounds) : undefined,
+			first.bounds
+		)
+		return this.emitAt(
+			{
+				kind: "stated",
+				spec: {
+					kind: "cases",
+					handles: stated,
+					args: [subject.node, first.node, ...rest.map((b) => b.node)],
+					type,
+					nonNull: "cases"
+				}
+			},
+			type,
+			bounds,
+			noFacts
+		)
 	}
 
 	/**

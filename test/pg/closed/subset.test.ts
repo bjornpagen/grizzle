@@ -89,10 +89,8 @@ export const aClosedIdColumnOfASubsetStoresADirectWritersCodeExactlyWhenItsSubse
 		kills: [
 			{
 				file: "packages/engine/src/physical/closed/storage.ts",
-				original:
-					"\tconst codes = mapNonEmpty(only, (handle) => lit.int(codeOf(codec, handle), types.smallint))",
-				replacement:
-					"\tconst codes = mapNonEmpty(roster.handles, (handle) => lit.int(codeOf(codec, handle), types.smallint))",
+				original: "\t\t\tmapNonEmpty(only, (handle) => codeOf(codec, handle)),\n",
+				replacement: "\t\t\tmapNonEmpty(roster.handles, (handle) => codeOf(codec, handle)),\n",
 				why: "The subset CHECK holds the whole roster's codes: a direct writer stores a handle outside the subset."
 			}
 		]

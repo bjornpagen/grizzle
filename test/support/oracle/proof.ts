@@ -100,6 +100,7 @@ const proofOperand = <E extends OperandExpr>(
 		case "op":
 		case "domainCast":
 		case "cond":
+		case "cases":
 		case "variant":
 		case "closedAt":
 		case "closedRow":

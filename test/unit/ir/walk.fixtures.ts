@@ -43,6 +43,7 @@ const kindRoster: { readonly [K in ExprDesc["kind"]]: K } = {
 	retype: "retype",
 	guarded: "guarded",
 	cond: "cond",
+	cases: "cases",
 	when: "when",
 	compare: "compare",
 	between: "between",
@@ -662,6 +663,14 @@ const kindWitness = (
 			pred: source.draw(inner),
 			onTrue: source.draw(inner),
 			onFalse: source.draw(inner)
+		}),
+		cases: (source) => ({
+			kind: "cases",
+			subject: source.draw(inner),
+			arms: [
+				{ handle: "a", branch: source.draw(inner) },
+				{ handle: "b", branch: source.draw(inner) }
+			]
 		}),
 		when: (source) => ({
 			kind: "when",
