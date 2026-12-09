@@ -105,7 +105,7 @@ export const aWorkloadReadDerivesEachDerivedRelationOncePerStatementSoNoScanRead
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
 				original:
-					"\t\t\t\tconst source = cx.source(child, env)\n\t\t\t\treturn {\n\t\t\t\t\tfrom: [parent.item, source.item],\n\t\t\t\t\tchild: source.map,\n\t\t\t\t\twhere: correlationEqualities(cx, attach, child.heading, source.map, parentMap)\n\t\t\t\t}\n",
+					"\t\t\t\tconst unfenced = cx.source(child, env)\n\t\t\t\tconst source = cx.wrap(\n\t\t\t\t\theadingRead(child.heading, unfenced.map, unfenced.item, undefined, []),\n\t\t\t\t\tchild.heading,\n\t\t\t\t\torigin\n\t\t\t\t)\n\t\t\t\treturn {\n\t\t\t\t\tfrom: [parent.item, source.item],\n\t\t\t\t\tchild: source.map,\n\t\t\t\t\twhere: correlationEqualities(cx, attach, child.heading, source.map, parentMap)\n\t\t\t\t}\n",
 				replacement:
 					"\t\t\t\tconst source = cx.wrapAs(keyedRows(cx, attach, env, parentMap, attach.correlation), child.heading, origin, true)\n\t\t\t\treturn { from: [parent.item, source.item], child: source.map, where: [] }\n",
 				why: "A child no declared-key prefix binds is read with its correlation pushed in, LATERAL at each parent key: the items attachment derives each term's ItemSet again for every term, through its purpose's value, which no key of Node leads with, every package's node scanned again for each."

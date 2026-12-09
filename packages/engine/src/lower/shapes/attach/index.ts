@@ -29,6 +29,7 @@ import {
 	parentColumnsOf,
 	parentKeysSource
 } from "#compiler/lower/conservative/deliver.ts"
+import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import {
 	type OrderTotality,
 	orderItemsOf,
@@ -493,12 +494,21 @@ export const pipelinedAttachment = (
 			}
 			case "whole": {
 				/**
-				 * The child derived once for every parent, a derived table of its level no row before it correlates, joined
-				 * to the parent keys at its correlation: a join no stored read of the child keys, which the binding states as
-				 * a set join, the child the hash's inner read once (sql/bind.ts `#method`), so the join is O(N + P) whatever
-				 * PostgreSQL estimates, where read per key it read every key's rows of an unkeyed range again for each.
+				 * The child derived once for every parent, a derived table of its level no row before it correlates, read
+				 * apart (step/index.ts headingRead, its OFFSET 0 a fence no pull-up crosses), joined to the parent keys at
+				 * its correlation: a join no stored read of the child keys, which the binding states as a set join, the
+				 * child the hash's inner read once (sql/bind.ts `#method`), so the join is O(N + P) whatever PostgreSQL
+				 * estimates, where read per key it read every key's rows of an unkeyed range again for each. Unfenced, a
+				 * child as simple as a region's chain was pulled up into the parent keys' level, its stored reads joined to
+				 * each key there: OnPs read whole, then again by its key at each row, was probed at every parent key on a
+				 * column of three values, 4,444 rows for each of 13,333 keys (fuzz-c7b1-hang, 2026-12-08).
 				 */
-				const source = cx.source(child, env)
+				const unfenced = cx.source(child, env)
+				const source = cx.wrap(
+					headingRead(child.heading, unfenced.map, unfenced.item, undefined, []),
+					child.heading,
+					origin
+				)
 				return {
 					from: [parent.item, source.item],
 					child: source.map,
