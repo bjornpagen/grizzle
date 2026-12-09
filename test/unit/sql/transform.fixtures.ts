@@ -1,16 +1,19 @@
 /** What the properties of transform.test.ts read: its spaces, models and helpers. */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { String as Str } from "effect"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	col,
+	exprText,
 	lit,
 	namedType,
 	param,
 	positionalValue,
 	provedCore,
 	select,
+	structuralText,
 	target,
 	types
 } from "#compiler/sql/build.ts"
@@ -18,6 +21,7 @@ import {
 	identityHooks,
 	inertVisitor,
 	transformStatement,
+	visitDml,
 	visitSelect
 } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
@@ -43,6 +47,38 @@ export const leaves = (s: SqlStatement): ReadonlyArray<Expr> => {
 		})
 	}
 	return out
+}
+
+/**
+ * The sites a visit of `s` meets (sql/transform.ts visitSelect, visitDml), in the order it meets them, each by its kind
+ * and its structural text (sql/build.ts structuralText), so two statements of one structure met in one order are one
+ * list whichever order their objects hold their fields in.
+ */
+export const sitesMet = (s: SqlStatement): ReadonlyArray<string> => {
+	const out: Array<string> = []
+	const visitor: typeof inertVisitor = {
+		expr: (e) => {
+			out.push(`expr ${exprText(e)}`)
+		},
+		fromItem: (item) => {
+			out.push(`from ${structuralText(item)}`)
+		},
+		with: (w) => {
+			out.push(`with ${structuralText(w)}`)
+		},
+		setOp: (o) => {
+			out.push(`setOp ${structuralText(o)}`)
+		}
+	}
+	if (s.kind === "select") {
+		visitSelect(s, visitor)
+		return out
+	}
+	if (s.kind === "insert" || s.kind === "update" || s.kind === "delete" || s.kind === "merge") {
+		visitDml(s, visitor)
+		return out
+	}
+	return assert.fail(`a generated statement is a query or a write, not a ${s.kind}`)
 }
 
 /** The literal a rewrite puts at the one leaf it changes. */

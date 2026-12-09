@@ -21,7 +21,6 @@ import type {
 	ColumnDefinition,
 	CommentTarget,
 	ConflictAction,
-	CoreProjection,
 	CountStar,
 	CreateConstant,
 	CreateDeclaredFunction,
@@ -47,7 +46,6 @@ import type {
 	IndexKey,
 	InlineConstraint,
 	Insert,
-	InsertTarget,
 	JoinChain,
 	LevelAccess,
 	SeekBinding,
@@ -682,25 +680,43 @@ export class Transform {
 		return this.#core(this.coreChildren(c), c)
 	}
 
+	/**
+	 * A core's children rebuilt in the order it states them: its projection, DISTINCT ON's expressions before its targets,
+	 * then its frame (`#frame`). A core none of whose children changed is the core itself.
+	 */
 	coreChildren(c: SelectCore): SelectCore {
-		const projection = this.#projection(c)
+		if (c.distinct === false) {
+			const targets = this.targets(c.targets)
+			return this.#frame(targets === c.targets ? c : { ...c, targets })
+		}
+		if (c.distinct === true) {
+			const targets = mapNonEmptyKept(c.targets, (t) => this.#target(t))
+			return this.#frame(targets === c.targets ? c : { ...c, targets })
+		}
+		const d = c.distinct
+		const on = mapNonEmptyKept(d.on, (e) => this.expr(e))
+		const targets = mapNonEmptyKept(c.targets, (t) => this.#target(t))
+		return this.#frame(
+			on === d.on && targets === c.targets
+				? c
+				: { ...c, distinct: on === d.on ? d : { ...d, on }, targets }
+		)
+	}
+
+	/** A core whose projection is rebuilt, its FROM, WHERE, memberships, GROUP BY and HAVING rebuilt after it. */
+	#frame<C extends SelectCore>(c: C): C {
 		const from = this.fromItems(c.from)
 		const where = c.where === undefined ? undefined : this.expr(c.where)
 		const among = mapList(c.among, (a) => this.among(a))
 		const groupBy = this.exprs(c.groupBy)
 		const having = c.having === undefined ? undefined : this.expr(c.having)
-		if (
-			projection.distinct === c.distinct &&
-			projection.targets === c.targets &&
-			from === c.from &&
+		return from === c.from &&
 			where === c.where &&
 			among === c.among &&
 			groupBy === c.groupBy &&
 			having === c.having
-		) {
-			return c
-		}
-		return { kind: "core", ...projection, from, where, among, groupBy, having }
+			? c
+			: { ...c, from, where, among, groupBy, having }
 	}
 
 	/**
@@ -714,24 +730,6 @@ export class Transform {
 		})
 		const rows = this.setQuery(a.rows)
 		return columns === a.columns && rows === a.rows ? a : { columns, rows }
-	}
-
-	/** A core's projection as its children rebuilt it, distinct by distinct. */
-	#projection(c: CoreProjection): CoreProjection {
-		if (c.distinct === false) {
-			return c.rows === "operand"
-				? { distinct: false, rows: c.rows, targets: this.targets(c.targets) }
-				: { distinct: false, rows: c.rows, targets: this.targets(c.targets) }
-		}
-		const d = c.distinct
-		if (d === true) {
-			return { distinct: d, targets: mapNonEmptyKept(c.targets, (t) => this.#target(t)) }
-		}
-		const on = mapNonEmptyKept(d.on, (e) => this.expr(e))
-		return {
-			distinct: on === d.on ? d : { ...d, on },
-			targets: mapNonEmptyKept(c.targets, (t) => this.#target(t))
-		}
 	}
 
 	setOp(s: SetOperation): SetOperation {
@@ -910,45 +908,41 @@ export class Transform {
 		}
 	}
 
-	/** An INSERT's columns and source, rebuilt arm by arm, so a VALUES source keeps its columns. */
-	insertTarget(t: InsertTarget): InsertTarget {
-		if (isValuesTarget(t)) {
-			const rows = mapNonEmptyKept(t.source.rows, this.exprs)
-			return rows === t.source.rows ? t : { columns: t.columns, source: { ...t.source, rows } }
-		}
-		const query = this.setQuery(t.source.query)
-		return query === t.source.query ? t : { columns: t.columns, source: { ...t.source, query } }
-	}
-
 	/**
-	 * An INSERT rebuilt from its rebuilt parts, its target spread first: an unchanged target is the insert itself, whose
-	 * own WITH, table and conflict clause the rebuilt ones then replace.
+	 * An INSERT rebuilt in the order it states its parts: its own WITH, its table, its source arm by arm, so a VALUES
+	 * source keeps its columns, then its conflict clause and RETURNING (`#inserted`).
 	 */
 	insert(i: Insert): Insert {
 		const w = i.with === undefined ? undefined : this.with(i.with)
 		const table = this.table(i.table)
-		const target = this.insertTarget(i)
+		if (isValuesTarget(i)) {
+			const rows = mapNonEmptyKept(i.source.rows, this.exprs)
+			return this.#inserted(i, w, table, rows === i.source.rows ? i.source : { ...i.source, rows })
+		}
+		const query = this.setQuery(i.source.query)
+		return this.#inserted(i, w, table, query === i.source.query ? i.source : { ...i.source, query })
+	}
+
+	/**
+	 * An INSERT of its rebuilt WITH, table and source, its conflict clause and RETURNING rebuilt after them: the insert
+	 * itself where no part changed.
+	 */
+	#inserted<I extends Insert>(
+		i: I,
+		w: With | undefined,
+		table: ObjectName,
+		source: I["source"]
+	): I {
 		const onConflict =
 			i.onConflict === undefined ? undefined : this.onConflict(i.onConflict, i.table)
 		const returning = this.targets(i.returning)
-		if (
-			w === i.with &&
+		return w === i.with &&
 			table === i.table &&
-			target === i &&
+			source === i.source &&
 			onConflict === i.onConflict &&
 			returning === i.returning
-		) {
-			return i
-		}
-		return {
-			...target,
-			kind: "insert",
-			with: w,
-			table,
-			alias: i.alias,
-			onConflict,
-			returning
-		}
+			? i
+			: { ...i, with: w, table, source, onConflict, returning }
 	}
 
 	update(u: Update): Update {
@@ -1969,10 +1963,10 @@ export const transformStatements = (
 
 /**
  * visitSelect reaches every expression, FROM item, WITH clause and set operation of a query, outermost first, data-modifying
- * CTE bodies included. Within a node it descends into the children in the order of the node's own keys, so the visit
- * order is that of a structural walk over the AST as plain data: the refined casts' agreement (lower/shapes/refined)
- * memoizes what it learns in the order it meets the sites, so the order is part of its result. Every hook is stated: a
- * visit spreads inertVisitor and states the hooks it uses.
+ * CTE bodies included. Within a node it descends into the children in the order the node's constructors state its fields
+ * (sql/build.ts, sql/ast.ts), which is the order its SQL prints them in, whatever order a node built elsewhere holds its
+ * keys in: a visit that keeps what it meets in order (sql/bind.ts exprFacts's columns) keeps one order for one statement
+ * however a pass rebuilt it. Every hook is stated: a visit spreads inertVisitor and states the hooks it uses.
  */
 interface AstVisitor {
 	readonly expr: (e: Expr) => void
@@ -1991,50 +1985,16 @@ export const inertVisitor: AstVisitor = {
 	setOp: ignore
 }
 
-type Step = () => void
-
-/**
- * The child steps of one node, run in the order of the node's keys: each key the node holds, by a walk of its own keys
- * (for...in, Object.keys's order over a plain record), runs the step stated for it, the last stated where two are. The walk
- * builds no array of the keys and no index of the steps, a node holding a handful of each.
- */
-const inKeyOrder = (
-	node: object,
-	steps: ReadonlyArray<readonly [string, Step | undefined]>
-): undefined => {
-	for (const key in node) {
-		for (let at = steps.length - 1; at >= 0; at--) {
-			const entry = steps[at]
-			const step = entry?.[0] === key ? entry[1] : undefined
-			if (step !== undefined) {
-				step()
-				break
-			}
-		}
-	}
-}
-
-const each =
-	<A>(list: ReadonlyArray<A>, f: (a: A) => void): Step =>
-	() => {
-		for (const a of list) {
-			f(a)
-		}
-	}
-
-const maybe = <A>(value: A | undefined, f: (a: A) => void): Step | undefined =>
-	value === undefined
-		? undefined
-		: () => {
-				f(value)
-			}
-
 /**
  * Whether a walk enters the queries an expression holds (`enter`), or stays at the expression's own query level
  * (`level`), as PostgreSQL's level of a Var or an Aggref counts it: a sub-link's query is a level of its own.
  */
 type Reach = "enter" | "level"
 
+/**
+ * The walk visitSelect makes: each method visits its node's children in the order the node's constructors state its
+ * fields (sql/build.ts, sql/ast.ts), whatever order a node built elsewhere holds its keys in.
+ */
 class Visit {
 	readonly #v: AstVisitor
 	readonly #reach: Reach
@@ -2051,61 +2011,22 @@ class Visit {
 	}
 
 	select(s: OperandSelect): undefined {
-		inKeyOrder(s, [
-			[
-				"with",
-				maybe(s.with, (w) => {
-					this.with(w)
-				})
-			],
-			[
-				"body",
-				() => {
-					this.body(s.body)
-				}
-			],
-			[
-				"orderBy",
-				() => {
-					this.orderItems(s.orderBy)
-				}
-			],
-			[
-				"limit",
-				maybe(s.limit, (e) => {
-					this.expr(e)
-				})
-			],
-			[
-				"offset",
-				maybe(s.offset, (e) => {
-					this.expr(e)
-				})
-			]
-		])
+		this.#with(s.with)
+		this.body(s.body)
+		this.orderItems(s.orderBy)
+		this.#maybe(s.limit)
+		this.#maybe(s.offset)
 	}
 
-	with(w: With): undefined {
+	/** A statement's WITH, none where it is undefined. */
+	#with(w: With | undefined): undefined {
+		if (w === undefined) {
+			return
+		}
 		this.#v.with(w)
-		inKeyOrder(w, [
-			[
-				"ctes",
-				each(w.ctes, (c) => {
-					this.cte(c)
-				})
-			]
-		])
-	}
-
-	cte(c: Cte): undefined {
-		inKeyOrder(c, [
-			[
-				"query",
-				() => {
-					this.cteBody(c.query)
-				}
-			]
-		])
+		for (const c of w.ctes) {
+			this.cteBody(c.query)
+		}
 	}
 
 	cteBody(b: CteBody): undefined {
@@ -2141,14 +2062,9 @@ class Visit {
 			}
 			case "setOp":
 				this.#v.setOp(b)
-				inKeyOrder(b, [
-					[
-						"arms",
-						each(b.arms, (arm) => {
-							this.body(arm)
-						})
-					]
-				])
+				for (const arm of b.arms) {
+					this.body(arm)
+				}
 				return
 			case "select": {
 				this.select(b)
@@ -2158,86 +2074,25 @@ class Visit {
 	}
 
 	core(c: SelectCore): undefined {
-		const distinct = c.distinct
-		inKeyOrder(c, [
-			[
-				"distinct",
-				typeof distinct === "boolean"
-					? undefined
-					: () => {
-							inKeyOrder(distinct, [
-								[
-									"on",
-									each(distinct.on, (e) => {
-										this.expr(e)
-									})
-								]
-							])
-						}
-			],
-			[
-				"targets",
-				each(c.targets, (t) => {
-					this.target(t)
-				})
-			],
-			["from", this.fromItems(c.from)],
-			[
-				"where",
-				maybe(c.where, (e) => {
-					this.expr(e)
-				})
-			],
-			[
-				"among",
-				each(c.among, (a) => {
-					inKeyOrder(a, [
-						[
-							"columns",
-							each(a.columns, (column) => {
-								this.expr(column.expr)
-							})
-						],
-						[
-							"rows",
-							() => {
-								this.#subquery(a.rows)
-							}
-						]
-					])
-				})
-			],
-			["groupBy", this.exprs(c.groupBy)],
-			[
-				"having",
-				maybe(c.having, (e) => {
-					this.expr(e)
-				})
-			]
-		])
-	}
-
-	target(t: Target): undefined {
-		inKeyOrder(t, [
-			[
-				"expr",
-				() => {
-					this.expr(t.expr)
-				}
-			]
-		])
+		if (typeof c.distinct !== "boolean") {
+			this.exprs(c.distinct.on)
+		}
+		this.targets(c.targets)
+		this.fromItems(c.from)
+		this.#maybe(c.where)
+		for (const a of c.among) {
+			for (const column of a.columns) {
+				this.expr(column.expr)
+			}
+			this.#subquery(a.rows)
+		}
+		this.exprs(c.groupBy)
+		this.#maybe(c.having)
 	}
 
 	orderItems(items: ReadonlyArray<OrderItem>): undefined {
 		for (const o of items) {
-			inKeyOrder(o, [
-				[
-					"expr",
-					() => {
-						this.expr(o.expr)
-					}
-				]
-			])
+			this.expr(o.expr)
 		}
 	}
 
@@ -2252,157 +2107,95 @@ class Visit {
 				return
 			case "read": {
 				const access = item.access
-				inKeyOrder(item, [
-					[
-						"access",
-						() => {
-							switch (access.kind) {
-								case "whole":
-								case "nearest":
-									return
-								case "seek":
-								case "ordered":
-									for (const b of access.bound) {
-										this.expr(b.condition)
-									}
-									return
-								case "row":
-									for (const v of access.values) {
-										this.expr(v)
-									}
-									return
-								case "range":
-									for (const b of access.bound) {
-										this.expr(b.condition)
-									}
-									for (const c of access.conditions) {
-										this.expr(c)
-									}
-									return
-								case "allen":
-								case "network":
-									for (const b of access.bound) {
-										this.expr(b.condition)
-									}
-									this.expr(access.condition)
-									return
-								case "search":
-									this.expr(access.condition)
-									return
-								case "tid":
-									this.expr(access.at)
-									return
-							}
-						}
-					]
-				])
-				return
+				switch (access.kind) {
+					case "whole":
+					case "nearest":
+						return
+					case "seek":
+					case "ordered":
+						this.#bound(access.bound)
+						return
+					case "row":
+						this.exprs(access.values)
+						return
+					case "range":
+						this.#bound(access.bound)
+						this.exprs(access.conditions)
+						return
+					case "allen":
+					case "network":
+						this.#bound(access.bound)
+						this.expr(access.condition)
+						return
+					case "search":
+						this.expr(access.condition)
+						return
+					case "tid":
+						this.expr(access.at)
+						return
+				}
 			}
 			case "arrays": {
 				const source = item.source
 				if (source.kind === "carried") {
-					inKeyOrder(item, [
-						[
-							"source",
-							each(source.columns, (c) => {
-								this.expr(c.array)
-							})
-						]
-					])
+					for (const c of source.columns) {
+						this.expr(c.array)
+					}
 				}
 				return
 			}
 			case "probe": {
-				inKeyOrder(item, [
-					[
-						"by",
-						() => {
-							this.probeColumns(item.by.columns)
-						}
-					],
-					[
-						"filter",
-						each(item.filter, (e) => {
-							this.expr(e)
-						})
-					]
-				])
+				for (const c of item.by.columns) {
+					this.expr(c.value)
+				}
+				this.exprs(item.filter)
 				return
 			}
 			case "derived": {
-				inKeyOrder(item, [
-					[
-						"query",
-						() => {
-							this.select(item.query)
-						}
-					]
-				])
+				this.select(item.query)
 				return
 			}
 			case "function": {
-				inKeyOrder(item, [
-					[
-						"call",
-						() => {
-							this.expr(item.call)
-						}
-					]
-				])
+				this.expr(item.call)
 				return
 			}
 			case "values": {
-				inKeyOrder(item, [
-					[
-						"rows",
-						each(item.rows, (row) => {
-							for (const e of row) {
-								this.expr(e)
-							}
-						})
-					]
-				])
+				for (const row of item.rows) {
+					this.exprs(row)
+				}
 				return
 			}
 			case "joins": {
-				inKeyOrder(item, [
-					[
-						"first",
-						() => {
-							this.fromItem(item.first)
-						}
-					],
-					[
-						"steps",
-						each(item.steps, (step) => {
-							inKeyOrder(step, [
-								[
-									"source",
-									() => {
-										this.fromItem(step.source)
-									}
-								],
-								[
-									"on",
-									step.kind === "cross"
-										? undefined
-										: () => {
-												this.expr(step.on)
-											}
-								]
-							])
-						})
-					]
-				])
+				this.fromItem(item.first)
+				for (const step of item.steps) {
+					this.fromItem(step.source)
+					if (step.kind !== "cross") {
+						this.expr(step.on)
+					}
+				}
 				return
 			}
 		}
 	}
 
-	exprs(list: ReadonlyArray<Expr>): Step {
-		return each(list, (e) => {
+	/** Each binding's condition of a level's access, in order. */
+	#bound(bound: ReadonlyArray<SeekBinding>): undefined {
+		for (const b of bound) {
+			this.expr(b.condition)
+		}
+	}
+
+	exprs(list: ReadonlyArray<Expr>): undefined {
+		for (const e of list) {
 			this.expr(e)
-		})
+		}
+	}
+
+	/** An expression a node may hold, none where it is undefined. */
+	#maybe(e: Expr | undefined): undefined {
+		if (e !== undefined) {
+			this.expr(e)
+		}
 	}
 
 	expr(e: Expr): undefined {
@@ -2416,93 +2209,31 @@ class Visit {
 			case "isTrue":
 			case "complement":
 			case "lowerAscii": {
-				inKeyOrder(e, [
-					[
-						"expr",
-						() => {
-							this.expr(e.expr)
-						}
-					]
-				])
+				this.expr(e.expr)
 				return
 			}
 			case "nullif": {
-				inKeyOrder(e, [
-					[
-						"expr",
-						() => {
-							this.expr(e.expr)
-						}
-					],
-					[
-						"absent",
-						() => {
-							this.expr(e.absent)
-						}
-					]
-				])
+				this.expr(e.expr)
+				this.expr(e.absent)
 				return
 			}
 			case "subscript": {
-				inKeyOrder(e, [
-					[
-						"array",
-						() => {
-							this.expr(e.array)
-						}
-					],
-					[
-						"index",
-						() => {
-							this.expr(e.index)
-						}
-					]
-				])
+				this.expr(e.array)
+				this.expr(e.index)
 				return
 			}
 			case "attribute": {
-				inKeyOrder(e, [
-					[
-						"record",
-						() => {
-							this.expr(e.record)
-						}
-					]
-				])
+				this.expr(e.record)
 				return
 			}
 			case "binary": {
-				inKeyOrder(e, [
-					[
-						"left",
-						() => {
-							this.expr(e.left)
-						}
-					],
-					[
-						"right",
-						() => {
-							this.expr(e.right)
-						}
-					]
-				])
+				this.expr(e.left)
+				this.expr(e.right)
 				return
 			}
 			case "equalsAny": {
-				inKeyOrder(e, [
-					[
-						"array",
-						() => {
-							this.expr(e.array)
-						}
-					],
-					[
-						"expr",
-						() => {
-							this.expr(e.expr)
-						}
-					]
-				])
+				this.expr(e.expr)
+				this.expr(e.array)
 				return
 			}
 			case "and":
@@ -2510,110 +2241,46 @@ class Visit {
 			case "greatest":
 			case "least":
 			case "coalesce": {
-				inKeyOrder(e, [["args", this.exprs(e.args)]])
+				this.exprs(e.args)
 				return
 			}
 			case "between": {
-				inKeyOrder(e, [
-					[
-						"expr",
-						() => {
-							this.expr(e.expr)
-						}
-					],
-					[
-						"low",
-						() => {
-							this.expr(e.low)
-						}
-					],
-					[
-						"high",
-						() => {
-							this.expr(e.high)
-						}
-					]
-				])
+				this.expr(e.expr)
+				this.expr(e.low)
+				this.expr(e.high)
 				return
 			}
 			case "inList": {
-				inKeyOrder(e, [
-					[
-						"expr",
-						() => {
-							this.expr(e.expr)
-						}
-					],
-					["list", this.exprs(e.list)]
-				])
+				this.expr(e.expr)
+				this.exprs(e.list)
 				return
 			}
 			case "exists":
 			case "subquery":
 			case "array": {
-				inKeyOrder(e, [
-					[
-						"query",
-						() => {
-							this.#subquery(e.query)
-						}
-					]
-				])
+				this.#subquery(e.query)
 				return
 			}
 			case "rowCompare":
 			case "imageDiffers": {
-				inKeyOrder(e, [
-					[
-						"pairs",
-						each(e.pairs, (pair) => {
-							for (const x of pair) {
-								this.expr(x)
-							}
-						})
-					]
-				])
+				for (const [left, right] of e.pairs) {
+					this.expr(left)
+					this.expr(right)
+				}
 				return
 			}
 			case "composite":
 			case "rowJson": {
-				inKeyOrder(e, [["items", this.exprs(e.items)]])
+				this.exprs(e.items)
 				return
 			}
 			case "case": {
-				inKeyOrder(e, [
-					[
-						"operand",
-						maybe(e.operand, (x) => {
-							this.expr(x)
-						})
-					],
-					[
-						"whens",
-						each(e.whens, (w) => {
-							inKeyOrder(w, [
-								[
-									"when",
-									() => {
-										this.expr(w.when)
-									}
-								],
-								[
-									"result",
-									() => {
-										this.expr(w.result)
-									}
-								]
-							])
-						})
-					],
-					[
-						"else",
-						() => {
-							this.expr(e.else)
-						}
-					]
-				])
+				this.#maybe(e.operand)
+				for (const w of e.whens) {
+					this.expr(w.when)
+					this.expr(w.result)
+				}
+				this.expr(e.else)
 				return
 			}
 			case "call": {
@@ -2646,88 +2313,35 @@ class Visit {
 	}
 
 	call(c: FunctionCall): undefined {
-		inKeyOrder(c, [
-			["args", this.exprs(c.args)],
-			...(c.star
-				? [
-						[
-							"filter",
-							maybe(c.filter, (e) => {
-								this.expr(e)
-							})
-						] as const
-					]
-				: [
-						[
-							"orderBy",
-							() => {
-								this.orderItems(c.orderBy)
-							}
-						] as const,
-						[
-							"withinGroup",
-							() => {
-								this.orderItems(c.withinGroup)
-							}
-						] as const
-					]),
-			[
-				"over",
-				maybe(c.over, (w) => {
-					this.window(w)
-				})
-			]
-		])
+		this.exprs(c.args)
+		if (c.star) {
+			this.#maybe(c.filter)
+		} else {
+			this.orderItems(c.orderBy)
+			this.orderItems(c.withinGroup)
+		}
+		if (c.over !== undefined) {
+			this.exprs(c.over.partitionBy)
+			this.orderItems(c.over.orderBy)
+		}
 	}
 
-	window(w: WindowSpec): undefined {
-		inKeyOrder(w, [
-			["partitionBy", this.exprs(w.partitionBy)],
-			[
-				"orderBy",
-				() => {
-					this.orderItems(w.orderBy)
-				}
-			]
-		])
+	targets(list: ReadonlyArray<Target>): undefined {
+		for (const t of list) {
+			this.expr(t.expr)
+		}
 	}
 
-	targets(list: ReadonlyArray<Target>): Step {
-		return each(list, (t) => {
-			this.target(t)
-		})
+	assignments(list: ReadonlyArray<Assignment>): undefined {
+		for (const a of list) {
+			this.expr(a.value)
+		}
 	}
 
-	assignments(list: ReadonlyArray<Assignment>): Step {
-		return each(list, (a) => {
-			inKeyOrder(a, [
-				[
-					"value",
-					() => {
-						this.expr(a.value)
-					}
-				]
-			])
-		})
-	}
-
-	fromItems(list: ReadonlyArray<FromItem>): Step {
-		return each(list, (i) => {
+	fromItems(list: ReadonlyArray<FromItem>): undefined {
+		for (const i of list) {
 			this.fromItem(i)
-		})
-	}
-
-	probeColumns(list: ReadonlyArray<ProbeColumn>): undefined {
-		each(list, (c) => {
-			inKeyOrder(c, [
-				[
-					"value",
-					() => {
-						this.expr(c.value)
-					}
-				]
-			])
-		})()
+		}
 	}
 
 	conflictAction(a: ConflictAction): undefined {
@@ -2735,170 +2349,69 @@ class Visit {
 			case "doNothing":
 				return
 			case "doSelect": {
-				inKeyOrder(a, [
-					[
-						"where",
-						maybe(a.where, (e) => {
-							this.expr(e)
-						})
-					]
-				])
+				this.#maybe(a.where)
 				return
 			}
 			case "doUpdate": {
-				inKeyOrder(a, [
-					["set", this.assignments(a.set)],
-					[
-						"where",
-						maybe(a.where, (e) => {
-							this.expr(e)
-						})
-					]
-				])
+				this.assignments(a.set)
+				this.#maybe(a.where)
 				return
 			}
 		}
 	}
 
 	insert(i: Insert): undefined {
+		this.#with(i.with)
 		const source = i.source
-		inKeyOrder(i, [
-			[
-				"with",
-				maybe(i.with, (w) => {
-					this.with(w)
-				})
-			],
-			[
-				"source",
-				() => {
-					if (source.kind === "query") {
-						inKeyOrder(source, [
-							[
-								"query",
-								() => {
-									this.select(source.query)
-								}
-							]
-						])
-					} else {
-						inKeyOrder(source, [
-							[
-								"rows",
-								each(source.rows, (row) => {
-									this.exprs(row)()
-								})
-							]
-						])
-					}
-				}
-			],
-			[
-				"onConflict",
-				maybe(i.onConflict, (c) => {
-					inKeyOrder(c, [
-						[
-							"action",
-							() => {
-								this.conflictAction(c.action)
-							}
-						]
-					])
-				})
-			],
-			["returning", this.targets(i.returning)]
-		])
+		if (source.kind === "query") {
+			this.select(source.query)
+		} else {
+			for (const row of source.rows) {
+				this.exprs(row)
+			}
+		}
+		if (i.onConflict !== undefined) {
+			this.conflictAction(i.onConflict.action)
+		}
+		this.targets(i.returning)
 	}
 
 	update(u: Update): undefined {
-		inKeyOrder(u, [
-			[
-				"with",
-				maybe(u.with, (w) => {
-					this.with(w)
-				})
-			],
-			["set", this.assignments(u.set)],
-			["from", this.fromItems(u.from)],
-			[
-				"where",
-				maybe(u.where, (e) => {
-					this.expr(e)
-				})
-			],
-			["returning", this.targets(u.returning)]
-		])
+		this.#with(u.with)
+		this.assignments(u.set)
+		this.fromItems(u.from)
+		this.#maybe(u.where)
+		this.targets(u.returning)
 	}
 
 	delete(d: Delete): undefined {
-		inKeyOrder(d, [
-			[
-				"with",
-				maybe(d.with, (w) => {
-					this.with(w)
-				})
-			],
-			["using", this.fromItems(d.using)],
-			[
-				"where",
-				maybe(d.where, (e) => {
-					this.expr(e)
-				})
-			],
-			["returning", this.targets(d.returning)]
-		])
-	}
-
-	mergeWhen(w: MergeWhen): undefined {
-		const action = w.action
-		inKeyOrder(w, [
-			[
-				"condition",
-				maybe(w.condition, (e) => {
-					this.expr(e)
-				})
-			],
-			[
-				"action",
-				() => {
-					if (action.kind === "update") {
-						inKeyOrder(action, [["set", this.assignments(action.set)]])
-					} else if (action.kind === "insert") {
-						inKeyOrder(action, [["row", this.assignments(action.row)]])
-					}
-				}
-			]
-		])
+		this.#with(d.with)
+		this.fromItems(d.using)
+		this.#maybe(d.where)
+		this.targets(d.returning)
 	}
 
 	merge(m: Merge): undefined {
-		inKeyOrder(m, [
-			[
-				"with",
-				maybe(m.with, (w) => {
-					this.with(w)
-				})
-			],
-			[
-				"using",
-				() => {
-					this.fromItem(m.using)
-				}
-			],
-			[
-				"on",
-				() => {
-					this.expr(m.on)
-				}
-			],
-			[
-				"whens",
-				each(m.whens, (w) => {
-					this.mergeWhen(w)
-				})
-			],
-			["returning", this.targets(m.returning)]
-		])
+		this.#with(m.with)
+		this.fromItem(m.using)
+		this.expr(m.on)
+		for (const w of m.whens) {
+			this.#maybe(w.condition)
+			const action = w.action
+			switch (action.kind) {
+				case "update":
+					this.assignments(action.set)
+					break
+				case "insert":
+					this.assignments(action.row)
+					break
+				case "insertDefault":
+				case "delete":
+				case "doNothing":
+					break
+			}
+		}
+		this.targets(m.returning)
 	}
 }
 

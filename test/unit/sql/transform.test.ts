@@ -14,6 +14,13 @@
  *
  * Oracle: specification, what AstHooks promises and PostgreSQL's Bind count. Bound: each form of the box's six,
  * exhausted. Features: each form.
+ *
+ * A visit meets a statement's sites in the order its nodes' constructors state their fields, whatever order each of its
+ * objects holds its keys in (sql/transform.ts visitSelect, visitDml): every generated statement, written again with
+ * every object's fields in reverse order (test/unit/sql/identity.fixtures.ts reversed), is met site for site alike.
+ *
+ * Oracle: specification, visitSelect's promise of the order it meets a node's children in. Features: every statement
+ * kind.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -26,13 +33,15 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, statementParams, transformStatement } from "#compiler/sql/transform.ts"
 import { statementGen } from "#test/support/kernel/sqlgen.ts"
 import { sqlCatalog } from "#test/unit/sql/audit/catalog.ts"
+import { reversed } from "#test/unit/sql/identity.fixtures.ts"
 import {
 	everyNameRenamed,
 	leaves,
 	marker,
 	type NamedForm,
 	namedForms,
-	namedStatements
+	namedStatements,
+	sitesMet
 } from "#test/unit/sql/transform.fixtures.ts"
 
 /**
@@ -155,3 +164,51 @@ export const aRewriteOfEveryNameReachesEveryNameOfEachNameBearingStatementFormAn
 			]
 		}
 	)
+
+/**
+ * A visit meets a statement's sites in the order its nodes' constructors state their fields, whichever order each of
+ * its objects holds its fields in, over every generated statement.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aVisitMeetsAStatementsSitesInTheOrderItsConstructorsStateThemWhicheverOrderItsObjectsHoldTheirFieldsIn =
+	property.explore(statementGen(sqlCatalog), {
+		needs: {},
+		situations: [
+			"statement select",
+			"statement insert",
+			"statement update",
+			"statement delete",
+			"statement merge"
+		] satisfies ReadonlyArray<Reached<`statement ${SqlStatement["kind"]}`>>,
+		check: (_, c: Case<`statement ${SqlStatement["kind"]}`>) => (s) =>
+			Effect.sync(() => {
+				assert.deepEqual(
+					sitesMet(reversed(s)),
+					sitesMet(s),
+					"a statement written in another order of its fields is met in one order"
+				)
+				c.note(`statement ${s.kind}`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "visitSelect's promise, a node's children met in the order its constructors state its fields"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/transform.ts",
+				original: "\t\tthis.targets(c.targets)\n\t\tthis.fromItems(c.from)\n",
+				replacement:
+					'\t\tfor (const key in c) {\n\t\t\tif (key === "targets") {\n\t\t\t\tthis.targets(c.targets)\n\t\t\t}\n\t\t\tif (key === "from") {\n\t\t\t\tthis.fromItems(c.from)\n\t\t\t}\n\t\t}\n',
+				why: "A core's targets and FROM met in the order of its keys, as inKeyOrder met them: a core built with its fields in another order is met in another order, and the property fails."
+			},
+			{
+				file: "packages/engine/src/sql/transform.ts",
+				original: "\t\t\t\tthis.expr(e.left)\n\t\t\t\tthis.expr(e.right)\n",
+				replacement:
+					'\t\t\t\tfor (const key in e) {\n\t\t\t\t\tif (key === "left") {\n\t\t\t\t\t\tthis.expr(e.left)\n\t\t\t\t\t}\n\t\t\t\t\tif (key === "right") {\n\t\t\t\t\t\tthis.expr(e.right)\n\t\t\t\t\t}\n\t\t\t\t}\n',
+				why: "A binary operator's operands met in the order of its keys: an operator built with its fields in another order is met right operand first, and the property fails."
+			}
+		]
+	})
