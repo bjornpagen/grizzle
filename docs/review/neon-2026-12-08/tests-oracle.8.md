@@ -23,6 +23,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: REJECTED**. Expanding each tuple by the product of its repeats (test/support/oracle/reference/evaluate.ts:2229-2238) is the fold's definition (a tuple contributes its value that many times), and a repeat is the count of a matched factor, at least 1, over oracle-sized facts at most tripled (test/support/oracle/perturb.ts:105), so overflow and negative or zero counts are unreachable. A weighted aggregate would restate R02's factorization inside the oracle that checks it. At `test/support/oracle/reference/evaluate.ts:2237`.
 
+> **Status:** wrong — expanding each tuple by the product of its repeats is the fold's definition, a repeat is a matched factor's count, at least 1, over oracle-sized facts at most tripled (oracle/perturb.ts), so overflow and non-positive counts are unreachable, and a weighted aggregate would restate R02's factorization inside its oracle.
+
 2. **Signed `bigint` Take bound passed directly to `Array.prototype.slice` (`test/support/oracle/reference/evaluate.ts`: `Reference.bound`, `Reference.take`)**
    - **Defect:** `Reference.bound` returns an unchecked signed `bigint` (with a non-exhaustive `if (node.bound.kind === "literal")` check instead of an exhaustive `switch`), and `Reference.take` slices with `sorted.slice(0, Number(this.bound(node)))`.
    - **Why it matters:** Real silent correctness bug. In JavaScript, `Array.prototype.slice(0, end)` treats any negative `end` as `length + end`: a negative `"int"` parameter (e.g. `-1n`, which PostgreSQL rejects with SQLSTATE `2201W`) silently returns `sorted.length - 1` rows instead of refusing. Additionally, `Number(bigint)` loses precision for large `bigint` bounds, and the `if` on `node.bound.kind` violates exhaustive tag dispatch.
@@ -62,6 +64,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ACCEPTED** (S-TEST, small, P4). take slices with Number(this.bound(node)) (test/support/oracle/reference/evaluate.ts:2161), and a negative bound would make slice drop rows from the end where PostgreSQL raises 2201W; bound also tells its two arms apart with an if (evaluate.ts:2132-2141). The generator draws bounds of 1 to 3 (test/support/oracle/gen/query.ts:2405-2410), so it is unreached today; switch exhaustively and decline a negative bound. At `test/support/oracle/reference/evaluate.ts:2161`.
 
+> **Status:** fixed 02f8ee3e — #boundValue switches exhaustively over a TakeBound's two kinds and bound refuses a negative bound, where PostgreSQL's LIMIT raises 2201W; reference-faults.test.ts holds a take of a bound parameter of -1 refused.
+
 3. **Silent drop of multi-argument aggregate operands and sentinel `true` for 0-ary aggregates (`test/support/oracle/reference/evaluate.ts`: `Reference.group`)**
    - **Defect:** `Reference.group` reads only `const arg = agg.value.args[0]` and `const argType = arg?.type`, never checking `agg.value.args.length > 1`, and substitutes `arg === undefined ? true : ...` to manufacture dummy booleans for 0-ary `count(*)`.
    - **Why it matters:**
@@ -78,6 +82,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: REJECTED**. No Group aggregate takes two arguments: the functions are count, sum, avg, min, max, boolAnd and boolOr (packages/engine/src/ir/rel.ts:311), and dag-validate holds each to its arity (test/support/oracle/dag-validate.ts:1822). The true placeholder for count(*) (test/support/oracle/reference/evaluate.ts:2226-2236) is read by nothing, since count only counts values (test/support/oracle/reference/aggregate.ts:303-304). At `test/support/oracle/reference/evaluate.ts:2226`.
 
+> **Status:** wrong — no Group aggregate takes two arguments (ir/rel.ts aggregateFns), dag-validate holds each to its arity, and count(*)'s true placeholder is read by nothing, since count only counts values (reference/aggregate.ts).
+
 4. **`ScaledReference` only counts accepted rows and uses subclassing over a numeric `multiplier > 1` sentinel (`test/support/oracle/reference/evaluate.ts`: `ScaledReference`, `statingReference`, `Reference.finishMatch`)**
    - **Defect:** `statingReference(dag, input, multiplier: number)` branches on `multiplier > 1` (discarding the number) to instantiate `class ScaledReference extends Reference`, which overrides `finishMatch` solely to increment `#completed` when `Option.isSome(row)` exceeds `scaledRegionRows`.
    - **Why it matters:**
@@ -93,6 +99,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
    - **What it deletes & prevents:** Deletes the entire `ScaledReference` subclass, its duplicate factory `ScaledReference.scaled`, and the `multiplier > 1` numeric sentinel branch. Makes unfiltered runaway loops over rejected match candidates on multiplied facts impossible to bypass the scaled budget.
 
 > **Verdict: REJECTED**. The budget bounds memory, as its doc says (test/support/oracle/reference/evaluate.ts:445-448): copies raise a region's completed rows by a power of the multiplier and only completed rows are held, while a candidate a binding rejects never reaches finishMatch, so counting attempts there would not bound time either. With the multiplier at most 3 (test/support/oracle/perturb.ts:105) and at most one drawn equality per region (test/support/oracle/gen/query.ts:875), no runaway is evident, and a subclass overriding one hook is a sound seam. At `test/support/oracle/reference/evaluate.ts:2327`.
+
+> **Status:** wrong — the budget bounds memory, as its doc says: only completed rows are held and a candidate a binding rejects never reaches finishMatch, so counting attempts there would not bound time either; with the multiplier at most 3 and at most one drawn equality per region no runaway is evident.
 
 5. **O(|base|²) `Arr.dedupeWith`, unread `Map<Interned, number>` values, and redundant cross-iteration `state` rescans (`test/support/oracle/reference/evaluate.ts`: `Reference.recursive`)**
    - **Defect:** `Reference.recursive` maintains `const seen = new Map<Interned, number>()` outside the fixpoint loop, never calls `seen.get`, and on every iteration allocates `[...state.keys()]`, `keyed`, `unrecorded`, and runs `Arr.dedupeWith(unrecorded, ([a], [b]) => a === b)` before inserting into `seen`.
@@ -123,6 +131,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ACCEPTED** (S-TEST, small, P4). recursive's seen map stores row indices nothing reads, and Arr.dedupeWith over the unrecorded state keys (test/support/oracle/reference/evaluate.ts:2264-2310) is quadratic and a no-op, since the base is distinct and later states add only unseen keys. Keep seen as a Set<Interned> filled from the state's keys and delete keyed, unrecorded, unseen and the dedupe; the fixpoint is unchanged. At `test/support/oracle/reference/evaluate.ts:2300`.
 
+> **Status:** fixed d724f567 — recursive keeps seen as a Set<Interned> over the state's keys and pushes each unseen step row; the row indices, unrecorded, unseen and the dedupe are deleted, the fixpoint unchanged.
+
 6. **Detached parallel array from `decidedKeys` forcing manual index arithmetic and impossible-state `throw new Error` guards (`test/support/oracle/reference/evaluate.ts`: `decidedKeys`, `Reference.group`, `Reference.recursive`)**
    - **Defect:** `decidedKeys` accepts `ReadonlyArray<Row>` and returns an untied `ReadonlyArray<Interned>`. Because TypeScript cannot prove the returned array matches the input length, `Reference.group` indexes `projected[i]` and `groupKeys[i]` with `if (key === undefined || k === undefined) throw new Error(...)`, and `Reference.recursive` defines `keyAt(j)` with `if (key === undefined) throw new Error(...)` and computes manual offsets `keyAt(state.length + j)`.
    - **Why it matters:** Violates "make illegal states unrepresentable", "never defend against a trusted component", and "no thrown `Error`". Parallel arrays discard the 1-to-1 correspondence between each row and its `Interned` key, forcing every caller to re-validate array bounds and maintain brittle offset arithmetic (`state.length + j`).
@@ -140,6 +150,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
    - **What it deletes & prevents:** Deletes `keyAt`, both `if (... === undefined) throw new Error(...)` guards, `projected[i]` / `groupKeys[i]` parallel indexing, and `state.length + j` offset math. Makes index-out-of-bounds and misaligned-row/key bugs unrepresentable by type.
 
 > **Verdict: ACCEPTED** (S-TEST, small, P4). group (test/support/oracle/reference/evaluate.ts:2191-2205) and recursive (evaluate.ts:2283-2289, keyAt(state.length + j)) index decidedKeys' parallel array behind raw Error guards. Use the paired-key helper of tests-oracle.7#6, passing recursive's state and step rows tagged by origin. At `test/support/oracle/reference/evaluate.ts:2283`.
+
+> **Status:** fixed d724f567 — group and recursive read tests-oracle.7#6's keyedRows and groupedRows, recursive's state and step rows tagged by origin, their raw Error guards deleted.
 
 7. **Per-row resolution of `node.correlation` and outer `this.expr(c.expr, scope)` inside `Take`'s filter loop (`test/support/oracle/reference/evaluate.ts`: `Reference.take`)**
    - **Defect:** Inside `Arr.filter(input.rows, (row) => ...)`, `Reference.take` allocates `tupleOf(input, row)`, linearly scans `input.heading` with `Arr.findFirst` for every correlation `c`, refuses missing columns only there, and evaluates `this.expr(c.expr, scope)` on every row.
@@ -169,6 +181,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: REJECTED**. dag-validate requires a Take's correlated columns in its heading (test/support/oracle/dag-validate.ts:1421-1427), so the missing-column arm (test/support/oracle/reference/evaluate.ts:2149-2152) is unreachable on a validated DAG. Evaluating c.expr per row keeps an empty input from refusing a case PostgreSQL answers with no rows, which Neon's eager hoist would turn into a skipped case; the repeated evaluation is cheap at oracle sizes. At `test/support/oracle/reference/evaluate.ts:2146`.
 
+> **Status:** wrong — dag-validate requires a Take's correlated columns in its heading, so the missing-column arm is unreachable on a validated DAG, and evaluating each correlated expression per row keeps an empty input from refusing a case PostgreSQL answers with no rows.
+
 8. **Per-group / per-column / per-member dynamic resolution and discarded column indices (`test/support/oracle/reference/evaluate.ts`: `Reference.group`)**
    - **Defect:** `Reference.group` computes `columnIndex` to build `heading` and `keyHeading`, then discards those indices and calls `project(...)` per row. Inside `for (const { key, members } of groups.values())`, it allocates `keyTuple = tupleOf(keyLayout, key)`, checks the redundant condition `keyTuple.has(c.name) && node.keys.includes(c.name)`, linearly scans `node.aggs` via `Arr.findFirst`, and then inside *every* aggregate column re-allocates `tupleOf(boundLayout, m)` and recomputes `repeats` (with string `lookup`) for every member.
    - **Why it matters:**
@@ -185,6 +199,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
    - **What it deletes & prevents:** Deletes `keyLayout`, `keyTuple`, `keyTuple.has(c.name) && node.keys.includes(c.name)`, `lookup(keyTuple, ...)`, per-row name-based `project` calls, and per-(aggregate × member) `tupleOf`/`repeats` recomputation. Makes empty-input schema mismatches and quadratic-in-aggregates member materialization impossible.
 
 > **Verdict: REJECTED**. dag-validate checks a Group's bound columns, repeats and aggregates (test/support/oracle/dag-validate.ts:1851-1880), so an empty input hides no schema mismatch, and the per-member tuple and repeat recomputation (test/support/oracle/reference/evaluate.ts:2213-2240) is negligible at oracle sizes. The doubled key test (evaluate.ts:2219) is redundant but harmless. At `test/support/oracle/reference/evaluate.ts:2219`.
+
+> **Status:** wrong — dag-validate checks a Group's bound columns, repeats and aggregates, so an empty input hides no schema mismatch, and the per-member tuple and repeat recomputation is negligible at oracle sizes.
 
 9. **Exception leak of mutable `this.#state` and `cast` defects in fixpoint evaluation (`test/support/oracle/reference/evaluate.ts`: `Reference.recursive`)**
    - **Defect:** Three defects in `Reference.recursive`:
@@ -211,6 +227,8 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ADAPTED** (S-TEST, small, P4). recursive sets #state, evaluates the step and deletes the entry with no finally (test/support/oracle/reference/evaluate.ts:2270-2272), so a refusal inside the step leaves it behind; nothing reads it today, since a SelfRef is evaluated only inside its own step and the failed node's settled entry rethrows, but restore the prior entry in a finally and hoist layoutOf(node.self.heading) out of the loop. Leave cast alone: base and step headings are validated as the state's (test/support/oracle/dag-validate.ts:1923-1934), so its empty fast path skips nothing. At `test/support/oracle/reference/evaluate.ts:2270`.
 
+> **Status:** fixed d724f567 — #stepOf evaluates a recursion's step under its state and restores the prior entry in a finally, also where the step throws, and the self layout is hoisted out of the loop; cast is left alone, as the verdict asks.
+
 10. **`tupleOf(right, r)` allocated O(|left| × |right|) times in the existence-join fallback (`test/support/oracle/reference/evaluate.ts`: `Reference` SemiJoin/AntiJoin fallback)**
     - **Defect:** In the nested-loop fallback for `SemiJoin`/`AntiJoin`, `[node.right.id, tupleOf(right, r)]` constructs `tupleOf(right, r)` inside the inner iteration over `right.rows` for every row of `left.rows`.
     - **Why it matters:** Allocates a new tuple map for every `(left, right)` pair — O(|left| × |right| × |right.heading|) work instead of O(|right| × |right.heading|), compounding severely under `multiplyFacts` perturbations.
@@ -234,3 +252,5 @@ Call `tests-oracle.8`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
     - **What it deletes & prevents:** Deletes redundant `tupleOf(right, r)` construction on every `left` row and unnecessary iteration over `left.rows` when `right.rows` is empty. Brings right-side tuple materialization down to its O(|right|) first-principles bound.
 
 > **Verdict: REJECTED**. The nested-loop existence (test/support/oracle/reference/evaluate.ts:2110-2121) is the definition for conditions that are not column pairs, and its right side is evaluated per left row because it may be correlated, so a per-right-row tuple cache helps only a closed right. A tuple per pair is cheap over the oracle's small relations, and an empty right already ends Arr.some at once. At `test/support/oracle/reference/evaluate.ts:2110`.
+
+> **Status:** wrong — the nested-loop existence is the definition for conditions that are not column pairs, its right side evaluated per left row because it may be correlated, so a per-right-row tuple cache helps only a closed right; a tuple per pair is cheap over the oracle's small relations.
