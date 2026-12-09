@@ -328,8 +328,9 @@ export const client = (token: string) =>
 - **Proven plans and automatic indexing.** `grizzle generate` derives the minimal covering set of B-tree, partial, hash,
   GiST, GIN, and HNSW indexes from every rule and workload program, resolves every read to its index, emits `pg_plan_advice`
   so PostgreSQL executes the proven plan instead of guessing from stale stats, and fails compilation on any unindexed
-  keyed read. Inspect plans and statement bounds at any time with `explain`, `explainAnalyze`, `gCompile.indexesOf`, and
-  `gCompile.plannedQueriesOf`. ([docs/limits.md "Keys and indexes"](docs/limits.md#keys-and-indexes),
+  keyed read. Inspect plans, whole-call costs and statement bounds at any time with `explain`, `explainAnalyze`, `measure`,
+  `gCompile.indexesOf`, and `gCompile.plannedQueriesOf`. ([docs/limits.md "Keys and
+  indexes"](docs/limits.md#keys-and-indexes),
   [docs/operations.md "Plan advice"](docs/operations.md#plan-advice))
 - **Lock-ordered `READ COMMITTED` writes.** Every write runs `READ COMMITTED` in 1–2 pipelined flights — never
   `SERIALIZABLE` and never interactive transactions. `grizzle generate` proves every read, write, and constraint check

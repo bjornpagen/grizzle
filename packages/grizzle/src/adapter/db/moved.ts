@@ -97,7 +97,7 @@ const movedCalls = (calls: ServedCalls, instant: Effect.Effect<bigint>): ServedC
 	}
 }
 
-/** A member's explains, each stating the instant `instant` reads (onceAt). */
+/** A member's explains and its measure, each stating the instant `instant` reads (onceAt). */
 const movedExplains = (
 	explains: MemberExplains,
 	instant: Effect.Effect<bigint>
@@ -107,10 +107,15 @@ const movedExplains = (
 			return {
 				kind: "read",
 				explain: onceAt(instant, explains.explain),
-				explainAnalyze: onceAt(instant, explains.explainAnalyze)
+				explainAnalyze: onceAt(instant, explains.explainAnalyze),
+				measure: onceAt(instant, explains.measure)
 			}
 		case "change":
-			return { kind: "change", explain: onceAt(instant, explains.explain) }
+			return {
+				kind: "change",
+				explain: onceAt(instant, explains.explain),
+				measure: onceAt(instant, explains.measure)
+			}
 	}
 }
 

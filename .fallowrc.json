@@ -145,6 +145,7 @@
 					"packages/grizzle/src/adapter/reader/stream.ts",
 					"packages/grizzle/src/adapter/served/explain.ts",
 					"packages/grizzle/src/adapter/served/load.ts",
+					"packages/grizzle/src/adapter/served/measure.ts",
 					"packages/grizzle/src/adapter/served/served.ts",
 					"packages/grizzle/src/adapter/services.ts",
 					"packages/grizzle/src/adapter/wire/batch.ts",

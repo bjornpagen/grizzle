@@ -94,9 +94,11 @@ export {
 export { sealNonceBytes } from "#compiler/core/seal.ts"
 export { Cidr, Inet } from "#compiler/scalar/values/net.ts"
 export {
+	deferredFired,
 	explainAnalyzeOf,
 	explainOf,
 	type ExplainText,
+	measuredCounters,
 	nothingRecorded
 } from "#compiler/runtime/explain.ts"
 export {

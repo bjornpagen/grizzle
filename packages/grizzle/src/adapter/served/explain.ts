@@ -1,5 +1,11 @@
 import { Array as Arr, Effect, Result, type Scope } from "effect"
-import { type HostCall, hostInputs, sessionTransport, writeStatements } from "#adapter/apply/run.ts"
+import {
+	type BoundInputs,
+	type HostCall,
+	hostInputs,
+	sessionTransport,
+	writeStatements
+} from "#adapter/apply/run.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { InputRejected, UnreadableAnswer } from "#adapter/errors/failures.ts"
@@ -200,28 +206,8 @@ export const explainChange = (
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError> =>
-	Effect.gen(function* () {
+	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const entry = change.entry
-		const inputs = yield* Effect.mapError(
-			hostInputs(entry, host),
-			(reason) => new ReadFailure({ reason })
-		)
-		if (inputs.kind === "rejected") {
-			return yield* new ReadFailure({
-				reason: new InputRejected({
-					refused: { kind: "every", laws: [inputs.refused] },
-					witness: inputs.witness
-				})
-			})
-		}
-		const readBacks = yield* Effect.mapError(
-			Effect.forEach(
-				Arr.flatMap(change.reads.runs.runs, (run) => (run.kind === "sent" ? [run] : [])),
-				(run) => programStatement(run.program, inputs, keptRows)
-			),
-			(reason) => new ReadFailure({ reason })
-		)
-		const backs = Arr.map(readBacks, (s) => planned(s, explainOf))
 		/**
 		 * The write's statements as apply sends them unbatched (apply/run.ts writeStatements), after what they record is
 		 * set to nothing, each fill run, the rest planned.
@@ -239,12 +225,50 @@ export const explainChange = (
 						...Arr.map(Arr.zip(writes.sent, writes.statements), ([sent, statement]): Explained =>
 							sent.part === "fill" ? { kind: "run", statement } : planned(statement, explainOf)
 						),
-						...backs
+						...Arr.map(backs, (s) => planned(s, explainOf))
 					]
 				}
 			)
 		}
-		return yield* plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, cell) =>
+		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, cell) =>
 			Result.map(decodePlan(cell, installed), (plan) => ({ statement, plan }))
 		)
+	})
+
+/** A change member's call bound for one flight: its inputs, and its sent read-backs' statements, in the artifact's order. */
+export interface BoundChange {
+	readonly inputs: BoundInputs
+	readonly backs: ReadonlyArray<PreparedStatement>
+}
+
+/**
+ * A change member's call `host` bound (BoundChange): its inputs, the call refused as InputRejected where its host judges
+ * a law broken, and each sent read-back's statement as apply's flight sends it behind the writes (apply/readback.ts
+ * readBackFlight), over the same inputs; a riding read-back's is a part of the write statement it rides, sent with it.
+ */
+export const boundChange = (
+	change: LoadedChange,
+	host: HostCall
+): Effect.Effect<BoundChange, ReadError> =>
+	Effect.gen(function* () {
+		const inputs = yield* Effect.mapError(
+			hostInputs(change.entry, host),
+			(reason) => new ReadFailure({ reason })
+		)
+		if (inputs.kind === "rejected") {
+			return yield* new ReadFailure({
+				reason: new InputRejected({
+					refused: { kind: "every", laws: [inputs.refused] },
+					witness: inputs.witness
+				})
+			})
+		}
+		const backs = yield* Effect.mapError(
+			Effect.forEach(
+				Arr.flatMap(change.reads.runs.runs, (run) => (run.kind === "sent" ? [run] : [])),
+				(run) => programStatement(run.program, inputs, keptRows)
+			),
+			(reason) => new ReadFailure({ reason })
+		)
+		return { inputs, backs }
 	})

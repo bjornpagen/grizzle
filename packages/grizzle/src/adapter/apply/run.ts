@@ -123,7 +123,7 @@ interface WitnessContext {
  * One application's inputs, ready for its transaction: its bound write, and its read-backs' execution inputs, whose
  * params are the declared parameters by name, ChangeSet.bind values under their private names, Streams collected.
  */
-interface BoundInputs extends ExecutionInputs {
+export interface BoundInputs extends ExecutionInputs {
 	readonly kind: "bound"
 	readonly bound: BoundWrite
 }
@@ -647,6 +647,25 @@ const readBackRows = (
 	)
 
 /**
+ * How a write's flight on `session` carries each of its statements: its statements of member inserts cut into
+ * executions within PostgreSQL's default work_mem where `cutting` (bind.ts batchedExecutions), every other statement and
+ * every one a read-back of `runs` rides whole, since the read-back reads its rows in the one execution that makes them.
+ * An application's first attempt cuts, and so does a measure (served/measure.ts), which sends the call as it is served.
+ */
+export const flightTransports = (
+	session: Pick<Session, "messageMaxBytes">,
+	runs: ReadBackRuns,
+	cutting: boolean
+): ((statement: FlightStatement) => Transport) => {
+	const transport = sessionTransport(session)
+	const batched: Transport = { ...transport, batching: writeBatching }
+	const ridingOn = new Set(
+		Arr.flatMap(runs.runs, (run) => (run.kind === "riding" ? [run.riding.statement] : []))
+	)
+	return (statement) => (cutting && !ridingOn.has(statement.index) ? batched : transport)
+}
+
+/**
  * The second half of an application: its statements in one transaction of `frame` on `session` (see the header), once
  * they are bound, so a call whose values no transport carries is refused before any SQL.
  */
@@ -662,20 +681,14 @@ export const runWrite = <R>(
 		/** A refusal judged over the rows the ChangeSet states as the write statements fill them. */
 		const context = witnessContext(entry, inputs.bound.stated)
 		const { sent: sentBacks, backs } = yield* sentReadBacks(reads, inputs)
-		const transport = sessionTransport(session)
-		const batched: Transport = { ...transport, batching: writeBatching }
-		/** The statements a read-back rides, whose rows it reads in the one execution that makes them. */
-		const ridingOn = new Set(
-			Arr.flatMap(reads.runs.runs, (run) => (run.kind === "riding" ? [run.riding.statement] : []))
-		)
-		/**
-		 * The write's flight, its statements of member inserts cut into executions within PostgreSQL's default work_mem where
-		 * `cutting` (bind.ts batchedExecutions), every other statement and every ridden one whole.
-		 */
+		/** The write's flight, its statements carried as `cutting` says (flightTransports). */
 		const attempt = (cutting: boolean) =>
 			Effect.gen(function* () {
-				const writes = writeStatements(flight, inputs, inputs.bound.chunks, (s) =>
-					cutting && !ridingOn.has(s.index) ? batched : transport
+				const writes = writeStatements(
+					flight,
+					inputs,
+					inputs.bound.chunks,
+					flightTransports(session, reads.runs, cutting)
 				)
 				if (Result.isFailure(writes)) {
 					return yield* inputApplyError(writes.failure)

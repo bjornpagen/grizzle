@@ -1,8 +1,8 @@
 import type { DbOf } from "#adapter/types/db.ts"
 
 /**
- * Public barrel: Db, its workload handles' types (WorkloadHandles, MemberHandle, MemberCalls and the explains) and the
- * explain types (StatementPlan, Plan and their parts). packages/grizzle/src/runtime.ts re-exports it.
+ * Public barrel: Db, its workload handles' types (WorkloadHandles, MemberHandle, MemberCalls, the explains and the
+ * measure), the explain types (StatementPlan, Plan and their parts) and the measure's (CallMeasure and its parts). packages/grizzle/src/runtime.ts re-exports it.
  *
  * `Db` is both the value Db.open lives on and the type of an opened database. The types are the public shapes of
  * packages/grizzle/src/adapter/types/db.ts; the value is the adapter's (packages/grizzle/src/adapter/db/served.ts). No
@@ -47,9 +47,13 @@ export type {
 } from "#compiler/live/index.ts"
 
 export type {
+	CallMeasure,
 	ChangeExplain,
 	ExecutedPlan,
 	ExecutedStatement,
+	IndexMeasure,
+	MeasuredBlocks,
+	MeasureOf,
 	MemberCalls,
 	MemberHandle,
 	Plan,
@@ -58,5 +62,6 @@ export type {
 	PlanTarget,
 	ReadExplain,
 	StatementPlan,
+	TableMeasure,
 	WorkloadHandles
 } from "#adapter/types/db.ts"

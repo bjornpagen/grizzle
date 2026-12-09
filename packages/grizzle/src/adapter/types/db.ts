@@ -184,7 +184,7 @@ type ExplainOfProgram<X> = 0 extends 1 & X
  * reports what each node did beside its estimates. Each fails as the member's once fails, with the CallError its read
  * would end in.
  */
-export interface ReadExplain<X> {
+export interface ReadExplain<X> extends MeasureOf<X> {
 	explain<const I>(
 		input: I & NoInfer<InputCheck<I, X>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
@@ -194,11 +194,24 @@ export interface ReadExplain<X> {
 }
 
 /**
+ * A served member's measure of a call's input, as its once takes it: the call's statements sent as its once sends them,
+ * each its named prepared statement, so PostgreSQL runs the plan the session serves, under the call's advice, then
+ * every trigger its transaction deferred to COMMIT fired, the rule judge's, its captures' and the deferred foreign keys'
+ * among them, in one transaction of the Db's role that is rolled back, so it commits nothing. It answers what that
+ * transaction did to each relation it touched, as PostgreSQL's cumulative statistics count it (CallMeasure): the whole
+ * call's work, COMMIT's included, which no EXPLAIN of its own statements holds. It fails with the CallError a read of
+ * its statements would end in, a refusal of its laws at COMMIT's place among them.
+ */
+export interface MeasureOf<X> {
+	measure<const I>(input: I & NoInfer<InputCheck<I, X>>): Effect.Effect<CallMeasure, CallError>
+}
+
+/**
  * A served change member's plans for a call's input, as its once takes it: the estimates of every statement its once
  * sends, in one transaction of the Db's role at READ COMMITTED that is rolled back, so it writes nothing. A ChangeSet's
  * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its statements would end in.
  */
-export interface ChangeExplain<X> {
+export interface ChangeExplain<X> extends MeasureOf<X> {
 	explain<const I>(
 		input: I & NoInfer<InputCheck<I, X>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
@@ -343,4 +356,51 @@ export interface ExecutedStatement {
 	readonly planningMs: number
 	readonly executionMs: number
 	readonly plan: ExecutedPlan
+}
+
+/** The shared buffers a relation's reads asked for: those found in memory (`hit`), and those read in (`read`). */
+export interface MeasuredBlocks {
+	readonly hit: number
+	readonly read: number
+}
+
+/**
+ * What a measured call did to one index of a table: the searches it began, one per descent of the index (a B-tree's
+ * root to a leaf, so a search of n keys of an IN list is n of them, a range one), the index entries they returned, the
+ * table rows an index scan fetched through them, and the blocks they asked for.
+ */
+export interface IndexMeasure {
+	readonly index: string
+	readonly searches: number
+	readonly entries: number
+	readonly fetched: number
+	readonly blocks: MeasuredBlocks
+}
+
+/**
+ * What a measured call did to one table (a materialized view's among them), by its PostgreSQL schema and name, which
+ * grizzle's installation names it by: its sequential scans and the rows they read (`scans`, `scanned`), the rows a
+ * bitmap scan fetched from it (`fetched`), the rows it inserted, updated and deleted, the blocks its reads asked for,
+ * and each of its indexes the call touched, by name in code-unit order. A table the call reached through its indexes
+ * alone counts no scan of its own.
+ */
+export interface TableMeasure {
+	readonly schema: string
+	readonly table: string
+	readonly scans: number
+	readonly scanned: number
+	readonly fetched: number
+	readonly inserted: number
+	readonly updated: number
+	readonly deleted: number
+	readonly blocks: MeasuredBlocks
+	readonly indexes: ReadonlyArray<IndexMeasure>
+}
+
+/**
+ * A measured call (MeasureOf): each table it touched, by schema then name in code-unit order, every counter what its
+ * one transaction did, the deferred work COMMIT would do included. A table it never touched is absent.
+ */
+export interface CallMeasure {
+	readonly tables: ReadonlyArray<TableMeasure>
 }

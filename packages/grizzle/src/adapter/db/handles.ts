@@ -46,7 +46,13 @@ import type {
 	LoadedRead,
 	LoadedVariants
 } from "#adapter/served/load.ts"
-import type { ApplyOutcome, ExecutedStatement, StatementPlan } from "#adapter/types/db.ts"
+import { measureChange, measureRead } from "#adapter/served/measure.ts"
+import type {
+	ApplyOutcome,
+	CallMeasure,
+	ExecutedStatement,
+	StatementPlan
+} from "#adapter/types/db.ts"
 import { takenRows } from "#adapter/wire/batch.ts"
 import {
 	type AnswerFailure,
@@ -681,8 +687,10 @@ export const memberCalls = (ctx: ServedDbContext, member: LoadedMember): ServedC
 }
 
 /**
- * A served member's explains, by what it is: a read's, a key's and a paged member's estimate and analyze the statement
- * its once sends, of the call its input parses to; a change's estimates every statement its once sends. Each is named by the login's served tables (served/explain.ts).
+ * A served member's explains and its measure, by what it is: a read's, a key's and a paged member's estimate and analyze
+ * the statement its once sends, of the call its input parses to; a change's estimates every statement its once sends.
+ * Each explain is named by the login's served tables (served/explain.ts). Each member's measure runs the call its input
+ * parses to, rolled back, its deferred work fired (served/measure.ts).
  */
 export type MemberExplains =
 	| {
@@ -691,10 +699,12 @@ export type MemberExplains =
 			readonly explainAnalyze: (
 				input: unknown
 			) => Effect.Effect<ReadonlyArray<ExecutedStatement>, ReadError>
+			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError>
 	  }
 	| {
 			readonly kind: "change"
 			readonly explain: (input: unknown) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError>
+			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError>
 	  }
 
 /** A read member's explains, of the call its input parses to by `parse`. */
@@ -707,7 +717,8 @@ const readExplains = (
 	explain: (input) =>
 		Effect.flatMap(parse(input), (parsed) => explainRead(ctx, installed, parsed.call)),
 	explainAnalyze: (input) =>
-		Effect.flatMap(parse(input), (parsed) => explainReadAnalyzed(ctx, installed, parsed.call))
+		Effect.flatMap(parse(input), (parsed) => explainReadAnalyzed(ctx, installed, parsed.call)),
+	measure: (input) => Effect.flatMap(parse(input), (parsed) => measureRead(ctx, parsed.call))
 })
 
 /** A loaded member's explains over a Db's context, named by the login's served tables `installed` (MemberExplains). */
@@ -722,14 +733,16 @@ export const memberExplains = (
 			return readExplains(ctx, installed, work.parse)
 		case "change": {
 			const change = variantOf(ctx, work.variants)
+			const host = (input: unknown) =>
+				changeInput(change, input).pipe(
+					Effect.fromResult,
+					Effect.mapError((reason) => new ReadFailure({ reason }))
+				)
 			return {
 				kind: "change",
 				explain: (input) =>
-					changeInput(change, input).pipe(
-						Effect.fromResult,
-						Effect.mapError((reason) => new ReadFailure({ reason })),
-						Effect.flatMap((host) => explainChange(ctx, installed, change, host))
-					)
+					Effect.flatMap(host(input), (call) => explainChange(ctx, installed, change, call)),
+				measure: (input) => Effect.flatMap(host(input), (call) => measureChange(ctx, change, call))
 			}
 		}
 	}
@@ -745,11 +758,13 @@ const explainsOf = (explains: MemberExplains): object => {
 			return {
 				explain: (input: unknown) => Effect.mapError(explains.explain(input), readCallError),
 				explainAnalyze: (input: unknown) =>
-					Effect.mapError(explains.explainAnalyze(input), readCallError)
+					Effect.mapError(explains.explainAnalyze(input), readCallError),
+				measure: (input: unknown) => Effect.mapError(explains.measure(input), readCallError)
 			}
 		case "change":
 			return {
-				explain: (input: unknown) => Effect.mapError(explains.explain(input), readCallError)
+				explain: (input: unknown) => Effect.mapError(explains.explain(input), readCallError),
+				measure: (input: unknown) => Effect.mapError(explains.measure(input), readCallError)
 			}
 	}
 }
