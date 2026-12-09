@@ -167,25 +167,26 @@ const fixing = (
 	return at(x, y) ?? at(y, x)
 }
 
+/** The columns of `input` a conjunct `e` of a filter's predicate equates with a literal, PostgreSQL's equality. */
+const literalFixings = (e: ScalarExpr, input: Cell): ReadonlyArray<string> => {
+	const operands = equalityOperands(e)
+	if (operands === undefined) {
+		return []
+	}
+	const [x, y] = operands
+	const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<string> =>
+		column.kind === "column" && column.column.node === input.id && value.kind === "literal"
+			? [column.column.name]
+			: []
+	return [...at(x, y), ...at(y, x)]
+}
+
 /**
- * The columns of `input` a conjunct of a filter's predicate `pred` equates with a literal, PostgreSQL's equality: each
+ * The columns of `input` a conjunct of a filter's predicate `pred` equates with a literal (`literalFixings`): each
  * column whose canonical value is that literal (`fixings`).
  */
 const literalFixed = (pred: ScalarExpr, input: Cell): ReadonlySet<string> =>
-	new Set(
-		conjuncts(pred).flatMap((e) => {
-			const operands = equalityOperands(e)
-			if (operands === undefined) {
-				return []
-			}
-			const [x, y] = operands
-			const at = (column: ScalarExpr, value: ScalarExpr): ReadonlyArray<string> =>
-				column.kind === "column" && column.column.node === input.id && value.kind === "literal"
-					? [column.column.name]
-					: []
-			return [...at(x, y), ...at(y, x)]
-		})
-	)
+	new Set(conjuncts(pred).flatMap((e) => literalFixings(e, input)))
 
 /**
  * The columns of `input` a filter's predicate `pred` holds at a value (fixing), each value read through `valueOf`. A
@@ -985,9 +986,13 @@ const propagate =
 				return value
 			})
 			/**
-			 * A filter's conjunct that fixes its input's column at a value keeps the column and reads the value as it is held,
-			 * so the equality that holds the column states the value on it, never the value compared with itself; a semi- or
-			 * anti-join's equality of a column of each side is kept whole (keptPair).
+			 * A filter's conjunct that fixes its input's column, at a value or at a literal (`fixing`, `literalFixings`),
+			 * keeps the column and reads the value as it is held, so the equality that holds the column states the value on
+			 * it, never the value compared with itself: `field0 = 0` over a region that holds field0 at `$p` stays
+			 * `field0 = 0`, its column's canonical value the literal (`fixings`), where reading it as `$p = 0` left the
+			 * column at `$p` alone, a union's arm no analysis then told apart from another's (public-programs, rotating
+			 * 0x12301692, case 111, a self-join removal's arm). A semi- or anti-join's equality of a column of each side is
+			 * kept whole (keptPair).
 			 */
 			const readFilter = (e: ScalarExpr): ScalarExpr =>
 				node.kind === "Filter" && e === node.pred
@@ -995,10 +1000,14 @@ const propagate =
 							ed,
 							conjuncts(e).map((c) => {
 								const f = fixing(c, node.input, after.valueOf)
-								return f === undefined
+								const held = new Set([
+									...literalFixings(c, node.input),
+									...(f === undefined ? [] : [f.column])
+								])
+								return held.size === 0
 									? copy.of(c)
 									: ed.copyExpr(c, (ref, expr) => {
-											if (ref.node === node.input.id && ref.name === f.column) {
+											if (ref.node === node.input.id && held.has(ref.name)) {
 												return undefined
 											}
 											const value = after.valueOf(ref)

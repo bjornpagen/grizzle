@@ -163,9 +163,23 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a union of two arms, each Rel0x0, keyed by Bool and by field0, matched again at its key field0 with range40 at [0,1) ([1,3)), side0 the literal 0 (1), its result ordered as the checker completed it over (Bool, side0), Bool a key of each arm and side0 the literal telling the arms apart: the self-join removal reads the second match as the first's row, so each arm fixes column2 to its range too, and the union's analysis chose its telling columns again, column2 now first in heading order, so the union proved (Bool, column2) and (column0, column2) alone and the completed order was no total order of what the DAG proves (rotating 0x4fe8e3ce, case 229). A union keeps the telling columns its first analysis chose (ir/rel.ts Telling)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.pa8.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"read 1, a union of two arms, each Rel0x0 at Bool = $p1_0 ($p1_2) matched again at its key field1 with field0 = $p1_1 ($p1_3), filtered at field0 = 0 (1), its result ordered by Bool, the key its arms' literals tell apart: the self-join removal holds field0 at $p1_1 in the region, and the filter's `field0 = 0` was read as `$p1_1 = 0`, so the union proved no key in Bool and the order broke the DAG's rule (N-SQL, rotating 0x12301692, case 111). A filter's conjunct keeps the column it fixes at a literal (lower/optimize/propagate readFilter, literalFixings)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original: "\t\t\t\t\t\t\t\t\t...literalFixings(c, node.input),\n",
+				replacement: "",
+				why: "A filter's literal fixing reads its column as the value its input holds it at: the kept case's `field0 = 0`, over a region a self-join removal holds field0 at $p1_1 in, is read as `$p1_1 = 0`, so each arm holds Bool at a parameter of its own, the union proves no key in Bool, and its result's order by Bool is no total order (0x12301692, case 111)."
+			},
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original: '\tif (node.telling.kind === "chosen") {\n\t\treturn node.telling\n\t}\n',
