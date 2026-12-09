@@ -94,6 +94,7 @@ import { closedCell } from "#compiler/ir/rel.ts"
 import { baseOf, rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { keyOf, literalKey } from "#compiler/laws/model/names.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
+import { guardedTerm } from "#compiler/scalar/natural.ts"
 import { hasCapability } from "#compiler/scalar/registry.ts"
 import type { OwnedDeclaredDomain } from "#compiler/schema/own.ts"
 import {
@@ -173,6 +174,25 @@ export type LawColumnPlan =
 			/** The drawn index the predecessor is pred of. */
 			readonly index: LawColumnPlan
 	  }
+
+/**
+ * The guards of a term law column, in the order its generated value holds them (laws/model/model.ts ColumnLowering):
+ * each conjunct of its side's selection, then its term's own (scalar/natural.ts guardedTerm: a pred term's x above
+ * zero, which reads x), each resolved with the fields it reads, which a unique object over the column is guarded by
+ * (laws/model/uniques.ts compared).
+ */
+export const termGuards = (
+	plan: Extract<LawColumnPlan, { readonly kind: "term" }>
+): ReadonlyArray<ResolvedConjunct> => [
+	...plan.selection.conjuncts,
+	...guardedTerm(plan.term, plan.term.column.type).guard.map((predicate): ResolvedConjunct => {
+		const text = descText(predicate)
+		if (!text.ok) {
+			defect(`the guard of ${plan.relation.name}'s term ${plan.term.field} has a canonical text`)
+		}
+		return { kind: "general", predicate, text: text.value, reads: [plan.term.column] }
+	})
+]
 
 /** A family's law column as the naming door states it (core/identity.ts LawColumnStatement): a drawn one's, by its
  * family and what it draws. */

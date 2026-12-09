@@ -1,4 +1,3 @@
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
@@ -11,7 +10,7 @@ import { unsupported } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	lawColumnGuard,
 	isRangeField,
@@ -26,6 +25,7 @@ import {
 	type RowGuard
 } from "#compiler/ir/law.ts"
 import type { KeyedRelation, NamedNative, NamedPrimaryKey } from "#compiler/laws/model/model.ts"
+import { type LawColumnPlan, termGuards } from "#compiler/laws/model/plan.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
 /** The installed constraint or unique index name of a unique object, and the law its violation reports, with its
@@ -155,18 +155,25 @@ type Placed =
 	| { readonly relation: LawRelation; readonly role: "key"; readonly object: PrimaryKeyObject }
 	| { readonly relation: LawRelation; readonly role: "other"; readonly object: UniqueObject }
 
-/** Each law column of the law model's natives by its relation's name and identifier. */
-type LawColumns = ReadonlyMap<string, ReadonlyMap<ColumnIdent, NativeOf<"LawColumn">>>
+/** A law column of the law model's natives with what it is as the law model planned it. */
+interface PlannedLawColumn {
+	readonly native: NativeOf<"LawColumn">
+	readonly plan: LawColumnPlan
+}
+
+/** Each law column of the law model's natives by its relation's name and identifier (PlannedLawColumn). */
+type LawColumns = ReadonlyMap<string, ReadonlyMap<ColumnIdent, PlannedLawColumn>>
 
 /**
  * The compared fields and guards of columns over law columns (laws/model/plan.ts sideColumns): two rows agree at them
- * where both meet every column's guard, so that no column is null, and agree at each column's term. A column's term
- * reads at most one field of its own row, injective where defined, so two rows agree at it where they agree at the
- * field it reads, which is read off the term itself, never off the field that types the column (a constant column's is
- * its target's, which no row of this relation holds): its compared fields are the fields its columns' terms read, none
- * for a constant, and its guards their guards' distinct conjuncts, one expression each (laws/model/model.ts
- * ColumnLowering). Undefined for columns holding a drawn law column or reading one, which the host draws apart and no
- * field determines: only a family's planner writes those rows.
+ * where both meet every column's guard, so that no column is null, and agree at each column's term. Each column is
+ * read by what the law model planned it as (LawColumnPlan): a field is itself; a term column holds its term over the
+ * field it reads, injective where defined, so two rows agree at it where they agree at that field, under its side's
+ * selection and its term's own guard (plan.ts termGuards), each lowered once (laws/model/model.ts ColumnLowering),
+ * with the fields it reads; a constant compares no field and is guarded by none. Undefined for columns holding a drawn
+ * law column or a counted predecessor, which reads one: the host draws them apart, no field determines them, and only
+ * a family's planner writes those rows. A probe reaches the object's rows at its own columns where each holds a field's
+ * own value, a field or a field term (GuardedReach `index`), else at the compared fields.
  */
 const compared = (
 	relation: LawRelation,
@@ -188,31 +195,40 @@ const compared = (
 			held.push({ field: c.field, column: c })
 			continue
 		}
-		const native = defined(
+		const { native, plan } = defined(
 			lawColumns.get(relation.name)?.get(c.column),
 			`the native of the law column ${c.column} of ${relation.name}, which the law model planned`
 		)
-		if (native.value.kind === "drawn") {
-			return undefined
+		switch (plan.kind) {
+			case "drawn":
+			case "indexPred":
+				return undefined
+			case "constant":
+				held.push("another term")
+				break
+			case "term": {
+				if (native.value.kind === "drawn") {
+					defect(`the generated value of ${relation.name}'s term column ${c.column}`)
+				}
+				const resolved = termGuards(plan)
+				for (const [i, g] of lawColumnGuard(native.value).entries()) {
+					const conjunct = defined(
+						resolved[i],
+						`the resolved guard ${i} of ${relation.name}'s term column ${c.column}, as ColumnLowering lowers it`
+					)
+					guards.getOrInsertComputed(g, () => ({
+						predicate: g,
+						reads: relation.fields.filter((f) => conjunct.reads.includes(f)),
+						relation: relation.name
+					}))
+				}
+				equal.push(plan.term.column)
+				held.push(
+					plan.term.kind === "field" ? { field: plan.term.column, column: c } : "another term"
+				)
+				break
+			}
 		}
-		const fields = readsOf(relation, native.value.term)
-		if (fields.length !== fieldReads([native.value.term]).length) {
-			return undefined
-		}
-		for (const g of lawColumnGuard(native.value)) {
-			guards.getOrInsertComputed(g, () => ({
-				predicate: g,
-				reads: readsOf(relation, g),
-				relation: relation.name
-			}))
-		}
-		appendAll(equal, fields)
-		const [only, ...others] = fields
-		held.push(
-			native.value.term.kind === "column" && only !== undefined && !isNonEmpty(others)
-				? { field: only, column: c }
-				: "another term"
-		)
 	}
 	const [first, ...rest] = equal
 	const index = held.flatMap((h) => (h === "another term" ? [] : [h]))
@@ -318,12 +334,6 @@ const rangeObject = (
 
 /** Whether a range object holds every fact apart, under no guard. */
 const overEveryFact = (u: RangeObject): u is Named & RangeOverEvery => u.within.length === 0
-
-/** The fields of `relation` a row predicate reads, in declared field order. */
-const readsOf = (relation: LawRelation, predicate: ScalarExpr): ReadonlyArray<LawField> => {
-	const names = new Set(fieldReads([predicate]))
-	return relation.fields.filter((f) => names.has(f.name))
-}
 
 /**
  * What a named native is among its relation's unique objects (`uniqueOf`): a unique object (`placed`); a UNIQUE or a
@@ -506,15 +516,14 @@ export const relationLaws = (
 	keyed: ReadonlyArray<KeyedRelation>,
 	natives: ReadonlyArray<NamedNative>
 ): ReadonlyMap<string, RelationLaws> => {
-	const lawColumns = new Map<string, Map<ColumnIdent, NativeOf<"LawColumn">>>()
+	const lawColumns = new Map<string, Map<ColumnIdent, PlannedLawColumn>>()
 	for (const n of natives) {
 		if (n.namespace !== "column") {
 			continue
 		}
-		const own =
-			lawColumns.get(n.object.relation.name) ?? new Map<ColumnIdent, NativeOf<"LawColumn">>()
-		own.set(n.object.column, n.object)
-		lawColumns.set(n.object.relation.name, own)
+		lawColumns
+			.getOrInsertComputed(n.object.relation.name, () => new Map())
+			.set(n.object.column, { native: n.object, plan: n.plan })
 	}
 	const keyedByName = new Map(keyed.map((k) => [k.relation.name, k.relation]))
 	const classes = natives.flatMap((n) => {

@@ -75,7 +75,7 @@ import { DagBuilder } from "#compiler/ir/builder.ts"
 import type { CellSide } from "#compiler/ir/cells.ts"
 import { type CopyHops, copyHopsOf } from "#compiler/ir/copies.ts"
 import { mergeDags } from "#compiler/ir/dag.ts"
-import { descText, type ExprDesc, mapExprChildren, type QueryDesc } from "#compiler/ir/desc.ts"
+import { type ExprDesc, mapExprChildren, type QueryDesc } from "#compiler/ir/desc.ts"
 import type { ExistenceConstraint } from "#compiler/ir/evidence.ts"
 import {
 	type ExprSpec,
@@ -149,6 +149,7 @@ import {
 	type RuleDischarge,
 	type RuleHolder,
 	type TargetKey,
+	termGuards,
 	uniqueOrder
 } from "#compiler/laws/model/plan.ts"
 import { rowColumn, wideRow } from "#compiler/laws/model/rows.ts"
@@ -1131,16 +1132,16 @@ class ColumnLowering {
 		switch (plan.kind) {
 			case "constant":
 				return { kind: "total", term: this.#ext.typed(plan.value, plan.field.type) }
-			case "term": {
-				const own = guardedTerm(plan.term, plan.term.column.type)
+			case "term":
 				return generatedColumnValue(
-					[
-						...plan.selection.conjuncts.map((c) => this.#guard(row, c.predicate, c.text, loc)),
-						...own.guard.map((g) => this.#guard(row, g, unwrap(descText(g)), loc))
-					],
-					unwrap(lowerTerm(own.term, this.#env(row, loc, new Map()))).expr
+					termGuards(plan).map((c) => this.#guard(row, c.predicate, c.text, loc)),
+					unwrap(
+						lowerTerm(
+							guardedTerm(plan.term, plan.term.column.type).term,
+							this.#env(row, loc, new Map())
+						)
+					).expr
 				)
-			}
 			case "indexPred": {
 				const index = this.#identifier(plan.index)
 				const own = guardedTerm({ kind: "pred", field: index }, plan.field.type)
