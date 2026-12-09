@@ -1,6 +1,6 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { codeColumn } from "#compiler/core/decoder.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
@@ -13,7 +13,9 @@ import {
 	type FieldDesc,
 	type LiteralDesc,
 	type Located,
-	type Refs
+	mapExpr,
+	type Refs,
+	type SourceDesc
 } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import { Roster, type RosterHandles } from "#compiler/ir/scalar.ts"
@@ -33,6 +35,7 @@ import { describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
 import {
+	builderLoc,
 	type HeadingTyping,
 	isParam,
 	malformed,
@@ -363,197 +366,86 @@ export const derivedRowScalars = (
 	rowOf(heading, (name, typing) => termOver({ kind: "field", field: name }, undefined, typing))
 
 /**
- * The ExprDesc a check's callback returned, refusing anything but a predicate and any input a row check cannot have:
- * a parameter, a query variable, a parent column, a domain's VALUE or a relational negation. Its builders checked
- * every node where they made it (scalar/compute/term.ts), so what remains is read as it is, its references closed
- * (rowExpr), never decoded again.
+ * The ExprDesc a check's callback returned, refusing anything but a predicate and any input a row check cannot have
+ * (foreignInput, rowOnlyRefusal). Its builders checked every node where they made it (scalar/compute/term.ts), so what
+ * remains, fields and literals under the scalar catalogue's nodes, is read as it is, its references closed and frozen
+ * (`closedRow`), never decoded again.
  */
 export const checkPredicate = (built: unknown, label: string): ExprDesc => {
 	const expr = heldPredicate(built)
 	if (expr === undefined) {
 		throw malformed(label, "a predicate built from the row's comparisons, or a boolean term")
 	}
-	const closed = rowExpr(expr)
-	if (closed instanceof ForeignInput) {
-		throw closed.refuse(label)
+	const found = foreignInput(expr)
+	if (found !== undefined) {
+		throw rowOnlyRefusal(
+			found,
+			builderLoc(label, []),
+			(what) => `a predicate over the row's own fields only, not ${what}`
+		)
 	}
-	return closed
+	return closedRow(expr)
 }
-
-/** An input a row check cannot have, by the refusal checkPredicate states of it at a check's label. */
-class ForeignInput {
-	readonly refuse: (label: string) => CompileError
-
-	constructor(refuse: (label: string) => CompileError) {
-		this.refuse = refuse
-	}
-}
-
-/** An input a row check cannot have, named `what`. */
-const foreign = (what: string): ForeignInput =>
-	new ForeignInput((label) =>
-		malformed(label, `a predicate over the row's own fields only, not ${what}`)
-	)
-
-/** A parameter, which a schema predicate never reads: a rule the types name too. */
-const parameterInput = new ForeignInput((label) =>
-	builderRefusal(label, "a schema predicate reads no parameter")
-)
 
 /**
- * A row predicate's open expression as a Description's: a field or a literal as its builder made it, frozen, and every
- * other node rebuilt over its operands', so the expression's references are closed; or the first input a row check
- * cannot have, found in foreignInput's order.
+ * A row predicate's open expression foreignInput finds reads nothing beside its row, as a Description's: a field or a
+ * literal as its builder made it, frozen, and every other node rebuilt over its operands', so its references are
+ * closed. foreignInput refuses every other leaf and every source, so none is met here.
  */
-const rowExpr = (expr: OpenExpr): ExprDesc | ForeignInput => {
-	switch (expr.kind) {
-		case "field":
-		case "literal":
-			return Object.freeze(expr)
-		case "var":
-			return foreign("a query variable")
-		case "param":
-			return parameterInput
-		case "parent":
-			return foreign("a parent column")
-		case "value":
-			return foreign("a domain's value")
-		case "absent":
-			return foreign("a relational negation")
-		case "exists":
-			return foreign("a relational existence")
-		case "call":
-			return foreign("a declared function's call, which PostgreSQL alone evaluates")
-		case "compute": {
-			const args = rowExprs(expr.args)
-			return args instanceof ForeignInput ? args : Object.freeze({ ...expr, args })
-		}
-		case "variant": {
-			const args = rowExprs(expr.args)
-			return args instanceof ForeignInput ? args : Object.freeze({ ...expr, args })
-		}
-		case "cast":
-		case "guarded":
-		case "base":
-		case "retype":
-		case "not":
-		case "in": {
-			const arg = rowExpr(expr.arg)
-			return arg instanceof ForeignInput ? arg : Object.freeze({ ...expr, arg })
-		}
-		case "cond": {
-			const pred = rowExpr(expr.pred)
-			if (pred instanceof ForeignInput) {
-				return pred
-			}
-			const onTrue = rowExpr(expr.onTrue)
-			if (onTrue instanceof ForeignInput) {
-				return onTrue
-			}
-			const onFalse = rowExpr(expr.onFalse)
-			return onFalse instanceof ForeignInput
-				? onFalse
-				: Object.freeze({ ...expr, pred, onTrue, onFalse })
-		}
-		case "when": {
-			const subject = rowExpr(expr.subject)
-			if (subject instanceof ForeignInput) {
-				return subject
-			}
-			const proved = rowExpr(expr.proved)
-			if (proved instanceof ForeignInput) {
-				return proved
-			}
-			const otherwise = rowExpr(expr.otherwise)
-			return otherwise instanceof ForeignInput
-				? otherwise
-				: Object.freeze({ ...expr, subject, proved, otherwise })
-		}
-		case "compare":
-		case "allen": {
-			const left = rowExpr(expr.left)
-			if (left instanceof ForeignInput) {
-				return left
-			}
-			const right = rowExpr(expr.right)
-			return right instanceof ForeignInput ? right : Object.freeze({ ...expr, left, right })
-		}
-		case "between": {
-			const arg = rowExpr(expr.arg)
-			if (arg instanceof ForeignInput) {
-				return arg
-			}
-			const low = rowExpr(expr.low)
-			if (low instanceof ForeignInput) {
-				return low
-			}
-			const high = rowExpr(expr.high)
-			return high instanceof ForeignInput ? high : Object.freeze({ ...expr, arg, low, high })
-		}
-		case "pointIn": {
-			const point = rowExpr(expr.point)
-			if (point instanceof ForeignInput) {
-				return point
-			}
-			const range = rowExpr(expr.range)
-			return range instanceof ForeignInput ? range : Object.freeze({ ...expr, point, range })
-		}
-		case "and":
-		case "or":
-		case "closedAt":
-		case "closedHas": {
-			const args = rowExprsNonEmpty(expr.args)
-			return args instanceof ForeignInput ? args : Object.freeze({ ...expr, args })
-		}
-		case "closedRow": {
-			const args = rowExprs(expr.args)
-			return args instanceof ForeignInput ? args : Object.freeze({ ...expr, args })
-		}
-	}
-}
+const closedRow = (expr: OpenExpr): ExprDesc =>
+	Object.freeze(
+		mapExpr(expr, {
+			leaf: (leaf): ExprDesc =>
+				leaf.kind === "field" || leaf.kind === "literal"
+					? Object.freeze(leaf)
+					: defect("foreignInput refuses every leaf of a row predicate but a field and a literal"),
+			term: closedRow,
+			source: (): SourceDesc =>
+				defect("foreignInput refuses every relational source of a row predicate")
+		})
+	)
 
-/** Each of `exprs` as rowExpr reads it, in order, frozen, or the first foreign input among them. */
-const rowExprs = (exprs: ReadonlyArray<OpenExpr>): ReadonlyArray<ExprDesc> | ForeignInput => {
-	const out: Array<ExprDesc> = []
-	for (const e of exprs) {
-		const closed = rowExpr(e)
-		if (closed instanceof ForeignInput) {
-			return closed
-		}
-		out.push(closed)
-	}
-	return Object.freeze(out)
-}
+/**
+ * What a node of a schema predicate reads beside its row, by itself: a parameter, a rule the types name too, or an
+ * input of another kind, named.
+ */
+export type RowForeign =
+	| { readonly kind: "parameter" }
+	| { readonly kind: "foreign"; readonly what: string }
 
-/** rowExprs over a nonempty list, still nonempty. */
-const rowExprsNonEmpty = (
-	exprs: NonEmptyReadonlyArray<OpenExpr>
-): NonEmptyReadonlyArray<ExprDesc> | ForeignInput => {
-	const [head, ...tail] = exprs
-	const first = rowExpr(head)
-	if (first instanceof ForeignInput) {
-		return first
+/** An input of another kind than a parameter, named `what`. */
+const foreignRead = (what: string): RowForeign => Object.freeze({ kind: "foreign", what })
+
+/**
+ * The refusal of a schema predicate at `loc` that reads `found` beside its row, one class for each kind whichever door
+ * met it, the builder's or a Description's: a parameter Refused, as the types refuse it, and any other input
+ * MalformedDescription, `stated` saying what the predicate is over.
+ */
+export const rowOnlyRefusal = (
+	found: RowForeign,
+	loc: SourceLoc,
+	stated: (what: string) => string
+): CompileError => {
+	switch (found.kind) {
+		case "parameter":
+			return ruleRefused(loc, "a schema predicate reads no parameter")
+		case "foreign":
+			return malformedDescription(loc, stated(found.what))
 	}
-	const rest = rowExprs(tail)
-	if (rest instanceof ForeignInput) {
-		return rest
-	}
-	const out: NonEmptyReadonlyArray<ExprDesc> = [first, ...rest]
-	return Object.freeze(out)
 }
 
 /**
  * What each kind of node reads beyond a row check's row, by itself: a query variable, a parameter, a parent column, a
  * domain's value or a relational negation; any other kind reads nothing beyond the row but through its children.
  */
-const rowForeign: { readonly [K in ExprDesc["kind"]]: string | undefined } = {
-	var: "a query variable",
-	param: "a parameter",
-	parent: "a parent column",
-	value: "a domain's value",
-	absent: "a relational negation",
-	exists: "a relational existence",
-	call: "a declared function's call, which PostgreSQL alone evaluates",
+const rowForeign: { readonly [K in ExprDesc["kind"]]: RowForeign | undefined } = {
+	var: foreignRead("a query variable"),
+	param: Object.freeze({ kind: "parameter" }),
+	parent: foreignRead("a parent column"),
+	value: foreignRead("a domain's value"),
+	absent: foreignRead("a relational negation"),
+	exists: foreignRead("a relational existence"),
+	call: foreignRead("a declared function's call, which PostgreSQL alone evaluates"),
 	field: undefined,
 	literal: undefined,
 	compute: undefined,
@@ -578,9 +470,9 @@ const rowForeign: { readonly [K in ExprDesc["kind"]]: string | undefined } = {
 }
 
 /** The first input `expr` reads beyond a row check's row (rowForeign), in description order, if any. */
-export const foreignInput = <R extends Refs>(expr: ExprDesc<Located, R>): string | undefined =>
+export const foreignInput = <R extends Refs>(expr: ExprDesc<Located, R>): RowForeign | undefined =>
 	rowForeign[expr.kind] ??
-	exprChildren(expr).reduce<string | undefined>(
+	exprChildren(expr).reduce<RowForeign | undefined>(
 		(found, c) => found ?? foreignInput(c.term),
 		undefined
 	)

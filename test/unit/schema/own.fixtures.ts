@@ -456,7 +456,7 @@ export const answers: {
 	"a key over a closed relation": "MalformedDescription",
 	"a closed relation made mutable": "MalformedDescription",
 	"a check over a closed relation": "MalformedDescription",
-	"a check reading a parameter": "MalformedDescription",
+	"a check reading a parameter": { refused: "a schema predicate reads no parameter" },
 	"a check over its own row": "owned",
 	"a family counted by no field of its owner": "MalformedDescription",
 	"a family over no relation": {

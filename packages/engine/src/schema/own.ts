@@ -123,7 +123,7 @@ import {
 import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { type KeyLayout, keyLayout } from "#compiler/schema/representability.ts"
 import { headTypes, ownersOf, type UnitOwner } from "#compiler/schema/scope.ts"
-import { foreignInput } from "#compiler/schema/terms.ts"
+import { foreignInput, rowOnlyRefusal } from "#compiler/schema/terms.ts"
 import { attachesHeading, inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
 
@@ -1384,7 +1384,13 @@ const requireRowOnly = (
 ): void => {
 	const foreign = foreignInput(d.predicate)
 	if (foreign !== undefined) {
-		refuse("MalformedDescription", s.desc.loc, `check ${d.name} over its row only, not ${foreign}`)
+		refuseWith(
+			rowOnlyRefusal(
+				foreign,
+				s.desc.loc,
+				(what) => `check ${d.name} over its row only, not ${what}`
+			).reason
+		)
 	}
 }
 
@@ -1982,10 +1988,13 @@ class Owner {
 		for (const conjunct of side.selection.conjuncts) {
 			const foreign = foreignInput(conjunct)
 			if (foreign !== undefined) {
-				refuse(
-					"MalformedDescription",
-					s.desc.loc,
-					`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${foreign}`
+				refuseWith(
+					rowOnlyRefusal(
+						foreign,
+						s.desc.loc,
+						(what) =>
+							`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${what}`
+					).reason
 				)
 			}
 			for (const f of fieldRefs(conjunct, new Set())) {
@@ -2027,10 +2036,13 @@ class Owner {
 		for (const conjunct of side.selection.conjuncts) {
 			const foreign = foreignInput(conjunct)
 			if (foreign !== undefined) {
-				refuse(
-					"MalformedDescription",
-					s.desc.loc,
-					`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${foreign}`
+				refuseWith(
+					rowOnlyRefusal(
+						foreign,
+						s.desc.loc,
+						(what) =>
+							`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${what}`
+					).reason
 				)
 			}
 			this.#requireFields(entry, [...fieldRefs(conjunct, new Set())], s)
