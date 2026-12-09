@@ -57,6 +57,8 @@ Only `packages/engine/src/laws/model/uniques.ts` was attached in this call (the 
 
 > **Verdict: REJECTED**. Each ResolvedTerm carries exactly one `column: LawField` (analysis/theory/laws.ts:308), so a compared term never reads several fields. Guards are selection conjuncts over the relation's own fields, and fieldReads dedupes reads (ir/expr.ts:1271), so readsOf (laws/model/uniques.ts:265) is correct for everything that reaches it. At `packages/engine/src/laws/model/uniques.ts:160`.
 
+> **Status:** wrong — each ResolvedTerm carries one `column: LawField` (analysis/theory/laws.ts ResolvedTerm), so a compared term reads one field, and a guard is a selection conjunct over its relation's own fields whose reads fieldReads dedupes (ir/expr.ts), so readsOf (laws/model/uniques.ts) holds every field a guard or term reads, once.
+
 3. **Defect**: `projected` discards `c.reach` whenever `c.within` is empty and tags the result as `{ kind: "key", equal: c.equal }`, making an unguarded `UNIQUE` over law columns indistinguishable from a plain-field `UNIQUE (equal)`. `projected` is only called when `plainFields(o.columns)` returned `undefined` (at least one column is a law column)—for instance, a `UNIQUE` over `(const_col, a)` or `(pred(a))` or `(copy_a)` with empty `guard`. Promoting it to `kind: "key"` erases both cases:
    - Where `c.reach` was `{ kind: "fields" }` (e.g., `UNIQUE (pred_a)` or `UNIQUE (const_col, a)`), PostgreSQL's index does **not** cover `WHERE a = $1` (violating the invariant that a keyed read is covered by an index) and does not match `ON CONFLICT (a)`.
    - Where `c.reach` was `{ kind: "index" }` (an unguarded column copy `UNIQUE (copy_a)`), `projected` throws away the exact `HeldColumn` mapping needed to probe via `copy_a`'s index.
