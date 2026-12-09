@@ -73,8 +73,6 @@ import {
 	type Carrier,
 	type DomainInfo,
 	type PlainType,
-	type RegexCheck,
-	type RegexRef,
 	type ScalarType,
 	type TextInfo,
 	type VariantInfo,
@@ -508,60 +506,6 @@ export type TextAnalysis =
 
 /** The compile's text analysis. */
 type Analyzed = Extract<TextAnalysis, { readonly kind: "analyzed" }>
-
-/** A mapping of a text's values whose image a derived language holds: collapse, or a character map's (CharMap). */
-type Derivation = "collapse" | CharMap
-
-/**
- * The one place typing state attaches to a text's own language, by its enforcement (ir/scalar.ts RegexRef `check`),
- * the value the text analysis proved of its patterns, which every type of the language holds however often a type of it
- * is made (a schema's every compile makes its fields' types again, each reading its descriptor's language): the
- * language of each mapping of its values (Derivation), analyzed where a typing first meets it and read from it after.
- * The text analysis is one function of its patterns (text/refinement.ts analyzeText), whatever table a compile reads
- * them from, so every typing of a collapse or an image over a text of the language reads one analysis of its derived
- * patterns, where each typed them again, a minimal automaton each. A derived language is its patterns, each the first
- * source of a pattern's image the text analysis admits, whose language the analysis proves within each byte bound it
- * is typed in (Typing textWithin). A WeakMap holds nothing alive and is never enumerated: it is the language's state.
- */
-const derivedLanguages = new WeakMap<RegexCheck, Map<Derivation, Patterns>>()
-
-/**
- * The derived languages of the two texts of no own language (ir/scalar.ts TextInfo): any text, and a pattern's, each a
- * value of this module's, so its state is too.
- */
-const constantLanguages: {
-	readonly [T in Exclude<TextInfo, RegexRef>]: Map<Derivation, Patterns>
-} = { wildcard: new Map(), pattern: new Map() }
-
-/** The derived languages a text's language holds (derivedLanguages, constantLanguages). */
-const derivationsOf = (text: TextInfo): Map<Derivation, Patterns> => {
-	if (typeof text !== "object") {
-		return constantLanguages[text]
-	}
-	const known = derivedLanguages.get(text.check)
-	if (known !== undefined) {
-		return known
-	}
-	const made = new Map<Derivation, Patterns>()
-	derivedLanguages.set(text.check, made)
-	return made
-}
-
-/** The language `derive` makes of `text`'s by `derivation`: the one its language holds, made where it is first read. */
-const derivedLanguage = (
-	text: TextInfo,
-	derivation: Derivation,
-	derive: () => Patterns
-): Patterns => {
-	const derived = derivationsOf(text)
-	const known = derived.get(derivation)
-	if (known !== undefined) {
-		return known
-	}
-	const made = derive()
-	derived.set(derivation, made)
-	return made
-}
 
 /**
  * What a site proves of every value of one of its leaves beyond the leaf's type, a fact of every row its source
@@ -3220,7 +3164,7 @@ class Typing<R extends Refs> {
 	translatedType(text: TextInfo, map: CharMap, analysis: Analyzed, at: SourceLoc): ScalarType {
 		const bounds = textInfoBounds(text)
 		return this.textWithin(
-			derivedLanguage(text, map, () => this.image(text, map, analysis)),
+			this.image(text, map, analysis),
 			bounds === undefined
 				? undefined
 				: imageBytes(textPatterns(text), map, bounds, analysis.patterns),
@@ -3273,16 +3217,15 @@ class Typing<R extends Refs> {
 	collapseType(text: TextInfo, analysis: Analyzed, at: SourceLoc): ScalarType {
 		const bounds = textInfoBounds(text)
 		return this.textWithin(
-			derivedLanguage(text, "collapse", () =>
-				imagePatterns(textPatterns(text), (pattern) =>
-					collapseSources(pattern, bounds?.length, analysis.patterns)
-				)(analysis)
-			),
+			imagePatterns(textPatterns(text), (pattern) =>
+				collapseSources(pattern, bounds?.length, analysis.patterns)
+			)(analysis),
 			bounds?.bytes,
 			analysis.patterns.language,
 			at
 		)
 	}
+
 
 	/**
 	 * Text.parseFloat8(x): the double x's decimal text names, IEEE 754-2019's conversion from decimal character
