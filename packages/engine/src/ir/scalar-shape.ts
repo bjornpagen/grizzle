@@ -89,6 +89,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,
@@ -97,6 +98,7 @@ import {
 	numericMinScale,
 	numericOwnBound
 } from "#compiler/scalar/values/fault.ts"
+import { Money } from "#compiler/scalar/values/money.ts"
 import { type Cidr, type Inet, isCidrText, isInetText } from "#compiler/scalar/values/net.ts"
 
 /**
@@ -653,23 +655,57 @@ export const sha256TextShape: S.Shape<string> = S.refine(
 	"a SHA-256 digest's one text, \\x and 64 hex digits"
 )
 
+/**
+ * An exact decimal, a Description's and the IR's: a Numeric or a DecimalText as itself, and any other value carrying the
+ * decimal tag parsed from its payload, which must be exactly a decimal's one text, into a DecimalText. A payload is
+ * never trimmed: "1.50" is no decimal's payload and is refused, never read as 1.5, so a decoded decimal spells exactly
+ * the payload written, its scale included.
+ */
+export const decimalValueShape: S.Shape<DecimalValue> = S.canonicalParsed<DecimalValue>(
+	{
+		tag: decimalTag,
+		owns: (value): value is DecimalValue =>
+			value instanceof Numeric || value instanceof DecimalText,
+		parse: (payload) => DecimalText.parse(payload)
+	},
+	"an exact decimal (canonical tag d)"
+)
+
+/**
+ * A money amount, a Description's and the IR's: a Money or a MoneyText as itself, and any other value carrying the money
+ * tag parsed from its payload into a MoneyText.
+ */
+export const moneyValueShape: S.Shape<MoneyValue> = S.canonicalParsed<MoneyValue>(
+	{
+		tag: moneyTag,
+		owns: (value): value is MoneyValue => value instanceof Money || value instanceof MoneyText,
+		parse: (payload) => MoneyText.parse(payload)
+	},
+	"a money amount in minor units (canonical tag m)"
+)
+
+/**
+ * A vector, a Description's and the IR's: a VectorText as itself, and any other value carrying the vector tag parsed
+ * from its payload into a VectorText.
+ */
+export const vectorValueShape: S.Shape<VectorText> = S.canonicalParsed<VectorText>(
+	{
+		tag: vectorTag,
+		owns: (value): value is VectorText => value instanceof VectorText,
+		parse: (payload) => VectorText.parse(payload)
+	},
+	"a vector of binary32 components (canonical tag v)"
+)
+
 export const literalShape: S.Shape<TypedLiteral> = S.tagged<TypedLiteral>()("kind", {
 	int: S.struct({ value: S.bigint }),
 	numeric: S.struct({
-		value: S.canonicalParsed<DecimalValue>(
-			decimalTag,
-			(payload) => DecimalText.parse(payload),
-			"an exact decimal (canonical tag d)"
-		)
+		value: decimalValueShape
 	}),
 	float: S.struct({ value: S.canonicalFloat }),
 	floatSpecial: S.struct({ value: S.literalsShape(floatSpecialNames) }),
 	money: S.struct({
-		value: S.canonicalParsed<MoneyValue>(
-			moneyTag,
-			(payload) => MoneyText.parse(payload),
-			"a money amount in minor units (canonical tag m)"
-		)
+		value: moneyValueShape
 	}),
 	bool: S.struct({ value: S.boolean }),
 	text: S.struct({ value: S.string }),
@@ -682,11 +718,7 @@ export const literalShape: S.Shape<TypedLiteral> = S.tagged<TypedLiteral>()("kin
 	handles: S.struct({ handles: S.array(S.nonEmptyString) }),
 	range: S.struct({ start: S.bigint, end: S.bigint }),
 	vector: S.struct({
-		value: S.canonicalParsed(
-			vectorTag,
-			(payload) => VectorText.parse(payload),
-			"a vector of binary32 components (canonical tag v)"
-		)
+		value: vectorValueShape
 	}),
 	pattern: S.struct({ value: patternValueShape })
 })

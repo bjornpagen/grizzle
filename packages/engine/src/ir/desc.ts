@@ -14,7 +14,6 @@ import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import {
-	type Canonicalizable,
 	encode,
 	encodeOver,
 	everyProperty,
@@ -42,20 +41,23 @@ import { deepFreeze, isList, isPlainRecord, isRecord, mapRecord } from "#compile
 import { type CanonicalSet, tupleKeyedSet } from "#compiler/core/set.ts"
 import { isValidText } from "#compiler/core/text.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
-import { isMoneyPayload, isVectorPayload, moneyTag, vectorTag } from "#compiler/ir/carriers.ts"
+import type { MoneyValue, VectorText } from "#compiler/ir/carriers.ts"
 import type { ClockBinding } from "#compiler/ir/clock.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
-import { decimalTag, isDecimalPayload } from "#compiler/ir/decimal.ts"
+import type { DecimalValue } from "#compiler/ir/decimal.ts"
 import { isInstantDesc } from "#compiler/ir/instant.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { type Fact, factNames, factsSorted } from "#compiler/ir/proof.ts"
 import { armArgument, type DeltaSide, seriesArguments, type TextSplit } from "#compiler/ir/rel.ts"
 import {
 	calendarDateShape,
+	decimalValueShape,
+	moneyValueShape,
 	patternValueShape,
 	patternsShape,
 	sha256TextShape,
-	textLanguageShape
+	textLanguageShape,
+	vectorValueShape
 } from "#compiler/ir/scalar-shape.ts"
 import {
 	type ExactValueCarrier,
@@ -95,7 +97,9 @@ export type LiteralDesc =
 	| number
 	| boolean
 	| bigint
-	| Canonicalizable
+	| DecimalValue
+	| MoneyValue
+	| VectorText
 	| {
 			readonly range: {
 				readonly start: number | bigint | CalendarDate
@@ -3165,32 +3169,14 @@ const loc = { loc: S.sourceLoc } as const
 /** A range literal's endpoint: an integer's or a bigint's, or a date's text. */
 const rangeEndpointShape = S.unionShape(S.integer, S.bigint, calendarDateShape)
 
-const decimalShape = S.canonicalTagged(
-	decimalTag,
-	isDecimalPayload,
-	"an exact decimal (canonical tag d)"
-)
-
-const moneyShape = S.canonicalTagged(
-	moneyTag,
-	isMoneyPayload,
-	"a Money in minor units (canonical tag m)"
-)
-
-const vectorShape = S.canonicalTagged(
-	vectorTag,
-	isVectorPayload,
-	"a Vector of binary32 components (canonical tag v)"
-)
-
 export const literalDescShape: S.Shape<LiteralDesc> = S.unionShape(
 	S.string,
 	S.finiteNumber,
 	S.boolean,
 	S.bigint,
-	decimalShape,
-	moneyShape,
-	vectorShape,
+	decimalValueShape,
+	moneyValueShape,
+	vectorValueShape,
 	S.struct({ range: S.struct({ start: rangeEndpointShape, end: rangeEndpointShape }) }),
 	S.struct({ float: S.literalsShape(floatSpecialNames) }),
 	S.struct({ handles: S.uniqueStrings("a set's handles", S.nonEmptyString) }),

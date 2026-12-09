@@ -1,13 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
-import {
-	type Canonicalizable,
-	isCanonicalizable,
-	type Path,
-	Refusal,
-	taggedValueOf
-} from "#compiler/core/canonical.ts"
+import { type Path, Refusal, taggedValueOf } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { isCapturedStack, parseSourceLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -1280,47 +1274,35 @@ export const ref = <A>(expected: string, shape: () => Shape<A>): Shape<A> =>
 	})
 
 /**
- * A value implementing the canonical protocol with the given tag, parsed from its payload into the carrier `parse`
- * makes of a payload its grammar admits: the IR holds its literals parsed, whichever reviver its decode was given. A
- * carrier spells its payload from the fields that payload parses back to (ir/carriers.ts), so a value already of the
- * carrier's class decodes to itself, and any other value carrying the payload, such as scalar/values' Money, decodes
- * to the carrier.
+ * The carrier of one canonical tag's values in a decoded value: the values grizzle minted, which it holds as they are,
+ * and the carrier it parses any other value's payload into. `owns` reads a brand only grizzle's constructors install
+ * (a private field, as Numeric's and Money's `instanceof`), so a caller's object, a proxy or one built on a carrier's
+ * prototype among them, is never owned and runs no code there. `parse` admits a payload exactly as it is written: a
+ * payload it would spell otherwise, a decimal's trailing zero among them, is no payload of its, never rewritten.
  */
-export const canonicalParsed = <A>(
-	tag: string,
-	parse: (payload: string) => A | undefined,
-	expected: string
-): Shape<A> =>
+export interface CanonicalCarrier<A> {
+	readonly tag: string
+	readonly owns: (value: unknown) => value is A
+	readonly parse: (payload: string) => A | undefined
+}
+
+/**
+ * A value implementing the canonical protocol with its carrier's tag, decoded into a value the IR owns: one the carrier
+ * owns as itself, and any other from its payload, read once, into the carrier `parse` makes of it, so the IR holds its
+ * literals parsed, whichever reviver its decode was given, and never a caller's object. A carrier spells its payload
+ * from the fields that payload parses to (ir/carriers.ts), so the decoded value spells exactly the payload written.
+ */
+export const canonicalParsed = <A>(carrier: CanonicalCarrier<A>, expected: string): Shape<A> =>
 	leaf(expected, (value, path) => {
+		if (carrier.owns(value)) {
+			return value
+		}
 		const encoded = readAt(path, () => taggedValueOf(value))
 		if (encoded === undefined) {
 			return refuseAtPath(path, `${expected}, not ${describe(value, path)}`)
 		}
 		return (
-			(encoded.tag === tag ? parse(encoded.payload) : undefined) ?? refuseAtPath(path, expected)
+			(encoded.tag === carrier.tag ? carrier.parse(encoded.payload) : undefined) ??
+			refuseAtPath(path, expected)
 		)
-	})
-
-/** A value implementing the canonical protocol with the given tag, kept as is (it is already an owned value). */
-export const canonicalTagged = (
-	tag: string,
-	check: (payload: string) => boolean,
-	expected: string
-): Shape<Canonicalizable> =>
-	leaf(expected, (value, path) => {
-		const encoded = readAt(path, () => taggedValueOf(value))
-		const canonical = readAt(
-			path,
-			():
-				| { readonly kind: "canonical"; readonly value: Canonicalizable }
-				| { readonly kind: "other" } =>
-				isCanonicalizable(value) ? { kind: "canonical", value } : { kind: "other" }
-		)
-		if (encoded === undefined || canonical.kind === "other") {
-			return refuseAtPath(path, `${expected}, not ${describe(value, path)}`)
-		}
-		if (encoded.tag !== tag || !check(encoded.payload)) {
-			return refuseAtPath(path, expected)
-		}
-		return canonical.value
 	})

@@ -38,10 +38,13 @@ import {
 } from "@bjornpagen/testing/gen"
 import { type CorruptedFeature, corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option, pipe, String as Str } from "effect"
+import { type Canonicalizable, canonicalTag } from "#compiler/core/canonical.ts"
+import { DecimalText } from "#compiler/ir/decimal.ts"
 import { decodeDesc, descText, descToJson } from "#compiler/ir/desc.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { predicateExpr } from "#compiler/scalar/compute/term.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { refusalLoc, succeeded } from "#test/support/assert.ts"
 import { descFromJson } from "#test/support/describe.ts"
@@ -630,6 +633,120 @@ export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEsc
 					original: `const escapeString = (value: string): string => (value.startsWith("~") ? \`~\${value}\` : value)`,
 					replacement: "const escapeString = (value: string): string => value",
 					why: "A string's leading tilde is written as is, not doubled; the literals property fails."
+				}
+			]
+		}
+	)
+
+/** A decimal written into a Description: its text, held by a Numeric or by a caller's object of the canonical protocol. */
+interface WrittenDecimal {
+	readonly text: string
+	readonly by: "a Numeric" | "a caller's object"
+}
+
+/** A decimal's texts: one texts, and texts with a trailing fractional zero, which write a scale past the value's least. */
+const writtenDecimalTexts = [
+	"0",
+	"0.00",
+	"1.5",
+	"1.50",
+	"-2.250",
+	"10",
+	"0.05",
+	"12.340",
+	"NaN"
+] as const
+
+/** Every written decimal: each text by each holder. */
+const writtenDecimals = Arr.flatMap(
+	writtenDecimalTexts,
+	(text): readonly [WrittenDecimal, WrittenDecimal] => [
+		{ text, by: "a Numeric" },
+		{ text, by: "a caller's object" }
+	]
+)
+
+/** The value a written decimal is: a Numeric of its text, or a caller's object whose payload is the text as written. */
+const heldDecimal = (w: WrittenDecimal): Canonicalizable =>
+	w.by === "a Numeric"
+		? Numeric.of(w.text)
+		: { [canonicalTag]: () => ({ tag: "d", payload: w.text }) }
+
+/** The fractional digits a decimal's payload writes: its scale as written. */
+const writtenScale = (payload: string): number =>
+	pipe(payload, Str.split("."), Arr.get(1), Option.match({ onNone: () => 0, onSome: Str.length }))
+
+type ScaleFeature =
+	| "a Numeric kept as itself"
+	| "a caller's one text parsed at its scale"
+	| "a caller's trailing zero refused"
+
+/**
+ * Descriptions decodes a decimal into a value grizzle owns, at exactly the scale its payload writes: a Numeric as
+ * itself, a caller's object parsed from its payload into a DecimalText spelling that payload, never the caller's object
+ * itself, and a payload with a trailing fractional zero, a scale past the value's one text, refused, never read at
+ * another scale.
+ */
+export const descriptionsDecodesADecimalIntoAnOwnedValueAtExactlyTheScaleItsPayloadWrites =
+	property.exhaust(
+		finite((source) => source.draw(element(writtenDecimals))),
+		{
+			needs: {},
+			situations: [
+				"a Numeric kept as itself",
+				"a caller's one text parsed at its scale",
+				"a caller's trailing zero refused"
+			] satisfies ReadonlyArray<Reached<ScaleFeature>>,
+			check: (_, c: Case<ScaleFeature>) => (w) =>
+				Effect.sync(() => {
+					const held = heldDecimal(w)
+					const written = held[canonicalTag]().payload
+					const decoded = decodeDesc("expr", {
+						kind: "in",
+						arg: { kind: "var", var: "v" },
+						values: [held]
+					})
+					if (w.by === "a caller's object" && Numeric.of(w.text).text !== written) {
+						c.note("a caller's trailing zero refused")
+						assert.equal(decoded.ok, false, `${written} decoded`)
+						return
+					}
+					const owned = succeeded(decoded)
+					assert.equal(owned.kind, "in")
+					const value = owned.kind === "in" ? owned.values[0] : undefined
+					assert.ok(value instanceof Numeric || value instanceof DecimalText, "an owned decimal")
+					assert.equal(value[canonicalTag]().payload, written)
+					if (value.parts.kind === "finite") {
+						assert.equal(value.parts.minScale, writtenScale(written))
+					}
+					if (w.by === "a Numeric") {
+						c.note("a Numeric kept as itself")
+						assert.equal<unknown>(value, held)
+					} else {
+						c.note("a caller's one text parsed at its scale")
+						assert.notEqual<unknown>(value, held)
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a decimal's payload as written: its one text kept at its scale, any other refused"
+			},
+			box: "every written decimal of writtenDecimalTexts, by a Numeric and by a caller's object",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/ir/scalar-shape.ts",
+					original: "\t\tparse: (payload) => DecimalText.parse(payload)",
+					replacement:
+						'\t\tparse: (payload) => DecimalText.parse(payload.includes(".") ? payload.replace(/\\.?0+$/, "") : payload)',
+					why: "A decimal payload's trailing fractional zeros are dropped before it is parsed, so a caller's 1.50 decodes as 1.5 at another scale; the scale property fails."
+				},
+				{
+					file: "packages/engine/src/ir/shape.ts",
+					original: "\t\tif (carrier.owns(value)) {",
+					replacement:
+						"\t\tif (carrier.owns(value) || taggedValueOf(value)?.tag === carrier.tag) {",
+					why: "A caller's object carrying the tag is kept as itself, as canonicalTagged kept it, so the IR holds a value whose method is the caller's; the scale property fails."
 				}
 			]
 		}

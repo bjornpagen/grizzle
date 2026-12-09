@@ -40,10 +40,21 @@ export class DecimalText implements Canonicalizable {
 	readonly parts: DecimalParts
 	readonly text: string
 
+	/** The brand `instanceof DecimalText` reads: installed only by the private constructor, so no caller's object holds it. */
+	readonly #minted = true
+
 	private constructor(parts: DecimalParts, text: string) {
 		this.parts = parts
 		this.text = text
 		Object.freeze(this)
+	}
+
+	/**
+	 * A DecimalText is exactly what this module made: `instanceof` reads the private brand, which no object built on
+	 * DecimalText.prototype and no proxy holds, so a forged one is never mistaken for one and runs no code of its own.
+	 */
+	static [Symbol.hasInstance](value: unknown): value is DecimalText {
+		return typeof value === "object" && value !== null && #minted in value
 	}
 
 	/**

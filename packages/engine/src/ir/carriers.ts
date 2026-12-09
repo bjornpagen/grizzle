@@ -215,9 +215,20 @@ export type MoneyValue = Canonicalizable & { readonly minorUnits: bigint }
 export class MoneyText implements Canonicalizable {
 	readonly minorUnits: bigint
 
+	/** The brand `instanceof MoneyText` reads: installed only by the private constructor, so no caller's object holds it. */
+	readonly #minted = true
+
 	private constructor(minorUnits: bigint) {
 		this.minorUnits = minorUnits
 		Object.freeze(this)
+	}
+
+	/**
+	 * A MoneyText is exactly what this module made: `instanceof` reads the private brand, which no object built on
+	 * MoneyText.prototype and no proxy holds, so a forged one is never mistaken for one and runs no code of its own.
+	 */
+	static [Symbol.hasInstance](value: unknown): value is MoneyText {
+		return typeof value === "object" && value !== null && #minted in value
 	}
 
 	/** The amount `text` spells when it is a money amount's canonical text, else undefined. */
@@ -264,9 +275,20 @@ export const isVectorPayload = (text: string): boolean => vectorComponents(text)
 export class VectorText implements Canonicalizable {
 	readonly components: ReadonlyArray<number>
 
+	/** The brand `instanceof VectorText` reads: installed only by the private constructor, so no caller's object holds it. */
+	readonly #minted = true
+
 	private constructor(components: ReadonlyArray<number>) {
 		this.components = Object.freeze(components)
 		Object.freeze(this)
+	}
+
+	/**
+	 * A VectorText is exactly what this module made: `instanceof` reads the private brand, which no object built on
+	 * VectorText.prototype and no proxy holds, so a forged one is never mistaken for one and runs no code of its own.
+	 */
+	static [Symbol.hasInstance](value: unknown): value is VectorText {
+		return typeof value === "object" && value !== null && #minted in value
 	}
 
 	/** The vector `text` spells when it is a vector's canonical text, else undefined. */
