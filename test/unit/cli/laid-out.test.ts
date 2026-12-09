@@ -20,14 +20,21 @@
  *
  * Features: a text in several parts; a line longer than the bound; a blank line across a chunk seam; a manifest whose
  * parts change in number; an imported file past the bound.
+ *
+ * A third property holds every reader of a laid-out file to its name's layout (adapter/boundary/laid-out.ts layouts,
+ * isLaidOut): a schema's manifest.json that is a directory, or its snapshot.json laid out in parts, which generate never
+ * writes, is refused by the schema's directory's reading (cli/files.ts readSchemaTree) and by the lock report
+ * (adapter/public/locks.ts migrationLocks), the report's refusal a MalformedArtifact of the file, never a failed read of
+ * a directory as a file nor a snapshot it never reads.
  */
 
 import { chunksOf, chunkUnits, joinedParts, partsOf } from "@bjornpagen/grizzle-text/chunks"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { array, codePoint, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
+import { array, codePoint, element, finite, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Path, Result, String as Str } from "effect"
+import { migrationLocks } from "#adapter/public/locks.ts"
 import {
 	commitFolder,
 	commitSnapshotFiles,
@@ -172,7 +179,9 @@ export const aTextsPartsUnderABoundAreTheReferenceCuttersEachWithinTheBoundToget
 				const entries = laidOut("04-validate.sql", text, x.bound)
 				const files = laidOutFiles(Arr.map(entries, (e) => e.entry))
 				assert.ok(files.ok, "the entries lay out a file")
-				assert.deepEqual(
+				assert.deepEqual<
+					ReadonlyArray<{ readonly name: string; readonly entries: ReadonlyArray<string> }>
+				>(
 					files.value,
 					[{ name: "04-validate.sql", entries: Arr.map(entries, (e) => e.entry) }],
 					"the entries lay out the one file, in order"
@@ -357,3 +366,76 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 			}
 		]
 	})
+
+/** A schema's snapshot file laid out otherwise than its name's layout admits. */
+type MislaidSituation = "manifest.json a directory" | "snapshot.json in parts"
+
+/** Every reader of a laid-out file holds it to its name's layout, the lock report's refusal its MalformedArtifact. */
+export const everyReaderOfALaidOutFileHoldsItToItsNamesLayout = property.exhaust(
+	finite((source) =>
+		source.draw(element<MislaidSituation>(["manifest.json a directory", "snapshot.json in parts"]))
+	),
+	{
+		box: "a schema's manifest.json a directory, and its snapshot.json in two parts",
+		needs: {},
+		situations: ["manifest.json a directory", "snapshot.json in parts"],
+		check: (_, c: Case<MislaidSituation>) => (x: MislaidSituation) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const migrations = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-mislaid-" })
+					const directory = path.join(migrations, "s")
+					yield* fs.makeDirectory(directory)
+					const artifact = x === "manifest.json a directory" ? "manifest" : "snapshot"
+					if (x === "manifest.json a directory") {
+						yield* fs.writeFileString(path.join(directory, snapshotFileName), "{}")
+						yield* fs.makeDirectory(path.join(directory, manifestFileName))
+					} else {
+						yield* fs.writeFileString(path.join(directory, "snapshot.1.json"), "{")
+						yield* fs.writeFileString(path.join(directory, "snapshot.2.json"), "}")
+						yield* fs.writeFileString(path.join(directory, manifestFileName), "{}")
+					}
+					c.note(x)
+					const tree = yield* Effect.result(
+						readSchemaTree("s", { kind: "directory", name: "s", path: directory })
+					)
+					assert.ok(
+						Result.isFailure(tree) && tree.failure.reason._tag === "TreeRefused",
+						`${x}: the schema's directory reads`
+					)
+					const locks = yield* Effect.result(migrationLocks(migrations))
+					const refused = Result.isFailure(locks)
+						? locks.failure._tag === "CompileError" &&
+							locks.failure.reason._tag === "MalformedArtifact"
+							? `MalformedArtifact of ${locks.failure.reason.artifact}`
+							: locks.failure._tag
+						: "read"
+					assert.equal(
+						refused,
+						`MalformedArtifact of ${artifact}`,
+						`${x}: the lock report refuses it as a MalformedArtifact of ${artifact}`
+					)
+				})
+			),
+		oracle: {
+			kind: "specification",
+			name: "each laid-out file's layout by its name: manifest.json whole or in parts, snapshot.json whole, each entry a file"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/boundary/laid-out.ts",
+				original: "\t\tif (!(yield* isLaidOut(directory, file, layout))) {",
+				replacement: "\t\tif (false) {",
+				why: "The lock report reads a manifest.json that is a directory as a file, and fails as a read of it, not as a malformed manifest."
+			},
+			{
+				file: "packages/grizzle/src/adapter/public/locks.ts",
+				original: "\tif (Arr.some(entries, (entry) => isEntryOf(entry, snapshotFileName))) {",
+				replacement: "\tif (yield* fs.exists(path.join(directory, snapshotFileName))) {",
+				why: "The lock report reads a snapshot.json in parts as no snapshot, and counts no replay of it."
+			}
+		]
+	}
+)

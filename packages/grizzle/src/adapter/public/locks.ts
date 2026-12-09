@@ -1,9 +1,10 @@
 import { Array as Arr, Effect, FileSystem, Path, type PlatformError } from "effect"
-import { type NotUtf8, readText } from "#adapter/boundary/files.ts"
+import type { NotUtf8 } from "#adapter/boundary/files.ts"
 import { readNamed } from "#adapter/boundary/laid-out.ts"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
+import { isEntryOf } from "#compiler/plan/migrate.ts"
 import { metaFileName, parseFolderName, replayLocks } from "#compiler/plan/migration.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/plan/serve.ts"
 
@@ -18,10 +19,9 @@ const schemaLocks = Effect.fn("schemaLocks")(function* (
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const entries = yield* fs.readDirectory(directory)
-	const snapshotPath = path.join(directory, snapshotFileName)
 	const replay: Array<number> = []
-	if (yield* fs.exists(snapshotPath)) {
-		const snapshot = yield* readText(snapshotPath)
+	if (Arr.some(entries, (entry) => isEntryOf(entry, snapshotFileName))) {
+		const snapshot = yield* readNamed(directory, snapshotFileName, "snapshot")
 		const manifest = yield* readNamed(directory, manifestFileName, "manifest")
 		const read = yield* Effect.fromResult(readSnapshot({ snapshot, manifest }))
 		replay.push(replayLocks(read.snapshot))

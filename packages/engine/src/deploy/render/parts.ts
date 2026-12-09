@@ -1,3 +1,9 @@
+import {
+	appendNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 /**
  * The layout of a generated file in parts: a migration folder's meta.json and SQL files and a snapshot's manifest.json are
  * each one text, which `grizzle generate` writes as that text whole where it is within generatedFileMaxBytes and else as
@@ -84,10 +90,16 @@ export const laidOut = (
 }
 
 /** A file of a directory as generate laid it out: its name, and its one entry, the file whole, or its parts' entries,
- * in order. */
+ * in order: never none. */
 export interface LaidOutFile {
 	readonly name: string
-	readonly entries: ReadonlyArray<string>
+	readonly entries: NonEmptyReadonlyArray<string>
+}
+
+/** A part's entry among a directory's, and its part's number (partOf). */
+interface Part {
+	readonly entry: string
+	readonly number: number
 }
 
 /**
@@ -99,23 +111,26 @@ export interface LaidOutFile {
 export const laidOutFiles = (
 	entries: ReadonlyArray<string>
 ): Result.Result<ReadonlyArray<LaidOutFile>, { readonly name: string }> => {
-	const parts = new Map<string, Array<{ readonly entry: string; readonly number: number }>>()
+	const parts = new Map<string, NonEmptyReadonlyArray<Part>>()
 	const whole = new Set<string>()
 	for (const entry of entries) {
 		const part = partOf(entry)
 		if (part === undefined) {
 			whole.add(entry)
 		} else {
-			parts.getOrInsertComputed(part.name, () => []).push({ entry, number: part.number })
+			parts.set(
+				part.name,
+				appendNonEmpty(parts.get(part.name) ?? [], { entry, number: part.number })
+			)
 		}
 	}
 	const files: Array<LaidOutFile> = [...whole].map((name) => ({ name, entries: [name] }))
 	for (const [name, of] of parts) {
-		const ordered = of.toSorted((a, b) => a.number - b.number)
+		const ordered = sortNonEmpty(of, (a, b) => a.number - b.number)
 		if (whole.has(name) || ordered.length < 2 || ordered.some((p, i) => p.number !== i + 1)) {
 			return Result.err({ name })
 		}
-		files.push({ name, entries: ordered.map((p) => p.entry) })
+		files.push({ name, entries: mapNonEmpty(ordered, (p) => p.entry) })
 	}
 	return Result.ok(files.toSorted((a, b) => compareCodePoints(a.name, b.name)))
 }

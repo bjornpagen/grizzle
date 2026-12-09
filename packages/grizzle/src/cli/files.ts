@@ -14,7 +14,7 @@ import {
 	String as Str
 } from "effect"
 import type { NotUtf8 } from "#adapter/boundary/files.ts"
-import { readLaidOut } from "#adapter/boundary/laid-out.ts"
+import { isLaidOut, layouts, readLaidOut } from "#adapter/boundary/laid-out.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import {
@@ -367,23 +367,21 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		}
 		const entries = yield* visibleEntries(fs, directory)
 		for (const file of yield* laidOutIn(schema, directory, entries)) {
-			const types = yield* Effect.forEach(file.entries, (entry) =>
-				entryType(fs, path.join(directory, entry))
-			)
-			const [entry] = file.entries
-			const [type] = types
 			if (
-				(file.name === manifestFileName ||
-					(file.name === snapshotFileName && file.entries.length === 1)) &&
-				Arr.every(types, (t) => t === "File")
+				(file.name === manifestFileName || file.name === snapshotFileName) &&
+				(yield* isLaidOut(directory, file, layouts[file.name]))
 			) {
 				const text = yield* readLaidOut(directory, file)
 				snapshotTexts.set(file.name, text)
 				continue
 			}
+			const [entry] = file.entries
 			const loginKinds = loginDirectoryKinds(file.name)
-			if (file.entries.length > 1 || entry === undefined || type !== "Directory") {
-				return yield* strayIn(schema, { kind: "strayEntry", directory, entry: entry ?? file.name })
+			if (
+				file.entries.length > 1 ||
+				(yield* entryType(fs, path.join(directory, entry))) !== "Directory"
+			) {
+				return yield* strayIn(schema, { kind: "strayEntry", directory, entry })
 			}
 			if (Arr.isReadonlyArrayNonEmpty(loginKinds)) {
 				const read = yield* readLoginFiles(schema, path.join(directory, entry), loginKinds)
