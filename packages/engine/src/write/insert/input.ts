@@ -174,8 +174,8 @@ export type WriteInput =
  * one statement's that reads it, so a member two statements read is carried. */
 export type RereadInput = Exclude<WriteInput, { readonly kind: "described" }>
 
-/** A relation parameter: the slot's facts, its columns in two parts, each in key-first order, which every statement
- * reading it declares whole (`readInput`). */
+/** A relation parameter: the slot's facts, its columns in two parts, each in key-first order, a query entry's in its
+ * facts' order (`entryInput`), which every statement reading it declares whole (`readInput`). */
 export interface RelationInput {
 	readonly kind: "relation"
 	readonly slot: ParamId
@@ -216,6 +216,18 @@ export const relationInput = (
 		family: carried.filter((c) => !states(c.field)).map((c) => c.column)
 	})
 }
+
+/** The relation input of the slot `slot` of a query entry over `relation` (frontend/compile.ts memberSlot): its facts
+ * in the entry's own fields, `stated`, which the entry's fill reads as they are stated, and `beside` them the counts and
+ * ends of `relation`'s families its insert carries at their starts, its family part. Its parts are given, never read off
+ * the target's fields by their names, as `relationInput` reads a relation's: an entry's field holds the target field its
+ * head binds, whatever the field's own name. */
+export const entryInput = (
+	slot: ParamId,
+	relation: string,
+	stated: Heading,
+	beside: Heading
+): RelationInput => Object.freeze({ kind: "relation", slot, relation, stated, family: beside })
 
 /** The relation input of the slot `slot` an outside check reads (entry/precheck.ts), named after the entry `entry` an
  * encoding refusal names: its every column, `heading`, declared and none read, since the check refuses whatever fact the

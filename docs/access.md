@@ -210,13 +210,15 @@ with the reason.
   ([The scope of a role](#the-scope-of-a-role)): a fact it states outside the units the claims bind is `outsideWorld`,
   under the entry's name, a delete's among them.
 - **An entry over a family's owner writes the owner as a write of the table does.** No row states its counts and ends,
-  and a put updates the entry's own columns in place and leaves the family as it is. Its filter may read no field its
-  family draws (a count, an end, an index, a tree's start), and no key of the table may hold one, else the role is
-  `RoleRefused` (`writeUnwritable`) with `why` `filterReadsFamily` or `keyHoldsFamily`, naming the field. A tree's
-  table is keyed by its root fields and its drawn start, so no query entry writes it. A delete through it is
-  `UnsupportedOperation` when the ChangeSet compiles: a delete of an owner that is no family's member removes its rows
-  whole with every row nested under them ([Families](schema.md#families)), which a role does only through a whole entry of the
-  owner.
+  and a put updates the entry's own columns in place and leaves the family as it is. An insert through it of a closed
+  owner takes its families' appends in its stratum as an insert of the table does, its rows carrying the owner's counts
+  and ends beside the entry's columns by their names, so an entry naming a column as one of them is
+  `UnsupportedOperation` when the ChangeSet compiles. Its filter may read no field its family draws (a count, an end, an
+  index, a tree's start), and no key of the table may hold one, else the role is `RoleRefused` (`writeUnwritable`) with
+  `why` `filterReadsFamily` or `keyHoldsFamily`, naming the field. A tree's table is keyed by its root fields and its
+  drawn start, so no query entry writes it. A delete through it is `UnsupportedOperation` when the ChangeSet compiles: a
+  delete of an owner that is no family's member removes its rows whole with every row nested under them
+  ([Families](schema.md#families)), which a role does only through a whole entry of the owner.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.

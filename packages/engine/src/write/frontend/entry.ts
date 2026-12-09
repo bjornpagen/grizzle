@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { CheckedEntry, ClaimsMembership } from "#compiler/analysis/schema.ts"
 import type { MemberRelation } from "#compiler/check/schema.ts"
 import { EntryName, ParamId } from "#compiler/core/ids.ts"
@@ -76,6 +77,20 @@ export const fillQuery = (entry: CheckedEntry, input: Heading, loc: SourceLoc): 
 		const id = `entry_${headField}`
 		heading[headField] = field.desc
 		rowBindings[headField] = varOf(id)
+		vars.push({ loc, id, origin: undefined })
+		head[field.name] = varOf(id)
+	}
+	/** Each column the source carries beside the head, an owner's count or end its insert writes (write/frontend/compile.ts
+	 * `owned`), written at its own field of T. */
+	const beside = input.filter((c) => !entry.head.has(c.name))
+	for (const c of beside) {
+		const field = defined(
+			entry.target.fields.find((f) => f.name === c.name),
+			`the field ${entry.target.name}.${c.name} an entry's source carries beside its head`
+		)
+		const id = `entry_${c.name}`
+		heading[c.name] = field.desc
+		rowBindings[c.name] = varOf(id)
 		vars.push({ loc, id, origin: undefined })
 		head[field.name] = varOf(id)
 	}

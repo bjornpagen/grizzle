@@ -41,6 +41,7 @@ import {
 } from "#compiler/runtime/write/witness.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
+import type { StatedIn } from "#compiler/write/frontend/compile.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
 
 /**
@@ -121,10 +122,17 @@ export type NestedOwner =
 	| { readonly kind: "none" }
 	| { readonly kind: "at"; readonly position: FillAt }
 
+/** A slot whose facts insert an owner, with the words they are stated in (write/frontend/compile.ts StatedIn), which
+ * the host reads them back into rows of the owner by: a query entry's head, its fields under the fields they write. */
+export interface OwnerSlot {
+	readonly slot: ParamId
+	readonly stated: StatedIn
+}
+
 /** An owner a stratum's appends may count: the slots whose facts insert it, and where the stratum's nested writes
  * stand its rows. A sequence's member is only ever inserted nested, so it inserts from no slot. */
 export interface FreshOwner {
-	readonly inserting: ReadonlyArray<ParamId>
+	readonly inserting: ReadonlyArray<OwnerSlot>
 	readonly nested: NestedOwner
 }
 

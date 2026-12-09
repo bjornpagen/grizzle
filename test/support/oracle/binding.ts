@@ -150,7 +150,8 @@ const drawnOf = (f: Family): Array<ColumnKey> => {
 }
 
 /** The fresh fills, against the law model: one per stratum in the call's flight, its appended slots, the counted
- * families its appends and nested rows reach, and each of their owners' inserting slots and nested position. */
+ * families its appends and nested rows reach, and each of their owners' inserting slots, with the words their facts are
+ * stated in, and nested position. */
 const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 	const families = frontend.laws.families
 	const strata = Arr.filter(strataAt(frontend.ir.strata), ([s]) => inFlight(frontend, s))
@@ -206,7 +207,7 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 					Arr.flatMap(g.inputs, (input: EnumeratedInput) =>
 						(input.kind === "single" && input.act.op !== "delete" && input.starts.length > 0) ||
 						input.kind === "nested"
-							? [input.slot.slot]
+							? [{ slot: input.slot.slot, stated: g.facts.stated }]
 							: []
 					)
 			)

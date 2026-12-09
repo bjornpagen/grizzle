@@ -5,6 +5,7 @@ import type {
 	Carriers,
 	Headed,
 	Invariant,
+	IsOneLiteral,
 	Origin,
 	PhantomOf,
 	Refusal,
@@ -162,6 +163,22 @@ type UnwrittenOrigin<S, T> =
 				: false
 			: false
 		: false
+
+/**
+ * The base relation a write through a world relation W writes: the one relation its head fields come from (their
+ * Origin), as a writable entry takes each of its columns straight from one ordinary relation of the base (schema/entry.ts
+ * writableEntry); none where they name several or none, and none for a relation of the base, which writes itself.
+ */
+export type WorldWrittenName<W> = W extends { readonly kind: "world"; readonly heading: infer H }
+	? OneName<
+			{
+				[K in keyof H]-?: H[K] extends Phantom<{ readonly origin: Origin<infer N> }> ? N : never
+			}[keyof H]
+		>
+	: never
+
+/** N where it is one literal name (IsOneLiteral), none otherwise. */
+type OneName<N> = IsOneLiteral<N> extends true ? N : never
 
 /** What a role's relation record holds: a relation of the base, whole; or a query over the base, a query entry. */
 export type EntryValue = AnyRelation | AnyRoster | AnyDerived | DefinitionQuery
@@ -465,9 +482,10 @@ export type DistinctWrites<I extends ReadonlyArray<unknown>, W extends ReadonlyA
 /**
  * A role's write list names open relations alone, as role refuses at run time too (writeClosed): a whole entry of a
  * relation no mutable statement of Base names is closed, its facts inserted and never changed or deleted,
- * so the insert list names it. A query entry's written relation is the writable-entry analysis's, which its type does
- * not show, and a base whose statements are generic, holding every Mutable, shows no relation closed: each is role's
- * to refuse at run time.
+ * so the insert list names it. A query entry's written relation is the writable-entry analysis's, which its type shows
+ * only as its head fields' origins (WorldWrittenName, read where an insert through it meets a family's append), and a
+ * base whose statements are generic, holding every Mutable, shows no relation closed: each is role's to refuse at run
+ * time.
  */
 export type WritesOpen<Base, Rs, W> =
 	Mutable<unknown> extends StatementsOf<Base>[number]

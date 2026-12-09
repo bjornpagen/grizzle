@@ -512,8 +512,9 @@ const statedWitness = (relation: WitnessTable, row: JudgedRow, codes: Codebook):
 }
 
 /** A query entry's fact as a fact of its target: each head field under the target field it writes, a literal-fixed
- * field at its literal; a context-fixed field, whose value the claims hold, left out. */
-const targetFact = (entry: WitnessEntry, fact: Fact): Fact => {
+ * field at its literal; a context-fixed field, whose value the claims hold, left out. The witness reads a stated row so,
+ * and a fresh owner's fill its row (runtime/write/bind.ts freshOwners). */
+export const targetFact = (entry: WitnessEntry, fact: Fact): Fact => {
 	const out: Record<string, unknown> = {}
 	for (const [head, field] of entry.head) {
 		if (Object.hasOwn(fact, head)) {

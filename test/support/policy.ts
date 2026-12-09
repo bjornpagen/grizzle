@@ -109,7 +109,7 @@ export const checkMemberOf = (
 	}
 	return checkMember(
 		checked,
-		{ op: decoded.op, relation, query: source.query, loc: decoded.loc },
+		{ op: decoded.op, relation, query: source.query, drawn: new Set(), loc: decoded.loc },
 		{ ...checkOptions(`${member.op} ${member.relation}`), ...extra }
 	)
 }

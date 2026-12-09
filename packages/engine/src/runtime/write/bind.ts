@@ -110,6 +110,7 @@ import {
 	hostJudgement,
 	type JudgedRow,
 	type StatedRows,
+	targetFact,
 	type WitnessField
 } from "#compiler/runtime/write/witness.ts"
 import { type SqlValue, sqlNull } from "#compiler/scalar/compute/evaluate.ts"
@@ -124,7 +125,7 @@ import {
 	heldValue
 } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy, RecordedLaw, Witness } from "#compiler/types/changeset/changeset.ts"
-import type { SingleAct } from "#compiler/write/frontend/compile.ts"
+import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
 
 interface BindInputs {
@@ -1259,6 +1260,12 @@ interface FreshGeneratedNull extends GeneratedNull {
 	readonly stratum: StratumAt
 }
 
+/** A fact of a slot inserting an owner (binding.ts OwnerSlot) as a fact of the owner: a query entry's in its target's
+ * words (witness.ts targetFact), which leaves out the counts and ends it carries beside its head, the fill's to draw;
+ * one stated in the owner's own words is its own. */
+const ownerFact = (stated: StatedIn, fact: Fact): Fact =>
+	stated.kind === "entry" ? targetFact(stated.entry, fact) : fact
+
 /**
  * What a fresh fill leaves (`freshOwners`): each owner slot's facts and, by stratum and relation, each nested owner's
  * rows, every one with the counts and ends of its counted families as its stratum's appends to it draw them; and, by
@@ -1462,11 +1469,14 @@ const freshOwners = (
 					: Result.err(refusal)
 			}
 			const { inserting, nested } = defined(owners.get(owner), `the fresh owner ${owner}`)
-			for (const slot of inserting) {
+			for (const { slot, stated } of inserting) {
 				const current = normal.slot(slot)
 				const filledFacts = new Map<Fact, Fact>()
 				for (const fact of current.facts) {
-					const row: CellRow = { values: factCells(ownerColumns, fact), texts: [] }
+					const row: CellRow = {
+						values: factCells(ownerColumns, ownerFact(stated, fact)),
+						texts: []
+					}
 					const inputs = inputsOf(row)
 					const filled = filledOf(row, { kind: "top" }, inputs)
 					if (!filled.ok) {

@@ -99,6 +99,7 @@ import type {
 	LevelLeastOf,
 	LevelLeastStated,
 	WorldUnwrittenFields,
+	WorldWrittenName,
 	WritableNameOf,
 	WriteListOf
 } from "#compiler/types/schema/world.ts"
@@ -553,10 +554,14 @@ type InsertedWrites<S, Rows> = {
 	[K in keyof Rows]-?: NameOf<InsertedRelation<S, K>> | NestedWrites<S, InsertedRelation<S, K>>
 }[keyof Rows]
 
-/** The immutable owners whose families insertAll's members append to (FixedOwnerOf). */
-type InsertedNeeds<S, Rows> = {
-	[K in keyof Rows]-?: FixedOwnerOf<S, InsertedRelation<S, K>>
+/** The base relations insertAll's members write through the query entries their keys name (WorldWrittenName). */
+type InsertedThrough<S, Rows> = {
+	[K in keyof Rows]-?: WorldWrittenName<InsertedRelation<S, K>>
 }[keyof Rows]
+
+/** The immutable owners whose families insertAll's members append to, each relation's they write, the members their
+ * inserts nest among them (FixedOwnerNamed). */
+type InsertedNeeds<S, Rows> = FixedOwnerNamed<S, InsertedWrites<S, Rows>>
 
 /** Whether the last stratum edits a family's members once insertAll's members are added to it (EditsWith). */
 type InsertedEdits<Last extends Stratum, S, Rows> = boolean extends Last["edits"]
@@ -1004,8 +1009,8 @@ type ChangeSetInsert = <
 	Cx | ContextsOf<M>,
 	Done,
 	Stratum<
-		Last["inserts"] | NameOf<R> | NestedWrites<S, R>,
-		Last["needs"] | FixedOwnerOf<S, R>,
+		Last["inserts"] | NameOf<R> | WorldWrittenName<R> | NestedWrites<S, R>,
+		Last["needs"] | FixedOwnerNamed<S, NameOf<R> | NestedWrites<S, R>>,
 		EditsWith<Last, S, R>,
 		Last["puts"],
 		Last["doomed"]
@@ -1069,7 +1074,7 @@ type ChangeSetInsertAll = <
 	Cx | ContextsOf<Rows[keyof Rows]>,
 	Done,
 	Stratum<
-		Last["inserts"] | InsertedWrites<S, Rows>,
+		Last["inserts"] | InsertedWrites<S, Rows> | InsertedThrough<S, Rows>,
 		Last["needs"] | InsertedNeeds<S, Rows>,
 		InsertedEdits<Last, S, Rows>,
 		Last["puts"],
@@ -1105,7 +1110,7 @@ type ChangeSetInsertAllComputed = <
 	Cx | ContextsOf<C[keyof C]>,
 	Done,
 	Stratum<
-		Last["inserts"] | InsertedWrites<S, Rows>,
+		Last["inserts"] | InsertedWrites<S, Rows> | InsertedThrough<S, Rows>,
 		Last["needs"] | InsertedNeeds<S, Rows>,
 		InsertedEdits<Last, S, Rows>,
 		Last["puts"],
@@ -1584,13 +1589,14 @@ export type FactsCheck<F, A> = {
 
 /**
  * What one stratum of a ChangeSet writes, as the engine's front end plans it (write/frontend/compile.ts): the relations
- * it inserts, each with every sequence member its nesting reaches (`inserts`); the immutable owners whose families its
- * inserts append to, which an owner's family takes only from an insert of the owner in the same stratum (`needs`);
- * whether it writes a member of an ordered or a counted family, an edit the engine plans from one read before the
- * ChangeSet's writes, so in one stratum alone (`edits`); the relations it puts (`puts`); and the relations its deletes
- * remove whole, each tree's or family owner's deleted with every relation nested under it (`doomed`, DoomedBy), none of
- * which it puts. Each is a type argument, so a builder's call states the stratum it makes from the one before in
- * constant depth, however long its chain.
+ * it inserts, each with every sequence member its nesting reaches, and a query entry with the base relation it writes
+ * (`inserts`, WorldWrittenName); the immutable owners whose families its inserts append to, each nested member's among
+ * them, which an owner's family takes only from an insert of the owner in the same stratum, whole or through an entry
+ * (`needs`); whether it writes a member of an ordered or a counted family, an edit the engine plans from one read
+ * before the ChangeSet's writes, so in one stratum alone (`edits`); the relations it puts (`puts`); and the relations
+ * its deletes remove whole, each tree's or family owner's deleted with every relation nested under it (`doomed`,
+ * DoomedBy), none of which it puts. Each is a type argument, so a builder's call states the stratum it makes from the
+ * one before in constant depth, however long its chain.
  */
 export interface Stratum<
 	out Inserts extends string = string,
@@ -1777,12 +1783,17 @@ type RowOwnerIndexOf<S> = {
 	readonly [Fa in RowFamilyOf<S> as NameOf<MemberRelationOf<Fa>>]: OwnerNameOf<Fa>
 } & { readonly [member: string]: never }
 
+/** The immutable owners of the ordered and counted families R is a member of in S (FixedOwnerNamed). */
+type FixedOwnerOf<S, R> = FixedOwnerNamed<S, NameOf<R>>
+
 /**
- * The immutable owners of the ordered and counted families R is a member of in S: one read of the schema's index
- * (RowOwnerIndexOf), so insertAll's keys cost one each, however many families the schema holds.
+ * The immutable owners of the ordered and counted families the relations named N are members of in S: one read of the
+ * schema's index (RowOwnerIndexOf) for all of them, so an insert's nested members and insertAll's keys cost one read,
+ * however many families the schema holds; none for a name no literal.
  */
-type FixedOwnerOf<S, R> =
-	string extends NameOf<R> ? never : Exclude<RowOwnerIndexOf<S>[NameOf<R>], MutableNameOf<S>>
+type FixedOwnerNamed<S, N extends string> = string extends N
+	? never
+	: Exclude<RowOwnerIndexOf<S>[N], MutableNameOf<S>>
 
 /** Whether R is a member of an ordered or a counted family of S, whose every write the engine plans as an edit. */
 type IsFamilyMember<S, R> =

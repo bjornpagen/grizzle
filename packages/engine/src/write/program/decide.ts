@@ -54,6 +54,7 @@ import {
 	type NestedAt,
 	type NestedOwner,
 	type OwnedColumn,
+	type OwnerSlot,
 	type ShareDraw,
 	type ShareUnit
 } from "#compiler/runtime/write/binding.ts"
@@ -118,19 +119,20 @@ const proposalAt = (frontend: WriteFrontend, stratum: StratumAt, slot: ParamId):
 }
 
 /** The slots of an owner relation in a stratum that carry its counts and ends: a plain insert's or an enumerated
- * put's that starts them (frontend/compile.ts EnumeratedInput "single"), and a nested insert's. */
+ * put's that starts them (frontend/compile.ts EnumeratedInput "single"), a query entry's among them, and a nested
+ * insert's, each with the words its group's facts are stated in. */
 const ownerSlots = (
 	frontend: WriteFrontend,
 	stratum: StratumAt,
 	relation: StoredRelationName
-): ReadonlyArray<ParamId> =>
+): ReadonlyArray<OwnerSlot> =>
 	frontend.slots
 		.filter((g) => g.stratum === stratum && g.relation.name === relation)
 		.flatMap((g) =>
 			g.inputs.flatMap((input) =>
 				(input.kind === "single" && input.act.op !== "delete" && input.starts.length > 0) ||
 				input.kind === "nested"
-					? [input.slot.slot]
+					? [{ slot: input.slot.slot, stated: g.facts.stated }]
 					: []
 			)
 		)

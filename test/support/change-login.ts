@@ -32,12 +32,18 @@ import {
 	RoleViews,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
-import { planWorkload } from "#compiler/program/workload/compile.ts"
+import { planWorkload, type WorkloadPlanRefused } from "#compiler/program/workload/compile.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 
-/** `value`, a login, as its change members compile (ChangeLogin). */
-export const changeLogin = (value: unknown): ChangeLogin => {
+/**
+ * `value`, a login, as its change members compile (ChangeLogin), or its workload plan's refusal of a role or a program
+ * (program/workload/compile.ts WorkloadPlanRefused), which `grizzle generate` reports as a workload that does not
+ * compile.
+ */
+export const changeLoginOrRefused = (
+	value: unknown
+): Result.Result<ChangeLogin, WorkloadPlanRefused> => {
 	const built = defined(builtLogin(value), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	const basis = succeeded(
@@ -46,31 +52,36 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 	)
 	const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
-	const planned = succeeded(
+	return Result.map(
 		planWorkload(
 			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
 			silentPhases
 		),
-		"the login's workload plan"
-	)
-	const artifacts = succeeded(
-		artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
-		"the login's artifacts"
-	)
-	return compilingLogin(
-		{
-			roles: built.roles,
-			workload: built.workload,
-			named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
-			artifacts,
-			clock: transactionClock,
-			planned: planned.frontends
-		},
-		new RoleViews(artifacts)
+		(planned) => {
+			const artifacts = succeeded(
+				artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
+				"the login's artifacts"
+			)
+			return compilingLogin(
+				{
+					roles: built.roles,
+					workload: built.workload,
+					named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
+					artifacts,
+					clock: transactionClock,
+					planned: planned.frontends
+				},
+				new RoleViews(artifacts)
+			)
+		}
 	)
 }
+
+/** `value`, a login, as its change members compile (ChangeLogin), its workload plan refusing none of them. */
+export const changeLogin = (value: unknown): ChangeLogin =>
+	succeeded(changeLoginOrRefused(value), "the login's workload plan")
 
 /** A change member of a login compiled (compiledMembers): its role's and its member's name, its entry and its facts. */
 interface CompiledMember {

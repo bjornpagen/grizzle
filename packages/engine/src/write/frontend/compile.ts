@@ -171,7 +171,7 @@ import {
 	scheduleStratum
 } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
-import { type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
+import { entryInput, type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
 import { isCarried, keyFirst, factHeading, readHeading } from "#compiler/write/insert/statement.ts"
 import {
 	entryUniques,
@@ -1191,14 +1191,17 @@ export const compileChangeSet = (
 	options: FrontendOptions
 ): Result.Result<WriteFrontend, CompileError> => catchRefusal(() => compile(checked, desc, options))
 
-/** The relation of the base a member written into `relation` writes: itself in reality, its role's write list's
- * target in a role; none for a name the role's write list leaves out, which the member's own target refuses. */
-const baseWritten = (world: CheckedSchema["world"], relation: string): ReadonlyArray<string> => {
-	if (world.kind === "reality") {
-		return [relation]
-	}
-	const write = world.writes.get(relation)
-	return write === undefined ? [] : [write.target.name]
+/** The relation of the base a member written into `relation` writes, by its stored name: itself in reality, its role's
+ * write list's target in a role, a query entry's target for the entry; none for a name its world writes no ordinary
+ * relation by, which the member's own target refuses. */
+const baseWritten = (
+	checked: CheckedSchema,
+	relation: string
+): ReadonlyArray<StoredRelationName> => {
+	const world = checked.world
+	const written =
+		world.kind === "reality" ? checked.relations.get(relation) : world.writes.get(relation)?.target
+	return written === undefined ? [] : [written.name]
 }
 
 /** A write into a query entry is judged against the entry's filter at its own statement, in the middle of its stratum
@@ -1224,7 +1227,7 @@ const compile = (
 	const writtenRelations = writesOf(
 		checked.owned,
 		desc.strata.flatMap((stratum) =>
-			stratum.members.flatMap((m) => baseWritten(checked.world, m.relation))
+			stratum.members.flatMap((m) => baseWritten(checked, m.relation))
 		)
 	)
 
@@ -1476,9 +1479,10 @@ const compile = (
 	/** The sequence `name` is a member of, a tree's aside: its members are written only under their owner. */
 	const sequenceOf = (name: string) =>
 		memberFamilies(name, families).find((f) => isSequence(f) && !isTreeOf(f, name))
-	/** The relations an insert into `name` writes rows of: its own, and every sequence's members its nesting reaches. */
-	const insertedBy = (name: string): ReadonlySet<string> => {
-		const written = new Set<string>([name])
+	/** The relations an insert into the ordinary relation `name` writes rows of: its own, and every sequence's members its
+	 * nesting reaches. */
+	const insertedBy = (name: StoredRelationName): ReadonlySet<StoredRelationName> => {
+		const written = new Set<StoredRelationName>([name])
 		for (const owner of written) {
 			for (const f of families) {
 				if (f.owner.name === owner && isSequence(f)) {
@@ -1489,16 +1493,18 @@ const compile = (
 		return written
 	}
 	/**
-	 * The relations a member of a stratum may add rows of: an insert's every relation it writes rows of (`insertedBy`), a
-	 * nested counted member among them, which its nesting appends to its counted families as its own insert would; a
-	 * put's own, which inserts a row its key finds none at; a delete's none.
+	 * The relations a member of a stratum may add rows of, from the relation of the base it writes (`baseWritten`), a
+	 * query entry's target for the entry: an insert's every relation it writes rows of (`insertedBy`), a nested counted
+	 * member among them, which its nesting appends to its counted families as its own insert would; a put's own, which
+	 * inserts a row its key finds none at; a delete's none.
 	 */
-	const addedBy = (member: FactsMemberDesc): ReadonlySet<string> => {
+	const addedBy = (member: FactsMemberDesc): ReadonlySet<StoredRelationName> => {
+		const written = baseWritten(checked, member.relation)
 		switch (member.op) {
 			case "insert":
-				return insertedBy(member.relation)
+				return new Set(written.flatMap((name) => [...insertedBy(name)]))
 			case "put":
-				return new Set([member.relation])
+				return new Set(written)
 			case "delete":
 				return new Set()
 		}
@@ -1631,7 +1637,7 @@ const compile = (
 	 * unless its write list names it (physical/ddl/roles.ts grants a member's writer a hold on its owner, never an owner's
 	 * writer one on its members): each is OutsideRole where the role's write list leaves it out. `name` itself is the
 	 * target targetOf admitted, by its own name or through a query entry the write list names in its place. */
-	const refuseNestedOutsideRole = (name: string, loc: SourceLoc): void => {
+	const refuseNestedOutsideRole = (name: StoredRelationName, loc: SourceLoc): void => {
 		const world = checked.world
 		if (world.kind === "reality") {
 			return
@@ -1833,6 +1839,7 @@ const compile = (
 						{
 							op: "insert",
 							relation: computedHeading,
+							drawn: new Set(),
 							query: navigateQuery(
 								inlinedIn(m.member.query),
 								loc,
@@ -1884,7 +1891,14 @@ const compile = (
 					stamp: { kind: "call", computed, from: field.name }
 				}))
 	}
-	const strataMembers = strataWrites.map((members, s) =>
+	/** Each stratum's write members of facts (`strataWrites`) beside the relations its inserts write rows of (`addedBy`),
+	 * each insert's from the relation of the base it writes: an insert through a query entry inserts the entry's target as
+	 * an insert of the target whole does, so an immutable owner it inserts takes its families' appends in the stratum. */
+	const strataInserting = strataWrites.map((members) => ({
+		members,
+		inserted: new Set(members.filter((m) => m.op === "insert").flatMap((m) => [...addedBy(m)]))
+	}))
+	const strataMembers = strataInserting.map(({ members, inserted }, s) =>
 		members.map((member): CheckedMember => {
 			const loc = member.loc
 			const target = targetOf(member.relation, loc)
@@ -1939,13 +1953,11 @@ const compile = (
 					fixedSentence(`a delete of ${relation.name}`, fixed, undefined)
 				)
 			}
-			/** An insert appends to its owners' families, which only an owner the same stratum inserts may take when the
-			 * owner is immutable, itself or nested in another's insert; with no insert of the owner in the stratum, every
-			 * append is to a stored owner. */
+			/** An insert appends to its owners' families, which only an owner the same stratum inserts (`inserted`) may take
+			 * when the owner is immutable, whole, through a query entry or nested in another's insert; with no insert of the
+			 * owner in the stratum, every append is to a stored owner. */
 			const appendsToStored =
-				fixed !== undefined &&
-				member.op === "insert" &&
-				!members.some((m) => m.op === "insert" && insertedBy(m.relation).has(fixed.owner.name))
+				fixed !== undefined && member.op === "insert" && !inserted.has(fixed.owner.name)
 			if (fixed !== undefined && appendsToStored) {
 				refuse(
 					"UnsupportedOperation",
@@ -1968,9 +1980,7 @@ const compile = (
 									name !== relation.name &&
 									!isSequence(f) &&
 									!writtenOf(f.owner.name, loc).mutable &&
-									!members.some(
-										(m) => m.op === "insert" && insertedBy(m.relation).has(f.owner.name)
-									)
+									!inserted.has(f.owner.name)
 							)
 						)[0]
 					: undefined
@@ -2044,6 +2054,7 @@ const compile = (
 					{
 						op: member.op,
 						relation: written,
+						drawn: new Set(),
 						query: navigateQuery(describedQuery, loc, columns, { kind: "perRead" }, navigation),
 						loc
 					},
@@ -2189,7 +2200,13 @@ const compile = (
 			unwrap(
 				checkMember(
 					base,
-					{ op, relation, query: fillQuery(entry, input, loc), loc },
+					{
+						op,
+						relation,
+						query: fillQuery(entry, input, loc),
+						drawn: new Set(input.flatMap((c) => (entry.head.has(c.name) ? [] : [c.name]))),
+						loc
+					},
 					{ label: `${op} ${entry.entry}`, clock, session }
 				)
 			)
@@ -2286,18 +2303,24 @@ const compile = (
 					}
 				}
 				const loc = firstOfOp.loc
-				/** The member slot of the operation's enumerated members, its facts carrying `carried` and stating `walked`
-				 * beside their key and caller's fields (insert/input.ts relationInput). */
+				/** The member slot of the operation's enumerated members, its facts stating `stated` and carrying `beside` them
+				 * the counts and ends it starts, and stating `walked` beside their key and caller's fields: a whole relation's
+				 * input read off its fields (insert/input.ts relationInput), a query entry's of these parts (entryInput). */
 				const memberSlot = (
 					act: ActionOp,
-					carried: Heading,
+					stated: Heading,
+					beside: Heading,
 					walked: ReadonlySet<ColumnKey>
 				): MemberSlot => {
 					const id = writeSlotId(s, act, written.name)
+					const heading = [...stated, ...beside]
 					return Object.freeze({
 						slot: id,
-						heading: carried,
-						input: relationInput(id, carried, relation, walked)
+						heading,
+						input:
+							target.kind === "entry"
+								? entryInput(id, relation.name, stated, beside)
+								: relationInput(id, heading, relation, walked)
 					})
 				}
 				/** The names of the operation's enumerated members, when it has any. */
@@ -2305,16 +2328,17 @@ const compile = (
 					? Object.freeze(mapNonEmpty(enumerated, (m) => m.slot))
 					: undefined
 				/** The operation's enumerated input of one slot, read as `act`, when it has enumerated members: its facts
-				 * carry `carried`, its members' admitted against `admitted`. */
+				 * state `stated` and carry `beside` them, its members' admitted against `admitted`. */
 				const singleInput = (
 					act: SingleAct,
-					carried: Heading,
+					stated: Heading,
+					beside: Heading,
 					admitted: Heading
 				): MemberSlot | undefined => {
 					if (memberNames === undefined) {
 						return undefined
 					}
-					const slot = memberSlot(act, carried, noneWalked)
+					const slot = memberSlot(act, stated, beside, noneWalked)
 					const starts = slot.input.family.map((c): StartData => {
 						const field = defined(
 							relation.fields.find((f) => f.name === c.name),
@@ -2409,12 +2433,14 @@ const compile = (
 						}
 					}
 				}
-				/** An owner of counted families' counts and ends, which its enumerated slot carries at their starts when the
-				 * slot is the owner's own rows: a query entry's slot fills its fill, a member of the owner whose head holds only
-				 * the fields its facts state (check/member.ts memberHeading), so the owner's insert writes them at their starts
-				 * and the stratum's appends to it take its count statement. Only these: the copies, indexes and accumulators it
-				 * holds as a member are drawn by the families it is a member of, which a fresh owner's fill reads from its facts
-				 * (runtime/write/bind.ts freshOwners), where a start would stand in for them. */
+				/** An owner of counted families' counts and ends, which its enumerated slot carries at their starts beside its
+				 * facts, the stratum's appends to it drawing them on the host (runtime/write/bind.ts freshOwners): a whole
+				 * relation's slot, and an immutable one's through a query entry, whose families no later statement recounts, its
+				 * fill writing them as the slot carries them (mergeFill `drawn`). A mutable owner's query entry slot carries none:
+				 * its fill writes them at their starts, a member of the owner whose head holds only the fields its facts state
+				 * (check/member.ts memberHeading), and the stratum's appends to it take its count statement. Only these: the
+				 * copies, indexes and accumulators it holds as a member are drawn by the families it is a member of, which a fresh
+				 * owner's fill reads from its facts, where a start would stand in for them. */
 				const ownedNames = new Set(
 					families.flatMap((f) =>
 						f.owner.name === relation.name
@@ -2423,9 +2449,21 @@ const compile = (
 					)
 				)
 				const owned =
-					target.kind === "whole"
-						? written.heading.filter((c) => ownedNames.has(c.name)).map(carriedColumn)
+					target.kind === "whole" || !relation.mutable
+						? relation.heading.filter((c) => ownedNames.has(c.name)).map(carriedColumn)
 						: []
+				/** A query entry's field named as a count or end its slot carries beside it, which its slot holds by name. */
+				const shadowed =
+					target.kind === "entry"
+						? owned.find((c) => target.member.heading.some((h) => h.name === c.name))
+						: undefined
+				if (shadowed !== undefined) {
+					refuse(
+						"UnsupportedOperation",
+						loc,
+						`a ${op} of ${relation.name} through the query entry ${written.name}, whose field ${shadowed.name} is named as ${relation.name}'s ${shadowed.name}, a family's count or end: its rows carry ${relation.name}'s counts and ends beside the entry's fields by their names, so name the entry's field otherwise`
+					)
+				}
 				if (
 					managed(relation.name) &&
 					!families.some((f) => isTreeOf(f, relation.name)) &&
@@ -2438,9 +2476,8 @@ const compile = (
 					 * (write/family/additions.ts appendedOf). */
 					const computed = op === "insert" ? computedStamps(s, relation.name) : []
 					const stated = facts.filter((c) => !computed.some((st) => st.field.name === c.name))
-					const heading = op === "delete" ? stated : [...stated, ...owned]
 					const act: SingleAct = op === "delete" ? { op, names: "rows" } : { op }
-					const slot = singleInput(act, heading, stated)
+					const slot = singleInput(act, stated, op === "delete" ? [] : owned, stated)
 					if (slot !== undefined) {
 						edits.push(
 							Object.freeze({
@@ -2460,8 +2497,8 @@ const compile = (
 						 * insertion does: the stratum's appends to an owner the put inserts replace them before its insert
 						 * half is sent (runtime/write/bind.ts freshOwners), and a stored owner's are no field its UPDATE sets. A put
 						 * that also reads queries carries none, since their rows hold only written fields. */
-						const carried = isNonEmpty(queries) ? facts : [...facts, ...owned]
-						actionsOf(act, carried, singleInput(act, carried, facts), [])
+						const beside = isNonEmpty(queries) ? [] : owned
+						actionsOf(act, [...facts, ...beside], singleInput(act, facts, beside, facts), [])
 						break
 					}
 					case "delete": {
@@ -2478,7 +2515,7 @@ const compile = (
 								heading: named,
 								reads: defined(
 									draftReads(
-										singleInput(act, named, named),
+										singleInput(act, named, [], named),
 										queries.map((q) => q.root)
 									),
 									`a delete of ${relation.name}'s units from a slot or a query`
@@ -2493,7 +2530,7 @@ const compile = (
 						 * written fields, so a fact inserted and deleted is one fact with one identity, which nets. A
 						 * generated field is a function of the written ones, so it decides no match. */
 						const act: SingleAct = { op, names: "rows" }
-						actionsOf(act, facts, singleInput(act, facts, facts), [])
+						actionsOf(act, facts, singleInput(act, facts, [], facts), [])
 						break
 					}
 					case "insert": {
@@ -2506,7 +2543,7 @@ const compile = (
 								 * two at one key (normalize/ step 3). A stamped nesting's root is written by its family statement,
 								 * which stamps it with every member that carries its stamp (write/family/nesting.ts Nesting
 								 * `stamps`), so it is that statement's edit and no action of its own. */
-								const slot = memberSlot(insert, nesting.top, nesting.walked)
+								const slot = memberSlot(insert, nesting.top, [], nesting.walked)
 								groupInputs.push(
 									Object.freeze({
 										kind: "nested",
@@ -2551,8 +2588,12 @@ const compile = (
 						 * call computes, which its statement fills. */
 						const computed = computedStamps(s, relation.name)
 						const stated = facts.filter((c) => !computed.some((st) => st.field.name === c.name))
-						const carried = [...stated, ...owned]
-						actionsOf(insert, carried, singleInput(insert, carried, stated), computed)
+						actionsOf(
+							insert,
+							[...stated, ...owned],
+							singleInput(insert, stated, owned, stated),
+							computed
+						)
 						break
 					}
 				}

@@ -1231,10 +1231,10 @@ Declare the owner open, `mutable(Owner)` inside its
 unit, for a family that changes later, or an owner you put. A delete of a member of a closed owner's family and a put
 or a delete of a closed owner are type errors, and from JavaScript refused when the ChangeSet compiles; a delete of an
 open owner removes its family whole, every member open too. An insert of such a member in a
-stratum that inserts no such owner is a type error where a workload declares the ChangeSet, since a later insert or
-a union may still add the owner. One that names a stored closed owner in a stratum that inserts others of its
-relation, or restates it, is `refused` `every` on the family's rule alone, the owner standing and every containment
-into it holding, witnessed by the member's key.
+stratum that inserts no such owner, whole or through a query entry, is a type error where a workload declares the
+ChangeSet, since a later insert or a union may still add the owner. One that names a stored closed owner in a stratum
+that inserts others of its relation, or restates it, is `refused` `every` on the family's rule alone, the owner standing
+and every containment into it holding, witnessed by the member's key.
 
 - **A ChangeSet writes family members in one stratum**: writing them in a second is a type error at the call that
   makes it, and from JavaScript `UnsupportedOperation` when the ChangeSet compiles.
