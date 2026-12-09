@@ -46,9 +46,23 @@ export const regex = agreement(
 				reason:
 					'str.regex("[a-\u200B]", "u"), a class range up to the zero-width space, which the engine admits: the types refused it as "Range \'a-\\0\' is out of order", the scan\'s stand-in for U+200B being NUL, ASCII\'s first code point, which ArkRegex 0.0.21 orders a range by (rotating seed 0xaf4f867d, case 187, the full suite at 665782f4)',
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken("test/types/regex/agreement.test.ts#regex:-:e.0.0.0.2"),
+				reason:
+					'str.regex("^[ab]{3}$", "u"), eight strings, which the types inferred as aa, ab, ba or bb followed by any text: ArkRegex 0.0.21 writes a union atom\'s members twice and widens the rest (quantify.d.ts isUnionString), so the host type was no exact union (seed 0xaf4f867d at 1036c5e9, its shrink)',
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/types/fields/source.ts",
+				original:
+					'type CarriedPastTwo<C extends string, M extends string, X extends string> = C extends "0" | "1"',
+				replacement:
+					"type CarriedPastTwo<C extends string, M extends string, X extends string> = C extends string",
+				why: "No counted repetition is written out for ArkRegex's inference, so a union atom repeated three times or more infers its first two repetitions followed by any text: the host type of ^[ab]{3}$ is no exact union; the kept case fails."
+			},
 			{
 				file: "packages/engine/src/types/fields/source.ts",
 				original: '\treadonly standIn: "\\uDBFF"',
@@ -57,8 +71,8 @@ export const regex = agreement(
 			},
 			{
 				file: "packages/engine/src/types/fields/regex.ts",
-				original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>>",
-				replacement: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>> | string",
+				original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<InferredSource<N>, F>>",
+				replacement: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<InferredSource<N>, F>> | string",
 				why: "Every inferred host type widens to string (types/fields/regex.ts RegexInfer); the agreement's program fails."
 			},
 			{

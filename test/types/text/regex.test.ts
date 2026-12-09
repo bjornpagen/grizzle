@@ -74,9 +74,15 @@ export const handwritten = boxAgreement(handwrittenPatterns, {
 	kills: [
 		{
 			file: "packages/engine/src/types/fields/regex.ts",
-			original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>>",
-			replacement: '\t\t\t\t: Exclude<OnePlaceholderPerRun<regex.infer<N, F>>, "">',
+			original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<InferredSource<N>, F>>",
+			replacement: '\t\t\t\t: Exclude<OnePlaceholderPerRun<regex.infer<InferredSource<N>, F>>, "">',
 			why: "The empty string is dropped from every inferred host type (types/fields/regex.ts RegexInfer); the program fails."
+		},
+		{
+			file: "packages/engine/src/types/fields/source.ts",
+			original: "\t\t\t\t: LiteralEscape<E, R2, false> extends infer Rewritten",
+			replacement: `\t\t\t\t: E extends "}"\n\t\t\t\t\t? Scan<R2, \`\${Out}}\`, "none", Depth, Exclude<F, "lastEnd">, Spent>\n\t\t\t\t\t: LiteralEscape<E, R2, false> extends infer Rewritten`,
+			why: "The scan writes an escaped `}` outside a class as a lone `}`, which ArkRegex 0.0.21 refuses under the u flag, so it infers never for \\(\\)\\[\\]\\{\\}, whose own text the engine admits: the program fails."
 		}
 	]
 })

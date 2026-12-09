@@ -820,8 +820,9 @@ export type TrailUnits =
 type Stood<C extends string> = C extends ZeroWidthSpace["marker"] ? ZeroWidthSpace["standIn"] : C
 
 /**
- * One step of the scan outside a class. ArkRegex calls `\}` an unnecessary escape; a lone `}` is the same literal to
- * it. `[]` matches nothing and ArkRegex refuses it, so it reads any code point and the inference widens.
+ * One step of the scan outside a class. ArkRegex reads `\}` as the literal it escapes and, under the u flag, refuses a
+ * lone `}` as ECMAScript does, so `\}` is written as it stands. `[]` matches nothing and ArkRegex refuses it, so it
+ * reads any code point and the inference widens.
  */
 type Outside<
 	C extends string,
@@ -843,26 +844,24 @@ type Outside<
 				>
 			: E extends "D" | "w" | "W"
 				? Scan<R2, `${Out}\\${E}`, "none", Depth, Exclude<F, "lastEnd"> | "stringy", Spent>
-				: E extends "}"
-					? Scan<R2, `${Out}}`, "none", Depth, Exclude<F, "lastEnd">, Spent>
-					: LiteralEscape<E, R2, false> extends infer Rewritten
-						? [Rewritten] extends [never]
-							? Scan<R2, `${Out}\\${E}`, "none", Depth, Exclude<F, "lastEnd">, Spent>
-							: Rewritten extends [
-										infer Lit extends string,
-										infer Rest extends string,
-										infer W extends boolean
-								  ]
-								? Scan<
-										Rest,
-										`${Out}${Lit}`,
-										"none",
-										Depth,
-										Exclude<F, "lastEnd"> | (W extends true ? "widen" : never),
-										Spent
-									>
-								: never
-						: never
+				: LiteralEscape<E, R2, false> extends infer Rewritten
+					? [Rewritten] extends [never]
+						? Scan<R2, `${Out}\\${E}`, "none", Depth, Exclude<F, "lastEnd">, Spent>
+						: Rewritten extends [
+									infer Lit extends string,
+									infer Rest extends string,
+									infer W extends boolean
+							  ]
+							? Scan<
+									Rest,
+									`${Out}${Lit}`,
+									"none",
+									Depth,
+									Exclude<F, "lastEnd"> | (W extends true ? "widen" : never),
+									Spent
+								>
+							: never
+					: never
 		: [`${Out}\\`, Has<F, "widen">]
 	: C extends "["
 		? R extends `]${infer R2}`
@@ -1338,6 +1337,158 @@ type CountScan<N extends string, Top extends Frame, Outer extends ReadonlyArray<
  * anything is expanded.
  */
 export type LanguageCount<N extends string> = CountScan<N, ["0", "1", "1"], []>
+
+/**
+ * ArkRegex's quantify (quantify.d.ts loopFromZero, loopUntilMin, loopUntilMax) repeats an atom's members exactly twice
+ * and no more where they are a union: at its second repetition, `repetitions["length"] extends 2`, it tests the atom
+ * with isUnionString and, a union, writes the rest as `${string}`. So `[ab]{3}` infers `aa${string}` and its kin where
+ * the language is the eight strings of three. Its own limit is that repetition, two; the size of the union it writes is
+ * left to TypeScript's, which LanguageCount decides before this is read. A counted repetition of an atom of two members
+ * or more that ArkRegex would carry past its second repetition, a maximum of three or more or an unbounded one from a
+ * minimum of three or more, is written out for ArkRegex's inference as the atom m times and then, bounded, n − m
+ * nested optional copies of it (`(?:A(?:A)?)?`), unbounded, the atom starred: each a repetition of at most one, which
+ * ArkRegex writes exactly. Every other repetition, and every atom of one member, is written as it stands.
+ */
+type TextFrame = readonly [done: string, last: string]
+
+/** A text frame with its last atom committed and a new one, `atom`, open. */
+type TextAtom<T extends TextFrame, Opened extends string> = [`${T[0]}${T[1]}`, Opened]
+
+/** The atom A written n times. */
+type Times<
+	A extends string,
+	N extends string,
+	K extends ReadonlyArray<0> = [],
+	Out extends string = ""
+> = `${K["length"]}` extends StripZeros<N> ? Out : Times<A, N, [...K, 0], `${Out}${A}`>
+
+/** The atom A optional k times over, each copy inside the one before it: `(?:A(?:A)?)?` for two. */
+type Optional<
+	A extends string,
+	N extends string,
+	K extends ReadonlyArray<0> = [],
+	Out extends string = ""
+> = `${K["length"]}` extends StripZeros<N> ? Out : Optional<A, N, [...K, 0], `(?:${A}${Out})?`>
+
+/** Whether ArkRegex's quantify carries an atom of C members past its second repetition, from M to X times. */
+type CarriedPastTwo<C extends string, M extends string, X extends string> = C extends "0" | "1"
+	? false
+	: X extends "unbounded"
+		? NumeralAbove<M, "2">
+		: NumeralAbove<X, "2">
+
+/** A counted repetition of the atom A of C members, from M to X times, as ArkRegex's inference reads it exactly. */
+type WrittenOut<
+	A extends string,
+	C extends string,
+	M extends string,
+	X extends string,
+	Body extends string
+> =
+	CarriedPastTwo<C, M, X> extends true
+		? X extends "unbounded"
+			? `${Times<A, M>}${A}*`
+			: `${Times<A, M>}${Optional<A, SubtractReversed<Reversed<StripZeros<X>>, Reversed<StripZeros<M>>, 0, "">>}`
+		: `${A}{${Body}}`
+
+/** What follows `(` in a rewritten source: its prefix, `(` with `?:` or the like, and the group's body. */
+type GroupOpening<R extends string> =
+	R extends `${infer P extends "?:" | "?=" | "?!" | "?<=" | "?<!"}${infer B}`
+		? [`(${P}`, B]
+		: R extends `?<${infer Name}>${infer B}`
+			? [`(?<${Name}>`, B]
+			: ["(", R]
+
+/** A class's text after its `[`, to its closing `]`, and what follows it. */
+type ClassText<R extends string, Out extends string> = R extends `\\${infer E}${infer Rest}`
+	? ClassText<Rest, `${Out}\\${E}`>
+	: R extends `]${infer Rest}`
+		? [`${Out}]`, Rest]
+		: R extends `${infer C}${infer Rest}`
+			? ClassText<Rest, `${Out}${C}`>
+			: [Out, ""]
+
+/**
+ * The rewritten source as ArkRegex's inference reads it, every counted repetition it would widen written out
+ * (WrittenOut): read once, left to right, as CountScan reads it, its counts beside the text (Top, Outer) deciding which
+ * atom is a union. Outer holds each open group's frames and its opening.
+ */
+type UnrollScan<
+	N extends string,
+	Top extends Frame,
+	Text extends TextFrame,
+	Outer extends ReadonlyArray<readonly [Frame, TextFrame, string]>
+> = N extends `\\${infer E}${infer R}`
+	? UnrollScan<R, Atom<Top, "1">, TextAtom<Text, `\\${E}`>, Outer>
+	: N extends `[${infer B}`
+		? ClassText<B, "["> extends [infer T extends string, infer R extends string]
+			? UnrollScan<
+					R,
+					Atom<
+						Top,
+						B extends `^${string}`
+							? "1"
+							: ClassMembers<B, "0"> extends [infer C extends string, string]
+								? C
+								: "1"
+					>,
+					TextAtom<Text, T>,
+					Outer
+				>
+			: never
+		: N extends `(${infer R}`
+			? GroupOpening<R> extends [infer P extends string, infer B extends string]
+				? UnrollScan<
+						B,
+						["0", "1", "1"],
+						["", ""],
+						[...Outer, [[Top[0], MultiplyCount<Top[1], Top[2]>, "1"], TextAtom<Text, "">, P]]
+					>
+				: never
+			: N extends `)${infer R}`
+				? Outer extends readonly [
+						...infer Rest extends ReadonlyArray<readonly [Frame, TextFrame, string]>,
+						readonly [
+							infer Parent extends Frame,
+							infer ParentText extends TextFrame,
+							infer P extends string
+						]
+					]
+					? UnrollScan<
+							R,
+							[Parent[0], Parent[1], Members<Top>],
+							[ParentText[0], `${P}${Text[0]}${Text[1]})`],
+							Rest
+						>
+					: UnrollScan<R, Top, TextAtom<Text, ")">, Outer>
+				: N extends `|${infer R}`
+					? UnrollScan<R, [Members<Top>, "1", "1"], [`${Text[0]}${Text[1]}|`, ""], Outer>
+					: N extends `{${infer Body}}${infer R}`
+						? RepeatBounds<Body> extends readonly [infer M extends string, infer X extends string]
+							? UnrollScan<
+									R,
+									[Top[0], Top[1], Quantified<Top[2], M, X>],
+									[Text[0], WrittenOut<Text[1], Top[2], M, X, Body>],
+									Outer
+								>
+							: UnrollScan<`${Body}}${R}`, Atom<Top, "1">, TextAtom<Text, "{">, Outer>
+						: N extends `${infer Q extends "?" | "*" | "+"}${infer R}`
+							? UnrollScan<
+									R,
+									[
+										Top[0],
+										Top[1],
+										Quantified<Top[2], Q extends "+" ? "1" : "0", Q extends "?" ? "1" : "unbounded">
+									],
+									[Text[0], `${Text[1]}${Q}`],
+									Outer
+								>
+							: N extends `${infer C}${infer R}`
+								? UnrollScan<R, Atom<Top, "1">, TextAtom<Text, C>, Outer>
+								: `${Text[0]}${Text[1]}`
+
+/** A rewritten source as ArkRegex's inference reads it exactly, its counted repetitions written out (UnrollScan). */
+export type InferredSource<N extends string> = UnrollScan<N, ["0", "1", "1"], ["", ""], []>
 
 /**
  * A rewritten source with every counted repetition outside a class read as `?`, for ArkRegex to validate a source

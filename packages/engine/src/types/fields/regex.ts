@@ -1,6 +1,7 @@
 import type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import type { regex } from "arkregex"
 import type {
+	InferredSource,
 	LanguageCount,
 	Rejected,
 	RewriteSource,
@@ -182,5 +183,5 @@ export type RegexInfer<S extends string, F extends RegexFlags> =
 			? string
 			: LanguageCount<N> extends "over"
 				? string
-				: OnePlaceholderPerRun<regex.infer<N, F>>
+				: OnePlaceholderPerRun<regex.infer<InferredSource<N>, F>>
 		: string
