@@ -26,9 +26,12 @@ import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /** The name of the session's field the entry fixes T's doc to: a plain one, or one an object's prototype holds. */
-export type ContextField = "doc" | "constructor"
+export type ContextFieldName = "doc" | "constructor"
 
-export const contextFieldGen: Gen<ContextField> = element<ContextField>(["doc", "constructor"])
+export const contextFieldGen: Gen<ContextFieldName> = element<ContextFieldName>([
+	"doc",
+	"constructor"
+])
 
 /** What the entry's head field writing T's x is named: apart from every context field, or as the session's field is
  * spelt after its context, `Session_<field>`. */
@@ -41,7 +44,7 @@ const T = relation("T", { doc: int4, x: int4 }, ["doc", "x"])
  * The statements an insert through the entry compiles to, each printed: the entry's facts state x under `head`, T's doc
  * fixed to the session's `field`, in one login of one role writing the entry.
  */
-export const statementsOf = (field: ContextField, head: HeadName): ReadonlyArray<string> => {
+export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyArray<string> => {
 	const Session = context("Session", { [field]: int4 })
 	const base: AnySchema = schema(
 		`EntryFillNames_${field}`,

@@ -23,7 +23,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
-	type ContextField,
+	type ContextFieldName,
 	contextFieldGen,
 	statementsOf
 } from "#test/unit/write/entry-fill-names.fixtures.ts"
@@ -33,8 +33,8 @@ export const anEntrysFillReadsEachHeadAndContextFieldByAVariableOfItsOwnWhatever
 	property.exhaust(finite(contextFieldGen), {
 		box: "T(doc, x) in unit Doc through a query entry writing x and fixing doc to Session's field doc or constructor, its head field named y or Session_<field>",
 		needs: {},
-		situations: ["doc", "constructor"] satisfies ReadonlyArray<Reached<ContextField>>,
-		check: (_, c: Case<ContextField>) => (field: ContextField) =>
+		situations: ["doc", "constructor"] satisfies ReadonlyArray<Reached<ContextFieldName>>,
+		check: (_, c: Case<ContextFieldName>) => (field: ContextFieldName) =>
 			Effect.sync(() => {
 				c.note(field)
 				assert.deepEqual(
