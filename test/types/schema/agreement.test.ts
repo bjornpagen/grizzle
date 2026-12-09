@@ -135,6 +135,18 @@ export const schemas = agreement(
 				original: "\t\t\t: [D] extends [Unordered]\n\t\t\t\t? false\n\t\t\t\t: true",
 				replacement: "\t\t\t: [D] extends [Unordered]\n\t\t\t\t? true\n\t\t\t\t: true",
 				why: "A fold's max over a closed id of an unordered roster is typed admitted (types/schema/statements.ts MonoidAdmits), where the engine refuses it; the unorderedMax probe fails."
+			},
+			{
+				file: "packages/engine/src/scalar/registry.ts",
+				original: "\t\t\treturn t.domain === undefined ? unnamedIdRefusal : undefined\n",
+				replacement: "\t\t\treturn undefined\n",
+				why: "A variant arm's field is a bare uuid again in the engine (scalar/registry.ts armFieldRefusal), where the types refuse it as no column holds one: the unnamedIdProbe's arm is admitted by the engine and the agreement's program fails."
+			},
+			{
+				file: "packages/engine/src/types/fields/constructors.ts",
+				original: "\t\t\t\t\t\t\t: NamedId<Arms[H][F]>\n",
+				replacement: "\t\t\t\t\t\t\t: unknown\n",
+				why: "The types admit a variant arm's field of a bare uuid (types/fields/constructors.ts ArmsAdmitted), where the engine refuses it: the unnamedIdProbe's arm typechecks under its directive and the agreement's program fails."
 			}
 		]
 	},

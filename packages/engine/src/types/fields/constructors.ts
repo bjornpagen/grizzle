@@ -181,7 +181,7 @@ export type ClosedIdConstructor = <
 	subset?: Subset & SubsetStated<C, Subset>
 ) => ClosedIdField<C, SubsetHandles<C, Subset>>
 
-/** The SQL types no arm's field is of (scalar/registry.ts isArmFieldType). */
+/** The SQL types no arm's field is of (scalar/registry.ts armFieldRefusal). */
 type UnarmedSql = "bytea" | "tsvector" | "vector" | "money" | "exact money" | "variant"
 
 /**
@@ -204,7 +204,8 @@ export type VariantConstructor = <
 /**
  * A variant's arms as its constructor admits them (public/fields.ts variant): at least one, each named by a handle of
  * the roster, the subset of its handles the variant holds; each field named apart from `tag`, which names the arm in a
- * value, and of a type an arm holds (scalar/registry.ts isArmFieldType).
+ * value, and of a type an arm holds (scalar/registry.ts armFieldRefusal), never a bare uuid, as no column is one
+ * (NamedId).
  */
 export type ArmsAdmitted<C, Arms> = [keyof Arms] extends [never]
 	? Refusal<"a variant holds at least one arm, each named by a handle of its roster">
@@ -215,7 +216,7 @@ export type ArmsAdmitted<C, Arms> = [keyof Arms] extends [never]
 						? Refusal<"a variant arm's field is named apart from tag, which names its arm">
 						: Arms[H][F] extends { readonly sql: UnarmedSql }
 							? Refusal<"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money">
-							: unknown
+							: NamedId<Arms[H][F]>
 				}
 			}
 		: Refusal<"a variant holds at least one arm, each named by a handle of its roster">

@@ -112,7 +112,7 @@ export const recordAttributeTexts = (text: OutputText): ReadonlyArray<OutputText
  * The conversion of one attribute of a variant's composite (ir/scalar.ts VariantType), as record_out writes it: its
  * type's own output, which its carrier's conversion reads, but a digest's, which record_out writes as byteaout's hex
  * under the bytea_output every role runs with (core/digest.ts sha256FromText), never as the wire text its own column's
- * delivery sends. A bytes attribute is a defect: no arm holds one (scalar/registry.ts isArmFieldType).
+ * delivery sends. A bytes attribute is a defect: no arm holds one (scalar/registry.ts armFieldRefusal).
  */
 const attributeConversion = (spec: CarrierSpec): ((text: OutputText) => unknown) => {
 	switch (spec.carrier) {

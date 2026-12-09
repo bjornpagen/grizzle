@@ -759,7 +759,7 @@ interface ExactType {
 /**
  * One field of a variant's arm: its name, unique within its arm and never `tag`, which names the arm itself, and its
  * declared type, every value type a field declares but a variant, bytes, a search document, a vector and money
- * (scalar/registry.ts isArmFieldType).
+ * (scalar/registry.ts armFieldRefusal).
  */
 export interface ArmField {
 	readonly name: string

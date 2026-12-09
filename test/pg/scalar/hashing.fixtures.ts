@@ -4,6 +4,7 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, constant, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { type FieldDesc, pgScalarNames } from "#compiler/ir/desc.ts"
+import { idDesc } from "#test/support/ids.ts"
 
 /** The roster a closed id or a set field is over, and the roster that tags the variant. */
 export const rosters = { R: ["a", "b", "c"], Tags: ["x", "y"] } as const
@@ -21,8 +22,8 @@ const rangeOf = (endpoint: "int4" | "int8" | "date"): StoredField => ({
 })
 
 /**
- * A field a variant's arm may hold (scalar/registry.ts isArmFieldType): a pg type but money, numeric(p, s), an exact
- * integer, a uuid, a digest, a text of patterns, a closed id, a set, or a range; each with its stored SQL type.
+ * A field a variant's arm may hold (scalar/registry.ts armFieldRefusal): a pg type but money, numeric(p, s), an exact
+ * integer, an id, the tests' domain over uuid (no arm's field is a bare uuid), stored as its uuid, a digest, a text of patterns, a closed id, a set, or a range; each with its stored SQL type.
  */
 const armField: Gen<StoredField> = weighted([
 	[
@@ -52,7 +53,7 @@ const armField: Gen<StoredField> = weighted([
 		}
 	],
 	[1, constant<StoredField>({ desc: { kind: "exact", carrier: "exactInteger" }, sql: "numeric" })],
-	[1, constant<StoredField>({ desc: { kind: "uuid" }, sql: "uuid" })],
+	[1, constant<StoredField>({ desc: idDesc, sql: "uuid" })],
 	[1, constant<StoredField>({ desc: { kind: "sha256" }, sql: "bytea" })],
 	[1, constant<StoredField>({ desc: { kind: "pattern" }, sql: "text" })],
 	[

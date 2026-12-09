@@ -8,7 +8,7 @@
  * one arm, each named by a live handle of the roster, so the handles its arms name are the subset of the roster the
  * variant holds, every handle or some, as closedId(roster, { only }) holds one; each arm a plain record of field
  * descriptors a builder made (scalar/registry.ts describeField), each named by a declared name other than `tag`, which
- * names the arm itself in a value, of a type an arm holds (scalar/registry.ts isArmFieldType). Everything after it, the
+ * names the arm itself in a value, of a type an arm holds (scalar/registry.ts armFieldRefusal). Everything after it, the
  * checks, the terms and the spellings over the variant, reads the arms it admitted (readArms), each arm's fields one
  * record of their descriptors, and never the caller's record again. Its Description lists the arms in the roster's
  * handle order, so two spellings of one variant are one, and its column reads each arm's fields by their own

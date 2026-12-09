@@ -42,7 +42,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { type SchemaArtifacts } from "#compiler/program/schema.ts"
-import { bit, closedId, Numeric, Money, Vector } from "#compiler/public/fields.ts"
+import { bit, closedId, Numeric, Money, variant, Vector } from "#compiler/public/fields.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -7273,14 +7273,16 @@ const mintedProbe = (d: Drawing): Probe => {
 }
 
 /**
- * A bare uuid where a column is declared: a relation's key field or a field beside its key. Each is a planted fault, refused by the model's message, say whose id this is, by the types where the column is
- * written (types/fields/field.ts NamedIds) and by the builders where they describe it (schema/relation.ts
- * namedColumn), while a domain over uuid, the program's Id, is the column it names. The probe is never admitted, so
+ * A bare uuid where a column is declared: a relation's key field or a field beside its key, or a variant arm's field,
+ * stored as a column's value is. Each is a planted fault, refused by the model's message, say whose id this is, by the
+ * types where the column or the arm is written (types/fields/field.ts NamedIds and NamedId, types/fields/constructors.ts
+ * ArmsAdmitted) and by the builders where they describe it (schema/relation.ts namedColumn, scalar/registry.ts
+ * armFieldRefusal), while a domain over uuid, the program's Id, is the column it names. The probe is never admitted, so
  * its construct is noted where drawn.
  */
 const unnamedIdProbe = (d: Drawing): Probe => {
 	d.note("unnamedIdProbe")
-	const site = d.from(["key", "payload"] as const)
+	const site = d.from(["key", "payload", "arm"] as const)
 	return {
 		construct: "unnamedIdProbe",
 		refused: "unnamedId",
@@ -7288,18 +7290,26 @@ const unnamedIdProbe = (d: Drawing): Probe => {
 			oneLine(
 				site === "key"
 					? `export const ${own} = Sc.relation("Unnamed", { id: Fi.uuid }, ["id"])`
-					: `export const ${own} = Sc.relation("Unnamed", { id: Fi.Id, of: Fi.uuid }, ["id"])`
+					: site === "payload"
+						? `export const ${own} = Sc.relation("Unnamed", { id: Fi.Id, of: Fi.uuid }, ["id"])`
+						: `export const ${own} = Fi.variant("Unnamed", Sc.closed.ordered("Arm", ["p"]), { p: { id: Fi.uuid } })`
 			),
 		judge: () =>
 			building((): unknown =>
 				site === "key"
 					? Reflect.apply(relation, undefined, ["Unnamed", { id: uuidDescriptor }, ["id"], []])
-					: Reflect.apply(relation, undefined, [
-							"Unnamed",
-							{ id: Id, of: uuidDescriptor },
-							["id"],
-							[]
-						])
+					: site === "payload"
+						? Reflect.apply(relation, undefined, [
+								"Unnamed",
+								{ id: Id, of: uuidDescriptor },
+								["id"],
+								[]
+							])
+						: Reflect.apply(variant, undefined, [
+								"Unnamed",
+								closed("Arm", ["p"], "ordered", []),
+								{ p: { id: uuidDescriptor } }
+							])
 			)
 	}
 }

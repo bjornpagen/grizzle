@@ -125,7 +125,7 @@ const cellConversion = (
 /**
  * The conversion of one attribute of a variant's composite under its field's column, as record_out writes it: the
  * column's own conversion, but a digest's, which record_out writes as byteaout's hex (core/digest.ts sha256FromText),
- * never as the wire text its own column's delivery sends. No arm holds bytes (scalar/registry.ts isArmFieldType).
+ * never as the wire text its own column's delivery sends. No arm holds bytes (scalar/registry.ts armFieldRefusal).
  */
 const attributeConversion = (
 	column: ColumnForm,

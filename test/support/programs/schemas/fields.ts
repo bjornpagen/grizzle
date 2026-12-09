@@ -35,6 +35,7 @@ export {
 	Uuid,
 	uuid,
 	uuidv7,
+	variant,
 	Vector,
 	vector
 } from "#compiler/public/fields.ts"

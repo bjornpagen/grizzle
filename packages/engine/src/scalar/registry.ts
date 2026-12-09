@@ -27,6 +27,7 @@ import {
 	fieldMark
 } from "#compiler/core/phantom.ts"
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
+import type { Refused } from "#compiler/core/refusals.ts"
 import {
 	bareDesc,
 	type DomainFieldDesc,
@@ -74,7 +75,7 @@ import {
 	type VariantType
 } from "#compiler/ir/scalar.ts"
 import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
-import { minted, mintedRefusal } from "#compiler/scalar/minted.ts"
+import { minted, mintedRefusal, unnamedIdRefusal } from "#compiler/scalar/minted.ts"
 import { nativeCapabilities, unorderedCodeCapabilities } from "#compiler/scalar/native.ts"
 import { numericMaxIntegerDigits, numericOwnBound } from "#compiler/scalar/values/fault.ts"
 
@@ -798,13 +799,20 @@ const scalarAt = (
 	}
 }
 
+/** The refusal of an arm's field of a type no arm holds but a bare uuid (armFieldRefusal). */
+const unarmedRefusal: Refused =
+	"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money"
+
 /**
- * Whether a type is a variant arm's field's: any declared type but a variant (a sum is never an arm of another, so a
+ * Why a type is no variant arm's field's, none for a type an arm holds: a variant (a sum is never an arm of another, so a
  * value has one tag), bytes, which are written and read back in chunks of their own, a search document, PostgreSQL's
  * parse of a row's texts, a vector, whose dimensions no record text states, and money, exact or not, which travels as
- * numeric text its statement converts, where a record attribute is read by its own type's input.
+ * numeric text its statement converts, where a record attribute is read by its own type's input; and a bare uuid, as no
+ * column is one (scalar/minted.ts unnamedIdRefusal), since an arm's field is stored as a column's value is and an id
+ * says whose it is wherever it is stored. A domain over uuid names its system, and every other declared type is an
+ * arm's.
  */
-const isArmFieldType = (t: DeclaredType): boolean => {
+const armFieldRefusal = (t: DeclaredType): Refused | undefined => {
 	switch (t.carrier) {
 		case "variant":
 		case "bytes":
@@ -812,7 +820,9 @@ const isArmFieldType = (t: DeclaredType): boolean => {
 		case "vector":
 		case "money":
 		case "exactMoney":
-			return false
+			return unarmedRefusal
+		case "uuid":
+			return t.domain === undefined ? unnamedIdRefusal : undefined
 		case "bits":
 		case "bool":
 		case "cidr":
@@ -831,8 +841,7 @@ const isArmFieldType = (t: DeclaredType): boolean => {
 		case "rangeDate":
 		case "sha256":
 		case "text":
-		case "uuid":
-			return true
+			return undefined
 	}
 }
 
@@ -843,7 +852,7 @@ export const variantTagField = "tag"
  * The variant a Description states (ir/desc.ts FieldDesc variant): its declared name; the roster that tags it, resolved
  * as a closed id's is; and its arms, at least one, each of a live handle of the roster, each once, in its handle order,
  * the subset of the roster the variant holds (ir/scalar.ts variantOnly), each field's type resolved as a field's, of a
- * type an arm holds (isArmFieldType), its name unique in its arm and never `tag`. Anything else is
+ * type an arm holds (armFieldRefusal), its name unique in its arm and never `tag`. Anything else is
  * MalformedDescription, or refused as its fields' types refuse.
  */
 const variantAt = (
@@ -897,13 +906,9 @@ const variantAt = (
 			if (!type.ok) {
 				return type
 			}
-			if (!isArmFieldType(type.value)) {
-				return Result.err(
-					ruleRefused(
-						fieldLoc,
-						"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money"
-					)
-				)
+			const refusal = armFieldRefusal(type.value)
+			if (refusal !== undefined) {
+				return Result.err(ruleRefused(fieldLoc, refusal))
 			}
 			fields.push(Object.freeze({ name: field.name, type: type.value }))
 		}
