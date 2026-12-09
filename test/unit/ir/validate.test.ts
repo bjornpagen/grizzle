@@ -69,5 +69,12 @@ export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectFor
 			name: "each corruption's rule restated over the table"
 		},
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "test/support/oracle/dag-validate.ts",
+				original: "\t\t\t\tif (seen.has(o.source)) {",
+				replacement: "\t\t\t\tif (seen.size < 0) {",
+				why: "The validator admits a region reading a column of a source two of its occurrences scan, whose row an expression of the region names by that source's id alone, and the corruption twinning a region's first occurrence under a constant reading its source goes unreported."
+			}
+		]
 	})

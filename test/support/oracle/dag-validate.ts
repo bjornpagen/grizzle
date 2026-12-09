@@ -199,6 +199,7 @@ export type DagRule =
 	| "a data input or argument names an entry of the table, through no cycle"
 	| "a termination premise names a node"
 	| "an occurrence reads columns of its source at their types"
+	| "a region reads no column of a source two of its occurrences scan"
 	| "equated variables are of compatible types"
 	| "a relation parameter or a context has a column"
 	| "a call's rows are its result's heading, of a column"
@@ -746,11 +747,14 @@ class Checker {
 	/**
 	 * Every node's structural fields are the recomputed ones (lexical: its own and its inputs', dag.ts relNode), as an
 	 * expression's dependencies are: a stale parameter or read record would let a cache or an invalidation miss a
-	 * dependency. And every root's recomputed scope is closed (checkRootScopes).
+	 * dependency. And every root's recomputed scope is closed (checkRootScopes), a semi-join's right side reads nothing
+	 * of its left (checkSemiJoinRights), and a region nothing of a source two of its occurrences scan
+	 * (checkRegionSources).
 	 */
 	checkDependencies(computed: ReadonlyMap<NodeId, Recomputed>): void {
 		this.checkRootScopes(computed)
 		this.checkSemiJoinRights(computed)
+		this.checkRegionSources(computed)
 		for (const node of Rec.values(this.table.nodes)) {
 			const deps = computed.get(node.id)
 			if (deps === undefined) {
@@ -826,6 +830,51 @@ class Checker {
 						", "
 					)}`
 				)
+			}
+		}
+	}
+
+	/**
+	 * A region reads no column of a source two of its occurrences scan: an expression of the region names an
+	 * occurrence's row by its source's id alone (rel.ts regionLocals), so its read of such a source names either
+	 * occurrence's row. Two occurrences may scan one source (a self-join over one scan), each reading its rows through
+	 * its own bindings and constants; the region's constants and correlations read a source as its scope expressions
+	 * do, a lateral source as its outer references. Reported at the source's last occurrence.
+	 */
+	checkRegionSources(computed: ReadonlyMap<NodeId, Recomputed>): void {
+		for (const node of Rec.values(this.table.nodes)) {
+			if (node.kind !== "MatchRegion") {
+				continue
+			}
+			const seen = new Set<NodeId>()
+			/** Each source two occurrences scan, at its last occurrence. */
+			const twins = new Map<NodeId, number>()
+			for (const [i, o] of node.occurrences.entries()) {
+				if (seen.has(o.source)) {
+					twins.set(o.source, i)
+				}
+				seen.add(o.source)
+			}
+			const exprs = closureOf(this.table, scopeExprs(node))
+			for (const [source, i] of twins) {
+				const read = Arr.dedupe([
+					...Arr.flatMap(exprs, (e) =>
+						e.kind === "column" && e.column.node === source ? [e.column.name] : []
+					),
+					...Arr.flatMap(node.occurrences, (o) => [
+						...(computed.get(o.source)?.outer.get(source) ?? [])
+					])
+				])
+				if (Arr.isReadonlyArrayNonEmpty(read)) {
+					this.report(
+						"a region reads no column of a source two of its occurrences scan",
+						["nodes", node.id, "occurrences", i, "source"],
+						`a region reading no column of ${source}, which two of its occurrences scan, not ${Arr.join(
+							Arr.map(read, (c) => `${source}.${c}`),
+							", "
+						)}`
+					)
+				}
 			}
 		}
 	}
@@ -2894,7 +2943,8 @@ const conformed = (table: DagTable): DagTable => {
  * - every expression a node evaluates over its input rows (a Filter predicate, a projection, an aggregate, a window
  *   or ordered-set argument, a producer argument) reads columns of that input only, so it never names an alias out of
  *   scope; outer values enter only through a region's correlation or a Take's, and every column those read is bound by a
- *   scope on its way to every root (dag.ts nodeScopes), since a root's statement is lowered with nothing in scope;
+ *   scope on its way to every root (dag.ts nodeScopes), since a root's statement is lowered with nothing in scope; a
+ *   region reads no column of a source two of its occurrences scan, whose row would be either occurrence's;
  * - every expression's literal fits its type, its dependencies and its effects are the computed ones (expr.ts
  *   exprEffects), and no comparison parameter is cast to a refined domain (its arity and non-null proof are its kind's
  *   by shape);

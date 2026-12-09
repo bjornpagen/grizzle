@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Broken, Corruption } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { ExprId, NodeId, VarId } from "#compiler/core/ids.ts"
+import { ExprId, NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
 import { heldKey } from "#compiler/ir/keys.ts"
 import type { Exact } from "#compiler/ir/proof.ts"
@@ -586,6 +586,56 @@ const identities: ReadonlyArray<DagCorruption> = [
 				return broken
 			})
 		}
+	},
+	{
+		/**
+		 * A region scans its first occurrence's source again, under a fresh occurrence fixing a column of it to that
+		 * source's own column, which names either occurrence's row.
+		 */
+		rule: "a region reads no column of a source two of its occurrences scan",
+		from: "stale",
+		weight: 1,
+		sites: (dag) =>
+			Arr.flatMap(ofKind(dag, "MatchRegion"), (r) => {
+				const [first] = r.occurrences
+				const fixed =
+					first === undefined
+						? Option.none()
+						: columnWhere(nodeAt(dag, first.source), (c) =>
+								Arr.every(first.constants, (k) => k.column !== c.name)
+							)
+				if (first === undefined || Option.isNone(fixed)) {
+					return []
+				}
+				const column = fixed.value.name
+				const read: TableExpr = {
+					kind: "column",
+					column: { node: first.source, name: column },
+					args: [],
+					type: fixed.value.type,
+					nonNull: "storage",
+					volatility: "immutable",
+					id: ExprId("e-twin"),
+					deps: { params: [], nodes: [first.source] }
+				}
+				const twin = {
+					...first,
+					id: OccurrenceId("o-twin"),
+					bindings: Arr.filter(first.bindings, (b) => b.column !== column),
+					constants: [...first.constants, { column, expr: read.id }]
+				}
+				return [
+					site(
+						{
+							roots: dag.roots,
+							nodes: { ...dag.nodes, [r.id]: { ...r, occurrences: [...r.occurrences, twin] } },
+							exprs: { ...dag.exprs, [read.id]: read }
+						},
+						atNode(r.id, "occurrences", r.occurrences.length),
+						r.kind
+					)
+				]
+			})
 	},
 	{
 		rule: "a region binds its own variables only",
@@ -1944,14 +1994,21 @@ const expressions: ReadonlyArray<DagCorruption> = [
 		sites: (dag) =>
 			Arr.flatMap(ofExprKind(dag, "literal"), (e) => {
 				switch (e.value.kind) {
-					case "int":
+					case "int": {
+						/**
+						 * A value past its type: 2^70 lies outside every integer carrier, and 10^digits has a digit more
+						 * than an exact integer of `digits` holds, as an unconstrained one's 131072 holds 2^70.
+						 */
+						const type = baseOf(e.type)
+						const past = type.carrier === "exactInteger" ? 10n ** BigInt(type.digits) : 1n << 70n
 						return [
 							site(
-								withExpr(dag, e.id, { ...e, value: { kind: "int", value: 1n << 70n } }),
+								withExpr(dag, e.id, { ...e, value: { kind: "int", value: past } }),
 								atExpr(e.id),
 								"integer"
 							)
 						]
+					}
 					case "text":
 						return [
 							site(

@@ -993,9 +993,10 @@ const readingOrders = new WeakMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrenc
  * the step that binds it. So each occurrence is read after the occurrences that give what it reads, worked out from the
  * region alone, never from a lowering's placement: each variable of the region its source or its constants read, but
  * those the region holds from its start (correlatedStart) and, for its constants, those its own bindings give, and each
- * other occurrence's source either reads (regionLocals). The first occurrence in the region's own order whose reads are
- * given comes next, so a region its own order already reads keeps it; occurrences that read one another round keep
- * their own order, and their reads fail as they did.
+ * other occurrence's source either reads (regionLocals), which names one occurrence: a region reads no column of a
+ * source two of its occurrences scan (oracle/dag-validate.ts), so bySource loses only sources no read names. The first
+ * occurrence in the region's own order whose reads are given comes next, so a region its own order already reads keeps
+ * it; occurrences that read one another round keep their own order, and their reads fail as they did.
  */
 const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> => {
 	const known = readingOrders.get(node)
@@ -1031,11 +1032,9 @@ const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> =>
 	const order: Array<Occurrence> = []
 	const ready = (r: (typeof reads)[number]): boolean =>
 		Arr.every([...r.vars], (v) => bound.has(v)) && Arr.every([...r.after], (a) => placed.has(a))
-	for (let pending = reads; pending.length > 0;) {
-		const next = defined(
-			Option.getOrUndefined(Arr.findFirst(pending, ready)) ?? pending[0],
-			"an occurrence of the region not yet ordered"
-		)
+	for (let pending = reads; Arr.isReadonlyArrayNonEmpty(pending);) {
+		const [first] = pending
+		const next = Option.getOrElse(Arr.findFirst(pending, ready), () => first)
 		order.push(next.o)
 		placed.add(next.o)
 		for (const b of next.o.bindings) {

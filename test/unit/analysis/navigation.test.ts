@@ -140,10 +140,8 @@ export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheChecke
 			kills: [
 				{
 					file: "test/support/oracle/reference/evaluate.ts",
-					original:
-						'\t\tconst next = defined(\n\t\t\tOption.getOrUndefined(Arr.findFirst(pending, ready)) ?? pending[0],\n\t\t\t"an occurrence of the region not yet ordered"\n\t\t)',
-					replacement:
-						'\t\tconst next = defined(pending[0], "an occurrence of the region not yet ordered")',
+					original: "\t\tconst next = Option.getOrElse(Arr.findFirst(pending, ready), () => first)",
+					replacement: "\t\tconst next = first",
 					why: "The reference reads a region's occurrences in the order the IR lists them: an inlined import's union correlated with a variable the step after it binds reads it unbound, and the reference refuses both kept NAV-REF-BOOL cases."
 				},
 				{
