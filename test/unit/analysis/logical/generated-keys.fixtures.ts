@@ -125,9 +125,23 @@ const generationGen: Gen<Generation> = (source) => {
 	}
 }
 
-/** A relation of one to three generated fields and one or two candidate keys, each over them and `n`. */
+/** The text a generation is the declared SHA-256 digest of (ir/law.ts textDigestsOf): a digest of one text; none else. */
+const digestedText = (g: Generation): string | undefined =>
+	g.kind === "digest" && g.texts.length === 1 ? g.texts[0] : undefined
+
+/**
+ * A relation of one to three generated fields and one or two candidate keys, each over them and `n`: a relation
+ * declares at most one digest of a text (ir/law.ts textDigestsOf), so a drawn digest of a text an earlier one digests
+ * is dropped.
+ */
 export const generatedCaseGen: Gen<GeneratedCase> = (source) => {
-	const generations = nonEmpty(source.draw(array(generationGen, { min: 1, max: 3 })))
+	const drawn = nonEmpty(source.draw(array(generationGen, { min: 1, max: 3 })))
+	const generations = nonEmpty(
+		Arr.filter(drawn, (g, i) => {
+			const text = digestedText(g)
+			return text === undefined || !Arr.some(Arr.take(drawn, i), (h) => digestedText(h) === text)
+		})
+	)
 	const keyable = [...Arr.map(indices(generations.length), generatedName), "n"]
 	const keys = nonEmpty(
 		source.draw(

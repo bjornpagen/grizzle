@@ -72,9 +72,8 @@ const namedField = (v: string, n: Naming): string => {
 
 /**
  * A running text `v` of type `t`, accumulated from the empty text, with its lowering and its digest generated beside it,
- * the lowering first: a relation's declared digests name one field per text, the first in declared order (ir/law.ts
- * textDigestsOf), so a lowering declared after the digest would be no candidate, and one declared before it is the
- * generation a recognizer that took any for a digest would take.
+ * the lowering first: a relation declares at most one digest of a text (ir/law.ts textDigestsOf), and the lowering,
+ * declared before it, is the generation a recognizer that took any for a digest would take.
  */
 const running = (v: string, t: FieldDesc) => ({
 	[v]: f.accumulated(t, ""),

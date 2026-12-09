@@ -1205,6 +1205,8 @@ const literalOutsideText = (outside: LiteralOutside): string => {
  * - `vacuousArm`: a rule arm that matches `relation` (its match at `match`) and negates it (its where's conjunct at
  *   `negation`), every negated field of `fields` bound to the term the match binds it to, the same variable or a literal
  *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous);
+ * - `secondDigest`: a stored relation `relation` declaring two SHA-256 digests of its text field `text`, `digests` in
+ *   declared order: a text has one declared digest, which every read binding it seeks by (ir/law.ts textDigestsOf);
  * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row
  *   where the term is a value; `unheld`, the closed relations whose payload the term reads where it may be NULL, a C.at
  *   at a key no fact holds, none where it is a value on every row (query/build/self-comparison.ts selfComparison, read
@@ -1236,6 +1238,12 @@ export type Malformation =
 			readonly match: number
 			readonly negation: number
 			readonly fields: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "secondDigest"
+			readonly relation: string
+			readonly text: string
+			readonly digests: readonly [string, string]
 	  }
 	| {
 			readonly kind: "selfComparison"
@@ -1319,6 +1327,8 @@ export const malformationText = (m: Malformation): string => {
 			const fields = m.fields.length === 0 ? "no field" : m.fields.join(", ")
 			return `a rule arm that negates a fact it matches: match ${m.match} reads ${m.relation} and where ${m.negation} negates ${m.relation} at the terms the match binds (${fields}), so every row the match reads is a fact the negation refuses and the arm holds none; delete the arm, or bind a negated field to a term the match does not bind it to`
 		}
+		case "secondDigest":
+			return `one declared SHA-256 digest of each text field of ${m.relation}; ${m.text} has two, ${m.digests[0]} and ${m.digests[1]}: declare one, and key or read by it`
 		case "selfComparison":
 			return selfComparisonText(m.term, m.comparison, m.unheld)
 	}

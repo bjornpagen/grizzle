@@ -1869,7 +1869,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			primary: { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named },
 			candidates: candidates.map((k) => ({ ...keyShapeOf(keyedFields(k.fields)), named: k.named })),
 			mutable: r.mutable,
-			digests: textDigestsOf(declared),
+			digests: textDigestsOf(name, loc, declared),
 			inserts: r.inserts,
 			generated: generatedReadsOf(declared),
 			unit: this.owned.unitOf.get(name)?.fields ?? [],

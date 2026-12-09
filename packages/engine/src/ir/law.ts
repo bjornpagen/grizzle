@@ -6,7 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
-import { unwrap } from "#compiler/core/canonical.ts"
+import { refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import type { DeclaredName, Identity, IndexMethod } from "#compiler/core/identity.ts"
@@ -134,9 +134,15 @@ export const generationOf = (field: Pick<LawField, "writing">): ScalarExpr | und
  * from), every such text field, the term compared by its identity without source locations (ir/desc.ts descIdentity).
  * Read once, where the checked schema types the relation (analysis/schema.ts), into its `digests`: one pass over its
  * text fields' generations by their identities, then one over its digests. A typed generation always has an identity, so
- * one without is a defect (core/canonical.ts unwrap), never a digest left out.
+ * one without is a defect (core/canonical.ts unwrap), never a digest left out. A text has at most one declared digest: a
+ * relation `relation`, declared at `loc`, that declares a second of one text is refused, naming both, so no declared
+ * order decides which digest a read seeks by.
  */
-export const textDigestsOf = (fields: ReadonlyArray<LawField>): ReadonlyMap<string, string> => {
+export const textDigestsOf = (
+	relation: string,
+	loc: SourceLoc,
+	fields: ReadonlyArray<LawField>
+): ReadonlyMap<string, string> => {
 	const texts = fields.filter((f) => baseOf(f.type).carrier === "text")
 	const byName = new Map(
 		texts.map((t): readonly [string, ReadonlyArray<LawField>] => [t.name, [t]])
@@ -165,9 +171,20 @@ export const textDigestsOf = (fields: ReadonlyArray<LawField>): ReadonlyMap<stri
 		const sources =
 			read.kind === "field" ? byName.get(read.field) : byTerm.get(unwrap(descIdentity(read)))
 		for (const text of sources ?? []) {
-			if (!digests.has(text.name)) {
-				digests.set(text.name, digest.name)
+			const declared = digests.get(text.name)
+			if (declared !== undefined) {
+				refuseWith({
+					_tag: "MalformedDescription",
+					at: loc,
+					what: {
+						kind: "secondDigest",
+						relation,
+						text: text.name,
+						digests: [declared, digest.name]
+					}
+				})
 			}
+			digests.set(text.name, digest.name)
 		}
 	}
 	return digests
