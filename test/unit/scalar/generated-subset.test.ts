@@ -130,12 +130,6 @@ export const aGeneratedClosedIdCarriesNoCheckItsGenerationProves = property.exha
 			},
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
-				original: "\t\t\t\t\tif (!subsetWithin(f.type, term.nominal)) {\n",
-				replacement: "\t\t\t\t\tif (false) {\n",
-				why: "A made value's field of p takes the field of every handle, a value its subset does not hold."
-			},
-			{
-				file: "packages/engine/src/scalar/compute/typing.ts",
 				original: "\t\tif (!subsetWithin(to, arg.nominal)) {\n",
 				replacement: "\t\tif (false) {\n",
 				why: "A cast narrows a closed id of every handle into a subset with no proof: its generation into the subset's column is admitted, and the column carries no CHECK of it."

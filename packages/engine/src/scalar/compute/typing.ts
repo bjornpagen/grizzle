@@ -24,6 +24,7 @@ import type {
 	NoFunctionsWhy,
 	TermFault,
 	TermGap,
+	TermWant,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
@@ -3680,18 +3681,12 @@ class Typing<R extends Refs> {
 		if (field === undefined) {
 			return stopTerm(here, { kind: "keyTermCount" })
 		}
-		if (d.kind === "literal" && d.type === undefined) {
-			return this.literal(d.value, field.type, here)
-		}
-		const term = this.lower(d, here)
-		if (!meets(field.type, term.nominal)) {
-			return stopTerm(here, {
-				kind: "wanted",
-				want: { kind: "keyField", field: field.name, type: typeLabel(field.type) },
-				got: typeLabel(term.nominal)
-			})
-		}
-		return this.convert(term, field.type, here)
+		return this.assigned(
+			d,
+			field.type,
+			{ kind: "keyField", field: field.name, type: typeLabel(field.type) },
+			here
+		)
 	}
 
 	/**
@@ -3811,7 +3806,7 @@ class Typing<R extends Refs> {
 	/**
 	 * Fn.call(f, args): the value of a declared function the schema declares (DeclaredFunctions), one that returns
 	 * a value and is immutable or stable, a term being a function of its operands, at one term per declared argument,
-	 * each a value of a type that meets the argument's declared type, a bare literal admitted at it (callArgument). Its
+	 * each a value of a type that meets the argument's declared type, a bare literal admitted at it (assigned). Its
 	 * value is of its declared result type, which the lowering casts it to, so it has the facts that type states.
 	 */
 	call(desc: Extract<ExprDesc<Located, R>, { readonly kind: "call" }>, at: SourceLoc): Typed {
@@ -3855,7 +3850,15 @@ class Typing<R extends Refs> {
 			}
 			const type = unwrap(this.env.fieldType(a.type.type, where))
 			const term = defined(desc.args[a.name], "an argument the call names, checked above")
-			return { type, node: this.callArgument(term, type, a.name, where).node }
+			return {
+				type,
+				node: this.assigned(
+					term,
+					type,
+					{ kind: "argument", arg: a.name, type: typeLabel(type) },
+					where
+				).node
+			}
 		})
 		const type = unwrap(this.env.fieldType(returns.type, here))
 		return this.emit({
@@ -3868,20 +3871,21 @@ class Typing<R extends Refs> {
 		})
 	}
 
-	/** A call's argument at its declared type `type`: a bare literal admitted at it, any other term one that meets it. */
-	callArgument(d: ExprDesc<Located, R>, type: ScalarType, arg: string, at: SourceLoc): Typed {
+	/**
+	 * A value at a slot of the declared type `slot`, a call's argument, a closed read's key field or a made variant's
+	 * field, `what`: a bare literal admitted at it; any other term one that meets it, assigned as Type.cast assigns it
+	 * (castTo), so a refinement, typmod or exact bound narrower than the term's is proved of the value (a domain cast, a
+	 * typmod coercion, a narrowing cast) and a narrower subset refused, never restated.
+	 */
+	assigned(d: ExprDesc<Located, R>, slot: ScalarType, want: TermWant, at: SourceLoc): Typed {
 		if (d.kind === "literal" && d.type === undefined) {
-			return this.literal(d.value, type, at)
+			return this.literal(d.value, slot, at)
 		}
 		const term = this.lower(d, at)
-		if (!meets(type, term.nominal)) {
-			return stopTerm(at, {
-				kind: "wanted",
-				want: { kind: "argument", arg, type: typeLabel(type) },
-				got: typeLabel(term.nominal)
-			})
+		if (!meets(slot, term.nominal)) {
+			return stopTerm(at, { kind: "wanted", want, got: typeLabel(term.nominal) })
 		}
-		return this.convert(term, type, at)
+		return this.castTo(term, slot, at)
 	}
 
 	/**
@@ -4099,23 +4103,15 @@ class Typing<R extends Refs> {
 				if (arm === undefined || arm.fields.length !== desc.args.length) {
 					return stopTerm(at, { kind: "armValue", handle: op.handle })
 				}
-				const args = arm.fields.map((f, i) => {
-					const arg = defined(desc.args[i], `the field ${f.name} of a made value`)
-					const fieldAt = childLoc(at, "make", f.name)
-					if (isBareLiteral(arg) && arg.kind === "literal") {
-						return this.literal(arg.value, f.type, fieldAt).node
-					}
-					const term = this.term(arg, fieldAt)
-					if (!subsetWithin(f.type, term.nominal)) {
-						return stopTerm(fieldAt, {
-							kind: "madeField",
-							field: f.name,
-							type: typeLabel(f.type),
-							got: typeLabel(term.nominal)
-						})
-					}
-					return this.convert(term, f.type, fieldAt).node
-				})
+				const args = arm.fields.map(
+					(f, i) =>
+						this.assigned(
+							defined(desc.args[i], `the field ${f.name} of a made value`),
+							f.type,
+							{ kind: "madeField", field: f.name, type: typeLabel(f.type) },
+							childLoc(at, "make", f.name)
+						).node
+				)
 				return this.emitAt(
 					{
 						kind: "stated",

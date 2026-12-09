@@ -2075,7 +2075,8 @@ const loweringGapText = (g: LoweringGap): string => {
  * - `floatBits`, `sha256`, `epochDay`, `wallMillis`, `wallZone`, `epochDays`: the one operand floatBits, sha256,
  *   Time.epochDay, Time.wall (its instant and its zone) and Time.dateOfEpochDay each read;
  * - `searchPart`: a search document's part's text;
- * - `keyField`, `argument`: a term of the key field `field`'s or the argument `arg`'s type `type`;
+ * - `keyField`, `argument`, `madeField`: a term of the key field `field`'s, the argument `arg`'s or a made value's
+ *   field `field`'s type `type`;
  * - `variantValue`: the subject of a variant's `op`;
  * - `within`: Num.within's subject;
  * - `guard`: the subject of the constant guard spelled `guard` (Num.nonzero, Num.nonnegative, Num.positive).
@@ -2098,6 +2099,7 @@ export type TermWant =
 	| { readonly kind: "searchPart" }
 	| { readonly kind: "keyField"; readonly field: string; readonly type: string }
 	| { readonly kind: "argument"; readonly arg: string; readonly type: string }
+	| { readonly kind: "madeField"; readonly field: string; readonly type: string }
 	| { readonly kind: "variantValue"; readonly op: string }
 	| { readonly kind: "within" }
 	| { readonly kind: "guard"; readonly guard: string }
@@ -2139,6 +2141,8 @@ const termWantText = (w: TermWant): string => {
 			return `a term of key field ${w.field}'s type ${w.type}`
 		case "argument":
 			return `a term of argument ${w.arg}'s type ${w.type}`
+		case "madeField":
+			return `a term of a made value's field ${w.field}'s type ${w.type}`
 		case "variantValue":
 			return `a variant's ${w.op} of a variant's value`
 		case "within":
@@ -2275,12 +2279,6 @@ export type TermFault =
 	  }
 	| { readonly kind: "armValue"; readonly handle: string }
 	| {
-			readonly kind: "madeField"
-			readonly field: string
-			readonly type: string
-			readonly got: string
-	  }
-	| {
 			readonly kind: "casesArms"
 			readonly subject:
 				| { readonly kind: "handles"; readonly handles: ReadonlyArray<string> }
@@ -2364,8 +2362,6 @@ const termFaultText = (f: TermFault): string => {
 			return `the field ${f.field} of an arm ${f.handle} of variant ${f.variant}`
 		case "armValue":
 			return `a value of an arm ${f.handle} of a variant, one term for each of its fields`
-		case "madeField":
-			return `a made value's field ${f.field} of ${f.type}, a value within its subset: ${f.got} is not, and a value of the subset comes from a value of that subset`
 		case "casesArms":
 			return `a cases over a closed id, one arm for each handle it takes, in its roster's order${f.subject.kind === "noClosedId" ? `: ${f.subject.type} is no closed id` : `: ${f.subject.handles.join(", ")}`}`
 		case "casesTerm":

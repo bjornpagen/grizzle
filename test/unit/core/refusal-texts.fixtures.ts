@@ -87,7 +87,6 @@ const termFaultKinds: { readonly [K in TermFault["kind"]]: K } = {
 	variantSubject: "variantSubject",
 	armField: "armField",
 	armValue: "armValue",
-	madeField: "madeField",
 	casesArms: "casesArms",
 	casesTerm: "casesTerm",
 	finiteByType: "finiteByType",
@@ -911,6 +910,20 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: {
 			kind: "malformation",
+			what: {
+				kind: "term",
+				fault: {
+					kind: "wanted",
+					want: { kind: "madeField", field: "x", type: "int4" },
+					got: "int8"
+				}
+			}
+		},
+		sentence: "a term of a made value's field x's type int4, not int8"
+	},
+	{
+		reason: {
+			kind: "malformation",
 			what: { kind: "term", fault: { kind: "keyTerms", count: 2, relation: "R", read: "at" } }
 		},
 		sentence: "2 key terms for R.at, one per key field"
@@ -1089,14 +1102,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			what: { kind: "term", fault: { kind: "armValue", handle: "a" } }
 		},
 		sentence: "a value of an arm a of a variant, one term for each of its fields"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "term", fault: { kind: "madeField", field: "x", type: "S", got: "T" } }
-		},
-		sentence:
-			"a made value's field x of S, a value within its subset: T is not, and a value of the subset comes from a value of that subset"
 	},
 	{
 		reason: {
