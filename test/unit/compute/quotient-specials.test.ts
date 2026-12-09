@@ -2,9 +2,9 @@
  * The bounds a quotient's and a remainder's typing states hold every value PostgreSQL's numeric_div, numeric_div_trunc
  * and numeric_mod take, NaN and the infinities among them (scalar/compute/bounds.ts quotientSpecials, remainderBounds):
  * Inf / y and Inf div y are an infinity, Inf / Inf and Inf div Inf NaN, Inf % y NaN, and x % Inf is x itself. One rule
- * each states them for Num.div and Num.quot, and for Num.mod over numeric and Num.rem.
+ * each states them for Num.div and Num.quot, and for Num.mod over numeric.
  *
- * The box, exhausted: Num.div, Num.quot, Num.mod and Num.rem of the numeric conversion of a double precision column x
+ * The box, exhausted: Num.div, Num.quot and Num.mod of the numeric conversion of a double precision column x
  * (Num.numeric, whose values are every double's, NaN and both infinities among them), by a numeric literal divisor,
  * finite and nonzero or infinite; x one of NaN, Infinity, -Infinity, zero and a finite value of either sign. The oracle
  * is the host's numeric arithmetic (scalar/compute/numeric.ts), PostgreSQL's numeric.c: the stated bounds of the term
@@ -38,7 +38,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { baseParams, spelledExpr, testPg, typeWith, v } from "#test/support/unit/compute/support.ts"
 
 /** The operations over numeric whose quotient or remainder may be special: /, div, % and mod. */
-const operations = ["div", "quot", "mod", "rem"] as const
+const operations = ["div", "quot", "mod"] as const
 type Operation = (typeof operations)[number]
 
 type Feature = Operation | "an infinite dividend" | "an infinite divisor"
@@ -59,8 +59,7 @@ const box = finite((source) => ({
 const hostOf: { readonly [O in Operation]: (a: Numeric, b: Numeric) => N.NumericResult } = {
 	div: N.div,
 	quot: N.divTrunc,
-	mod: N.mod,
-	rem: N.mod
+	mod: N.mod
 }
 
 /** An exact value, as the bound domain holds one. */
@@ -130,7 +129,6 @@ const pointOf = (x: Numeric): Bounds => {
 const ruleHolds = (operation: Operation, a: Numeric, b: Numeric, value: Numeric): boolean => {
 	switch (operation) {
 		case "mod":
-		case "rem":
 			return holds(remainderBounds(pointOf(a), pointOf(b)), value)
 		case "div":
 		case "quot": {
@@ -158,15 +156,13 @@ const termOf = (operation: Operation, divisor: Numeric) => {
 			return computeCore.quot(x, divisor)
 		case "mod":
 			return computeCore.mod(x, divisor)
-		case "rem":
-			return computeCore.rem(x, divisor)
 	}
 }
 
 /** The stated bounds of a quotient and a remainder hold every value numeric_div, numeric_div_trunc and numeric_mod take. */
 export const aQuotientsAndARemaindersStatedBoundsHoldEveryValueNumericDivisionTakesNaNAndTheInfinitiesAmongThem =
 	property.exhaust(box, {
-		box: "Num.div, Num.quot, Num.mod and Num.rem of Num.numeric of a double precision column, by 3, -2.5 and both infinities, over NaN, both infinities, zero, 7.25 and -12",
+		box: "Num.div, Num.quot and Num.mod of Num.numeric of a double precision column, by 3, -2.5 and both infinities, over NaN, both infinities, zero, 7.25 and -12",
 		needs: {},
 		situations: [
 			...operations,

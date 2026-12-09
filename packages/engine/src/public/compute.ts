@@ -48,7 +48,6 @@ export const Num: NumApi = Object.freeze<NumApi>({
 	mod: (a, b) => C.mod(a, b),
 	neg: (a) => C.neg(a),
 	quot: (a, b) => C.quot(a, b),
-	rem: (a, b) => C.rem(a, b),
 	abs: (a) => C.abs(a),
 	sign: (a) => C.sign(a),
 	round: (a, ...scale) => C.round(a, ...scale),

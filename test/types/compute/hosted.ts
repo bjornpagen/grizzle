@@ -22,7 +22,6 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 /** The scalar functions of the box: every one computeSpecs marks check false but widthBucket, then abs. */
 const computeFunctions = [
 	"quot",
-	"rem",
 	"round",
 	"trunc",
 	"ceil",
@@ -80,11 +79,6 @@ const termOf: {
 	quot: {
 		family: "dec",
 		term: (a) => `Logic.when(Num.nonzero(${a}), (k) => Num.quot(${a}, k), ${a})`,
-		stored: "numeric(10, 2)"
-	},
-	rem: {
-		family: "dec",
-		term: (a) => `Logic.when(Num.nonzero(${a}), (k) => Num.rem(${a}, k), ${a})`,
 		stored: "numeric(10, 2)"
 	},
 	round: {
@@ -169,7 +163,7 @@ export const hostedBoxItems: Arr.NonEmptyReadonlyArray<HostedCase> = [
 ]
 
 const hostedRefusal: Refused =
-	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, rem, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function"
+	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function"
 
 /**
  * The roster's verdict on a cell: refused where the host evaluates the position and computeSpecs marks the function,

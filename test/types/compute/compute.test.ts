@@ -49,7 +49,7 @@ export const compute = agreement(
 		kept: [
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.3.0.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.3.0.0.0.0"
 				),
 				reason:
 					"a cast of Cell's id into its own type, Type.cast(cell.id, Cell.fields.id, idKey), the id the tests' Id domain over uuid since 74d2ff677: the program names the domain's host type through Cell.fields.id, where the case died drawing it, no field of Cell named as the Id domain's (NEGZERO2's replay at main)",
@@ -57,7 +57,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:1j.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
 				),
 				reason:
 					'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field; besideOperand gone, the typed literal drawn as written, the case\'s verdict FirstTerm, which TypeScript states of le over toId\'s result, an Id of whatever toId is passed, where the engine refuses the uuid first: a call over a constant its mint makes a value of its field is judged over the field (mintedHosts)',
@@ -65,7 +65,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.1.1.1.1.0.0.1.1.1.1.0.0.0.0.1.0.1.1.0.1.1.0.0.0.0.0.1.1.0.1.1.1.1.1.0.0.1.1.1.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.q.7.0.1.0.1.1.0.2.0.0.0.1.1"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.1.1.1.1.0.0.1.1.1.1.0.0.0.0.1.0.1.1.0.1.1.0.0.0.0.1.1.0.1.1.1.1.1.0.0.1.1.1.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.q.7.0.1.0.1.1.0.2.0.0.0.1.1"
 				),
 				reason:
 					"rotating seed 0xeac02319, case 1617, shrunk: Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, r.param(\"p0\", Cell.fields.body)), Type.base(cell.body)), a match against a Pattern, which refines its subject to text of the subject's and the pattern's languages, a text of no domain, so the engine refuses the branch's concatenation beside a Body parameter, where the types gave the branch's subject Body and admitted it",
@@ -73,7 +73,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.1.1.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.1.0.0.0.4.c.4.0.0.0.1.0.1.3.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.1.1.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.1.0.0.0.4.c.4.0.0.0.1.0.1.3.0.0"
 				),
 				reason:
 					"GATE-GREEN's replay at main, shrunk: Text.matches(Type.literal(Cell.fields.text, 0), Type.literal(Cell.fields.text, \"2.50\")), two faults in one case, a subject constant its field refuses and a constant pattern, where the engine stops at the subject's constant it builds first and the types name the pattern by its Refusal: a case carries one fault (patternBeside), the pattern kept as the field it was drawn over, Text.matches(Type.literal(Cell.fields.text, 0), cell.text); patternBeside gone, the pattern drawn as written, the case's verdict the pattern's Refusal, which TypeScript states by the pattern alone whatever the subject, Type.literal's never (Stated never)",
@@ -81,7 +81,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.3.0.0.3.1.1.5.7.4.1.2.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.3.0.0.3.1.1.5.7.4.1.2.0.0.0"
 				),
 				reason:
 					"rotating stream at TEST_SEED=202 (seed 0x5ef908d9), case 2372, shrunk: Num.minScale(Num.numeric(Type.literal(Cell.fields.dec, 0n))), Num.numeric of a constant whose value is finite, which the engine's numeric keeps as every fact of a conversion that moves no value, where the types kept only the facts the constant's type states, none finite for a numeric(10, 2), and refused the least scale the engine admits: Num.numeric carries its operand's facts, a constant's value's among them (Carried)",
@@ -89,7 +89,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.1.0.0.1.0.5.1.0.0.0.1.1.0.0.0.0.2"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.1.0.0.1.0.5.1.0.0.0.1.1.0.0.0.0.2"
 				),
 				reason:
 					"RED-E's replay at main (FOUND.md RED-E (4)), shrunk: Bit.disjoint(Num.neg(cell.dec), \"x\"), a string opposite a numeric term, which the engine refuses as no decimal before it refuses a disjointness over a numeric, where the types refuse the disjointness structurally: the string stood at no field, read as written, so the engine's refusal was expected the engine's decision the types admit; a value opposite a term is read at the first field of the type the engine builds it at (termField), cell.dec's, where it stands in as a decimal and the engine refuses the disjointness as the types do",
@@ -97,7 +97,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.3.0.0.1.5.g.0.0.0.3.1.0.3"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.3.0.0.1.5.g.0.0.0.3.1.0.3"
 				),
 				reason:
 					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first, an operation's operands checked as calls of their own (Checking), as a range guard's bound's was",
@@ -105,7 +105,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.3.0.4.0.0.5.g.0.1.0.0.1.1.0.0.0.1.e"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.3.0.4.0.0.5.g.0.1.0.0.1.1.0.0.0.1.e"
 				),
 				reason:
 					"the full suite at ba3abb8b (seed 0xf577f057, case 316), shrunk: Logic.eq(Num.add(cell.small, cell.id), true), two faults in one case, operands of two types inside the first operand and a boolean compared opposite it, where the engine stops at the addition it builds first and the types refuse the boolean at its own position, whatever the first operand is: a position's Refusal is the case's, which TypeScript states by the boolean alone whatever the first operand's type (Stated never)",
@@ -113,7 +113,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.4.2.1.0.0.0.1.e.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.4.2.1.0.0.0.1.e.0"
 				),
 				reason:
 					"S-TYPECLI's fuzz at main 166897fe (seed 0xe6eb41e9, case 3458): Logic.in(0, [true]), two faults in one call, a literal first and a boolean listed, where TypeScript reports a call's first failing argument alone, the literal's by FirstTerm, and the agreement expected the boolean's Refusal, which every position stated whatever the call's earlier arguments held: a call's verdict is its first failing argument's, a literal first's FirstTerm ahead of what it states of its later arguments (checkedCall)",
@@ -121,7 +121,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.1.0.1.0.1.0.1.1.0.0.0.0.1.0.1.0.0.0.1.1.1.1.1.0.0.0.1.0.1.1.1.0.1.0.0.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1.1.0.1.0.0.0.0.n.0.0.0.0.0.1.0.0.0.0.0.1.0.0.2.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.1.0.1.0.1.0.1.1.0.0.0.0.1.0.1.0.0.0.1.1.1.1.1.0.0.1.0.1.1.1.0.1.0.0.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1.1.0.1.0.0.0.0.n.0.0.0.0.0.1.0.0.0.0.0.1.0.0.2.0.0"
 				),
 				reason:
 					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x42e6054d, case 1107), shrunk: Logic.cond(Logic.le(cell.id, Type.literal(Cell.fields.id, toId(\"2.50\"))), Num.add(cell.small, cell.small), cell.small), two faults in two calls, a uuid constant of no uuid's form and an exact branch beside a plain one, where the engine stops at the constant and TypeScript judges Type.literal and the cond each at its own site, the cond over Type.literal's declared type: the cond's Refusal is the case's whatever the constant, which toId makes a value of Cell's id of whatever it is passed (mintedHosts)",
@@ -129,7 +129,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:7.0.1.1.1.0.1.1.1.0.0.0.0.1.1.1.1.1.1.1.1.0.1.1.0.1.1.0.1.1.1.1.1.1.1.0.0.1.1.1.1.1.1.1.1.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.11.8.0.0.0.0.1.0.0.0.2.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:7.0.1.1.1.0.1.1.1.0.0.0.0.1.1.1.1.1.1.1.1.0.1.1.0.1.1.1.1.1.1.1.1.1.0.0.1.1.1.1.1.1.1.1.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.11.8.0.0.0.0.1.0.0.0.2.0.0.0"
 				),
 				reason:
 					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x45e3be87, case 86), shrunk: Logic.when(Num.isFinite(r.param(\"p0\", Cell.fields.small)), (g) => Num.add(g, 0), r.param(\"p0\", Cell.fields.small)), a when's branch's call judged as a case of its own, its guarded parameter at no subject, which the engine builds as no term and refuses as a literal first, where TypeScript reads a term first and refuses the guard alone: a branch's call over its subject is judged inside its when, under the guard's subject, none where TypeScript types the guard never (branchVerdict)",
@@ -137,7 +137,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.1.1.1.1.1.1.1.1.1.1.1.0.1.1.0.1.1.0.1.0.0.1.1.1.1.1.1.0.1.1.1.1.1.1.0.0.1.1.1.0.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.10.7.0.0.0.0.0.0.0.2.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.1.1.1.1.1.1.1.1.1.1.1.0.1.1.0.1.1.0.1.0.0.1.1.1.1.1.0.1.1.1.1.1.1.0.0.1.1.1.0.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.10.7.0.0.0.0.0.0.0.2.0.0.0"
 				),
 				reason:
 					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(r.param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), r.param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: a branch\'s call over its subject is judged inside its when, as the engine builds it over the guard\'s subject (branchVerdict)',
@@ -145,7 +145,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:19.0.0.0.0.0.0.0.0.1.1.0.0.1.0.1.1.0.1.0.1.1.1.1.1.1.0.1.0.1.0.1.0.0.1.0.0.1.1.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.k.0.0.0.1.0.3.2.0.0.0.0.0.0.0.0.0"
+					"test/types/compute/compute.test.ts#compute:-:18.0.0.0.0.0.0.0.0.1.1.0.0.1.0.1.1.0.1.0.1.1.1.1.1.1.1.0.1.0.1.0.0.1.0.0.1.1.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.k.0.0.0.1.0.3.2.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
 					"S-TYPECLI's fuzz at main 1ded65a0 (rotating seed 0xddc5a2d1, case 2875), shrunk: Logic.cond(Logic.eq(cell.small, 0), cell.cents, toCents(0n)) in a find, a domain's literal as the otherwise beside a term of its domain, where the types read the cond's values as cell.cents's and the literal's own, Marked<bigint, S> | (0n & HostMark<S>), which Equals tells from the engine's head, cell.cents's Infer: a value opposite a term delivers the term's column's values (ValuesOf)",
@@ -153,7 +153,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
 				),
 				reason:
 					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day); besideOperand gone, the constant drawn as written, the case's verdict the engine's refusal of it, which TypeScript refuses at Type.literal in no Refusal's words, its type never, over which gt states nothing: where TypeScript reports refusals in no Refusal's words alone, its first is the case's (verdictOf); the engine since refusing the constant in its own words as it builds Type.literal, before gt, the case's verdict is those words either way, and it holds a constant of no host of its field as no parameter (mintedHosts), verdictOf's report held by the kept quotient beside a literal first (computeKeptCases)",
@@ -161,7 +161,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.0.1.1.0.1.1.0.1.1.0.0.0.0.0.0.1.0.1.0.0.1.1.1.0.1.1.0.1.0.1.0.0.1.0.0.1.1.0.1.1.1.1.1.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.n.5.1.3.1.0.1.1.0.0.1.0.1.0.1.0.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.0.1.1.0.1.1.0.1.1.0.0.0.0.0.0.1.0.1.0.1.1.1.0.1.1.0.1.0.1.0.0.1.0.0.1.1.0.1.1.1.1.1.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.n.5.1.3.1.0.1.1.0.0.1.0.1.0.1.0.0"
 				),
 				reason:
 					"S-TYPECLI's gate at 6beb9431 with ValuesOf fixed (rotating seed 0x95263bb5, case 446), shrunk: Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Type.cast(g, Cell.fields.id, idKey), cell.id), a pattern source of no string, which the engine refuses as it builds the pattern, and a cast of the branch's text into a uuid PostgreSQL has none of, where TypeScript refuses the source by its type alone, types Text.pattern a Pattern all the same and judges the branch, naming the cast's Refusal: a pattern the engine builds none of flows on as a Pattern (patternChecked)",
@@ -169,7 +169,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.4.5.0.4.0.0.5.0.0.1.e.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.4.5.0.4.0.0.5.0.0.1.e.0"
 				),
 				reason:
 					"the full suite at 180ba376 (rotating seed 0x7a75c28e, case 410), as S-TYPECLI's sweep had at 124ab58e, shrunk: Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]), a divisor constant its domain refuses first and a boolean listed, where TypeScript refuses the constant at Type.literal by its domain's Refusal, its type never, over which in checks no values, and the agreement expected the boolean's Refusal, which it stated whatever the call's first operand: a call over an argument TypeScript types never states only what it states of its arguments alone (checkedCall)",
@@ -177,7 +177,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.0.0.4.2.1.0.0.0.1.0.0.c.1.1.0"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.0.0.4.2.1.0.0.0.1.0.0.c.1.1.0"
 				),
 				reason:
 					"G-SERVE's rotating stream (seed 0x68c34b37, case 2404), shrunk, red at main b4b02361: Logic.between(0, Type.literal(Cell.fields.id, toId(\"2.50\")), Type.literal(Cell.fields.text, 0)), a literal first beside a minted uuid of no uuid's form and a text constant of no text, where the engine refuses the uuid first and TypeScript refuses the text constant at Type.literal, its type never, over which between states no FirstTerm: a call over an argument TypeScript types never states only what it states of its arguments alone (checkedCall), and the case's verdict is the engine's, in its own words (verdictOf)",
@@ -185,7 +185,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:15.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.3.4.0.4.0.3.0.3"
+					"test/types/compute/compute.test.ts#compute:-:14.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.3.4.0.4.0.3.0.3"
 				),
 				reason:
 					"S-TYPECLI's gate at main 0e46b019 (rotating seed 0x194ffafb, case 2768), shrunk, red at bare main alike: Type.cast(Type.literal(Cell.fields.epoch, toEpochDay(-1n)), Cell.fields.cents, centsKey), a constant of int8 cast into Cents, which declares nonnegative, where the engine judges the constant against the domain before any SQL (DomainLiteral) and TypeScript admitted the cast, typing -1n a Cents with its declared facts: Type.cast refuses a constant it hands its target's domain as it is that the types see lack a declared fact (KeepsValue, a3d291b1)",
@@ -193,7 +193,7 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.5.1.0.1.3.g"
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.5.1.0.1.3.g"
 				),
 				reason:
 					"S-TYPECLI's fuzz at main 661b031c, a kill of verdictOf applied (rotating seed 0x3de1d704, case 2891), red unkilled alike: Num.div(cell.money, Num.add(cell.money, cell.money)), money over exact money, which the engine widens into exact money and divides by no operator, money / money its one quotient of money (cash_div_cash), where the types took exact money opposite money as every arithmetic does (Meets) and named the divisor's nonzero Refusal, and admitted the quotient of a divisor proved nonzero: no exact money stands on either side of a quotient (DividendSql, Divisor)",

@@ -169,7 +169,6 @@ const binaryFns = [
 	"div",
 	"mod",
 	"quot",
-	"rem",
 	"gcd",
 	"lcm",
 	"power",
@@ -787,7 +786,6 @@ const homes: { readonly [F in ApplyFn]: Arr.NonEmptyReadonlyArray<Family> } = {
 	div: ["integer", "numeric", "float", "money"],
 	mod: ["integer", "numeric", "float", "money"],
 	quot: ["numeric", "integer"],
-	rem: ["numeric", "integer"],
 	gcd: ["integer", "numeric", "float"],
 	lcm: ["integer", "numeric"],
 	power: ["numeric", "float", "integer"],
@@ -986,7 +984,7 @@ const firstOperand = (
  * never inside another call, where the engine refuses the enclosing call's operand types before it judges the
  * precondition and the types, which judge each call, would name the precondition too.
  */
-const partialFns = ["div", "mod", "quot", "rem", "sqrt", "power", "minScale"] as const
+const partialFns = ["div", "mod", "quot", "sqrt", "power", "minScale"] as const
 
 /** The operations of one or two operands a computed operand applies: every one but a partial operation (partialFns). */
 const unaryAndBinary: Arr.NonEmptyReadonlyArray<
@@ -1250,10 +1248,6 @@ const aimedOperands: {
 	div: (d) => provedDivisor(d),
 	mod: (d) => provedDivisor(d),
 	quot: (d) => [
-		{ kind: "field", field: "dec" },
-		{ kind: "typed", field: "dec", lit: d.from(languageLits("dec")) }
-	],
-	rem: (d) => [
 		{ kind: "field", field: "dec" },
 		{ kind: "typed", field: "dec", lit: d.from(languageLits("dec")) }
 	],
@@ -1666,7 +1660,7 @@ const predReads = (
 }
 
 /** The partial operations a branch aside from its subject applies. */
-const asideFns = ["div", "mod", "quot", "rem", "sqrt", "power"] as const
+const asideFns = ["div", "mod", "quot", "sqrt", "power"] as const
 
 /**
  * An operand of the type a branch over `subject` returns, which its otherwise branch is, half the time, or is drawn
@@ -2492,7 +2486,6 @@ const applied = (fn: ApplyFn, args: ReadonlyArray<unknown>): unknown => {
 		case "div":
 		case "mod":
 		case "quot":
-		case "rem":
 		case "gcd":
 		case "lcm":
 		case "power":
@@ -4743,7 +4736,6 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 	div: applyAim("div", cellAt("int"), literalAt("-1")),
 	mod: applyAim("mod", cellAt("divisor"), cellAt("divisor")),
 	quot: applyAim("quot", cellAt("dec"), typedAt("dec", "2n")),
-	rem: applyAim("rem", cellAt("dec"), typedAt("dec", "2n")),
 	gcd: applyAim("gcd", cellAt("dec"), cellAt("dec")),
 	lcm: applyAim("lcm", cellAt("big"), cellAt("big")),
 	power: applyAim("power", typedAt("rate", "1n"), cellAt("rate")),
@@ -4914,7 +4906,6 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	div: applyAim("div", cellAt("int"), cellAt("int")),
 	mod: applyAim("mod", cellAt("dbl"), cellAt("dbl")),
 	quot: applyAim("quot", cellAt("dec"), cellAt("dec")),
-	rem: applyAim("rem", cellAt("big"), cellAt("big")),
 	gcd: applyAim("gcd", cellAt("big"), cellAt("word")),
 	lcm: applyAim("lcm", cellAt("int"), literalAt("7")),
 	power: applyAim("power", cellAt("dec"), cellAt("dec")),
@@ -5009,8 +5000,8 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	"lexical form": aimAt({ kind: "lexical", field: "id" }, "lexical form"),
 	"foreign operand": aimAt(termCase(appliedTo("neg", cellAt("text"))), "neg", "foreign operand"),
 	"same operand": aimAt(
-		termCase(appliedTo("rem", cellAt("big"), cellAt("big"))),
-		"rem",
+		termCase(appliedTo("quot", cellAt("big"), cellAt("big"))),
+		"quot",
 		"same operand"
 	),
 	"param operand": aimAt(

@@ -651,8 +651,6 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 		}
 		case "quot":
 			return (args) => lift(N.divTrunc(hostOf("numeric", a(args)), hostOf("numeric", b(args))))
-		case "rem":
-			return (args) => lift(N.mod(hostOf("numeric", a(args)), hostOf("numeric", b(args))))
 		case "neg":
 		case "abs":
 		case "sign": {

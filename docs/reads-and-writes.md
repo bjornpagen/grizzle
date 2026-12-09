@@ -106,7 +106,7 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 | namespace | members |
 |---|---|
 | `Type` | `literal`, `base`, `cast` |
-| `Num` | `add`, `sub`, `mul`, `div`, `mod`, `neg`, `quot`, `rem`, `abs`, `sign`, `round`, `trunc`, `ceil`, `floor`, `gcd`, `lcm`, `power`, `sqrt`, `widthBucket`, `minScale`, `numeric`, `floatBits`, `nonzero`, `nonnegative`, `positive`, `isFinite`, `within` |
+| `Num` | `add`, `sub`, `mul`, `div`, `mod`, `neg`, `quot`, `abs`, `sign`, `round`, `trunc`, `ceil`, `floor`, `gcd`, `lcm`, `power`, `sqrt`, `widthBucket`, `minScale`, `numeric`, `floatBits`, `nonzero`, `nonnegative`, `positive`, `isFinite`, `within` |
 | `Logic` | `cond`, `when`, `not`, `and`, `or`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between`, `in`, `least`, `greatest` |
 | `Range` | `lower`, `upper`, `width` |
 | `Text` | `charLength`, `octetLength`, `utf16Length`, `concat`, `startsWith`, `endsWith`, `contains`, `pattern`, `matches`, `translate`, `lowerAscii`, `lower`, `replaceWhitespace`, `collapse`, `resolveReference`, `cutBefore`, `cutFrom`, `trim`, `replace`, `parseFloat8`, `parseNumeric` |

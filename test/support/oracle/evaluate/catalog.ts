@@ -132,7 +132,6 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "neg":
 		case "abs":
 		case "quot":
-		case "rem":
 		case "sign":
 		case "round":
 		case "trunc":
@@ -742,8 +741,6 @@ const catalogApply = (
 				return Result.succeed(a > 0n ? 1n : a < 0n ? -1n : 0n)
 			}
 			return isDecimal(a) ? liftEngine(TotalNumeric.sign(a)) : mismatch(op)
-		case "rem":
-			return isDecimal(a) && isDecimal(b) ? liftEngine(TotalNumeric.mod(a, b)) : mismatch(op)
 		case "round":
 		case "trunc": {
 			if (!isDecimal(a)) {

@@ -263,12 +263,16 @@ const unaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<ComputeFn>>>> = {
 /** The operations that take no scale argument, which is every binary operation. */
 type UnscaledComputeFn = Exclude<ComputeFn, ScaledComputeFn>
 
+/**
+ * Each carrier's binary operations, picked cyclically by a drawn index (pick.ts at). numeric's remainder, numeric_mod,
+ * holds two places of its list, so a kept tape's index draws the operation it was kept for.
+ */
 const binaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<UnscaledComputeFn>>>> = {
 	int2: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
 	int4: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
 	int8: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
 	exactInteger: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
-	numeric: ["add", "sub", "mul", "div", "mod", "quot", "rem", "gcd", "lcm", "least", "greatest"],
+	numeric: ["add", "sub", "mul", "div", "mod", "quot", "mod", "gcd", "lcm", "least", "greatest"],
 	float4: ["add", "sub", "mul", "div", "least", "greatest"],
 	float8: ["add", "sub", "mul", "div", "least", "greatest"],
 	money: ["add", "sub", "div", "least", "greatest"],
@@ -364,7 +368,7 @@ const fieldTypeOf = (desc: FieldDesc): ScalarType | undefined => {
 }
 
 /** The operations that divide, each defined where its divisor is nonzero, a float's division excepted (IEEE 754). */
-const divisions: ReadonlySet<ComputeFn> = new Set<ComputeFn>(["div", "mod", "quot", "rem"])
+const divisions: ReadonlySet<ComputeFn> = new Set<ComputeFn>(["div", "mod", "quot"])
 
 const integerCarriers: ReadonlySet<Carrier> = new Set<Carrier>([
 	"int2",

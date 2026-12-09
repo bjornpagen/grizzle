@@ -257,7 +257,6 @@ export type NativeFn =
 	| "mod"
 	| "neg"
 	| "quot"
-	| "rem"
 	| "abs"
 	| "sign"
 	| "round"
@@ -357,7 +356,6 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	mod: "strict",
 	neg: "strict",
 	quot: "strict",
-	rem: "strict",
 	abs: "strict",
 	sign: "strict",
 	round: "strict",
@@ -462,7 +460,6 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	mod: { arity: 2, check: true, nodes: ["mod"] },
 	neg: { arity: 1, check: true, nodes: ["neg"] },
 	quot: { arity: 2, check: false, nodes: ["quot"] },
-	rem: { arity: 2, check: false, nodes: ["rem"] },
 	abs: { arity: 1, check: true, nodes: ["abs"] },
 	sign: { arity: 1, check: true, nodes: ["sign"] },
 	round: { arity: 1, check: false, nodes: ["round"] },
@@ -1655,7 +1652,6 @@ const catalogOverloads = {
 		divisor,
 		"value"
 	),
-	"mod(numeric,numeric)": fnCall("rem", "mod", ["numeric", "numeric"], "numeric", divisor, "value"),
 	"sign(numeric)": fnCall("sign", "sign", ["numeric"], "numeric", total, "value"),
 	"sign(double precision)": fnCall("sign", "sign", ["float8"], "float8", total, "value"),
 	"round(numeric)": fnCall("round", "round", ["numeric"], "numeric", total, "value"),

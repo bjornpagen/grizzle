@@ -495,7 +495,6 @@ const ops = {
 	mod: { arity: 2, build: ([a, b]) => computeCore.mod(a, b), predicate: false },
 	neg: { arity: 1, build: ([a]) => computeCore.neg(a), predicate: false },
 	quot: { arity: 2, build: ([a, b]) => computeCore.quot(a, b), predicate: false },
-	rem: { arity: 2, build: ([a, b]) => computeCore.rem(a, b), predicate: false },
 	abs: { arity: 1, build: ([a]) => computeCore.abs(a), predicate: false },
 	sign: { arity: 1, build: ([a]) => computeCore.sign(a), predicate: false },
 	round: { arity: 1, build: ([a]) => computeCore.round(a), predicate: false },

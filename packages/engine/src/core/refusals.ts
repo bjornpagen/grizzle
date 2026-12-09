@@ -138,7 +138,7 @@ export const refusals = [
 	"an input holds its params and facts, and a paged member's window, alone",
 	"an instant is the database's clock's alone: no parameter, literal, constant, cast, domain or range is of its type",
 	"an integer for each end of r.series: an int2, int4, int8 or exact integer term, parameter or typed constant",
-	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, rem, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function",
+	"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function",
 	"an ordered family's index is of its count's type",
 	"an ordered family's side is its owner's key, then its drawn index",
 	"answered takes a read: a query, an ordered query, a paged one or a relation's key",

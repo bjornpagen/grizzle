@@ -733,19 +733,6 @@ export interface NumApi {
 		Reads<A, B, X, "numeric", "numeric">,
 		Term<Numeric, PA & P<B>, UnhostedOrigin<OA | O<B>>, "numeric">
 	>
-	rem<A extends TermBase | FirstValue, X, PA, OA, const B>(
-		a: A & First<A, [B]> & InputTerm<X, PA, OA, "numeric">,
-		b: Fit<B, NoInfer<Operand<X, "numeric">>> &
-			ValueAt<A, B, X, "numeric", "numeric"> &
-			Precondition<
-				Reads<A, B, X, "numeric", "numeric">,
-				Proves<B, "nonzero">,
-				"a divisor proved nonzero: guard it with Logic.when(Num.nonzero(x), (x) => …, otherwise)"
-			>
-	): Admitted<
-		Reads<A, B, X, "numeric", "numeric">,
-		Term<Numeric, PA & P<B>, UnhostedOrigin<OA | O<B>>, "numeric">
-	>
 	abs<A extends TermBase | FirstValue, X, PA, OA, S extends SignedSql>(
 		a: A & FirstTerm<A> & InputTerm<X, PA, OA, S>
 	): Admitted<

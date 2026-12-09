@@ -297,7 +297,6 @@ const exactIn = (
 		case "power":
 		case "sqrt":
 		case "quot":
-		case "rem":
 		case "widthBucket":
 		case "charLength":
 		case "octetLength":

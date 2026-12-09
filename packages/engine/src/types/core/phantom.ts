@@ -207,7 +207,7 @@ export interface ComputedOrigin<out Operands> {
 
 /**
  * The origin of a computation by a scalar function the host does not evaluate (scalar/compute/registry.ts
- * computeSpecs, check false: quot, rem, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric,
+ * computeSpecs, check false: quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric,
  * cosineDistance and full text search's matches and ranks), and of a declared function's call (Fn.call), which PostgreSQL alone evaluates: a
  * ComputedOrigin of its operands, marked, so a term over it carries the mark through every
  * computation over it, and a domain predicate, a row check of a stored relation and a generated field, which the
@@ -1133,7 +1133,7 @@ export type Parameterless<X> = [keyof ParamsOfTerm<X>] extends [never]
  */
 export type Hosted<X> =
 	true extends ReadsUnhosted<OriginOfTerm<X>>
-		? Refusal<"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, rem, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function">
+		? Refusal<"an operation the host evaluates: a domain predicate, a row check and a generated field compute no quot, round, trunc, ceil, floor, gcd, lcm, power, sqrt, widthBucket, minScale, numeric, cosineDistance, textMatches, textRank or textRankCd, and call no declared function">
 		: unknown
 
 /**

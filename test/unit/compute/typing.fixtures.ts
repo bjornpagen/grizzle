@@ -188,7 +188,6 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 	mod: { result: "same", args: ["same", "same"] },
 	neg: { result: "same", args: ["same"] },
 	quot: { result: "numeric", args: ["numeric", "numeric"] },
-	rem: { result: "numeric", args: ["numeric", "numeric"] },
 	abs: { result: "same", args: ["same"] },
 	sign: { result: "same", args: ["same"] },
 	round: { result: "numeric", args: ["numeric"] },

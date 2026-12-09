@@ -14,7 +14,6 @@ export const spelling = {
 	mod: "Num.mod",
 	neg: "Num.neg",
 	quot: "Num.quot",
-	rem: "Num.rem",
 	abs: "Num.abs",
 	sign: "Num.sign",
 	round: "Num.round",

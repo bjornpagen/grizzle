@@ -197,7 +197,6 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "mod":
 		case "neg":
 		case "quot":
-		case "rem":
 		case "abs":
 		case "sign":
 		case "round":

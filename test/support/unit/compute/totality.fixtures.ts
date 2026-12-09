@@ -62,7 +62,7 @@ const partialNames = [
 	"div/integer",
 	"mod/bigint",
 	"div/numeric",
-	"rem/numeric",
+	"mod/numeric",
 	"sqrt/numeric",
 	"minScale/numeric",
 	"cast numeric to integer"
@@ -101,11 +101,11 @@ const entryOf: { readonly [N in PartialName]: Omit<Entry, "name"> } = {
 		operand: 1,
 		build: (a, b) => computeCore.div(a, b)
 	},
-	"rem/numeric": {
+	"mod/numeric": {
 		field: numericOperands,
 		needs: "nonzero",
 		operand: 1,
-		build: (a, b) => computeCore.rem(a, b)
+		build: (a, b) => computeCore.mod(a, b)
 	},
 	"sqrt/numeric": {
 		field: numericOperands,

@@ -894,7 +894,7 @@ export const stop = (
 
 /**
  * Where a bare literal stands opposite a term: compared with it (a comparison, an IN list, BETWEEN bounds, a
- * conditional's branch), an arithmetic operand beside it (+, -, *, /, %, quot, rem, power, gcd, lcm), or a text
+ * conditional's branch), an arithmetic operand beside it (+, -, *, /, %, quot, power, gcd, lcm), or a text
  * operation's second operand (concat, startsWith, endsWith, contains).
  */
 export type Role = "compare" | "arithmetic" | "operand"
@@ -4664,8 +4664,7 @@ class Typing<R extends Refs> {
 				return this.unary(desc.fn, this.term(arg(0), here), here)
 			case "sign":
 				return this.sign(this.term(arg(0), here), here)
-			case "quot":
-			case "rem": {
+			case "quot": {
 				const a = this.term(arg(0), here)
 				const b = this.operand(arg(1), a.nominal, "arithmetic", here)
 				this.requireNumeric(baseOf(a.nominal), desc.fn, here)
@@ -4673,9 +4672,7 @@ class Typing<R extends Refs> {
 				const bounds =
 					a.bounds === undefined || b.bounds === undefined
 						? undefined
-						: desc.fn === "quot"
-							? ofDigits(a.bounds.digits + b.bounds.scale, 0, quotientSpecials(a.bounds, b.bounds))
-							: remainderBounds(a.bounds, b.bounds)
+						: ofDigits(a.bounds.digits + b.bounds.scale, 0, quotientSpecials(a.bounds, b.bounds))
 				return this.native(
 					op,
 					[a, b],
