@@ -386,6 +386,14 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:1.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.3.1.8.3l.0.0.0.0"
+				),
+				reason:
+					"login web, role alpha, program alphaRead1 over the Rooms world view (full suite at bb9cdb3e, rotating seed 0xea86e5c5, case 179): the view's body bound again under a reader's restrictions minted 3 names, its installation 2, an internal compiler error, since 47f3ccec made a probe's decision read the reach of its bindings beside the reader's restriction of the read; a probe is now decided by the read's own conditions alone (sql/bind.ts tableEntry ownRange)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:1.0.2.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.9r.2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.1.0.0.10lg.0"
 				),
 				reason:
@@ -426,6 +434,14 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&\n',
+				replacement:
+					'\t\t\t(ownRange !== undefined || reachOf(table, columnsOf(bindings)) !== "few") &&\n',
+				why: "A probe decided beside a world view reader's restrictions: the Rooms view's body, bound again under alphaRead1's restriction, makes a probe its installation did not, a third name its installation never minted."
+			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
 				original: "\t\tat(Rec.keys(supplier.fields), false),\n",

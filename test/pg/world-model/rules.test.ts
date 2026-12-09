@@ -20,6 +20,14 @@ export const rules = programProperty({
 	kept: [
 		{
 			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:-:1.5.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.5.1.9.2f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"the Rooms world view read by alphaRead5 (full suite at bb9cdb3e, rotating seed 0x9e4fa452, case 1265): its body bound again under the reader's restrictions minted 3 names, its installation 2, since 47f3ccec: a restriction's range made one of the body's reads a probe its own conditions never made; a probe is now decided by the read's own conditions alone (sql/bind.ts tableEntry ownRange)",
+			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
 				"test/pg/world-model/rules.test.ts#rules:-:0.0.3.1.4.4.0.3.0.1.0.2.1.0.0.0.0.0.0.0.0.1.0.1.2.8.0.1.0.0.0.0.0.3.0.3.0.1.0.0.0.d.0.0.0.0.0.1.0.0.0.0.0.0.0.4.0.3.0.7.0.2.0.1.0.3.0.9.0.1.0.0.0.0.0.0.0.e.0.1.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.2.0.3.0.0.0.1.0.1.0.1.0.1.0.3.0.0.0.3.0.2.0.1.0.1.0.0.0.1.0.3.0.0.0.3.0.3.0.1.0.0.0.1.0.2.0.0.0.0.0.1.0.2.0.1.0.0.0.1.0.0.0.0.0.1.0.2.0.1.0.1.0.1.0.1.0.2.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1f.0.2.0.y.0.l.0.1.0.5.0.1r.0.0.0.0.0.0.0.1.0.3.0.4.0.0.0.0.0.0.0.2.0.0.0.1.0.0.0.1.0.1.0.0.0.4.0.u.0.0.0.0.0.1.0.2.0.0.0.10.0.0.0.0.0.1.0.0.0.f.0.1.0.1r.0.0.0.0.0.0.0.2.0.0.0.5.0.1.0.1.0.a.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
@@ -68,6 +76,12 @@ export const rules = programProperty({
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: "\t\tconst ownRange =\n\t\t\t!isNonEmpty(restricted) || table === undefined\n",
+			replacement: "\t\tconst ownRange =\n\t\t\ttrue\n",
+			why: "A probe decided by a world view reader's restricted range: the Rooms view's body under alphaRead5's restriction makes a probe its installation did not, a third name its installation never minted."
+		},
 		{
 			file: "packages/engine/src/runtime/write/normalize.ts",
 			original: "\trelation: facts.relation,\n",

@@ -3469,6 +3469,10 @@ const rowsOf = (read: BoundEntry): EntryRows => {
 	return scan.kind === "index" || scan.kind === "bitmap" ? (scan.keyed ? "one" : "sought") : "whole"
 }
 
+/** What a stored read reaches through `access` (EntryRows): one row at a key lookup, every row whole, else sought. */
+const accessRows = (access: OneAccess): EntryRows =>
+	access.kind === "whole" ? "whole" : access.kind === "seek" && access.keyed ? "one" : "sought"
+
 /** A level's FROM, one join chain: its first entry, every other a step, each joined as it states. */
 const fromOf = (entries: ReadonlyArray<BoundEntry>): ReadonlyArray<FromItem> => {
 	const [first, ...rest] = entries
@@ -5764,6 +5768,12 @@ class Binder {
 	 */
 	readonly #rows = new Map<Alias, EntryRows>()
 	/**
+	 * What each stored read bound so far reads by its own conditions alone (`tableEntry`: its own access, `shaping`, or
+	 * its probe's own key), never a world view reader's restrictions, which change how a read is reached and never the
+	 * levels its body makes (Binder `#world`): the rows a derived table after it is judged by (`#rows`).
+	 */
+	readonly #ownRows = new Map<Alias, EntryRows>()
+	/**
 	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
 	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
 	 * plan reads its clauses at the new ones (`#boundHashes`).
@@ -6623,7 +6633,7 @@ class Binder {
 				ordering
 			)
 			bound.push(read)
-			this.#rows.set(alias, rowsOf(read))
+			this.#rows.set(alias, this.#ownRows.get(alias) ?? rowsOf(read))
 			if (read.item.alias !== alias) {
 				viewed.add(read.item.alias)
 			}
@@ -7218,12 +7228,22 @@ class Binder {
 			table === undefined
 				? undefined
 				: rangedOf(table, written, pools.flat(), bindings, before, offered)
+		/**
+		 * Whether the read is a probe, decided by its own conditions alone (`stated`, `owned`), never a world view reader's
+		 * restrictions, which change how a read is reached and never the levels it makes (Binder `#world`): its own range
+		 * or its own bindings' reach (`reachOf`), past a roster's code, at terms an earlier item drives.
+		 */
+		const ownRange =
+			!isNonEmpty(restricted) || table === undefined
+				? range
+				: rangedOf(table, written, stated.flat(), owned, before, offered)
 		if (
 			stored !== undefined &&
 			table !== undefined &&
-			(range !== undefined || reachOf(table, columnsOf(bindings)) !== "few") &&
-			[...bindings.map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)
+			(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&
+			[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)
 		) {
+			this.#ownRows.set(alias, holdsKey(table, new Set(columnsOf(owned))) ? "one" : "sought")
 			return this.probeEntry(
 				entry,
 				source,
@@ -7286,7 +7306,7 @@ class Binder {
 					: pointed !== undefined && isNonEmpty(excluded)
 						? pointSplit(pointed.kept, pointed.column, excluded, written)
 						: this.#armed(table, written, stated, enclosingIn(here), shaping)
-			return { access, points, split }
+			return { access, shaping, points, split }
 		}
 		/**
 		 * The read as its level's index order reaches it (`reach`), but where that is a walk no condition of its read
@@ -7303,13 +7323,14 @@ class Binder {
 		 * page's seek walks.
 		 */
 		const ordered = reach(order)
-		const { access, points, split } =
+		const { access, shaping, points, split } =
 			table !== undefined &&
 			ordered.split === undefined &&
 			unboundedWalk(table, written, ordered.access, pools.flat(), fixed) &&
 			this.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)
 				? reach(undefined)
 				: ordered
+		this.#ownRows.set(alias, accessRows(shaping))
 		for (const p of points.filter((q) => q.outside)) {
 			take(p.conjunct, ...foldedText(true, p.conjunct))
 		}
