@@ -365,9 +365,24 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 				reason:
 					"a count grouped by n and Topic's topic over closed Attempt joined to Topic, read directly, under a key at the topic beside 200 groups and then 800: the key's probe reads the touched topic's groups by a step restricted inside at the topic (analysis/theory/navigate.ts #grouped, boundInside); unbound, the step folded every group, 4,500 rows read and then 5,700 (rotating seed 0x7b2cc1e8, case 16, with the step's restriction dropped by hand)",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroupsStandBesideThem:-:0.1.2.0.0.1.0.0.0.1.1.0.0.0.0.0"
+				),
+				reason:
+					"a count grouped by child and item over closed Attempt joined to Topic, read by a rule matching it, under a containment of Read into it beside 200 groups and then 800: the containment's probe reads the group's step and has its filters navigated after it (analysis/theory/navigate.ts Navigator.filteredOverSteps); kept as written, the probe read 4,502 rows beside 200 groups and 5,702 beside 800 (floor seed 0xb6ae7107, case 8, lane N-FX)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original:
+					'\t\tsharing.kind === "perStatement" &&\n\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n\t\t\t? new Navigator(loc, columns, sharing, interned).filteredOverSteps(read, 0)\n\t\t\t: read\n',
+				replacement: "\t\tread\n",
+				why: "A rule statement's rule over steps keeps its filters as written: the kept case's containment probe reads more of the aggregate's groups the more stand beside the touched one."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original: "\t\t\t\t\tconst at = innerSeeds(m.bindings, m.groups.keys, body, holds)\n",

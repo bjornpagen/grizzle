@@ -97,6 +97,12 @@ export const anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest = property.exh
 	],
 	kills: [
 		{
+			file: "packages/engine/src/analysis/theory/navigate.ts",
+			original: "\t\t\tconst query = navigateQuery(source.query, loc, columns, sharing, interned)",
+			replacement: "\t\t\tconst query = source.query",
+			why: "A whole rule's step reads its query as written, never navigated: the kept case's upkeep, naming by a token, binds Attr's value at no step that states its digest's equality, so no index of Attr holds the valueDigest it seeks."
+		},
+		{
 			file: "packages/engine/src/analysis/derived/storage.ts",
 			original: "\t\t].filter(([text, digest]) => heading.has(text) && heading.has(digest))\n",
 			replacement: "\t\t].filter(() => false)\n",
