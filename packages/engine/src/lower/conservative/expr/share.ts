@@ -30,12 +30,14 @@ import { plainType } from "#compiler/scalar/native.ts"
  * a parameter read more than once of an argument costing more than ten operators), so the sharing is the lowering's.
  *
  * Two rewrites, each taken only where the SQL text the site prints does not grow (ShareScope.size), and each keeping
- * the term's value on every row, NULL and refusal included (a declared function's call, the one expression that raises,
- * is never moved or dropped), a split taken only where it makes no operation over literals that raises, which
+ * the term's value on every row, NULL and refusal included, and raising nowhere the term does not (Hazard): a declared
+ * function's call, which refuses, is never moved or dropped, and a partial operation, a domain cast or a native IEEE 754
+ * operation, which raises outside the premises its proof rests on, a guard's among them, is never evaluated where the
+ * term did not evaluate it; a split taken only where it makes no operation over literals that raises, which
  * PostgreSQL's planner evaluates wherever it stands, a CASE arm no row reaches included (#raisesAsPlanned):
  *
  * - a split of `e` on a subterm `s` that `e` reads more than once, that is evaluated on every evaluation of `e`
- *   (#anticipates), that is never NULL there (#nonNullAt), that raises nothing, and whose values the compiler knows,
+ *   (#anticipates), that is never NULL there (#nonNullAt), that refuses nothing, and whose values the compiler knows,
  *   finitely many (#valuesOf): a boolean, a closed relation's payload read at a key (its column's values over the
  *   relation's rows), a literal, or a conditional of them. `e` is then `CASE s WHEN v THEN e[s:=v] ... END`, each arm `e`
  *   with `s` replaced by a value and folded (#substituted), the arm most values share the ELSE: as a conditional chain
@@ -57,7 +59,10 @@ import { plainType } from "#compiler/scalar/native.ts"
  * Every conditional either rewrite builds, and every one the term holds, is built in one place (#cond), which reduces a
  * boolean conditional over a condition never NULL with an arm that is a constant to its connective (`constantArms`):
  * a check's refusal `cond(p, false, true)` is `NOT p`, and a split whose arm where its subterm fails is false is the
- * conjunction, so an equality stays where PostgreSQL reads an index condition.
+ * conjunction, so an equality stays where PostgreSQL reads an index condition. A connective promises no order of its
+ * operands: PostgreSQL splits a qual into conjuncts it orders by cost (createplan.c order_qual_clauses) and pushes
+ * apart, so a conditional whose other arm raises (Hazard `premised`) stays a conditional, its arm evaluated only where
+ * its condition holds.
  *
  * Structurally equal subterms are one subterm (`Interned`), so a term its author built twice is shared as one built
  * once. The IR's meaning is unchanged: the rewrite is a term the host evaluates to the same value, and only its SQL
@@ -108,7 +113,10 @@ type Facts = ReadonlySet<ExprOf<"closedHas">>
 
 const noFacts: Facts = new Set()
 
-/** Which boolean connective `e` is, if any: AND or OR, PostgreSQL's evaluated operand by operand, in order. */
+/**
+ * Which boolean connective `e` is, if any: AND or OR, whose operands PostgreSQL evaluates in an order of its own, a
+ * qual's conjuncts by their cost (createplan.c order_qual_clauses), and which it may stop at any operand that decides it.
+ */
 const connectiveOf = (e: ScalarExpr): "and" | "or" | undefined =>
 	e.kind !== "op"
 		? undefined
@@ -120,6 +128,61 @@ const connectiveOf = (e: ScalarExpr): "and" | "or" | undefined =>
 
 /** Whether `e` is a boolean. */
 const isBoolean = (e: ScalarExpr): boolean => baseOf(e.type).carrier === "bool"
+
+/**
+ * What evaluating an expression may do beside giving its value, the worst of its own operation's and its arguments',
+ * in this order:
+ *
+ * - "total": nothing; it may be evaluated anywhere, or not at all;
+ * - "premised": it raises where premises fail: a partial operation or cast and a domain cast stand with the proof of
+ *   their precondition (ir/proof.ts OperationProof), and a native IEEE 754 operation with the proof that PostgreSQL's
+ *   own overload computes it (NativeProof), each resting on premises that may be a guard's, which hold only in the
+ *   branch of its Logic.when (FactSource `guard`). It renders as PostgreSQL's raising operation, so it is never
+ *   evaluated where the term did not evaluate it: never moved out of a CASE arm into a connective's operand. It may be
+ *   dropped;
+ * - "refuses": it reads a declared function's call, which refuses a NULL it returns: the refusal is the term's value,
+ *   so it is never moved or dropped.
+ */
+type Hazard = "total" | "premised" | "refuses"
+
+/** The order of hazards, the worst last. */
+const hazards: ReadonlyArray<Hazard> = ["total", "premised", "refuses"]
+
+/** The worse of two hazards. */
+const worse = (a: Hazard, b: Hazard): Hazard => (hazards.indexOf(a) >= hazards.indexOf(b) ? a : b)
+
+/** The hazard of `e`'s own operation, its arguments' apart. */
+const ownHazard = (e: ScalarExpr): Hazard => {
+	switch (e.kind) {
+		case "call":
+			return "refuses"
+		case "domainCast":
+			return "premised"
+		case "op":
+		case "cast":
+			switch (e.form) {
+				case "native":
+				case "proved":
+					return "premised"
+				case "fixed":
+				case "common":
+				case "match":
+				case "defined":
+					return "total"
+			}
+		case "column":
+		case "value":
+		case "param":
+		case "literal":
+		case "cond":
+		case "cases":
+		case "closedAt":
+		case "closedRow":
+		case "closedHas":
+		case "variant":
+			return "total"
+	}
+}
 
 /** The boolean a literal is, or undefined for any other expression. */
 const truthOf = (e: ScalarExpr): boolean | undefined =>
@@ -325,7 +388,7 @@ class Interned {
 class Sharing {
 	readonly #interned: Interned
 	readonly #anticipated = new Map<ScalarExpr, Map<ScalarExpr, boolean>>()
-	readonly #raises = new Map<ScalarExpr, boolean>()
+	readonly #hazards = new Map<ScalarExpr, Hazard>()
 	readonly #plannedRaise = new Map<ScalarExpr, boolean>()
 	readonly #constantForms = new Map<ScalarExpr, boolean>()
 	readonly #values = new Map<ScalarExpr, ReadonlyArray<TypedLiteral> | undefined>()
@@ -395,15 +458,20 @@ class Sharing {
 		return this.#built(step.value, e)
 	}
 
-	/** Whether `e` may raise: it reads a declared function's call, which refuses a NULL it returns. */
-	#raisesAt(e: ScalarExpr): boolean {
-		const known = this.#raises.get(e)
+	/** What evaluating `e` may do beside giving its value (Hazard). */
+	#hazardOf(e: ScalarExpr): Hazard {
+		const known = this.#hazards.get(e)
 		if (known !== undefined) {
 			return known
 		}
-		const raises = e.kind === "call" || e.args.some((a) => this.#raisesAt(a))
-		this.#raises.set(e, raises)
-		return raises
+		const hazard = e.args.reduce<Hazard>((h, a) => worse(h, this.#hazardOf(a)), ownHazard(e))
+		this.#hazards.set(e, hazard)
+		return hazard
+	}
+
+	/** Whether `e` may be dropped or moved where the term evaluates it anyway: it refuses nothing. */
+	#droppable(e: ScalarExpr): boolean {
+		return this.#hazardOf(e) !== "refuses"
 	}
 
 	/**
@@ -455,8 +523,11 @@ class Sharing {
 
 	/**
 	 * Whether `s` is evaluated on every evaluation of `e`: `e` is `s`; an operation, a cast or a read, which evaluates
-	 * every argument, has an argument that evaluates it; a connective's first operand does, the one PostgreSQL always
-	 * evaluates; a conditional's condition does, or both its arms do; a cases' subject does, or every one of its arms.
+	 * every argument, has an argument that evaluates it; a connective's first operand does, the one PostgreSQL evaluates
+	 * first inside an expression; a conditional's condition does, or both its arms do; a cases' subject does, or every
+	 * one of its arms. A qual's conjuncts PostgreSQL orders by their cost (connectiveOf), so there a split may evaluate a
+	 * first operand a conjunct before it decided: a cost, never a value, since a split's subject refuses nothing
+	 * (#droppable).
 	 */
 	#anticipates(e: ScalarExpr, s: ScalarExpr): boolean {
 		if (e === s) {
@@ -661,7 +732,7 @@ class Sharing {
 	#constant(form: ScalarExpr): ScalarExpr | undefined {
 		if (
 			form.kind === "literal" ||
-			this.#raisesAt(form) ||
+			!this.#droppable(form) ||
 			form.args.some((a) => a.kind !== "literal")
 		) {
 			return undefined
@@ -675,7 +746,7 @@ class Sharing {
 	/**
 	 * `e` over `args`, folded as PostgreSQL's value of it is: a conditional of a known condition its arm, of equal arms
 	 * that arm; a connective one of whose operands decides it that value, an operand that decides nothing dropped; an
-	 * expression of constants its value. Nothing that raises is dropped.
+	 * expression of constants its value. Nothing that refuses is dropped.
 	 */
 	#simplified(e: ScalarExpr, args: ReadonlyArray<ScalarExpr>): ScalarExpr {
 		if (e.kind === "cond") {
@@ -685,7 +756,7 @@ class Sharing {
 				if (truth !== undefined) {
 					return truth ? t : f
 				}
-				if (t === f && !this.#raisesAt(c)) {
+				if (t === f && this.#droppable(c)) {
 					return t
 				}
 			}
@@ -694,7 +765,7 @@ class Sharing {
 		const connective = connectiveOf(e)
 		if (connective !== undefined) {
 			const deciding = connective === "or"
-			if (args.some((a) => truthOf(a) === deciding) && !args.some((a) => this.#raisesAt(a))) {
+			if (args.some((a) => truthOf(a) === deciding) && args.every((a) => this.#droppable(a))) {
 				return this.#truth(deciding, e)
 			}
 			const rest = args.filter((a) => truthOf(a) !== !deciding)
@@ -777,7 +848,8 @@ class Sharing {
 
 	/**
 	 * `a` and `b` joined by `connective`, labelled after `like`: an operand that is the connective's unit dropped, and an
-	 * operand that decides it its value, so a reduced conditional prints no `AND true`; neither operand raises.
+	 * operand that decides it its value, so a reduced conditional prints no `AND true`; #cond joins only a condition that
+	 * refuses nothing to a total arm (Hazard), so either may be dropped.
 	 */
 	#joined(connective: "and" | "or", a: ScalarExpr, b: ScalarExpr, like: ScalarExpr): ScalarExpr {
 		const unit = connective === "and"
@@ -806,26 +878,28 @@ class Sharing {
 
 	/**
 	 * The conditional `cond(c, t, f)`, labelled after `like`, built here alone: one of equal arms, where its condition
-	 * raises nothing; a boolean one an arm of which is a constant, over a condition never NULL where `facts` hold, the
-	 * connective `constantArms` reduces it to, where neither the condition nor the other arm raises; the conditional
-	 * otherwise. So a check's refusal of a predicate never NULL, `cond(p, false, true)` (ir/desc.ts refusalCondition), is
+	 * refuses nothing; a boolean one an arm of which is a constant, over a condition never NULL where `facts` hold, the
+	 * connective `constantArms` reduces it to, where the condition refuses nothing and the other arm is total
+	 * (Hazard); the conditional otherwise. So a check's refusal of a predicate never NULL, `cond(p, false, true)` (ir/desc.ts refusalCondition), is
 	 * `NOT p`, and a split on a subterm whose arm where it fails is false is `subterm AND (the rest where it holds)`: a
 	 * selection an equality decides keeps the equality where PostgreSQL reads an index condition, `c = 633 AND (...)`,
 	 * never hidden in `CASE WHEN c = 633 THEN ... ELSE false END`. The condition is never NULL, so the connective is the
-	 * conditional's value on every row, NULL included; and nothing it reads raises, so AND and OR, whose operands
-	 * PostgreSQL may evaluate in any order, evaluate the other arm as safely as CASE does.
+	 * conditional's value on every row, NULL included. AND and OR, whose operands PostgreSQL evaluates in an order of its
+	 * own (connectiveOf), may skip the condition, so it refuses nothing, and may evaluate the other arm where the
+	 * condition does not hold, so it raises nowhere: a partial operation the condition guards (`cond(n <> 0, m % n = 0,
+	 * false)`) stays in its CASE arm.
 	 */
 	#cond(c: ScalarExpr, t: ScalarExpr, f: ScalarExpr, like: ScalarExpr, facts: Facts): ScalarExpr {
-		if (t === f && !this.#raisesAt(c)) {
+		if (t === f && this.#droppable(c)) {
 			return t
 		}
-		if (isBoolean(like) && !this.#raisesAt(c) && this.#nonNullAt(c, facts)) {
+		if (isBoolean(like) && this.#droppable(c) && this.#nonNullAt(c, facts)) {
 			for (const [arm, constant, other] of [
 				["holds", t, f],
 				["fails", f, t]
 			] as const) {
 				const value = truthOf(constant)
-				if (value !== undefined && !this.#raisesAt(other)) {
+				if (value !== undefined && this.#hazardOf(other) === "total") {
 					const { negated, connective } = constantArms[arm][value ? "true" : "false"]
 					return this.#joined(connective, negated ? this.#negated(c) : c, other, like)
 				}
@@ -1051,11 +1125,11 @@ class Sharing {
 	/**
 	 * The arms of a conditional factored (the module's second rewrite): `cond(c, C[a], C[b])` as `C[cond(c, a, b)]`,
 	 * where the arms differ at one pair, or where one arm is the other at one of the values of a subterm of it; the
-	 * conditional itself where neither holds, or where it may raise. A subterm's values are tried only where the other
+	 * conditional itself where neither holds, or where it refuses (Hazard). A subterm's values are tried only where the other
 	 * arm may be the arm at some literal at all (#foldsTo).
 	 */
 	#factored(e: ScalarExpr, facts: Facts): ScalarExpr {
-		if (e.kind !== "cond" || this.#raisesAt(e)) {
+		if (e.kind !== "cond" || !this.#droppable(e)) {
 			return e
 		}
 		const [c, t, f] = e.args
@@ -1177,7 +1251,7 @@ class Sharing {
 					s !== subject &&
 					s.kind !== "literal" &&
 					(occurrences.get(s) ?? 0) > 1 &&
-					!this.#raisesAt(s) &&
+					this.#droppable(s) &&
 					this.#nonNullAt(s, facts) &&
 					(isBoolean(s) || this.#valuesOf(s) !== undefined) &&
 					this.#anticipates(e, s)

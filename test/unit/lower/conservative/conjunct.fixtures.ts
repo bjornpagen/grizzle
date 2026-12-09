@@ -115,7 +115,7 @@ export const selectionSql = (e: ScalarExpr): string => renderSql(e, plainRender)
 /**
  * The three terms no connective form holds: one whose deciding subterm may be NULL, `R.f(kind) = 633`, a closed read
  * at a key the relation may hold no tuple at, which the sharing never splits on (#nonNullAt); one whose held arm calls a
- * declared function, which may raise, so the split keeps its conditional (#raisesAt); and a check's refusal of that
+ * declared function, which may raise, so the split keeps its conditional (Hazard); and a check's refusal of that
  * predicate, `cond(R.f(kind) = 633, false, true)`, which is true where the read is NULL, as NOT of it is not. The first
  * two are built as the IR holds them, the subterm read twice: `s AND (b = 2 AND s OR b = 3)`, and `s AND CASE WHEN s
  * THEN f(b) ELSE b = 3 END`, whose arm where s fails is false and whose arm where it holds is the call.

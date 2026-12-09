@@ -71,7 +71,7 @@ export const aSelectionAnEqualityDecidesKeepsTheEqualityATopLevelConjunctNeverAC
 				{
 					file: "packages/engine/src/lower/conservative/expr/share.ts",
 					original:
-						"\t\tif (isBoolean(like) && !this.#raisesAt(c) && this.#nonNullAt(c, facts)) {\n",
+						"\t\tif (isBoolean(like) && this.#droppable(c) && this.#nonNullAt(c, facts)) {\n",
 					replacement: "\t\tif (isBoolean(like) && false) {\n",
 					why: "No conditional is reduced to its connective, so a boolean split is always the conditional: `kind = 633 AND (...)` is CASE WHEN kind = 633 THEN ... ELSE false END, the equality hidden from an index condition."
 				}
@@ -188,15 +188,15 @@ export const aSelectionNoConjunctFormHoldsIsNeverSplitOnANullableSubtermAndKeeps
 				},
 				{
 					file: "packages/engine/src/lower/conservative/expr/share.ts",
-					original: "\t\t\t\tif (value !== undefined && !this.#raisesAt(other)) {\n",
+					original: '\t\t\t\tif (value !== undefined && this.#hazardOf(other) === "total") {\n',
 					replacement: "\t\t\t\tif (value !== undefined) {\n",
 					why: "A held arm that calls a declared function is a conjunct of AND, which PostgreSQL may evaluate before the subterm, so the call runs, and may raise, on a row the conditional never ran it on."
 				},
 				{
 					file: "packages/engine/src/lower/conservative/expr/share.ts",
 					original:
-						"\t\tif (isBoolean(like) && !this.#raisesAt(c) && this.#nonNullAt(c, facts)) {\n",
-					replacement: "\t\tif (isBoolean(like) && !this.#raisesAt(c)) {\n",
+						"\t\tif (isBoolean(like) && this.#droppable(c) && this.#nonNullAt(c, facts)) {\n",
+					replacement: "\t\tif (isBoolean(like) && this.#droppable(c)) {\n",
 					why: "A refusal of a predicate that may be NULL read as its negation: where R holds no tuple at the row's kind, the predicate is NULL, the refusal true and NOT of it NULL, so a row the check refuses passes it."
 				}
 			]

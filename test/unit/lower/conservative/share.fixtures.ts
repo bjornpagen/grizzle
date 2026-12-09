@@ -35,12 +35,20 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { tableCol } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { buildTerm, closedOf, itemFields, storedField } from "#test/support/null/build.ts"
+import {
+	buildTerm,
+	type Closed,
+	closedOf,
+	itemFields,
+	type Row,
+	storedField
+} from "#test/support/null/build.ts"
 import {
 	type Item,
 	itemGen,
 	type NullTerm as Term,
 	type Pred,
+	type StoredSort,
 	termGen,
 	type World,
 	worldGen
@@ -422,29 +430,32 @@ const sharedAlone = (
 	}
 }
 
+/** A generated field of Gen: the stored sort it declares and the term it builds over Gen's row. */
+interface GeneratedOf {
+	readonly sort: StoredSort
+	readonly term: (c: Closed, row: Row) => unknown
+}
+
 /**
- * The schema of a case: its world's closed relations, and Gen, the rows' fields with the generated field g of the
- * case's term and h of its shared subterm alone (sharedAlone).
+ * The installation of a world's closed relations and Gen, the rows' fields with the generated fields g and h, from
+ * nothing under its schema's own levels.
  */
-const builtOf = (sc: Built) => {
-	const c = closedOf(sc.world)
-	const alone = sharedAlone(sc.shared)
+const installationOf = (world: World, g: GeneratedOf, h: GeneratedOf): Installation => {
+	const c = closedOf(world)
 	const Gen = generatedRelation(
 		"Gen",
 		itemFields(c),
 		["id"],
 		(r) => ({
-			g: generatedField(storedField(c, sc.sort), buildTerm(c, r, sc.term), []),
-			h: generatedField(storedField(c, alone.sort), buildTerm(c, r, alone.term), [])
+			g: generatedField(storedField(c, g.sort), g.term(c, r), []),
+			h: generatedField(storedField(c, h.sort), h.term(c, r), [])
 		}),
 		[]
 	)
-	return { c, schema: schema("Shared", [...Rec.values(c), Gen], []) }
-}
-
-/** A case's installation, from nothing under its schema's own levels. */
-export const installationOfCase = (sc: Built): Installation => {
-	const owned = succeeded(ownedInput(builtOf(sc).schema), "the case's schema owns")
+	const owned = succeeded(
+		ownedInput(schema("Shared", [...Rec.values(c), Gen], [])),
+		"the case's schema owns"
+	)
 	return succeeded(
 		compileInstallation(
 			owned,
@@ -453,6 +464,30 @@ export const installationOfCase = (sc: Built): Installation => {
 		"the case's schema installs"
 	)
 }
+
+/**
+ * A case's installation: g of the case's term and h of its shared subterm alone (sharedAlone), each of its stored
+ * sort.
+ */
+export const installationOfCase = (sc: Built): Installation => {
+	const alone = sharedAlone(sc.shared)
+	return installationOf(
+		sc.world,
+		{ sort: sc.sort, term: (c, r) => buildTerm(c, r, sc.term) },
+		{ sort: alone.sort, term: (c, r) => buildTerm(c, r, alone.term) }
+	)
+}
+
+/**
+ * The installation of a world with g a boolean Gen builds over its row by `term` (scalar/compute/builders.ts
+ * computeCore), h Pick's flag at the row's kind.
+ */
+export const installationOfBoolean = (world: World, term: (row: Row) => unknown): Installation =>
+	installationOf(
+		world,
+		{ sort: "bool", term: (_, r) => term(r) },
+		{ sort: "code", term: (c, r) => buildTerm(c, r, flagRead) }
+	)
 
 /** The IR expression of Gen's generated field `field` in an installation's law model. */
 export const generatedExpr = (installation: Installation, field: "g" | "h"): ScalarExpr => {
