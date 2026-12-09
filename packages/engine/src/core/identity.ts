@@ -2506,17 +2506,18 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * The function a table's rule captures run (physical/ddl/rules.ts addCapture), which appends the rows each statement
-	 * wrote of `relation` to the transaction's log of the judge and arms it: its body names the table's columns and the
-	 * deltas in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names another,
-	 * an alike spelling of it none: it is named by the relation's conversion, its table's name.
+	 * The function a table's rule capture of `event` runs (physical/ddl/rules.ts addCapture), which appends the rows each
+	 * statement of that event wrote of `relation` to the transaction's log of the judge and arms it: one function an event,
+	 * so its trigger compiles that event's statements alone. Its body names the table's columns and the deltas in
+	 * PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names another, an alike
+	 * spelling of it none: it is named by the relation's conversion, its table's name.
 	 */
-	ruleCapture: (relation: string): Identity<"ruleCapture"> =>
+	ruleCapture: (relation: string, event: "insert" | "update" | "delete"): Identity<"ruleCapture"> =>
 		mint(
 			"ruleCapture",
-			[conversionOf(relation)],
-			["capture", ...nameSegments(relation)],
-			`rule capture of ${relation}`,
+			[conversionOf(relation), event],
+			["capture", ...nameSegments(relation), event],
+			`rule capture of each ${event} of ${relation}`,
 			hashed
 		),
 	/**

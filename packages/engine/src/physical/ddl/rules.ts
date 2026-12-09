@@ -4516,9 +4516,10 @@ const logged = (
 const lockIds = arrayOf("bigint")
 
 /**
- * A table's capture (`addRules`): its function, which builds the array of each side's rows the statement wrote that its
- * event reads (deltas.ts captured) and logs them (`logged`), and its transition triggers, one per event, each recorded in
- * `events`:
+ * A table's capture (`addRules`): one transition trigger per event, each recorded in `events`, each running a function of
+ * its own (identity.ruleCapture), which builds the array of each side's rows the statement wrote that its event reads
+ * (deltas.ts captured) and logs them (`logged`), so PL/pgSQL, which compiles a trigger function once for each trigger
+ * that runs it, compiles an event's statements alone, and no body tests TG_OP:
  *
  * - INSERT, where a side of news stands: the rows the statement put, each counted 1;
  * - UPDATE, of the sides that read a column: the side of news the rows whose image the statement changed, as it put
@@ -4537,8 +4538,6 @@ const addCapture = (
 	events: Set<TransitionEvent>
 ): void => {
 	const relation = t.relation
-	const named = identity.ruleCapture(relation.name)
-	const fn = objectName(b.schema, b.name(named))
 	const side = (s: ProbeSide): JudgedSide | undefined => t.sides.find((x) => x.side === s)
 	const news = side("added")
 	const olds = side("removed")
@@ -4555,21 +4554,31 @@ const addCapture = (
 		reads.map(([rows, other], at) =>
 			captured(b.schema, relation, s, rows, other, at === 0 ? undefined : variable(s.delta.name))
 		)
-	/** The statements of an event: each of `writes` into its side's array, then the logging of those sides. */
+	/**
+	 * An event's capture: the sides it fills, and its statements, each of `writes` into its side's array, then the logging
+	 * of those sides.
+	 */
 	const branch = (
+		event: TransitionEvent,
 		writes: NonEmptyReadonlyArray<{
 			readonly side: JudgedSide
 			readonly values: readonly [Read] | readonly [Read, Read]
 		}>
-	): NonEmptyReadonlyArray<PlStatement> =>
-		appendNonEmpty(
-			writes.flatMap((w) => into(w.side, w.values)),
-			logged(
-				log,
-				own,
-				mapNonEmpty(writes, (w) => w.side)
+	): {
+		readonly event: TransitionEvent
+		readonly sides: NonEmptyReadonlyArray<JudgedSide>
+		readonly body: NonEmptyReadonlyArray<PlStatement>
+	} => {
+		const sides = mapNonEmpty(writes, (w) => w.side)
+		return {
+			event,
+			sides,
+			body: appendNonEmpty(
+				writes.flatMap((w) => into(w.side, w.values)),
+				logged(log, own, sides)
 			)
-		)
+		}
+	}
 	const updatedSides = [news, olds].flatMap((s): ReadonlyArray<JudgedSide> =>
 		s === undefined || s.read.length === 0 ? [] : [s]
 	)
@@ -4580,81 +4589,64 @@ const addCapture = (
 	const branches = [
 		...(news === undefined
 			? []
-			: [
-					{
-						event: "insert" as const,
-						body: branch([{ side: news, values: [[transitionTables.news, undefined]] }])
-					}
-				]),
+			: [branch("insert", [{ side: news, values: [[transitionTables.news, undefined]] }])]),
 		...(u0 === undefined
 			? []
 			: [
-					{
-						event: "update" as const,
-						body: branch(
-							mapNonEmpty([u0, ...us], (s) => ({
-								side: s,
-								values:
-									s.side === "added"
-										? ([
-												[transitionTables.news, transitionTables.olds],
-												[transitionTables.olds, transitionTables.news]
-											] as const)
-										: ([[transitionTables.olds, transitionTables.news]] as const)
-							}))
-						)
-					}
+					branch(
+						"update",
+						mapNonEmpty([u0, ...us], (s) => ({
+							side: s,
+							values:
+								s.side === "added"
+									? ([
+											[transitionTables.news, transitionTables.olds],
+											[transitionTables.olds, transitionTables.news]
+										] as const)
+									: ([[transitionTables.olds, transitionTables.news]] as const)
+						}))
+					)
 				]),
 		...(d0 === undefined
 			? []
 			: [
-					{
-						event: "delete" as const,
-						body: branch(
-							mapNonEmpty([d0, ...ds], (s) => ({
-								side: s,
-								values: [[transitionTables.olds, undefined]] as const
-							}))
-						)
-					}
+					branch(
+						"delete",
+						mapNonEmpty([d0, ...ds], (s) => ({
+							side: s,
+							values: [[transitionTables.olds, undefined]] as const
+						}))
+					)
 				])
 	]
-	const [b0, ...bs] = branches
-	if (b0 === undefined) {
-		return
-	}
 	const reasons: ReadonlyArray<PhysicalReason> = [
 		...t.rules.map(({ rule }) => ({ kind: "law" as const, law: rule.law.id })),
 		...t.upkeeps.map((u) => enforcement(`derived relation ${u.relation}`))
 	]
-	const ddl: readonly [PlFunction, Revoke] = definerTrigger(
-		fn,
-		[
-			...t.sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
-			{ name: captureNames.slot, type: types.tid },
-			{ name: captureNames.head, type: types.tid },
-			{ name: captureNames.row, type: types.tid },
-			...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
-		],
-		[
+	for (const { event, sides, body } of branches) {
+		const named = identity.ruleCapture(relation.name, event)
+		const fn = objectName(b.schema, b.name(named))
+		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
+			fn,
+			[
+				...sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
+				{ name: captureNames.slot, type: types.tid },
+				{ name: captureNames.head, type: types.tid },
+				{ name: captureNames.row, type: types.tid },
+				...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
+			],
+			body
+		)
+		const fnNode = b.add(
 			{
-				kind: "if",
-				branches: mapNonEmpty([b0, ...bs], (x) => ({
-					condition: eq(
-						{ kind: "plSpecial", name: "TG_OP" },
-						lit.text(x.event.toUpperCase(), types.text)
-					),
-					body: x.body
-				})),
-				else: []
-			}
-		]
-	)
-	const fnNode = b.add(
-		{ kind: "lawFunction", ident: b.qualified("function", named), ddl, reasons, phase: "validate" },
-		[tableNode(b, relation), ...after]
-	)
-	for (const { event } of branches) {
+				kind: "lawFunction",
+				ident: b.qualified("function", named),
+				ddl,
+				reasons,
+				phase: "validate"
+			},
+			[tableNode(b, relation), ...after]
+		)
 		events.add(event)
 		const trigger: CreateTransitionTrigger = {
 			kind: "createTransitionTrigger",

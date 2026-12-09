@@ -2259,8 +2259,11 @@ export interface CreateTransitionTrigger {
 	readonly function: ObjectName
 }
 
+/** The statement events a transition trigger fires on, each a trigger of its own. */
+export const transitionEvents = ["insert", "update", "delete"] as const
+
 /** The statement event a transition trigger fires on. */
-export type TransitionEvent = "insert" | "update" | "delete"
+export type TransitionEvent = (typeof transitionEvents)[number]
 
 /** The names a transition trigger gives its rows: the rows a statement wrote, as they stand after it and before it. */
 export const transitionTables = { news: "news", olds: "olds" } as const

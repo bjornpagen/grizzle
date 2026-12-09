@@ -32,7 +32,9 @@ import {
 	type PlDeclaration,
 	type PlFunction,
 	type PlStatement,
-	type SqlStatement
+	type SqlStatement,
+	type TransitionEvent,
+	transitionEvents
 } from "#compiler/sql/ast.ts"
 import { cast, exists, lit, param, types } from "#compiler/sql/build.ts"
 import {
@@ -147,6 +149,57 @@ const statementsIn = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStateme
 	Arr.flatMap(body, (s) => [s, ...statementsIn(childStatementsOf(s))])
 
 /**
+ * What each capture trigger of `installation` compiles as it fires (physical/ddl/rules.ts addCapture): its event, the
+ * function it runs, how many transition triggers run that function (PL/pgSQL compiles a trigger function once for each
+ * trigger that runs it), and the IFs of its body decided by the event alone, each a test of TG_OP: statements a firing
+ * compiles and never runs.
+ */
+export const captureFiringsOf = (
+	installation: Installation
+): ReadonlyArray<{
+	readonly event: TransitionEvent
+	readonly runs: string
+	readonly triggers: number
+	readonly eventTests: number
+}> => {
+	const triggers = Arr.flatMap(installation.statements, (s) =>
+		s.kind === "createTransitionTrigger" ? [s] : []
+	)
+	const captures = functionsNamedBy(installation, (i) => i.kind === "ruleCapture")
+	return Arr.map(triggers, (t) => {
+		const runs = printObjectName(t.function)
+		const created = defined(
+			Arr.findFirst(captures, (f) => printObjectName(f.created.name) === runs).pipe(
+				Option.getOrUndefined
+			),
+			`the capture ${runs} a transition trigger runs`
+		)
+		return {
+			event: t.event,
+			runs,
+			triggers: Arr.filter(triggers, (u) => printObjectName(u.function) === runs).length,
+			eventTests: Arr.filter(
+				statementsIn(created.created.body.body),
+				(st) => st.kind === "if" && Arr.some(st.branches, (b) => testsEvent(b.condition))
+			).length
+		}
+	})
+}
+
+/** Whether `e` reads TG_OP, the event that fired its trigger. */
+const testsEvent = (e: Expr): boolean => {
+	let reads = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			reads ||= x.kind === "plSpecial" && x.name === "TG_OP"
+			return x
+		}
+	}).expr(e)
+	return reads
+}
+
+/**
  * The judge's loops over its tags and over its parts (physical/ddl/rules.ts judgeNames `tag`, `part`), at any depth of
  * its body: each a dispatch PL/pgSQL compiles with the judge and plans a comparison of at a session's first COMMIT.
  */
@@ -232,14 +285,20 @@ export const capturedDeltasOf = (
 	relation: string
 ): ReadonlyArray<CapturedDelta> => {
 	const attributes = deltaRowTypesOf(installation)
-	const capture = identifierOf(identity.ruleCapture(relation))
-	return Arr.flatMap(
-		functionsNamedBy(installation, (i) => i.kind === "ruleCapture" && identifierOf(i) === capture),
-		(f) =>
-			Arr.map(Arr.dedupe(loggedDeltas(f.created.body.body)), (name) => ({
-				name,
-				columns: defined(attributes.get(name), `the row type of delta ${name}`)
-			}))
+	const captures = new Set<string>(
+		Arr.map(transitionEvents, (event) => identifierOf(identity.ruleCapture(relation, event)))
+	)
+	return Arr.map(
+		Arr.dedupe(
+			Arr.flatMap(
+				functionsNamedBy(
+					installation,
+					(i) => i.kind === "ruleCapture" && captures.has(identifierOf(i))
+				),
+				(f) => loggedDeltas(f.created.body.body)
+			)
+		),
+		(name) => ({ name, columns: defined(attributes.get(name), `the row type of delta ${name}`) })
 	)
 }
 

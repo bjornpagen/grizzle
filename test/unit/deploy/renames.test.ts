@@ -242,9 +242,9 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: '\t\t\t"ruleCapture",\n\t\t\t[conversionOf(relation)],\n',
-				replacement: '\t\t\t"ruleCapture",\n\t\t\t[relation],\n',
-				why: "A rule capture is named by its relation's spelling, so a respelled relation's capture is another function, and its table's three capture triggers are dropped and created anew to run it."
+				original: '\t\t\t"ruleCapture",\n\t\t\t[conversionOf(relation), event],\n',
+				replacement: '\t\t\t"ruleCapture",\n\t\t\t[relation, event],\n',
+				why: "A rule capture is named by its relation's spelling, so a respelled relation's captures are other functions, and its table's capture triggers are dropped and created anew to run them."
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",
