@@ -10,7 +10,7 @@ import type { LawSide } from "#compiler/analysis/theory/query.ts"
 import type { SpelledConjunct, Spelling } from "#compiler/analysis/theory/spelling.ts"
 import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
-import { identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
+import { conversionOf, identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type {
@@ -830,6 +830,25 @@ export const restatedLaw = (
 	target: Target
 ): Identity<"law"> | undefined =>
 	restatedBy(names, target, (spell) => identity.law(lawStatement(law, spell)))
+
+/**
+ * How the installation names what the target names (PreviousNames): each relation, roster and field by its conversion,
+ * its table's, domain's or column's name, and each handle as it is. Two alike spellings of a name are one name to it.
+ */
+const installedNames: PreviousNames = Object.freeze({
+	relation: (relation: string) => conversionOf(relation),
+	field: (_relation: string, field: string) => conversionOf(field),
+	handle: (_roster: string, handle: string) => handle
+})
+
+/**
+ * A law's identity as the installation names what it reads (installedNames): its statement (theory.ts lawStatement)
+ * spelled with every relation, roster and field it names by its conversion, so an alike spelling of one of them states
+ * the same law, and two laws of one installation are two still, which no two alike names stand in. None where a
+ * conjunct of it does not restate (restatedConjuncts). `target` is the law model, as restatedBy reads it.
+ */
+export const installedLaw = (law: LawIdentity, target: Target): Identity<"law"> | undefined =>
+	restatedLaw(law, installedNames, target)
 
 /**
  * A law column's identifier as the previous snapshot would have named it (PreviousNames): its statement with every

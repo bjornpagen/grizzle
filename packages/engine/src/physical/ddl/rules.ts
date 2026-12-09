@@ -36,7 +36,13 @@ import { CheckSession } from "#compiler/check/session.ts"
 import { canonicalTextOf, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import type { Borrow, BorrowLock, KeySite } from "#compiler/core/certificate.ts"
 import { unsupported } from "#compiler/core/errors.ts"
-import { type Identity, identifierOf, identity, type UpkeepPart } from "#compiler/core/identity.ts"
+import {
+	type Identity,
+	identifierOf,
+	identity,
+	type JudgeRegion,
+	type UpkeepPart
+} from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -62,6 +68,7 @@ import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
+import { installedLaw } from "#compiler/laws/model/restate.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -470,6 +477,15 @@ const ruleRequester = (rule: RuleTrigger): Requester => ({
 	references: [],
 	display: `the whole rule ${rule.law.named.display}`
 })
+
+/**
+ * A rule's trigger as the installation names its law (laws/model/restate.ts installedLaw), every relation and field it
+ * reads by its conversion: what names its blocks (identity.ruleJudgeBlock, identity.rowProbeBlock), so an alike
+ * spelling of one of them names the same blocks, which a migration replaces in place. Its own trigger where its law
+ * does not restate.
+ */
+const installedTrigger = (model: LawModel, rule: RuleTrigger): Identity<"lawTrigger"> =>
+	identity.lawTrigger(installedLaw(rule.law, model) ?? rule.law.named, rule.part)
 
 /**
  * The blocks of the keys a judged read's request over `relation` binds by equality, `keys` (ir/law.ts LawIndexKeys
@@ -1246,6 +1262,14 @@ export const addRules = (
 			body: asked.body
 		}
 	}
+	/** The name of `rule`'s block over `region` (identity.ruleJudgeBlock), its trigger as the installation names its law
+	 * (installedTrigger), taking the selections `taken`. */
+	const judgeBlock =
+		(rule: RuleTrigger, region: JudgeRegion) =>
+		(
+			taken: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
+		): Identity<"ruleJudgeBlock"> =>
+			identity.ruleJudgeBlock(installedTrigger(b.model, rule), rule.law.named, region, taken)
 	const keysOf = primaryKeysOf(b.model)
 	const fieldsOf = modelFieldsOf(b.model)
 	/**
@@ -1297,13 +1321,7 @@ export const addRules = (
 					writes: [],
 					calls: [
 						callOf(
-							(params) =>
-								identity.ruleJudgeBlock(
-									rule.named,
-									rule.law.named,
-									{ kind: "probe", relation: relation.name, side },
-									params
-								),
+							judgeBlock(rule, { kind: "probe", relation: relation.name, side }),
 							[delta],
 							{
 								by: ruleRequester(rule),
@@ -1373,8 +1391,7 @@ export const addRules = (
 				writes: [],
 				calls: [
 					callOf(
-						(params) =>
-							identity.ruleJudgeBlock(rule.named, rule.law.named, { kind: "units" }, params),
+						judgeBlock(rule, { kind: "units" }),
 						[
 							defined(
 								first,
@@ -2432,7 +2449,7 @@ export const addRules = (
 						: [raise]
 				)
 				const named = identity.rowProbeBlock(
-					rule.named,
+					installedTrigger(b.model, rule),
 					rule.law.named,
 					relation.name,
 					side,

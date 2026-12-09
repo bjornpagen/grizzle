@@ -191,6 +191,12 @@ export type RulePart =
 	| { readonly kind: "law" }
 	| { readonly kind: "axis"; readonly axis: "holding" | "owner" | "predecessor" | "last" }
 
+/** What a block of the rule judge runs its rule's statement over (identity.ruleJudgeBlock): a probe's one side of one
+ * table, or a whole rule's units. */
+export type JudgeRegion =
+	| { readonly kind: "probe"; readonly relation: string; readonly side: "added" | "removed" }
+	| { readonly kind: "units" }
+
 /** The parts a rule's part adds to its names: none for the whole law, the axis for an axis. */
 const rulePartParts = (part: RulePart): ReadonlyArray<string> =>
 	part.kind === "law" ? [] : [part.axis]
@@ -2475,8 +2481,8 @@ export const identity = Object.freeze({
 	/**
 	 * The function of one rule's probes of one side of `relation` its row probe calls (physical/ddl/rules.ts
 	 * addRowProbes), named by the selections it takes, `selections`, each an argument, as a judge's block is
-	 * (ruleJudgeBlock), so a block whose arguments change is another function, and by `relation`'s conversion, as a
-	 * judge's block is.
+	 * (ruleJudgeBlock), so a block whose arguments change is another function, and by its rule's trigger as the
+	 * installation names its law, `rule`, and `relation`'s conversion, as a judge's block is.
 	 */
 	rowProbeBlock: (
 		rule: Identity<"lawTrigger">,
@@ -2577,15 +2583,14 @@ export const identity = Object.freeze({
 	 * deltas the region reads holds a row, so a session compiles and plans the statements of the rules its writes can
 	 * break alone. It is named by its rule's trigger, `rule`, its region and the selections it takes, `selections`, each
 	 * an argument, so a block whose arguments change is another function, never one CREATE OR REPLACE would have to
-	 * rename or retype an argument of (42P13); its stem by the rule's law, `law`. A probe's region is named by its
-	 * relation's conversion, its table's name, so an alike spelling of the relation names the same region.
+	 * rename or retype an argument of (42P13); its stem by the rule's law, `law`. Its rule's trigger is minted from the law
+	 * as the installation names it (physical/ddl/rules.ts installedTrigger), and a probe's region is named by its
+	 * relation's conversion, its table's name, so an alike spelling of what the law reads names the same block.
 	 */
 	ruleJudgeBlock: (
 		rule: Identity<"lawTrigger">,
 		law: Identity<"law">,
-		region:
-			| { readonly kind: "probe"; readonly relation: string; readonly side: "added" | "removed" }
-			| { readonly kind: "units" },
+		region: JudgeRegion,
 		selections: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
 	): Identity<"ruleJudgeBlock"> =>
 		mint(

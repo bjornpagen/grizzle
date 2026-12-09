@@ -121,7 +121,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 		}
 	)
 
-/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a set over the roster, a law column that reads it and a law over it, and every trigger, row type and log of the rule judge's, the row probes' and the immutability guards' over it: drafted with no declaration, nothing dropped or converted, no domain's check added again, no row checked again and no trigger, row type or log created anew. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
+/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a set over the roster, a law column that reads it and a law over it, and every trigger, row type, log and function of the rule judge's, the row probes' and the immutability guards' over it: drafted with no declaration, nothing dropped or converted, no domain's check added again, no row checked again, no trigger, row type or log created anew and every function it creates one the previous installation holds, replaced in place. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
 	property.explore(respellingSpace, {
 		needs: {},
@@ -159,6 +159,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					statements,
 					(st) =>
 						st.kind === "drop" ||
+						st.kind === "dropFunction" ||
 						st.kind === "alterDomain" ||
 						(st.kind === "alterTable" &&
 							Arr.some(st.actions, (a) => a.kind === "dropColumn" || a.kind === "alterColumnType"))
@@ -177,6 +178,16 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					),
 					[],
 					"a respelling creates no trigger, row type or log of the rule judge's, the row probes' or the immutability guards' anew"
+				)
+				const held = new Set(
+					Arr.flatMap(statementsOf(previous.success.plan.steps), (st) =>
+						st.kind === "createFunction" ? [st.name.name] : []
+					)
+				)
+				assert.deepEqual(
+					Arr.filter(statements, (st) => st.kind === "createFunction" && !held.has(st.name.name)),
+					[],
+					"a respelling creates no function anew: each it creates replaces one the previous installation holds"
 				)
 				assert.deepEqual(
 					rowStepsOf(drafted.success.plan.steps),
@@ -233,6 +244,32 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				original: '\t\t\t"rowProbe",\n\t\t\t[conversionOf(relation)],\n',
 				replacement: '\t\t\t"rowProbe",\n\t\t\t[relation],\n',
 				why: "A row probe is named by its relation's spelling, so a respelled relation's probe is another function, and its table's row-probe trigger is dropped and created anew to run it."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"\t\t\tidentity.ruleJudgeBlock(installedTrigger(b.model, rule), rule.law.named, region, taken)\n",
+				replacement: "\t\t\tidentity.ruleJudgeBlock(rule.named, rule.law.named, region, taken)\n",
+				why: "A judge's block is named by its rule's own trigger, minted from its law as the schema spells what it reads, so a respelled relation or field names another block: each of the rule's is dropped and created anew."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"\t\t\t\tconst named = identity.rowProbeBlock(\n\t\t\t\t\tinstalledTrigger(b.model, rule),\n",
+				replacement: "\t\t\t\tconst named = identity.rowProbeBlock(\n\t\t\t\t\trule.named,\n",
+				why: "A row probe's block is named by its rule's own trigger, minted from its law as the schema spells what it reads, so a respelled relation or field names another block: each of the rule's is dropped and created anew."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: "\trelation: (relation: string) => conversionOf(relation),\n",
+				replacement: "\trelation: (relation: string) => relation,\n",
+				why: "The installation's law names each relation it reads by its spelling, so a rule over a respelled relation names other blocks, each dropped and created anew."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: "\tfield: (_relation: string, field: string) => conversionOf(field),\n",
+				replacement: "\tfield: (_relation: string, field: string) => field,\n",
+				why: "The installation's law names each field it reads by its spelling, so a rule over a respelled field names other blocks, each dropped and created anew."
 			}
 		]
 	})
