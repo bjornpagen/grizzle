@@ -26,6 +26,7 @@ import {
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 
@@ -130,7 +131,8 @@ export const statementOf = (placing: Placing): Select => {
 }
 
 /** A read's request of a relation's index as the property states it, its keys by their text. */
-type Request = Pick<AccessIndexRequest, "relation" | "method" | "fixed" | "use"> & {
+type Request = Pick<AccessIndexRequest, "relation" | "method" | "use"> & {
+	readonly fixed: number
 	readonly keys: ReadonlyArray<string>
 }
 
@@ -140,8 +142,8 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<Re
 		Arr.map(planRequests(plan), (r) => ({
 			relation: r.relation,
 			method: r.method,
-			keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
-			fixed: r.fixed,
+			keys: Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
+			fixed: r.keys.equality.length,
 			use: r.use
 		})),
 		Order.mapInput(Order.String, (r: { readonly relation: string }) => r.relation)

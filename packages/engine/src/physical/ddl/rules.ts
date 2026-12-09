@@ -166,7 +166,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
-import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { lockId, lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
@@ -526,7 +526,7 @@ const unitLead = (
 /**
  * The requests of a routine's plan (sql/plan.ts planRequests) as its requester asks them (`Requester`): each a law's
  * maintenance request by its read's method, its keys the fields and law columns the plan's read binds by equality
- * (AccessIndexRequest `fixed`), led as its requester leads (`unitLead`), then each key it ranges past them, a column's
+ * (AccessIndexRequest `keys` `equality`), led as its requester leads (`unitLead`), then each key it ranges past them, a column's
  * range or a text field's suffix key (ir/law.ts SuffixColumn), a block of its own after them (ir/law.ts
  * LawIndexKeys `ranged`), so every read the routine makes is asked as it reads and nothing else is: an index its
  * ranged column leads would read the range's rows of every unit. A read of a closed relation, which no index serves,
@@ -544,7 +544,7 @@ export const routineRequests = (
 		if (target === undefined || target.kind === "closed") {
 			return []
 		}
-		const lawKey = (k: AccessIndexRequest["keys"][number]): ReadonlyArray<LawIndexKey> => {
+		const lawKey = (k: IndexKey): ReadonlyArray<LawIndexKey> => {
 			const term = k.column
 			if (term.kind === "law") {
 				return [{ column: term, dir: k.dir, opclass: k.opclass }]
@@ -585,7 +585,7 @@ export const routineRequests = (
 				: defect(`a suffix key of ${request.relation}'s field ${field.name}, which is no text`)
 		}
 		/** A key the plan's read binds by equality: never a suffix key, which a read ranges (sql/requests.ts KeyTerm). */
-		const equalityKey = (k: AccessIndexRequest["keys"][number]): ReadonlyArray<LawEqualityKey> =>
+		const equalityKey = (k: IndexKey): ReadonlyArray<LawEqualityKey> =>
 			lawKey(k).map(({ column, dir, opclass }) =>
 				column.kind === "suffix"
 					? defect(
@@ -593,8 +593,8 @@ export const routineRequests = (
 						)
 					: { column, dir, opclass }
 			)
-		const bound = request.keys.slice(0, request.fixed).flatMap(equalityKey)
-		const ranged = request.keys.slice(request.fixed).flatMap(lawKey)
+		const bound = request.keys.equality.flatMap(equalityKey)
+		const ranged = request.keys.ordered.flatMap(lawKey)
 		const fixed = isNonEmpty(bound) ? unitLead(by, target, bound) : []
 		const asked = (keys: LawIndexKeys): ReadonlyArray<IndexRequest> => [
 			{

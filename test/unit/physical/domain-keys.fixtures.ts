@@ -18,6 +18,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { cast, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest, IndexKey } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
 import { Transform } from "#compiler/sql/transform.ts"
 import { digestedHooks } from "#compiler/sql/type-schemas.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -134,10 +135,10 @@ export const domainLookup = (read: DomainRead): AccessIndexRequest => {
 	const keys = keysOf(read)
 	return {
 		relation: "Doc",
-		keys,
+		keys: { equality: keys, ordered: [] },
 		method: "btree",
-		fixed: keys.length,
 		role: "access",
+		rows: everyRow,
 		use: "equality lookup"
 	}
 }

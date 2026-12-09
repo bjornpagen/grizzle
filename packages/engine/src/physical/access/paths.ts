@@ -9,12 +9,21 @@ import {
 } from "#compiler/core/order.ts"
 
 import type { AccessKey, AccessPath } from "#compiler/ir/products.ts"
-import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
+import {
+	type AccessIndexRequest,
+	type IndexKey,
+	keysInOrder,
+	keyTermText,
+	recordedRows,
+	rowsText
+} from "#compiler/sql/requests.ts"
 
 /** The identity of a path: equal paths of several programs are one request. Its parts are joined by NUL, its keys by
  * \u0003 and a key's parts by \u0001; no name holds a control character. The method decides the operator class. */
 const pathKey = (p: AccessPath): string =>
-	`${p.relation}\u0000${p.method}\u0000${p.keys.map((k) => `${k.field}\u0001${k.dir}`).join("\u0003")}\u0000${p.fixed}\u0000${p.use}\u0000${p.predicate ?? ""}`
+	`${p.relation}\u0000${p.method}\u0000${keysInOrder(p.keys)
+		.map((k) => `${k.field}\u0001${k.dir}`)
+		.join("\u0003")}\u0000${p.keys.equality.length}\u0000${p.use}\u0000${rowsText(p.rows)}`
 
 /** The canonical order of paths, by relation, method, keys, use and predicate, none first: strings by code unit; key
  * lists elementwise, the longer first when one begins the other. */
@@ -26,10 +35,10 @@ const keyOrder: Comparator<AccessKey> = thenBy(
 const pathOrder: Comparator<AccessPath> = combineAll([
 	mapInput(compareStrings, (p: AccessPath) => p.relation),
 	mapInput(compareStrings, (p: AccessPath) => p.method),
-	mapInput(listOrder(keyOrder), (p: AccessPath) => p.keys),
-	mapInput(compareNumbers, (p: AccessPath) => p.fixed),
+	mapInput(listOrder(keyOrder), (p: AccessPath) => keysInOrder(p.keys)),
+	mapInput(compareNumbers, (p: AccessPath) => p.keys.equality.length),
 	mapInput(compareStrings, (p: AccessPath) => p.use),
-	mapInput(compareStrings, (p: AccessPath) => p.predicate ?? "")
+	mapInput(compareStrings, (p: AccessPath) => rowsText(p.rows))
 ])
 
 /** Each path once, in canonical order. */
@@ -62,8 +71,13 @@ export const pathOf = (r: AccessIndexRequest, derived: boolean): AccessPath => (
 	relation: r.relation,
 	derived,
 	method: r.method,
-	keys: r.keys.map((k) => ({ field: keyTermText(k.column), dir: k.dir })),
-	fixed: r.fixed,
+	keys: {
+		equality: r.keys.equality.map(accessKey),
+		ordered: r.keys.ordered.map(accessKey)
+	},
 	use: r.use,
-	...(r.predicate === undefined ? {} : { predicate: r.predicate.text })
+	rows: recordedRows(r.rows)
 })
+
+/** A request's key as its path records it: its term's text and its direction. */
+const accessKey = (k: IndexKey): AccessKey => ({ field: keyTermText(k.column), dir: k.dir })

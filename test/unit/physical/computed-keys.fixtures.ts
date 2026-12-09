@@ -15,6 +15,8 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { call, lit, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest, AccessUse, IndexKey } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 
@@ -110,17 +112,20 @@ export const computedLookup = (read: ComputedRead): AccessIndexRequest => {
 	const { keys, use } = keysOf(read)
 	return {
 		relation: "PersonEmail",
-		keys: [
-			...Arr.map(beside, (field) => ({
-				column: { kind: "field" as const, field },
-				dir: "asc" as const,
-				opclass: defaultOpclass
-			})),
-			...Arr.map(keys, ([key, field]) => computedOf(key, field))
-		],
+		keys: accessKeys(
+			[
+				...Arr.map(beside, (field) => ({
+					column: { kind: "field" as const, field },
+					dir: "asc" as const,
+					opclass: defaultOpclass
+				})),
+				...Arr.map(keys, ([key, field]) => computedOf(key, field))
+			],
+			beside.length + keys.length - (use === "range" ? 1 : 0)
+		),
 		method: "btree",
-		fixed: beside.length + keys.length - (use === "range" ? 1 : 0),
 		role: "access",
+		rows: everyRow,
 		use
 	}
 }

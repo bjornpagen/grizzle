@@ -47,6 +47,7 @@ import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { scopeEscapes } from "#compiler/sql/scope.ts"
 import { codebookOfStates } from "#test/support/closed/generate.ts"
@@ -200,8 +201,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					assert.deepEqual(
 						Arr.map(requests, (r) => ({
 							use: r.use,
-							keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
-							fixed: r.fixed
+							keys: Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
+							fixed: r.keys.equality.length
 						})),
 						[{ use: "take seek", keys: ["b", "a"], fixed: 1 }],
 						"T's group at b probed in its order of a is an ordered seek of b then a, which an index holding a after b serves"
@@ -218,8 +219,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					assert.deepEqual(
 						Arr.map(requests, (r) => ({
 							use: r.use,
-							keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
-							fixed: r.fixed
+							keys: Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
+							fixed: r.keys.equality.length
 						})),
 						[{ use: "take seek", keys: ["b", "v", "a"], fixed: 1 }],
 						"T's group at b and v probed in an order of a, or of v then a, is an ordered seek of b then v then a: v's `=` fixes no order past it, so the index orders by it after b"
@@ -261,7 +262,9 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					assert.deepEqual(
 						{
 							use: request?.use,
-							keys: Arr.map(request?.keys ?? [], (k) => keyTermText(k.column)),
+							keys: Arr.map(request === undefined ? [] : keysInOrder(request.keys), (k) =>
+								keyTermText(k.column)
+							),
 							access: access?.kind,
 							row: access?.kind === "row" ? [...access.columns] : []
 						},
@@ -835,7 +838,7 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 						const text = printStatement(bound.statement)
 						const requests = Arr.map(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
+							(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
 						)
 						if (by === "a") {
 							assert.deepEqual(
@@ -2170,7 +2173,7 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						const printed = printStatement(bound.statement)
 						const sought = Arr.map(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
+							(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
 						)
 						if (keepsValue(steps, value)) {
 							assert.ok(
@@ -2299,7 +2302,7 @@ export const aCastThatConvertsTheColumnIsKeptBesideAValueOfTheTypeItConvertsTo =
 					assert.ok(
 						!Arr.some(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-							(r) => Arr.some(r.keys, (k) => keyTermText(k.column) === "g")
+							(r) => Arr.some(keysInOrder(r.keys), (k) => keyTermText(k.column) === "g")
 						),
 						`a rounded g is no binding of g\n${printed}`
 					)
@@ -2361,7 +2364,7 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 						const bound = bindSelect(read.statement, new AdviceScope(), read.catalog)
 						const sought = Arr.map(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
+							(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
 						)
 						if (readsAsColumn(steps)) {
 							assert.deepEqual(sought, [["e"]], `T sought at e alone, no expression of it\n${text}`)
@@ -2812,7 +2815,7 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 						const derived = ownEqualityPredicate(place)
 						const asked = Arr.flatMapNullishOr(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-							(r) => r.predicate?.text
+							(r) => (r.rows.kind === "partial" ? r.rows.predicate.text : undefined)
 						)
 						assert.deepEqual(
 							asked,

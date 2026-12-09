@@ -1280,9 +1280,12 @@ const createIndex = (
 ): PlannedIndex | undefined => {
 	const { request, label, target: o } = planned
 	const method = draft.method
-	/** The predicate of the partial index the request asks, an access request's that states one (requests.ts
-	 * AccessIndexRequest `predicate`): the index holds the rows it admits alone, created after the columns it reads. */
-	const predicate = request.role === "access" ? request.predicate : undefined
+	/** The predicate of the partial index the request asks, an access request's that asks one (requests.ts
+	 * AccessIndexRequest `rows`): the index holds the rows it admits alone, created after the columns it reads. */
+	const predicate =
+		request.role === "access" && request.rows.kind === "partial"
+			? request.rows.predicate
+			: undefined
 	const targetField = (column: IndexColumn): TargetField =>
 		o.field(column) ??
 		fail("MalformedDescription", label, `a field ${keyTermText(column)} of ${request.relation}`)

@@ -21,6 +21,8 @@ import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { keyBuilder, onBuilder } from "#compiler/schema/statements.ts"
 import type { AccessUse } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -267,14 +269,17 @@ export const lookupSchema = (s: LookupSketch) => {
 /** The case's one access request, over R's drawn fields in their order, under its use. */
 const lookupRequest = (s: LookupSketch): IndexRequest => ({
 	relation: "R",
-	keys: Arr.map(s.fields, (_, i) => ({
-		column: { kind: "field" as const, field: fieldName(i) },
-		dir: "asc" as const,
-		opclass: defaultOpclass
-	})),
+	keys: accessKeys(
+		Arr.map(s.fields, (_, i) => ({
+			column: { kind: "field" as const, field: fieldName(i) },
+			dir: "asc" as const,
+			opclass: defaultOpclass
+		})),
+		s.fixed
+	),
 	method: "btree",
-	fixed: s.fixed,
 	role: "access",
+	rows: everyRow,
 	use: s.use
 })
 

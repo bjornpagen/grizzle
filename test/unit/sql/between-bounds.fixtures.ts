@@ -22,6 +22,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { vectorTypes } from "#compiler/sql/type-schemas.ts"
 
@@ -131,8 +132,8 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>) =>
 		Arr.map(planRequests(plan), (r) => ({
 			relation: r.relation,
 			method: r.method,
-			keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
-			fixed: r.fixed,
+			keys: Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
+			fixed: r.keys.equality.length,
 			use: r.use
 		})),
 		Order.mapInput(Order.String, (r: { readonly relation: string }) => r.relation)

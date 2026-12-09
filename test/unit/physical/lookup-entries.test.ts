@@ -217,9 +217,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: '(at < request.fixed ? "equality" : past)',
+				original: '...request.keys.equality.map((): EntryRole => "equality"),',
 				replacement:
-					'(at < request.fixed && request.use !== "page seek" && request.use !== "take seek" ? "equality" : past)',
+					'...request.keys.equality.map((): EntryRole => (request.use !== "page seek" && request.use !== "take seek" ? "equality" : past)),',
 				why: "A seek's fixed prefix read as keys it orders by, as every seek key was: a page of a document by (package, path, start) keeps a fixed identity text in its index, so a fixed text of no bound is refused as an ordered one, unbounded, where its want of a digest to seek by is the fault, and a wide fixed text is refused for its bytes where a filter beside the index serves it."
 			},
 			{

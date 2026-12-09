@@ -90,6 +90,7 @@ import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { JoinedMember, JoinMember, PlanItem, PlanLevel, ReadPlan } from "#compiler/sql/plan.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
@@ -3390,9 +3391,9 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<st
 		planRequests(plan),
 		(r) =>
 			`${r.relation} ${r.use} ${Arr.join(
-				Arr.map(r.keys, (k) => keyTermText(k.column)),
+				Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
 				","
-			)} fixed ${String(r.fixed)}${r.predicate === undefined ? "" : ` where ${r.predicate.text}`}`
+			)} fixed ${String(r.keys.equality.length)}${r.rows.kind === "every" ? "" : ` where ${r.rows.predicate.text}`}`
 	)
 
 /**

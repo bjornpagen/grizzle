@@ -106,7 +106,7 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 								(r) =>
 									isSeek(r) &&
 									r.role === "access" &&
-									r.fixed === programFixed &&
+									r.keys.equality.length === programFixed &&
 									[text(vector), text(reversed(vector))].includes(
 										text(Arr.map(orderOf(r), (k) => k.dir))
 									)
@@ -123,7 +123,7 @@ export const accessIndexesOverOneColumnListInSeveralDirectionsInstallOneIndexPer
 							if (r.role === "access" && isSeek(r)) {
 								assert.ok(
 									holdsOrder(index.keys, r),
-									`the seek past ${String(r.fixed)} equal keys ordered ${text(Arr.map(orderOf(r), (k) => k.dir))} is served by an index holding its order, or its exact reverse, past them: ${text(Arr.map(orderKeys(index), (k) => k.dir))}`
+									`the seek past ${String(r.keys.equality.length)} equal keys ordered ${text(Arr.map(orderOf(r), (k) => k.dir))} is served by an index holding its order, or its exact reverse, past them: ${text(Arr.map(orderKeys(index), (k) => k.dir))}`
 								)
 							}
 						}

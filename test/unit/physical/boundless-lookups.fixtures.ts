@@ -8,6 +8,8 @@ import { bytea, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -45,14 +47,17 @@ export const boundlessLookup = (
 	use: "equality lookup" | "row equality"
 ): AccessIndexRequest => ({
 	relation: "AccountNote",
-	keys: Arr.map(columns, (field) => ({
-		column: { kind: "field" as const, field },
-		dir: "asc" as const,
-		opclass: defaultOpclass
-	})),
+	keys: accessKeys(
+		Arr.map(columns, (field) => ({
+			column: { kind: "field" as const, field },
+			dir: "asc" as const,
+			opclass: defaultOpclass
+		})),
+		columns.length
+	),
 	method: "btree",
-	fixed: columns.length,
 	role: "access",
+	rows: everyRow,
 	use
 })
 

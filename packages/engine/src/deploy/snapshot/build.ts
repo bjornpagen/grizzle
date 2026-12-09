@@ -92,6 +92,7 @@ import type {
 	PhysicalReason,
 	ProgramAccess,
 	StoredIndexRequest,
+	StoredRequestKey,
 	WorkloadAccess
 } from "#compiler/ir/products.ts"
 import { Roster, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -132,7 +133,14 @@ import {
 import type { Expr } from "#compiler/sql/ast.ts"
 import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
+import {
+	type AccessIndexRequest,
+	type IndexKey,
+	type IndexRows,
+	type KeyTerm,
+	keyTermText,
+	recordedRows
+} from "#compiler/sql/requests.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
@@ -153,15 +161,21 @@ const byKey: Comparator<readonly [string, unknown]> = mapInput(
 const snapshotFingerprint = (value: unknown): Result.Result<SchemaFingerprint, CompileError> =>
 	Result.map(digest("snapshot", value, withoutSourceLocs), toSchemaFingerprint)
 
+/** A workload access request's key as the snapshot records it: its term's text, its direction and its class's text. */
+const storedKey = (k: IndexKey): StoredRequestKey => ({
+	expr: keyTermText(k.column),
+	dir: k.dir,
+	opclass: indexOpclassText(k.opclass)
+})
+
 /** A workload access request as the snapshot records it, its partial index's predicate by its text. */
-const storedRequest = ({ predicate, ...r }: AccessIndexRequest): StoredIndexRequest => ({
-	...r,
-	keys: r.keys.map((k) => ({
-		expr: keyTermText(k.column),
-		dir: k.dir,
-		opclass: indexOpclassText(k.opclass)
-	})),
-	...(predicate === undefined ? {} : { predicate: predicate.text })
+const storedRequest = (r: AccessIndexRequest): StoredIndexRequest => ({
+	relation: r.relation,
+	method: r.method,
+	role: r.role,
+	use: r.use,
+	keys: { equality: r.keys.equality.map(storedKey), ordered: r.keys.ordered.map(storedKey) },
+	rows: recordedRows(r.rows)
 })
 
 /** What fills a drawn or accumulated field, as its record digests it: its role and its laws (fillers.ts fillerLaws). */
@@ -1459,18 +1473,32 @@ const laidOutManifestForm = <S>(m: RecordedManifest, units: Units<S>): RecordOf<
 	}
 }
 
+/** A stored request key's JSON form, its class where it names one. */
+const requestKeyForm = (k: StoredRequestKey): SnapshotForm =>
+	k.opclass === undefined
+		? { expr: k.expr, dir: k.dir }
+		: { expr: k.expr, dir: k.dir, opclass: k.opclass }
+
+/** An index's rows' JSON form (sql/requests.ts IndexRows): every row, or a partial index's predicate's text. */
+const rowsForm = (rows: IndexRows<string>): SnapshotForm => {
+	switch (rows.kind) {
+		case "every":
+			return { kind: "every" }
+		case "partial":
+			return { kind: "partial", predicate: rows.predicate }
+	}
+}
+
 const requestForm = (r: StoredIndexRequest): SnapshotForm => ({
 	relation: r.relation,
-	keys: r.keys.map((k): SnapshotForm =>
-		k.opclass === undefined
-			? { expr: k.expr, dir: k.dir }
-			: { expr: k.expr, dir: k.dir, opclass: k.opclass }
-	),
+	keys: {
+		equality: r.keys.equality.map(requestKeyForm),
+		ordered: r.keys.ordered.map(requestKeyForm)
+	},
 	method: r.method,
-	fixed: r.fixed,
 	role: r.role,
 	use: r.use,
-	...(r.predicate === undefined ? {} : { predicate: r.predicate })
+	rows: rowsForm(r.rows)
 })
 
 /** The JSON form of a program's access: its paths, in their canonical order, a partial index's predicate where one
@@ -1480,10 +1508,12 @@ const accessForm = (a: ProgramAccess): SnapshotForm => ({
 		relation: p.relation,
 		derived: p.derived,
 		method: p.method,
-		keys: p.keys.map((k): SnapshotForm => ({ field: k.field, dir: k.dir })),
-		fixed: p.fixed,
+		keys: {
+			equality: p.keys.equality.map((k): SnapshotForm => ({ field: k.field, dir: k.dir })),
+			ordered: p.keys.ordered.map((k): SnapshotForm => ({ field: k.field, dir: k.dir }))
+		},
 		use: p.use,
-		...(p.predicate === undefined ? {} : { predicate: p.predicate })
+		rows: rowsForm(p.rows)
 	}))
 })
 

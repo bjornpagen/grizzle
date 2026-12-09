@@ -921,7 +921,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						),
 						`the index ${r.relation}'s request landed on`
 					)
-					const ref = installation.resolve.index({ ...r, keys: [...r.keys] }, undefined)
+					const ref = installation.resolve.index({ ...r, keys: { ...r.keys } }, undefined)
 					assert.deepEqual(
 						{
 							name: ref.name.name,

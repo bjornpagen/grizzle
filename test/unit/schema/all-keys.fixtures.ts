@@ -26,8 +26,10 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { btreeMaxItemSize, typlens } from "#compiler/schema/representability.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { codebookOfStates, type RosterState } from "#test/support/closed/generate.ts"
 import { Id } from "#test/support/ids.ts"
@@ -295,10 +297,13 @@ const rosterOf = (u: DrawnUnit): RosterState => ({
 /** A lookup unit's request: R's text read in its order from the first, as a page seek reads it. */
 const lookupRequest: IndexRequest = {
 	relation: "R0",
-	keys: [{ column: { kind: "field", field: "t" }, dir: "asc", opclass: defaultOpclass }],
+	keys: accessKeys(
+		[{ column: { kind: "field", field: "t" }, dir: "asc", opclass: defaultOpclass }],
+		0
+	),
 	method: "btree",
-	fixed: 0,
 	role: "access",
+	rows: everyRow,
 	use: "page seek"
 }
 

@@ -76,22 +76,69 @@ export type WorkloadIndexMethod = Exclude<IndexMethod, "hash">
  */
 export interface AccessIndexRequest {
 	readonly relation: string
-	readonly keys: ReadonlyArray<IndexKey>
+	readonly keys: AccessKeys<IndexKey>
 	readonly method: WorkloadIndexMethod
-	/** How many of its keys, from the first, its lookups bind by equality (AccessPath `fixed`). */
-	readonly fixed: number
 	readonly role: "access"
 	readonly use: AccessUse
 	/**
-	 * The conjunction of the read's conditions of its row alone that PostgreSQL holds as the read states them and that
-	 * its access binds none of (`rowCondition`, sql/bind.ts derivedEquality and predicateOf): the predicate of the
-	 * partial index that serves it, which holds the rows they admit alone, so the read's scan reaches no row its
-	 * conditions reject. PostgreSQL proves the index's predicate implied by the scan's own conditions, which state each
-	 * conjunct of it as its text states it (predtest.c predicate_implied_by), and reads them through the index as no
-	 * condition of the scan. Absent where the read states none, or binds a key whole, whose own index finds its one row:
-	 * every row is in the index, a key's and a law's among them.
+	 * The rows of its index: every row; or, where the read states conditions of its row alone that PostgreSQL holds as
+	 * the read states them and that its access binds none of (`rowCondition`, sql/bind.ts derivedEquality and
+	 * predicateOf), their conjunction, the predicate of the partial index that serves it, which holds the rows they
+	 * admit alone, so the read's scan reaches no row its conditions reject. PostgreSQL proves the index's predicate
+	 * implied by the scan's own conditions, which state each conjunct of it as its text states it (predtest.c
+	 * predicate_implied_by), and reads them through the index as no condition of the scan. A read that states none, or
+	 * binds a key whole, whose own index finds its one row, asks an index of every row, a key's and a law's among them.
 	 */
-	readonly predicate?: RowExpression
+	readonly rows: IndexRows<RowExpression>
+}
+
+/**
+ * An access request's keys in index order, split where its lookups stop binding by equality: `equality`, the keys
+ * its lookups bind by equality (a lookup's, a key lookup's and a write target's every key; a seek's and a range
+ * predicate's the prefix its equalities fix), in any order among themselves; then `ordered`, each key past them, read
+ * in its order or matched by a prefix (a range's and a prefix search's last key, a seek's order), which an index holds
+ * as itself (physical/indexes/engine.ts keyRoles). An approximate retrieval and a text search bind none by equality.
+ */
+export interface AccessKeys<K> {
+	readonly equality: ReadonlyArray<K>
+	readonly ordered: ReadonlyArray<K>
+}
+
+/** An access request's keys in index order: its equality keys, then its ordered ones (AccessKeys). */
+export const keysInOrder = <K>(keys: AccessKeys<K>): ReadonlyArray<K> => [
+	...keys.equality,
+	...keys.ordered
+]
+
+/**
+ * The rows an index of a request holds: every row of its relation (`every`), or the rows a partial index's predicate
+ * admits (`partial`), the predicate as the request states it, a RowExpression or, recorded, its text.
+ */
+export type IndexRows<P> =
+	| { readonly kind: "every" }
+	| { readonly kind: "partial"; readonly predicate: P }
+
+/** The rows of an index of every row (IndexRows). */
+export const everyRow: IndexRows<never> = Object.freeze({ kind: "every" })
+
+/** The text of an index's predicate, the empty text for an index of every row: what orders and identifies paths. */
+export const rowsText = (rows: IndexRows<string>): string => {
+	switch (rows.kind) {
+		case "every":
+			return ""
+		case "partial":
+			return rows.predicate
+	}
+}
+
+/** An index's rows as recorded: a partial index's predicate by its text (RowExpression `text`). */
+export const recordedRows = (rows: IndexRows<RowExpression>): IndexRows<string> => {
+	switch (rows.kind) {
+		case "every":
+			return everyRow
+		case "partial":
+			return { kind: "partial", predicate: rows.predicate.text }
+	}
 }
 
 /**

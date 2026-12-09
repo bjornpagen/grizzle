@@ -41,6 +41,7 @@ import { bindStatement, keyedReads } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { throwsDefect } from "#test/support/assert.ts"
 import {
@@ -87,10 +88,10 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 					Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
 					(r) => ({
 						keys: Arr.sort(
-							Arr.map(r.keys, (k) => keyTermText(k.column)),
+							Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column)),
 							Order.String
 						),
-						predicate: r.predicate?.text
+						predicate: r.rows.kind === "partial" ? r.rows.predicate.text : undefined
 					})
 				)
 				assert.deepEqual(

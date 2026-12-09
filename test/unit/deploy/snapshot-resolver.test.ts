@@ -130,11 +130,11 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 						`the ${r.use} of ${r.relation} resolves through the snapshot as through its installation`
 					)
 					c.note("a request resolved through the snapshot")
-					if (!lookups.has(r.use) || r.fixed !== r.keys.length) {
+					if (!lookups.has(r.use) || r.keys.ordered.length > 0) {
 						continue
 					}
 					const index = indexNamed(recorded.name.name)
-					const asked = Arr.map(r.keys, (k) => keyTermText(k.column))
+					const asked = Arr.map(r.keys.equality, (k) => keyTermText(k.column))
 					const keys = Arr.map(index.keys, keyField)
 					assert.ok(
 						index.relation === r.relation &&

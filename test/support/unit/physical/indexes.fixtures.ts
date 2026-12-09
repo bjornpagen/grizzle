@@ -29,12 +29,15 @@ import { indexMaxKeys } from "#compiler/schema/representability.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
 	type IndexKey,
 	keyTermText
 } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -218,16 +221,19 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 	if (s.vector === 0 && !s.law) {
 		return {
 			relation: "Event",
-			keys: [
-				{
-					column: { kind: "field" as const, field: "embedding" },
-					dir: "asc",
-					opclass: s.cosine ? { kind: "vectorCosine", schema: "vector_ext" } : defaultOpclass
-				}
-			],
+			keys: accessKeys(
+				[
+					{
+						column: { kind: "field" as const, field: "embedding" },
+						dir: "asc",
+						opclass: s.cosine ? { kind: "vectorCosine", schema: "vector_ext" } : defaultOpclass
+					}
+				],
+				0
+			),
 			method: "hnsw",
-			fixed: 0,
 			role: "access",
+			rows: everyRow,
 			use: "approximate vector retrieval"
 		}
 	}
@@ -270,10 +276,10 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 			}
 		: {
 				relation: rel,
-				keys,
+				keys: accessKeys(keys, fixedOf(s.use, keys.length)),
 				method: "btree",
-				fixed: fixedOf(s.use, keys.length),
 				role: "access",
+				rows: everyRow,
 				use: s.use
 			}
 }
@@ -373,14 +379,17 @@ const plantedGen: Gen<Planted> = weighted<Planted>([
 
 const access = (keys: ReadonlyArray<string>, method: "btree" | "gist"): IndexRequest => ({
 	relation: "Event",
-	keys: Arr.map(keys, (field) => ({
-		column: { kind: "field" as const, field },
-		dir: "asc" as const,
-		opclass: defaultOpclass
-	})),
+	keys: accessKeys(
+		Arr.map(keys, (field) => ({
+			column: { kind: "field" as const, field },
+			dir: "asc" as const,
+			opclass: defaultOpclass
+		})),
+		0
+	),
 	method,
-	fixed: 0,
 	role: "access",
+	rows: everyRow,
 	use: "page seek"
 })
 
@@ -433,7 +442,7 @@ const lawKeyText = (k: LawIndexKey): string =>
 export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 	r.role === "lawMaintenance"
 		? Arr.map(r.keys.fixed.flat(), lawKeyText)
-		: Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))
+		: Arr.map(r.keys.equality, (k) => keyTermText(k.column))
 
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning(Indexed)
@@ -594,7 +603,7 @@ export const engineSpace: Steered<EngineSketch, IndexFeature> = steeredAt(engine
 export const boundBlocks = (r: IndexRequest): ReadonlyArray<ReadonlyArray<string>> =>
 	r.role === "lawMaintenance"
 		? Arr.map(r.keys.fixed, (block) => Arr.map(block, lawKeyText))
-		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))]
+		: [Arr.map(r.keys.equality, (k) => keyTermText(k.column))]
 
 /** Whether an index's keys lead with each block's columns in turn, each block's in any order among themselves. */
 export const leadsWithBlocks = (
@@ -640,10 +649,13 @@ export const shelfColumnsOf = (
 /** The shelf's equality lookup on b. */
 export const shelfLookup: IndexRequest = {
 	relation: "Shelf",
-	keys: [{ column: { kind: "field" as const, field: "b" }, dir: "asc", opclass: defaultOpclass }],
+	keys: accessKeys(
+		[{ column: { kind: "field" as const, field: "b" }, dir: "asc", opclass: defaultOpclass }],
+		1
+	),
 	method: "btree",
-	fixed: 1,
 	role: "access",
+	rows: everyRow,
 	use: "equality lookup"
 }
 
@@ -728,20 +740,20 @@ export const rackReads = (
 	const [xDir, yDir] = rack.dirs
 	const seek = (keys: Arr.NonEmptyReadonlyArray<IndexKey>): IndexRequest => ({
 		relation: "Rack",
-		keys,
+		keys: { equality: [], ordered: keys },
 		method: "btree",
-		fixed: 0,
 		role: "access",
+		rows: everyRow,
 		use: "take seek"
 	})
 	return {
 		seeks: [seek([rackKey(x, xDir), rackKey(y, yDir)]), seek([rackKey(y, yDir), rackKey(x, xDir)])],
 		lookup: {
 			relation: "Rack",
-			keys: [rackKey(x, "asc"), rackKey(y, "asc")],
+			keys: accessKeys([rackKey(x, "asc"), rackKey(y, "asc")], 2),
 			method: "btree",
-			fixed: 2,
 			role: "access",
+			rows: everyRow,
 			use: "equality lookup"
 		}
 	}
@@ -808,18 +820,18 @@ export const coverReads = (
 } => {
 	const seek = (second: string): IndexRequest => ({
 		relation: "Rack",
-		keys: [rackKey("c", "asc"), rackKey(second, "asc")],
+		keys: accessKeys([rackKey("c", "asc"), rackKey(second, "asc")], 0),
 		method: "btree",
-		fixed: 0,
 		role: "access",
+		rows: everyRow,
 		use: "take seek"
 	})
 	const lookup: IndexRequest = {
 		relation: "Rack",
-		keys: [rackKey("c", "asc")],
+		keys: accessKeys([rackKey("c", "asc")], 1),
 		method: "btree",
-		fixed: 1,
 		role: "access",
+		rows: everyRow,
 		use: "equality lookup"
 	}
 	const reads = [seek("d"), seek("e"), lookup]
@@ -859,10 +871,10 @@ export interface Pin {
 /** An equality lookup of Rack's `field`, every row's. */
 const rackLookup = (field: string): AccessIndexRequest => ({
 	relation: "Rack",
-	keys: [rackKey(field, "asc")],
+	keys: accessKeys([rackKey(field, "asc")], 1),
 	method: "btree",
-	fixed: 1,
 	role: "access",
+	rows: everyRow,
 	use: "equality lookup"
 })
 
@@ -872,29 +884,32 @@ const rackColumn = (column: string): Expr => ({ kind: "column", table: undefined
 /** A take seek of Rack ordering by e then c, which the plan creates an index of (e, c) for: c keyed past its first. */
 const eThenC: AccessIndexRequest = {
 	relation: "Rack",
-	keys: [rackKey("e", "asc"), rackKey("c", "asc")],
+	keys: accessKeys([rackKey("e", "asc"), rackKey("c", "asc")], 0),
 	method: "btree",
-	fixed: 0,
 	role: "access",
+	rows: everyRow,
 	use: "take seek"
 }
 
 /** An equality lookup of Rack's e among the rows where c > d alone, which a partial index of e serves. */
 const partialLookup: AccessIndexRequest = {
 	...rackLookup("e"),
-	predicate: {
-		expr: {
-			kind: "binary",
-			op: ">",
-			left: rackColumn("c"),
-			right: rackColumn("d"),
-			schema: undefined
-		},
-		text: "c > d",
-		reads: [
-			{ kind: "field", field: "c" },
-			{ kind: "field", field: "d" }
-		]
+	rows: {
+		kind: "partial",
+		predicate: {
+			expr: {
+				kind: "binary",
+				op: ">",
+				left: rackColumn("c"),
+				right: rackColumn("d"),
+				schema: undefined
+			},
+			text: "c > d",
+			reads: [
+				{ kind: "field", field: "c" },
+				{ kind: "field", field: "d" }
+			]
+		}
 	}
 }
 
@@ -949,7 +964,7 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 					scan: {
 						kind: "bitmap",
 						index: pin.search,
-						bound: Arr.map(pin.search.keys, (k) => keyTermText(k.column)),
+						bound: Arr.map(keysInOrder(pin.search.keys), (k) => keyTermText(k.column)),
 						loose: [],
 						keyed: false,
 						needs: pin.needs
@@ -978,7 +993,7 @@ export const restated = (r: IndexRequest): IndexRequest => {
 					: { ...r.keys, fixed: Arr.map(r.keys.fixed, reversed) }
 		}
 	}
-	return { ...r, keys: [...Arr.reverse(r.keys.slice(0, r.fixed)), ...r.keys.slice(r.fixed)] }
+	return { ...r, keys: { equality: Arr.reverse(r.keys.equality), ordered: r.keys.ordered } }
 }
 
 /** The relations a superkey seek is drawn on: each one's primary key, and its columns a seek may bind or order by
@@ -1027,21 +1042,24 @@ export const superkeySeekGen: Gen<SuperkeySeek> = (source) => {
  * `fixed`). */
 export const superkeySeekRequest = (seek: SuperkeySeek): IndexRequest => ({
 	relation: seek.relation,
-	keys: [
-		...Arr.map(seek.fixed, (column) => ({
-			column: { kind: "field" as const, field: column },
-			dir: "asc" as const,
-			opclass: defaultOpclass
-		})),
-		...Arr.map(seek.ordered, ({ column, desc }) => ({
-			column: { kind: "field" as const, field: column },
-			dir: desc ? ("desc" as const) : ("asc" as const),
-			opclass: defaultOpclass
-		}))
-	],
+	keys: accessKeys(
+		[
+			...Arr.map(seek.fixed, (column) => ({
+				column: { kind: "field" as const, field: column },
+				dir: "asc" as const,
+				opclass: defaultOpclass
+			})),
+			...Arr.map(seek.ordered, ({ column, desc }) => ({
+				column: { kind: "field" as const, field: column },
+				dir: desc ? ("desc" as const) : ("asc" as const),
+				opclass: defaultOpclass
+			}))
+		],
+		seek.fixed.length
+	),
 	method: "btree",
-	fixed: seek.fixed.length,
 	role: "access",
+	rows: everyRow,
 	use: seek.use
 })
 
@@ -1067,36 +1085,47 @@ export const returnsOver = (method: PlannedIndex["method"]): boolean =>
  */
 export const unplannedKeyRead: AccessIndexRequest = {
 	relation: "Ledger",
-	keys: [
-		{ column: { kind: "field" as const, field: "account" }, dir: "asc", opclass: defaultOpclass },
-		{ column: { kind: "field" as const, field: "entry" }, dir: "asc", opclass: defaultOpclass }
-	],
+	keys: accessKeys(
+		[
+			{ column: { kind: "field" as const, field: "account" }, dir: "asc", opclass: defaultOpclass },
+			{ column: { kind: "field" as const, field: "entry" }, dir: "asc", opclass: defaultOpclass }
+		],
+		2
+	),
 	method: "btree",
-	fixed: 2,
 	role: "access",
+	rows: everyRow,
 	use: "key lookup"
 }
 
 /** A lookup of Ledger by `amount`, which no index of Ledger leads and its key does not bind: served by none. */
 export const unservedRead: AccessIndexRequest = {
 	relation: "Ledger",
-	keys: [
-		{ column: { kind: "field" as const, field: "amount" }, dir: "asc", opclass: defaultOpclass }
-	],
+	keys: accessKeys(
+		[{ column: { kind: "field" as const, field: "amount" }, dir: "asc", opclass: defaultOpclass }],
+		1
+	),
 	method: "btree",
-	fixed: 1,
 	role: "access",
+	rows: everyRow,
 	use: "equality lookup"
 }
 
 /** A request over Event no drawn request asks: its key no column of Event's. */
 export const unplannedRequest: AccessIndexRequest = {
 	relation: "Event",
-	keys: [
-		{ column: { kind: "field" as const, field: "unplanned" }, dir: "asc", opclass: defaultOpclass }
-	],
+	keys: accessKeys(
+		[
+			{
+				column: { kind: "field" as const, field: "unplanned" },
+				dir: "asc",
+				opclass: defaultOpclass
+			}
+		],
+		1
+	),
 	method: "btree",
-	fixed: 1,
 	role: "access",
+	rows: everyRow,
 	use: "equality lookup"
 }

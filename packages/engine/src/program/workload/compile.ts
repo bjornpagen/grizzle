@@ -20,7 +20,13 @@ import {
 	type ProgramDesc,
 	type QueryDesc
 } from "#compiler/ir/desc.ts"
-import type { AccessPath, ParamDecl, ProgramAccess, WorkloadAccess } from "#compiler/ir/products.ts"
+import type {
+	AccessKey,
+	AccessPath,
+	ParamDecl,
+	ProgramAccess,
+	WorkloadAccess
+} from "#compiler/ir/products.ts"
 import type { RelNode, Rooted, RootedDag } from "#compiler/ir/rel.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import {
@@ -91,7 +97,7 @@ import { hostArguments } from "#compiler/query/build/host.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, rowsText } from "#compiler/sql/requests.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
 
@@ -1366,9 +1372,12 @@ const samePath = (a: AccessPath, b: AccessPath): boolean =>
 	a.derived === b.derived &&
 	a.method === b.method &&
 	a.use === b.use &&
-	a.fixed === b.fixed &&
-	a.predicate === b.predicate &&
-	sameList(a.keys, b.keys, (x, y) => x.field === y.field && x.dir === y.dir)
+	rowsText(a.rows) === rowsText(b.rows) &&
+	sameList(a.keys.equality, b.keys.equality, sameKey) &&
+	sameList(a.keys.ordered, b.keys.ordered, sameKey)
+
+/** Whether two path keys name one field in one direction. */
+const sameKey = (x: AccessKey, y: AccessKey): boolean => x.field === y.field && x.dir === y.dir
 
 const sameAccess = (a: ProgramAccess, b: ProgramAccess): boolean =>
 	sameList(a.paths, b.paths, samePath)

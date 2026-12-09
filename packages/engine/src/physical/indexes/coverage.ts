@@ -50,6 +50,7 @@ import {
 	type IndexKey,
 	type KeyTerm,
 	type KeyTyping,
+	keysInOrder,
 	keyTermText,
 	readNames
 } from "#compiler/sql/requests.ts"
@@ -188,11 +189,17 @@ const lawStated = (keys: LawIndexKeys): StatedKeys => {
 	}
 }
 
-/** An access request's keys stated (StatedKeys): one block, its first `fixed` keys bound by equality (AccessIndexRequest
- * `fixed`). */
+/** An access request's keys stated (StatedKeys): one block, its equality keys bound by equality, then its ordered ones
+ * (AccessIndexRequest `keys`). */
 const accessStated = (request: AccessIndexRequest, keys: Keys): StatedKeys => {
 	const past: EntryRole = request.use === "prefix search" ? "prefix" : "order"
-	return { blocks: [keys], roles: keys.map((_, at) => (at < request.fixed ? "equality" : past)) }
+	return {
+		blocks: [keys],
+		roles: [
+			...request.keys.equality.map((): EntryRole => "equality"),
+			...request.keys.ordered.map(() => past)
+		]
+	}
 }
 
 /**
@@ -220,7 +227,7 @@ export interface KeyedIndex {
  * access request's that states one; none for any other, a law's among them, which an index of every row serves.
  */
 export const predicateText = (r: IndexRequest): string | undefined =>
-	r.role === "access" ? r.predicate?.text : undefined
+	r.role === "access" && r.rows.kind === "partial" ? r.rows.predicate.text : undefined
 
 /**
  * What coverage reads of the table a relation's indexes are on (see engine.ts `planIndexes`): what each column an index of it may
@@ -281,7 +288,7 @@ export const requestLabel = (r: IndexRequest): string => {
 /** The keys a request states, in key order, each column by its arm: a law's blocks, flattened, or an access request's
  * own. */
 export const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
-	r.role === "lawMaintenance" ? lawStated(r.keys).blocks.flat() : r.keys
+	r.role === "lawMaintenance" ? lawStated(r.keys).blocks.flat() : keysInOrder(r.keys)
 
 /** The columns a request's keys name, in key order (statedKeys). */
 const requestColumns = (r: IndexRequest): ReadonlyArray<KeyTerm> =>
@@ -629,7 +636,7 @@ const placementsOf = (
 		case "btree":
 			return request.role === "lawMaintenance"
 				? lawPlacements(blocks, keys, roles, columns)
-				: btreeAccessPlacements(request.use, keys, request.fixed, columns, label)
+				: btreeAccessPlacements(request.use, keys, request.keys.equality.length, columns, label)
 	}
 }
 

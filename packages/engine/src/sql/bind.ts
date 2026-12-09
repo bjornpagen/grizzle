@@ -189,8 +189,11 @@ import {
 import { clauseFree, fenced, simpleCore } from "#compiler/sql/pull-up.ts"
 import {
 	type AccessIndexRequest,
+	type AccessKeys,
 	type AccessUse,
 	boundComputedKeys,
+	everyRow,
+	type IndexKey,
 	computedKeyType,
 	holdsEquality,
 	holdsKeyOf,
@@ -1796,19 +1799,22 @@ const requestOf = (
 	bound: NonEmptyReadonlyArray<string>,
 	trailing: ReadonlyArray<string>,
 	use: AccessUse
-): AccessIndexRequest => ({
-	relation: table.relation,
-	keys: [...bound, ...trailing].map((c) => {
+): AccessIndexRequest => {
+	const key = (c: string): IndexKey => {
 		const column = table.columns.get(c)
 		return column === undefined
 			? defect(`a bound column of ${table.relation} a B-tree holds; ${c} is none`)
-			: { column: column.column, dir: "asc" as const, opclass: defaultOpclass }
-	}),
-	method: "btree",
-	fixed: bound.length,
-	role: "access",
-	use
-})
+			: { column: column.column, dir: "asc", opclass: defaultOpclass }
+	}
+	return {
+		relation: table.relation,
+		keys: { equality: bound.map(key), ordered: trailing.map(key) },
+		method: "btree",
+		role: "access",
+		use,
+		rows: everyRow
+	}
+}
 
 /**
  * How a read a driving row reaches meets the rows at its bound columns (sql/ast.ts ProbeBy, `#driven`): at a key, at
@@ -1935,16 +1941,15 @@ const orderedRequest = (
 	keyedRequest(
 		table,
 		"btree",
-		[
-			...ascending(index.fixed),
-			...index.order.map((o) => ({
+		{
+			equality: ascending(index.fixed),
+			ordered: index.order.map((o) => ({
 				column: o.column,
 				term: "column" as const,
 				dir: o.dir,
 				opclass: defaultOpclass
 			}))
-		],
-		index.fixed.length,
+		},
 		use
 	)
 
@@ -2808,57 +2813,62 @@ const orderedOf = (
 	}
 }
 
-/**
- * A request of a read of `table` by `method` at `keys`, its installed columns in key order, each the column itself or
- * its suffix key (RangedKey `term`), `fixed` of them bound.
- */
-const keyedRequest = (
-	table: BindTable,
-	method: AccessIndexRequest["method"],
-	keys: ReadonlyArray<{
-		readonly column: string
-		readonly term: RangedKey["term"]
-		readonly dir: Direction
-		readonly opclass: IndexOpclass
-	}>,
-	fixed: number,
-	use: AccessUse
-): AccessIndexRequest => ({
-	relation: table.relation,
-	keys: keys.map((k) => {
-		const column = table.columns.get(k.column)
-		if (column === undefined) {
-			return defect(`a key column of ${table.relation} an index serves; ${k.column} is none`)
-		}
-		const key = column.column
-		return {
-			column:
-				k.term === "column"
-					? key
-					: key.kind === "field"
-						? { kind: "suffix", of: key }
-						: defect(
-								`a suffix key of ${keyTermText(key)} of ${table.relation}, no field, which no text read ranges`
-							),
-			dir: k.dir,
-			opclass: k.opclass
-		}
-	}),
-	method,
-	fixed,
-	role: "access",
-	use
-})
-
-/** Keys in ascending order under the default class, of `columns`, each the column itself. */
-const ascending = (
-	columns: ReadonlyArray<string>
-): ReadonlyArray<{
+/** A key of a read's request by its column's name: the column itself or its suffix key (RangedKey `term`). */
+interface NamedKey {
 	readonly column: string
 	readonly term: RangedKey["term"]
 	readonly dir: Direction
 	readonly opclass: IndexOpclass
-}> => columns.map((column) => ({ column, term: "column", dir: "asc", opclass: defaultOpclass }))
+}
+
+/**
+ * A request of a read of `table` by `method` at `keys`, its installed columns in key order, each the column itself or
+ * its suffix key (RangedKey `term`), those it binds by equality, then those past them (AccessKeys).
+ */
+const keyedRequest = (
+	table: BindTable,
+	method: AccessIndexRequest["method"],
+	keys: AccessKeys<NamedKey>,
+	use: AccessUse
+): AccessIndexRequest => {
+	const key = (k: NamedKey): IndexKey => {
+		const column = table.columns.get(k.column)
+		if (column === undefined) {
+			return defect(`a key column of ${table.relation} an index serves; ${k.column} is none`)
+		}
+		const installed = column.column
+		return {
+			column:
+				k.term === "column"
+					? installed
+					: installed.kind === "field"
+						? { kind: "suffix", of: installed }
+						: defect(
+								`a suffix key of ${keyTermText(installed)} of ${table.relation}, no field, which no text read ranges`
+							),
+			dir: k.dir,
+			opclass: k.opclass
+		}
+	}
+	return {
+		relation: table.relation,
+		keys: { equality: keys.equality.map(key), ordered: keys.ordered.map(key) },
+		method,
+		role: "access",
+		use,
+		rows: everyRow
+	}
+}
+
+/** Keys in ascending order under the default class, of `columns`, each the column itself. */
+const ascending = (columns: ReadonlyArray<string>): ReadonlyArray<NamedKey> =>
+	columns.map((column) => ({ column, term: "column", dir: "asc", opclass: defaultOpclass }))
+
+/** Keys none of which a read binds by equality, each read in its order or matched (AccessKeys `ordered`). */
+const unbound = (ordered: ReadonlyArray<NamedKey>): AccessKeys<NamedKey> => ({
+	equality: [],
+	ordered
+})
 
 /**
  * The use of a lookup at `fixing`: a membership lookup where one binds its column by membership, which a B-tree alone
@@ -2929,8 +2939,7 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 				keyedRequest(
 					table,
 					"hnsw",
-					[{ column: access.column, term: "column", dir: "asc", opclass: access.cosine }],
-					0,
+					unbound([{ column: access.column, term: "column", dir: "asc", opclass: access.cosine }]),
 					"approximate vector retrieval"
 				),
 				[],
@@ -2941,11 +2950,10 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 				keyedRequest(
 					table,
 					"btree",
-					[
-						...ascending(columnsOf(access.eq)),
-						{ ...access.key, dir: "asc", opclass: defaultOpclass }
-					],
-					columnsOf(access.eq).length,
+					{
+						equality: ascending(columnsOf(access.eq)),
+						ordered: [{ ...access.key, dir: "asc", opclass: defaultOpclass }]
+					},
 					access.use
 				),
 				[...columnsOf(access.eq), access.key.column],
@@ -2957,8 +2965,7 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 				keyedRequest(
 					table,
 					"gist",
-					ascending(bound),
-					columnsOf(access.eq).length,
+					{ equality: ascending(columnsOf(access.eq)), ordered: ascending([access.column]) },
 					"range predicate"
 				),
 				bound,
@@ -2967,13 +2974,13 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 		}
 		case "network":
 			return searchAt(
-				keyedRequest(table, "gist", ascending([access.column]), 0, "network containment"),
+				keyedRequest(table, "gist", unbound(ascending([access.column])), "network containment"),
 				[access.column],
 				[]
 			)
 		case "search":
 			return searchAt(
-				keyedRequest(table, "gin", ascending([access.column]), 0, "text search"),
+				keyedRequest(table, "gin", unbound(ascending([access.column])), "text search"),
 				[access.column],
 				[]
 			)
@@ -7468,7 +7475,9 @@ class Binder {
 					)
 		/** The read's search, of the partial index of its predicate where it has one. */
 		const asked = (search: IndexSearch<AccessIndexRequest>): IndexSearch<AccessIndexRequest> =>
-			predicate === undefined ? search : { ...search, index: { ...search.index, predicate } }
+			predicate === undefined
+				? search
+				: { ...search, index: { ...search.index, rows: { kind: "partial", predicate } } }
 		const sought = (fixing: ReadonlyArray<Binding>): ReadonlyArray<SeekBinding> =>
 			fixing.map((b) => ({ column: b.column, condition: moved(b.conjunct) }))
 		const read = (levelAccess: LevelAccess): FromSource => ({
@@ -7515,7 +7524,11 @@ class Binder {
 						? { source: read({ kind: "whole" }), scan: { kind: "seq" } }
 						: indexed(
 								{ kind: "whole" },
-								searchAt(keyedRequest(table, "btree", ascending(key), 0, "predicate scan"), [], [])
+								searchAt(
+									keyedRequest(table, "btree", unbound(ascending(key)), "predicate scan"),
+									[],
+									[]
+								)
 							)
 				}
 				case "seek": {
@@ -7954,7 +7967,10 @@ class Binder {
 					scan: {
 						kind: "index",
 						...search,
-						index: predicate === undefined ? search.index : { ...search.index, predicate },
+						index:
+							predicate === undefined
+								? search.index
+								: { ...search.index, rows: { kind: "partial", predicate } },
 						needs: tableColumns(stored, delivered)
 					}
 				}

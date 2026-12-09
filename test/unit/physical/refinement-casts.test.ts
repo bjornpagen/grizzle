@@ -20,6 +20,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { servedInstallation } from "#test/support/compiled-served.ts"
@@ -108,7 +109,7 @@ export const aUnionOfTwoTextArmsIsSoughtAtEachArmsColumnWhereTheOuterRefinementH
 					)
 					assert.equal(request.use, "equality lookup", `${arm} is sought by equality`)
 					assert.deepEqual(
-						Arr.map(request.keys, (k) => keyTermText(k.column)),
+						Arr.map(keysInOrder(request.keys), (k) => keyTermText(k.column)),
 						["child"],
 						`${arm} is sought at its child`
 					)

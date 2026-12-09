@@ -80,7 +80,9 @@ import {
 	type IndexKey,
 	keyTermText
 } from "#compiler/sql/requests.ts"
+import { everyRow } from "#compiler/sql/requests.ts"
 import { columnTypes } from "#compiler/sql/uncast.ts"
+import { accessKeys } from "#test/support/access-keys.ts"
 import {
 	advisedExplain,
 	budgetOfPlan,
@@ -250,14 +252,17 @@ const requestOf = (spec: RequestSpec, at: number, relationOf: RelationOf): Index
 		case "access":
 			return {
 				relation: spec.relation,
-				keys: Arr.map(spec.keys, (k) => ({
-					column: { kind: "field" as const, field: k.field },
-					dir: k.dir,
-					opclass: defaultOpclass
-				})),
+				keys: accessKeys(
+					Arr.map(spec.keys, (k) => ({
+						column: { kind: "field" as const, field: k.field },
+						dir: k.dir,
+						opclass: defaultOpclass
+					})),
+					fixedOfUse(spec.use, spec.keys.length)
+				),
 				method: methodOfUse[spec.use],
-				fixed: fixedOfUse(spec.use, spec.keys.length),
 				role: "access",
+				rows: everyRow,
 				use: spec.use
 			}
 		case "law": {
@@ -587,8 +592,8 @@ const probeOf = (
 		)}) by ${request.method}`
 		const shape = shapeOf(request)
 		const admitted =
-			request.role === "access" && request.predicate !== undefined
-				? [`(${printExpr(request.predicate.expr)})`]
+			request.role === "access" && request.rows.kind === "partial"
+				? [`(${printExpr(request.rows.predicate.expr)})`]
 				: []
 		/** The middle row in physical order of the table's rows `where` admits, its keys' values. */
 		const middleOf = (where: ReadonlyArray<string>) => {
@@ -679,7 +684,7 @@ const probeOf = (
 							tail: plainTail
 						})
 					case "ordered": {
-						const fixed = request.role === "access" ? request.fixed : 0
+						const fixed = request.role === "access" ? request.keys.equality.length : 0
 						const ordered = keys.slice(fixed)
 						return Effect.succeed({
 							conditions: equal(fixed),

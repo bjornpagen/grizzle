@@ -38,7 +38,7 @@ export const vectorOf = (dirs: ReadonlyArray<Direction>): Vector => [
 export const text = (vector: ReadonlyArray<Direction>): string => Arr.join(vector, " ")
 
 /** A key of a seek request (sql/requests.ts AccessIndexRequest): its field, and its direction. */
-type SeekKey = AccessIndexRequest["keys"][number]
+type SeekKey = AccessIndexRequest["keys"]["ordered"][number]
 
 /** The field a seek key names: every key of T's requests a field. */
 const fieldOf = (key: SeekKey): string =>
@@ -50,8 +50,7 @@ const fieldOf = (key: SeekKey): string =>
  * direction. A mixed keyset's seeks bind the keys before their run besides the program's own equalities
  * (lower/shapes/page/seek.ts seekRanges), so a seek's request names every order column but reads its order past them.
  */
-export const orderOf = (request: AccessIndexRequest): ReadonlyArray<SeekKey> =>
-	request.keys.slice(request.fixed)
+export const orderOf = (request: AccessIndexRequest): ReadonlyArray<SeekKey> => request.keys.ordered
 
 /**
  * Whether an index's keys hold a seek's order as a B-tree serves one: each order key in the index in its direction, or

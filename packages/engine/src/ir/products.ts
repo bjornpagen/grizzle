@@ -25,7 +25,13 @@ import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import type { AccessIndexRequest, AccessUse, WorkloadIndexMethod } from "#compiler/sql/requests.ts"
+import type {
+	AccessIndexRequest,
+	AccessKeys,
+	AccessUse,
+	IndexRows,
+	WorkloadIndexMethod
+} from "#compiler/sql/requests.ts"
 
 /**
  * Codec products ("codec"). Codecs are straight-line closures with no eval.
@@ -420,20 +426,11 @@ export interface AccessPath {
 	 */
 	readonly derived: boolean
 	readonly method: WorkloadIndexMethod
-	readonly keys: ReadonlyArray<AccessKey>
-	/**
-	 * How many of its keys, from the first, it binds by equality: a lookup's, a key lookup's and a write target's every
-	 * key; a range's and a prefix search's every key but its last; a seek's and a range predicate's the prefix its
-	 * equalities fix before the keys it orders or ranges by; an approximate retrieval's and a text search's none. A key past them is read in
-	 * its order or matched by a prefix (physical/indexes/engine.ts keyRoles), which an index holds as itself.
-	 */
-	readonly fixed: number
+	/** Its keys in index order, those it binds by equality, then those past them (sql/requests.ts AccessKeys). */
+	readonly keys: AccessKeys<AccessKey>
 	readonly use: AccessUse
-	/**
-	 * The text of the predicate of the partial index the read asks (sql/requests.ts AccessIndexRequest `predicate`),
-	 * absent for an index of every row, so a path of none is recorded as before any had one.
-	 */
-	readonly predicate?: string
+	/** The rows of the index the read asks, a partial index's by its predicate's text (sql/requests.ts IndexRows). */
+	readonly rows: IndexRows<string>
 }
 
 /**
@@ -574,15 +571,15 @@ export interface PhysicalObject<Ddl = unknown> {
  * absent from the JSON for the column type's default, so the snapshot's text and fingerprint name a class only where an
  * index names one; and its partial index's predicate by its text (RowExpression `text`), absent where it asks none.
  */
-interface StoredRequestKey {
+export interface StoredRequestKey {
 	readonly expr: string
 	readonly dir: Direction
 	readonly opclass: string | undefined
 }
 
-export type StoredIndexRequest = Omit<AccessIndexRequest, "keys" | "predicate"> & {
-	readonly keys: ReadonlyArray<StoredRequestKey>
-	readonly predicate?: string
+export type StoredIndexRequest = Omit<AccessIndexRequest, "keys" | "rows"> & {
+	readonly keys: AccessKeys<StoredRequestKey>
+	readonly rows: IndexRows<string>
 }
 
 /** Every installed object with its justification, and the dependencies between them. */

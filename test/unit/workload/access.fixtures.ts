@@ -7,6 +7,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { regex } from "arkregex"
 import { Array as Arr, Record as Rec } from "effect"
 import type { AccessPath } from "#compiler/ir/products.ts"
+import { keysInOrder } from "#compiler/sql/requests.ts"
 import { workPrograms } from "#test/support/unit/workload/fixtures.ts"
 
 /**
@@ -14,7 +15,7 @@ import { workPrograms } from "#test/support/unit/workload/fixtures.ts"
  * operator class.
  */
 export const pathLabel = (p: AccessPath): string => {
-	const keys = Arr.map(p.keys, (k) => (k.dir === "desc" ? `${k.field} desc` : k.field))
+	const keys = Arr.map(keysInOrder(p.keys), (k) => (k.dir === "desc" ? `${k.field} desc` : k.field))
 	return `${p.relation}(${Arr.join(keys, ", ")}) ${p.method} for ${p.use}`
 }
 
