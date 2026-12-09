@@ -244,12 +244,6 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 				"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n",
 			replacement: "\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || held) {\n",
 			why: "A constant on a column no key leads with seeds a key set as the claims do: the open sittings' status is derived at every learner's assignments of the test, the key set of the test's assignments alone, where the claims' Clerk user's own reach one."
-		},
-		{
-			file: "packages/engine/src/sql/bind.ts",
-			original: "\t\tconst marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)\n",
-			replacement: "\t\tconst marked = false\n",
-			why: "An arm a pushed conjunct excludes, kept for a placeholder it reads, is read as a level of rows: the status union's ABANDONED arm, learner 1's listed statuses its tag is not, keeps its index-only read advised, which PostgreSQL prunes and never plans."
 		}
 	]
 })

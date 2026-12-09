@@ -2325,6 +2325,12 @@ export const aLevelReadWhereFalsePlansNoReadBeneathIt = property.exhaust(finite(
 				"\t\t\tconst entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)\n",
 			replacement: "\t\t\tconst entry = this.#apart(logical, viewed)\n",
 			why: "A fenced derived table beneath a false level keeps its reads: T's read and its NOT EXISTS of S are advised, r2 and r4, though PostgreSQL excludes the false level's lone entry before it plans its subquery."
+		},
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: "\t\tconst marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)\n",
+			replacement: "\t\tconst marked = false\n",
+			why: "A level whose WHERE states false is read as a level of rows where no proof of its own empties it, a count outside a GROUP BY among them (emptyArm: an aggregate of no rows is one row): T's pulled-up read and S's under its NOT EXISTS are planned, r1 and r3, beneath the level PostgreSQL makes a dummy relation."
 		}
 	]
 })
