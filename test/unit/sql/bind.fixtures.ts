@@ -865,14 +865,20 @@ export const statementOf = (c: BindCase): Select => {
 				columns: [{ read: "a", as: "x" }],
 				alias: "pr"
 			}
-			return select(
-				keyedSet(
-					[target(col("pr", "x"))],
-					[sRead, probed],
-					undefined,
-					"a read of S and T's group in order"
-				)
-			)
+			/**
+			 * A last probe reaches one row, a set; a group probe's rows may repeat (sql/build.ts readsSet), so its read is a
+			 * set by its DISTINCT.
+			 */
+			const read =
+				c.place.kind === "ordered" && c.place.how === "last"
+					? keyedSet(
+							[target(col("pr", "x"))],
+							[sRead, probed],
+							undefined,
+							"a read of S and T's last row in order"
+						)
+					: distinctCore([target(col("pr", "x"))], [sRead, probed], undefined)
+			return select(read)
 		}
 		case "nested": {
 			/** A query fenced by OFFSET 0, which PostgreSQL pushes no qual past. */

@@ -7,12 +7,15 @@
  *   certificate, an input read, a count), and admitted under DISTINCT, a repeat-blind aggregate or EXISTS;
  * - a bound over rows that may repeat is refused unless it is LIMIT 1 alone, which keeps one of equal rows;
  * - a one-row claim holds by its shape (no FROM, aggregates without GROUP BY) or under a LIMIT 1;
- * - a groups claim holds where every GROUP BY expression is a target.
+ * - a groups claim holds where every GROUP BY expression is a target;
+ * - a keyed read (sql/build.ts keyedRead) claims its key exactly over a source that states its rows a set, so the audit
+ *   admits it over every source: a CTE read by its name alone, an array's elements, two VALUES rows and a probe of
+ *   several rows are rows that may repeat, which it reads as an operand.
  *
  * A verdict is whether the audit refuses, never how many violations it lists.
  *
- * Oracle: each rule restated apart from the audit (needsSet, repeats and the shapes' own statements), a second
- * implementation. Features: a GROUP BY expression a target and one no target.
+ * Oracle: each rule restated apart from the audit (needsSet, repeats, statesSet and the shapes' own statements), a
+ * second implementation. Features: a GROUP BY expression a target and one no target.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -20,12 +23,14 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { isSetBody } from "#compiler/sql/ast.ts"
 import {
 	core,
 	countStar,
 	derived,
 	distinctCore,
 	grouped,
+	keyedRead,
 	lit,
 	operandSelect,
 	proved,
@@ -46,6 +51,8 @@ import {
 	groupColumns,
 	type GroupsFeature,
 	groupTargets,
+	keyedSourceOf,
+	keyedSources,
 	needsSet,
 	oneRowCores,
 	plainRead,
@@ -56,6 +63,7 @@ import {
 	sourceOf,
 	sources,
 	statementOf,
+	statesSet,
 	targetExpr
 } from "#test/unit/sql/rows.fixtures.ts"
 
@@ -99,6 +107,67 @@ export const theRowsAuditOracleVerifyRowsTsRefusesExactlyTheDerivedTablesAndCTEs
 					original: '\t\t\treturn body.distinct !== false || body.rows !== "operand"',
 					replacement: '\t\t\treturn body.distinct !== false || body.rows === "operand"',
 					why: "Operator mutant (comparison) at packages/engine/src/sql/ast.ts:957 in isSetBody: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				}
+			]
+		}
+	)
+
+/**
+ * A keyed read (sql/build.ts keyedRead) claims its key exactly over a source that states its rows a set, and the rows
+ * audit (oracle/verify/rows.ts) admits it over every source.
+ */
+export const aKeyedReadSqlBuildTsKeyedReadClaimsItsKeyExactlyOverASourceThatStatesItsRowsASet =
+	property.exhaust(
+		finite((s) => ({ source: s.draw(element(keyedSources)) })),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ source }) =>
+					Effect.sync(() => {
+						const s = keyedSourceOf(source)
+						const body = keyedRead([targetAs(read("r2"), "c1")], [s.from], undefined)
+						assert.equal(isSetBody(body), statesSet(source), source)
+						const outer = distinctCore(
+							[targetAs(read("r5"), "c1")],
+							[derived(operandSelect(body), "r5", false)],
+							undefined
+						)
+						const violations = rowsViolations(statementOf(outer, s.cte))
+						assert.equal(violations.length, 0, Arr.join(violations, "; "))
+					}),
+			oracle: {
+				kind: "specification",
+				name: "statesSet, each source's rows a set where it shows them one, and the rows audit"
+			},
+			box: "a keyed read of one column over a table, a derived table, a CTE by name and as defined, a function's rows, a VALUES list and a probe, each a set or rows that may repeat",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: '\t\tcase "cte":\n\t\tcase "function":\n\t\t\treturn source.rows === "set"\n',
+					replacement: '\t\tcase "cte":\n\t\tcase "function":\n\t\t\treturn true\n',
+					why: "Every CTE and function read as a set, as readsSet read every source but a derived table: a keyed read over a CTE read by its name alone claims the key of rows its definition may repeat, which the rows audit refuses, and over an array's elements the key of repeated elements, which no audit sees."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: "\t\t\treturn source.rows.length === 1\n",
+					replacement: "\t\t\treturn true\n",
+					why: "A VALUES list of two equal rows read as a set: a keyed read over it claims a key both rows hold."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: '\t\t\t\tcase "rows":\n\t\t\t\tcase "group":\n\t\t\t\t\treturn false\n',
+					replacement: '\t\t\t\tcase "rows":\n\t\t\t\tcase "group":\n\t\t\t\t\treturn true\n',
+					why: "A probe's rows at its bound columns or at a group read as a set: the columns it delivers may repeat among the stored rows it reaches, and a keyed read over them claims a key they repeat."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original:
+						'): DefinedCte => ({ name, columns, rows: isSetQuery(query) ? "set" : "operand" })',
+					replacement: '): DefinedCte => ({ name, columns, rows: "operand" })',
+					why: "A defined CTE of a set read as rows that may repeat: every keyed read over a held part, a key set or a carrier's rows loses its key, and the lowering above it deduplicates rows that are already a set."
 				}
 			]
 		}

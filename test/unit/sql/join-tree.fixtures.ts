@@ -13,13 +13,12 @@ import {
 	and,
 	binary,
 	col,
-	core,
-	cteRefAs,
+	definedCte,
+	definedRefAs,
 	derived,
 	eq,
 	keyedSet,
 	lit,
-	operandSelect,
 	param,
 	select,
 	table,
@@ -152,21 +151,34 @@ const whereOf = (conjuncts: ReadonlyArray<Expr>): Expr | undefined => {
 }
 
 /**
- * The statement of a case: the MATERIALIZED CTE `c`, every row's a and e of T as x and y, an integer and a domain over
- * integer, each of an identity equality, so an `=` with $1 fixes it (sql/bind.ts bindsAtValue); each entry a scan of
- * it, or a LATERAL derived table of its scan fenced by OFFSET 0, read per row or per value; every clause and every
- * fixed column's equality with $1 a conjunct of the level's WHERE.
+ * The CTE every entry reads: every row's a and e of T as x and y, an integer and a domain over integer, each of an
+ * identity equality, so an `=` with $1 fixes it (sql/bind.ts bindsAtValue); a set, T's a its key.
+ */
+const cteQuery = select(
+	keyedSet(
+		[targetAs(col("t", "a"), "x"), targetAs(col("t", "e"), "y")],
+		[table("app", "t", "t")],
+		undefined,
+		"T's rows"
+	)
+)
+const cte = definedCte("c", columns, cteQuery)
+
+/**
+ * The statement of a case: the MATERIALIZED CTE `c` (`cteQuery`); each entry a scan of it, or a LATERAL derived table of
+ * its scan fenced by OFFSET 0, read per row or per value; every clause and every fixed column's equality with $1 a
+ * conjunct of the level's WHERE.
  */
 export const treeStatement = (c: TreeCase): Select => {
 	const entry = (e: TreeEntry, at: number): FromSource =>
 		e.kind === "scan"
-			? cteRefAs("c", entryAlias(at))
+			? definedRefAs(cte, entryAlias(at))
 			: derived(
 					{
 						...select(
 							keyedSet(
 								Arr.map(columns, (column) => targetAs(col(`q${at}`, column), column)),
-								[cteRefAs("c", `q${at}`)],
+								[definedRefAs(cte, `q${at}`)],
 								e.kind === "perValue" && e.reads !== undefined
 									? binary("<", col(`q${at}`, "x"), col(entryAlias(e.reads), "x"))
 									: undefined,
@@ -192,19 +204,7 @@ export const treeStatement = (c: TreeCase): Select => {
 		),
 		with: {
 			recursive: false,
-			ctes: [
-				{
-					name: "c",
-					materialized: "MATERIALIZED",
-					query: operandSelect(
-						core(
-							[targetAs(col("t", "a"), "x"), targetAs(col("t", "e"), "y")],
-							[table("app", "t", "t")],
-							undefined
-						)
-					)
-				}
-			]
+			ctes: [{ name: cte.name, materialized: "MATERIALIZED", query: cteQuery }]
 		}
 	}
 }

@@ -1230,9 +1230,43 @@ export const continued = (
 	return { kind: "setOp", op, arms: [asOperand(body), arm] }
 }
 
-/** Whether a FROM source's rows are a set: a derived table's whose query is one, and every other source's. */
-export const readsSet = (source: FromSource): boolean =>
-	source.kind !== "derived" || isSetQuery(source.query)
+/**
+ * Whether a FROM source's rows are a set, no two of them equal, by what the source states of them: a stored relation's
+ * rows read whole, a statement trigger's transition rows, a share part's rows (memberRows, or an evaluation's Select),
+ * a context's one fact or none, and rows as arrays, a relation input's facts, a carried copy made a set
+ * (lower/shapes/share/keyed.ts #arrays) or a carrier's fill (sql/carriers.ts), are; a probe's are where it reaches at
+ * most one row (ProbeBy `key`, `arbiter`, `last`), and a group's or a bound range's delivered columns may repeat; a
+ * derived table's where its query is one (isSetQuery); a CTE's and a function's as their builders state them
+ * (SourceRows); and a VALUES list's where it is one row.
+ */
+export const readsSet = (source: FromSource): boolean => {
+	switch (source.kind) {
+		case "table":
+		case "read":
+		case "transition":
+		case "enclosing":
+		case "context":
+		case "arrays":
+			return true
+		case "probe":
+			switch (source.by.kind) {
+				case "key":
+				case "arbiter":
+				case "last":
+					return true
+				case "rows":
+				case "group":
+					return false
+			}
+		case "derived":
+			return isSetQuery(source.query)
+		case "cte":
+		case "function":
+			return source.rows === "set"
+		case "values":
+			return source.rows.length === 1
+	}
+}
 
 /** Whether every source of FROM items reads a set, a join chain's each. */
 const fromReadsSets = (from: ReadonlyArray<FromItem>): boolean =>

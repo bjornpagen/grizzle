@@ -1,27 +1,35 @@
 /** What the properties of rows.test.ts read: its spaces, models and helpers. */
 
+import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
 import type {
+	Call,
 	Cte,
 	Expr,
 	FromSource,
 	OperandCore,
 	OperandSelect,
+	ProbeBy,
+	ProbeColumn,
 	SetCore,
 	SqlStatement
 } from "#compiler/sql/ast.ts"
 import {
+	arrayOf,
 	call,
 	col,
 	core,
 	countStar,
 	cte,
 	cteRefAs,
+	definedCte,
+	definedRefAs,
 	derived,
 	distinctCore,
 	exists,
 	grouped,
 	lit,
+	objectName,
 	operandSelect,
 	provedCore,
 	select,
@@ -204,3 +212,143 @@ export const chosen = <A>(items: ReadonlyArray<A>, mask: number): ReadonlyArray<
 
 /** What a grouped core's GROUP BY was: every expression a target, or one that is none. */
 export type GroupsFeature = "every GROUP BY expression a target" | "a GROUP BY expression no target"
+
+/**
+ * The sources a keyed read reads (keyedSourceOf): a table; a derived table of a set and of an operand; a CTE of each,
+ * read by its name alone or as its definition states it; a function's rows, a series and an array's elements; a
+ * VALUES list of one row and of two equal rows; and a probe at a key, at a group's last row, at its bound columns'
+ * rows and at a group.
+ */
+export const keyedSources = [
+	"table",
+	"set derived",
+	"operand derived",
+	"set cte by name",
+	"operand cte by name",
+	"defined set cte",
+	"defined operand cte",
+	"series",
+	"array's elements",
+	"one-row values",
+	"two-row values",
+	"key probe",
+	"last-row probe",
+	"rows probe",
+	"group probe"
+] as const
+
+/** A source a keyed read reads. */
+type KeyedSource = (typeof keyedSources)[number]
+
+/** The table's column c1 at 1, what a probe binds. */
+const probedAt: readonly [ProbeColumn] = [
+	{ key: { kind: "column", column: "c1" }, value: lit.int(1, types.integer), schema: undefined }
+]
+
+/** A probe of the table under r2 reaching its rows `by` c1 at 1, delivering c1. */
+const probeOf = (by: ProbeBy): FromSource => ({
+	kind: "probe",
+	table: objectName("w", "t"),
+	inner: "r3",
+	by,
+	filter: [],
+	columns: [{ read: "c1", as: "c1" }],
+	alias: "r2"
+})
+
+/** A function's rows under r2, its one column c1, as `rows` states them. */
+const functionOf = (of: Call, rows: "set" | "operand"): FromSource => ({
+	kind: "function",
+	call: of,
+	alias: "r2",
+	columns: { kind: "named", names: ["c1"], ordinality: false },
+	lateral: false,
+	rows
+})
+
+/** A VALUES list under r2 of `rows` rows of 1 in its one column c1. */
+const valuesOf = (rows: 1 | 2): FromSource => {
+	const row = [lit.int(1, types.integer)]
+	return { kind: "values", rows: rows === 1 ? [row] : [row, row], alias: "r2", columns: ["c1"] }
+}
+
+/** Each source a keyed read reads under the alias r2, and the CTE it reads, if any. */
+export const keyedSourceOf = (
+	s: KeyedSource
+): { readonly from: FromSource; readonly cte: Cte | undefined } => {
+	const setQuery = select(distinctRead("r3"))
+	const operandQuery = operandSelect(plainRead("r3"))
+	switch (s) {
+		case "table":
+			return { from: table("w", "t", "r2"), cte: undefined }
+		case "set derived":
+			return { from: derived(setQuery, "r2", false), cte: undefined }
+		case "operand derived":
+			return { from: derived(operandQuery, "r2", false), cte: undefined }
+		case "set cte by name":
+			return { from: cteRefAs("r4", "r2"), cte: cte("r4", setQuery) }
+		case "operand cte by name":
+			return { from: cteRefAs("r4", "r2"), cte: cte("r4", operandQuery) }
+		case "defined set cte":
+			return {
+				from: definedRefAs(definedCte("r4", ["c1"], setQuery), "r2"),
+				cte: cte("r4", setQuery)
+			}
+		case "defined operand cte":
+			return {
+				from: definedRefAs(definedCte("r4", ["c1"], operandQuery), "r2"),
+				cte: cte("r4", operandQuery)
+			}
+		case "series":
+			return {
+				from: functionOf(
+					call("generate_series", [lit.int(1, types.integer), lit.int(2, types.integer)]),
+					"set"
+				),
+				cte: undefined
+			}
+		case "array's elements":
+			return {
+				from: functionOf(
+					call("unnest", [
+						lit.text("{1,1}", defined(arrayOf(types.integer), "integer's array type"))
+					]),
+					"operand"
+				),
+				cte: undefined
+			}
+		case "one-row values":
+			return { from: valuesOf(1), cte: undefined }
+		case "two-row values":
+			return { from: valuesOf(2), cte: undefined }
+		case "key probe":
+			return { from: probeOf({ kind: "key", columns: probedAt }), cte: undefined }
+		case "last-row probe":
+			return {
+				from: probeOf({ kind: "last", columns: probedAt, order: ["c2"] }),
+				cte: undefined
+			}
+		case "rows probe":
+			return { from: probeOf({ kind: "rows", columns: probedAt }), cte: undefined }
+		case "group probe":
+			return {
+				from: probeOf({ kind: "group", columns: probedAt, order: ["c2"] }),
+				cte: undefined
+			}
+	}
+}
+
+/**
+ * The oracle, written apart from the builder: a source's rows are a set where it shows them one, a stored table's, a
+ * set query's, a CTE's whose read states its definition a set, a series', one VALUES row's, and a probe's of at most
+ * one row; a CTE read by its name alone states nothing of them, and an array's elements, two VALUES rows and a probe's
+ * rows at its bound columns or at a group may repeat in the columns they deliver.
+ */
+export const statesSet = (s: KeyedSource): boolean =>
+	s === "table" ||
+	s === "set derived" ||
+	s === "defined set cte" ||
+	s === "series" ||
+	s === "one-row values" ||
+	s === "key probe" ||
+	s === "last-row probe"
