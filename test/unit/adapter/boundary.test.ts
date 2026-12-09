@@ -38,7 +38,7 @@ export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsSpecific
 				if (c.kind === "accessor") {
 					const { input, calls } = withAccessor(c.base, c.field)
 					const refusal = failed(callOf(input))
-					assert.equal(refusal.fault, accessorFaults[c.field])
+					assert.deepEqual(refusal.fault, { kind: accessorFaults[c.field] })
 					assert.equal(calls(), 0, "the caller's getter never runs")
 					k.note(`an accessor at the ${c.field}, refused uncalled`)
 					return
@@ -67,7 +67,7 @@ export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsSpecific
 					succeeded(result)
 					return
 				}
-				assert.equal(failed(result).fault, verdict)
+				assert.deepEqual(failed(result).fault, { kind: verdict })
 				k.note(`refused at ${verdict}`)
 			}),
 		oracle: {

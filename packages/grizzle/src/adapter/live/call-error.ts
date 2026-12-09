@@ -537,8 +537,6 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 		case "StaleSnapshot":
 		case "AdviceUnloaded":
 		case "CommitUnknown":
-		case "EncodingFailure":
-		case "CallInputRefused":
 			return messageErrors[applyReading[error._tag]](error.message)
 	}
 }

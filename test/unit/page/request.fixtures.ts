@@ -15,7 +15,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
-import { type CallInputFault } from "#adapter/errors/failures.ts"
+import { type InputShape } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
@@ -506,7 +506,7 @@ export type WindowFeature =
 	| "end"
 	| "before"
 	| "at"
-	| CallInputFault
+	| InputShape
 	| "the first position"
 	| "a refused position"
 	| "an inherited member"
@@ -523,11 +523,11 @@ type Expected =
 	  }
 	| {
 			readonly kind: "refused"
-			readonly fault: CallInputFault
+			readonly fault: InputShape
 			readonly reached: ReadonlyArray<WindowFeature>
 	  }
 
-const refusedFor = (fault: CallInputFault, reached: ReadonlyArray<WindowFeature>): Expected => ({
+const refusedFor = (fault: InputShape, reached: ReadonlyArray<WindowFeature>): Expected => ({
 	kind: "refused",
 	fault,
 	reached: [fault, ...reached]

@@ -509,10 +509,10 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 													"a node named by its key is refused before any SQL"
 												)
 												if (Result.isFailure(applied)) {
-													assert.equal(
-														applied.failure._tag,
-														"EncodingFailure",
-														"a node named by its key"
+													assert.ok(
+														applied.failure._tag === "ExecutionFailure" &&
+															applied.failure.reason._tag === "EncodingFailure",
+														"a node named by its key is refused by its codec"
 													)
 												}
 												yield* storesExactly(before, "a node named by its key")

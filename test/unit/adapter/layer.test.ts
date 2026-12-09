@@ -352,6 +352,12 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 		kept: [],
 		kills: [
 			{
+				file: "packages/grizzle/src/adapter/db/claims.ts",
+				original: 'fault: { kind: "refused", field: field.name, fault: text.error }',
+				replacement: 'fault: { kind: "refused", field: field.name, fault: "textType" }',
+				why: "A claim its field's encoder refuses names no fault of the encoder's own, so a uuid claim given null or a number reads as one of the wrong type: the refusal drops what the encoder said (neon-r2 repr-errors#9)."
+			},
+			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original: '\tVerifierUnavailable: "unavailable",',
 				replacement: '\tVerifierUnavailable: "tokenRefused",',

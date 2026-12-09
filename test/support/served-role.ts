@@ -90,7 +90,10 @@ export const runEntry = <R>(
 		if (Result.isFailure(reads)) {
 			return yield* new ExecutionFailure({ reason: reads.failure })
 		}
-		const call = yield* changeCall("the suite's ChangeSet", entry, params)
+		const call = yield* Effect.mapError(
+			changeCall("the suite's ChangeSet", entry, params),
+			inputApplyError
+		)
 		const inputs = yield* Effect.mapError(hostInputs(entry, call), inputApplyError)
 		if (inputs.kind === "rejected") {
 			return applyOutcome.invariantRejected(

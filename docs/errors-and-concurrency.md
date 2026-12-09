@@ -493,9 +493,9 @@ that refusal's.
 
 **`EncodingFailure`**'s reason is its codec's fault word, never the value, the word of the exact parse that refused it:
 `numericScale` for a `Numeric` past its field's scale and `float4Inexact` for a `number` no binary32 value is among them;
-its `place` is the `Slot` the value fills, by `name`, or a whole `Fact`. **`CallInputRefused`**'s `fault` names what
+its `place` is the `Slot` the value fills, by `name`, or a whole `Fact`. **`CallInputRefused`**'s `fault`, by its `kind`, names what
 of a call's input it refuses: `envelope`, no record of exactly `params` and `facts` (and a paged member's `window`);
-`params`, params that are no record; `{ program, parameter }`, a key of the params that names none of the member's
+`params`, params that are no record; `undeclared`, with `program` and `parameter`, a key of the params that names none of the member's
 parameters, `assignByGradeBypassingGate declares no parameter titles`, so a parameter misspelled, or one another
 member takes, is refused as itself and never binds nothing; `facts`, facts given to a member that takes none;
 `window`, `size` or `anchor`, a paged member's window, a position that is no safe integer of at least 0 among its

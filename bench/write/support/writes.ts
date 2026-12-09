@@ -903,8 +903,9 @@ const appliedChange = (
 ): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call
-		const host = yield* Effect.fromResult(
-			call.kind === "facts" ? call.call(facts, params) : call.call(params)
+		const host = yield* Effect.mapError(
+			Effect.fromResult(call.kind === "facts" ? call.call(facts, params) : call.call(params)),
+			inputApplyError
 		)
 		const inputs = yield* Effect.mapError(hostInputs(change.entry, host), inputApplyError)
 		if (inputs.kind === "rejected") {

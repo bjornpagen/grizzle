@@ -22,11 +22,19 @@
  * the draw's modes reach (see `situations`).
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { element } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Option, Record as Rec, Result } from "effect"
-import { type Claims, claimsOf, noFacts, tokenFacts } from "#adapter/db/claims.ts"
+import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
+import {
+	attestedFacts,
+	type Claims,
+	claimsOf,
+	noFacts,
+	type TypedContext,
+	tokenFacts
+} from "#adapter/db/claims.ts"
 import { ClaimRefused, type ExpiryRefused } from "#adapter/errors/failures.ts"
 import { docsBase } from "#test/support/worlds/model/bases/docs.ts"
 import { claimsText, payloadFacts } from "#test/support/worlds/model/session/claims.ts"
@@ -113,3 +121,49 @@ export const theHostClaimsDecoderDecodesAVerifysObjectToExactlyTheOwnPropertyFac
 			}
 		]
 	})
+
+/**
+ * A server's attested fact whose field its encoder refuses is refused naming that encoder's own fault (adapter/db/
+ * claims.ts attestedFacts, AttestationFault `refused`): each of the member role's contexts read as an attested one, its
+ * fact holding null or undefined at every field, is refused at its first field with the null ban's word, nullValue, as
+ * the encoder answers it, never a refusal that drops what the encoder said (neon-r2 repr-errors#9).
+ */
+export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault = property.explore(
+	(source) => ({
+		context: source.draw(element(nonEmpty(memberContexts, "the member role's contexts"))),
+		absent: source.draw(element([null, undefined] as const))
+	}),
+	{
+		needs: {},
+		situations: ["null", "undefined"] satisfies ReadonlyArray<Reached<"null" | "undefined">>,
+		check:
+			(_, c: Case<"null" | "undefined">) =>
+			({ context, absent }) =>
+				Effect.sync(() => {
+					c.note(absent === null ? "null" : "undefined")
+					const attested: TypedContext = { ...context, source: { kind: "attested" } }
+					const first = nonEmpty(attested.fields, `the fields of ${attested.name}`)[0]
+					const fact = Rec.fromEntries(Arr.map(attested.fields, (f) => [f.name, absent] as const))
+					const refused = attestedFacts([attested], Option.some({ [attested.name]: fact }))
+					assert.ok(Result.isFailure(refused), "a fact of no values is refused")
+					assert.deepEqual(refused.failure.fault, {
+						kind: "refused",
+						field: first.name,
+						fault: "nullValue"
+					})
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the null ban's fault word (codec/scalar.ts specText), as the attested fact's first field's encoder answers it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/claims.ts",
+				original: 'refused(name, { kind: "refused", field: field.name, fault: text.error })',
+				replacement: 'refused(name, { kind: "refused", field: field.name, fault: "textType" })',
+				why: "An attested fact's refused value names a fault its encoder never said, so a null reads as a value of the wrong type."
+			}
+		]
+	}
+)

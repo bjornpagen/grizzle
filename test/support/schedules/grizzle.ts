@@ -92,7 +92,7 @@ export const untilApplied = <A, R>(
 			}
 			const error = result.failure
 			if (error._tag !== "TransientFailure") {
-				return yield* Effect.fail(error)
+				return yield* error
 			}
 			refused.push(error.reason._tag)
 		}

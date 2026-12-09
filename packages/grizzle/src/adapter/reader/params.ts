@@ -38,7 +38,7 @@ import {
 export type ParamValues = Readonly<Record<string, unknown>>
 
 /** Params that are no record of the program's parameters, or whose reading throws (CallInputRefused `params`). */
-const unreadParams = new CallInputRefused({ fault: "params" })
+const unreadParams = new CallInputRefused({ fault: { kind: "params" } })
 
 /**
  * The values of the parameters `declared` of the program `program`, as its workload serves it, off a JavaScript caller's
@@ -50,7 +50,7 @@ const unreadParams = new CallInputRefused({ fault: "params" })
  * record (undefined, null, any other primitive, a function or an array, none of which ParamArg admits), or a map whose
  * reading throws (a refusing proxy), is refused as the input's `params`, whether or not the program declares a
  * parameter; a key of the map that names none of the program's parameters, which ParamArg refuses too, is refused as
- * itself (UndeclaredParameter): a parameter the caller meant and misspelled, or one another program takes, fails closed
+ * itself (CallInputFault `undeclared`): a parameter the caller meant and misspelled, or one another program takes, fails closed
  * instead of binding nothing. Each value stays opaque here, to be read at its own boundary: a scalar by its codec's
  * admitter, a relation's facts by the relation normalizer, a Stream by relationStreams.
  */
@@ -68,7 +68,11 @@ export const readParams = (
 			(key) => !Arr.some(declared, (decl) => decl.name === key)
 		)
 		if (undeclared._tag === "Some") {
-			return Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))
+			return Result.fail(
+				new CallInputRefused({
+					fault: { kind: "undeclared", program, parameter: undeclared.value }
+				})
+			)
 		}
 		const values: Record<string, unknown> = {}
 		for (const decl of declared) {

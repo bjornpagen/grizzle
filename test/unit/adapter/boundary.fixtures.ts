@@ -12,7 +12,7 @@ import {
 import { type Drawn, type DrawnFeature, lsw, passed, type WildKind } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Result } from "effect"
 import { windowedInput } from "#adapter/db/input.ts"
-import type { CallInputFault, CallInputRefused } from "#adapter/errors/failures.ts"
+import type { InputShape, CallInputRefused } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
@@ -110,7 +110,7 @@ type WildSite = "window" | "size" | "anchor" | "key"
 type AccessorField = "window" | "size" | "anchor" | "kind" | "key"
 
 /** The fault an accessor at each field is refused with: the record that holds it. */
-export const accessorFaults: { readonly [F in AccessorField]: CallInputFault } = {
+export const accessorFaults: { readonly [F in AccessorField]: InputShape } = {
 	window: "envelope",
 	size: "window",
 	anchor: "window",
@@ -236,7 +236,7 @@ export const windowInput = (c: Extract<WindowCase, { readonly kind: "drawn" }>):
 }
 
 /** What a window holding a wild value answers: admitted, or the fault that refuses it. */
-type WildVerdict = "admitted" | CallInputFault
+type WildVerdict = "admitted" | InputShape
 
 /**
  * The verdict on a wild value at `site`: a wild window is no record of an anchor and a size; a size is judged by the
@@ -264,7 +264,7 @@ export type WindowFeature =
 	| DrawnFeature<never>
 	| `anchor ${AnchorKind}`
 	| `site ${WildSite}`
-	| `refused at ${CallInputFault}`
+	| `refused at ${InputShape}`
 	| `an accessor at the ${AccessorField}, refused uncalled`
 
 export const windowFeatures: Arr.NonEmptyReadonlyArray<WindowFeature> = [

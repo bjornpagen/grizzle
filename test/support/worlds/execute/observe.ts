@@ -91,9 +91,6 @@ export const openRefused = (error: OpenError, verifyCalls: 0 | 1): Effect.Effect
 /** A write's failure. */
 export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 	switch (error._tag) {
-		case "EncodingFailure":
-		case "CallInputRefused":
-			return Effect.succeed({ kind: "encoding-refused" })
 		case "TransientFailure":
 			return Effect.succeed({ kind: "transient", reason: error.reason._tag })
 		case "CommitUnknown":
@@ -117,6 +114,8 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 				case "InputTooLarge":
 					return Effect.succeed({ kind: "resource-bound" })
 				case "ParamRejected":
+				case "EncodingFailure":
+				case "CallInputRefused":
 					return Effect.succeed({ kind: "encoding-refused" })
 				case "UnreadableAnswer":
 					return defect("an answer grizzle could not read", error)

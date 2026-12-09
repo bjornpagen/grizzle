@@ -827,7 +827,7 @@ export type EnvironmentFeature =
  * other token, the layer's verify runs on it once, and its refusal, or anything it throws instead of returning its Effect, is OpenError{stage:
  * "token"} whose reason is a TokenRefused, the throw its cause; the payload it returns is decoded through the contexts
  * the role reads, Session's one uuid claim `sub` read from the payload's top level, and a payload that is no object,
- * lacks the claim or holds a value its field refuses is ClaimRefused naming the fault. A token whose claims decode
+ * lacks the claim or holds a value its field refuses is ClaimRefused naming the fault, a refused value's by its encoder's own word (uuidSyntax, nullValue). A token whose claims decode
  * opens a Db, though the layer's endpoint, a memory one, ends every connection once TLS is up: whatever the token, the
  * transport opens no socket.
  *
@@ -1101,7 +1101,14 @@ export const tokenVerdict = (c: TokenCase): TokenVerdict => {
 				case "no sub":
 					return { kind: "ClaimRefused", fault: { kind: "missing", field: "sub" } }
 				case "a sub its field refuses":
-					return { kind: "ClaimRefused", fault: { kind: "refused", field: "sub" } }
+					return {
+						kind: "ClaimRefused",
+						fault: {
+							kind: "refused",
+							field: "sub",
+							fault: payload.value === "null" ? "nullValue" : "uuidSyntax"
+						}
+					}
 				case "no object":
 					return { kind: "ClaimRefused", fault: { kind: "notAnObject" } }
 			}

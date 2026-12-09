@@ -623,8 +623,9 @@ const writtenOf = (
 export const changeApplication =
 	(ctx: ServedDbContext, change: LoadedChange) =>
 	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
-		Effect.flatMap(Effect.fromResult(changeInput(change, input)), (host) =>
-			applyChange(ctx, change, host)
+		Effect.flatMap(
+			Effect.fromResult(Result.mapError(changeInput(change, input), inputApplyError)),
+			(host) => applyChange(ctx, change, host)
 		)
 
 /** A change member's write: its one application (changeApplication), its outcome or its error. */

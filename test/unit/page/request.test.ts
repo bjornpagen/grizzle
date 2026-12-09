@@ -80,7 +80,7 @@ export const aWindowAdmitsExactlyAnAnchorAndASizeAsItsTemplatesCallAndRefusesEve
 					windowCall(windowOf(c), codecs),
 					expected.kind === "admitted"
 						? Result.succeed(expected.call)
-						: Result.fail(new CallInputRefused({ fault: expected.fault }))
+						: Result.fail(new CallInputRefused({ fault: { kind: expected.fault } }))
 				)
 			}),
 		oracle: { kind: "specification", name: "the window rule restated (expectedOf)" },

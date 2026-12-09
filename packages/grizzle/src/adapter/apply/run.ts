@@ -24,6 +24,7 @@ import {
 } from "#adapter/errors/execution.ts"
 import {
 	type BatchRefused,
+	type CallInputRefused,
 	type CommitRefused,
 	type ConnectionLost,
 	type DriverFailure,
@@ -154,9 +155,9 @@ export const valuesFailure = (
 	}
 }
 
-/** An input's refusal as an apply's error: a codec's as itself, any other as the ExecutionFailure whose reason it is. */
-export const inputApplyError = (failure: InputFailure): EncodingFailure | ExecutionFailure =>
-	failure._tag === "EncodingFailure" ? failure : new ExecutionFailure({ reason: failure })
+/** An input's refusal as an apply's error: the ExecutionFailure whose reason it is, a call's input's and a codec's alike. */
+export const inputApplyError = (failure: InputFailure | CallInputRefused): ExecutionFailure =>
+	new ExecutionFailure({ reason: failure })
 
 /** A Stream relation parameter collected on the host, whole: one that fails encodes nothing. */
 const collectParam = (
@@ -675,7 +676,7 @@ export const runWrite = <R>(
 					cutting && !ridingOn.has(s.index) ? batched : transport
 				)
 				if (Result.isFailure(writes)) {
-					return yield* Effect.fail(inputApplyError(writes.failure))
+					return yield* inputApplyError(writes.failure)
 				}
 				const ran = yield* Effect.result(
 					runFramed(session, frame, [...writes.success.statements, ...backs.statements])
@@ -921,7 +922,7 @@ export const runWriteShares = <R>(
 					return yield* new TransportFailure({ reason: failure })
 				case "EncodingFailure":
 				case "InputTooLarge":
-					return yield* Effect.fail(inputApplyError(failure))
+					return yield* inputApplyError(failure)
 			}
 		}
 		const answer = ran.success

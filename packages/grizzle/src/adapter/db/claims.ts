@@ -45,7 +45,8 @@ import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
  * bigint, is a JSON number that is a safe integer, or a string of decimal digits with an optional leading minus, read
  * as a bigint; an int2 or int4 claim is a safe-integer number.
  * The field's encoder then bounds it to its type's range. A number past the safe integers lost its digits in the JSON
- * parse, so it is refused, never rounded, as are a fraction and a number spelled as a string for int2 and int4. A
+ * parse, so it is handed to the encoder as the number it is, which an int8 encoder refuses (integerType), never rounded,
+ * as an int2 or int4 encoder refuses a fraction and a number spelled as a string. A
  * closed id's claim is its handle, a JSON string, which the field's codec writes as the handle's code under the
  * installation's codes, so a claim of a handle the roster does not hold live is refused like any value its encoder
  * refuses.
@@ -110,24 +111,20 @@ const isDecimalInteger = (text: string): boolean => {
 
 /**
  * A claim's host value for its field's codec (see the header), by the carrier of its host values, the codec spec's: an
- * integer as JSON states it, a bigint's, numeric(p, 0)'s among them, as int8's; any other value as given, for the
- * encoder to admit; none for an integer claim JSON cannot state exactly.
+ * integer JSON states exactly, a safe-integer number or a decimal string, as a bigint for an int8 or numeric(p, 0)
+ * field; any other value as given, for the encoder to admit or refuse with its fault, a number past the safe integers
+ * among them, which an int8 encoder refuses as no bigint.
  */
-const claimHost = (codec: ScalarCodec, value: unknown): Option.Option<unknown> => {
+const claimHost = (codec: ScalarCodec, value: unknown): unknown => {
 	switch (codec.spec.carrier) {
 		case "int8":
 		case "exactInteger":
-			if (typeof value === "number") {
-				return Number.isSafeInteger(value) ? Option.some(BigInt(value)) : Option.none()
-			}
-			return typeof value === "string" && isDecimalInteger(value)
-				? Option.some(BigInt(value))
-				: Option.none()
+			return (typeof value === "number" && Number.isSafeInteger(value)) ||
+				(typeof value === "string" && isDecimalInteger(value))
+				? BigInt(value)
+				: value
 		case "int2":
 		case "int4":
-			return typeof value === "number" && Number.isSafeInteger(value)
-				? Option.some(value)
-				: Option.none()
 		case "numeric":
 		case "float4":
 		case "float8":
@@ -144,7 +141,7 @@ const claimHost = (codec: ScalarCodec, value: unknown): Option.Option<unknown> =
 		case "rangeDate":
 		case "vector":
 		case "exactMoney":
-			return Option.some(value)
+			return value
 		case "bits":
 		case "bytes":
 		case "sha256":
@@ -255,13 +252,12 @@ const contextFact = (
 					})
 				)
 			}
-			const host = claimHost(field.codec, object.get(field.name))
-			const text = Option.isSome(host) ? field.codec.encode(host.value) : undefined
-			if (text === undefined || !text.ok) {
+			const text = field.codec.encode(claimHost(field.codec, object.get(field.name)))
+			if (!text.ok) {
 				return Result.fail(
 					new ClaimRefused({
 						context: context.name,
-						fault: { kind: "refused", field: field.name }
+						fault: { kind: "refused", field: field.name, fault: text.error }
 					})
 				)
 			}
@@ -396,7 +392,9 @@ export const attestedFacts = (
 				}
 				const text = field.codec.encode(own.get(field.name))
 				if (!text.ok) {
-					return yield* Result.fail(refused(name, { kind: "refused", field: field.name }))
+					return yield* Result.fail(
+						refused(name, { kind: "refused", field: field.name, fault: text.error })
+					)
 				}
 				values.push({ context: name, field: field.name, type: field.type, text: text.value })
 			}

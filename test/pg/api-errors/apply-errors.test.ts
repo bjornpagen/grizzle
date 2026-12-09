@@ -20,8 +20,8 @@
  *   so a member's computed value is never an ExecutionFailure.
  *
  * - A parameter refusal: a call whose params hold a key that names none of its member's parameters is the CallError
- *   `input` before any SQL, its message naming the member and the key (adapter/errors/failures.ts CallInputRefused,
- *   UndeclaredParameter; reader/params.ts readParams), where it was an EncodingFailure of a fact's shape at the facts,
+ *   `input` before any SQL, its message naming the member and the key (adapter/errors/failures.ts CallInputRefused
+ *   `undeclared`; reader/params.ts readParams), where it was an EncodingFailure of a fact's shape at the facts,
  *   `a value was refused: factShape`, which named neither, and metis read as its empty facts refused. The box: the
  *   described member and the array member, each called with one key more than it declares, a parameter another member
  *   takes, a parameter misspelt or the field the described member reads. The oracle is the specification: the member's
@@ -158,7 +158,9 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 								assert.deepEqual(state, [])
 								if (c.form === "parameter") {
 									assert.ok(
-										Str.startsWith(`the value of ${c.field} was refused: `)(error.message),
+										Str.startsWith(`the write failed: the value of ${c.field} was refused: `)(
+											error.message
+										),
 										`the refusal is at the slot ${c.field}: ${error.message}`
 									)
 								}
@@ -260,12 +262,14 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 									changeApplication(tapped, variantOf(tapped, change.variants))(input)
 								)
 								assert.ok(
-									Result.isFailure(applied) && applied.failure._tag === "CallInputRefused",
+									Result.isFailure(applied) &&
+										applied.failure._tag === "ExecutionFailure" &&
+										applied.failure.reason._tag === "CallInputRefused",
 									`the refusal is the call's input's: ${Formatter.format(applied)}`
 								)
 								assert.deepEqual(
-									applied.failure.fault,
-									{ program: c.form, parameter: c.key },
+									applied.failure.reason.fault,
+									{ kind: "undeclared", program: c.form, parameter: c.key },
 									"the refusal names the member and the key"
 								)
 								assert.equal(tap.since(mark).frontend.length, 0, "no statement before the refusal")
@@ -300,7 +304,7 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 			{
 				file: "packages/grizzle/src/adapter/reader/params.ts",
 				original:
-					"\t\t\treturn Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))\n",
+					'\t\t\treturn Result.fail(\n\t\t\t\tnew CallInputRefused({\n\t\t\t\t\tfault: { kind: "undeclared", program, parameter: undeclared.value }\n\t\t\t\t})\n\t\t\t)\n',
 				replacement: '\t\t\treturn Result.fail(encodeFailure("factShape", factPlace))\n',
 				why: "The undeclared key is refused as a fact's shape at the facts, `a value was refused: factShape`, naming neither the member nor the key: metis's by-grade suite read its call's empty facts as refused."
 			},

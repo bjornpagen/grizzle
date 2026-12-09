@@ -1,7 +1,7 @@
 import { Array as Arr, Predicate, Result } from "effect"
 import { exactRecord } from "#adapter/db/input.ts"
 import { readHost } from "#adapter/engine.ts"
-import { CallInputRefused } from "#adapter/errors/failures.ts"
+import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
 import type { PageVariant, ScalarCodec } from "#compiler/plan/read.ts"
@@ -53,8 +53,8 @@ const isWindowSize = (value: unknown): value is number =>
 const isWindowPosition = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 
-const refused = (fault: CallInputRefused["fault"]): Result.Result<never, CallInputRefused> =>
-	Result.fail(new CallInputRefused({ fault }))
+const refused = (kind: InputShape): Result.Result<never, CallInputRefused> =>
+	Result.fail(new CallInputRefused({ fault: { kind } }))
 
 /**
  * The values of a RowKey, a list of exactly `length` values, each read through its index's own descriptor; or none, for
@@ -147,14 +147,14 @@ export const windowCall = (
 	codecs: ReadonlyArray<ScalarCodec>
 ): Result.Result<PageCall, CallInputRefused> =>
 	Result.flatMap(
-		readHost(new CallInputRefused({ fault: "window" }), () => {
+		readHost(new CallInputRefused({ fault: { kind: "window" } }), () => {
 			const read = exactRecord(window, ["anchor", "size"])
 			return read === undefined ? refused("window") : Result.succeed(read)
 		}),
 		(read) => {
 			const size = read["size"]
 			return isWindowSize(size)
-				? readHost(new CallInputRefused({ fault: "anchor" }), () =>
+				? readHost(new CallInputRefused({ fault: { kind: "anchor" } }), () =>
 						anchorCall(read["anchor"], size, codecs)
 					)
 				: refused("size")

@@ -1,6 +1,6 @@
 import { Array as Arr, Predicate, Result } from "effect"
 import { readHost } from "#adapter/engine.ts"
-import { type CallInputFault, CallInputRefused } from "#adapter/errors/failures.ts"
+import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
 
 /**
  * A call's input as any caller passes it, read once at the boundary that admits it (db/handles.ts), before any SQL: one
@@ -53,11 +53,11 @@ export interface WindowedInput extends CallInput {
 const readExact = (
 	input: unknown,
 	keys: ReadonlyArray<string>,
-	fault: CallInputFault
+	fault: InputShape
 ): Result.Result<Readonly<Record<string, unknown>>, CallInputRefused> =>
 	Result.mapError(
 		readHost(fault, () => Result.fromNullishOr(exactRecord(input, keys), () => fault)),
-		(refused) => new CallInputRefused({ fault: refused })
+		(kind) => new CallInputRefused({ fault: { kind } })
 	)
 
 /** A call's input read off the caller's `input` (see the header). */

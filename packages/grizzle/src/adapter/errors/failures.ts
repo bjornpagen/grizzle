@@ -5,6 +5,7 @@ import type { RefusedVariable } from "#adapter/connection/environment.ts"
 import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { Law, BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type {
+	CodecFault,
 	ColumnIdent,
 	ConstraintName,
 	DomainName,
@@ -586,14 +587,15 @@ export class VerifierUnavailable extends Data.TaggedError("VerifierUnavailable")
 
 /**
  * Why a claim object does not decode through its context's fields: it is present but no object (the payload itself,
- * for a context read from its top level), a field's claim is missing from it, or a claim's value is refused, by its
- * field's encoder or, for a refined field, by PostgreSQL. An absent claim object is no fact, never a refusal. No claim
- * value is quoted.
+ * for a context read from its top level), a field's claim is missing from it, or a claim's value is refused by its
+ * field's encoder, `fault` the encoder's own word (CodecFault). A refined field's refinement is PostgreSQL's to judge,
+ * at the statement that reads the context (db/claims.ts), never here. An absent claim object is no fact, never a
+ * refusal. No claim value is quoted.
  */
 export type ClaimFault =
 	| { readonly kind: "notAnObject" }
 	| { readonly kind: "missing"; readonly field: string }
-	| { readonly kind: "refused"; readonly field: string }
+	| { readonly kind: "refused"; readonly field: string; readonly fault: CodecFault }
 
 /**
  * The verified payload does not decode through `context`'s fields, for `fault`: the reason of an OpenError at stage
@@ -611,7 +613,7 @@ export class ClaimRefused extends Data.TaggedError("ClaimRefused")<{
 			case "missing":
 				return `the claim object of context ${this.context} has no ${fault.field}`
 			case "refused":
-				return `the claim ${fault.field} of context ${this.context} is no value of its field`
+				return `the claim ${fault.field} of context ${this.context} is no value of its field (${fault.fault})`
 		}
 	}
 }
@@ -620,14 +622,14 @@ export class ClaimRefused extends Data.TaggedError("ClaimRefused")<{
  * Why the facts a server attests for a Db (Db.open's `attested`, an HTTP handler's `attest`) do not decode through its
  * role's attested contexts: a member names no context the role declares as attested (`undeclared`), or names one by a
  * value that is no object; a fact lacks a field of its context, or holds a field its context has not; or a field's
- * value is refused by its field's encoder. No value is quoted.
+ * value is refused by its field's encoder, `fault` the encoder's own word (CodecFault). No value is quoted.
  */
 export type AttestationFault =
 	| { readonly kind: "undeclared" }
 	| { readonly kind: "notAnObject" }
 	| { readonly kind: "missing"; readonly field: string }
 	| { readonly kind: "unknownField"; readonly field: string }
-	| { readonly kind: "refused"; readonly field: string }
+	| { readonly kind: "refused"; readonly field: string; readonly fault: CodecFault }
 
 /**
  * The facts a server attests do not decode through `context`'s fields, for `fault`: the reason of an OpenError at stage
@@ -649,7 +651,7 @@ export class AttestationRefused extends Data.TaggedError("AttestationRefused")<{
 			case "unknownField":
 				return `the attested fact of context ${this.context} holds ${fault.field}, which its context has not`
 			case "refused":
-				return `the attested ${fault.field} of context ${this.context} is no value of its field`
+				return `the attested ${fault.field} of context ${this.context} is no value of its field (${fault.fault})`
 		}
 	}
 }
@@ -970,28 +972,27 @@ export const literalBound = (bound: LiteralBound): InputTooLarge =>
 	})
 
 /**
- * Why a call's input is refused at the boundary that reads it, before any SQL: `envelope`, no record of exactly
- * `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`, params that are no
- * record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`; `window`, a window
- * that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at least 1; `anchor`, an
- * anchor that is no start, end, or after or before with a key of one value per comparator of the page's completed
- * order, each admitted by its comparator column's codec. A key of the params that names none of the program's
- * parameters is refused as that key (UndeclaredParameter).
+ * Which part of a call's input is no shape of its own, at the boundary that reads it, before any SQL: `envelope`, no
+ * record of exactly `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`,
+ * params that are no record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`;
+ * `window`, a window that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at
+ * least 1; `anchor`, an anchor that is no start, end, or after or before with a key of one value per comparator of the
+ * page's completed order, each admitted by its comparator column's codec.
  */
-export type CallInputFault = "envelope" | "params" | "facts" | "window" | "size" | "anchor"
+export type InputShape = "envelope" | "params" | "facts" | "window" | "size" | "anchor"
 
 /**
- * A key of a call's params that names none of its program's parameters (reader/params.ts readParams): the program, by
- * the name its workload serves it under, and the key, so a parameter the caller meant and misspelled, or one another
- * program takes, is refused as itself, never bound to nothing.
+ * Why a call's input is refused at the boundary that reads it, before any SQL: a part of it no shape of its own
+ * (InputShape), or a key of its params that names none of its program's parameters (`undeclared`, reader/params.ts
+ * readParams): the program, by the name its workload serves it under, and the key, so a parameter the caller meant and
+ * misspelled, or one another program takes, is refused as itself, never bound to nothing.
  */
-export interface UndeclaredParameter {
-	readonly program: string
-	readonly parameter: string
-}
+export type CallInputFault =
+	| { readonly kind: InputShape }
+	| { readonly kind: "undeclared"; readonly program: string; readonly parameter: string }
 
-/** What each input fault says. */
-const inputFaults: { readonly [F in CallInputFault]: string } = {
+/** What each input shape's fault says. */
+const inputShapes: { readonly [F in InputShape]: string } = {
 	envelope: "the input is no record of exactly its params and facts, and a paged member's window",
 	params: "the input's params is no record of the program's parameters",
 	facts: "the member takes no facts: its input's facts are {}",
@@ -1001,15 +1002,23 @@ const inputFaults: { readonly [F in CallInputFault]: string } = {
 		"the anchor is no start, end, or after or before with one key value per column of the page's order, each its column's"
 }
 
-/** A call's input refused for `fault`, before any SQL: an input fault, or a key of its params no parameter of its program. */
+/** A call's input refused for `fault`, before any SQL (CallInputFault). */
 export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
-	readonly fault: CallInputFault | UndeclaredParameter
+	readonly fault: CallInputFault
 }> {
 	override get message(): string {
 		const fault = this.fault
-		return typeof fault === "string"
-			? inputFaults[fault]
-			: `${fault.program} declares no parameter ${fault.parameter}`
+		switch (fault.kind) {
+			case "undeclared":
+				return `${fault.program} declares no parameter ${fault.parameter}`
+			case "envelope":
+			case "params":
+			case "facts":
+			case "window":
+			case "size":
+			case "anchor":
+				return inputShapes[fault.kind]
+		}
 	}
 }
 

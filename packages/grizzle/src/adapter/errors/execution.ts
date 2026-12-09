@@ -45,11 +45,13 @@ import type {
  * catchReasons and unwrapReason reach it. What follows from a reason (an error's stage) is a getter, never a stored
  * field, and each error's `message` renders a sentence from its reason.
  *
- * Db.open and DbLayer.make fail with OpenError; a read with ReadError (ReadFailure, TransientFailure, StaleSnapshot or
- * AdviceUnloaded); a write with ApplyError (the engine's EncodingFailure, TransientFailure, TransportFailure,
- * ExecutionFailure, CommitUnknown, StaleSnapshot or AdviceUnloaded); compile with the engine's CompileError. `invariant-rejected` is an
- * outcome value, never an error, and a defect stays a defect. A served member's call reads each as its one CallError
- * (live/call-error.ts).
+ * Db.open and DbLayer.make fail with OpenError; a read with ReadError (ReadFailure, StaleSnapshot or AdviceUnloaded); a
+ * write with ApplyError (TransientFailure, TransportFailure, ExecutionFailure, CommitUnknown, StaleSnapshot or
+ * AdviceUnloaded); compile with the engine's CompileError. The host's refusals of a call before any SQL (its input,
+ * CallInputRefused; a codec's, the engine's EncodingFailure; parameters past a bound of their transport, InputTooLarge;
+ * the compiler's, CompileError) are a reason of the call's one failure class alike, a read's ReadFailure and a write's
+ * ExecutionFailure, so a reader of either meets them one level down. `invariant-rejected` is an outcome value, never an
+ * error, and a defect stays a defect. A served member's call reads each as its one CallError (live/call-error.ts).
  * Every failure the server raised carries the server's own report (failures.ts ServerError): its SQLSTATE, message,
  * DETAIL and HINT as given.
  */
@@ -351,8 +353,10 @@ export class TransportFailure extends Data.TaggedError("TransportFailure")<{
 /**
  * Why a write failed at execution, or was refused before any SQL: the server refused a statement
  * (ServerError), or a parameter's value outside its declared pattern as it bound it (ParamRejected); the compiler
- * refused the program, which does not compile for this Db; a relation input is past the size limit; or a statement
- * answered rows grizzle cannot read, with what its transaction then did.
+ * refused the program, which does not compile for this Db; a relation input is past the size limit; a statement
+ * answered rows grizzle cannot read, with what its transaction then did; or the host refused the call's input before
+ * any SQL, a codec's refusal (EncodingFailure) or the call's input itself (CallInputRefused), as a read's ReadFailure
+ * holds them.
  */
 export type ExecutionReason =
 	| ServerError
@@ -360,6 +364,8 @@ export type ExecutionReason =
 	| CompileError
 	| InputTooLarge
 	| UnreadableAnswer
+	| EncodingFailure
+	| CallInputRefused
 
 /** A write failed at execution, or the host refused it before any SQL was sent, for `reason`. */
 export class ExecutionFailure extends Data.TaggedError("ExecutionFailure")<{
@@ -382,8 +388,6 @@ export class CommitUnknown extends Data.TaggedError("CommitUnknown") {
 
 /** The errors a write fails with. */
 export type ApplyError =
-	| CallInputRefused
-	| EncodingFailure
 	| TransientFailure
 	| TransportFailure
 	| ExecutionFailure
