@@ -3,8 +3,8 @@
  * statements as its once sends them, fires every trigger the transaction deferred to COMMIT, and answers what the
  * transaction did to each table and index as PostgreSQL's cumulative statistics count it, the difference of its reads
  * before the call and after the deferred triggers, then rolls back (adapter/served/measure.ts). A write of graded
- * attempts, whose containment in the mutable Attempt grizzle judges at COMMIT, is held to that check's cost bound: one
- * search of Attempt's key per Graded row,
+ * attempts, whose containment in the mutable Attempt grizzle judges at COMMIT, is held to that check's cost bound: at
+ * most one search of Attempt's key per Graded row and at least one,
  * none of it a sequential scan; the measured insert stores none of its rows; and a read of a learner's grades by its
  * key's first field searches Graded's key once and touches no other table.
  *
@@ -17,7 +17,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Option, Result } from "effect"
 import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
 import type { CallMeasure, TableMeasure } from "#adapter/types/db.ts"
 import { identity, parseDeclaredName } from "#compiler/core/identity.ts"
@@ -93,10 +93,10 @@ export const aMeasureCountsTheWholeCallItsDeferredChecksAmongThemAndCommitsNothi
 														)
 													}
 													const m = measured.success
-													assert.equal(
-														searchesOf(tableOf(m, "Attempt")),
-														count,
-														`the ${which} measure of grading ${count} attempts searches Attempt's key once per Graded row, the containment's deferred check`
+													const probes = searchesOf(tableOf(m, "Attempt"))
+													assert.ok(
+														Num.between(probes, { minimum: 1, maximum: count }),
+														`the ${which} measure of grading ${count} attempts searches Attempt's key, the containment's deferred check, at least once and at most once per Graded row: ${probes}`
 													)
 													assert.equal(
 														tableOf(m, "Graded")?.inserted,

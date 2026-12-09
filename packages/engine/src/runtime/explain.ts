@@ -57,8 +57,8 @@ export const nothingRecorded = (settings: NonEmptyReadonlyArray<FlightSetting>):
  * its counters as PostgreSQL's cumulative statistics hold them for the session's current transaction and the ones it
  * has not flushed yet (REL_19_0 src/backend/utils/adt/pgstatfuncs.c, the pg_stat_get_xact_ functions, read from the
  * backend's pending entries, src/backend/utils/activity/pgstat_relation.c find_tabstat_entry): the scans begun
- * (`numscans`: a table's sequential scans, an index's searches, one per descent of the B-tree, src/backend/access/
- * nbtree/nbtsearch.c _bt_first), the rows they returned and fetched, the rows inserted, updated and deleted, and the
+ * (`numscans`: a table's sequential scans, an index's searches, one per descent of the B-tree from its root,
+ * src/backend/access/nbtree/nbtsearch.c _bt_first, which an array of keys on one leaf page makes once), the rows they returned and fetched, the rows inserted, updated and deleted, and the
  * blocks it asked for and found in shared buffers. A relation of none touched is left out; a TOAST relation is in
  * PostgreSQL's pg_toast schema, so it is left out too. Its own reads are of catalogs alone, which it leaves out.
  * The pending entries hold what earlier transactions of the session have not flushed (the backend flushes them when

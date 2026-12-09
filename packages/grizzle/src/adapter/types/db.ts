@@ -199,8 +199,12 @@ export interface ReadExplain<X> extends MeasureOf<X> {
  * every trigger its transaction deferred to COMMIT fired, the rule judge's, its captures' and the deferred foreign keys'
  * among them, in one transaction of the Db's role that is rolled back, so it commits nothing. It answers what that
  * transaction did to each relation it touched, as PostgreSQL's cumulative statistics count it (CallMeasure): the whole
- * call's work, COMMIT's included, which no EXPLAIN of its own statements holds. It fails with the CallError a read of
- * its statements would end in, a refusal of its laws at COMMIT's place among them.
+ * call's work, COMMIT's included, which no EXPLAIN of its own statements holds. It is no call: its answer holds no
+ * outcome, no row and no read-back, so nothing of it can stand for the call's result. Against a deployed database it
+ * is a measurement that changes nothing a later transaction reads, but it runs the call's writes for real until its
+ * rollback: it takes their row locks and its borrows' locks and holds them until then, so a concurrent call of the
+ * same rows waits on it as it would on the call itself. It fails with the CallError a read of its statements would end
+ * in, a refusal of its laws at COMMIT's place among them.
  */
 export interface MeasureOf<X> {
 	measure<const I>(input: I & NoInfer<InputCheck<I, X>>): Effect.Effect<CallMeasure, CallError>
@@ -365,8 +369,9 @@ export interface MeasuredBlocks {
 }
 
 /**
- * What a measured call did to one index of a table: the searches it began, one per descent of the index (a B-tree's
- * root to a leaf, so a search of n keys of an IN list is n of them, a range one), the index entries they returned, the
+ * What a measured call did to one index of a table: the searches it began, one per descent of the index from its root
+ * to a leaf (a range is one; an IN list of n keys descends at most n times, once per leaf page its keys lie on, as
+ * PostgreSQL 19's B-tree scans an array of keys), the index entries they returned, the
  * table rows an index scan fetched through them, and the blocks they asked for.
  */
 export interface IndexMeasure {
