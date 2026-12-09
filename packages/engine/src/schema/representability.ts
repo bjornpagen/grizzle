@@ -9,13 +9,13 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { type EntryRole, type IndexMethod, namedatalen } from "#compiler/core/identity.ts"
+import { int2Max } from "#compiler/core/integers.ts"
 import {
 	blockSize,
 	heapTupleHeaderBytes,
 	itemIdBytes,
 	pageHeaderBytes
 } from "#compiler/core/page.ts"
-import { int2Max } from "#compiler/ir/carriers.ts"
 import {
 	bareDesc,
 	type ExprDesc,

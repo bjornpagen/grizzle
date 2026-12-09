@@ -6,7 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/regex/limits"
-import { catchRefusal, int4Max, Refusal, refuseWith, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, Refusal, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { clockReadingRange } from "#compiler/core/clock.ts"
 import {
 	CompileError,
@@ -16,6 +16,7 @@ import {
 	regexTextMaxBytes
 } from "#compiler/core/errors.ts"
 import { ExprId } from "#compiler/core/ids.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { epochDayRange } from "#compiler/ir/date.ts"

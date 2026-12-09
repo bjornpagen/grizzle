@@ -1,7 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { int4Max } from "#compiler/core/canonical.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
-import { int2Max, int2Min, int4Min, int8Max, int8Min } from "#compiler/ir/carriers.ts"
+import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 
 const checkNumber = (
 	value: unknown,
@@ -24,7 +23,7 @@ export const toInt2 = (value: unknown): Result.Result<number, ValueFault> =>
  * Integer host values of int2, int4 and int8.
  *
  * smallint and integer fit exactly in a JavaScript number and travel as one: an integer number in the type's signed
- * range (ir/carriers.ts int2Min through int4Max), -0 as 0. bigint always travels as a JavaScript bigint in the signed 64-bit range; a number is never a bigint
+ * range (core/integers.ts int2Min through int4Max), -0 as 0. bigint always travels as a JavaScript bigint in the signed 64-bit range; a number is never a bigint
  * value, because the host type is bigint.
  */
 export const toInt4 = (value: unknown): Result.Result<number, ValueFault> =>

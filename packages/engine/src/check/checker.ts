@@ -47,6 +47,7 @@ import {
 	ruleLeaves,
 	splitWhere
 } from "#compiler/check/scan.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -100,7 +101,6 @@ import { isInstantType } from "#compiler/ir/instant.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 
-import { int4Max } from "#compiler/core/canonical.ts"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
 import {
 	type ExprSpec,

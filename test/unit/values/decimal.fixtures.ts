@@ -20,8 +20,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
-import { int4Max } from "#compiler/core/canonical.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import { Numeric, normalizeNumeric, pow10 } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,

@@ -11,7 +11,8 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { int8Min, integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
+import { int8Min } from "#compiler/core/integers.ts"
+import { integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { MonoidName } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"

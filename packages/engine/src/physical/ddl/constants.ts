@@ -12,9 +12,9 @@ import { type CompileError, malformedDescription, resourceBound } from "#compile
 import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, type Identity, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { int8Max } from "#compiler/ir/carriers.ts"
 import {
 	type BlockCoordinate,
 	blockRadices,

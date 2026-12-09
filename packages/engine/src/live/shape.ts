@@ -16,8 +16,8 @@ import type { Option } from "effect"
 import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
 import { transientTags } from "#compiler/core/errors.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import { sqlstateSpelling } from "#compiler/core/sqlstate.ts"
-import { int8Max } from "#compiler/ir/carriers.ts"
 import {
 	type AnswerKind,
 	answers,

@@ -2,7 +2,7 @@
 
 import { element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
-import { int8Max, int8Min } from "#compiler/ir/carriers.ts"
+import { int8Max, int8Min } from "#compiler/core/integers.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 
 export type Feature = "a negative count" | "less than one whole unit" | "an int8 bound"

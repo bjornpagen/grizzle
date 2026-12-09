@@ -21,7 +21,7 @@ import { literal } from "@bjornpagen/grizzle-text/regex/words"
  * The module is runtime-free and browser-safe: it imports the value core and core leaves alone.
  */
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { int4Max, isCanonicalNatural } from "#compiler/core/canonical.ts"
+import { isCanonicalNatural } from "#compiler/core/canonical.ts"
 import {
 	floatSpecialNameOf,
 	floatSpecialNames,
@@ -30,18 +30,11 @@ import {
 	type Json
 } from "#compiler/core/canonical.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
+import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { validateText } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import {
-	belowPowerOfTen,
-	int2Max,
-	int2Min,
-	int4Min,
-	int8Max,
-	int8Min,
-	uuidGroups
-} from "#compiler/ir/carriers.ts"
+import { belowPowerOfTen, uuidGroups } from "#compiler/ir/carriers.ts"
 import { type CalendarDate, convertDate, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
 import {

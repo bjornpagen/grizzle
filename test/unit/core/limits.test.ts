@@ -71,7 +71,7 @@ export const postgreSQLsIntegersAreTheTwosComplementIntegersOfTheirTyplens = pro
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/ir/carriers.ts",
+				file: "packages/engine/src/core/integers.ts",
 				original: "int2Max = 32767",
 				replacement: "int2Max = 32768",
 				why: "smallint's greatest value one past Int16's; the integer carriers' property fails, and the roster property with it."
@@ -120,7 +120,7 @@ export const postgreSQLsIntegersNumberARostersCodesByEveryNonNegativeSmallintOnc
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/ir/carriers.ts",
+					file: "packages/engine/src/core/integers.ts",
 					original: "int2Max = 32767",
 					replacement: "int2Max = 32768",
 					why: "smallint's greatest value one past Int16's; the integer carriers' property fails, and the roster property with it."

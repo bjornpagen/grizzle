@@ -3,7 +3,7 @@
 import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr } from "effect"
-import { int8Max } from "#compiler/ir/carriers.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { exactInteger, exactMoney, generated, Money, int4 } from "#compiler/public/fields.ts"

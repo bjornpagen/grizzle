@@ -1,5 +1,5 @@
-import { int4Max } from "#compiler/core/canonical.ts"
 import { maxAllocSize } from "#compiler/core/errors.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 
 /**
  * The longest message a PostgreSQL backend reads from a client, as the message's Int32 length counts it, itself

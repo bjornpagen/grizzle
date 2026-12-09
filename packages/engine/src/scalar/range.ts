@@ -1,8 +1,8 @@
-import { int4Max, orThrow } from "#compiler/core/canonical.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
 import { malformedDescription, unsupported } from "#compiler/core/errors.ts"
+import { int4Max, int8Max } from "#compiler/core/integers.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { int8Max } from "#compiler/ir/carriers.ts"
 import { dayNumber, lastCalendarDate } from "#compiler/ir/date.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import type { RangeCarrier } from "#compiler/ir/scalar.ts"
@@ -85,7 +85,7 @@ export const rangeColumn = <A>(endpoint: Column<A>): Column<RangeValue<A>> => {
  * endpoint keeps the base range, and its endpoints are branded. Its SQL name is its carrier's (carrierSql) and its
  * environment its endpoint's (partsEnv), so the descriptor is of the type its endpoint's makes. The optional width fixes
  * the extent's length, upper - lower, a positive value of the endpoint's base type: a JavaScript integer up to int4Max
- * over integer, a bigint up to int8Max over bigint (ir/carriers.ts), a JavaScript integer count of days over date.
+ * over integer, a bigint up to int8Max over bigint (core/integers.ts), a JavaScript integer count of days over date.
  *
  * The range's column reads range_out's "[start,end)" once and converts each endpoint by its carrier's conversion
  * (scalar/values/convert.ts), its host type A its caller's (public/fields.ts range): over a domain, the branded

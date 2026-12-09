@@ -4,7 +4,7 @@ import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal, everyProperty, int4Max, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
 	malformedArtifact,
@@ -14,6 +14,7 @@ import {
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"

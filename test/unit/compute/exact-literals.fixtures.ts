@@ -1,7 +1,7 @@
 /** What exact-literals.test.ts reads: each position a bare literal meets an exact type at, and each value it states. */
 
 import { Array as Arr } from "effect"
-import { int8Max } from "#compiler/ir/carriers.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import {
 	exactInteger,

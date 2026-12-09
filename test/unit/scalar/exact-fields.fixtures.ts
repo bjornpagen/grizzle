@@ -2,7 +2,7 @@
 
 import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
-import { int8Max } from "#compiler/ir/carriers.ts"
+import { int8Max } from "#compiler/core/integers.ts"
 import type { ExactValueCarrier } from "#compiler/ir/scalar.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { exactInteger, exactMoney, Money, int4, int8, money } from "#compiler/public/fields.ts"

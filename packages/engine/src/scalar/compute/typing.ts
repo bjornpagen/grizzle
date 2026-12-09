@@ -14,7 +14,6 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import {
 	canonicalTextOf,
 	catchRefusal,
-	int4Max,
 	Refusal,
 	refuse,
 	refuseWith,
@@ -25,15 +24,9 @@ import type { UnsupportedCapability } from "#compiler/core/causes.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
 import { CompileError, type ProseTag, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
+import { int4Max, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
-import {
-	int4Digits,
-	int8Max,
-	int8Min,
-	integerDigits,
-	integerRanges,
-	isIntegerTypmod
-} from "#compiler/ir/carriers.ts"
+import { int4Digits, integerDigits, integerRanges, isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import type { ParamReading } from "#compiler/ir/clock.ts"
 import { dayNumber, epochDayRange, firstCalendarDate, lastCalendarDate } from "#compiler/ir/date.ts"
 import {

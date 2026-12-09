@@ -3,7 +3,6 @@ import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import {
 	type Canonicalizable,
 	canonicalTag,
-	int4Max,
 	orThrow,
 	type TaggedValue
 } from "#compiler/core/canonical.ts"
@@ -17,6 +16,7 @@ import {
 } from "#compiler/core/decimal.ts"
 import { type CompileError, malformedDescription, type ValueFault } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import { type DecimalValue, decimalPayload, decimalTag } from "#compiler/ir/decimal.ts"
