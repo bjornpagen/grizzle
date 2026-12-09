@@ -19,14 +19,15 @@
  * refusal behind keys and alone; each fault of keyTextBytes, alone and with others.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, isSortedBy } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
-import { catchCompileError } from "#compiler/core/canonical.ts"
+import { catchCompileError, sameContent } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
+import type { KeyRefusal } from "#compiler/core/errors.ts"
 import { bytea, natural } from "#compiler/public/fields.ts"
 import { keyTextBytes, str } from "#compiler/public/text.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
@@ -34,15 +35,19 @@ import { refused, succeeded } from "#test/support/assert.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
 	installCase,
+	type KeySubject,
 	type KeysFeature,
 	keyKinds,
 	keysCaseSpace,
+	subjectOf,
 	verdictOf
 } from "#test/unit/schema/all-keys.fixtures.ts"
 
 /** A refused key as the model and the refusal are compared: its subject and its fault's kind. */
-const shown = (k: { readonly subject: string; readonly fault: KeyFault["kind"] }): string =>
-	`${k.subject}: ${k.fault}`
+interface Shown {
+	readonly subject: KeySubject
+	readonly fault: KeyRefusal["fault"]["kind"]
+}
 
 /** Every unrepresentable key of a schema is refused at once, in the order its checks meet them, each named once; a later refusal of another kind gives way to the keys met before it. */
 export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksMeetThemEachNamedOnceALaterRefusalOfAnotherKindGivesWayToTheKeysMetBeforeIt =
@@ -73,13 +78,15 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 					case "keys": {
 						const keys = refused(compiled, "UnrepresentableKey", "the keys met").reason.keys
 						unorderedEqual(
-							Arr.map(keys, (k) => shown({ subject: k.subject, fault: k.fault.kind })),
-							Arr.map(verdict.keys, shown),
+							Arr.map(keys, (k): Shown => ({ subject: subjectOf(k), fault: k.fault.kind })),
+							Arr.map(verdict.keys, (k): Shown => ({ subject: k.subject, fault: k.fault })),
 							"the refusal names exactly the unrepresentable keys met, each once"
 						)
-						const stageOf = new Map(Arr.map(verdict.keys, (k) => [k.subject, k.stage] as const))
 						const stages = Arr.map(keys, (k) =>
-							defined(stageOf.get(k.subject), "a key the model refuses")
+							Option.match(
+								Arr.findFirst(verdict.keys, (m) => sameContent(m.subject, subjectOf(k))),
+								{ onNone: () => assert.fail("a key the model refuses"), onSome: (m) => m.stage }
+							)
 						)
 						assertThat(
 							stages,
@@ -130,8 +137,8 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original: "\t\t\t!this.#met.some(",
-				replacement: "\t\t\ttrue || !this.#met.some(",
+				original: "\t\tif (!this.#met.some((k) => sameContent(k, key))) {",
+				replacement: "\t\tif (true || !this.#met.some((k) => sameContent(k, key))) {",
 				why: "A key two plans judge alike, a fold's running text on each axis that carries it, named twice."
 			},
 			{
@@ -205,7 +212,9 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 		check: (_, c: Case<TextBytesFeature>) => (kinds) =>
 			Effect.sync(() => {
 				const columns: ReadonlyArray<KeyFault> =
-					kinds.length + 1 > indexMaxKeys ? [{ kind: "columns", limit: indexMaxKeys }] : []
+					kinds.length + 1 > indexMaxKeys
+						? [{ kind: "columns", count: kinds.length + 1, limit: indexMaxKeys }]
+						: []
 				const faults = [
 					...columns,
 					...Arr.flatMap(kinds, (kind, i) => Option.toArray(fieldFault(kind, `fields[${i}]`)))
@@ -219,7 +228,7 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 					c.note("a budget")
 					return
 				}
-				assert.deepEqual<ReadonlyArray<KeyFault>>(
+				assert.deepEqual<ReadonlyArray<KeyRefusal["fault"]>>(
 					Arr.map(
 						refused(budget, "UnrepresentableKey", "fields that fault").reason.keys,
 						(k) => k.fault

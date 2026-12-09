@@ -4,7 +4,7 @@
  * `Crypto.sha256(Text.lowerAscii(x))`, a served read that binds either text by equality, a literal or a parameter,
  * seeks by h: it installs, and the one index created on T holds h and neither text. The relation's digests named the
  * first text generated as the term alone, so a read of the second was refused as UnrepresentableKey
- * (`undigestedText`), naming it with no digest.
+ * (`undeclaredDigest`), naming it with no digest.
  *
  * Oracle: the rule restated: h = sha256(lowerAscii(x)) = sha256(a) = sha256(b), so each text has h as its digest, and
  * a lookup binding a text of no byte bound seeks by its digest. The box: each text by each form, exhausted (4 cases).

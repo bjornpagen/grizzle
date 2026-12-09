@@ -639,7 +639,7 @@ const unorderableProblems = (
 
 /**
  * The problems of generate's draft of a workload holding a ChangeSet whose equality reads bind a text of no byte bound
- * (expect.ts undigestedReads): refused as UnrepresentableKey, a key of it `undigestedText` at one of those fields; or,
+ * (expect.ts undigestedReads): refused as UnrepresentableKey, a request of it `undeclaredDigest` at one of those fields; or,
  * where a stratum's writes the keys also order in a cycle, refused with UnorderableStratum as unorderableProblems
  * judges it, the two refusals each the compile's to meet first.
  */
@@ -656,8 +656,7 @@ const undigestedProblems = (
 		return Arr.some(
 			reason.keys,
 			(k) =>
-				k.fault.kind === "undigestedText" &&
-				Arr.some(undigested, (u) => k.fault.kind === "undigestedText" && u.field === k.fault.field)
+				k.kind === "undigestedRequest" && Arr.some(undigested, (u) => u.field === k.fault.field)
 		)
 			? []
 			: [`refused naming no undigested equality of the ChangeSet: ${drafted.failure.message}`]

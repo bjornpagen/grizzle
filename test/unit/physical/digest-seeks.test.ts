@@ -19,7 +19,7 @@
  *   sql/bind.ts owedDigests; each query between them carrying h beside t, check/carry.ts; and a joined match whose text
  *   the digest equality reads staying a join operand, never the semi-join's existence test, lower/optimize/existence
  *   joinedAbove), and the one index created on T holds h and never t, which its comment names as filtered beside it;
- * - where T declares no digest, the installation is refused as UnrepresentableKey (KeyFault `undigestedText`) naming t
+ * - where T declares no digest, the installation is refused as UnrepresentableKey (DigestFault `undeclaredDigest`) naming t
  *   and no digest;
  * - S matched at its key by a parameter is read first, at that key, and T at S's text (lower/optimize/existence
  *   keyedOutside, lower/shapes/region chainOrder), never T whole with S tested at its key and T's text for each row;
@@ -119,13 +119,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 				if (probesS(s)) {
 					const keys = refused(installed, "UnrepresentableKey").reason.keys
 					assert.ok(
-						Arr.some(
-							keys,
-							(k) =>
-								k.fault.kind === "undigestedText" &&
-								k.fault.field === "u" &&
-								k.fault.digest === undefined
-						),
+						Arr.some(keys, (k) => k.fault.kind === "undeclaredDigest" && k.fault.field === "u"),
 						`S, read at T's row, is probed by its text u, of no byte bound and no digest, and refused naming u (${Arr.join(
 							Arr.map(keys, (k) => k.fault.kind),
 							", "
@@ -137,13 +131,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 				if (!s.keyed && !s.digest) {
 					const keys = refused(installed, "UnrepresentableKey").reason.keys
 					assert.ok(
-						Arr.some(
-							keys,
-							(k) =>
-								k.fault.kind === "undigestedText" &&
-								k.fault.field === "t" &&
-								k.fault.digest === undefined
-						),
+						Arr.some(keys, (k) => k.fault.kind === "undeclaredDigest" && k.fault.field === "t"),
 						`the read of T by its text t, of no byte bound and no digest, is refused naming t (${Arr.join(
 							Arr.map(keys, (k) => k.fault.kind),
 							", "

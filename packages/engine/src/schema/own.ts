@@ -20,7 +20,7 @@ import {
 	sameContent,
 	unwrap
 } from "#compiler/core/canonical.ts"
-import type { KeyFault, RoleRule } from "#compiler/core/causes.ts"
+import type { DeclaredKeyFault, RoleRule } from "#compiler/core/causes.ts"
 import {
 	CompileError,
 	type KeyRefusal,
@@ -1264,7 +1264,7 @@ export const statementLabel = (s: StatementDesc): string => {
  * A primary key's layout, or its fault where it is a range alone: PostgreSQL's PRIMARY KEY needs a column before WITHOUT
  * OVERLAPS (42601), and an exclusion constraint is no primary key, so only a candidate key can be a range alone.
  */
-const primaryLayout = (layout: KeyLayout): Result.Result<KeyLayout, KeyFault> =>
+const primaryLayout = (layout: KeyLayout): Result.Result<KeyLayout, DeclaredKeyFault> =>
 	layout.gist !== undefined && layout.fields.length === 1
 		? Result.err({ kind: "rangeAlone", field: layout.gist.range })
 		: Result.ok(layout)
@@ -1303,11 +1303,14 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 			return { field, desc: decl.type }
 		})
 	)
-	const verdict = role.primary ? Result.flatMap(layout, primaryLayout) : layout
+	const verdict: Result.Result<KeyLayout, DeclaredKeyFault> = role.primary
+		? Result.flatMap(layout, primaryLayout)
+		: layout
 	if (!verdict.ok) {
 		keys.refuse({
+			kind: "declaredKey",
 			at: loc,
-			subject: `key (${keyFields.join(", ")}) of ${name}`,
+			relation: name,
 			key: keyFields,
 			fault: verdict.error
 		})

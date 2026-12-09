@@ -8,7 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { familyText, membersSelection } from "#compiler/analysis/theory/families.ts"
+import { familySubject, familyText, membersSelection } from "#compiler/analysis/theory/families.ts"
 import {
 	fieldDatum,
 	fixedSelection,
@@ -36,8 +36,14 @@ import {
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
 import { type KeyLedger, refuse, refuseWith } from "#compiler/core/canonical.ts"
-import type { FamilyName, KeyFault } from "#compiler/core/causes.ts"
-import type { KeyRefusal } from "#compiler/core/errors.ts"
+import type { FamilyName, FoldFault, LawIndexFault } from "#compiler/core/causes.ts"
+import {
+	type KeyRefusal,
+	type LawIndexSubject,
+	lawIndexSubjectText,
+	type SideSubject,
+	sideSubjectText
+} from "#compiler/core/errors.ts"
 import type {
 	DeclaredName,
 	Identity,
@@ -108,24 +114,23 @@ import {
 	type GistEntryBytes,
 	gistEntry,
 	exactKeyFault,
-	indexMaxKeys,
 	textRoomBeside
 } from "#compiler/schema/representability.ts"
 
 /**
- * Judges an index the law model plans, `subject` over `key`, by `verdict`, its entry's: one whose entry no index holds is
+ * Judges an index the law model plans, `index` over `key`, by `verdict`, its entry's: one whose entry no index holds is
  * refused in `keys` as UnrepresentableKey, at `loc`, and planned all the same, so the model goes on to meet every other
  * such index and the compile refuses them all where it ends (core/canonical.ts KeyLedger).
  */
 const judge = (
 	keys: KeyLedger,
 	loc: SourceLoc,
-	subject: string,
-	key: ReadonlyArray<string>,
-	verdict: Result.Result<unknown, KeyFault>
+	index: LawIndexSubject,
+	key: NonEmptyReadonlyArray<string>,
+	verdict: Result.Result<unknown, LawIndexFault>
 ): void => {
 	if (!verdict.ok) {
-		keys.refuse({ at: loc, subject, key, fault: verdict.error })
+		keys.refuse({ kind: "lawIndex", at: loc, index, key, fault: verdict.error })
 	}
 }
 
@@ -283,16 +288,14 @@ const plannedText = (c: PlannedColumn): string =>
 
 /**
  * The B-tree entry of an index the law model plans over `columns`, a UNIQUE, proved within BTMaxItemSize for every
- * value its columns admit (schema/representability.ts btreeEntry), or its fault: past INDEX_MAX_KEYS columns, over a
- * text of no byte bound, or over an entry that can outgrow the limit, where PostgreSQL would refuse the write whose
- * entry outgrows it (54000). A field is NOT NULL; a law column may hold NULL, which gives the entry its null bitmap.
+ * value its columns admit (schema/representability.ts btreeEntry), or its fault: over an exact field or a text of no
+ * byte bound, past INDEX_MAX_KEYS columns, or over an entry that can outgrow the limit, where PostgreSQL would refuse
+ * the write whose entry outgrows it (54000). A field is NOT NULL; a law column may hold NULL, which gives the entry its
+ * null bitmap.
  */
 const plannedEntry = (
 	columns: NonEmptyReadonlyArray<PlannedColumn>
-): Result.Result<BtreeEntryBytes, KeyFault> => {
-	if (columns.length > indexMaxKeys) {
-		return Result.err({ kind: "columns", limit: indexMaxKeys })
-	}
+): Result.Result<BtreeEntryBytes, LawIndexFault> => {
 	const entry: Array<EntryColumn> = []
 	for (const c of columns) {
 		const datum = plannedBound(c)
@@ -308,7 +311,7 @@ const plannedEntry = (
  * A planned column's datum in an index the law model plans (`plannedDatum`), or its fault: an exact field, which no key
  * holds (schema/representability.ts exactKeyFault), or a text of no byte bound.
  */
-const plannedBound = (c: PlannedColumn): Result.Result<DatumBound, KeyFault> => {
+const plannedBound = (c: PlannedColumn): Result.Result<DatumBound, LawIndexFault> => {
 	const exact = exactKeyFault(plannedText(c), plannedField(c).desc)
 	if (exact !== undefined) {
 		return Result.err(exact)
@@ -320,18 +323,18 @@ const plannedBound = (c: PlannedColumn): Result.Result<DatumBound, KeyFault> => 
 }
 
 /**
- * Judges a UNIQUE the law model plans over `columns` by its B-tree entry (`plannedEntry`), `subject` naming it and the
+ * Judges a UNIQUE the law model plans over `columns` by its B-tree entry (`plannedEntry`), `index` naming it and the
  * law that plans it (`judge`).
  */
 const judgeEntry = (
 	keys: KeyLedger,
 	columns: NonEmptyReadonlyArray<PlannedColumn>,
-	subject: string,
+	index: LawIndexSubject,
 	loc: SourceLoc
-): void => judge(keys, loc, subject, columns.map(plannedText), plannedEntry(columns))
+): void => judge(keys, loc, index, mapNonEmpty(columns, plannedText), plannedEntry(columns))
 
 /**
- * A UNIQUE the law model plans on `relation` over `columns`, its B-tree entry judged here (`judgeEntry`), `subject`
+ * A UNIQUE the law model plans on `relation` over `columns`, its B-tree entry judged here (`judgeEntry`), `index`
  * naming it: the one constructor of every UNIQUE the model plans but a declared key's, which ownership judged
  * (`ownedUnique`), so no planned UNIQUE goes unjudged.
  */
@@ -339,10 +342,10 @@ const judgedUnique = (
 	keys: KeyLedger,
 	relation: RelationInfo | StoredDerivedRelation,
 	columns: NonEmptyReadonlyArray<PlannedColumn>,
-	subject: string,
+	index: LawIndexSubject,
 	loc: SourceLoc
 ): NativePlan => {
-	judgeEntry(keys, columns, subject, loc)
+	judgeEntry(keys, columns, index, loc)
 	return { kind: "Unique", relation, columns }
 }
 
@@ -392,14 +395,14 @@ const boundedColumns = <C extends PlannedColumn>(
 
 /**
  * The columns of the B-tree a reverse probe over `columns` reads (`plannedReverse`): the longest leading run of the
- * columns whose datum is bounded, in their order, whose entry btreeEntry proves within BTMaxItemSize; none where no
- * bounded column's entry is.
+ * columns whose datum is bounded, in their order, whose entry btreeEntry proves, its columns and its bytes; none where
+ * no bounded column's entry is.
  */
 const btreeRun = <C extends PlannedColumn>(
 	columns: ReadonlyArray<C>
 ): NonEmptyReadonlyArray<C> | undefined => {
 	const bounded = boundedColumns(columns)
-	for (let n = Math.min(bounded.length, indexMaxKeys); n > 0; n--) {
+	for (let n = bounded.length; n > 0; n--) {
 		const run = bounded.slice(0, n)
 		const [first, ...rest] = run
 		if (first !== undefined && btreeEntry(run.map((b) => entryColumn(b.column, b.datum))).ok) {
@@ -426,12 +429,12 @@ const hashable = (c: PlannedColumn): boolean => hasCapability(plannedField(c).ty
  * a hash index on one hashable column, a field before a law column, whose entry is a 4-byte hash code (a text with no
  * byte bound is hashable, texteq under pg_c_utf8 being deterministic). Only referencing columns none of which a B-tree
  * entry holds and none of which hashes, wide sets and vectors and money, are refused, as UnrepresentableKey naming
- * `subject` (`judge`), their index a hash on the first of them all the same, which the index engine creates unjudged.
+ * `index` (`judge`), their index a hash on the first of them all the same, which the index engine creates unjudged.
  */
 const plannedReverse = (
 	keys: KeyLedger,
 	columns: NonEmptyReadonlyArray<PlannedColumn>,
-	subject: string,
+	index: LawIndexSubject,
 	loc: SourceLoc
 ): PlannedReverse => {
 	const run = btreeRun(columns)
@@ -449,28 +452,34 @@ const plannedReverse = (
 	const fault =
 		widest === undefined ? undefined : btreeEntry([entryColumn(widest.column, widest.datum)])
 	if (fault === undefined || fault.ok) {
-		defect(`a referencing column of ${subject} a B-tree entry holds or a hash index hashes`)
+		defect(
+			`a referencing column of ${lawIndexSubjectText(index)} a B-tree entry holds or a hash index hashes`
+		)
 	}
-	judge(keys, loc, subject, columns.map(plannedText), fault)
+	judge(keys, loc, index, mapNonEmpty(columns, plannedText), fault)
 	return { method: "hash", columns: [columns[0]] }
 }
 
 /**
  * The GiST index a PERIOD reference's reverse probe reads over its referencing scalars and then its range: the longest
- * leading run of the scalars whose datum is bounded, in their order, whose entry gistEntry proves with the range within a
- * GiST entry's limit, a quarter of a page, else the range alone, which a GiST entry always holds, or else is refused (`judge`) and planned all the same.
+ * leading run of the scalars whose datum is bounded, in their order, whose entry gistEntry proves with the range, its
+ * columns and its bytes within a GiST entry's limit, a quarter of a page, else the range alone, which a GiST entry
+ * always holds, or else is refused (`judge`) and planned all the same.
  */
 const plannedPeriodReverse = (
 	keys: KeyLedger,
 	scalars: ReadonlyArray<PlannedColumn>,
 	range: PlannedRangeColumn,
-	subject: string,
+	index: LawIndexSubject,
 	loc: SourceLoc
 ): PlannedReverse => {
-	const rangeDatum = defined(createdDatum(range), `the bounded datum of the range of ${subject}`)
+	const rangeDatum = defined(
+		createdDatum(range),
+		`the bounded datum of the range of ${lawIndexSubjectText(index)}`
+	)
 	const rangeEntry = { field: plannedText(range), datum: rangeDatum }
 	const bounded = boundedColumns(scalars)
-	for (let n = Math.min(bounded.length, indexMaxKeys - 1); n >= 0; n--) {
+	for (let n = bounded.length; n >= 0; n--) {
 		const run = bounded.slice(0, n)
 		const proved = gistEntry(
 			run.map((b) => ({ field: plannedText(b.column), datum: b.datum })),
@@ -480,22 +489,20 @@ const plannedPeriodReverse = (
 			return { method: "gist", scalars: run.map((b) => b.column), range }
 		}
 	}
-	judge(keys, loc, subject, [plannedText(range)], gistEntry([], rangeEntry))
+	judge(keys, loc, index, [plannedText(range)], gistEntry([], rangeEntry))
 	return { method: "gist", scalars: [], range }
 }
 
 /**
  * The GiST entry of a range key the law model plans, its scalar columns and then its range, proved within a GiST entry's limit for
- * every value its columns admit (schema/representability.ts gistEntry), or its fault: past INDEX_MAX_KEYS columns, over
- * a text of no byte bound, over a column btree_gist has no operator class for, or over an entry past that limit.
+ * every value its columns admit (schema/representability.ts gistEntry), or its fault: over an exact field or a text of
+ * no byte bound, past INDEX_MAX_KEYS columns, over a column btree_gist has no operator class for, or over an entry past
+ * that limit.
  */
 const plannedGist = (
 	scalars: ReadonlyArray<PlannedColumn>,
 	range: PlannedRangeColumn
-): Result.Result<GistEntryBytes, KeyFault> => {
-	if (scalars.length + 1 > indexMaxKeys) {
-		return Result.err({ kind: "columns", limit: indexMaxKeys })
-	}
+): Result.Result<GistEntryBytes, LawIndexFault> => {
 	const datums: Array<{ readonly field: string; readonly datum: DatumBound }> = []
 	for (const c of [...scalars, range]) {
 		const datum = plannedBound(c)
@@ -507,9 +514,15 @@ const plannedGist = (
 	return gistEntry(datums.slice(0, -1), defined(datums.at(-1), "the range's datum"))
 }
 
-/** A side as a refusal names it: its terms over its relation, selected or whole. */
-const sideText = (side: ResolvedSide): string =>
-	`${side.selection.conjuncts.length === 0 ? "" : "selected "}${side.relation}(${side.terms.map(termText).join(", ")})`
+/** A side as a refusal names it: its relation, every row or those its selection selects, and its terms. */
+const sideSubject = (side: ResolvedSide): SideSubject => ({
+	relation: side.relation,
+	rows: side.selection.conjuncts.length === 0 ? "every" : "selected",
+	terms: mapNonEmpty(side.terms, termText)
+})
+
+/** A side's words in a refusal (`sideSubject`). */
+const sideText = (side: ResolvedSide): string => sideSubjectText(sideSubject(side))
 
 /** A law column as a planned native reads it. */
 const lawColumn = (column: LawColumnPlan): PlannedColumn => ({ kind: "law", column })
@@ -805,7 +818,7 @@ const storedKey = (
 		keys,
 		d.rel,
 		mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field })),
-		`key ${sideText(d.side)}`,
+		{ kind: "key", side: sideSubject(d.side) },
 		loc
 	)
 
@@ -2145,8 +2158,8 @@ const rangeTermOf = (
 		judge(
 			keys,
 			loc,
-			`the key over ${side.relation}(${side.terms.map(termText).join(", ")})`,
-			side.terms.map(termText),
+			{ kind: "key", side: sideSubject(side) },
+			mapNonEmpty(side.terms, termText),
 			Result.err({ kind: "ranges", fields: ranges.map((t) => t.field) })
 		)
 	}
@@ -2711,7 +2724,7 @@ export class Recognizer {
 		const relation = tableOf(side.rel)
 		const columns = sideColumns(side)
 		const range = rangeTermOf(this.keys, side, loc)
-		const subject = `key ${sideText(side)}`
+		const subject: LawIndexSubject = { kind: "key", side: sideSubject(side) }
 		if (range === undefined) {
 			return [...lawColumns(columns), judgedUnique(this.keys, relation, columns, subject, loc)]
 		}
@@ -2722,7 +2735,7 @@ export class Recognizer {
 			this.keys,
 			loc,
 			subject,
-			[...scalars, rangeColumn].map(plannedText),
+			mapNonEmpty(appendNonEmpty(scalars, rangeColumn), plannedText),
 			plannedGist(scalars, rangeColumn)
 		)
 		return [
@@ -2943,10 +2956,11 @@ export class Recognizer {
 		const sourceColumns = sideColumns(from)
 		const reference = this.#reference(to, sourceColumns, fromRel, toRel, loc, part)
 		const containment = `the containment of ${sideText(from)} in ${sideText(to)}`
+		const sides = { from: sideSubject(from), to: sideSubject(to) }
 		return [
 			...lawColumns(reference.columns),
 			...lawColumns(reference.targetColumns),
-			...this.#targetUnique(toRel, reference.targetColumns, containment, loc),
+			...this.#targetUnique(toRel, reference.targetColumns, sides, loc),
 			{
 				kind: "ForeignKey",
 				relation: fromRel,
@@ -2957,7 +2971,7 @@ export class Recognizer {
 				reverse: plannedReverse(
 					this.keys,
 					sourceColumns,
-					`the index of ${fromRel.name} over the columns ${containment} references from`,
+					{ kind: "containmentIndex", relation: fromRel.name, ...sides },
 					loc
 				)
 			}
@@ -2965,7 +2979,7 @@ export class Recognizer {
 	}
 
 	/**
-	 * The UNIQUE a reference into `columns` of `r` needs, `containment` the law that references it: none where their
+	 * The UNIQUE a reference into `columns` of `r` needs, `sides` the containment's that references it: none where their
 	 * KeyColumnSet is a declared scalar key's, whose own key law installs it, else a generated one, whose entry is
 	 * bounded as a key's is. A generated one over a KeyColumnSet another plan states is that one key (model.ts
 	 * nativeIdentity).
@@ -2973,7 +2987,7 @@ export class Recognizer {
 	#targetUnique(
 		r: RelationInfo,
 		columns: NonEmptyReadonlyArray<PlannedColumn>,
-		containment: string,
+		sides: { readonly from: SideSubject; readonly to: SideSubject },
 		loc: SourceLoc
 	): ReadonlyArray<NativePlan> {
 		const fields = columns.flatMap((c): ReadonlyArray<NativeColumn> =>
@@ -2987,7 +3001,13 @@ export class Recognizer {
 			return []
 		}
 		return [
-			judgedUnique(this.keys, r, columns, `the UNIQUE of ${r.name} ${containment} references`, loc)
+			judgedUnique(
+				this.keys,
+				r,
+				columns,
+				{ kind: "containmentUnique", relation: r.name, ...sides },
+				loc
+			)
 		]
 	}
 
@@ -3096,7 +3116,12 @@ export class Recognizer {
 					this.keys,
 					mapNonEmpty(scalars, (p) => p.source),
 					range.source,
-					`the index of ${fromRel.name} over the columns the coverage of ${sideText(from)} in ${sideText(to)} references from`,
+					{
+						kind: "coverageIndex",
+						relation: fromRel.name,
+						from: sideSubject(from),
+						to: sideSubject(to)
+					},
 					loc
 				)
 			}
@@ -3214,9 +3239,6 @@ interface CopyStart {
 	readonly start: TypedLiteral
 	readonly type: ScalarType
 }
-
-/** What a fold refused for its running value declares to fix it (KeyFault `foldAccumulator`). */
-type FoldBound = Extract<KeyFault, { readonly kind: "foldAccumulator" }>["bound"]
 
 /** A fold's accumulator an axis carries: the column, its fold and plane, and whether it is the step's before or after. */
 interface CarriedAccumulator {
@@ -3399,14 +3421,14 @@ class FamilyPlanner {
 				this.#keys,
 				member,
 				familyKeyColumns,
-				`the UNIQUE of ${member.name} that ${familyText(this.#shape())} numbers its members by`,
+				{ kind: "numbering", relation: member.name, family: familySubject(this.#shape()) },
 				this.#loc
 			),
 			judgedUnique(
 				this.#keys,
 				member,
 				successorKey,
-				`the UNIQUE of ${member.name} that holds each member of ${familyText(this.#shape())} the predecessor of at most one`,
+				{ kind: "successor", relation: member.name, family: familySubject(this.#shape()) },
 				this.#loc
 			),
 			...holding.natives,
@@ -3649,7 +3671,11 @@ class FamilyPlanner {
 					this.#keys,
 					this.#owner,
 					holding,
-					`the UNIQUE of ${this.#owner.name} that ${familyText(this.#shape())}'s members name an owner of a member by`,
+					{
+						kind: "holdingUnique",
+						relation: this.#owner.name,
+						family: familySubject(this.#shape())
+					},
 					this.#loc
 				)
 			],
@@ -3663,7 +3689,11 @@ class FamilyPlanner {
 				reverse: plannedReverse(
 					this.#keys,
 					keyed,
-					`the index of ${this.#member.name} over the group its members name an owner of a member of ${familyText(this.#shape())} by`,
+					{
+						kind: "holdingIndex",
+						relation: this.#member.name,
+						family: familySubject(this.#shape())
+					},
 					this.#loc
 				)
 			}
@@ -3777,8 +3807,8 @@ class FamilyPlanner {
 	 * The refusal of the fold `carried` is an accumulator of, where its axes' UNIQUE over `columns` fits but for that
 	 * accumulator, its other columns an entry that fits (`plannedEntry`), a numeric of no precision or a text whose bound passes what the entry leaves it: the author declares
 	 * the fold, never the UNIQUE grizzle keys its running values by, so the refusal names the fold, at the fold's own
-	 * statement whichever law planned the family first, the field it steps and the bound its fields declare (KeyFault
-	 * `foldAccumulator`): a numeric's precision, or a text's byte bound of at most the bytes a text holds beside the axes'
+	 * statement whichever law planned the family first, the field it steps and the bound its fields declare (FoldFault):
+	 * a numeric's precision, or a text's byte bound of at most the bytes a text holds beside the axes'
 	 * other columns (textRoomBeside), or its digests' carriage, in place of the UNIQUE's own. None where the entry fits,
 	 * or where columns overfill it without the accumulator, a text's header among them, or for an accumulator of any
 	 * other carrier, each the UNIQUE's own refusal (`judgeEntry`).
@@ -3803,9 +3833,10 @@ class FamilyPlanner {
 			return undefined
 		}
 		const { fold, plane } = carried
-		const bound = ((): FoldBound | undefined => {
+		const accumulator = plannedText(carried.column)
+		const fault = ((): FoldFault | undefined => {
 			if (datum?.family === "numeric") {
-				return { kind: "precision" }
+				return { kind: "precision", accumulator, bytes, limit: btreeMaxItemSize }
 			}
 			if (datum !== undefined && datum.family !== "text") {
 				return undefined
@@ -3814,33 +3845,39 @@ class FamilyPlanner {
 				rest.map((c) => c.datum),
 				rest.some((c) => c.nullable)
 			)
-			return !room.ok
-				? undefined
-				: {
-						kind: "byteBound",
-						largest: room.value,
-						running: {
-							before: plannedText(this.#planned(plane.before)),
-							after: plannedText(this.#planned(plane.after)),
-							end: plane.end.name
-						}
-					}
+			if (!room.ok) {
+				return undefined
+			}
+			const text = {
+				accumulator,
+				limit: btreeMaxItemSize,
+				largest: room.value,
+				running: {
+					before: plannedText(this.#planned(plane.before)),
+					after: plannedText(this.#planned(plane.after)),
+					end: plane.end.name
+				}
+			}
+			return datum === undefined
+				? { kind: "unboundedText", ...text }
+				: { kind: "boundedText", bytes, ...text }
 		})()
-		if (bound === undefined) {
+		if (fault === undefined) {
 			return undefined
 		}
-		const stepped = fold.step.kind === "value" ? fold.step.field.name : undefined
 		return {
+			kind: "fold",
 			at: this.#recognizer.foldLaw(familyKey(this.#family.id), carried.at).law.loc,
-			subject: `the ${fold.monoid} fold ${stepped === undefined ? "" : `of ${this.#member.name}.${stepped} `}into ${this.#owner.name}.${plane.end.name}`,
-			key: [stepped ?? plane.end.name],
-			fault: {
-				kind: "foldAccumulator",
-				accumulator: plannedText(carried.column),
-				bytes: datum === undefined ? undefined : bytes,
-				limit: btreeMaxItemSize,
-				bound
-			}
+			fold: {
+				monoid: fold.monoid,
+				step:
+					fold.step.kind === "value"
+						? { kind: "value", relation: this.#member.name, field: fold.step.field.name }
+						: { kind: "one" },
+				owner: this.#owner.name,
+				end: plane.end.name
+			},
+			fault
 		}
 	}
 
@@ -3966,12 +4003,19 @@ class FamilyPlanner {
 			judgeEntry(
 				this.#keys,
 				targetColumns,
-				`the UNIQUE of ${target.relation.name} the ${kind} axis of ${familyText(this.#shape())} references${carried
-					.map(
-						(c, i) =>
-							`${i === 0 ? ", which carries" : " and"} the ${c.side} accumulator ${plannedText(c.column)} of the ${c.fold.monoid} fold into ${this.#owner.name}.${c.plane.end.name}`
-					)
-					.join("")}`,
+				{
+					kind: "axisUnique",
+					relation: target.relation.name,
+					axis: kind,
+					family: familySubject(this.#shape()),
+					carried: carried.map((c) => ({
+						side: c.side,
+						accumulator: plannedText(c.column),
+						monoid: c.fold.monoid,
+						owner: this.#owner.name,
+						end: c.plane.end.name
+					}))
+				},
 				this.#loc
 			)
 		} else {
@@ -3994,7 +4038,12 @@ class FamilyPlanner {
 				reverse: plannedReverse(
 					this.#keys,
 					source.keyed,
-					`the index of ${source.relation.name} over the columns the ${kind} axis of ${familyText(this.#shape())} references its target's key from`,
+					{
+						kind: "axisIndex",
+						relation: source.relation.name,
+						axis: kind,
+						family: familySubject(this.#shape())
+					},
 					this.#loc
 				)
 			},

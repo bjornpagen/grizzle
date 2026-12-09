@@ -271,7 +271,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   through every query between them, and a negation that correlates the text with a column of its reader states the
   digest equal to that column's `Crypto.sha256`; only the digest the relation declares is carried, never one grizzle
   computes. A lookup that binds such a text and no digest of it, a relation that declares none, or a text a query's
-  head computes rather than copies, is `UnrepresentableKey` naming the field and the digest (`undigestedText`), unless
+  head computes rather than copies, is `UnrepresentableKey` naming the field (`undeclaredDigest`), and the digest its relation declares where the read's lineage loses it (`unreachedDigest`), unless
   its other equalities bind a key, which reads one row. A bounded text too wide for the entry
   beside the lookup's other columns is a filter beside the index, never a column of it, and a text it orders, ranges or
   matches a prefix by needs the byte bound. `keyTextBytes(fields)` is the most bytes a text holds as itself beside

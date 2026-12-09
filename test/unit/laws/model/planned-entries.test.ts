@@ -23,6 +23,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { KeyFault } from "#compiler/core/causes.ts"
+import type { KeyRefusal } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -144,7 +145,13 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 				}
 				const keys = refused(compiled, "UnrepresentableKey").reason.keys
 				assert.deepEqual(
-					Arr.map(keys, (k) => ({ key: k.key, fault: k.fault })),
+					Arr.map(
+						keys,
+						(k): { readonly key: ReadonlyArray<string>; readonly fault: KeyRefusal["fault"] } => ({
+							key: k.kind === "declaredKey" || k.kind === "lawIndex" ? k.key : [],
+							fault: k.fault
+						})
+					),
 					Arr.map(failing, (index) => ({
 						key: Arr.map(index.columns, (col) => col.name),
 						fault: index.fault

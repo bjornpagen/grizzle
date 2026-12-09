@@ -4,7 +4,7 @@
  * case draws one, a candidate key over the same fields:
  *
  * - a request that binds a text of no byte bound by equality, a seek's fixed prefix among them, is refused naming each
- *   such text (KeyFault `undigestedText`): no entry holds it and R declares no digest of it to seek by
+ *   such text (DigestFault `undeclaredDigest`): no entry holds it and R declares no digest of it to seek by
  *   (digest-seeks.test.ts holds the digest's seek);
  * - otherwise the request's created index holds every key as itself where its entry, in any order of its keys, fits
  *   BTMaxItemSize; else it leaves out the keys the request binds by equality, the widest first, until the rest fit, a
@@ -86,7 +86,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 					case "undigested": {
 						const keys = refused(installed, "UnrepresentableKey").reason.keys
 						unorderedEqual(
-							Arr.flatMap(keys, (k) => (k.fault.kind === "undigestedText" ? [k.fault.field] : [])),
+							Arr.flatMap(keys, (k) =>
+								k.fault.kind === "undeclaredDigest" ? [k.fault.field] : []
+							),
 							verdict.fields,
 							"each text of no bound the request binds by equality refused, with no digest to seek by"
 						)
@@ -210,9 +212,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 		kills: [
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original:
-					"\t\t\t\t\tsameContent(k.key, key.key) &&\n\t\t\t\t\tsameContent(k.fault, key.fault)\n",
-				replacement: "\t\t\t\t\tsameContent(k.key, key.key)\n",
+				original: "\t\tif (!this.#met.some((k) => sameContent(k, key))) {",
+				replacement:
+					"\t\tif (!this.#met.some((k) => sameContent({ ...k, fault: key.fault }, key))) {",
 				why: "A key is met once whatever its fault: a lookup of two texts of no bound, each undigested, is refused naming the first alone, and the second text's want of a digest goes unnamed."
 			},
 			{
@@ -243,8 +245,8 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 			},
 			{
 				file: "packages/engine/src/schema/representability.ts",
-				original: '\t\treturn ordered.length === 0\n\t\t\t? {\n\t\t\t\t\tkind: "btreeEntry",',
-				replacement: '\t\treturn ordered.length >= 0\n\t\t\t? {\n\t\t\t\t\tkind: "btreeEntry",',
+				original: '\t\treturn isNonEmpty(ordered)\n\t\t\t? { kind: "orderedColumns"',
+				replacement: '\t\treturn isNonEmpty(ordered) && false\n\t\t\t? { kind: "orderedColumns"',
 				why: "An index past the limit for the keys it reads in their order refused for its bytes alone, never naming the varlenas whose byte bound or precision is the law it breaks."
 			},
 			{

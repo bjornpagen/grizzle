@@ -150,7 +150,6 @@ import type {
 	SidePair,
 	SideScope
 } from "#compiler/schema/own.ts"
-import { indexMaxKeys } from "#compiler/schema/representability.ts"
 import {
 	btreeEntry,
 	type DatumBound,
@@ -2361,8 +2360,9 @@ export const fieldDatum = (field: LawField): DatumBound | undefined => {
 		: datumBound(field.desc)
 }
 
-/** Whether a UNIQUE over `fields`, in order, each NOT NULL, has a proved B-tree entry: at most INDEX_MAX_KEYS columns,
- * each of a bounded datum, the whole within BTMaxItemSize (laws/model/plan.ts plannedEntry). */
+/** Whether a UNIQUE over `fields`, in order, each NOT NULL, has a proved B-tree entry: each of a bounded datum, at most
+ * INDEX_MAX_KEYS columns, the whole within BTMaxItemSize (schema/representability.ts btreeEntry, laws/model/plan.ts
+ * plannedEntry). */
 const entryHolds = (fields: ReadonlyArray<LawField>): boolean => {
 	const entry: Array<EntryColumn> = []
 	for (const f of fields) {
@@ -2372,7 +2372,7 @@ const entryHolds = (fields: ReadonlyArray<LawField>): boolean => {
 		}
 		entry.push({ name: f.name, datum, nullable: false })
 	}
-	return fields.length <= indexMaxKeys && btreeEntry(entry).ok
+	return btreeEntry(entry).ok
 }
 
 /**

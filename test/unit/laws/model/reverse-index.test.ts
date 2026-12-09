@@ -129,8 +129,8 @@ export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunTha
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\tfor (let n = Math.min(bounded.length, indexMaxKeys); n > 0; n--) {",
-				replacement: "\tfor (let n = 1; n <= Math.min(bounded.length, indexMaxKeys); n++) {",
+				original: "\tfor (let n = bounded.length; n > 0; n--) {",
+				replacement: "\tfor (let n = 1; n <= bounded.length; n++) {",
 				why: "The B-tree over the shortest leading run that fits, its first column alone (laws/model/plan.ts btreeRun)."
 			}
 		]

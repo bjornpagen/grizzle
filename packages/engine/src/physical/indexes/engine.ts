@@ -11,8 +11,8 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
-import type { KeyFault } from "#compiler/core/causes.ts"
-import { CompileError } from "#compiler/core/errors.ts"
+import type { LookupFault } from "#compiler/core/causes.ts"
+import { CompileError, type RequestSubject } from "#compiler/core/errors.ts"
 import {
 	type EntryRole,
 	identifierOf,
@@ -89,18 +89,14 @@ import {
 	sameKey,
 	serves,
 	servingOf,
+	statedKeys,
 	statedOf,
 	together,
 	without
 } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
-import {
-	datumBound,
-	indexMaxKeys,
-	isFixedWidth,
-	pgDatumBound
-} from "#compiler/schema/representability.ts"
+import { datumBound, isFixedWidth, pgDatumBound } from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
 import {
 	columnKey,
@@ -118,6 +114,7 @@ import {
 	type KeyTerm,
 	keyTermText,
 	rangeSubtype,
+	recordedRows,
 	undigestedTexts
 } from "#compiler/sql/requests.ts"
 import { suffixKeyOf } from "#compiler/sql/suffix.ts"
@@ -315,7 +312,7 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 /**
  * Refuses each text of no byte bound a B-tree request binds by equality where it binds no digest of it (its target's
  * `digests`, physical/ddl/context.ts BuiltTarget) and its other equalities bind none of its relation's keys (`keyed`),
- * as UnrepresentableKey (KeyFault `undigestedText`), and whether it refused one: no B-tree entry holds the text, so its
+ * as UnrepresentableKey (DigestFault), and whether it refused one: no B-tree entry holds the text, so its
  * index could only filter it beside the columns it holds, every row those find read and compared, where the text's
  * digest, which the read binds wherever the rule states the text's equality (check/checker.ts RuleCheck
  * `#stateDigests`), is a 32-byte key its index holds, so the read seeks the rows of its digest and rechecks the text on
@@ -352,17 +349,45 @@ const refusedUndigested = (
 	if (!isNonEmpty(undigested)) {
 		return false
 	}
-	const fields = keys.map((k) => keyTermText(k.column))
+	const request = requestSubject(r)
 	for (const k of undigested) {
 		const field = keyTermText(k.column)
+		const digest = digests.get(field)
 		b.keys.refuse({
+			kind: "undigestedRequest",
 			at: SourceLoc(label, []),
-			subject: `${requestLabel(r)} (${r.role === "lawMaintenance" ? justificationText(r.justification) : "the workload's access"})`,
-			key: fields,
-			fault: { kind: "undigestedText", field, digest: digests.get(field) }
+			request,
+			fault:
+				digest === undefined
+					? { kind: "undeclaredDigest", field }
+					: { kind: "unreachedDigest", field, digest }
 		})
 	}
 	return true
+}
+
+/** A request as a refusal names it: its role, relation, stated columns and use, an access request's rows and a law's
+ * justification (core/errors.ts RequestSubject). */
+const requestSubject = (r: IndexRequest): RequestSubject => {
+	const columns = statedKeys(r).map((k) => keyTermText(k.column))
+	switch (r.role) {
+		case "access":
+			return {
+				role: "access",
+				relation: r.relation,
+				columns,
+				rows: recordedRows(r.rows),
+				use: r.use
+			}
+		case "lawMaintenance":
+			return {
+				role: "lawMaintenance",
+				relation: r.relation,
+				columns,
+				use: r.use,
+				justification: r.justification
+			}
+	}
 }
 
 /** A request as the engine plans it: as coverage reads it, and the table an index created for it is built on. */
@@ -1298,22 +1323,20 @@ const createIndex = (
 		planned.columns
 	)
 	/** The index refused for `fault`, its keys the proposed ones. */
-	const unrepresentable = (fault: KeyFault): NonEmptyReadonlyArray<IndexKey> => {
-		const fields = proposed.map((k) => keyTermText(k.column))
+	const unrepresentable = (fault: LookupFault): NonEmptyReadonlyArray<IndexKey> => {
 		b.keys.refuse({
+			kind: "createdIndex",
 			at: SourceLoc(label, []),
-			subject: `${request.role} index (${fields.join(", ")}) of ${request.relation}`,
-			key: fields,
+			role: request.role,
+			relation: request.relation,
+			key: proposed.map((k) => keyTermText(k.column)),
 			fault
 		})
 		return proposed
 	}
-	/** The index's keys: those of its proposed keys its access method's entry holds (`fittingKeys`), each equality it
-	 * leaves out a filter beside it. */
+	/** The index's keys: those of its proposed keys its access method's entry holds (`fittingKeys`), at most
+	 * INDEX_MAX_KEYS of them, each equality it leaves out a filter beside it. */
 	const heldKeys = (): NonEmptyReadonlyArray<IndexKey> => {
-		if (proposed.length > indexMaxKeys) {
-			return unrepresentable({ kind: "columns", limit: indexMaxKeys })
-		}
 		const entry = fittingKeys(method, planned.relation, proposed, roleOf)
 		return entry.ok
 			? mapNonEmpty(entry.value, (at) => defined(proposed[at], "a held key"))

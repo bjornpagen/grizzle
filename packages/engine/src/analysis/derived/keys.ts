@@ -1,6 +1,6 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { KeyFault } from "#compiler/core/causes.ts"
+import type { InheritedKeyFault } from "#compiler/core/causes.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { DeclaredKey } from "#compiler/ir/rel.ts"
@@ -46,7 +46,7 @@ interface KeyColumn {
  */
 export const derivedKeyLayout = (
 	key: NonEmptyReadonlyArray<KeyColumn>
-): Result.Result<DerivedKeyLayout, KeyFault> =>
+): Result.Result<DerivedKeyLayout, InheritedKeyFault> =>
 	Result.map(
 		btreeKeyLayout(key.map((c) => ({ field: c.name, desc: c.desc }))),
 		(layout): DerivedKeyLayout => ({

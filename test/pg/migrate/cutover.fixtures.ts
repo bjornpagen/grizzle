@@ -1549,9 +1549,10 @@ const pastLimit = (h: History, before: Model, p: Params["re-key a relation past 
 			reason._tag === "UnrepresentableKey" &&
 				Arr.some(
 					reason.keys,
-					({ key }) =>
-						(key.includes("ka") && key.includes("kb")) ||
-						(key.includes(`p${p.rel}a`) && key.includes(`p${p.rel}b`))
+					(k) =>
+						(k.kind === "declaredKey" || k.kind === "lawIndex") &&
+						((k.key.includes("ka") && k.key.includes("kb")) ||
+							(k.key.includes(`p${p.rel}a`) && k.key.includes(`p${p.rel}b`)))
 				),
 			`a re-key of ${relName(p.rel)} past the limit is refused otherwise: ${refusal.message}`
 		)

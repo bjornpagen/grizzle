@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, type FiniteSpace, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import type { KeyFault } from "#compiler/core/causes.ts"
+import type { KeyRefusal } from "#compiler/core/errors.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -107,10 +107,43 @@ export const keysCaseSpace: FiniteSpace<KeysCase> = finite((source) => ({
 const free = str.regex("^.*$", "su")
 const textOf = (u: DrawnUnit) => (u.unrepresentable ? free : str.bytes(16, free))
 
+/**
+ * A refused key's subject, what it names of the key or index beside its fault: a declared key's relation and fields, a
+ * planned index's subject, a fold's, a created index's role, relation and fields, a set's UNIQUE's relation and fields.
+ */
+export type KeySubject =
+	| Pick<Extract<KeyRefusal, { readonly kind: "declaredKey" }>, "kind" | "relation" | "key">
+	| Pick<Extract<KeyRefusal, { readonly kind: "lawIndex" }>, "kind" | "index">
+	| Pick<Extract<KeyRefusal, { readonly kind: "fold" }>, "kind" | "fold">
+	| Pick<
+			Extract<KeyRefusal, { readonly kind: "createdIndex" }>,
+			"kind" | "role" | "relation" | "key"
+	  >
+	| Pick<Extract<KeyRefusal, { readonly kind: "setUnique" }>, "kind" | "relation" | "key">
+	| Pick<Extract<KeyRefusal, { readonly kind: "textBeside" | "undigestedRequest" }>, "kind">
+
+/** A refused key's subject (KeySubject). */
+export const subjectOf = (k: KeyRefusal): KeySubject => {
+	switch (k.kind) {
+		case "declaredKey":
+		case "setUnique":
+			return { kind: k.kind, relation: k.relation, key: k.key }
+		case "lawIndex":
+			return { kind: k.kind, index: k.index }
+		case "fold":
+			return { kind: k.kind, fold: k.fold }
+		case "createdIndex":
+			return { kind: k.kind, role: k.role, relation: k.relation, key: k.key }
+		case "textBeside":
+		case "undigestedRequest":
+			return { kind: k.kind }
+	}
+}
+
 /** A refused key as the model states it: its subject and its fault's kind. */
 interface ModelKey {
-	readonly subject: string
-	readonly fault: KeyFault["kind"]
+	readonly subject: KeySubject
+	readonly fault: KeyRefusal["fault"]["kind"]
 	readonly stage: Stage
 }
 
@@ -120,29 +153,64 @@ const refusalOf = (u: DrawnUnit): ModelKey => {
 	const stage = stageOf[u.kind]
 	switch (u.kind) {
 		case "declared":
-			return { subject: `key (t) of D${n}`, fault: "unboundedText", stage }
+			return {
+				subject: { kind: "declaredKey", relation: `D${n}`, key: ["t"] },
+				fault: "unboundedText",
+				stage
+			}
 		case "projected":
-			return { subject: `key selected P${n}(t)`, fault: "unboundedText", stage }
+			return {
+				subject: {
+					kind: "lawIndex",
+					index: { kind: "key", side: { relation: `P${n}`, rows: "selected", terms: ["t"] } }
+				},
+				fault: "unboundedText",
+				stage
+			}
 		case "target":
 			return {
-				subject: `the UNIQUE of B${n} the containment of A${n}(k, t) in B${n}(k, t) references`,
+				subject: {
+					kind: "lawIndex",
+					index: {
+						kind: "containmentUnique",
+						relation: `B${n}`,
+						from: { relation: `A${n}`, rows: "every", terms: ["k", "t"] },
+						to: { relation: `B${n}`, rows: "every", terms: ["k", "t"] }
+					}
+				},
 				fault: "unboundedText",
 				stage
 			}
 		case "fold":
 			return {
-				subject: `the concat fold of Line${n}.piece into Doc${n}.text`,
-				fault: "foldAccumulator",
+				subject: {
+					kind: "fold",
+					fold: {
+						monoid: "concat",
+						step: { kind: "value", relation: `Line${n}`, field: "piece" },
+						owner: `Doc${n}`,
+						end: "text"
+					}
+				},
+				fault: "unboundedText",
 				stage
 			}
 		case "set":
 			return {
-				subject: `the UNIQUE (order, at, ${itemSuccessor}, after) of Item${n}, over a set its roster's codes size`,
+				subject: {
+					kind: "setUnique",
+					relation: `Item${n}`,
+					key: ["order", "at", itemSuccessor, "after"]
+				},
 				fault: "btreeEntry",
 				stage
 			}
 		case "lookup":
-			return { subject: `access index (t) of R${n}`, fault: "unboundedText", stage }
+			return {
+				subject: { kind: "createdIndex", role: "access", relation: `R${n}`, key: ["t"] },
+				fault: "unboundedText",
+				stage
+			}
 	}
 }
 

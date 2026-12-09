@@ -22,8 +22,15 @@ import {
 	headingMismatchText,
 	type InstantRule,
 	instantRuleText,
-	type KeyFault,
+	type BtreeFault,
+	type DeclaredKeyFault,
+	type DigestFault,
+	type FoldFault,
+	foldFaultText,
 	keyFaultText,
+	type LawIndexFault,
+	type LookupFault,
+	type TextBesideFault,
 	type LoginRule,
 	loginRuleText,
 	type DraftRefusal,
@@ -517,25 +524,260 @@ const duplicateText = (duplicate: Duplicate): string => {
 }
 
 /**
- * A key or index, `subject`, over `key`, with no representable index entry, for `fault`, where the compile met it, `at`:
- * one of the keys an UnrepresentableKey refusal names. Each check that judges an index entry records one where the entry
- * does not fit (core/canonical.ts KeyLedger): ownership's of a declared key (schema/own.ts ownKey), the law model's of
- * an index it plans (laws/model/plan.ts), the index engine's of an index it creates (physical/indexes/engine.ts
- * createIndex), and the installation's of a UNIQUE over a set its codes size (physical/ddl/tables.ts setUniqueBound).
+ * A side of a law as a key refusal names it: its relation, the rows it reads, `every` row or those its selection
+ * `selected`, and its terms, a field by its name and pred of one as `pred(field)`.
  */
-export interface KeyRefusal {
-	readonly at: SourceLoc
-	readonly subject: string
-	readonly key: ReadonlyArray<string>
-	readonly fault: KeyFault
+export interface SideSubject {
+	readonly relation: string
+	readonly rows: "every" | "selected"
+	readonly terms: NonEmptyReadonlyArray<string>
 }
+
+/** A family as a key refusal names it: a tree by its member, a family by its order and its slots, fin(owner, count). */
+export type FamilySubject =
+	| { readonly kind: "tree"; readonly member: string }
+	| { readonly kind: "family"; readonly order: "ordered" | "counted"; readonly id: FamilyName }
+
+/**
+ * A fold's accumulator a family axis carries, as its UNIQUE's refusal names it: the step's `before` or `after` value,
+ * the column that holds it, and its fold, by its monoid and the owner field it ends in.
+ */
+export interface CarriedSubject {
+	readonly side: "before" | "after"
+	readonly accumulator: string
+	readonly monoid: string
+	readonly owner: string
+	readonly end: string
+}
+
+/**
+ * An index the law model plans (laws/model/plan.ts), by what it serves, `relation` the relation it is on:
+ * - `key`: the UNIQUE or WITHOUT OVERLAPS of a key over a side, a stored derived relation's or a selection's;
+ * - `containmentUnique`: the UNIQUE of the target of the containment of `from` in `to` the containment references;
+ * - `containmentIndex`: the index over the columns that containment references from;
+ * - `coverageIndex`: the GiST index over the columns the coverage of `from` in `to` references from;
+ * - `numbering`: the UNIQUE a family numbers its members by;
+ * - `successor`: the UNIQUE that holds each member of a family the predecessor of at most one;
+ * - `holdingUnique`: the UNIQUE of the owner a family's members name an owner of a member by;
+ * - `holdingIndex`: the index over the group a family's members name an owner of a member by;
+ * - `axisUnique`: the UNIQUE of an axis's target, `axis` the family's axis, with the accumulators it carries;
+ * - `axisIndex`: the index over the columns the axis references its target's key from.
+ */
+export type LawIndexSubject =
+	| { readonly kind: "key"; readonly side: SideSubject }
+	| {
+			readonly kind: "containmentUnique" | "containmentIndex" | "coverageIndex"
+			readonly relation: string
+			readonly from: SideSubject
+			readonly to: SideSubject
+	  }
+	| {
+			readonly kind: "numbering" | "successor" | "holdingUnique" | "holdingIndex"
+			readonly relation: string
+			readonly family: FamilySubject
+	  }
+	| {
+			readonly kind: "axisUnique"
+			readonly relation: string
+			readonly axis: string
+			readonly family: FamilySubject
+			readonly carried: ReadonlyArray<CarriedSubject>
+	  }
+	| {
+			readonly kind: "axisIndex"
+			readonly relation: string
+			readonly axis: string
+			readonly family: FamilySubject
+	  }
+
+/**
+ * A fold whose running value a refusal names: its monoid, its step, one per member or a member's `field` of
+ * `relation`, and the owner field it ends in.
+ */
+export interface FoldSubject {
+	readonly monoid: string
+	readonly step:
+		| { readonly kind: "one" }
+		| { readonly kind: "value"; readonly relation: string; readonly field: string }
+	readonly owner: string
+	readonly end: string
+}
+
+/**
+ * An index request the index engine refused before it planned an index (physical/indexes/engine.ts
+ * refusedUndigested): a workload's access request, over the rows of `rows`, for its use; or a law's maintenance
+ * request, for its use and why it is asked, a rule's law or a stored derived relation's enforcement.
+ */
+export type RequestSubject =
+	| {
+			readonly role: "access"
+			readonly relation: string
+			readonly columns: ReadonlyArray<string>
+			readonly rows:
+				| { readonly kind: "every" }
+				| { readonly kind: "partial"; readonly predicate: string }
+			readonly use: string
+	  }
+	| {
+			readonly role: "lawMaintenance"
+			readonly relation: string
+			readonly columns: ReadonlyArray<string>
+			readonly use: string
+			readonly justification:
+				| { readonly kind: "law"; readonly law: LawId }
+				| { readonly kind: "enforcement"; readonly of: string }
+	  }
+
+/**
+ * A key or index with no representable index entry, where the compile met it, `at`: one of the keys an
+ * UnrepresentableKey refusal names, each arm a producer's subject beside the faults that producer meets. Each check
+ * that judges an index entry records one where the entry does not fit (core/canonical.ts KeyLedger):
+ * - `declaredKey`: ownership's of a declared key of `relation` over `key` (schema/own.ts ownKey);
+ * - `textBeside`: keyTextBytes's of a text beside its fields, `key` (public/text.ts);
+ * - `lawIndex`: the law model's of an index it plans, `index`, over `key` (laws/model/plan.ts);
+ * - `fold`: the law model's of a fold whose running value rides its family's axes (laws/model/plan.ts);
+ * - `createdIndex`: the index engine's of an index it creates for a request of `role` on `relation` over `key`
+ *   (physical/indexes/engine.ts createIndex);
+ * - `undigestedRequest`: the index engine's of a request that binds a text of no byte bound by equality and no digest
+ *   of it (physical/indexes/engine.ts refusedUndigested);
+ * - `setUnique`: the installation's of a UNIQUE of `relation` over `key`, over a set its roster's codes size
+ *   (physical/ddl/tables.ts setUniqueBound).
+ */
+export type KeyRefusal =
+	| {
+			readonly kind: "declaredKey"
+			readonly at: SourceLoc
+			readonly relation: string
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly fault: DeclaredKeyFault
+	  }
+	| {
+			readonly kind: "textBeside"
+			readonly at: SourceLoc
+			readonly key: ReadonlyArray<string>
+			readonly fault: TextBesideFault
+	  }
+	| {
+			readonly kind: "lawIndex"
+			readonly at: SourceLoc
+			readonly index: LawIndexSubject
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly fault: LawIndexFault
+	  }
+	| {
+			readonly kind: "fold"
+			readonly at: SourceLoc
+			readonly fold: FoldSubject
+			readonly fault: FoldFault
+	  }
+	| {
+			readonly kind: "createdIndex"
+			readonly at: SourceLoc
+			readonly role: "access" | "lawMaintenance"
+			readonly relation: string
+			readonly key: ReadonlyArray<string>
+			readonly fault: LookupFault
+	  }
+	| {
+			readonly kind: "undigestedRequest"
+			readonly at: SourceLoc
+			readonly request: RequestSubject
+			readonly fault: DigestFault
+	  }
+	| {
+			readonly kind: "setUnique"
+			readonly at: SourceLoc
+			readonly relation: string
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly fault: BtreeFault
+	  }
 
 /** The refusal naming every key of `keys`, in the order the compile met them. */
 export const unrepresentableKeys = (keys: NonEmptyReadonlyArray<KeyRefusal>): CompileError =>
 	new CompileError({ _tag: "UnrepresentableKey", keys })
 
-/** A key's sentence after its location. */
-const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, key.key, key.fault)
+/** A side's words: its relation, `selected` where its selection selects, and its terms. */
+export const sideSubjectText = (side: SideSubject): string =>
+	`${side.rows === "selected" ? "selected " : ""}${side.relation}(${side.terms.join(", ")})`
+
+/** A family's words: the tree of its member, or the family of its order and slots, fin(owner, count). */
+export const familySubjectText = (family: FamilySubject): string =>
+	family.kind === "tree"
+		? `the tree of ${family.member}`
+		: `the ${family.order} family fin(${family.id.owner}, ${family.id.count})`
+
+/** The accumulators an axis's UNIQUE carries, as the tail of its name: none where it carries none. */
+const carriedText = (carried: ReadonlyArray<CarriedSubject>): string =>
+	carried
+		.map(
+			(c, i) =>
+				`${i === 0 ? ", which carries" : " and"} the ${c.side} accumulator ${c.accumulator} of the ${c.monoid} fold into ${c.owner}.${c.end}`
+		)
+		.join("")
+
+/** A planned index's name in a refusal. */
+export const lawIndexSubjectText = (index: LawIndexSubject): string => {
+	switch (index.kind) {
+		case "key":
+			return `key ${sideSubjectText(index.side)}`
+		case "containmentUnique":
+			return `the UNIQUE of ${index.relation} the containment of ${sideSubjectText(index.from)} in ${sideSubjectText(index.to)} references`
+		case "containmentIndex":
+			return `the index of ${index.relation} over the columns the containment of ${sideSubjectText(index.from)} in ${sideSubjectText(index.to)} references from`
+		case "coverageIndex":
+			return `the index of ${index.relation} over the columns the coverage of ${sideSubjectText(index.from)} in ${sideSubjectText(index.to)} references from`
+		case "numbering":
+			return `the UNIQUE of ${index.relation} that ${familySubjectText(index.family)} numbers its members by`
+		case "successor":
+			return `the UNIQUE of ${index.relation} that holds each member of ${familySubjectText(index.family)} the predecessor of at most one`
+		case "holdingUnique":
+			return `the UNIQUE of ${index.relation} that ${familySubjectText(index.family)}'s members name an owner of a member by`
+		case "holdingIndex":
+			return `the index of ${index.relation} over the group its members name an owner of a member of ${familySubjectText(index.family)} by`
+		case "axisUnique":
+			return `the UNIQUE of ${index.relation} the ${index.axis} axis of ${familySubjectText(index.family)} references${carriedText(index.carried)}`
+		case "axisIndex":
+			return `the index of ${index.relation} over the columns the ${index.axis} axis of ${familySubjectText(index.family)} references its target's key from`
+	}
+}
+
+/** A fold's name in a refusal: its monoid, the member field it steps, where it steps one, and the end it folds into. */
+const foldSubjectText = (fold: FoldSubject): string =>
+	`the ${fold.monoid} fold ${fold.step.kind === "value" ? `of ${fold.step.relation}.${fold.step.field} ` : ""}into ${fold.owner}.${fold.end}`
+
+/** A refused request's name: its role, relation, columns, rows and use, and why it is asked. */
+const requestSubjectText = (r: RequestSubject): string => {
+	const head = `${r.role} index request on ${r.relation}(${r.columns.join(", ")})`
+	switch (r.role) {
+		case "access":
+			return `${head}${r.rows.kind === "partial" ? ` where ${r.rows.predicate}` : ""} for ${r.use} (the workload's access)`
+		case "lawMaintenance":
+			return `${head} for ${r.use} (${r.justification.kind === "law" ? `law ${r.justification.law}` : `enforcement derived relation ${r.justification.of}`})`
+	}
+}
+
+/** A key's sentence after its location: its subject's name, then its fault's text. */
+const keyRefusalText = (key: KeyRefusal): string => {
+	switch (key.kind) {
+		case "declaredKey":
+			return keyFaultText(`key (${key.key.join(", ")}) of ${key.relation}`, key.fault)
+		case "textBeside":
+			return keyFaultText("a key of a text beside the fields", key.fault)
+		case "lawIndex":
+			return keyFaultText(lawIndexSubjectText(key.index), key.fault)
+		case "fold":
+			return foldFaultText(foldSubjectText(key.fold), key.fault)
+		case "createdIndex":
+			return keyFaultText(`${key.role} index (${key.key.join(", ")}) of ${key.relation}`, key.fault)
+		case "undigestedRequest":
+			return keyFaultText(requestSubjectText(key.request), key.fault)
+		case "setUnique":
+			return keyFaultText(
+				`the UNIQUE (${key.key.join(", ")}) of ${key.relation}, over a set its roster's codes size`,
+				key.fault
+			)
+	}
+}
 
 /**
  * The rule a law of a level breaks where it reaches a relation of a level below it (LevelRefused), each with its fix:

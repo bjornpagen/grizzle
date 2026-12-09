@@ -1682,7 +1682,7 @@ interface Members {
 /**
  * Whether grizzle's refusal `e` of a case's installation is UnrepresentableKey of entries no B-tree holds, as
  * docs/limits.md "Keys and indexes" states it of a read: every key it names a text of no byte bound (unboundedText, or
- * undigestedText where the read binds it by equality and the schema declares no digest of it, which no generated
+ * undeclaredDigest where the read binds it by equality and the schema declares no digest of it, which no generated
  * schema does) or an entry past BTMaxItemSize.
  */
 const unrepresentable = (e: unknown): boolean =>
@@ -1692,7 +1692,7 @@ const unrepresentable = (e: unknown): boolean =>
 		e.reason.keys,
 		(k) =>
 			k.fault.kind === "unboundedText" ||
-			(k.fault.kind === "undigestedText" && k.fault.digest === undefined) ||
+			k.fault.kind === "undeclaredDigest" ||
 			k.fault.kind === "orderedColumns" ||
 			k.fault.kind === "btreeEntry"
 	)

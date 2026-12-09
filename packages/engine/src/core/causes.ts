@@ -151,86 +151,196 @@ export type RecursionRefusal =
 			readonly max: bigint
 	  }
 
+/** More columns, `count`, than PostgreSQL admits in one index, `limit` (INDEX_MAX_KEYS). */
+export interface ColumnsFault {
+	readonly kind: "columns"
+	readonly count: number
+	readonly limit: number
+}
+
+/** A text field, `field`, whose pattern proves no byte bound, the one datum with no bound. */
+export interface UnboundedTextFault {
+	readonly kind: "unboundedText"
+	readonly field: string
+}
+
+/** A bytes field, `field`, which is stored only, with no equality. */
+export interface StorageOnlyFault {
+	readonly kind: "storageOnly"
+	readonly field: string
+}
+
 /**
- * Why a key has no representable index entry: a declared key's (schema/representability.ts keyLayout) or a derived
- * relation's inherited key's (analysis/derived/keys.ts derivedKeyLayout).
- *
- * - `columns`: more fields than PostgreSQL admits in one index, `limit` (INDEX_MAX_KEYS).
- * - `unboundedText`: a text field whose pattern proves no byte bound, the one datum with no bound.
- * - `undigestedText`: a lookup that binds such a text, `field`, by equality and binds no digest of it, so its index
- *   could only filter the text beside the columns it holds, reading every row they find (physical/indexes/engine.ts
- *   refusedUndigested): `digest` is the digest field the text's relation declares of it, none where it declares none.
- * - `storageOnly`: a bytes field, which is stored only, with no equality.
- * - `exactValue`: an exact field of any size, `type` (ir/desc.ts FieldDesc exact), numeric of no typmod at numeric's
- *   own limit, whose widest value no index entry holds: its fix is `precision`, the types of a declared precision that
- *   hold its values (schema/representability.ts exactKeyFault).
- * - `btreeEntry`: an entry that can reach `bytes` in some order of its columns, above the B-tree limit `limit`
- *   (BTMaxItemSize, schema/representability.ts btreeEntryBytes), and the bytes each of its columns' datums is counted at,
- *   in index order: a text's is the byte bound its pattern and domain prove.
- * - `orderedColumns`: a lookup's entry that can reach `bytes`, above the B-tree limit `limit`, past every equality it
- *   leaves out as a filter, for the varlenas it reads in their order or matches a prefix of, which only an index holding
- *   them serves and a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at.
- * - `ranges`: more than one range field, which no native lowering serves.
- * - `gistEntry`: a range key's GiST entry that can reach `bytes`, above the limit `limit` of a GiST entry, a quarter of a
- *   GiST page (schema/representability.ts gistMaxItemSize).
- * - `gistOperatorClass`: a range key's scalar field with no btree_gist operator class.
- * - `rangeAlone`: a primary key that is the range `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field
- *   beside its range, so only a candidate key can be that range alone.
- * - `foldAccumulator`: a fold whose running value, its `accumulator`, rides its family's axes as itself, where its
- *   widest value, a numeric of no precision or a text of no byte bound that fits, could carry the entry past the
- *   B-tree limit `limit` (`bytes`, none for a text of no bound): the fold is the author's declaration, so its fix is the
- *   `bound` the folded fields declare, a numeric's precision, or a text's byte bound of at most `largest`, the most
- *   bytes a text holds as itself beside the axes' other columns; or, for a text, its running values carried by their
- *   SHA-256 digests, generated fields over the fields `running` names, in their places in the fold (ir/family.ts
- *   FoldCarrier).
+ * An exact field of any size, `type` (ir/desc.ts FieldDesc exact), numeric of no typmod at numeric's own limit, whose
+ * widest value no index entry holds: its fix is `precision`, the types of a declared precision that hold its values
+ * (schema/representability.ts exactKeyFault).
+ */
+export interface ExactValueFault {
+	readonly kind: "exactValue"
+	readonly field: string
+	readonly type: string
+	readonly precision: string
+}
+
+/**
+ * An entry that can reach `bytes` in some order of its columns, above the B-tree limit `limit` (BTMaxItemSize,
+ * schema/representability.ts btreeEntryBytes), and the bytes each of its columns' datums is counted at, in index order:
+ * a text's is the byte bound its pattern and domain prove.
+ */
+export interface BtreeEntryFault {
+	readonly kind: "btreeEntry"
+	readonly bytes: number
+	readonly limit: number
+	readonly datums: ReadonlyArray<{ readonly field: string; readonly bytes: number }>
+}
+
+/** More than one range field, `fields`, which no native lowering serves. */
+export interface RangesFault {
+	readonly kind: "ranges"
+	readonly fields: Names
+}
+
+/**
+ * A GiST entry that can reach `bytes`, above the limit `limit` of a GiST entry, a quarter of a GiST page
+ * (schema/representability.ts gistMaxItemSize).
+ */
+export interface GistEntryFault {
+	readonly kind: "gistEntry"
+	readonly bytes: number
+	readonly limit: number
+}
+
+/** A GiST entry's scalar field, `field`, of a family no GiST operator class serves. */
+export interface GistOperatorClassFault {
+	readonly kind: "gistOperatorClass"
+	readonly field: string
+}
+
+/**
+ * A primary key that is the range `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field beside its range,
+ * so only a candidate key can be that range alone.
+ */
+export interface RangeAloneFault {
+	readonly kind: "rangeAlone"
+	readonly field: string
+}
+
+/**
+ * A lookup's B-tree entry that can reach `bytes`, above the B-tree limit `limit`, past every equality it leaves out as
+ * a filter, for the columns it reads in their order or matches a prefix of, which only an index holding them serves and
+ * a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at
+ * (schema/representability.ts sizedBy).
+ */
+export interface OrderedColumnsFault {
+	readonly kind: "orderedColumns"
+	readonly bytes: number
+	readonly limit: number
+	readonly columns: NonEmptyReadonlyArray<{
+		readonly field: string
+		readonly role: Exclude<EntryRole, "equality">
+		readonly bytes: number
+	}>
+}
+
+/** Why a B-tree entry over bounded datums is none (schema/representability.ts btreeEntry). */
+export type BtreeFault = ColumnsFault | BtreeEntryFault
+
+/** Why a GiST entry over bounded datums is none (schema/representability.ts gistEntry). */
+export type GistFault = ColumnsFault | GistOperatorClassFault | GistEntryFault
+
+/**
+ * Why a key over fields has no representable index entry (schema/representability.ts keyLayout): its datums, then its
+ * B-tree's and, for a range key, its GiST entry's faults.
  */
 export type KeyFault =
-	| { readonly kind: "columns"; readonly limit: number }
-	| { readonly kind: "unboundedText"; readonly field: string }
-	| { readonly kind: "undigestedText"; readonly field: string; readonly digest: string | undefined }
-	| { readonly kind: "storageOnly"; readonly field: string }
+	| BtreeFault
+	| GistFault
+	| UnboundedTextFault
+	| StorageOnlyFault
+	| ExactValueFault
+	| RangesFault
+
+/** Why a declared key has no representable index entry (schema/own.ts ownKey): a key's, or a primary key's range alone. */
+export type DeclaredKeyFault = KeyFault | RangeAloneFault
+
+/**
+ * Why a derived relation's inherited key has no unique index entry (analysis/derived/keys.ts derivedKeyLayout): a
+ * B-tree's alone, its range fields ordered datums of it (schema/representability.ts btreeKeyLayout).
+ */
+export type InheritedKeyFault = Exclude<
+	KeyFault,
+	RangesFault | GistOperatorClassFault | GistEntryFault
+>
+
+/**
+ * Why an index the law model plans has no representable entry (laws/model/plan.ts): a key's, but a bytes field's,
+ * which no law column is.
+ */
+export type LawIndexFault = Exclude<KeyFault, StorageOnlyFault>
+
+/**
+ * Why no byte of a text fits beside fields (schema/representability.ts textBytesBeside): a key's, but an exact field's,
+ * which a text beside it sizes as a numeric's datum, and two ranges', which a key beside the text never holds.
+ */
+export type TextBesideFault = Exclude<KeyFault, ExactValueFault | RangesFault>
+
+/**
+ * Why a lookup's index holds none of its columns (schema/representability.ts lookupEntry): its B-tree's or its GiST
+ * entry's, a column of no bound it reads in its order, matches a prefix of or ranges, or B-tree columns it so reads that
+ * overfill the entry (`orderedColumns`).
+ */
+export type LookupFault = BtreeFault | GistFault | UnboundedTextFault | OrderedColumnsFault
+
+/**
+ * Why a lookup that binds a text of no byte bound, `field`, by equality, binding no digest of it, has no index that
+ * finds its rows (physical/indexes/engine.ts refusedUndigested), the index only filtering the text beside the columns
+ * it holds, reading every row they find:
+ * - `undeclaredDigest`: the text's relation declares no digest of it;
+ * - `unreachedDigest`: it declares `digest`, which the read's lineage does not carry to the text it binds.
+ */
+export type DigestFault =
+	| { readonly kind: "undeclaredDigest"; readonly field: string }
+	| { readonly kind: "unreachedDigest"; readonly field: string; readonly digest: string }
+
+/** A fold's running values, the before and after of its step and its end, by the fields that hold them. */
+export interface RunningFields {
+	readonly before: string
+	readonly after: string
+	readonly end: string
+}
+
+/**
+ * Why a fold's running value, its `accumulator`, cannot ride its family's axes as itself, the axis's UNIQUE passing the
+ * B-tree limit `limit` (laws/model/plan.ts FamilyPlanner #unboundedFold): the fold is the author's declaration, so the
+ * fault names the bound its folded fields declare (ir/family.ts FoldCarrier):
+ * - `precision`: a numeric of no precision, its widest value `bytes` with the axes' other columns; its fix a precision;
+ * - `boundedText`: a text whose byte bound passes what the entry leaves it, its widest value `bytes` with the axes'
+ *   other columns;
+ * - `unboundedText`: a text of no byte bound;
+ * a text's fix a byte bound of at most `largest`, the most bytes a text holds as itself beside the axes' other columns,
+ * or its running values carried by their SHA-256 digests, generated fields over the fields `running` names.
+ */
+export type FoldFault =
 	| {
-			readonly kind: "exactValue"
-			readonly field: string
-			readonly type: string
-			readonly precision: string
-	  }
-	| {
-			readonly kind: "btreeEntry"
-			readonly bytes: number
-			readonly limit: number
-			readonly datums: ReadonlyArray<{ readonly field: string; readonly bytes: number }>
-	  }
-	| {
-			readonly kind: "orderedColumns"
-			readonly bytes: number
-			readonly limit: number
-			readonly columns: ReadonlyArray<{
-				readonly field: string
-				readonly role: Exclude<EntryRole, "equality">
-				readonly bytes: number
-			}>
-	  }
-	| { readonly kind: "ranges"; readonly fields: Names }
-	| { readonly kind: "gistEntry"; readonly bytes: number; readonly limit: number }
-	| { readonly kind: "gistOperatorClass"; readonly field: string }
-	| { readonly kind: "rangeAlone"; readonly field: string }
-	| {
-			readonly kind: "foldAccumulator"
+			readonly kind: "precision"
 			readonly accumulator: string
-			readonly bytes: number | undefined
+			readonly bytes: number
 			readonly limit: number
-			readonly bound:
-				| { readonly kind: "precision" }
-				| {
-						readonly kind: "byteBound"
-						readonly largest: number
-						readonly running: {
-							readonly before: string
-							readonly after: string
-							readonly end: string
-						}
-				  }
+	  }
+	| {
+			readonly kind: "boundedText"
+			readonly accumulator: string
+			readonly bytes: number
+			readonly limit: number
+			readonly largest: number
+			readonly running: RunningFields
+	  }
+	| {
+			readonly kind: "unboundedText"
+			readonly accumulator: string
+			readonly limit: number
+			readonly largest: number
+			readonly running: RunningFields
 	  }
 
 /**
@@ -587,19 +697,19 @@ export type DerivedRefusal =
 			readonly kind: "inheritedKey"
 			readonly relation: string
 			readonly key: Names
-			readonly fault: KeyFault
+			readonly fault: InheritedKeyFault
 	  }
 	| {
 			readonly kind: "wholeHeading"
 			readonly relation: string
 			readonly key: Names
-			readonly fault: KeyFault
+			readonly fault: InheritedKeyFault
 	  }
 	| {
 			readonly kind: "oneFact"
 			readonly relation: string
 			readonly fields: readonly [string, ...Array<string>]
-			readonly fault: KeyFault
+			readonly fault: InheritedKeyFault
 	  }
 
 /** Why a query entry listed in a role's `write` is not writable (schema/entry.ts writableEntry). */
@@ -760,35 +870,46 @@ export const recursionRefusalText = (cause: RecursionRefusal): string => {
 const keyFix =
 	"declare a byte bound (str.bytes(n)) or a precision, or key by an explicit digest field you declare (e.g. a generated Crypto.sha256(x))"
 
-/** A foldAccumulator refusal's fix: the bound its folded fields declare, or, for a text, its digests' carriage. */
-const foldBoundText = (
-	bound: Extract<KeyFault, { readonly kind: "foldAccumulator" }>["bound"]
-): string => {
-	switch (bound.kind) {
+/** A fold refusal's fix: the bound its folded fields declare, a numeric's precision, or a text's byte bound or digests. */
+const foldFixText = (fault: FoldFault): string => {
+	switch (fault.kind) {
 		case "precision":
 			return "declare its precision, numeric(p, s), on the fields the fold steps and ends in"
-		case "byteBound": {
-			const { before, after, end } = bound.running
-			return `declare a byte bound of at most ${bound.largest} bytes, the most a text holds as itself beside the axes' other columns, str.bytes(${bound.largest}), on the fields the fold steps and ends in; or carry its running values by their SHA-256 digests: declare generated fields Crypto.sha256(row.${before}), Crypto.sha256(row.${after}) and Crypto.sha256(row.${end}), and name them in the fold where ${before}, ${after} and ${end} stand`
+		case "boundedText":
+		case "unboundedText": {
+			const { before, after, end } = fault.running
+			return `declare a byte bound of at most ${fault.largest} bytes, the most a text holds as itself beside the axes' other columns, str.bytes(${fault.largest}), on the fields the fold steps and ends in; or carry its running values by their SHA-256 digests: declare generated fields Crypto.sha256(row.${before}), Crypto.sha256(row.${after}) and Crypto.sha256(row.${end}), and name them in the fold where ${before}, ${after} and ${end} stand`
 		}
 	}
 }
 
+/** What could carry a refused fold's axes past the B-tree limit: its widest value, or a text of no byte bound. */
+const foldWidestText = (fault: FoldFault): string =>
+	fault.kind === "unboundedText"
+		? "a text of no byte bound"
+		: `its widest value, ${fault.bytes} bytes with the axes' other columns,`
+
+/** A fold fault's text after the fold's name, naming its fix (`foldFixText`). */
+export const foldFaultText = (name: string, fault: FoldFault): string =>
+	`${name}: its running value ${fault.accumulator} rides the family's axes as itself, and ${foldWidestText(fault)} could pass PostgreSQL's ${fault.limit}-byte B-tree limit there; ${foldFixText(fault)}`
+
+/** Every fault of an index entry a refusal names: a declared key's, a lookup's and an undigested equality's. */
+export type IndexFault = DeclaredKeyFault | LookupFault | DigestFault
+
 /**
- * A key fault's text after the key's name: the one text of each fault, a declared key's and an inherited one's alike,
- * an entry past its bound naming the fix (`keyFix`).
+ * An index fault's text after the key's or index's name: the one text of each fault, a declared key's, an inherited
+ * one's, a planned or created index's alike, an entry past its bound naming the fix (`keyFix`).
  */
-export const keyFaultText = (name: string, key: ReadonlyArray<string>, fault: KeyFault): string => {
+export const keyFaultText = (name: string, fault: IndexFault): string => {
 	switch (fault.kind) {
 		case "columns":
-			return `${name}: it has ${key.length} fields, above PostgreSQL's limit of ${fault.limit} columns in one index (INDEX_MAX_KEYS)`
+			return `${name}: it has ${fault.count} fields, above PostgreSQL's limit of ${fault.limit} columns in one index (INDEX_MAX_KEYS)`
 		case "unboundedText":
 			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds; ${keyFix}`
-		case "undigestedText":
-			return fault.digest === undefined
-				? `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality, so no index finds its rows by it; declare a byte bound (str.bytes(n)), or a digest of it, a generated Crypto.sha256(row.${fault.field}) field, which every read that binds ${fault.field} by equality seeks by, rechecking ${fault.field} on the rows of its digest`
-				: `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality but not its digest ${fault.digest}: grizzle states ${fault.digest}'s equality wherever a rule equates ${fault.field} with a value, a constant, a parameter, another match's column, a term of its other values or a negation's correlation, carried by lineage through every query whose head copies ${fault.field}, and this read reaches ${fault.field} where no such equality stands: through a head that computes the text rather than copying it, a union an arm of which delivers another text, or an attachment's correlation with its parent; deliver ${fault.field} as its relation stores it, or declare a byte bound (str.bytes(n))`
-
+		case "undeclaredDigest":
+			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality, so no index finds its rows by it; declare a byte bound (str.bytes(n)), or a digest of it, a generated Crypto.sha256(row.${fault.field}) field, which every read that binds ${fault.field} by equality seeks by, rechecking ${fault.field} on the rows of its digest`
+		case "unreachedDigest":
+			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality but not its digest ${fault.digest}: grizzle states ${fault.digest}'s equality wherever a rule equates ${fault.field} with a value, a constant, a parameter, another match's column, a term of its other values or a negation's correlation, carried by lineage through every query whose head copies ${fault.field}, and this read reaches ${fault.field} where no such equality stands: through a head that computes the text rather than copying it, a union an arm of which delivers another text, or an attachment's correlation with its parent; deliver ${fault.field} as its relation stores it, or declare a byte bound (str.bytes(n))`
 		case "storageOnly":
 			return `${name}: field ${fault.field} is bytea, which is stored only, with no equality, so no key or index holds it`
 		case "exactValue":
@@ -805,8 +926,6 @@ export const keyFaultText = (name: string, key: ReadonlyArray<string>, fault: Ke
 			return `${name}: field ${fault.field} has no btree_gist operator class`
 		case "rangeAlone":
 			return `${name}: it is the range ${fault.field} alone, which a primary key WITHOUT OVERLAPS never is; only a candidate key can be`
-		case "foldAccumulator":
-			return `${name}: its running value ${fault.accumulator} rides the family's axes as itself, and ${fault.bytes === undefined ? "a text of no byte bound" : `its widest value, ${fault.bytes} bytes with the axes' other columns,`} could pass PostgreSQL's ${fault.limit}-byte B-tree limit there; ${foldBoundText(fault.bound)}`
 	}
 }
 
@@ -820,18 +939,16 @@ export const derivedRefusalText = (cause: DerivedRefusal): string => {
 		case "inheritedKey":
 			return keyFaultText(
 				`inherited key (${list(cause.key)}) of derived relation ${cause.relation}`,
-				cause.key,
 				cause.fault
 			)
 		case "wholeHeading":
 			return keyFaultText(
 				`the whole heading (${list(cause.key)}) of derived relation ${cause.relation}, which proves no narrower key`,
-				cause.key,
 				cause.fault
 			)
 		case "oneFact": {
 			const [first] = cause.fields
-			return `derived relation ${cause.relation} holds at most one fact, so any one of its fields (${list(cause.fields)}) is a key, but none has a representable unique index entry: ${keyFaultText(`inherited key (${first}) of derived relation ${cause.relation}`, [first], cause.fault)}`
+			return `derived relation ${cause.relation} holds at most one fact, so any one of its fields (${list(cause.fields)}) is a key, but none has a representable unique index entry: ${keyFaultText(`inherited key (${first}) of derived relation ${cause.relation}`, cause.fault)}`
 		}
 	}
 }

@@ -109,7 +109,11 @@ export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrep
 					const refusal = refusedKey(
 						refused(compiled, "UnrepresentableKey", "the key law over a text of no byte bound")
 					)
-					assert.equal(refusal.subject, "key Placed(doc, v)", "the refusal names the key law")
+					assert.deepEqual(
+						refusal.kind === "lawIndex" ? refusal.index : refusal.kind,
+						{ kind: "key", side: { relation: "Placed", rows: "every", terms: ["doc", "v"] } },
+						"the refusal names the key law"
+					)
 					assert.equal(
 						refusal.fault.kind,
 						"unboundedText",
@@ -126,7 +130,7 @@ export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrep
 				{
 					file: "packages/engine/src/laws/model/plan.ts",
 					original:
-						'\tjudgeEntry(keys, columns, subject, loc)\n\treturn { kind: "Unique", relation, columns }\n',
+						'\tjudgeEntry(keys, columns, index, loc)\n\treturn { kind: "Unique", relation, columns }\n',
 					replacement: '\treturn { kind: "Unique", relation, columns }\n',
 					why: "A UNIQUE the law model plans goes unjudged: a key law over a stored relation's text of no byte bound installs, and the upkeep's insert of a long value fails with 54000."
 				}

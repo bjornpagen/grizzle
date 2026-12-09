@@ -203,10 +203,11 @@ const setUniqueBound = (
 	}
 	const entry = btreeEntry(entryColumns)
 	if (!entry.ok) {
-		const key = columns.map((c) => (c.kind === "field" ? c.field.name : c.column))
+		const key = mapNonEmpty(columns, (c) => (c.kind === "field" ? c.field.name : c.column))
 		b.keys.refuse({
+			kind: "setUnique",
 			at: SourceLoc(relation, []),
-			subject: `the UNIQUE (${key.join(", ")}) of ${relation}, over a set its roster's codes size`,
+			relation,
 			key,
 			fault: entry.error
 		})

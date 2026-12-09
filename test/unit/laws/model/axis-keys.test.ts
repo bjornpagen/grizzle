@@ -3,7 +3,7 @@
  * columns, or the schema is refused when it compiles with UnrepresentableKey, where PostgreSQL would refuse the first
  * write that outgrew them (54000). A fold's running value rides the axes in the UNIQUE grizzle plans for them, which the
  * author never declared, so a fold refused for it is refused by its own name, the field it steps and the bound its
- * fields declare (KeyFault `foldAccumulator`), never by that UNIQUE.
+ * fields declare (FoldFault), never by that UNIQUE.
  *
  * - A concat fold's axis key: the UNIQUE its predecessor and last axes reference, Line's (doc, at, ‹s›, after) for a concat
  *   fold that carries its running text `after` along them (laws/model/plan.ts #axis). The box: the fold's text, its
@@ -102,23 +102,29 @@ export const aFamilyAxissKeyFitsABTreeEntryForEveryValueOfTheAccumulatorsItCarri
 					["statements", ...Option.toArray(foldAt)],
 					"the refusal is the fold's"
 				)
-				assert.equal(
-					reason.subject,
-					"the concat fold of Line.piece into Doc.text",
-					"the fold the author declared"
+				assertVariant(reason, "kind", "fold", "the fold's refusal")
+				assert.deepEqual(
+					reason.fold,
+					{
+						monoid: "concat",
+						step: { kind: "value", relation: "Line", field: "piece" },
+						owner: "Doc",
+						end: "text"
+					},
+					"the fold the author declared, by the field it steps"
 				)
-				assert.deepEqual(reason.key, ["piece"], "the field the fold steps")
-				assert.deepEqual(reason.fault, {
-					kind: "foldAccumulator",
+				const text = {
 					accumulator: "after",
-					bytes: bytes === undefined ? undefined : entryBytes(bytes),
 					limit: btreeMaxItemSize,
-					bound: {
-						kind: "byteBound",
-						largest: fittingBytes,
-						running: { before: "before", after: "after", end: "text" }
-					}
-				})
+					largest: fittingBytes,
+					running: { before: "before", after: "after", end: "text" }
+				}
+				assert.deepEqual(
+					reason.fault,
+					bytes === undefined
+						? { kind: "unboundedText", ...text }
+						: { kind: "boundedText", bytes: entryBytes(bytes), ...text }
+				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -234,17 +240,20 @@ export const aSumFoldOverANumericOfNoPrecisionIsRefusedByItsOwnNameItsSummedFiel
 					["statements", ...Option.toArray(foldAt)],
 					"the refusal is the fold's"
 				)
-				assert.equal(
-					reason.subject,
-					"the sum fold of Entry.amount into Account.total",
-					"the fold the author declared"
+				assertVariant(reason, "kind", "fold", "the fold's refusal")
+				assert.deepEqual(
+					reason.fold,
+					{
+						monoid: "sum",
+						step: { kind: "value", relation: "Entry", field: "amount" },
+						owner: "Account",
+						end: "total"
+					},
+					"the fold the author declared, by the field it sums"
 				)
-				assert.deepEqual(reason.key, ["amount"], "the field the fold sums")
 				assert.ok(
-					reason.fault.kind === "foldAccumulator" &&
+					reason.fault.kind === "precision" &&
 						reason.fault.accumulator === "after" &&
-						reason.fault.bound.kind === "precision" &&
-						reason.fault.bytes !== undefined &&
 						reason.fault.bytes > btreeMaxItemSize,
 					"refused for the precision its running sum lacks, past the item limit"
 				)
@@ -289,9 +298,15 @@ export const ofTwoFoldsWhoseRunningTextsRideOneAxisKeyTheOneWhoseTextAloneOverfi
 						case "fold 1": {
 							const k = u === "fold 0" ? 0 : 1
 							const reason = refusedKey(refused(compiled, "UnrepresentableKey"))
-							assert.equal(
-								reason.subject,
-								`the concat fold of Line.p${k} into Doc.t${k}`,
+							assertVariant(reason, "kind", "fold", "the fold's refusal")
+							assert.deepEqual(
+								reason.fold,
+								{
+									monoid: "concat",
+									step: { kind: "value", relation: "Line", field: `p${k}` },
+									owner: "Doc",
+									end: `t${k}`
+								},
 								"the fold whose text alone overfills the axes' UNIQUE"
 							)
 							assert.deepEqual(
@@ -299,16 +314,13 @@ export const ofTwoFoldsWhoseRunningTextsRideOneAxisKeyTheOneWhoseTextAloneOverfi
 								["statements", 1 + k],
 								"at that fold's own statement"
 							)
-							assert.ok(
-								reason.fault.kind === "foldAccumulator" && reason.fault.accumulator === `a${k}`,
-								"its running text"
-							)
+							assert.ok(reason.fault.accumulator === `a${k}`, "its running text")
 							return
 						}
 						case "both": {
 							const keys = refused(compiled, "UnrepresentableKey").reason.keys
 							assert.ok(
-								Arr.every(keys, (k) => k.fault.kind === "unboundedText"),
+								Arr.every(keys, (k) => k.kind === "lawIndex" && k.fault.kind === "unboundedText"),
 								"neither fold alone overfills the UNIQUE, so the UNIQUE is refused"
 							)
 							return
@@ -367,11 +379,10 @@ export const aFamilyAxissUniquePastIndexMaxKeysColumnsIsRefusedAsUnrepresentable
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/laws/model/plan.ts",
+					file: "packages/engine/src/schema/representability.ts",
 					original:
-						'\tif (columns.length > indexMaxKeys) {\n\t\treturn Result.err({ kind: "columns", limit: indexMaxKeys })',
-					replacement:
-						'\tif (false) {\n\t\treturn Result.err({ kind: "columns", limit: indexMaxKeys })',
+						"\tconst count = indexColumns(columns.length)\n\tif (!count.ok) {\n\t\treturn count\n\t}\n\tconst bytes = btreeEntryBytes(columns)",
+					replacement: "\tconst bytes = btreeEntryBytes(columns)",
 					why: "A planned UNIQUE past INDEX_MAX_KEYS columns is admitted: PostgreSQL refuses the installation's CREATE (54011)."
 				}
 			]

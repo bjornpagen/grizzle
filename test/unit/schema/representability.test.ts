@@ -32,7 +32,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { regex as arkregex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import type { KeyFault } from "#compiler/core/causes.ts"
-import type { ExprDesc } from "#compiler/ir/desc.ts"
+import type { ExprDesc, FieldDesc } from "#compiler/ir/desc.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { compileLaws } from "#compiler/laws/model/model.ts"
@@ -40,9 +40,11 @@ import { keyTextBytes } from "#compiler/public/text.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import {
 	btreeMaxItemSize,
+	btreeEntry,
 	btreeEntryBytes,
 	type DatumBound,
 	datumBound,
+	gistEntry,
 	gistEntryBytes,
 	keyLayout,
 	lookupEntry,
@@ -864,6 +866,191 @@ export const aGiSTLookupLeavesOutTheEqualityWhoseGiSTKeyIsWidestFirstNeverTheOne
 					original: "\twidth: gistKeyBytes,",
 					replacement: "\twidth: (datum) => datum.bytes,",
 					why: "A GiST lookup ranks its equalities by their B-tree datums."
+				}
+			]
+		}
+	)
+
+/** A range of bigints' descriptor. */
+const rawRangeDesc: FieldDesc = {
+	kind: "range",
+	endpoint: { kind: "pg", type: "int8" },
+	width: undefined
+}
+
+/** The columns of an entry of `n` smallints, each NOT NULL. */
+const smallints = (n: number) =>
+	Array.from({ length: n }, (_, i) => ({
+		name: `s${i}`,
+		datum: defined(datumBound({ kind: "pg", type: "int2" }), "a smallint's datum"),
+		nullable: false
+	}))
+
+/** Which entry a case sizes over more columns than an index holds, or exactly as many. */
+type ColumnsFeature =
+	| "B-tree entry past the columns refused"
+	| "GiST entry past the columns refused"
+	| "lookup of equalities left one out"
+	| "lookup of ordered columns past the columns refused"
+	| "entries of as many columns as an index holds admitted"
+
+/**
+ * Every entry grizzle sizes holds at most INDEX_MAX_KEYS columns, whatever its bytes: 33 smallints, 112 bytes, are
+ * refused as a B-tree entry and, beside a range, as a GiST entry, `columns` naming their count; a lookup binding 33 of
+ * them by equality leaves the first out, the first of the widest, a filter beside its index, and one reading 33 in their order is refused; 32 of
+ * each are admitted. Its budget is its cells.
+ */
+export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeavingAnEqualityOutAndRefusingOrderedColumnsPastThem =
+	property.exhaust(
+		finite((source) => source.draw(element([postgresIndexMaxKeys, postgresIndexMaxKeys + 1]))),
+		{
+			box: "an entry of INDEX_MAX_KEYS smallints or one more: a B-tree's, a GiST's beside a range, a lookup's of equalities and of ordered columns",
+			needs: {},
+			situations: [
+				"B-tree entry past the columns refused",
+				"GiST entry past the columns refused",
+				"lookup of equalities left one out",
+				"lookup of ordered columns past the columns refused",
+				"entries of as many columns as an index holds admitted"
+			] satisfies ReadonlyArray<Reached<ColumnsFeature>>,
+			check: (_, c: Case<ColumnsFeature>) => (count) =>
+				Effect.sync(() => {
+					const columns = smallints(count)
+					if (!Arr.isReadonlyArrayNonEmpty(columns)) {
+						return assert.fail("an entry of at least one column")
+					}
+					const range = {
+						field: "during",
+						datum: defined(datumBound(rawRangeDesc), "a range's datum")
+					}
+					const btree = btreeEntry(columns)
+					const gist = gistEntry(
+						Arr.map(Arr.take(columns, count - 1), (col) => ({ field: col.name, datum: col.datum })),
+						range
+					)
+					const equalities = lookupEntry(
+						"btree",
+						Arr.map(columns, (col) => ({ ...col, role: "equality" as const }))
+					)
+					const ordered = lookupEntry(
+						"btree",
+						Arr.map(columns, (col) => ({ ...col, role: "order" as const }))
+					)
+					if (count <= postgresIndexMaxKeys) {
+						assert.ok(btree.ok && gist.ok, "an entry of as many columns as an index holds")
+						assert.ok(equalities.ok && equalities.value.length === count, "every equality held")
+						assert.ok(ordered.ok && ordered.value.length === count, "every ordered column held")
+						c.note("entries of as many columns as an index holds admitted")
+						return
+					}
+					const fault = { kind: "columns" as const, count, limit: postgresIndexMaxKeys }
+					assert.deepEqual(btree, Result.err(fault), "the B-tree entry refused for its columns")
+					c.note("B-tree entry past the columns refused")
+					assert.deepEqual(gist, Result.err(fault), "the GiST entry refused for its columns")
+					c.note("GiST entry past the columns refused")
+					assert.deepEqual<Result.Result<ReadonlyArray<number>, unknown>>(
+						equalities,
+						Result.ok(Array.from({ length: postgresIndexMaxKeys }, (_, i) => i + 1)),
+						"the lookup holds INDEX_MAX_KEYS of its equalities, the first of them, as wide as the rest, a filter beside it"
+					)
+					c.note("lookup of equalities left one out")
+					assert.deepEqual(ordered, Result.err(fault), "the lookup's ordered columns refused")
+					c.note("lookup of ordered columns past the columns refused")
+				}),
+			oracle: { kind: "specification", name: "INDEX_MAX_KEYS, restated" },
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/schema/representability.ts",
+					original:
+						"\tconst count = indexColumns(columns.length)\n\tif (!count.ok) {\n\t\treturn count\n\t}\n\tconst bytes = btreeEntryBytes(columns)",
+					replacement: "\tconst bytes = btreeEntryBytes(columns)",
+					why: "A B-tree entry of more columns than an index holds proved by its bytes alone: PostgreSQL refuses its CREATE (54011)."
+				},
+				{
+					file: "packages/engine/src/schema/representability.ts",
+					original:
+						"\tconst columns = indexColumns(scalars.length + 1)\n\tif (!columns.ok) {\n\t\treturn columns\n\t}\n",
+					replacement: "",
+					why: "A GiST entry of more columns than an index holds proved by its bytes alone."
+				},
+				{
+					file: "packages/engine/src/schema/representability.ts",
+					original:
+						"\t\t\treturn indexColumns(places.length).ok && held.ok && entry.bytes(held.value) <= entry.limit",
+					replacement: "\t\t\treturn held.ok && entry.bytes(held.value) <= entry.limit",
+					why: "A lookup's entry fits by its bytes alone, holding every equality past INDEX_MAX_KEYS."
+				}
+			]
+		}
+	)
+
+/** A lookup's B-tree column, read in its order, of a datum `desc` sizes. */
+const orderedColumn = (name: string, desc: FieldDesc) => ({
+	name,
+	datum: datumBound(desc),
+	nullable: false,
+	role: "order" as const
+})
+
+/** Which ordered columns overfill a lookup's B-tree entry: a datum its type sizes alone, or one beside a text's. */
+type OrderedFeature = "a vector alone" | "a digest beside a text"
+
+/**
+ * A lookup whose ordered columns overfill its B-tree entry names among them, as the varlenas a byte bound or a
+ * precision shrinks, only those sized by their declaration (schema/representability.ts sizedBy): an ordered vector(1536), 6,152
+ * bytes by its dimensions, is refused for its entry's bytes, never told to declare a byte bound; an order over a
+ * SHA-256 digest, 36 bytes by its type, and a 2,690-byte text names the text alone. Its budget is its cells.
+ */
+export const aLookupsOrderedColumnsNameOnlyTheVarlenasTheirDeclarationSizesNeverAVectorOrADigestItsTypeSizes =
+	property.exhaust(
+		finite((source) =>
+			source.draw(element(["a vector alone" as const, "a digest beside a text" as const]))
+		),
+		{
+			box: "a B-tree lookup ordered by a vector(1536) alone, or by a digest and a 2,690-byte text",
+			needs: {},
+			situations: ["a vector alone", "a digest beside a text"] satisfies ReadonlyArray<
+				Reached<OrderedFeature>
+			>,
+			check: (_, c: Case<OrderedFeature>) => (cell) =>
+				Effect.sync(() => {
+					c.note(cell)
+					if (cell === "a vector alone") {
+						const vector = orderedColumn("v", { kind: "vector", dimensions: 1536 })
+						const refused = lookupEntry("btree", [vector])
+						assert.ok(
+							!refused.ok && refused.error.kind === "btreeEntry",
+							"refused for its entry's bytes"
+						)
+						return
+					}
+					const text = orderedColumn(
+						"t",
+						textDesc(`^${Arr.join(Arr.replicate("[A-Z]{255}", 10), "")}[A-Z]{140}$`, "u")
+					)
+					const refused = lookupEntry("btree", [orderedColumn("d", { kind: "sha256" }), text])
+					assert.ok(
+						!refused.ok && refused.error.kind === "orderedColumns",
+						"refused naming its varlenas"
+					)
+					assert.deepEqual(
+						Arr.map(refused.error.columns, (col) => col.field),
+						["t"],
+						"the text alone, which a byte bound shrinks"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "pgvector's Vector and a SHA-256 digest's bytea, sized by their types; a text's by its byte bound"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/schema/representability.ts",
+					original: '\t\t\th.column.role === "equality" || sizedBy[h.datum.family] === "type"',
+					replacement: '\t\t\th.column.role === "equality" || isFixedWidth(h.datum)',
+					why: "A lookup's ordered columns named by their storage, every varlena: a vector and a digest told to declare a byte bound no declaration shrinks."
 				}
 			]
 		}

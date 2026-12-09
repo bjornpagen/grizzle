@@ -6,7 +6,16 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
-import type { KeyFault } from "#compiler/core/causes.ts"
+import type {
+	BtreeFault,
+	ColumnsFault,
+	ExactValueFault,
+	GistFault,
+	InheritedKeyFault,
+	KeyFault,
+	LookupFault,
+	TextBesideFault
+} from "#compiler/core/causes.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { type EntryRole, type IndexMethod, namedatalen } from "#compiler/core/identity.ts"
 import { int2Max } from "#compiler/core/integers.ts"
@@ -550,6 +559,16 @@ const inetDatumBytes = varlenaHeaderBytes + 1 + 1 + 16
 const bounds = ["lower", "upper"] as const
 
 /**
+ * An index of `count` columns, or the fault of one of more than INDEX_MAX_KEYS (indexMaxKeys): the one check of an
+ * index's column count, which every entry grizzle sizes passes, a B-tree's (`btreeEntry`), a GiST's (`gistEntry`) and a
+ * lookup's (`sized`) alike, so each proof of an entry's bytes is a proof of its columns too.
+ */
+const indexColumns = (count: number): Result.Result<number, ColumnsFault> =>
+	count > indexMaxKeys
+		? Result.err({ kind: "columns", count, limit: indexMaxKeys })
+		: Result.ok(count)
+
+/**
  * Where an index tuple's first datum starts, IndexInfoFindDataOffset: its header, and its null bitmap where the tuple
  * holds a null, MAXALIGNed; index_form_tuple lays the datums out from there.
  */
@@ -629,6 +648,34 @@ const fixed = (bytes: number, align: number, family: Family): DatumBound => ({
 	align,
 	family
 })
+
+/**
+ * What sizes a datum of each family: its `type` alone, whatever its field declares, as a fixed type's typlen, an inet's
+ * address, a range's bounds, a digest's 32 bytes, a set's roster, a vector's dimensions and a variant's composite of
+ * its arms do; or a `declaration` the author may narrow, a text's byte bound and a numeric's precision. Only a datum
+ * sized by its declaration shrinks by a byte bound (str.bytes(n)) or a precision, the fix a lookup's ordered columns
+ * name (`btreeLookup`, OrderedColumnsFault); one its type sizes is refused for its entry's bytes.
+ */
+const sizedBy: { readonly [F in Family]: "type" | "declaration" } = {
+	int2: "type",
+	int4: "type",
+	int8: "type",
+	float4: "type",
+	float8: "type",
+	money: "type",
+	bool: "type",
+	uuid: "type",
+	date: "type",
+	inet: "type",
+	code: "type",
+	bit: "type",
+	bytea: "type",
+	numeric: "declaration",
+	text: "declaration",
+	range: "type",
+	vector: "type",
+	record: "type"
+}
 
 /**
  * A set's datum over a roster of `codes` codes: its bit(n) varlena, VARBITTOTALLEN(n), aligned to 4, bitsBytes's
@@ -995,8 +1042,8 @@ const afterAtWorst = (offset: number, datum: DatumBound): number =>
 declare const btreeEntryBrand: unique symbol
 
 /**
- * The most bytes a B-tree entry over some columns can reach, proved within BTMaxItemSize: minted by btreeEntry alone, so
- * a value of it is that check's result.
+ * The most bytes a B-tree entry over some columns can reach, proved within BTMaxItemSize over at most INDEX_MAX_KEYS
+ * columns: minted by btreeEntry alone, so a value of it is that check's result.
  */
 export type BtreeEntryBytes = number & { readonly [btreeEntryBrand]: true }
 
@@ -1069,7 +1116,7 @@ export const gistEntryBytes = (
 const rangeKeyGist = (
 	datums: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>,
 	range: { readonly field: string; readonly datum: DatumBound }
-): Result.Result<{ readonly range: string; readonly bytes: GistEntryBytes }, KeyFault> =>
+): Result.Result<{ readonly range: string; readonly bytes: GistEntryBytes }, GistFault> =>
 	Result.map(
 		gistEntry(
 			datums.filter((d) => d.field !== range.field),
@@ -1081,23 +1128,28 @@ const rangeKeyGist = (
 declare const gistEntryBrand: unique symbol
 
 /**
- * The most bytes a range key's GiST entry can reach, proved within gistMaxItemSize: minted by gistEntry alone, so a value of
- * it is that check's result.
+ * The most bytes a range key's GiST entry can reach, proved within gistMaxItemSize over at most INDEX_MAX_KEYS columns:
+ * minted by gistEntry alone, so a value of it is that check's result.
  */
 export type GistEntryBytes = number & { readonly [gistEntryBrand]: true }
 
 const provedGist = nominal<number, GistEntryBytes>()
 
 /**
- * A range key's GiST entry, its scalar columns through btree_gist and then its range, its bytes proved within
- * gistMaxItemSize, or the fault of a scalar column btree_gist has no operator class for, or of an entry past it. The one
- * check every WITHOUT OVERLAPS grizzle installs passes: a declared range key's and a range key over a projected side.
- * A column that may be NULL needs no more: a NULL drops its key, which takes more than the null bitmap adds.
+ * A range key's GiST entry, its scalar columns through btree_gist and then its range, its columns at most
+ * INDEX_MAX_KEYS (`indexColumns`) and its bytes proved within gistMaxItemSize, or the fault of too many columns, of a
+ * scalar column btree_gist has no operator class for, or of an entry past it. The one check every WITHOUT OVERLAPS
+ * grizzle installs passes: a declared range key's and a range key over a projected side. A column that may be NULL
+ * needs no more: a NULL drops its key, which takes more than the null bitmap adds.
  */
 export const gistEntry = (
 	scalars: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>,
 	range: { readonly field: string; readonly datum: DatumBound }
-): Result.Result<GistEntryBytes, KeyFault> => {
+): Result.Result<GistEntryBytes, GistFault> => {
+	const columns = indexColumns(scalars.length + 1)
+	if (!columns.ok) {
+		return columns
+	}
 	const bytes = gistEntryBytes([...scalars, range])
 	if (!bytes.ok) {
 		return Result.err({ kind: "gistOperatorClass", field: bytes.error })
@@ -1157,46 +1209,32 @@ const exactKeyFix: {
  * model's UNIQUEs and axes (laws/model/plan.ts); a lookup sizes an exact field as a numeric's datum, which leaves it a
  * filter beside its index.
  */
-export const exactKeyFault = (field: string, desc: FieldDesc): KeyFault | undefined =>
+export const exactKeyFault = (field: string, desc: FieldDesc): ExactValueFault | undefined =>
 	desc.kind === "exact" ? { kind: "exactValue", field, ...exactKeyFix[desc.carrier] } : undefined
 
 /** The first exact field of a key's fields, as its fault (exactKeyFault); none where the key holds none. */
-const exactKeyFields = (fields: KeyFields): KeyFault | undefined =>
-	fields.reduce<KeyFault | undefined>(
+const exactKeyFields = (fields: KeyFields): ExactValueFault | undefined =>
+	fields.reduce<ExactValueFault | undefined>(
 		(fault, { field, desc }) => fault ?? exactKeyFault(field, desc),
 		undefined
 	)
 
+/** The fault of a key field whose datum is none: a bytes field, which is stored only, or a text of no byte bound. */
+type DatumFault = Extract<InheritedKeyFault, { readonly kind: "storageOnly" | "unboundedText" }>
+
 /**
- * The bounded datums of a key's fields, or why the key has none: more columns than one index holds, a bytes field,
- * which is stored only, or a field whose datum has no bound. The rule every key's index entry starts from, a declared
- * key's and an inherited one's after their exact fields (boundedKeyDatums), and an index the index engine requests
- * (physical/indexes/engine.ts).
+ * The bounded datums of a key's fields, or why the key has none: a bytes field, which is stored only, or a field whose
+ * datum has no bound. The rule every key's index entry starts from, a declared key's and an inherited one's after their
+ * exact fields (boundedKeyDatums), and a text's beside its fields (`textBytesBeside`); its entry counts its columns
+ * (`indexColumns`).
  */
-const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> =>
-	datumsBy(fields, (desc) => datumBound(desc))
-
-/** A key's fields with their descriptors and the datum its index entry holds for each, in key order. */
-type KeyDatums = ReadonlyArray<{
-	readonly field: string
-	readonly desc: FieldDesc
-	readonly datum: DatumBound
-}>
-
-/** Each field's datum as `datumOf` reads its descriptor, or the key's fault (`keyDatums`). */
-const datumsBy = (
-	fields: KeyFields,
-	datumOf: (desc: FieldDesc, at: number) => DatumBound | undefined
-): Result.Result<KeyDatums, KeyFault> => {
-	if (fields.length > indexMaxKeys) {
-		return Result.err({ kind: "columns", limit: indexMaxKeys })
-	}
+const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, DatumFault> => {
 	const out: Array<KeyDatums[number]> = []
-	for (const [at, { field, desc }] of fields.entries()) {
+	for (const { field, desc } of fields) {
 		if (desc.kind === "bytea") {
 			return Result.err({ kind: "storageOnly", field })
 		}
-		const bound = datumOf(desc, at)
+		const bound = datumBound(desc)
 		if (bound === undefined) {
 			return Result.err({ kind: "unboundedText", field })
 		}
@@ -1205,6 +1243,13 @@ const datumsBy = (
 	return Result.ok(out)
 }
 
+/** A key's fields with their descriptors and the datum its index entry holds for each, in key order. */
+type KeyDatums = ReadonlyArray<{
+	readonly field: string
+	readonly desc: FieldDesc
+	readonly datum: DatumBound
+}>
+
 /** A key's bounded datums as its index's columns, in key order: a key's fields are NOT NULL. */
 const keyColumns = (
 	datums: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>
@@ -1212,14 +1257,18 @@ const keyColumns = (
 	datums.map((d) => ({ name: d.field, datum: d.datum, nullable: false }))
 
 /**
- * A B-tree entry over `columns`, its bytes proved within BTMaxItemSize, or the fault of one that can exceed it, naming
- * its bytes and the bytes each column's datum is counted at. The one check every B-tree index grizzle installs passes: a
- * declared or inherited key's, and each UNIQUE and index the law model plans; PostgreSQL refuses a write whose entry
- * outgrows it (54000).
+ * A B-tree entry over `columns`, at most INDEX_MAX_KEYS of them (`indexColumns`), its bytes proved within
+ * BTMaxItemSize, or the fault of too many columns or of an entry that can exceed it, naming its bytes and the bytes each
+ * column's datum is counted at. The one check every B-tree index grizzle installs passes: a declared or inherited key's,
+ * and each UNIQUE and index the law model plans; PostgreSQL refuses a write whose entry outgrows it (54000).
  */
 export const btreeEntry = (
 	columns: ReadonlyArray<EntryColumn>
-): Result.Result<BtreeEntryBytes, KeyFault> => {
+): Result.Result<BtreeEntryBytes, BtreeFault> => {
+	const count = indexColumns(columns.length)
+	if (!count.ok) {
+		return count
+	}
 	const bytes = btreeEntryBytes(columns)
 	return bytes > btreeMaxItemSize
 		? Result.err({
@@ -1255,11 +1304,11 @@ interface HeldColumn<D extends DatumBound> {
  * may reach; and the fault of held columns whose entry can pass it.
  */
 interface SizedEntry<D extends DatumBound> {
-	readonly held: (c: LookupColumn) => Result.Result<D, KeyFault>
+	readonly held: (c: LookupColumn) => Result.Result<D, LookupFault>
 	readonly width: (datum: D) => number
 	readonly bytes: (held: ReadonlyArray<HeldColumn<D>>) => number
 	readonly limit: number
-	readonly refused: (held: ReadonlyArray<HeldColumn<D>>, bytes: number) => KeyFault
+	readonly refused: (held: ReadonlyArray<HeldColumn<D>>, bytes: number) => LookupFault
 }
 
 /**
@@ -1268,17 +1317,17 @@ interface SizedEntry<D extends DatumBound> {
  */
 type Lookup = (
 	columns: NonEmptyReadonlyArray<LookupColumn>
-) => Result.Result<NonEmptyReadonlyArray<number>, KeyFault>
+) => Result.Result<NonEmptyReadonlyArray<number>, LookupFault>
 
 /**
  * The columns of a lookup an entry `entry` sizes holds, by their places in order, or the lookup's fault. Every column,
- * where the entry holds each and they fit its limit; otherwise each column the lookup binds by equality is left out,
- * one the entry holds none of first, then the widest by the key its method's class stores of it (SizedEntry `width`),
- * the first of two as wide, until the rest fit: a column left out
- * is a filter the lookup's reads apply beside the index, never a column of it, since no index holds a column by an
+ * where the entry holds each and they fit its limit, at most INDEX_MAX_KEYS of them (`indexColumns`); otherwise each
+ * column the lookup binds by equality is left out, one the entry holds none of first, then the widest by the key its
+ * method's class stores of it (SizedEntry `width`), the first of two as wide, until the rest fit: a column left out is
+ * a filter the lookup's reads apply beside the index, never a column of it, since no index holds a column by an
  * image of it. A column it reads in its order, matches a prefix of or ranges stays, which only an index holding it
- * serves, and the entry refuses one it holds none of, or held columns that still overfill it (SizedEntry `refused`). A
- * lookup left no column is refused by the widest it binds.
+ * serves, and the entry refuses one it holds none of, more than INDEX_MAX_KEYS of them, or held columns that still
+ * overfill it (SizedEntry `refused`). A lookup left no column is refused by the widest it binds.
  */
 const sized =
 	<D extends DatumBound>(entry: SizedEntry<D>): Lookup =>
@@ -1290,7 +1339,7 @@ const sized =
 			)
 		const fits = (places: ReadonlyArray<number>): boolean => {
 			const held = heldAt(places)
-			return held.ok && entry.bytes(held.value) <= entry.limit
+			return indexColumns(places.length).ok && held.ok && entry.bytes(held.value) <= entry.limit
 		}
 		const widthOf = (i: number): number => {
 			const held = entry.held(at(i))
@@ -1308,6 +1357,10 @@ const sized =
 		if (fits(places) && isNonEmpty(places)) {
 			return Result.ok(places)
 		}
+		const count = indexColumns(places.length)
+		if (!count.ok) {
+			return count
+		}
 		const blamed = heldAt(
 			isNonEmpty(places)
 				? places
@@ -1319,13 +1372,14 @@ const sized =
 	}
 
 /** The datum of a column an entry of any method holds a datum of, none for a column of no bound. */
-const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, KeyFault> =>
+const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, LookupFault> =>
 	c.datum === undefined ? Result.err({ kind: "unboundedText", field: c.name }) : Result.ok(c.datum)
 
 /**
  * A lookup's B-tree entry, proved within BTMaxItemSize in any order of its columns (`btreeEntryBytes`): an entry those
  * it reads in its order or matches a prefix of still overfill names those of them a byte bound or a precision would
- * shrink, its varlenas (`orderedColumns`), and is refused for its bytes where it holds none.
+ * shrink, each sized by its declaration (`sizedBy`, `orderedColumns`), and is refused for its bytes where it holds
+ * none.
  */
 const btreeLookup = sized<DatumBound>({
 	held: boundedDatum,
@@ -1337,18 +1391,18 @@ const btreeLookup = sized<DatumBound>({
 	limit: btreeMaxItemSize,
 	refused: (held, bytes) => {
 		const ordered = held.flatMap((h) =>
-			h.column.role === "equality" || isFixedWidth(h.datum)
+			h.column.role === "equality" || sizedBy[h.datum.family] === "type"
 				? []
 				: [{ field: h.column.name, role: h.column.role, bytes: h.datum.bytes }]
 		)
-		return ordered.length === 0
-			? {
+		return isNonEmpty(ordered)
+			? { kind: "orderedColumns", bytes, limit: btreeMaxItemSize, columns: ordered }
+			: {
 					kind: "btreeEntry",
 					bytes,
 					limit: btreeMaxItemSize,
 					datums: held.map((h) => ({ field: h.column.name, bytes: h.datum.bytes }))
 				}
-			: { kind: "orderedColumns", bytes, limit: btreeMaxItemSize, columns: ordered }
 	}
 })
 
@@ -1394,7 +1448,7 @@ const lookupEntries: { readonly [M in IndexMethod]: Lookup } = {
 export const lookupEntry = (
 	method: IndexMethod,
 	columns: NonEmptyReadonlyArray<LookupColumn>
-): Result.Result<NonEmptyReadonlyArray<number>, KeyFault> => lookupEntries[method](columns)
+): Result.Result<NonEmptyReadonlyArray<number>, LookupFault> => lookupEntries[method](columns)
 
 /** A text's datum of `n` bytes of data: its four-byte varlena header and its data, aligned to 4. */
 const textOf = (n: number): GistDatum => ({
@@ -1457,7 +1511,7 @@ const gistTextEntry = (others: ReadonlyArray<GistDatum>): TextEntry => ({
  * The most UTF-8 bytes a text's data takes beside the datums `others` in one B-tree entry, any order of them, its null
  * bitmap there where `nulls` (btreeTextEntry); or the bytes that entry takes at an empty text where they alone pass
  * BTMaxItemSize. A fold refused for its running text names it as the most bytes a byte bound may admit
- * (laws/model/plan.ts, KeyFault `foldAccumulator`).
+ * (laws/model/plan.ts, FoldFault).
  */
 export const textRoomBeside = (
 	others: ReadonlyArray<DatumBound>,
@@ -1478,17 +1532,16 @@ export const textRoomBeside = (
  */
 export const textBytesBeside = (
 	others: KeyFields
-): Result.Result<number, NonEmptyReadonlyArray<KeyFault>> => {
+): Result.Result<number, NonEmptyReadonlyArray<TextBesideFault>> => {
 	const each = others.map((f) => keyDatums([f]))
 	const bounded = each.flatMap((d) => (d.ok ? d.value : []))
 	const ranged = others.some((f) => isRangeDesc(f.desc))
-	const gistHeld = bounded.flatMap((d): ReadonlyArray<KeyFault> =>
+	const gistHeld = bounded.flatMap((d): ReadonlyArray<TextBesideFault> =>
 		ranged && !isGistDatum(d.datum) ? [{ kind: "gistOperatorClass", field: d.field }] : []
 	)
-	const faults: ReadonlyArray<KeyFault> = [
-		...(others.length + 1 > indexMaxKeys
-			? [{ kind: "columns", limit: indexMaxKeys } as const]
-			: []),
+	const columns = indexColumns(others.length + 1)
+	const faults: ReadonlyArray<TextBesideFault> = [
+		...(columns.ok ? [] : [columns.error]),
 		...each.flatMap((d) => (d.ok ? [] : [d.error])),
 		...gistHeld
 	]
@@ -1496,7 +1549,7 @@ export const textBytesBeside = (
 		return Result.err(faults)
 	}
 	const datums = bounded.map((d) => d.datum)
-	const rooms: ReadonlyArray<Result.Result<number, KeyFault>> = [
+	const rooms: ReadonlyArray<Result.Result<number, TextBesideFault>> = [
 		Result.mapError(textRoomBeside(datums, true), (bytes) => ({
 			kind: "btreeEntry",
 			bytes,
@@ -1510,7 +1563,7 @@ export const textBytesBeside = (
 			? [
 					Result.mapError(
 						textRoom(gistTextEntry(datums.filter(isGistDatum))),
-						(bytes): KeyFault => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
+						(bytes): TextBesideFault => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
 					)
 				]
 			: [])
@@ -1584,13 +1637,13 @@ export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault>
 	})
 
 /** A key's bounded datums: every key's first rule (exactKeyFields), then each datum's bound (keyDatums). */
-const boundedKeyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> => {
+const boundedKeyDatums = (fields: KeyFields): Result.Result<KeyDatums, InheritedKeyFault> => {
 	const exact = exactKeyFields(fields)
 	return exact === undefined ? keyDatums(fields) : Result.err(exact)
 }
 
 /** The B-tree layout of a key over its bounded datums, or the fault of an entry past BTMaxItemSize (btreeEntry). */
-const btreeLayoutOver = (datums: KeyDatums): Result.Result<BtreeKeyLayout, KeyFault> =>
+const btreeLayoutOver = (datums: KeyDatums): Result.Result<BtreeKeyLayout, BtreeFault> =>
 	Result.map(btreeEntry(keyColumns(datums)), (btreeBytes) => ({
 		fields: datums.map((d) => d.field),
 		btreeBytes
@@ -1601,5 +1654,7 @@ const btreeLayoutOver = (datums: KeyDatums): Result.Result<BtreeKeyLayout, KeyFa
  * bounded and its B-tree entry within PostgreSQL's limit. An inherited key's (analysis/derived/keys.ts
  * derivedKeyLayout), whose unique index is a B-tree and holds no range field apart.
  */
-export const btreeKeyLayout = (fields: KeyFields): Result.Result<BtreeKeyLayout, KeyFault> =>
+export const btreeKeyLayout = (
+	fields: KeyFields
+): Result.Result<BtreeKeyLayout, InheritedKeyFault> =>
 	Result.flatMap(boundedKeyDatums(fields), btreeLayoutOver)

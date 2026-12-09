@@ -441,7 +441,7 @@ export interface UndigestedRead {
  * a float8 is no key for its zeros, never for its width, and its index takes it) and
  * whose other equalities bind none of its relation's keys: a described member's filter on its source, a scoped
  * deletion's scope, a field-equality deletion's fields, and a top read's parent column. The installation's index
- * engine refuses each as UnrepresentableKey (KeyFault `undigestedText`, physical/indexes/engine.ts refusedUndigested,
+ * engine refuses each as UnrepresentableKey (DigestFault `undeclaredDigest`, physical/indexes/engine.ts refusedUndigested,
  * the settled ruling on keys at PostgreSQL's natural limits): no B-tree entry holds the text, and no digest of it
  * stands beside it in these schemas. So `grizzle generate` refuses a workload holding `c`.
  */

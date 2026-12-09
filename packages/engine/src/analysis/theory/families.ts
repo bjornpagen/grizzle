@@ -16,7 +16,7 @@ import {
 import { foldRule } from "#compiler/check/fold.ts"
 import { refuse, sameContent } from "#compiler/core/canonical.ts"
 import type { FamilyName, RunningValueName } from "#compiler/core/causes.ts"
-import { foldBreach } from "#compiler/core/errors.ts"
+import { type FamilySubject, familySubjectText, foldBreach } from "#compiler/core/errors.ts"
 import {
 	identifierOf,
 	identity,
@@ -1173,8 +1173,11 @@ export const drawnNamed = (f: FamilyShape): ReadonlyArray<DrawnNamed> => {
 	}
 }
 
-/** A family statement's or a tree's description in a refusal. */
-export const familyText = (f: FamilyShape): string =>
+/** A family statement or a tree as a refusal names it: a tree by its member, a family by its order and its slots. */
+export const familySubject = (f: FamilyShape): FamilySubject =>
 	f.shape.kind === "tree"
-		? `the tree of ${f.member.name}`
-		: `the ${orderOf(f)} family ${slotsText(f.id)}`
+		? { kind: "tree", member: f.member.name }
+		: { kind: "family", order: orderOf(f), id: f.id }
+
+/** A family statement's or a tree's description in a refusal (`familySubject`). */
+export const familyText = (f: FamilyShape): string => familySubjectText(familySubject(f))

@@ -10,7 +10,7 @@
  * each of the before, after and end named as its text, its digest or its lowering (`Text.lowerAscii`). The oracle is
  * the specification (fold-digests.fixtures.ts verdictOf): admitted with the digests on the axes for any bound where all
  * three name digests; with the texts where all three name texts of a bound; refused as unbounded where they name
- * unbounded texts (KeyFault foldAccumulator); refused as unalike where they mix texts and digests; refused by the fold
+ * unbounded texts (FoldFault); refused as unalike where they mix texts and digests; refused by the fold
  * rule where one names a lowering. Every admitted fold's CHECKs are judged on rows by the reference evaluator: its
  * first-slot pin `at > 0 OR before = ''`, its combine `after = before || piece` and its empty end `n > 0 OR text = ''`,
  * each over the texts whatever the axes carry.
@@ -199,7 +199,7 @@ export const aConcatFoldsAxesCarryItsTextsOrTheDigestsItsSidesNameInTheirPlacesA
 					case "unbounded": {
 						const keys = refused(compiled, "UnrepresentableKey", `${shape} is refused`).reason.keys
 						assert.ok(
-							Arr.every(keys, (k) => k.fault.kind === "foldAccumulator"),
+							Arr.every(keys, (k) => k.kind === "fold"),
 							`${shape} is refused for its fold's unbounded running text, not ${Arr.join(
 								Arr.map(keys, (k) => k.fault.kind),
 								", "

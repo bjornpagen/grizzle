@@ -127,12 +127,7 @@ export const keyTextBytes = (
 	)
 	if (!room.ok) {
 		throw unrepresentableKeys(
-			mapNonEmpty(room.error, (fault) => ({
-				at: loc,
-				subject: "a key of a text beside the fields",
-				key,
-				fault
-			}))
+			mapNonEmpty(room.error, (fault) => ({ kind: "textBeside", at: loc, key, fault }))
 		)
 	}
 	return room.value
