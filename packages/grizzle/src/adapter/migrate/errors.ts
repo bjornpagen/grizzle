@@ -485,15 +485,17 @@ export class NamespaceUnread extends Data.TaggedError("NamespaceUnread")<{
 }
 
 /**
- * The transaction that uninstalls the installation, its schemas and its roles, was refused and rolled back whole: by
- * PostgreSQL's DROP ROLE while a role holds a privilege or an object anywhere else (2BP01, whose DETAIL names the
- * database), or for any other failure of a statement of it.
+ * The transaction that uninstalls the installation, its schemas, its roles and its slots, was refused and rolled back
+ * whole: by PostgreSQL's DROP ROLE while a role holds a privilege or an object anywhere else (2BP01, whose DETAIL names
+ * the database), by a slot's drop while a leader streams from it (55006), by the lock table exhausted (53200,
+ * LockTableExhausted), or for any other failure of a statement of it. Nothing is dropped; the sessions it ended holding
+ * a temporary object of one of its roles stay ended.
  */
 export class UninstallRefused extends Data.TaggedError("UninstallRefused")<{
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the uninstall was refused and rolled back, nothing dropped: ${failureText(this.failure)}`
+		return `the uninstall was refused and rolled back, nothing dropped (the sessions it ended stay ended): ${failureText(this.failure)}`
 	}
 }
 

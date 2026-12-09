@@ -362,12 +362,12 @@ const lockTableRead: CatalogQuery<LockTableSettings> = {
 }
 
 /**
- * A server's refusal of a statement of a migration's transaction, a file's or the drift check's replay, as the migration
- * states it: a 53200, which a transaction that creates more objects than the server's lock table holds meets, is the
+ * A server's refusal of a statement of a migration's transaction, a file's, the drift check's replay or an
+ * uninstall's (uninstall.ts), as the migration states it: a 53200, which a transaction that creates more objects than the server's lock table holds meets, is the
  * table exhausted (LockTableExhausted), its settings read in the same session once the transaction rolled back, one
  * statement apart on the failure path alone; any other refusal is itself.
  */
-const refusalOf = (
+export const refusalOf = (
 	session: MigrationSession,
 	error: ServerError
 ): Effect.Effect<ServerError | LockTableExhausted> =>

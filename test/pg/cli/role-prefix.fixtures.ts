@@ -8,7 +8,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity, maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { identifierOf, identity, liveSlotOf, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { defineConfig } from "#index.ts"
 import { writeAnswerOf, oneOf } from "#test/support/calls.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
@@ -198,7 +198,33 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				Effect.orDie(dropRole(substrate.cluster, substrate.admin, bystander))
 			)
 			const readerRole = roleNameOf(shop.reader, named(first))
+			/** The owner's session in the first's database. */
+			const firstOwner = connect(substrate.cluster, {
+				database: first.database,
+				credentials: ownerCredentials(substrate.cluster),
+				label: "the first's slots"
+			})
+			/** The replication slots of the first's database, read as its owner. */
+			const slotsOfFirst = Effect.flatMap(firstOwner, (owner) =>
+				owner.queryValues(
+					"SELECT slot_name::text FROM pg_catalog.pg_replication_slots WHERE database = current_database() ORDER BY 1",
+					[]
+				)
+			)
+			/**
+			 * The slot the first's live source's leader makes on its first leadership (core/identity.ts liveSlotOf), made
+			 * here by the name it makes it under, persistent, as the leader's is: what uninstall drops last.
+			 */
+			const leaderSlot = liveSlotOf(identifierOf(identity.liveSource(schema)), first.database)
+			yield* Effect.flatMap(firstOwner, (owner) =>
+				owner.queryValues(
+					"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', false)::text",
+					[leaderSlot]
+				)
+			)
 			if (s.heldElsewhere) {
+				const slotsBefore = yield* slotsOfFirst
+				assert.deepEqual(slotsBefore, [[leaderSlot]], "the first's live source's slot stands")
 				const held = yield* substrate.schema({ create: true, label: "held" })
 				yield* substrate.admin.query(`GRANT USAGE ON SCHEMA "${held}" TO "${readerRole}"`, [])
 				const refused = yield* run(first, "uninstall")
@@ -213,6 +239,8 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				)
 				const kept = yield* run(first, "roles")
 				assertThat(lines(kept), setOf(expected(first)), "nothing was dropped")
+				const slotsAfter = yield* slotsOfFirst
+				assert.deepEqual(slotsAfter, slotsBefore, "the refused uninstall dropped no slot")
 				const drift = yield* run(first, "drift")
 				assert.equal(drift.code, 0, `the installation stands whole: ${drift.stderr}`)
 				yield* substrate.admin.query(`REVOKE USAGE ON SCHEMA "${held}" FROM "${readerRole}"`, [])

@@ -21,7 +21,8 @@
  * - Uninstall: while a role of the first holds USAGE on a schema of another database, which uninstall's DROP OWNED, run
  *   in its own database, cannot revoke (it revokes a privilege on a shared object, CONNECT on any database among them,
  *   so that one would not hold the role), `grizzle uninstall` is refused at stage uninstall with PostgreSQL's 2BP01 and
- *   drops nothing (its roles listed as before, `grizzle drift` still passing).
+ *   drops nothing (its roles listed as before, its live source's replication slot standing, which no rollback would
+ *   bring back, `grizzle drift` still passing).
  *   Then it drops exactly the installation: its schema and its schema of whole views, which its roles, holding whole
  *   entries alone, read, and its roles, `grizzle roles` printing
  *   none; the second installation's roles are all there and its reader still reads; and a bystander role under the
@@ -78,6 +79,14 @@ export const rolePrefix = property.exhaust(finite(spacesGen), {
 			replacement:
 				"\t\tResult.map(Result.flatMap(roleInSpace(names.roles, variable.name), (once) => roleInSpace(names.roles, once)), quote),",
 			why: "Migrate fills a role variable with the prefix twice, so the installation's roles are created under a name roleNameOf never gives."
+		},
+		{
+			file: "packages/grizzle/src/adapter/migrate/uninstall.ts",
+			original:
+				'\t\t...Arr.map(publications, (name) => emitted({ kind: "dropPublication", name })),\n',
+			replacement:
+				'\t\t...Arr.map(publications, (name) => emitted({ kind: "dropPublication", name })),\n\t\t...(Arr.isReadonlyArrayNonEmpty(slots) ? [droppedSlots(slots)] : []),\n',
+			why: "Uninstall drops the slots before the drops that can fail: the refused uninstall rolls back, but its slots, whose drop no rollback undoes, are gone."
 		}
 	]
 })

@@ -1,4 +1,5 @@
 import { Array as Arr, Effect, Order, type Scope } from "effect"
+import { refusalOf } from "#adapter/migrate/apply.ts"
 import {
 	type MigrateError,
 	NamespaceUnread,
@@ -54,15 +55,18 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * installation was given, is never one of them.
  *
  * `roles` lists the installation's roles, by name, in code point order. `uninstall` drops all of it in one READ COMMITTED
- * transaction (sql/catalog.ts UninstallStatement): its publications and its slots, which PostgreSQL refuses to drop
- * while a leader streams from one, its schemas CASCADE, with every row they hold, then its roles, after the migration
- * identity takes on their privileges, every session holding a temporary object of one of them ends (a write's carrier:
- * sql/ast.ts EndHolders), and DROP OWNED revokes what they hold in the database and on its shared
- * objects, under the database lock (sql/catalog.ts databaseLock), as every writer of a row the database's installations
- * share takes it. PostgreSQL refuses DROP ROLE (2BP01) while anything of another database depends on a role, its DETAIL
- * naming that database: the transaction rolls back whole, nothing is dropped, and the refusal carries PostgreSQL's
- * message and detail (UninstallRefused). Each role is named by the name pg_roles read, so the role dropped is the role
- * listed.
+ * transaction (sql/catalog.ts UninstallStatement): its publications, its schemas CASCADE, with every row they hold,
+ * then its roles, after the migration identity takes on their privileges, every session holding a temporary object of
+ * one of them ends (a write's carrier: sql/ast.ts EndHolders), and DROP OWNED revokes what they hold in the database
+ * and on its shared objects, under the database lock (sql/catalog.ts databaseLock), as every writer of a row the
+ * database's installations share takes it; then, last, its slots. A slot's drop is the one drop no rollback undoes
+ * (PostgreSQL 19 src/backend/replication/slot.c ReplicationSlotDropPtr removes its directory at once), so it runs
+ * after every drop that can fail, and PostgreSQL's refusal of it while a leader streams from the slot (55006) rolls
+ * back everything before it. PostgreSQL refuses DROP ROLE (2BP01) while anything of another database depends on a
+ * role, its DETAIL naming that database: the transaction rolls back whole, nothing is dropped, and the refusal carries
+ * PostgreSQL's message and detail (UninstallRefused), a 53200 the lock table exhausted (apply.ts refusalOf). The
+ * sessions it ended stay ended, the one effect no rollback undoes: DROP OWNED and DROP ROLE need them ended first. Each
+ * role is named by the name pg_roles read, so the role dropped is the role listed.
  */
 
 /** An installation's namespace: its levels' PostgreSQL schemas, every configured schema's; and its connection. */
@@ -208,9 +212,9 @@ const droppedSlots = (slots: ReadonlyArray<string>): BatchStatement => {
 const uninstallStage: MigrationStage = { kind: "uninstall" }
 
 /**
- * The statements of the transaction that drops `publications`, the slots in `database` of the live sources whose
- * decoder logins are among `roles`, wherever their leaders made one, `schemas` and `roles`, in order
- * (sql/catalog.ts UninstallStatement); none for an installation that holds none.
+ * The statements of the transaction that drops `publications`, `schemas` and `roles`, then the slots in `database` of
+ * the live sources whose decoder logins are among `roles`, wherever their leaders made one, in order (sql/catalog.ts
+ * UninstallStatement; the slots last, see the header); none for an installation that holds none.
  */
 const uninstallStatements = (
 	publications: ReadonlyArray<string>,
@@ -223,22 +227,21 @@ const uninstallStatements = (
 			? [liveSlotOf(identifierOf(identity.liveSource(r.is.level)), database)]
 			: []
 	)
-	const dropped = [
-		...Arr.map(publications, (name) => emitted({ kind: "dropPublication", name })),
-		...(Arr.isReadonlyArrayNonEmpty(slots) ? [droppedSlots(slots)] : []),
-		...(Arr.isReadonlyArrayNonEmpty(schemas) ? [sent({ kind: "dropSchemas", schemas })] : [])
-	]
 	const names = Arr.map(roles, (r) => r.role)
-	return Arr.isReadonlyArrayNonEmpty(names)
-		? [
-				...dropped,
-				sent({ kind: "adoptRoles", roles: names }),
-				emitted(databaseLock),
-				sent({ kind: "endHolders", roles: names }),
-				sent({ kind: "dropOwned", roles: names }),
-				sent({ kind: "dropRoles", roles: names })
-			]
-		: dropped
+	return [
+		...Arr.map(publications, (name) => emitted({ kind: "dropPublication", name })),
+		...(Arr.isReadonlyArrayNonEmpty(schemas) ? [sent({ kind: "dropSchemas", schemas })] : []),
+		...(Arr.isReadonlyArrayNonEmpty(names)
+			? [
+					sent({ kind: "adoptRoles", roles: names }),
+					emitted(databaseLock),
+					sent({ kind: "endHolders", roles: names }),
+					sent({ kind: "dropOwned", roles: names }),
+					sent({ kind: "dropRoles", roles: names })
+				]
+			: []),
+		...(Arr.isReadonlyArrayNonEmpty(slots) ? [droppedSlots(slots)] : [])
+	]
 }
 
 /** The namespace of the session's installation over `targets`' snapshots' levels. */
@@ -286,15 +289,16 @@ export const uninstall = Effect.fn("uninstall")(function* (input: {
 	const published = Arr.dedupe(publications)
 	const statements = uninstallStatements(published, schemas, roles, session.installation.database)
 	if (Arr.isReadonlyArrayNonEmpty(statements)) {
-		yield* Effect.mapError(
+		yield* Effect.catch(
 			session.transaction(
 				Arr.map(statements, (statement) => ({ stage: uninstallStage, statement }))
 			),
 			(failure) =>
-				stopped(
-					new UninstallRefused({
-						failure: decidingFailure(failure)
-					})
+				Effect.flatMap(
+					failure._tag === "BatchRefused"
+						? refusalOf(session, failure.failure)
+						: Effect.succeed(decidingFailure(failure)),
+					(refusal) => Effect.fail(stopped(new UninstallRefused({ failure: refusal })))
 				)
 		)
 	}

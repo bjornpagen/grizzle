@@ -391,10 +391,12 @@ database's, a role's or a session's, changes what a migration or a query means.
   holds: in one transaction, it drops its schemas in the connection's database (each level's, each level's schema of
   whole views and each role's schema of views) with everything in them, ends every session holding a temporary object of
   one of its roles, as a migration that drops a role does ([Deploying](#deploying)), revokes what its roles still hold there and on the database (DROP OWNED, under
-  the database privilege's lock), and drops the roles. The extension's schema and every other role stay. PostgreSQL
-  refuses to drop a role that anything of another database still depends on (SQLSTATE 2BP01, its DETAIL naming that
-  database): the transaction rolls back whole, nothing is dropped, and the report carries PostgreSQL's message and
-  detail. After it, `grizzle roles` prints nothing, and `grizzle migrate` installs afresh.
+  the database privilege's lock), drops the roles, and last drops its live source's replication slots, the one drop
+  no rollback undoes, which PostgreSQL refuses while a leader streams from one (SQLSTATE 55006). The extension's
+  schema and every other role stay. PostgreSQL refuses to drop a role that anything of another database still depends
+  on (SQLSTATE 2BP01, its DETAIL naming that database): the transaction rolls back whole, nothing is dropped, and the
+  report carries PostgreSQL's message and detail. The sessions it ended stay ended: DROP OWNED and DROP ROLE need them
+  ended first, and no rollback undoes the end of a session. After it, `grizzle roles` prints nothing, and `grizzle migrate` installs afresh.
 - **Indexes follow the code.** Every index comes from a rule, from a workload program's queries through the roles they
   read, or from a role's write filter. Every workload program edit, addition, rename or removal is refused by `check`
   until you run `generate`, which commits the login's served file again, with the indexes the edit needs.

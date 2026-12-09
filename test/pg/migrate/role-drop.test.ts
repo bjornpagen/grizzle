@@ -61,9 +61,9 @@ export const droppingARoleEndsExactlyTheSessionsThatHoldATemporaryObjectOfItAndL
 			{
 				file: "packages/grizzle/src/adapter/migrate/uninstall.ts",
 				original:
-					'\t\t\t\tsent({ kind: "endHolders", roles: names }),\n\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n',
+					'\t\t\t\t\tsent({ kind: "endHolders", roles: names }),\n\t\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n',
 				replacement:
-					'\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n\t\t\t\tsent({ kind: "endHolders", roles: names }),\n',
+					'\t\t\t\t\tsent({ kind: "dropOwned", roles: names }),\n\t\t\t\t\tsent({ kind: "endHolders", roles: names }),\n',
 				why: "Uninstall ends the holders after DROP OWNED, which dropped their carriers under them and left nothing to find them by: they run on, their buffers of the dropped carriers failing their next temporary work."
 			},
 			{
