@@ -1,11 +1,11 @@
-/** What attachment-reach.test.ts reads: its schema, its read and one case's run. */
+/** What attachment-reach.test.ts reads: its schema, its reads and one case's run. */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Num, type Term } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
@@ -67,9 +67,36 @@ const Control = derived(
 const Controlled = schema.extend([Ledger], "AttachmentReachControlled", [Control], [])
 
 /**
- * A sitting's item sessions, at the parameter, each with its control attached and, under the control, the attempts its
- * limit leaves it before its first, read from the control again at the session's key: metis's resume (`sitting`) reads
- * qti-pie's session control so (ledger/session-control.ts sessionControlOf, its `control` with `left` under it). The
+ * A head row's item session's control and, under it, the attempts its limit leaves it before its first, read from the
+ * control again at the session's key: metis's resume (`sitting`) reads qti-pie's session control so
+ * (ledger/session-control.ts sessionControlOf, its `control` with `left` under it).
+ */
+const controlOf = (head: {
+	readonly child: Term<number, unknown, unknown, "int4">
+	readonly n: Term<number, unknown, unknown, "int4">
+}) =>
+	query(Controlled)
+		.rule((r) => {
+			const { limit } = v(Control, "control")
+			return r
+				.match(Control, { child: head.child, n: head.n, limit })
+				.find({ child: head.child, n: head.n, limit })
+		})
+		.attach(
+			"left",
+			(control) =>
+				query(Controlled).rule((r) => {
+					const { limit } = v(Control, "untried")
+					return r
+						.match(Control, { child: control.child, n: control.n, limit })
+						.where(r.gt(limit, 0), r.not(Attempt, { child: control.child, n: control.n }))
+						.find({ left: Num.sub(limit, 0) })
+				}),
+			"array"
+		)
+
+/**
+ * A sitting's item sessions, at the parameter, each with its control attached and `left` under it (controlOf). The
  * learner comes of the sitting, so no statement value holds a column of Control.
  */
 const sittingRead = query(Controlled)
@@ -80,37 +107,32 @@ const sittingRead = query(Controlled)
 			.match(Session, { child, n, stage })
 			.find({ child, n })
 	})
-	.attach(
-		"control",
-		(head) =>
-			query(Controlled)
-				.rule((r) => {
-					const { limit } = v(Control, "control")
-					return r
-						.match(Control, { child: head.child, n: head.n, limit })
-						.find({ child: head.child, n: head.n, limit })
-				})
-				.attach(
-					"left",
-					(control) =>
-						query(Controlled).rule((r) => {
-							const { limit } = v(Control, "untried")
-							return r
-								.match(Control, { child: control.child, n: control.n, limit })
-								.where(r.gt(limit, 0), r.not(Attempt, { child: control.child, n: control.n }))
-								.find({ left: Num.sub(limit, 0) })
-						}),
-					"array"
-				),
-		"array"
-	)
+	.attach("control", controlOf, "array")
 
-/** The schema installed through its first migration, with a reader whose workload's indexes the read earns. */
+/**
+ * A sitting's item sessions, each with its limit, read from Control by the head itself, and the same control and `left`
+ * under it attached (controlOf): Control is a node the head reads at its sitting's sessions and the control and `left`
+ * read again at each session's key, so the statement computes it once, at the head's keys (lower/optimize/cte-policy
+ * rule 5c).
+ */
+const limitedSittingRead = query(Controlled)
+	.rule((r) => {
+		const { child, n, stage } = v(Session, "session")
+		const { limit } = v(Control, "limit")
+		return r
+			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Session, { child, n, stage })
+			.match(Control, { child, n, limit })
+			.find({ child, n, limit })
+	})
+	.attach("control", controlOf, "array")
+
+/** The schema installed through its first migration, with a reader whose workload's indexes the reads earn. */
 export const reachTemplate = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "attachment reach",
 	fixture: Controlled,
-	programs: { sittingRead },
+	programs: { sittingRead, limitedSittingRead },
 	contexts: [],
 	label: "attachment_reach",
 	ambient: ordinarySession
@@ -184,22 +206,41 @@ const readOnce = (plan: PlanNode): ReadonlyArray<string> => {
 }
 
 /**
- * One case in its one transaction, which the case's end rolls back: the read sitting's learner and `learners` beside it
- * stored, its tables stood in the case's pg_class state, and the read of the sitting run under its carried advice once
- * the plan laws hold over it (test/support/advice.ts servedRun); then `more` learners stored beside them, stood again,
- * and the read run again: its work (bench/harness/explain.ts readWork) is no more than before. The sitting's
- * rows are the same, and the control's read and the one under it each read Control at the session's key, each arm a
- * seek of the session and of its control, which no other learner's rows enter; where a control read at its key under
- * the head alone, the read under it unreached, left Control the statement's, every learner's sessions' controls derived
- * whole and scanned once per session, so each learner stored beside adds to the work.
+ * The reads its cases run, each with the CTEs of its plan it holds for one read (heldForOne): the sitting's (sittingRead)
+ * those its plan reads by one scan, since every read of Control is lowered where it is read (lower/shapes/share/keyed.ts
+ * heldOnce); none of the limits' (limitedSittingRead), whose plan holds the head's keys and Control at them, the
+ * statement's MATERIALIZED key set and the node at it (lower/optimize/cte-policy rule 5c), each read once, by the head, so
+ * its work alone is bounded.
+ */
+const reachReads = {
+	sittingRead: { read: sittingRead, label: "the read of the sitting", heldForOne: readOnce },
+	limitedSittingRead: {
+		read: limitedSittingRead,
+		label: "the read of the sitting's limits",
+		heldForOne: (): ReadonlyArray<string> => []
+	}
+} as const
+export type ReachRead = keyof typeof reachReads
+
+/**
+ * One case of `which` in its one transaction, which the case's end rolls back: the read sitting's learner and `learners`
+ * beside it stored, its tables stood in the case's pg_class state, and the read run under its carried advice once the
+ * plan laws hold over it (test/support/advice.ts servedRun); then `more` learners stored beside them, stood again, and
+ * the read run again: its work (bench/harness/explain.ts readWork) is no more than before. The sitting's rows are the
+ * same, and every read of Control is at the session's key, each arm a seek of the session and of its control, which no
+ * other learner's rows enter; where the limits' head read Control at the head's rows of it, a cycle that left it the
+ * statement's whole (attachment-reach.test.ts), every learner's sessions' controls were derived, so each learner stored
+ * beside adds to the work.
  */
 export const runReach = (
 	installed: Installed,
 	connection: CaseConnection,
 	c: ReachCase,
-	k: Case<ReachFeature>
+	k: Case<ReachFeature>,
+	which: ReachRead
 ) =>
 	Effect.gen(function* () {
+		const { read: program, label, heldForOne } = reachReads[which]
 		const session = caseTransaction(connection)
 		const names = namesOf(installed)
 		const storing = (first: number, units: number): StateLoad => ({
@@ -222,14 +263,14 @@ export const runReach = (
 		const read = yield* servedRead(
 			installed,
 			fullWorldRole(installed, Controlled, []),
-			sittingRead,
-			"the read of the sitting"
+			program,
+			label
 		)
 		const explained = Effect.map(servedRun(session, read, { sitting: 1 }), (plan) => {
-			const once = readOnce(plan)
+			const once = heldForOne(plan)
 			assert.ok(
 				once.length === 0,
-				`${Formatter.format(c)}: the read holds ${Arr.join(once, ", ")} as a CTE read by one scan\n${read.statement.sql}`
+				`${Formatter.format(c)}: ${label} holds ${Arr.join(once, ", ")} as a CTE read by one scan\n${read.statement.sql}`
 			)
 			return readWork(plan)
 		})
@@ -238,7 +279,7 @@ export const runReach = (
 		const many = yield* explained
 		assert.ok(
 			many <= few,
-			`${Formatter.format(c)}: the read of the sitting reads ${String(few)} rows beside ${String(c.learners)} learners and ${String(many)} beside ${String(c.learners + c.more)}\n${read.statement.sql}`
+			`${Formatter.format(c)}: ${label} reads ${String(few)} rows beside ${String(c.learners)} learners and ${String(many)} beside ${String(c.learners + c.more)}\n${read.statement.sql}`
 		)
 		k.note(c.learners < 3 ? "beside few learners" : "beside many learners")
 		k.note(`its tables ${c.state}`)
