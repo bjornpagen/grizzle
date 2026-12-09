@@ -7,11 +7,14 @@ import { ownMeta } from "#adapter/migrate/input.ts"
 import {
 	AbandonedInstallation,
 	type ChainBreak,
+	type ChoiceSource,
 	type ChainFault,
 	ChainRefused,
 	type CliError,
 	cliError,
 	MetaFormat,
+	SchemaChoiceRefused,
+	type SchemaNames,
 	TreeRefused,
 	SnapshotForeign,
 	SnapshotFormat,
@@ -46,6 +49,33 @@ export interface Installation {
 	readonly root: string
 	readonly ident: string
 	readonly directory: string
+}
+
+/**
+ * The installations among `among` that `--schema` names, `named`, by its declared name or its PostgreSQL schema
+ * identifier (`names`), chosen from `from`, the one chooser of every command that takes `--schema`: refused
+ * (SchemaChoiceRefused) where `among` holds exactly one, which a command chooses by naming none, or where none is named
+ * so.
+ */
+export const namedAmong = <S>(
+	among: ReadonlyArray<S>,
+	names: (s: S) => SchemaNames,
+	named: string,
+	from: ChoiceSource
+): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> => {
+	if (among.length === 1) {
+		return new SchemaChoiceRefused({ fault: { kind: "single", from } }).pipe(cliError, Result.fail)
+	}
+	return Arr.match(
+		Arr.filter(among, (s) => names(s).declared === named || names(s).ident === named),
+		{
+			onEmpty: () =>
+				new SchemaChoiceRefused({
+					fault: { kind: "unknown", from, named, schemas: Arr.map(among, names) }
+				}).pipe(cliError, Result.fail),
+			onNonEmpty: (found) => Result.succeed(found)
+		}
+	)
 }
 
 /**
@@ -392,20 +422,25 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 	return { timestamps, folders }
 })
 
-/** An installation the migrations directory commits, read once: the installation, its tree and its committed snapshot. */
+/**
+ * An installation the migrations directory commits, read once: the installation, its tree and its committed snapshot,
+ * and the installation whose first migration records it as abandoned (abandonedBy), if one does: a schema renamed in
+ * code leaves its directory, which the renamed schema's first draft read to decide the loss of its rows, and never
+ * migrates again (unabandoned).
+ */
 export interface CommittedInstallation {
 	readonly installation: Installation
 	readonly tree: SchemaTree
 	readonly committed: Extract<Committed, { readonly kind: "files" }>
+	readonly abandonedBy: Option.Option<Installation>
 }
 
 /**
  * The installations a schema's first migrations record as abandoned (deploy/render/folder.ts MetaLosses `abandoned`),
- * each by its directory's name, with the installation that records it: a schema renamed in code leaves its directory,
- * which the renamed schema's first draft read to decide the loss of its rows, and never migrates again.
+ * each by its directory's name, with the installation that records it.
  */
 const abandonedBy = (
-	read: ReadonlyArray<CommittedInstallation>
+	read: ReadonlyArray<Omit<CommittedInstallation, "abandonedBy">>
 ): ReadonlyMap<string, Installation> => {
 	const abandoned = new Map<string, Installation>()
 	for (const { installation, tree } of read) {
@@ -433,11 +468,11 @@ const abandonedBy = (
  * is no directory refused, named by its directory until its
  * snapshot names its schema; one that holds neither snapshot file nor folder is an installation `grizzle generate` has
  * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
- * a snapshot of another schema than its directory names. The directory of an installation another one's first migration
- * records as abandoned (abandonedBy) is refused before anything reads its folders as a target, so a renamed schema's
- * leftover is never migrated again: deleting it is how its loss is accepted. The commands that apply what generate
- * committed (migrate, drift, roles, uninstall) and names read the installations here alone, never the configuration's
- * schemas, which `grizzle check` holds the directory to (check.ts strayInstallations).
+ * a snapshot of another schema than its directory names. Each is read with the installation another one's first
+ * migration records it abandoned by, if one does (abandonedBy), which the commands that read its folders as a target
+ * refuse (unabandoned). The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
+ * read the installations here alone, never the configuration's schemas, which `grizzle check` holds the directory to
+ * (check.ts strayInstallations).
  */
 export const committedInstallations = Effect.fn("committedInstallations")(function* (
 	migrations: string
@@ -446,7 +481,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > {
-	const read: Array<CommittedInstallation> = []
+	const read: Array<Omit<CommittedInstallation, "abandonedBy">> = []
 	for (const entry of yield* listMigrations(migrations)) {
 		const { name, path: directory } = entry
 		const tree = yield* readSchemaTree(name, entry)
@@ -483,16 +518,32 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 		})
 	}
 	const abandoned = abandonedBy(read)
-	const left = Arr.findFirst(read, (r) => abandoned.has(r.installation.ident))
-	if (Option.isSome(left)) {
-		return yield* cliError(
-			new AbandonedInstallation({
-				directory: left.value.installation.directory,
-				declared: left.value.installation.declared,
-				by: Option.getOrThrow(Option.fromUndefinedOr(abandoned.get(left.value.installation.ident)))
-					.declared
-			})
-		)
-	}
-	return read
+	return Arr.map(read, (r) => ({
+		...r,
+		abandonedBy: Option.fromUndefinedOr(abandoned.get(r.installation.ident))
+	}))
 })
+
+/**
+ * `installations`, every one a target whose folders a command reads, migrate's or drift's: the first another
+ * installation's first migration records as abandoned is refused (AbandonedInstallation), so a renamed schema's
+ * leftover is never migrated again; deleting its directory, after `grizzle uninstall` of it, is how its loss is
+ * accepted.
+ */
+export const unabandoned = (
+	installations: ReadonlyArray<CommittedInstallation>
+): Result.Result<ReadonlyArray<CommittedInstallation>, CliError> => {
+	const left = Arr.findFirst(installations, (r) =>
+		Option.map(r.abandonedBy, (by) => ({ installation: r.installation, by }))
+	)
+	return Option.match(left, {
+		onNone: () => Result.succeed(installations),
+		onSome: ({ installation, by }) =>
+			new AbandonedInstallation({
+				directory: installation.directory,
+				declared: installation.declared,
+				ident: installation.ident,
+				by: by.declared
+			}).pipe(cliError, Result.fail)
+	})
+}

@@ -1057,11 +1057,11 @@ grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<n
 grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
 grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
-grizzle migrate <config>
-grizzle drift <config>
-grizzle names <config>
-grizzle roles <config>
-grizzle uninstall <config>
+grizzle migrate <config> [--schema <schema>]
+grizzle drift <config> [--schema <schema>]
+grizzle names <config> [--schema <schema>]
+grizzle roles <config> [--schema <schema>]
+grizzle uninstall <config> [--schema <schema>]
 ```
 
 | Command | What it does |
@@ -1073,7 +1073,7 @@ grizzle uninstall <config>
 | `drift` | Read-only check comparing the live database catalog against `snapshot.json`. |
 | `names` | Maps each hashed PostgreSQL identifier back to its declared meaning. |
 | `roles` | Lists the installation's PostgreSQL roles in the cluster. |
-| `uninstall` | Drops the installation's schemas (and all data) plus its PostgreSQL roles. |
+| `uninstall` | Drops one installation's schemas (and all data) plus its PostgreSQL roles: `--schema` names it where the migrations directory commits several. |
 
 `generate` never guesses renames or silently drops data: declare them explicitly (`--rename Post.body=Post.text`,
 `--drop Post.legacy`), declare referenced columns rewritten by custom data steps (`--writes`), and fill any

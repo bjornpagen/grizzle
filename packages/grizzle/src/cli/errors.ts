@@ -194,14 +194,24 @@ const saidAt = (said: Said, file: string): string => {
 	return site === undefined ? saidText(said) : `${saidText(said)} (${site})`
 }
 
-/** A configured schema as a refusal names it: its declared name, with its PostgreSQL schema when the two differ. */
-type SchemaNames = { readonly declared: string; readonly ident: string }
+/**
+ * An installation as a refusal names it, and `--schema` chooses it: its declared name, with its PostgreSQL schema when
+ * the two differ.
+ */
+export type SchemaNames = { readonly declared: string; readonly ident: string }
 
+/** `schemas` as a refusal lists them, `none` for none. */
 const schemaListText = (schemas: ReadonlyArray<SchemaNames>): string =>
-	Arr.join(
-		Arr.map(schemas, (s) => (s.declared === s.ident ? s.declared : `${s.declared} (${s.ident})`)),
-		", "
-	)
+	Arr.match(schemas, {
+		onEmpty: () => "none",
+		onNonEmpty: (listed) =>
+			Arr.join(
+				Arr.map(listed, (s) =>
+					s.declared === s.ident ? s.declared : `${s.declared} (${s.ident})`
+				),
+				", "
+			)
+	})
 
 /**
  * The commands of the command line, in the usage's order: the one list of them, which the parse reads a command line's
@@ -241,22 +251,23 @@ interface Flags {
 	readonly repeated: ReadonlyArray<RepeatedFlag>
 }
 
-const noFlags: Flags = { switches: [], valued: [], repeated: [] }
+/** The flag of the commands over the committed files: `--schema`, which chooses one committed installation. */
+const deployFlags: Flags = { switches: [], valued: ["schema"], repeated: [] }
 
 /**
  * The flags each command takes, keyed by the command, which the parse admits (args.ts scan) and a refusal of any other
  * option names: generate's, which draft-key takes exactly, as it digests the draft they ask for (draft-inputs.ts);
- * `--phases` alone for check; and none for the commands that only read the committed files.
+ * `--phases` alone for check; and `--schema` alone for the commands that only read the committed files.
  */
 export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	generate: generateFlags,
 	"draft-key": generateFlags,
 	check: { switches: ["phases"], valued: [], repeated: [] },
-	migrate: noFlags,
-	drift: noFlags,
-	names: noFlags,
-	roles: noFlags,
-	uninstall: noFlags
+	migrate: deployFlags,
+	drift: deployFlags,
+	names: deployFlags,
+	roles: deployFlags,
+	uninstall: deployFlags
 }
 
 /** The options `flags` spell, `--` before each: the switches, then the valued flags, then the repeated ones. */
@@ -332,20 +343,62 @@ export class MigrationNameRefused extends Data.TaggedError("MigrationNameRefused
 }
 
 /**
- * The schema generate applies to cannot be chosen: `--schema` given while the configuration declares one schema,
- * `--schema` naming none of the configured `schemas`, or, while the configuration declares several, a custom migration
- * or a draft that declares renames or drops, each one schema's, without `--schema`.
+ * Where `--schema` chooses from: the configuration's schemas, for the commands that compile them, or the installations
+ * the migrations directory commits, for the commands over the committed files (committed.ts committedInstallations).
+ */
+export type ChoiceSource = "configuration" | "migrations"
+
+/** How a refusal of a choice from each source words it. */
+const choiceWords: {
+	readonly [S in ChoiceSource]: {
+		readonly several: string
+		readonly one: string
+		readonly listed: string
+	}
+} = {
+	configuration: {
+		several: "the configuration declares several schemas; it declares one",
+		one: "configured schema",
+		listed: "the configuration declares"
+	},
+	migrations: {
+		several: "the migrations directory commits several installations; it commits one",
+		one: "committed installation",
+		listed: "the migrations directory commits"
+	}
+}
+
+/**
+ * What one installation's alone, without `--schema` among several, is: a custom migration, a draft's declared renames,
+ * drops and writes, each a configured schema's; or an uninstall, which drops one committed installation.
+ */
+const oneOnly: {
+	readonly [By in "custom" | "declarations" | "uninstall"]: {
+		readonly from: ChoiceSource
+		readonly what: string
+	}
+} = {
+	custom: { from: "configuration", what: "a custom migration is a folder of one schema" },
+	declarations: { from: "configuration", what: "--rename and --drop declare one schema's changes" },
+	uninstall: { from: "migrations", what: "grizzle uninstall drops one installation" }
+}
+
+/**
+ * The installations a command applies to cannot be chosen from `from`: `--schema` given while it holds one,
+ * `--schema` naming none of its `schemas`, or, while it holds several, a command of one installation's (oneOnly)
+ * without `--schema`.
  */
 type SchemaChoiceFault =
-	| { readonly kind: "single" }
+	| { readonly kind: "single"; readonly from: ChoiceSource }
 	| {
 			readonly kind: "unknown"
+			readonly from: ChoiceSource
 			readonly named: string
 			readonly schemas: ReadonlyArray<SchemaNames>
 	  }
 	| {
 			readonly kind: "unchosen"
-			readonly by: "custom" | "declarations"
+			readonly by: keyof typeof oneOnly
 			readonly schemas: ReadonlyArray<SchemaNames>
 	  }
 
@@ -356,11 +409,13 @@ export class SchemaChoiceRefused extends Data.TaggedError("SchemaChoiceRefused")
 		const fault = this.fault
 		switch (fault.kind) {
 			case "single":
-				return "--schema is accepted only when the configuration declares several schemas; it declares one"
+				return `--schema is accepted only when ${choiceWords[fault.from].several}`
 			case "unknown":
-				return `--schema ${fault.named} names no configured schema; the configuration declares ${schemaListText(fault.schemas)}`
-			case "unchosen":
-				return `${fault.by === "custom" ? "a custom migration is a folder of one schema" : "--rename and --drop declare one schema's changes"}, and the configuration declares ${schemaListText(fault.schemas)}; name one with --schema`
+				return `--schema ${fault.named} names no ${choiceWords[fault.from].one}; ${choiceWords[fault.from].listed} ${schemaListText(fault.schemas)}`
+			case "unchosen": {
+				const only = oneOnly[fault.by]
+				return `${only.what}, and ${choiceWords[only.from].listed} ${schemaListText(fault.schemas)}; name one with --schema`
+			}
 		}
 	}
 }
@@ -671,17 +726,20 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 }
 
 /**
- * The migrations directory holds `directory`, the installation of schema `schema`, which installation `by` records as
- * abandoned in its first migration: a schema renamed in code, whose rows' loss its new name's first draft decided. It is
- * never migrated again, so a command that applies what generate committed refuses it; deleting it accepts the loss.
+ * The migrations directory holds `directory`, the installation of schema `declared` in PostgreSQL schema `ident`, which
+ * installation `by` records as abandoned in its first migration: a schema renamed in code, whose rows' loss its new
+ * name's first draft decided. It is never migrated again, so migrate and drift, which read its folders as a target,
+ * refuse it (committed.ts unabandoned); uninstalling it where it is installed and deleting its directory accepts the
+ * loss.
  */
 export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallation")<{
 	readonly directory: string
 	readonly declared: string
+	readonly ident: string
 	readonly by: string
 }> {
 	override get message(): string {
-		return `${this.directory} holds the migrations of schema ${this.declared}, which ${this.by}'s first migration records as abandoned; delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
+		return `${this.directory} holds the migrations of schema ${this.declared}, which ${this.by}'s first migration records as abandoned; run grizzle uninstall <config> --schema ${this.ident} where it is installed, then delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
 	}
 }
 

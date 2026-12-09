@@ -42,8 +42,10 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * `grizzle roles` and `grizzle uninstall`: an installation's roles in the cluster, and its removal from its database
  * and the cluster.
  *
- * An installation is its database and its role space (MigrationConnection: `database`, `rolePrefix`). What it holds is
- * read from its levels' schemas, every configured schema's snapshot's, and the catalogs:
+ * An installation is its database and its role space (MigrationConnection: `database`, `rolePrefix`), and the levels of
+ * the committed installations a command takes (`targets`, cli/migrate.ts chosenInstallations), each level's PostgreSQL
+ * schema claimed by exactly one of them. What it holds is read from those levels' schemas, its targets' snapshots', and
+ * the catalogs:
  *
  * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views, `__<level>_<digest>`
  *   (core/identity.ts identity.wholeSchema), and its roles' schemas, each its role's stem's name, those the database
@@ -55,11 +57,12 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * - each replication slot of the database its live sources' leaders name as they make it, by each decoder login's
  *   source and the database (pool/live.ts, core/identity.ts liveSlotOf).
  *
- * No other role, schema, publication or slot is read as the installation's, and the extension's schema, which the
- * installation was given, is never one of them.
+ * No other role, schema, publication or slot is read as the installation's, so another committed installation's,
+ * whose levels are others, is never among them, and the extension's schema, which the installation was given, is never
+ * one of them.
  *
- * `roles` lists the installation's roles, by name, in code point order. `uninstall` takes every configured schema's
- * apply lock first, as `grizzle migrate` does for its whole apply, and reads the installation under them, so it never
+ * `roles` lists the installation's roles, by name, in code point order. `uninstall` takes each target's apply lock
+ * first, as `grizzle migrate` does for its whole apply, and reads the installation under them, so it never
  * interleaves with a migrate (ApplyBusy, uninstallOnSession). It drops all of it in one READ COMMITTED transaction (sql/catalog.ts UninstallStatement): its publications, its schemas CASCADE, with every row they hold,
  * then its roles, after the migration identity takes on their privileges, every session holding a temporary object of
  * one of them ends (a write's carrier: sql/ast.ts EndHolders), and DROP OWNED revokes what they hold in the database
@@ -74,7 +77,7 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * role is named by the name pg_roles read, so the role dropped is the role listed.
  */
 
-/** An installation's namespace: its levels' PostgreSQL schemas, every configured schema's; and its connection. */
+/** An installation's namespace: its levels' PostgreSQL schemas, its targets'; and its connection. */
 interface Namespace {
 	readonly levels: ReadonlySet<Identifier<"schema">>
 	readonly session: MigrationSession

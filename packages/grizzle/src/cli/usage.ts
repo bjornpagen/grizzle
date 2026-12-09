@@ -27,20 +27,22 @@ export const helpText = `Usage:
       the key of the draft generate makes with these options: the SHA-256 of every input it reads
   grizzle check <config> [--phases]
       generated, resolved and untampered? (offline)
-  grizzle migrate <config>
+  grizzle migrate <config> [--schema <schema>]
       apply pending migrations, then check the database against the snapshot as drift does
-  grizzle drift <config>
+  grizzle drift <config> [--schema <schema>]
       does the database match the snapshot? (applies nothing; migrate ends with this check)
-  grizzle names <config>
+  grizzle names <config> [--schema <schema>]
       each hashed object's PostgreSQL name and what it is
-  grizzle roles <config>
+  grizzle roles <config> [--schema <schema>]
       the installation's PostgreSQL roles in the cluster
-  grizzle uninstall <config>
-      drop the installation's schemas, with every row they hold, and its roles
+  grizzle uninstall <config> [--schema <schema>]
+      drop one installation's schemas, with every row they hold, and its roles
 
 <config> is the configuration file, whose default export is defineConfig({ ... }): an absolute path, or
 one relative to the directory grizzle runs in. migrate, drift, roles and uninstall connect with the
-configuration's connection only.
+configuration's connection only. migrate, drift, names, roles and uninstall read the installations the
+migrations directory commits, and take --schema alone: one committed installation (its declared name or
+PostgreSQL schema), accepted only when the directory commits several, and required there by uninstall.
 
 Options of generate and draft-key, as --flag value or --flag=value, anywhere after the command:
   --custom          an empty folder for data steps, named by --name

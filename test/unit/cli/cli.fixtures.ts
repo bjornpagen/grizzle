@@ -63,8 +63,14 @@ import { upTo } from "#test/support/up-to.ts"
 /** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
 type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 
-/** The commands that take no flag: every command of the command line but the drafting ones (cli/errors.ts CommandName). */
+/** The commands that take none of generate's flags: every command of the command line but the drafting ones (cli/errors.ts CommandName). */
 type PlainCommand = Exclude<CommandName, DraftingCommand>
+
+/** The commands over the committed files, which take `--schema` alone: every plain command but check. */
+type DeployCommandName = Exclude<PlainCommand, "check">
+
+/** Whether a plain command is one over the committed files, which takes `--schema`. */
+const takesSchema = (command: PlainCommand): command is DeployCommandName => command !== "check"
 
 /** The drafting commands, which the grammar draws alike. */
 const draftingCommands: Arr.NonEmptyReadonlyArray<DraftingCommand> = ["generate", "draft-key"]
@@ -79,11 +85,15 @@ type GrammarMode =
 	| { readonly kind: "custom"; readonly name: MigrationName }
 
 /**
- * A command line of the grammar: a plain command, or a drafting command with generate's mode and schema, over a
- * configuration file.
+ * A command line of the grammar: a plain command, with its `--schema` where it is one over the committed files (none
+ * for check), or a drafting command with generate's mode and schema, over a configuration file.
  */
 type GrammarLine =
-	| { readonly command: PlainCommand; readonly config: string }
+	| {
+			readonly command: PlainCommand
+			readonly config: string
+			readonly schema: Option.Option<string>
+	  }
 	| {
 			readonly command: DraftingCommand
 			readonly config: string
@@ -191,8 +201,17 @@ const malformedGen: Gen<string> = (source) => {
 	)
 }
 
+/** A plain command's line: its configuration file, and a drawn `--schema` where the command takes one. */
+const plainLineGen =
+	(command: PlainCommand): Gen<GrammarLine> =>
+	(source) => ({
+		command,
+		config: source.draw(configGen),
+		schema: takesSchema(command) ? source.draw(option(valueGen)) : Option.none()
+	})
+
 const lineGen: Gen<GrammarLine> = oneOf<GrammarLine>([
-	(source) => ({ command: source.draw(element(plainCommands)), config: source.draw(configGen) }),
+	(source) => source.draw(plainLineGen(source.draw(element(plainCommands)))),
 	(source) => ({
 		command: source.draw(element(draftingCommands)),
 		config: source.draw(configGen),
@@ -229,7 +248,7 @@ const unitsOf =
 	(source) => {
 		const config: Unit = { role: "config", tokens: [line.config] }
 		if (!isDraftingLine(line)) {
-			return [config]
+			return [config, ...source.draw(flagOf("schema", line.schema))]
 		}
 		const custom: ReadonlyArray<Unit> =
 			line.mode.kind === "custom" ? [{ role: "custom", tokens: ["--custom"] }] : []
@@ -259,14 +278,7 @@ const spelledGen: Gen<Spelled> = spelledOf(lineGen)
  */
 export const spelledSpace: Steered<Spelled, GrammarFeature> = steeredAtList(
 	spelledGen,
-	Arr.map(
-		plainCommands,
-		(command) =>
-			[
-				command,
-				spelledOf((source): GrammarLine => ({ command, config: source.draw(configGen) }))
-			] as const
-	)
+	Arr.map(plainCommands, (command) => [command, spelledOf(plainLineGen(command))] as const)
 )
 
 export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArray<string> => [
@@ -277,9 +289,13 @@ export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArr
 /** What the parser must read a line of the grammar as. */
 export const meaningOf = (line: GrammarLine): CommandLine => {
 	if (!isDraftingLine(line)) {
-		return line.command === "check"
-			? { kind: "compile", config: line.config, command: { kind: "check" }, phases: false }
-			: { kind: "deploy", config: line.config, command: { kind: line.command } }
+		return takesSchema(line.command)
+			? {
+					kind: "deploy",
+					config: line.config,
+					command: { kind: line.command, schema: line.schema }
+				}
+			: { kind: "compile", config: line.config, command: { kind: "check" }, phases: false }
 	}
 	const mode: GenerateMode =
 		line.mode.kind === "custom"
@@ -340,7 +356,7 @@ export const grammarNotes = (s: Spelled): ReadonlyArray<GrammarFeature> => {
 				isDraftingLine(line) && line.mode.kind === "draft" && Option.isSome(line.mode.name)
 			],
 			["a custom migration", isDraftingLine(line) && line.mode.kind === "custom"],
-			["--schema", isDraftingLine(line) && Option.isSome(line.schema)],
+			["--schema", Option.isSome(line.schema)],
 			["a flag spelled --flag=value", Arr.some(flags, (u) => u.tokens.length === 1)],
 			["a flag spelled --flag value", Arr.some(flags, (u) => u.tokens.length === 2)],
 			["the configuration file after a flag", s.units[0]?.role !== "config"]
@@ -392,14 +408,14 @@ const draftingNames: ReadonlyArray<string> = draftingCommands
 
 /**
  * The options the usage gives each command (usage.ts helpText), as a refusal of another option names them: generate's
- * flags for the drafting commands, `--phases` alone for check, and none for the rest.
+ * flags for the drafting commands, `--phases` alone for check, and `--schema` alone for the rest.
  */
 export const optionsTaken = (command: string): ReadonlyArray<string> =>
 	Arr.contains(draftingNames, command)
 		? Arr.map(flagNames, (f) => `--${f}`)
 		: command === "check"
 			? ["--phases"]
-			: []
+			: ["--schema"]
 
 /** Whether `token` is an option some command takes: a flag, a valued or repeated flag with its value, or the help. */
 const knownOption = (token: string): boolean =>
@@ -479,6 +495,53 @@ const unknownCommandGen: Gen<string> = map(
 	(word) => (Arr.contains(commands, word) ? Str.capitalize(word) : word)
 )
 
+/** A valued flag's unit with a drawn value, either spelling. */
+const valuedUnit =
+	(role: "name" | "schema"): Gen<Unit> =>
+	(source) =>
+		source.draw(valuedGen(role, source.draw(valueGen)))
+
+/**
+ * The faults of a valued flag `role` a line takes, among `units`: the flag given twice (repeatedFlag), and given no
+ * value, empty, last, or before another flag (flagWithoutValue).
+ */
+const valuedFaults = (
+	role: "name" | "schema",
+	units: ReadonlyArray<Unit>,
+	fault: (kind: FaultKind) => (edited: ReadonlyArray<Unit>) => Fault
+): ReadonlyArray<Gen<Fault>> => {
+	const rest = Arr.filter(units, (u) => u.role !== role)
+	return [
+		(source) => {
+			const present = Arr.some(units, (u) => u.role === role)
+			const once = source.draw(insertedGen(units, source.draw(valuedUnit(role))))
+			return fault("repeatedFlag")(
+				present ? once : source.draw(insertedGen(once, source.draw(valuedUnit(role))))
+			)
+		},
+		(source) => {
+			const spelled = source.draw(element(["empty", "last", "a flag after it"] as const))
+			switch (spelled) {
+				case "empty":
+					return fault("flagWithoutValue")(
+						source.draw(insertedGen(rest, { role, tokens: [`--${role}=`] }))
+					)
+				case "last":
+					return fault("flagWithoutValue")([...rest, { role, tokens: [`--${role}`] }])
+				case "a flag after it":
+					return fault("flagWithoutValue")(
+						source.draw(
+							insertedGen(rest, {
+								role,
+								tokens: [`--${role}`, source.draw(element(["-x", "--custom", "--schema=s"]))]
+							})
+						)
+					)
+			}
+		}
+	]
+}
+
 const faultsOf = (s: Spelled): Gen<Fault> => {
 	const { line, units } = s
 	const command = line.command
@@ -504,56 +567,31 @@ const faultsOf = (s: Spelled): Gen<Fault> => {
 		}
 	]
 	if (!isDrafting(command)) {
+		/** generate's flags the command does not take: every one for check, `--custom` and `--name` for the rest. */
+		const untaken: ReadonlyArray<Gen<Unit>> = [
+			constant({ role: "custom", tokens: ["--custom"] }),
+			valuedUnit("name"),
+			...(takesSchema(command) ? [] : [valuedUnit("schema")])
+		]
 		return oneOf<Fault>([
 			...common,
-			(source) => {
-				const flag = source.draw(
-					oneOf<Unit>([
-						constant({ role: "custom", tokens: ["--custom"] }),
-						(inner) => inner.draw(valuedGen("name", inner.draw(valueGen))),
-						(inner) => inner.draw(valuedGen("schema", inner.draw(valueGen)))
-					])
-				)
-				return fault("unknownOption")(source.draw(insertedGen(units, flag)))
-			}
+			(source) =>
+				fault("unknownOption")(
+					source.draw(insertedGen(units, source.draw(oneOf(nonEmpty(untaken, "an untaken flag")))))
+				),
+			...(takesSchema(command) ? valuedFaults("schema", units, fault) : [])
 		])
 	}
-	const flagUnit = (role: "custom" | "name" | "schema"): Gen<Unit> =>
-		role === "custom"
-			? constant({ role, tokens: ["--custom"] })
-			: (source) => source.draw(valuedGen(role, source.draw(valueGen)))
+	const custom: Unit = { role: "custom", tokens: ["--custom"] }
 	return oneOf<Fault>([
 		...common,
 		(source) => {
-			const role = source.draw(element(["custom", "name", "schema"] as const))
-			const present = Arr.some(units, (u) => u.role === role)
-			const once = source.draw(insertedGen(units, source.draw(flagUnit(role))))
-			return fault("repeatedFlag")(
-				present ? once : source.draw(insertedGen(once, source.draw(flagUnit(role))))
-			)
+			const present = Arr.some(units, (u) => u.role === "custom")
+			const once = source.draw(insertedGen(units, custom))
+			return fault("repeatedFlag")(present ? once : source.draw(insertedGen(once, custom)))
 		},
-		(source) => {
-			const role = source.draw(element(["name", "schema"] as const))
-			const rest = without(role)
-			const spelled = source.draw(element(["empty", "last", "a flag after it"] as const))
-			switch (spelled) {
-				case "empty":
-					return fault("flagWithoutValue")(
-						source.draw(insertedGen(rest, { role, tokens: [`--${role}=`] }))
-					)
-				case "last":
-					return fault("flagWithoutValue")([...rest, { role, tokens: [`--${role}`] }])
-				case "a flag after it":
-					return fault("flagWithoutValue")(
-						source.draw(
-							insertedGen(rest, {
-								role,
-								tokens: [`--${role}`, source.draw(element(["-x", "--custom", "--schema=s"]))]
-							})
-						)
-					)
-			}
-		},
+		...valuedFaults("name", units, fault),
+		...valuedFaults("schema", units, fault),
 		(source) => {
 			const unnamed = without("name")
 			return fault("unnamedCustom")(

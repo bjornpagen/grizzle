@@ -15,7 +15,7 @@ import { fromEngine } from "#adapter/engine.ts"
 import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
-import { committedSnapshot, continuedChain } from "#cli/committed.ts"
+import { committedSnapshot, continuedChain, namedAmong } from "#cli/committed.ts"
 import {
 	type CliError,
 	DraftRefused,
@@ -23,6 +23,7 @@ import {
 	cliError,
 	RosterReordered,
 	SchemaChoiceRefused,
+	type SchemaNames,
 	ServedRefused,
 	TreeUnread
 } from "#cli/errors.ts"
@@ -227,49 +228,38 @@ const draftRefused =
 	(error: CompileError): CliError =>
 		cliError(new DraftRefused({ declared: schema, step, error }))
 
-/** The refusal of the schema choice a command line makes, for `fault`. */
-const refuseChoice = (fault: SchemaChoiceRefused["fault"]): Result.Result<never, CliError> =>
-	new SchemaChoiceRefused({ fault }).pipe(cliError, Result.fail)
-
 /**
  * The configured schemas a drafting command line's request applies to (args.ts DraftRequest), read once as generate or
- * draft-key starts (compile-commands.ts): the one `--schema` names, by its declared name or PostgreSQL schema
- * identifier, or every one; refused (SchemaChoiceRefused) where `--schema` is given beside one configured schema or
- * names none, or where several are configured and a custom folder or a declaration, each one schema's, names none.
+ * draft-key starts (compile-commands.ts): the one `--schema` names (committed.ts namedAmong), or every one; refused
+ * (SchemaChoiceRefused) where several are configured and a custom folder or a declaration, each one schema's, names
+ * none.
  */
 export const chosenSchemas = (
 	config: LoadedConfig,
 	request: DraftRequest
-): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> => {
-	const schemas = Arr.map(config.schemas, (s) => ({ declared: s.declared, ident: s.ident }))
-	const several = Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))
-	return Option.match(request.schema, {
-		onSome: (named) =>
-			several
-				? Arr.match(
-						Arr.filter(config.schemas, (s) => s.declared === named || s.ident === named),
-						{
-							onEmpty: () => refuseChoice({ kind: "unknown", named, schemas }),
-							onNonEmpty: (found) => Result.succeed(found)
-						}
-					)
-				: refuseChoice({ kind: "single" }),
+): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> =>
+	Option.match(request.schema, {
+		onSome: (named) => namedAmong(config.schemas, schemaNames, named, "configuration"),
 		onNone: () => {
+			const unchosen = (by: "custom" | "declarations") =>
+				new SchemaChoiceRefused({
+					fault: { kind: "unchosen", by, schemas: Arr.map(config.schemas, schemaNames) }
+				}).pipe(cliError, Result.fail)
 			const mode = request.mode
-			if (!several) {
+			if (!Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))) {
 				return Result.succeed(config.schemas)
 			}
 			switch (mode.kind) {
 				case "custom":
-					return refuseChoice({ kind: "unchosen", by: "custom", schemas })
+					return unchosen("custom")
 				case "draft":
-					return declares(mode.declared)
-						? refuseChoice({ kind: "unchosen", by: "declarations", schemas })
-						: Result.succeed(config.schemas)
+					return declares(mode.declared) ? unchosen("declarations") : Result.succeed(config.schemas)
 			}
 		}
 	})
-}
+
+/** A configured schema as a choice names it. */
+const schemaNames = (s: ConfiguredSchema): SchemaNames => ({ declared: s.declared, ident: s.ident })
 
 /** Whether a request declares a rename, a drop or a data step's write. */
 const declares = (declared: Declarations): boolean =>

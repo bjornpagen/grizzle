@@ -29,7 +29,7 @@ const appendHandles =
 export const refusalText = {
 	strayInstallation: {
 		problem: "the migrations directory holds a directory that is no configured installation's",
-		fix: "delete the directory: removing an installation is deleting its migrations directory (and running grizzle uninstall against each database that holds it), and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided"
+		fix: "run grizzle uninstall <config> --schema <the directory's name> against each database that holds it (no --schema where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided"
 	},
 	ungenerated: {
 		problem: "the schemas or their logins differ from snapshot.json (an ungenerated change)",

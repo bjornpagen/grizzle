@@ -98,17 +98,22 @@ grizzle draft-key <config> [generate's options]
     the key of the draft generate makes with these options: the SHA-256 of every input it reads
 grizzle check <config> [--phases]
     generated, resolved and untampered? (offline)
-grizzle migrate <config>
+grizzle migrate <config> [--schema <schema>]
     apply pending migrations, then check the database against the snapshot as drift does
-grizzle drift <config>
+grizzle drift <config> [--schema <schema>]
     does the database match the snapshot? (applies nothing; migrate ends with this check)
-grizzle names <config>
+grizzle names <config> [--schema <schema>]
     each hashed object's PostgreSQL name and what it is
-grizzle roles <config>
+grizzle roles <config> [--schema <schema>]
     the installation's PostgreSQL roles in the cluster
-grizzle uninstall <config>
-    drop the installation's schemas, with every row they hold, and its roles
+grizzle uninstall <config> [--schema <schema>]
+    drop one installation's schemas, with every row they hold, and its roles
 ```
+
+`migrate`, `drift`, `names`, `roles` and `uninstall` take the installations the migrations directory commits, and
+`--schema` alone, which chooses one of them by its declared name or its PostgreSQL schema, as `generate`'s chooses a
+configured schema: it is accepted only when the directory commits several, and `uninstall`, which drops one
+installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`, a usage error).
 
 `--name` is lowercase ASCII letters and digits in words joined by `_` or `-`, at most 240 characters, so that the folder `<timestamp>_<name>` fits
 one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after its change. The timestamp is the
@@ -227,9 +232,11 @@ deploy.
   `-- grizzle: data loss`: uncomment it to start empty and leave the old rows behind, never migrated again, or keep
   the old name and delete the folder. `check` and `migrate` refuse the folder until you decide. Once it is decided,
   delete the old schema's directory: the migrations directory holds a directory for exactly the configured
-  installations, which `check` holds it to, and `migrate` refuses a directory another installation's chain records as
-  abandoned. Removing an installation is the same: `grizzle uninstall` where it is installed, then delete its
-  directory.
+  installations, which `check` holds it to, and `migrate` and `drift` refuse a directory another installation's chain
+  records as abandoned. The old schema's objects stay in each database it was installed in until it is uninstalled:
+  `grizzle uninstall <config> --schema <old>` there, which reads an abandoned installation, then delete its directory.
+  Removing an installation is the same: `grizzle uninstall <config> --schema <it>` where it is installed (no
+  `--schema` where the directory commits it alone), then delete its directory.
 - **Codes are history.** The snapshot records each roster's codes: a new handle takes the next code, a renamed one
   keeps its own, and a removed one leaves a hole no handle takes again, whether the roster is ordered or not. The migration validates the roster's domain
   against its new names constant once every relation and field it drops is gone, refusing, by table and column, every
@@ -384,11 +391,11 @@ database's, a role's or a session's, changes what a migration or a query means.
   records each file as written, so one folder's digest is the same in every installation. The snapshot and the served
   files hold the stems, and `check` reads no prefix.
 - **`roles` and `uninstall`.** `grizzle roles` lists the installation's roles in the cluster, one per line: every role
-  its migrations create under its role prefix (or at their stems without one) for a level of a configured schema,
+  its migrations create under its role prefix (or at their stems without one) for a level of a committed installation,
   whatever snapshot the database is at, and no other: each login's and role's, `<rolePrefix>__<level>__<name>`, and the
   decoder login and the function owner each level's schema names, `<rolePrefix>____live_<digest>` and
   `<rolePrefix>____owner_<digest>`. `grizzle uninstall` destroys the installation and every row it
-  holds: under each configured schema's apply lock, the lock `grizzle migrate` holds for its whole apply, so either
+  holds: under its apply lock, the lock `grizzle migrate` holds for its whole apply, so either
   command is refused at stage `busy` while the other runs, and in one transaction, it drops its schemas in the connection's database (each level's, each level's schema of
   whole views and each role's schema of views) with everything in them, ends every session holding a temporary object of
   one of its roles, as a migration that drops a role does ([Deploying](#deploying)), revokes what its roles still hold there and on the database (DROP OWNED, under

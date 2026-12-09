@@ -66,10 +66,12 @@ export default g.defineConfig({
   directory alone and load no schema, so keep the config file free of static imports of the schemas, and keep
   `connection`'s own imports (the CA, the driver) in modules that import none.
 - The migrations directory holds a directory for exactly the configured installations: `check` refuses any other.
-  Removing an installation is deleting its directory, after `grizzle uninstall` where it is installed; editing the
-  config alone is refused. A schema renamed in code: run `grizzle generate`, decide the old schema's data loss in the
-  new one's first folder, delete the old directory, then run `grizzle check` and `grizzle migrate`. `migrate` refuses a
-  directory that another installation's chain records as abandoned.
+  Removing an installation is deleting its directory, after `grizzle uninstall <config> --schema <its directory's
+  name>` where it is installed (no `--schema` where the directory commits it alone); editing the config alone is
+  refused. A schema renamed in code: run `grizzle generate`, decide the old schema's data loss in the new one's first
+  folder, uninstall the old schema (`grizzle uninstall <config> --schema <old>`) where it is installed, delete its
+  directory, then run `grizzle check` and `grizzle migrate`. `migrate` and `drift` refuse a directory that another
+  installation's chain records as abandoned; `roles`, `names` and `uninstall` read it.
 - `schemas` lists each installation once, by its top level: `schema.extend([Qti], "Ledger", ...)` listed as `[Ledger]`
   installs `Qti` and `Ledger` together, each level in its own PostgreSQL schema, under one migrations directory named
   by the root, `migrations/qti/`. Listing `Qti` beside `Ledger`, or two schemas over one root, is refused.
@@ -300,8 +302,9 @@ Commands: `grizzle generate <config> [--name <name>] [--schema <schema>] [--rena
 (the key of the draft generate makes with those flags: the SHA-256 of every input it reads, which a cache of its
 output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, `grizzle migrate
 <config>`, `grizzle drift <config>`, `grizzle names <config>`, `grizzle roles <config>` (the installation's roles in
-the cluster), `grizzle uninstall <config>` (drops the installation's schemas, every row they hold, and its roles, in
-one transaction). Flags come anywhere after the command, as `--flag value`
+the cluster), `grizzle uninstall <config>` (drops one installation's schemas, every row they hold, and its roles, in
+one transaction); each of these five takes `--schema <schema>`, one committed installation, accepted only when the
+migrations directory commits several, and required there by `uninstall`. Flags come anywhere after the command, as `--flag value`
 or `--flag=value`. A name is lowercase words joined by `_` or `-`, at most 240 characters, so that the folder
 `<timestamp>_<name>` fits one file name (NAME_MAX, 255 bytes). Without `--name`, a drafted folder is named after its
 change (`init`, `add_task_note`, `<first change>_and_more`); a custom one needs `--name`. The timestamp is the committed
@@ -652,7 +655,7 @@ schema or workload that does not compile) are `check`'s alone.
 | unconfirmed group | keep every statement below the marker as drafted, then delete the two marker lines |
 | unresolved data loss: a schema's first migration starts it empty beside a schema the configuration no longer lists, and the statement that loses that schema's rows is still commented | to start the new schema empty, uncomment the statement below its -- grizzle: data loss line; to keep the rows, keep the old schema's name and delete the folder |
 | snapshot.json and manifest.json do not decode as a snapshot, or are the snapshot of another schema | restore them from git |
-| the migrations directory holds a directory that is no configured installation's | delete the directory: removing an installation is deleting its migrations directory (and running grizzle uninstall against each database that holds it), and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided |
+| the migrations directory holds a directory that is no configured installation's | run grizzle uninstall <config> --schema <the directory's name> against each database that holds it (no --schema where the directory commits it alone), then delete the directory: removing an installation is uninstalling it and deleting its migrations directory, and a schema renamed in code leaves its old directory, whose rows' loss its new name's first draft decided |
 | snapshot.json records another format than this grizzle's | purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
 | meta.json records another format than this grizzle's | purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records |
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |

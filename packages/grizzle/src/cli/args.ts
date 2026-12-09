@@ -26,25 +26,29 @@ import type { Declarations, FolderNaming, MigrationName } from "#compiler/plan/m
  *     grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
  *     grizzle draft-key <config> [generate's flags]
  *     grizzle check <config> [--phases]
- *     grizzle migrate <config>
- *     grizzle drift <config>
- *     grizzle names <config>
- *     grizzle roles <config>
- *     grizzle uninstall <config>
+ *     grizzle migrate <config> [--schema <schema>]
+ *     grizzle drift <config> [--schema <schema>]
+ *     grizzle names <config> [--schema <schema>]
+ *     grizzle roles <config> [--schema <schema>]
+ *     grizzle uninstall <config> [--schema <schema>]
  *
  * `<config>` is the configuration file, absolute or relative to the directory grizzle runs in; no command reads one it
  * does not name. `--name` names the migration folder, parsed here into a MigrationName, so a name of no folder name's
  * shape is refused here and never reaches the compiler (folder.ts parseMigrationName): without it a drafted folder is
  * named after its change, and a custom one needs it.
  * `--schema` chooses one configured schema, by its declared name or its PostgreSQL schema identifier; it is accepted
- * only when the configuration declares several, and `--custom` and a declaration need it there (generate.ts).
+ * only when the configuration declares several, and `--custom` and a declaration need it there (generate.ts). For the
+ * commands over the committed files it chooses one installation the migrations directory commits, by the same rule
+ * (committed.ts namedAmong), and uninstall, which drops one installation, needs it where the directory commits several
+ * (migrate.ts chosenInstallations).
  * `--rename <old>=<new>` and `--drop <old>`, each given once per name, declare the draft's renames and drops, and
  * `--writes <Relation>(<field>, …)`, once per relation, the fields the data steps a reviewer writes in its Structure
  * rewrite in place, each read here (renames.ts), so a declaration its text shows wrong never reaches the compiler; a
  * custom migration drafts nothing and takes none. `--phases` reports each phase of the run on stderr as it starts and ends, with the process's
  * readings (phases.ts), and changes nothing else the command writes or prints. Flags follow drizzle's spelling, as
  * `--flag value` or `--flag=value`, anywhere after the command, and only generate and draft-key, which takes exactly
- * generate's, take any but `--phases`, which check takes too. `--help` (or `-h`, anywhere, or no argument) prints the
+ * generate's, take any but `--phases`, which check takes too, and `--schema`, which the commands over the committed files
+ * take alone. `--help` (or `-h`, anywhere, or no argument) prints the
  * usage. Anything else is a usage error.
  *
  * What generate makes: the next migration drafted from the schemas' change, named `--name` or after the change, under
@@ -76,10 +80,12 @@ export type CompileCommand =
 
 /**
  * A command over the committed files alone: `grizzle names`, and the commands that connect, `grizzle migrate`,
- * `grizzle drift`, `grizzle roles` and `grizzle uninstall`.
+ * `grizzle drift`, `grizzle roles` and `grizzle uninstall`, with the installation `--schema` names, or none.
  */
 export type DeployCommand = {
 	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
+	/** `--schema`: a committed installation's declared name or PostgreSQL schema identifier, or none. */
+	readonly schema: Option.Option<string>
 }
 
 /**
@@ -268,7 +274,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 		phases: scanned.switches.phases
 	}))
 
-/** A command over the committed files alone, which takes no flag (errors.ts commandFlags). */
+/** A command over the committed files alone, which takes `--schema` alone (errors.ts commandFlags). */
 const parseDeploy = (
 	command: DeployCommand["kind"],
 	rest: ReadonlyArray<string>
@@ -276,7 +282,7 @@ const parseDeploy = (
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
 		kind: "deploy",
 		config: scanned.config,
-		command: { kind: command }
+		command: { kind: command, schema: scanned.values.schema }
 	}))
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */
