@@ -4697,6 +4697,7 @@ const statementColumns = (
 		case "grantColumns":
 		case "grantRole":
 		case "guardBracket":
+		case "swapCaptures":
 		case "handOverFunction":
 		case "lockTable":
 		case "packConstant":

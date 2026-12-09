@@ -255,7 +255,8 @@ const attachedOf = (t: number, k: number, a: Attachment): ReadonlyArray<SqlState
 				name: `capture_${named}_${event}`,
 				table: tableName(t),
 				event,
-				function: triggerName(k)
+				function: triggerName(k),
+				twin: { kind: "alone" }
 			}))
 		case "constraint":
 			return isNonEmpty(a.events)

@@ -18,8 +18,10 @@ import type {
 	ObjectName,
 	PlFunction,
 	PlStatement,
-	Revoke
+	Revoke,
+	SwapCaptures
 } from "#compiler/sql/ast.ts"
+import { transitionEvents } from "#compiler/sql/ast.ts"
 import { calledAlone, eq, imageDiffers, lit, objectName, types } from "#compiler/sql/build.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
@@ -76,6 +78,23 @@ export const guardBracket = (
 	}
 }
 
+/**
+ * The capture swap of `scope` (sql/ast.ts SwapCaptures): every rule capture there that names a twin, each event's
+ * trigger by its name, traded for its twin, and back again where it runs a second time. A data step's bracket runs it
+ * before its statements and after them, so while they run the transaction holds every holder of a stored relation's
+ * unit ACCESS EXCLUSIVE, which no other transaction writes beside it, and their captures log no lock id: the judge's
+ * borrow of those units (physical/ddl/rules.ts judgeBorrows) takes none, however many unit keys the step writes, so a
+ * data step holds a bounded number of the server's lock table's entries, and its upkeep stays incremental.
+ */
+export const captureSwap = (scope: GuardScope): SwapCaptures => ({
+	kind: "swapCaptures",
+	scope,
+	captures: mapNonEmpty(transitionEvents, (event) => ({
+		name: identifierOf(identity.captureTrigger(event)),
+		event
+	}))
+})
+
 /** The bracket of `scope` (guardBracket) as the texts a session sends: `before` the action, `after` it. */
 export const guardBracketTexts = (
 	scope: GuardScope
@@ -105,8 +124,11 @@ export const dataStepBracket = (
 	readonly after: ReadonlyArray<EmittedText>
 } => {
 	const lifted = isNonEmpty(schemas) ? [guardBracketTexts({ kind: "schemas", schemas })] : []
+	const swapped = isNonEmpty(schemas)
+		? [emitText(captureSwap({ kind: "schemas", schemas }), emptyNameMap, costChosen).text]
+		: []
 	return {
-		before: lifted.map((b) => b.before),
+		before: [...lifted.map((b) => b.before), ...swapped],
 		after: [
 			...(isNonEmpty(rechecks)
 				? [
@@ -120,6 +142,7 @@ export const dataStepBracket = (
 						)
 					]
 				: []),
+			...swapped,
 			...lifted.map((b) => b.after)
 		]
 	}

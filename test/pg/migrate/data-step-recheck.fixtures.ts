@@ -173,7 +173,7 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 }
 
 /** The installation's version under `change` (Change): the family (`familyOf`) and the level above it. */
-const versionOf = (name: string, change: Change): Version =>
+export const versionOf = (name: string, change: Change): Version =>
 	change === "widened" ? markedOf(name, familyOf(name)) : notedOf(name, familyOf(name), change)
 
 /** What a reviewer writes at a draft's data-step slot: nothing, or its statements, at least one. */

@@ -109,14 +109,15 @@ export const anIndexStandsExactlyWhileItsTableDoesSoADroppedTablesRenamedAsideOr
 				{
 					file: "packages/engine/src/deploy/locks/demand.ts",
 					original:
-						'\tif ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {\n\t\tcatalogOf.indexes.delete(named(s.name))\n\t} else if',
-					replacement: "\tif",
+						'\t} else if ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {\n\t\tcatalogOf.indexes.delete(named(s.name))\n\t} else if',
+					replacement: "\t} else if",
 					why: "The catalog learns no table's drop and keeps a renamed table's indexes under its old name: T's key stands once T is dropped, renamed aside or not."
 				},
 				{
 					file: "packages/engine/src/deploy/locks/demand.ts",
-					original: '\tif ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {',
-					replacement: '\tif (s.kind === "drop" && s.object === "TABLE") {',
+					original:
+						'\t} else if ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {',
+					replacement: '\t} else if (s.kind === "drop" && s.object === "TABLE") {',
 					why: "A renamed table's indexes stand under its old name too: T renamed aside and the aside dropped leaves T's key standing under T."
 				}
 			]

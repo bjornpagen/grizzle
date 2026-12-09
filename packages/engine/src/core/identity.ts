@@ -2541,6 +2541,19 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
+	 * The twin of a holder's rule capture of `event` (physical/ddl/rules.ts addCapture, sql/ast.ts TriggerTwin): the same
+	 * capture of `relation`'s rows logging no lock id, which a data step's capture swap runs in its place while its
+	 * transaction holds the table whole. Named as the capture it twins is, by the relation's conversion.
+	 */
+	heldCapture: (relation: string, event: "insert" | "update" | "delete"): Identity<"heldCapture"> =>
+		mint(
+			"heldCapture",
+			[conversionOf(relation), event],
+			["held", ...nameSegments(relation), event],
+			`held rule capture of each ${event} of ${relation}`,
+			hashed
+		),
+	/**
 	 * A function of the rule judge's upkeep of stored derived relation `relation` (physical/ddl/rules.ts upkeepBlock,
 	 * phase A): the one that runs one part of its form (`UpkeepPart`), which its part of the judge calls where a
 	 * selection it reads holds a row, so a session compiles and plans the parts its writes touch alone. It is named by

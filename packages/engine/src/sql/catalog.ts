@@ -7,17 +7,21 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { wellFormed } from "#compiler/core/text.ts"
+import { quoteIdent, wellFormed } from "#compiler/core/text.ts"
 import type {
 	CatalogTypeName,
 	Expr,
 	GuardBracket,
 	GuardFiring,
+	GuardScope,
+	SwapCaptures,
+	TransitionEvent,
 	ObjectName,
 	PlDeclaration,
 	PlStatement,
 	Select
 } from "#compiler/sql/ast.ts"
+import { transitionTables } from "#compiler/sql/ast.ts"
 import {
 	call as valueCall,
 	lit,
@@ -124,6 +128,7 @@ export const catalogFunctions = [
 	"pg_try_advisory_lock",
 	"pg_wal_lsn_diff",
 	"quote_ident",
+	"replace",
 	"reverse",
 	"right",
 	"set_config",
@@ -1422,6 +1427,139 @@ export const guardBracketBlock = (bracket: GuardBracket): DoBlock => {
 				]
 			}
 		}
+	}
+}
+
+/** A transition trigger's event as CREATE TRIGGER spells it. */
+export const transitionEventText: Readonly<Record<TransitionEvent, string>> = {
+	insert: "INSERT",
+	update: "UPDATE",
+	delete: "DELETE"
+}
+
+/** A transition trigger's REFERENCING clause: the transition tables its event holds, each by its name. */
+export const transitionReferences: Readonly<Record<TransitionEvent, string>> = {
+	insert: `NEW TABLE AS ${quoteIdent(transitionTables.news)}`,
+	update: `OLD TABLE AS ${quoteIdent(transitionTables.olds)} NEW TABLE AS ${quoteIdent(transitionTables.news)}`,
+	delete: `OLD TABLE AS ${quoteIdent(transitionTables.olds)}`
+}
+
+/** The test of a trigger's table against a bracket's scope (GuardScope): its table among the scope's, or its
+ * namespace among the scope's schemas. */
+const inScope = (scope: GuardScope, table: CatalogExpr, namespace: CatalogExpr): CatalogExpr =>
+	scope.kind === "tables"
+		? any(table, array(scope.tables.map(regclass), "regclass"))
+		: any(
+				namespace,
+				array(
+					scope.schemas.map((schema) => literal(schema, "name")),
+					"name"
+				)
+			)
+
+/** `name` and `schema` as one qualified name, each part quoted as the printer quotes it (sql/print.ts
+ * printObjectName), so a name a swap writes reads as the one the installation wrote. */
+const quotedName = (schema: CatalogExpr, name: CatalogExpr): CatalogExpr => {
+	const quoted = (part: CatalogExpr) => catalogCall("replace", [part, text('"'), text('""')])
+	return catalogCall("concat_ws", [
+		text(""),
+		text('"'),
+		quoted(schema),
+		text('"."'),
+		quoted(name),
+		text('"')
+	])
+}
+
+/**
+ * The DO block of a capture swap (sql/ast.ts SwapCaptures), over the catalog alone. It reads every trigger of a table in
+ * scope whose name is one of `captures` and which holds one argument, its twin's name (sql/ast.ts TriggerTwin), and
+ * spells, for each, its DROP TRIGGER, then its CREATE TRIGGER again under its name, firing on its event as every rule
+ * capture fires (sql/print.ts createTransitionTrigger), over the function its argument names, its argument the function
+ * it ran, quoted as the printer quotes it; it EXECUTEs them in one text. The same block run twice restores every trigger
+ * it swapped, its function and its argument as the installation created them. Nothing in it names an installation's
+ * object but the scope's tables or schemas.
+ */
+export const captureSwapBlock = (swap: SwapCaptures): DoBlock => {
+	const g = from("pg_trigger", "g")
+	const c = from("pg_class", "c")
+	const n = from("pg_namespace", "n")
+	const p = from("pg_proc", "p")
+	const pn = from("pg_namespace", "pn")
+	const names = array(
+		swap.captures.map((x) => literal(x.name, "name")),
+		"name"
+	)
+	/** Each capture's DROP TRIGGER and CREATE TRIGGER, its names formatted: the last capture's the ELSE of a CASE over
+	 * the others' names, so the CASE yields a command for every trigger the read finds. */
+	const command = (x: SwapCaptures["captures"][number]) =>
+		text(
+			`DROP TRIGGER %I ON %I.%I; CREATE TRIGGER %I AFTER ${transitionEventText[x.event]} ON %I.%I REFERENCING ${transitionReferences[x.event]} FOR EACH STATEMENT EXECUTE FUNCTION %s(%L)`
+		)
+	const last = lastNonEmpty(swap.captures)
+	const earlier = swap.captures.slice(0, -1)
+	const commanded = isNonEmpty(earlier)
+		? caseOf(
+				g.col("tgname"),
+				mapNonEmpty(earlier, (x) => ({ when: literal(x.name, "name"), result: command(x) })),
+				command(last)
+			)
+		: command(last)
+	/** The trigger's one argument, its twin's name: the text before its terminating zero byte. */
+	const twin = catalogCall("split_part", [
+		catalogCall("encode", [g.col("tgargs"), text("escape")]),
+		text("\\000"),
+		literal(1n, "integer")
+	])
+	return {
+		kind: "do",
+		declare: [textVariable("swapping")],
+		body: [
+			{
+				kind: "selectInto",
+				query: catalogCore(
+					[
+						joinedOr(
+							catalogCall("format", [
+								commanded,
+								g.col("tgname"),
+								n.col("nspname"),
+								c.col("relname"),
+								g.col("tgname"),
+								n.col("nspname"),
+								c.col("relname"),
+								twin,
+								quotedName(pn.col("nspname"), p.col("proname"))
+							]),
+							"; ",
+							"SELECT"
+						)
+					],
+					[
+						inNamespace(
+							join(
+								inNamespace(
+									join(g.item, c.item, eq(c.col("oid"), g.col("tgrelid"))),
+									n,
+									c.col("relnamespace")
+								),
+								p.item,
+								eq(p.col("oid"), g.col("tgfoid"))
+							),
+							pn,
+							p.col("pronamespace")
+						)
+					],
+					and([
+						any(g.col("tgname"), names),
+						eq(g.col("tgnargs"), literal(1n, "integer")),
+						inScope(swap.scope, g.col("tgrelid"), n.col("nspname"))
+					])
+				),
+				into: ["swapping"]
+			},
+			executeVariable("swapping")
+		]
 	}
 }
 

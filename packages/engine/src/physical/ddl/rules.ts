@@ -113,6 +113,7 @@ import type {
 	ConflictAction,
 	CreateRowType,
 	CreateTransitionTrigger,
+	TriggerTwin,
 	Delete,
 	Expr,
 	FromSource,
@@ -3619,7 +3620,7 @@ export const addRules = (
 	 *
 	 * So no upkeep reads a stored relation's definition at a unit, or writes its rows there, while another transaction
 	 * that wrote the unit's holders is open: every writer's judge takes its units here before its upkeeps read anything,
-	 * at any level and from any session (a served write, direct SQL, a migration's data step), and at READ COMMITTED
+	 * at any level and from any session (a served write, direct SQL), and at READ COMMITTED
 	 * each statement after this one reads at a snapshot taken once the transaction holds its units, after every earlier
 	 * holder's commit. Two READ COMMITTED writers of one unit's holders, each keeping it at a snapshot that missed the
 	 * other's rows, left the stored relation there the union of two partial definitions, a join's row lost, a negation's
@@ -3631,6 +3632,12 @@ export const addRules = (
 	 * many tables the installation judges: a capture computed each id, where it held its rows (`logged`). A row the
 	 * transaction wrote and removed again holds its unit too, a lock its upkeep does not need, which serializes and
 	 * changes no outcome.
+	 *
+	 * A migration's data step borrows no unit here: its bracket swaps every holder's capture for its twin
+	 * (physical/ddl/immutable.ts captureSwap), which logs no lock id, and the swap's DROP TRIGGER holds each holder ACCESS
+	 * EXCLUSIVE until the step's transaction ends, so no other transaction writes a holder beside it, and the step holds
+	 * a bounded number of the server's lock table's entries however many unit keys it writes, where a lock for each key,
+	 * held to COMMIT, could exhaust the table every session of the server shares (lock.c SetupLockInTable, 53200).
 	 */
 	const judgeBorrow = ((): ReadonlyArray<PlStatement> => {
 		if (!isNonEmpty(judgeBorrows)) {
@@ -3774,19 +3781,22 @@ export const addRules = (
 				tag: tagLiteral(t),
 				locks:
 					j === undefined
-						? undefined
-						: (alias) =>
-								lockId(
-									rankOf(j.lock),
-									j.lock.unit,
-									mapNonEmpty(j.fields, (field) => {
-										const f = defined(
-											t.relation.heading.find((h) => h.name === field),
-											`the unit field ${field} of ${t.relation.name}`
-										)
-										return lockKey(col(alias, f.column), f.type, b.names.codes)
-									})
-								)
+						? noLocks
+						: {
+								kind: "logged",
+								of: (alias) =>
+									lockId(
+										rankOf(j.lock),
+										j.lock.unit,
+										mapNonEmpty(j.fields, (field) => {
+											const f = defined(
+												t.relation.heading.find((h) => h.name === field),
+												`the unit field ${field} of ${t.relation.name}`
+											)
+											return lockKey(col(alias, f.column), f.type, b.names.codes)
+										})
+									)
+							}
 			},
 			[logNode, ...typesOf(t.sides.map((side) => side.delta))],
 			events
@@ -4329,8 +4339,20 @@ export const plannedCapture: PlannedJudge["capture"] = {
  */
 interface CaptureOwn {
 	readonly tag: Expr
-	readonly locks: ((alias: string) => Expr) | undefined
+	readonly locks: LockLogging
 }
+
+/**
+ * What a capture logs of the units its rows hold (CaptureOwn `locks`): no lock id (`none`), a table that holds no stored
+ * relation's unit, or a holder's twin (`heldCapture`), which a data step's capture swap runs while its transaction holds
+ * the table whole; or the lock id of each row read under an alias (`logged`), the unit at the row's key.
+ */
+type LockLogging =
+	| { readonly kind: "none" }
+	| { readonly kind: "logged"; readonly of: (alias: string) => Expr }
+
+/** A capture that logs no lock id (LockLogging `none`). */
+const noLocks: LockLogging = { kind: "none" }
 
 /**
  * The rows a capture logs, `logging`, each side's array a variable of the capture's named by its delta, appended to the
@@ -4369,7 +4391,6 @@ const logged = (
 	own: CaptureOwn,
 	logging: NonEmptyReadonlyArray<JudgedSide>
 ): PlStatement => {
-	const lockedBy = own.locks
 	/** The lock ids of the rows of `logging`'s sides, each once: a side's rows read DISTINCT, two sides' by UNION. */
 	const lockIdsOf = (lockOf: (alias: string) => Expr): Select => {
 		const from = (side: JudgedSide): FromSource => ({
@@ -4387,37 +4408,51 @@ const logged = (
 			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], undefined))
 			: select(setOperation("UNION", [arm(l0), arm(l1), ...ls.map(arm)]))
 	}
-	const locks: ReadonlyArray<PlStatement> =
-		lockedBy === undefined
-			? []
-			: [
-					{
-						kind: "into",
-						statement: provedSelect(
-							"oneRow",
-							[
-								{
-									expr: firstNonNull([
-										call("array_agg", [col("r2", "c1")]),
-										lit.text("{}", lockIds)
-									]),
-									alias: undefined
-								}
-							],
-							[derived(namedQuery(lockIdsOf(lockedBy), ["c1"]), "r2", false)],
-							undefined
-						),
-						into: [captureNames.locks]
-					}
-				]
+	/** The statements that read the rows' lock ids into `__locks`, and the log's column and value of them. */
+	const lockLog = ((): {
+		readonly statements: ReadonlyArray<PlStatement>
+		readonly columns: ReadonlyArray<string>
+		readonly values: ReadonlyArray<Expr>
+	} => {
+		switch (own.locks.kind) {
+			case "none":
+				return { statements: [], columns: [], values: [] }
+			case "logged":
+				return {
+					statements: [
+						{
+							kind: "into",
+							statement: provedSelect(
+								"oneRow",
+								[
+									{
+										expr: firstNonNull([
+											call("array_agg", [col("r2", "c1")]),
+											lit.text("{}", lockIds)
+										]),
+										alias: undefined
+									}
+								],
+								[derived(namedQuery(lockIdsOf(own.locks.of), ["c1"]), "r2", false)],
+								undefined
+							),
+							into: [captureNames.locks]
+						}
+					],
+					columns: [judgeLogColumns.locks],
+					values: [variable(captureNames.locks)]
+				}
+		}
+	})()
+	const locks = lockLog.statements
 	const ownColumns = [
 		judgeLogColumns.of,
-		...(lockedBy === undefined ? [] : [judgeLogColumns.locks]),
+		...lockLog.columns,
 		...logging.map((side) => side.delta.name)
 	]
 	const ownValues = [
 		own.tag,
-		...(lockedBy === undefined ? [] : [variable(captureNames.locks)]),
+		...lockLog.values,
 		...logging.map((side) => variable(side.delta.name))
 	]
 	/** The capture's own row beside the slot, linked to the row `__head` holds: its tuple id into `__row`. */
@@ -4529,7 +4564,10 @@ const lockIds = arrayOf("bigint")
  * - DELETE: the side of news the rows the statement removed, each counted -1; the side of olds those it found.
  *
  * A statement whose rows change no image a side reads logs nothing. The function returns NEW, which PostgreSQL ignores
- * of an AFTER statement trigger.
+ * of an AFTER statement trigger. A holder of a stored relation's unit, whose capture logs each row's lock id
+ * (LockLogging `logged`), holds beside each its twin (identity.heldCapture), the same capture logging none, which its
+ * trigger names (sql/ast.ts TriggerTwin) so a data step's capture swap finds it in the catalog: so every holder's
+ * twin stands wherever its capture does, its sibling holders' among them, and no capture a swap meets lacks one.
  */
 const addCapture = (
 	b: InstallBuilder,
@@ -4569,16 +4607,17 @@ const addCapture = (
 	): {
 		readonly event: TransitionEvent
 		readonly sides: NonEmptyReadonlyArray<JudgedSide>
-		readonly body: NonEmptyReadonlyArray<PlStatement>
+		readonly body: (logging: CaptureOwn) => NonEmptyReadonlyArray<PlStatement>
 	} => {
 		const sides = mapNonEmpty(writes, (w) => w.side)
 		return {
 			event,
 			sides,
-			body: appendNonEmpty(
-				writes.flatMap((w) => into(w.side, w.values)),
-				logged(log, own, sides)
-			)
+			body: (logging) =>
+				appendNonEmpty(
+					writes.flatMap((w) => into(w.side, w.values)),
+					logged(log, logging, sides)
+				)
 		}
 	}
 	const updatedSides = [news, olds].flatMap((s): ReadonlyArray<JudgedSide> =>
@@ -4626,36 +4665,64 @@ const addCapture = (
 		...t.upkeeps.map((u) => enforcement(`derived relation ${u.relation}`))
 	]
 	for (const { event, sides, body } of branches) {
-		const named = identity.ruleCapture(relation.name, event)
-		const fn = objectName(b.schema, b.name(named))
-		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
-			fn,
-			[
-				...sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
-				{ name: captureNames.slot, type: types.tid },
-				{ name: captureNames.head, type: types.tid },
-				{ name: captureNames.row, type: types.tid },
-				...(own.locks === undefined ? [] : [{ name: captureNames.locks, type: lockIds }])
-			],
-			body
-		)
-		const fnNode = b.add(
-			{
-				kind: "lawFunction",
-				ident: b.qualified("function", named),
-				ddl,
-				reasons,
-				phase: "validate"
-			},
-			[tableNode(b, relation), ...after]
-		)
+		/** The capture's function under `named`, logging as `logging` says: its object, and its name. */
+		const captureFunction = (
+			named: Identity<"ruleCapture" | "heldCapture">,
+			logging: CaptureOwn
+		): { readonly node: Node<"setup" | "validate">; readonly fn: ObjectName } => {
+			const fn = objectName(b.schema, b.name(named))
+			const ddl: readonly [PlFunction, Revoke] = definerTrigger(
+				fn,
+				[
+					...sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
+					{ name: captureNames.slot, type: types.tid },
+					{ name: captureNames.head, type: types.tid },
+					{ name: captureNames.row, type: types.tid },
+					...lockVariables(logging.locks)
+				],
+				body(logging)
+			)
+			const node = b.add(
+				{
+					kind: "lawFunction",
+					ident: b.qualified("function", named),
+					ddl,
+					reasons,
+					phase: "validate"
+				},
+				[tableNode(b, relation), ...after]
+			)
+			return { node, fn }
+		}
+		const ordinary = captureFunction(identity.ruleCapture(relation.name, event), own)
+		/**
+		 * The trigger's twin and its object: none for a capture that logs no lock id; a holder's, its capture logging none
+		 * (identity.heldCapture), which a data step's capture swap runs while its transaction holds the table whole.
+		 */
+		const twinned = ((): {
+			readonly twin: TriggerTwin
+			readonly nodes: ReadonlyArray<Node<"setup" | "validate">>
+		} => {
+			switch (own.locks.kind) {
+				case "none":
+					return { twin: { kind: "alone" }, nodes: [] }
+				case "logged": {
+					const held = captureFunction(identity.heldCapture(relation.name, event), {
+						tag: own.tag,
+						locks: noLocks
+					})
+					return { twin: { kind: "twin", function: held.fn }, nodes: [held.node] }
+				}
+			}
+		})()
 		events.add(event)
 		const trigger: CreateTransitionTrigger = {
 			kind: "createTransitionTrigger",
 			name: identifierOf(identity.captureTrigger(event)),
 			table: b.names.relation(relation.name),
 			event,
-			function: fn
+			function: ordinary.fn,
+			twin: twinned.twin
 		}
 		b.add(
 			{
@@ -4670,7 +4737,19 @@ const addCapture = (
 				reasons,
 				phase: "validate"
 			},
-			[fnNode, tableNode(b, relation)]
+			[ordinary.node, ...twinned.nodes, tableNode(b, relation)]
 		)
+	}
+}
+
+/** The variable a capture reads its rows' lock ids into, where it logs them (LockLogging). */
+const lockVariables = (
+	locks: LockLogging
+): ReadonlyArray<{ readonly name: string; readonly type: TypeRef }> => {
+	switch (locks.kind) {
+		case "none":
+			return []
+		case "logged":
+			return [{ name: captureNames.locks, type: lockIds }]
 	}
 }

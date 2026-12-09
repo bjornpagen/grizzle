@@ -76,6 +76,7 @@ import type {
 	StoredGeneration,
 	TableConstraint,
 	Target,
+	TriggerTwin,
 	Update,
 	Using,
 	WindowSpec,
@@ -1337,6 +1338,18 @@ export class Transform {
 	}
 
 	/** A PL/pgSQL statement's data-modifying statement, of the kind it was. */
+	/** A transition trigger's twin (sql/ast.ts TriggerTwin), its function by its name. */
+	twin(twin: TriggerTwin): TriggerTwin {
+		switch (twin.kind) {
+			case "alone":
+				return twin
+			case "twin": {
+				const fn = this.name(twin.function, "function")
+				return fn === twin.function ? twin : { kind: "twin", function: fn }
+			}
+		}
+	}
+
 	/** The rule judge's log's sides (CreateJudgeLog `sides`), each side's row type by its name. */
 	judgeSides(sides: CreateJudgeLog["sides"]): CreateJudgeLog["sides"] {
 		return mapNonEmptyKept(sides, (side) => {
@@ -1499,6 +1512,7 @@ export class Transform {
 				return table === s.table ? s : { ...s, table }
 			}
 			case "guardBracket":
+			case "swapCaptures":
 				switch (s.scope.kind) {
 					case "schemas":
 						return s
@@ -1586,11 +1600,18 @@ export class Transform {
 					: { ...s, name, params, returns }
 			}
 			case "createImmutableGuardTrigger":
-			case "createConstraintTrigger":
-			case "createTransitionTrigger": {
+			case "createConstraintTrigger": {
 				const table = this.name(s.table, "relation")
 				const fn = this.name(s.function, "function")
 				return table === s.table && fn === s.function ? s : { ...s, table, function: fn }
+			}
+			case "createTransitionTrigger": {
+				const table = this.name(s.table, "relation")
+				const fn = this.name(s.function, "function")
+				const twin = this.twin(s.twin)
+				return table === s.table && fn === s.function && twin === s.twin
+					? s
+					: { ...s, table, function: fn, twin }
 			}
 			case "createJudgeLog": {
 				const table = this.name(s.table, "relation")

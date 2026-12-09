@@ -2156,6 +2156,7 @@ class StatementAuditor {
 			case "dropPublication":
 			case "createLiveSecret":
 			case "guardBracket":
+			case "swapCaptures":
 			case "createRole":
 			case "alterRole":
 			case "grant":
@@ -2625,7 +2626,11 @@ class StatementAuditor {
 				this.objectName(statement.table, "table", "table")
 				return
 			case "guardBracket":
-				for (const [i, g] of statement.guards.entries()) {
+			case "swapCaptures":
+				for (const [i, g] of (statement.kind === "guardBracket"
+					? statement.guards
+					: statement.captures
+				).entries()) {
 					this.ident(g.name, "trigger", i)
 				}
 				switch (statement.scope.kind) {
@@ -3145,7 +3150,8 @@ const isInt4Constant = (text: string): boolean => {
 
 /**
  * What a statement the text audit reads is: one its first words introduce, whose syntax requires bare strings in fixed
- * places, or column NOT NULL; any other SQL statement; or a PL/pgSQL body's statements, which its caller does not split
+ * places (a trigger's function's arguments among them, which CREATE TRIGGER takes as string constants alone and passes
+ * as text), or column NOT NULL; any other SQL statement; or a PL/pgSQL body's statements, which its caller does not split
  * (`TextAuditor.plBody`), read as one, where a RAISE's format, a session table's NOT NULL and a CASE statement stand.
  */
 type StatementShape =
@@ -3156,6 +3162,7 @@ type StatementShape =
 	| "function"
 	| "do"
 	| "comment"
+	| "trigger"
 	| "other"
 	| "plBody"
 
@@ -3188,6 +3195,9 @@ const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "
 	}
 	if (w(0) === "DO") {
 		return "do"
+	}
+	if (w(0) === "CREATE" && (w(1) === "TRIGGER" || (w(1) === "CONSTRAINT" && w(2) === "TRIGGER"))) {
+		return "trigger"
 	}
 	if (w(0) === "COMMENT" && w(1) === "ON") {
 		return "comment"
@@ -3553,6 +3563,9 @@ class TextAuditor {
 					break
 				}
 				if (shape === "comment" && isWord(prev, "IS")) {
+					break
+				}
+				if (shape === "trigger" && isPunct(prev, "(") && isPunct(next, ")")) {
 					break
 				}
 				/**
@@ -3941,6 +3954,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "dropPublication":
 		case "createLiveSecret":
 		case "guardBracket":
+		case "swapCaptures":
 		case "createRole":
 		case "alterRole":
 		case "grant":

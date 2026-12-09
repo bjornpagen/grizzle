@@ -1048,6 +1048,7 @@ class Indexed {
 			case "dropPublication":
 			case "createLiveSecret":
 			case "guardBracket":
+			case "swapCaptures":
 			case "createRole":
 			case "alterRole":
 			case "grantRole":

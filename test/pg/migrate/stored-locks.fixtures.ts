@@ -270,7 +270,8 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 				name: "t_written",
 				table: n.table,
 				event: "delete",
-				function: n.writer
+				function: n.writer,
+				twin: { kind: "alone" }
 			},
 			rows: []
 		}

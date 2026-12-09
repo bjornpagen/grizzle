@@ -128,6 +128,7 @@ export type IdentityKind =
 	| "lawTrigger"
 	| "lawFunction"
 	| "ruleCapture"
+	| "heldCapture"
 	| "captureTrigger"
 	| "rowProbe"
 	| "rowProbeBlock"

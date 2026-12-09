@@ -90,6 +90,15 @@ const integralRoundingScale = everyNode((node) =>
 		: node
 )
 
+/** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
+ * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
+ * record creates each holder's twin and its trigger again over it. */
+const capturesAlone = everyNode((node) =>
+	node["kind"] === "createTransitionTrigger" && !Object.hasOwn(node, "twin")
+		? { ...node, twin: { kind: "alone" } }
+		: node
+)
+
 /** meta.json's format at every crossing's pin, this grizzle's (crossing.test.ts). */
 const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
@@ -120,6 +129,15 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"c7d50788 made a compute's scale required of round and trunc: a compute of fn round or trunc that states no scale states scale 0 (round(x) = round(x, 0))",
 		step: integralRoundingScale
+	},
+	{
+		pin: "c44d13dc126220f5e0b39b112d11188303a2aafb",
+		from: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
+		to: "14:8363cd0dd605be27d76f9d40bf7c2d1dac5f5ae5f48ea96b7a49f63d50bfb89b",
+		meta: metaFormat,
+		change:
+			"lane M-APPLY (iso-borrows#1) gave every rule capture's trigger a twin, the capture of a holder of a stored relation's unit that logs no lock id, which a data step's capture swap runs: a recorded trigger names none, its own function alone",
+		step: capturesAlone
 	}
 ]
 

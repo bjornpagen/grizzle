@@ -138,7 +138,7 @@ import {
 } from "#compiler/ir/products.ts"
 import { migrationGenerations } from "#compiler/laws/model/generation.ts"
 import { rosterConstants } from "#compiler/physical/ddl/constants.ts"
-import { guardBracket } from "#compiler/physical/ddl/immutable.ts"
+import { captureSwap, guardBracket } from "#compiler/physical/ddl/immutable.ts"
 import { foundingFill, foundingTableOf, sealLaws } from "#compiler/physical/ddl/seal.ts"
 import { headFill, headSources } from "#compiler/physical/ddl/stamps.ts"
 import { type InlineSubcommand, notInline, wholeTable } from "#compiler/physical/ddl/whole.ts"
@@ -3214,6 +3214,15 @@ class Differ {
 	 * guard would refuse as a change of a fixed field; no other transaction sees a table without its guard, nor any
 	 * committed state holds one so. A table the previous installation does not guard takes its guard in Validate, after
 	 * every data step.
+	 *
+	 * Beside it, the capture swap (physical/ddl/immutable.ts captureSwap) of every holder of a stored relation's unit the
+	 * previous installation captures that the target keeps, in the same two places: its trigger dropped, which holds the
+	 * table ACCESS EXCLUSIVE until Structure commits, and created over its twin, which logs no lock id, so the judge's
+	 * borrow takes no lock per unit key the steps write, and created again over its own function after the last step.
+	 * Every holder, never only those the steps write: a reviewer's step writes what it writes, and a stored relation's
+	 * upkeep reads its unit's every holder, a sibling the steps do not write among them, which no other transaction may
+	 * write while the judge borrows nothing of the unit. A table the previous installation does not capture holds no
+	 * capture in Structure, and takes it in Validate.
 	 */
 	unguard(): void {
 		const kept = new Set(
@@ -3231,12 +3240,30 @@ class Differ {
 			})
 		)
 		const tables = [...guarded.values()]
-		if (!isNonEmpty(tables)) {
-			return
+		if (isNonEmpty(tables)) {
+			const bracket = guardBracket({ kind: "tables", tables })
+			this.sql("structure", [bracket.unguard])
+			this.sql("structure.constraints", [bracket.reguard])
 		}
-		const bracket = guardBracket({ kind: "tables", tables })
-		this.sql("structure", [bracket.unguard])
-		this.sql("structure.constraints", [bracket.reguard])
+		/** The holders of a stored relation's unit the previous installation captures that the target keeps, each
+		 * whose capture names a twin (sql/ast.ts TriggerTwin): every holder, whichever the steps write. */
+		const holders = new Map(
+			[...this.prev.values()].flatMap((o) => {
+				const v = installed(o)
+				return v.kind === "lawTrigger" &&
+					v.create.kind === "createTransitionTrigger" &&
+					v.create.twin.kind === "twin" &&
+					kept.has(nameKey(v.create.table))
+					? [[nameKey(v.create.table), v.create.table] as const]
+					: []
+			})
+		)
+		const held = [...holders.values()]
+		if (isNonEmpty(held)) {
+			const swap = captureSwap({ kind: "tables", tables: held })
+			this.sql("structure", [swap])
+			this.sql("structure.constraints", [swap])
+		}
 	}
 
 	/** The steps of a field's change in place from `b` to `c` (inPlace), its conversion by its cast or its placeholder

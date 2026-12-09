@@ -105,8 +105,8 @@ export const generatedFillMemory = property.exhaust(finite(memberGen), {
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				'\t\tthis.sql("structure", [bracket.unguard])\n\t\tthis.sql("structure.constraints", [bracket.reguard])\n',
-			replacement: "\t\tvoid bracket\n",
+				'\t\t\tthis.sql("structure", [bracket.unguard])\n\t\t\tthis.sql("structure.constraints", [bracket.reguard])\n',
+			replacement: "\t\t\tvoid bracket\n",
 			why: "The data steps run with every guard in place, a BEFORE ROW UPDATE trigger on Member: the backfill UPDATE computes all 49 generated columns of each row and copies Member's key bitmap into ExecutorState once a row, so its memory grows with the members, as a disabled guard's did."
 		},
 		{

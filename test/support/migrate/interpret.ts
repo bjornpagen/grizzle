@@ -4068,6 +4068,7 @@ class Model {
 			case "createExtension":
 			case "select":
 			case "comment":
+			case "swapCaptures":
 				return
 			case "update":
 				if (this.#ours(s.table)) {

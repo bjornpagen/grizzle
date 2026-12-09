@@ -254,7 +254,8 @@ export const addClockGuards = (b: InstallBuilder): void => {
 					name: clockTriggerName,
 					table: tableName,
 					event: "insert",
-					function: fn
+					function: fn,
+					twin: { kind: "alone" }
 				}),
 				triggerNamed: identity.clockTrigger()
 			},

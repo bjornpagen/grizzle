@@ -2222,6 +2222,24 @@ export interface GuardBracket {
 }
 
 /**
+ * The swap of every rule capture in `scope` that names a twin (TriggerTwin `twin`) for its twin, a DO block over the
+ * catalog (sql/catalog.ts captureSwapBlock) that names no installation's object but the tables or schemas of its scope:
+ * each such trigger dropped, which holds its table ACCESS EXCLUSIVE until the transaction ends, and created again over
+ * the function its argument names, its argument the function it ran. A data step's bracket swaps them before its
+ * statements and again after them (physical/ddl/immutable.ts dataStepBracket, deploy/diff/diff.ts unguard), so its
+ * captures log no lock id while the transaction holds every holder of a stored relation's unit whole, and no committed
+ * state holds a twin in place.
+ */
+export interface SwapCaptures {
+	readonly kind: "swapCaptures"
+	readonly scope: GuardScope
+	readonly captures: NonEmptyReadonlyArray<{
+		readonly name: string
+		readonly event: TransitionEvent
+	}>
+}
+
+/**
  * The rule judge's log's own columns (CreateJudgeLog): a slot's transaction, and whether the row moved out of the slot;
  * a head's newest row; a capture's row's link
  * to the one before it, its table's tag and the lock ids its rows borrow. No delta's column is so named: a delta's name
@@ -2294,7 +2312,19 @@ export interface CreateTransitionTrigger {
 	readonly table: ObjectName
 	readonly event: TransitionEvent
 	readonly function: ObjectName
+	readonly twin: TriggerTwin
 }
+
+/**
+ * What a data step's capture swap (SwapCaptures) runs a transition trigger's statements by: the trigger's own function
+ * alone (`alone`), or, a rule capture of a holder of a stored relation's unit, a `twin` the swap trades it for, the same
+ * capture logging no lock id (physical/ddl/rules.ts heldCapture). The trigger names its twin as its one argument, which
+ * its function never reads, so the swap finds it in the catalog: the trigger it creates in its place names the function
+ * it replaced, and a second swap restores the first.
+ */
+export type TriggerTwin =
+	| { readonly kind: "alone" }
+	| { readonly kind: "twin"; readonly function: ObjectName }
 
 /** The statement events a transition trigger fires on, each a trigger of its own. */
 export const transitionEvents = ["insert", "update", "delete"] as const
@@ -3063,6 +3093,7 @@ export type Ddl =
 	| DropPublication
 	| CreateLiveSecret
 	| GuardBracket
+	| SwapCaptures
 	| CreateRole
 	| AlterRole
 	| GrantRole

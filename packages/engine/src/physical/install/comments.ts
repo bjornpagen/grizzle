@@ -192,6 +192,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 		case "adoptRole":
 		case "endHolders":
 		case "guardBracket":
+		case "swapCaptures":
 		case "alterRole":
 		case "grantRole":
 		case "revokeRole":

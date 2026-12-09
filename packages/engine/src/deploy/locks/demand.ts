@@ -25,8 +25,10 @@ import {
 	type DomainConstraint,
 	type DropIndex,
 	type Expr,
+	type CreateTransitionTrigger,
 	type GuardBracket,
 	type GuardScope,
+	type SwapCaptures,
 	type Insert,
 	judgeLogColumns,
 	nameKey,
@@ -302,6 +304,47 @@ const bracketReads: { readonly [S in GuardBracket["side"]]: ReadonlyArray<LockTa
 		...catalogRead("pg_namespace")
 	],
 	reguard: [...catalogRead("pg_class"), ...catalogRead("pg_namespace"), ...catalogRead("pg_proc")]
+}
+
+/**
+ * What a capture swap keeps locked of the catalog it reads (sql/catalog.ts captureSwapBlock): pg_trigger, pg_class,
+ * pg_namespace and pg_proc, each with every index of it the planner opens. DROP TRIGGER and CREATE TRIGGER, which it
+ * EXECUTEs, release their catalogs' locks as they close them.
+ */
+const swapReads: ReadonlyArray<LockTarget> = [
+	...catalogRead("pg_trigger"),
+	...catalogRead("pg_class"),
+	...catalogRead("pg_namespace"),
+	...catalogRead("pg_proc")
+]
+
+/**
+ * The rule captures of `swap`'s scope the installation holds that name a twin (LockCatalog twins), each one of the
+ * swap's captures by its name: its table, its trigger's name, the function it runs and the twin the swap gives it.
+ */
+const swappedCaptures = (
+	catalogOf: LockCatalog,
+	swap: SwapCaptures
+): ReadonlyArray<{
+	readonly table: ObjectName
+	readonly name: string
+	readonly function: string
+	readonly twin: string
+}> => {
+	const names = new Set(swap.captures.map((x) => x.name))
+	const schemas = guardedSchemas(swap.scope)
+	const tables =
+		swap.scope.kind === "tables"
+			? swap.scope.tables
+			: [...catalogOf.twins.keys()].flatMap((key) => {
+					const table = catalogOf.names.get(key)
+					return table !== undefined && schemas.has(table.schema) ? [table] : []
+				})
+	return tables.flatMap((table) =>
+		[...(catalogOf.twins.get(named(table)) ?? [])].flatMap(([name, twinned]) =>
+			names.has(name) ? [{ table, name, ...twinned }] : []
+		)
+	)
 }
 
 /** A relation's TOAST table and its index. */
@@ -669,6 +712,9 @@ export interface LockCatalog {
 	readonly constraintTriggers: Map<string, Set<string>>
 	/** Each table's immutability guards, each trigger's name and its function's. */
 	readonly guards: Map<string, Map<string, string>>
+	/** Each table's rule captures that name a twin (sql/ast.ts TriggerTwin), each trigger's name, the function it runs
+	 * and its twin, which a capture swap trades (SwapCaptures). */
+	readonly twins: Map<string, Map<string, Twinned>>
 	readonly references: Map<string, Set<string>>
 	/** Each domain's base and the most octets a value of it holds (LockDomain). */
 	readonly domains: Map<string, LockDomain>
@@ -710,6 +756,7 @@ const emptyCatalog = (): LockCatalog => ({
 	triggerNames: new Map(),
 	constraintTriggers: new Map(),
 	guards: new Map(),
+	twins: new Map(),
 	references: new Map(),
 	domains: new Map(),
 	subdomains: new Map(),
@@ -920,6 +967,28 @@ const addAlterationAction = (
 }
 
 /** A trigger's facts, added to `catalogOf`: its function and its name, each its table's. */
+/** A rule capture a swap trades (LockCatalog twins): the function its trigger runs, and its twin. */
+interface Twinned {
+	readonly function: string
+	readonly twin: string
+}
+
+/** A transition trigger's twin learned, where it names one (sql/ast.ts TriggerTwin). */
+const learnTwin = (catalogOf: LockCatalog, s: CreateTransitionTrigger): void => {
+	switch (s.twin.kind) {
+		case "alone":
+			return
+		case "twin": {
+			const key = relationKey(catalogOf, s.table)
+			const twins = catalogOf.twins.get(key) ?? new Map<string, Twinned>()
+			catalogOf.twins.set(
+				key,
+				twins.set(s.name, { function: named(s.function), twin: named(s.twin.function) })
+			)
+		}
+	}
+}
+
 const learnTrigger = (
 	catalogOf: LockCatalog,
 	s: { readonly table: ObjectName; readonly name: string; readonly function: ObjectName }
@@ -1048,6 +1117,7 @@ const learn = (
 		}
 		case "createTransitionTrigger":
 			learnTrigger(catalogOf, s)
+			learnTwin(catalogOf, s)
 			return []
 		case "createConstraintTrigger":
 			learnTrigger(catalogOf, s)
@@ -1116,6 +1186,7 @@ const learn = (
 		case "adoptRole":
 		case "endHolders":
 		case "guardBracket":
+		case "swapCaptures":
 		case "alterDefaultPrivileges":
 		case "alterRole":
 		case "comment":
@@ -1159,7 +1230,17 @@ const learn = (
  * statement, of this transaction or of a later file, counts each index that stands once, by the name it stands under.
  */
 const settle = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): void => {
-	if ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {
+	if (s.kind === "swapCaptures") {
+		for (const c of swappedCaptures(catalogOf, s)) {
+			const key = named(c.table)
+			catalogOf.twins.get(key)?.set(c.name, { function: c.twin, twin: c.function })
+			const fired = catalogOf.triggers.get(key)
+			fired?.delete(c.function)
+			fired?.add(c.twin)
+		}
+	} else if (s.kind === "dropTrigger") {
+		catalogOf.twins.get(named(s.table))?.delete(s.name)
+	} else if ((s.kind === "rename" || s.kind === "drop") && s.object === "TABLE") {
 		catalogOf.indexes.delete(named(s.name))
 	} else if (s.kind === "rename" && s.object === "INDEX") {
 		for (const held of catalogOf.indexes.values()) {
@@ -1233,6 +1314,7 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 	copy(catalogOf.triggerNames, (v) => new Set(v))
 	copy(catalogOf.constraintTriggers, (v) => new Set(v))
 	copy(catalogOf.guards, (v) => new Map(v))
+	copy(catalogOf.twins, (v) => new Map(v))
 	copy(catalogOf.references, (v) => new Set(v))
 	copy(catalogOf.columnTypes, (v) => new Map(v))
 	copy(catalogOf.constraints, (v) => new Map(v))
@@ -2040,6 +2122,11 @@ class Locks {
 			: []
 	}
 
+	/** The rule captures of `swap`'s scope that name a twin (swappedCaptures). */
+	swapped(swap: SwapCaptures): ReturnType<typeof swappedCaptures> {
+		return swappedCaptures(this.#catalog, swap)
+	}
+
 	/**
 	 * The guards of `bracket`'s scope the installation holds (LockCatalog guards), each its table, its trigger's name,
 	 * one of the bracket's guards', and its function.
@@ -2542,6 +2629,14 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				locks.add([target("arrayType", named(side.type))])
 				locks.composites(side.type, new Set())
 			}
+			return
+		case "swapCaptures":
+			for (const c of locks.swapped(s)) {
+				locks.add([relation(c.table)])
+				locks.dropped([target("trigger", named(c.table), c.name)])
+				locks.add([target("function", c.twin)])
+			}
+			locks.add(swapReads)
 			return
 		case "guardBracket":
 			for (const g of locks.guarded(s)) {

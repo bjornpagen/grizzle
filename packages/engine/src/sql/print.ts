@@ -97,8 +97,7 @@ import {
 	tableConstraints,
 	type Target,
 	type TransactionSnapshot,
-	type TransitionEvent,
-	transitionTables,
+	type TriggerTwin,
 	type TriggerEvent,
 	type Update,
 	type Using,
@@ -128,7 +127,10 @@ import {
 	type DoBlock,
 	type DoStatement,
 	databaseLock,
+	captureSwapBlock,
 	guardBracketBlock,
+	transitionEventText,
+	transitionReferences,
 	guardTriggerClauses,
 	signInCarrier,
 	signInColumns
@@ -301,18 +303,16 @@ const isolationLevels: { readonly [S in TransactionSnapshot]: string } = {
 }
 
 /** A constraint trigger's row event as CREATE CONSTRAINT TRIGGER spells it. */
-/** A transition trigger's event as CREATE TRIGGER spells it. */
-const transitionEventText: Readonly<Record<TransitionEvent, string>> = {
-	insert: "INSERT",
-	update: "UPDATE",
-	delete: "DELETE"
-}
 
-/** A transition trigger's REFERENCING clause: the transition tables its event holds, each by its name. */
-const transitionReferences: Readonly<Record<TransitionEvent, string>> = {
-	insert: `NEW TABLE AS ${quoteIdent(transitionTables.news)}`,
-	update: `OLD TABLE AS ${quoteIdent(transitionTables.olds)} NEW TABLE AS ${quoteIdent(transitionTables.news)}`,
-	delete: `OLD TABLE AS ${quoteIdent(transitionTables.olds)}`
+/** A transition trigger's argument: none for a trigger alone, its twin's qualified name for one a swap trades
+ * (sql/ast.ts TriggerTwin), the text sql/catalog.ts captureSwapBlock reads back as a function. */
+const twinArgument = (twin: TriggerTwin): string => {
+	switch (twin.kind) {
+		case "alone":
+			return ""
+		case "twin":
+			return quoteString(printObjectName(twin.function))
+	}
 }
 
 const triggerEventText = (event: TriggerEvent): string => {
@@ -2965,7 +2965,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			clauses.line(`REFERENCING ${transitionReferences[statement.event]}`)
 			return clauses.line(
-				`FOR EACH STATEMENT EXECUTE FUNCTION ${printObjectName(statement.function)}()`
+				`FOR EACH STATEMENT EXECUTE FUNCTION ${printObjectName(statement.function)}(${twinArgument(statement.twin)})`
 			)
 		}
 		case "createPublication": {
@@ -2987,6 +2987,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		}
 		case "guardBracket":
 			return writeDo(out, guardBracketBlock(statement))
+		case "swapCaptures":
+			return writeDo(out, captureSwapBlock(statement))
 		case "createRole":
 			return out.line(
 				`CREATE ROLE ${printRole(statement.name)} ${statement.login ? "LOGIN NOINHERIT" : "NOLOGIN"}`
@@ -3103,6 +3105,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createConstant":
 		case "stubConstant":
 		case "guardBracket":
+		case "swapCaptures":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":

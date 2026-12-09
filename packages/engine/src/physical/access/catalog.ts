@@ -54,7 +54,16 @@ import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
 import { headStamper, headStamperType, headTables } from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
-import { judgeLogColumns, type NameKey, nameKey, type SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type CreateConstraintTrigger,
+	type CreateImmutableGuardTrigger,
+	type CreateTransitionTrigger,
+	judgeLogColumns,
+	type NameKey,
+	nameKey,
+	type ObjectName,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
 import type {
 	BindColumn,
 	BindTable,
@@ -630,6 +639,22 @@ const judgeLogTable = (
 	}
 }
 
+/** The functions a trigger runs its table's rows by: its own, and a rule capture's twin, which a data step's capture
+ * swap runs in its place (sql/ast.ts TriggerTwin). */
+const triggerFunctions = (
+	trigger: CreateImmutableGuardTrigger | CreateConstraintTrigger | CreateTransitionTrigger
+): ReadonlyArray<ObjectName> => {
+	switch (trigger.kind) {
+		case "createImmutableGuardTrigger":
+		case "createConstraintTrigger":
+			return [trigger.function]
+		case "createTransitionTrigger":
+			return trigger.twin.kind === "twin"
+				? [trigger.function, trigger.twin.function]
+				: [trigger.function]
+	}
+}
+
 /**
  * The catalog of the installation `b` builds (see the header), every other view its statements create one PostgreSQL
  * plans apart, as a world view is, and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
@@ -659,7 +684,7 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 			const table = trigger === undefined ? undefined : columns.get(nameKey(trigger.table))
 			return trigger === undefined || table === undefined
 				? []
-				: [[nameKey(trigger.function), table] as const]
+				: triggerFunctions(trigger).map((fn) => [nameKey(fn), table] as const)
 		})
 	)
 	return catalogOver(

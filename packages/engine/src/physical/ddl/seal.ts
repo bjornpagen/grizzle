@@ -365,7 +365,8 @@ export const addSeals = (b: InstallBuilder): void => {
 				name: sealTriggerName,
 				table: b.names.relation(member.relation),
 				event: "insert",
-				function: guard
+				function: guard,
+				twin: { kind: "alone" }
 			}
 			b.add(
 				{
