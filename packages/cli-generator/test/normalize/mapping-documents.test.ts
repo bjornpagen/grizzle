@@ -1,8 +1,9 @@
 /**
  * A discriminator's mapping value (OpenAPI 3.0 to 3.2, Discriminator Object; design 3.3): a component name of the
  * entry, else a URI reference resolved against the base of the document that holds the discriminator, into any
- * document of the set. Check reports an entry discriminator's value that reaches no Schema Object (DSC-03, DSC-04),
- * and the hint labels the branch the mapping reaches after its `$ref` chain.
+ * document of the set, a URI with no fragment naming the whole document. Check reports an entry discriminator's value
+ * that names no Schema Object (DSC-03, DSC-04), an OpenAPI document's root among them, and the hint labels the branch
+ * the mapping reaches after its `$ref` chain.
  *
  * Oracle: the Discriminator Object's mapping rule and design D-OQ9's hint, applied to the drawn set.
  */
@@ -21,7 +22,7 @@ import {
  * that holds it, and the hint labels the branch it reaches, alias or not.
  */
 export const mappingDocuments = property.exhaust(finite(mappingSpace), {
-	box: "every line, the discriminator and its branch in the entry, in another document or apart, every form of its value, to a component or its alias, in mapping or defaultMapping",
+	box: "every line, the discriminator and its branch in the entry, in another document or apart, every form of its value (a whole document among them), to a component or its alias, in mapping or defaultMapping",
 	needs: {},
 	situations: [],
 	check: () => (sketch) =>
@@ -59,6 +60,18 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 			replacement:
 				"Option.fromUndefinedOr(resource === resolution.document ? resolution.document : undefined)",
 			why: "A URI reference reaches the entry alone, so a mapping into another document of the set resolves nowhere; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/resolve/index.ts",
+			original: 'fragmentPointer(Option.getOrElse(fragment, () => ""))',
+			replacement: 'fragmentPointer(Option.getOrElse(fragment, () => "#"))',
+			why: "A URI with no fragment names nothing, so a mapping naming a fragment document whole is refused as DSC-03 or DSC-04; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/resolve/index.ts",
+			original: '(pointer) => pointer !== "" || resolution.fragments.has(document)',
+			replacement: '(pointer) => pointer !== "" || true',
+			why: "An OpenAPI document's root is taken for a schema, so a mapping naming the entry whole resolves and DSC-03 or DSC-04 is lost; the property fails."
 		}
 	]
 })

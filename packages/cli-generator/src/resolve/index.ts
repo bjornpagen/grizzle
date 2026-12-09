@@ -125,6 +125,11 @@ export interface Resolution {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly document: DocumentUri
 	readonly documents: ReadonlyMap<DocumentUri, Json>
+	/**
+	 * The documents of the set read as fragments, with no `openapi` field: a fragment's root may be the object a name
+	 * stands for, an OpenAPI document's root never is (D-AD12).
+	 */
+	readonly fragments: ReadonlySet<DocumentUri>
 	readonly line: SpecLine
 	/**
 	 * The entry document's `openapi` text, read once here, where the document is resolved: the text it declares (a
@@ -1657,6 +1662,9 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		diagnostics,
 		document: input.document,
 		documents: new Map(Arr.map(resolver.all, (member) => [member.document, member.value])),
+		fragments: new Set(
+			Arr.flatMap(resolver.all, (member) => (member.openapi ? [] : [member.document]))
+		),
 		line: input.line,
 		openapi: Option.getOrElse(declaredOpenapi(input.value), () => patchVersion[input.line]),
 		operationIds: resolver.operationIds,
@@ -1683,7 +1691,9 @@ export const referenceAt = (
 /**
  * A name read as a URI reference, resolved against the base of `within`, the document of the set
  * that holds it, and found inside the set only: its resource is a document of the set, by its
- * retrieval URI or its base, and its fragment a JSON Pointer to a node of that document.
+ * retrieval URI or its base, and its fragment a JSON Pointer to a node of that document. A URI with
+ * no fragment, or an empty one, names the whole document, which a fragment's root may be and an
+ * OpenAPI document's root is not (D-AD12).
  */
 const componentByUri = (
 	resolution: Resolution,
@@ -1697,7 +1707,10 @@ const componentByUri = (
 		([resource, fragment]) =>
 			Option.flatMap(Option.fromUndefinedOr(resolution.resources.get(resource)), (document) =>
 				Option.flatMap(
-					Option.flatMap(fragment, (text) => Option.fromUndefinedOr(fragmentPointer(text))),
+					Option.filter(
+						Option.fromUndefinedOr(fragmentPointer(Option.getOrElse(fragment, () => ""))),
+						(pointer) => pointer !== "" || resolution.fragments.has(document)
+					),
 					(pointer) =>
 						Option.as(
 							Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(document)), (value) =>

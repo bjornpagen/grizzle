@@ -20,9 +20,10 @@ type Layout = "entry" | "member" | "split"
 
 /**
  * How the mapping value names its target: a component name; a fragment; a relative reference naming the document
- * that holds the target; or an absolute URI of that document.
+ * that holds the target; an absolute URI of that document; or a relative reference with no fragment, naming that whole
+ * document.
  */
-type Form = "name" | "fragment" | "relative" | "absolute"
+type Form = "name" | "fragment" | "relative" | "absolute" | "document"
 
 /** Where the value sits: a `mapping` entry, or on 3.2 the `defaultMapping`. */
 type Slot = "mapping" | "defaultMapping"
@@ -72,7 +73,8 @@ export const mappingSpace: Gen<MappingSketch> = (source) => {
 			constant<Form>("name"),
 			constant<Form>("fragment"),
 			constant<Form>("relative"),
-			constant<Form>("absolute")
+			constant<Form>("absolute"),
+			constant<Form>("document")
 		])(source),
 		alias: oneOf([constant(false), constant(true)])(source),
 		slot:
@@ -94,6 +96,8 @@ const valueOf = (sketch: MappingSketch): string => {
 			return `${fileOf(catHome(sketch.layout))}${fragment}`
 		case "absolute":
 			return `${uriOf(catHome(sketch.layout))}${fragment}`
+		case "document":
+			return fileOf(catHome(sketch.layout))
 	}
 }
 
@@ -182,7 +186,8 @@ export type MappingModel = Readonly<{
 
 /**
  * Whether the value reaches `Cat` or `CatAlias`: a name only as an entry component (design 3.3); a fragment only in the
- * document that holds the discriminator, its base; a relative or absolute reference names their document.
+ * document that holds the discriminator, its base; a relative or absolute reference names their document; a reference
+ * with no fragment names the whole document, neither of them.
  */
 const reaches = (sketch: MappingSketch): boolean => {
 	switch (sketch.form) {
@@ -193,20 +198,29 @@ const reaches = (sketch: MappingSketch): boolean => {
 		case "relative":
 		case "absolute":
 			return true
+		case "document":
+			return false
 	}
 }
 
 /**
+ * Whether the value names a Schema Object: one it reaches, or a whole document whose root may be one, `pets.json`, a
+ * fragment; the entry's root is an OpenAPI Object, never a schema (D-AD12).
+ */
+const resolves = (sketch: MappingSketch): boolean =>
+	reaches(sketch) || (sketch.form === "document" && catHome(sketch.layout) === "member")
+
+/**
  * A mapping value is a component name of the entry (design 3.3), else a URI reference resolved against the base of the
  * document that holds the discriminator, into any document of the set (OpenAPI 3.0 to 3.2, Discriminator Object).
- * Check reads the entry's schemas, where a value that reaches no Schema Object is DSC-03 (mapping) or DSC-04
+ * Check reads the entry's schemas, where a value that names no Schema Object is DSC-03 (mapping) or DSC-04
  * (defaultMapping), which withholds the hint. Otherwise the branch `Cat`, after `$ref`, is labeled `cat` by a mapping
- * that reaches it, alias or not; under `defaultMapping`, or a mapping that reaches nothing, it keeps its implicit
- * label, its entry component name, or none when it is no entry component.
+ * that reaches it, alias or not; under `defaultMapping`, or a mapping that reaches another schema or nothing, it keeps
+ * its implicit label, its entry component name, or none when it is no entry component.
  */
 export const mappingExpected = (sketch: MappingSketch): MappingModel => {
 	const reached = reaches(sketch)
-	if (!reached && petHome(sketch.layout) === "entry") {
+	if (!resolves(sketch) && petHome(sketch.layout) === "entry") {
 		return {
 			codes: [sketch.slot === "mapping" ? "DSC-03/unresolved-target" : "DSC-04/unresolved-target"],
 			hint: Option.none()
