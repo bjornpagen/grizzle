@@ -1246,8 +1246,8 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
  * it holds equal to a value or to another match's field apart from the bound ones, is a text of no byte bound and no
  * digest (`undigested`). Read at every value of the bound fields at once, it looks that text up beside no key, which
  * no B-tree entry holds and the index engine refuses (physical/indexes/engine.ts refusedUndigested, docs/limits.md
- * "grizzle never hashes a key behind your back"); at each, it seeks the key's one row and rechecks the text there. A
- * read whose texts are bounded or sought by their digests is stated at every value at once all the same.
+ * "Keys and indexes"); at each, it seeks the key's one row and rechecks the text there. A read whose texts are bounded
+ * or sought by their digests is stated at every value at once all the same.
  */
 const keyHeldAt = (
 	base: NodeOf<"Base">,
@@ -1603,7 +1603,7 @@ const attachedRows = (child: RelNode): RelNode => {
  *   each session's latest credit ranked over the credit of every attempt of the database). So is a child that can be
  *   stated only at each key (`keyHeld`): its correlated columns hold wholly a declared key of some stored relation it
  *   reads, which it binds by equality at a text of no byte bound and no declared digest, so a read of every key at once
- *   looks the text up by no index (docs/limits.md "grizzle never hashes a key behind your back"), where at each key it
+ *   looks the text up by no index (docs/limits.md "Keys and indexes"), where at each key it
  *   seeks the relation's one row and rechecks the text there. A child matching Rel0x0 at its key `Bool` from its
  *   parent and at a prose `field2`, then Rel0x0 again at a field the first binds, no key prefix, was derived whole and
  *   refused for a lookup of `field2` alone (fz14's public read, 2026-12-08). A child whose texts are bounded or sought by
