@@ -238,6 +238,11 @@ with the reason.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.
+- **A role writes some arms of a variant** through an entry whose filter holds the variant's tag to them,
+  `.where(r.in(Provenance.tag(madeBy), ["history"]))` over every field of the table: the entry's row policy refuses
+  every other arm, a served write's `outsideWorld` and a direct writer's INSERT 42501, and a whole entry of the table
+  beside it reads every row. Name the arms the role may write, never the ones it may not: an arm the roster gains
+  later is then outside the entry until the role names it.
 - **A column the query binds directly to a claim**, like `author`, holds the claim's value in every row and is never
   updatable: the role holds no UPDATE on it, so a direct writer's `SET author = author` is refused with 42501. A
   column tied to a claim only through a join stays updatable.
