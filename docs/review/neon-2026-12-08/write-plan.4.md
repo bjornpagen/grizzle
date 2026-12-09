@@ -1,0 +1,123 @@
+# Neon review: the write path: schedule plan and program compile (call 4 of 4)
+
+Call `write-plan.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean snapshot of grizzle main ba267d2a (toolchain e4c99f2f for toolchain sections). Answer cut off at the output limit (finish_reason length); the findings below are those it wrote before the cut.
+
+## Scope
+
+- `packages/engine/src/write/program/compile.ts (lines 1439 to 2416; the rest of the file is reviewed in another call)`
+
+## Findings (verbatim)
+
+1. **Name-counter regression bug and manual cursor threading in `buildParts` (`packages/engine/src/write/program/compile.ts`: `optimizedPlacement` `case "single"`, `ridersOver`, `ridingSingle`, `ridingPartOf`)**
+   - **Defect:** Inside `buildParts`, both shared CTE allocation (`const names = freshNames(namesPast(supply.map(), ownStatement), width)`) and write-part progression (`start = namesPast(statement.sql.nameMap, ownStatement)`) pass the initial constant `ownStatement` as the floor argument to `namesPast` instead of the current high-water mark `start`. By contrast, `ridersOver` and `ridingSingle` pass `cursor`/`start`. Across `compile.ts`, monotonic name progression is hand-threaded with mutable `start`/`cursor` variables and repeated `NameMap` rescans (`ridersOver` scans `statement.sql.nameMap` once, `ridingPartOf` copies it into `own.part.nameMap`, and `ridersOver` scans it a second time).
+   - **Why it matters:** This is a real bug. Whenever any shared CTE part or write part allocates zero names of some counter category (for example, a projection over an earlier CTE or a write that emits relation aliases but no column aliases, or vice versa), `namesPast(..., ownStatement)` resets that counter back to `ownStatement`. Every subsequent shared CTE, write part, `singleStatement` write-part CTE (which starts at `built.start`), delta CTE, riding read-back, and carried-stash CTE can then mint colliding aliases in the same SQL statement. Representationally, exposing a raw `NameSupplyStart` plus a separate floor parameter makes counter regression expressible.
+   - **Concrete change:** Introduce a monotonic cursor type (in the name-supply module, used by `compile.ts`) whose state can only move forward:
+     ```ts
+     export class NameCursor {
+       private at: NameSupplyStart
+       constructor(start: NameSupplyStart) { this.at = start }
+       current(): NameSupplyStart { return this.at }
+       advance(map: NameMap): void { this.at = namesPast(map, this.at) }
+       fresh(width: number): { readonly relation: string; readonly columns: ReadonlyArray<string>; readonly nameMap: NameMap } {
+         const names = freshNames(this.at, width)
+         this.at = names.next
+         return names
+       }
+       withSupply<T>(run: (supply: NameSupply) => T): { readonly value: T; readonly nameMap: NameMap } {
+         const supply = new NameSupply(this.at)
+         const value = run(supply)
+         const nameMap = supply.map()
+         this.advance(nameMap)
+         return { value, nameMap }
+       }
+     }
+     ```
+     Use `NameCursor` in `buildParts`, `ridersOver`, and `ridingSingle`, and have `ridingPartOf` return only its newly allocated names (or accept `cursor` directly) instead of spreading `statement.sql.nameMap` for a second `namesPast` pass.
+   - **What it deletes & prevents:** Deletes every manual `let start` / `let cursor` floor-threading call site, the buggy `ownStatement` floor arguments, and the redundant `statement.sql.nameMap` copy/rescan in `ridingPartOf`/`ridersOver`. Makes backward counter regression and cross-part alias collisions from forgotten floors impossible to write.
+
+2. **Duplicate write-part CTE name prediction in `builtEnd` (`packages/engine/src/write/program/compile.ts`: `builtEnd`, `singleOf`, `optimizedPlacement` `case "single"`)**
+   - **Defect:** `builtEnd` re-implements `single.ts`'s `singleStatement` internal write-part CTE naming loop (`built.writes.reduce((at, x) => freshNames(at, resultHeading(x.step.result).length).next, built.start)`) so `ridingSingle` can guess where `singleStatement`'s names end before `singleStatement` is called. In addition, `resultHeading(x.step.result).length` is computed three separate times per write (`builtEnd`, `singleOf`, and `unbound.step.parts`).
+   - **Why it matters:** Violates "one implementation per concept." `compile.ts` silently depends on the exact number and shape of `freshNames` calls inside `single.ts`'s `singleStatement`. Any change to write-part CTE allocation inside `single.ts` will silently desynchronize `builtEnd` and collide with riding delta CTEs and riding read-back names.
+   - **Concrete change:** Split `singleStatement` in `packages/engine/src/write/program/single.ts` so `single.ts` owns write-part naming once, and store `width` on each built write part:
+     ```ts
+     export interface OpenSingleStatement {
+       readonly afterWrites: NameSupplyStart
+       finish(riding: Riding): SingleStatement
+     }
+     export const openSingleStatement = (
+       shares: ReadonlyArray<SharedPart>,
+       writes: NonEmptyReadonlyArray<SingleWritePart>,
+       start: NameSupplyStart
+     ): OpenSingleStatement
+     ```
+     In `case "single"`, call `const open = openSingleStatement(parts.shares, parts.writes, parts.start)`, pass `open.afterWrites` to `ridingSingle`, and finalize with `open.finish(riding)`.
+   - **What it deletes & prevents:** Deletes `builtEnd`, `singleOf`, and two of the three `resultHeading(...).length` calculations per write. Makes name-allocation drift between `single.ts` and `compile.ts` impossible.
+
+3. **Unscoped mutable `StatementSharing`, split `fills`/`held` arrays, and lying `{ kind: "member" }` fill source (`packages/engine/src/write/program/compile.ts`: `optimizedPlacement` `case "fill"` and `case "single"`)**
+   - **Defect:** One mutable `StatementSharing` instance holds three distinct lifetimes: cross-statement carriers (`{ kind: "carrier" }`), statement-local CTEs (`{ kind: "enclosing" }`), and statement-local call evaluations (`carryEvaluation`/`clearEvaluations`).
+     - In `case "fill"`, `step` separates `fills` and `held` into two independent arrays (rebuilding `const holds = new Set(held)`). `leading()` mutates global `sharing.carry(share, { kind: "enclosing", ... })` as a hidden side effect that `buildFillCarriers` must execute before lowering `sources`; `sources` tags held shares as `{ kind: "member", node: f.share.node }` purely to route them back through `w.cx` to that mutated entry; and `case "fill"` never calls `uncarry`, relying entirely on the post-statement `for (const f of fills)` loop to overwrite every `held` share.
+     - In `case "single"`, `buildParts` defensively calls `sharing.clearEvaluations()` at both entry and exit, mutates `sharing.carry(share, source)`, and does not call `sharing.uncarry(step.shares)` until the end of `case "single"` (leaving statement-local CTEs carried across `ridingSingle`).
+   - **Why it matters:** Violates "make illegal states unrepresentable," "no defensive cleanup," and explicit data flow. If `step.held` ever contains a share absent from `step.fills`, its `{ kind: "enclosing" }` CTE binding leaks permanently into all subsequent statements, generating SQL referencing a CTE from an earlier statement. `buildFillCarriers` also carries an invisible temporal ordering requirement between `leading()` and `sources`.
+   - **Concrete change:**
+     1. Replace `step.held` + 2-arm `fills` on `PlanStep` (`kind: "fill"`) with a 3-arm union:
+        ```ts
+        type PlannedFill =
+          | { readonly kind: "member"; readonly carrier: Carrier; readonly node: RelNode; readonly relation: string }
+          | { readonly kind: "share"; readonly carrier: Carrier; readonly share: PlannedShare }
+          | { readonly kind: "heldShare"; readonly carrier: Carrier; readonly share: PlannedShare }
+        ```
+     2. Give `StatementSharing` a non-mutating statement scope `sharing.scoped()` (an overlay holding enclosing CTEs and evaluations on top of the cross-statement carrier map, discarded when the statement returns) and add `{ kind: "cte"; readonly name: string; readonly columns: ReadonlyArray<string> }` (or pass the scoped `dispatch`) to `CarrierFilling` instead of lying with `{ kind: "member" }`.
+   - **What it deletes & prevents:** Deletes `step.held`, `const holds = new Set(held)`, both `sharing.clearEvaluations()` calls, `sharing.uncarry(step.shares)`, the fake `{ kind: "member" }` tag for held shares, and the hidden mutation side effect inside `leading()`. Makes leaking a statement-local CTE or call evaluation across statements — or having a held share without a carrier fill — unrepresentable.
+
+4. **Two-phase mutable `bound` map, inverted `planWrite`/`Lowering` order, and contradicting doc comment (`packages/engine/src/write/program/compile.ts`: `compileAt`)**
+   - **Defect:** `compileAt` constructs an empty mutable `const bound = new Map<ParamId, BoundCarrier>()`, closes over it in `lowering.bound` and `w` (`writeContext`), hands `lowering.w.cx` to `planWrite` (via `(node) => heldEvaluationKey(lowering.w.cx, node)`), and only populates `bound` after `planWrite` returns (`for (const [param, carrier] of plan.bound) bound.set(...)`). Its doc comment explicitly states *"which the plan's carriers' typing reads this lowering to make, so it is held here once the plan is made"*, which directly contradicts the code: `carriers: { typing: sessionTyping(options.names) }` does not read `lowering` at all.
+   - **Why it matters:** Violates "parse/construct once, never leave half-initialized states representable" and leaves a stale doc comment contradicting the code. Worse, it is a live phase-ordering hazard: `planWrite` evaluates `heldEvaluationKey(lowering.w.cx, node)` while `bound` is empty, whereas `case "single"` later calls `heldParts(sharing.index, w.cx, ...)` after `bound` is populated; any dependence of evaluation keying on `cx.bound` causes planning and lowering to silently disagree.
+   - **Concrete change:** Construct `shareIndex = new ShareIndex(restated.ir.dag, unnarrowed, templates, placed.facts)` before `planWrite`. Narrow `heldEvaluationKey` to take only the pre-plan read-only inputs (`templates`, `reads`, `params`, etc. — or if it genuinely depends on carried bound inputs, supply `bound` inside `planWrite` once `plan.bound` is determined). Run `planWrite` first, construct an immutable `ReadonlyMap<ParamId, BoundCarrier>`:
+     ```ts
+     const bound: ReadonlyMap<ParamId, BoundCarrier> = new Map(
+       [...plan.bound].map(([param, carrier]) => [param, carrierRows(carrier)])
+     )
+     ```
+     and only then construct `w` and `lowering`.
+   - **What it deletes & prevents:** Deletes the empty mutable `bound` map, the post-plan mutation loop, and the false doc comment. Makes constructing a `Lowering` or `WriteContext` with an unpopulated `bound` map impossible.
+
+5. **Stringly-typed lookups, `O(W·(D + C))` rescans, parallel arrays, and runtime `defined(...)` assertions in `ridingSingle` and riding steps (`packages/engine/src/write/program/compile.ts`: `BuiltParts`, `ridingSingle`, `optimizedPlacement` `case "family"` and `case "single"`)**
+   - **Defect:**
+     - `BuiltParts.writes` discards `planned.relation`, keeping only `step.relation: string`. `ridingSingle` then rebuilds `named = new Map(...)` from `frontend.deltas` just to recover `Relation` and guard `delta === undefined`.
+     - `ridingSingle` discards each write's index `at`, its `statement`, and whether `deltaCte(statement, cte)` exists, storing only `Map<string, Map<DeltaSide, DeltaCteName>>`. That forces: an `O(W·(D + C))` nested `flatMap` scan inside `for (const x of built.writes)`, an `O(W)` `built.writes.find` + `defined(...)` inside `statementOf` (called per `held()` lookup and again in `riding()`), a second `O(W)` `built.writes.findIndex` in `riding()`, a string `Set` `returned` to rediscover whether `deltaCte` returned `undefined`, a parallel `stashNames` array indexed via `defined(stashNames[i], ...)`, a third `defined(names.get(c.relation)?.get(c.side), ...)`, a single-use `const riding = () => ...` closure, and a pointless `writes: built.writes` pass-through.
+     - Both `case "family"` and `case "single"` represent riding as two independent arrays (`step.readBacks`, `step.carries`), repeating `isNonEmpty(step.readBacks) || isNonEmpty(step.carries)` and duplicating the identical `RidingContext` object literal, while `case "single"` duplicates `built(buildParts)` and `singleOf(...)` in both branches.
+   - **Why it matters:** Violates "make illegal states unrepresentable," "never re-validate/re-lookup what you already held," and first-principles `O(W + D + C)` complexity.
+   - **Concrete change:**
+     1. Keep `readonly relation: Relation` and `readonly width: number` on each element of `BuiltParts.writes`.
+     2. Pre-index needed sides per target relation once in `O(D + C)` (`Map<string, Set<DeltaSide>>`), then iterate `built.writes.entries()` once to store:
+        ```ts
+        type PlannedDelta =
+          | { readonly kind: "returned"; readonly at: number; readonly name: DeltaCteName; readonly cte: Cte }
+          | { readonly kind: "empty"; readonly name: DeltaCteName }
+        ```
+        directly keyed by `(relation, side)` (computing `deltaCte(x.statement, name)` once). Map `carries` directly into `stashes` in one pass with no parallel `stashNames` array.
+     3. Replace `readBacks`/`carries` pairs on `"family"` and `"single"` `PlanStep`s with `readonly riding: PlannedRiding` (`{ readonly kind: "none" } | { readonly kind: "riding"; readonly readBacks: ReadonlyArray<ReadBack>; readonly carries: ReadonlyArray<CarriedSide> }`), hoist one `ridingContext` in `optimizedPlacement`, and return `{ readonly riding: Riding; readonly riders: ReadonlyArray<RidingReadBack> }` from `ridingSingle` so `case "single"` builds `parts` and constructs the single statement once.
+   - **What it deletes & prevents:** Deletes `named`, `delta === undefined`, `statementOf`, both `built.writes.find`/`findIndex` scans, the `returned` string `Set`, `stashNames`, two `defined(...)` assertions, the `riding()` thunk, `writes` pass-through, and duplicated `RidingContext`/`isNonEmpty` branches. Reduces complexity from `O(W·(D + C))` to `O(W + D + C)` and eliminates index/string-desync bugs.
+
+6. **Checked `WriteFrontend` and restated `WriteFrontend` share the same type (`packages/engine/src/write/program/compile.ts`: `PreparedWrite.compile`, `compileAt`, `optimizedPlacement`)**
+   - **Defect:** `PreparedWrite.compile` creates `const restated: WriteFrontend = Object.freeze({ ...this.frontend, ...this.frontend.restated })`, preserving the exact same type `WriteFrontend` (including stale `.restated` and `.restate` properties). `compileAt` keeps both `frontend` and `restated` in scope and threads one or the other into `placementOf`, `ShareIndex`, `writeContext`, `planWrite`, `optimizedArtifact`, `immediateOf`, `callerParams`, `clockedParams`, `decideBinding`, and `CompiledWrite.frontend`.
+   - **Why it matters:** Violates "brand/distinguish what is distinct" and "make illegal states unrepresentable." Passing unrestated `frontend` to `planWrite` or `optimizedArtifact`, passing `restated` to `CompiledWrite.frontend`, or restating twice all type-check silently and compile the wrong DAG.
+   - **Concrete change:** Define a distinct type stripped of the restatement fields:
+     ```ts
+     declare const restatedBrand: unique symbol
+     export type RestatedFrontend = Omit<WriteFrontend, "restated" | "restate"> & {
+       readonly [restatedBrand]: true
+     }
+     export const restateFrontend = (frontend: WriteFrontend): RestatedFrontend
+     ```
+     Type `placementOf`, `planWrite`, `optimizedArtifact`, `optimizedPlacement`, and `RidingContext.frontend` to accept `RestatedFrontend` (and `chosenIn` to return a distinct `RestatedChosenTargets`).
+   - **What it deletes & prevents:** Deletes stale `.restated`/`.restate` fields from the restated value and makes mixing checked vs. restated frontends or double-restating a compile-time type error.
+
+7. **Uncoupled `WriteWorld` vs. `WriteFrontend`/`ActionCheck` causing runtime `defect(...)`, non-exhaustive `.kind` branches, and per-check recomputation (`packages/engine/src/write/program/compile.ts`: `entryCheckOf`, `actionEntryCheckOf`, `compileAt`, `placementOf`)**
+   - **Defect:**
+     - `actionEntryCheckOf` checks `if (world.kind !== "role") defect(...)` deep inside lowering because `WriteFrontend`, `WritePlan`, and `PrepareWriteOptions` allow pairing a role frontend/plan (containing `"membership"` checks) with a `"reality"` `WriteWorld`.
+     - `actionEntryCheckOf` uses `if (check.kind === "claimed") return ...` and implicitly falls through to `"membership"` rather than switching exhaustively on `check.kind`. Similarly, `compileAt` uses binary ternaries on `options.world.kind === "role"` and `node.kind === "Union"` instead of exhaustive switches.
+     - `actionEntryCheckOf` calls `frontend.schema.definitions()` and `evidenceCatalog(frontend)` on every `check` step and on every check of every admitted action in every `admit` step (in addition to `placementOf` calling `evidenceCatalog` again), even though both are constant for the entire compile.
+   - **Why it matters:** Violates "make illegal states unrepresentable," "parse at the boundary; never re-validate inside," and "exhaustive dispatch over tags." A mismatched `preparedWrite(schema, roleFrontend, realityOptions)` only fails via an ICE deep in statement emission, a new `ActionCheck`/`WriteWorld`/keyed-node variant silently falls into the wrong branch, and schema definitions/catalogs are rebuilt per check.
+   - **Concrete change:** Parameterize `WriteFrontend<W extends WriteWorld["kind"]>` and `WritePlan<W>` (keeping `WriteFrontend` free of installed `world.names` so `preparedWrite` continues sharing one role frontend across installations) so `ActionCheck<"reality">` excludes `"membership"` and `PreparedWrite`/`compileAt` pairs `WriteFrontend<W>` with `Extract<WriteWorld, { readonly kind: W }>`. Precompute `const base = frontend.schema.definitions()` and `const catalog = evidenceCatalog(frontend)` once in `compileAt` and pass them in. Replace the `if`/ternary `.kind` dispatches in `entryCheckOf`, `actionEntryCheckOf`, and `compileAt` with exhaustive `switch`es ending in `never`.
+   - **What it deletes & prevents:** Deletes the runtime `if (world.kind !== "role") defect(...)` guard and repeated `definitions()`/`evidenceCatalog()` calls per check. Makes pairing a role frontend with a reality world or silently mis-handling a newly added `ActionCheck`, `WriteWorld`, or keyed-restriction
