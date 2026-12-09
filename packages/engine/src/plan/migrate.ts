@@ -41,7 +41,7 @@ export {
 	roleInSpace,
 	type RolePrefixBound,
 	rolePrefixFaultText,
-	roleSpaceOf
+	prefixedSpaceOf
 } from "#compiler/core/identity.ts"
 export { type Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 export { SourceLoc, siteText } from "#compiler/core/loc.ts"

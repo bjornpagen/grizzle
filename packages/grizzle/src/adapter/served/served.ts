@@ -1,4 +1,3 @@
-import * as Formatter from "effect/Formatter"
 import * as Result from "effect/Result"
 import { toResult } from "#adapter/engine.ts"
 import type {
@@ -16,14 +15,11 @@ import type { AnyLogin, AnyRole } from "#compiler/plan/common.ts"
 import {
 	builtMark,
 	CompileError,
-	malformedDescription,
 	parseRolePrefix,
 	roleInSpace,
 	type RolePrefix,
 	type RolePrefixFault,
-	rolePrefixFaultText,
 	type RoleSpace,
-	roleSpaceOf,
 	SourceLoc,
 	servedFile,
 	worldStemOf,
@@ -213,8 +209,8 @@ const stemmed = <L>(
  * rolePrefixOf(text): `text` as an installation's role prefix, used verbatim, the one rule every prefix keeps
  * (core/identity.ts parseRolePrefix): words of lowercase letters and digits joined by single `_`s, led by a letter,
  * `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, leading no role with `pg_` and within maxRolePrefixBytes, so the installation's hashed roles fit
- * under it; or the RolePrefixFault it breaks the rule by, which rolePrefixFaultText states. roleSpace reads a
- * connection's prefix by this rule, so a name an application checks here is one migrate and the layer admit.
+ * under it; or the RolePrefixFault it breaks the rule by, which rolePrefixFaultText states. A connection's prefixed
+ * role space holds a prefix it admits, `{ kind: "prefixed", prefix }`, which migrate and the layer read by this rule.
  */
 export const rolePrefixOf = (text: string): Result.Result<RolePrefix, RolePrefixFault> =>
 	toResult(parseRolePrefix(text))
@@ -228,32 +224,15 @@ export const readServedFile = (json: unknown): Result.Result<ServedFile, Compile
 	toResult(servedFile(json))
 
 /**
- * roleSpace(rolePrefix): an installation's role space, parsed from its connection's role prefix, verbatim: the stems
- * where it has none, else the prefix as core/identity.ts parseRolePrefix admits it, the space roleNameOf names roles
- * in. It throws CompileError (MalformedDescription) for a prefix the rule refuses, so a role space is parsed once, where
- * the connection is read, and every role named under it is named by its proof.
- */
-export const roleSpace = (rolePrefix: string | undefined): RoleSpace => {
-	const space = roleSpaceOf(rolePrefix)
-	if (!space.ok) {
-		throw malformedDescription(
-			SourceLoc("roleSpace", []),
-			`the role prefix ${Formatter.format(rolePrefix)}, used verbatim, as ${rolePrefixFaultText(space.error)}`
-		)
-	}
-	return space.value
-}
-
-/**
  * roleNameOf(named, installation): the PostgreSQL role an installation installs for a login, a role, a served login or
  * the decoder login a served login names, the one function that names one: the stem the value carries (a login's or a
  * role's, computed as login(...) or role(...) built it; a served login's, its file's; a decoder login's, its file's live
  * source's), under the installation's role prefix (core/identity.ts roleInSpace), as migrate creates it and a layer's
  * pool logs in. A login's is the one that logs in: the role a password is set on, `rds_iam` is granted to and an IAM
- * signer names. A decoder login's, `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))`, the decoder a login whose type proves
+ * signer names. A decoder login's, `roleNameOf(WebServed.decoder, connection.roleSpace)`, the decoder a login whose type proves
  * it reads names (DecoderOf), is the one LiveSource.layer logs in as, whose password is the layer's. A role's is the one a direct SQL writer's `SET ROLE`
- * names. The installation is its role space, parsed where its connection is read (roleSpace(connection.rolePrefix),
- * `{ kind: "stems" }` for one without a role prefix). It reads the stem
+ * names. The installation is its role space, its connection's `roleSpace`, `{ kind: "stems" }` for one without a role
+ * prefix. It reads the stem
  * and evaluates no schema, so the runtime entry loads none of the compiler. It throws CompileError for a login's or a
  * role's name the naming door refused (MalformedDescription, IdentifierTooLong), and for a role the prefix takes past
  * PostgreSQL's 63 bytes (IdentifierTooLong).

@@ -84,9 +84,9 @@ import {
  * - Db.open of each of its roles without a token typechecks exactly when the role declares no context, and with one
  *   always, delivering exactly a Db of the role it opened, over the base or an extension, its services exactly the
  *   role's DbLayer and its error OpenError;
- * - DbLayer.make, over a drawn transport (TLS and a password, or the server's Unix socket alone), without verify
- *   typechecks exactly when no role of the login declares a context, and with verify its layer provides exactly the
- *   DbLayer of each of the login's roles, failing with OpenError;
+ * - DbLayer.make, over a drawn transport (TLS holding its password credential, or the server's Unix socket alone),
+ *   without verify typechecks exactly when no role of the login declares a context, and with verify exactly when one
+ *   does, its layer providing exactly the DbLayer of each of the login's roles, failing with OpenError;
  * - a program over a role matching a drawn context, a member of a workload over the role as a query or as a ChangeSet's
  *   read-back, typechecks exactly when the engine compiles it for the role, and so does one whose rule a branch chose,
  *   the rule matching the context or one matching none, which reads the context whichever branch ran;
@@ -347,7 +347,7 @@ type BaseKind = (typeof baseKinds)[number]
 
 /**
  * The transports a login's layer connects over (adapter/types/layer.ts DbConnection): the network's verify-full TLS,
- * signing in with a password, or the server's Unix socket, with none, as the kernel names the account.
+ * its transport's credential a password, or the server's Unix socket, with none, as the kernel names the account.
  */
 const transports = ["directTls", "unixSocket"] as const
 type TransportKind = (typeof transports)[number]
@@ -1223,11 +1223,12 @@ const openerSource = (spec: AccessSpec, i: number): string => {
 }
 
 /**
- * A layer's connection over each transport, in the program: a destination over TLS and its password, or a destination
- * over the server's Unix socket alone, beside which a password does not compile.
+ * A layer's connection over each transport, in the program: a destination over TLS, its transport holding its
+ * credential, or a destination over the server's Unix socket alone, its transport written as a value holding none, so a
+ * socket transport whose type required a credential would refuse it.
  */
 const connectionSource: { readonly [T in TransportKind]: string } = {
-	directTls: "...overTls, password",
+	directTls: "...overTls",
 	unixSocket: "...overSocket"
 }
 
@@ -1371,9 +1372,9 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/access.
 const accessHeader: ReadonlyArray<string> = [
 	"type Equals<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false",
 	"type Expect<T extends true> = T",
-	'declare const overTls: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "directTls" }; readonly bearer?: never }>, "login" | "password" | "verify">',
-	'declare const overSocket: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "unixSocket" } }>, "login" | "password" | "verify">',
-	"declare const password: ConnectionPassword",
+	'declare const overTls: Omit<DbConnection, "transport"> & { readonly transport: DirectTlsTransport; readonly pool: PoolBounds }',
+	'declare const socketBase: Omit<DbConnection, "transport"> & { readonly pool: PoolBounds }',
+	'const overSocket = { ...socketBase, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 } } as const',
 	"declare const verify: Verify",
 	"declare const file: unknown",
 	""

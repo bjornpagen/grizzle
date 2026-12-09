@@ -274,7 +274,7 @@ const drafted = (bin: string) =>
  * @scope one twin's session pool, for its worker's life
  * @derivation once.test.ts calls each twin one call at a time, but for a followed read, beside which it makes one put
  */
-const pool = Object.freeze({ max: 2 })
+const pool: gRuntime.PoolBounds = Object.freeze({ kind: "kept", max: 2 })
 
 /**
  * One twin, for the worker's scope: a database of its own, the login installed in it by `grizzle migrate` from `draft`
@@ -298,6 +298,13 @@ const twinOf = (
 					)
 				)
 		const rolePrefix = database.name
+		const roleSpace = yield* Effect.fromResult(gRuntime.rolePrefixOf(rolePrefix)).pipe(
+			Effect.mapBoth({
+				onFailure: (fault) =>
+					setupFailed("reading the clone's role prefix")(gRuntime.rolePrefixFaultText(fault)),
+				onSuccess: (prefix): gRuntime.RoleSpace => ({ kind: "prefixed", prefix })
+			})
+		)
 		const login: gRuntime.ServedLogin<typeof Server, "transaction"> = yield* gRuntime
 			.servedLogin<typeof config, typeof loginName>(draft.file, loginName)
 			.pipe(Effect.fromResult, Effect.mapError(setupFailed("reading the login's served file")))
@@ -313,12 +320,9 @@ const twinOf = (
 		yield* Effect.acquireRelease(grizzle(bin, "migrate", env), () =>
 			Effect.orDie(grizzle(bin, "uninstall", env))
 		)
-		const connection = {
-			...connectionTo(cluster, database.name, (role) =>
-				Effect.succeed(loginPasswordOf(cluster.password, role))
-			),
-			rolePrefix
-		}
+		const connection = connectionTo(cluster, database.name, roleSpace, (role) =>
+			Effect.succeed(loginPasswordOf(cluster.password, role))
+		)
 		const layers = yield* stepOf(
 			"building the login's layers",
 			Layer.build(

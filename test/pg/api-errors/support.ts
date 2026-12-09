@@ -20,7 +20,7 @@ export const tappedPool = (credentials: Credentials, seal: EmittedText) =>
 			...defaultPool,
 			seal,
 			transport: { kind: "given", transport: tap.transport },
-			pool: { max: 1 }
+			pool: { kind: "kept", max: 1 }
 		})
 		yield* pool.lease.pipe(
 			Effect.flatMap((session) => rowsOn(session, "SELECT 'warm'::text", [])),

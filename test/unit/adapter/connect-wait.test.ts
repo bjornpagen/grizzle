@@ -44,7 +44,12 @@ const heldFor = 5_000
 /** The attempt over `path` to `server`, closed with its scope once it has connected; a failure is its message. */
 const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string> => {
 	const connection = parsedConnection(
-		{ driver: pgDriver, transport: server.transport, database: "fake", password: noPassword },
+		{
+			driver: pgDriver,
+			transport: { ...server.transport, credential: { kind: "password", password: noPassword } },
+			database: "fake",
+			roleSpace: { kind: "stems" }
+		},
 		"fake"
 	)
 	switch (path) {
@@ -57,7 +62,7 @@ const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string
 			return makePool({
 				connection,
 				session: servedSession,
-				bounds: { max: 1 },
+				bounds: { kind: "kept", max: 1 },
 				seal: scriptedSeal
 			}).pipe(
 				Effect.flatMap((pool) => Effect.scoped(pool.lease)),

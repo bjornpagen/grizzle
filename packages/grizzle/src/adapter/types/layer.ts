@@ -17,6 +17,7 @@ import type {
 	ProgramsOf,
 	Refusal,
 	RolesOf,
+	RoleSpace,
 	phantom
 } from "#compiler/plan/common.ts"
 import type { Workload } from "#compiler/plan/common.ts"
@@ -24,7 +25,8 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
 
 /**
  * The connection layer. Types only: packages/grizzle/src/adapter implements DbLayer. A platform's credentials (an RDS IAM token, a
- * secret manager's lookup) are the caller's, through `password`: grizzle names no platform's SDK.
+ * secret manager's lookup) are the caller's, through its transport's `credential` (RoleSecret): grizzle names no platform's
+ * SDK.
  *
  * A layer is built for one login: one credential and one pool, which serves every role of the login, and the login's
  * workloads, compiled once. Db.open(Web.roles.member) requires DbLayer<role, "transaction">, and the layer of a login
@@ -79,7 +81,21 @@ export interface DirectTlsTransport {
 	readonly ca: string | ReadonlyArray<string>
 	/** The name the server certificate must carry, nonempty. */
 	readonly servername: string
+	/** How the connection signs in once its TLS is up and verified (ConnectionCredential). */
+	readonly credential: ConnectionCredential
 }
+
+/**
+ * How a connection over the network signs in once its TLS is up and verified, one of two kinds, each holding its own
+ * secret (RoleSecret): `password`, by whatever password method the server asks for; or `bearer`, an OAuth bearer
+ * token, by SASL OAUTHBEARER (RFC 7628) and nothing else. A bearer token is sent only over a connection that met the
+ * TLS policy, only in the OAUTHBEARER exchange: a server that asks for a password, offers SASL without OAUTHBEARER or
+ * answers the exchange out of turn is refused, and nothing falls back to another mechanism. A connection over a Unix
+ * socket or a WebSocket holds no credential: its transport has none to hold.
+ */
+export type ConnectionCredential =
+	| { readonly kind: "password"; readonly password: RoleSecret }
+	| { readonly kind: "bearer"; readonly token: RoleSecret }
 
 /**
  * A connection over the server's Unix-domain socket, for a program on the server's own machine: the socket file
@@ -124,98 +140,42 @@ export interface WebSocketTransport {
 }
 
 /**
- * A connection's password, a function of the PostgreSQL role grizzle signs in as: grizzle chooses the role (a login's
- * `<rolePrefix>__<login>`, roleNameOf, its installation's decoder login's, or the migration role), and calls it with
- * that role's name for each connection attempt, then runs the Effect it returns, so one connection serves every login
- * of an installation, a credential signed per role (an RDS IAM token) or held per role needs no connection per login,
- * and a rotating one needs no restart. A password the same for every role ignores its argument:
- * `() => Effect.succeed(password)`. Its Effect fails with CredentialRefused where its provider refused the role a
+ * A connection's secret, its password or its bearer token (ConnectionCredential), a function of the PostgreSQL role
+ * grizzle signs in as: grizzle chooses the role (a login's, roleNameOf under the connection's role space, its
+ * installation's decoder login's, or the migration role), and calls it with that role's name for each connection
+ * attempt, then runs the Effect it returns, so one connection serves every login of an installation, a credential
+ * signed per role (an RDS IAM token) or held per role needs no connection per login, and a rotating or short-lived one
+ * is fresh at every sign-in and needs no restart. A secret the same for every role ignores its argument:
+ * `() => Effect.succeed(secret)`. Its Effect fails with CredentialRefused where its provider refused the role a
  * credential, never retried, and with CredentialUnavailable where its provider could not answer now, retried safely.
  */
-export type ConnectionPassword = (
-	role: string
-) => Effect.Effect<Redacted.Redacted, CredentialFailure>
+export type RoleSecret = (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure>
 
 /**
  * Where a connection goes and how it authenticates, which a DbLayer's config and the migration connection share: the
- * driver, the transport, the database and its installation's role prefix, and the password a network connection
- * signs in with. A connection over a Unix socket takes no password (UnixSocketConnection): the server authenticates
- * the operating-system account the kernel names.
+ * driver, the transport, which holds the credential a network connection signs in with (DirectTlsTransport
+ * credential), the database and its installation's role space. A connection over a Unix socket or a WebSocket holds
+ * no credential: the server authenticates the operating-system account the kernel names, or the far end's.
  *
  * It states no timeout: a connection attempt waits for its server's own answer or failure, as the operating system
  * reports an unreachable host (a refused or timed-out TCP connect, a socket file that is not there, SocketFailed with
  * its code) and as PostgreSQL ends a startup it does not finish (its authentication_timeout). A caller that answers by
  * a deadline states it on its own call (`Effect.timeout`), its own decision, never grizzle's.
  */
-export type DbConnection =
-	| PasswordConnection
-	| BearerConnection
-	| UnixSocketConnection
-	| WebSocketConnection
-
-/** What every connection states, whatever its transport: the driver, the database and the installation's role prefix. */
-interface ConnectionTarget {
+export interface DbConnection {
 	/** node-postgres, as the caller imports it (`import pg from "pg"`): grizzle imports no driver itself. */
 	readonly driver: PgDriver
+	readonly transport: Transport
 	readonly database: string
 	/**
-	 * The installation's role prefix: every login's and role's PostgreSQL role is `<rolePrefix>__<role>` (roleNameOf),
-	 * so two installations of one schema share a cluster, each in its own database under its own prefix. Used verbatim,
-	 * never converted: words of lowercase letters and digits joined by single `_`s, led by a letter,
-	 * `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, not starting with `pg_`, and within maxRolePrefixBytes (core/identity.ts), so the decoder login and a role set aside fit under it;
-	 * without it, each role is the name `grizzle generate` committed.
+	 * The installation's role space (core/identity.ts RoleSpace), which roleNameOf names its roles in: `{ kind: "stems"
+	 * }`, each login's and role's PostgreSQL role the name `grizzle generate` committed, an installation alone on its
+	 * cluster; or `{ kind: "prefixed", prefix }`, each `<prefix>__<role>`, so two installations of one schema share a
+	 * cluster, each in its own database under its own prefix. The prefix is used verbatim, as rolePrefixOf parses it
+	 * (words of lowercase letters and digits joined by single underscores, led by a letter, leading no role with `pg_`,
+	 * within maxRolePrefixBytes), and the layer and the command line parse it again for a JavaScript caller.
 	 */
-	readonly rolePrefix?: string
-}
-
-/**
- * A connection over the network that signs in with a password, by whatever method the server asks for, once its TLS is
- * up and verified.
- */
-export interface PasswordConnection extends ConnectionTarget {
-	readonly transport: DirectTlsTransport
-	readonly password: ConnectionPassword
-	/** No bearer token beside the password. */
-	readonly bearer?: never
-}
-
-/**
- * A connection over the network that signs in with an OAuth bearer token, by SASL OAUTHBEARER (RFC 7628) and nothing
- * else: `bearer` gives the token for the role, called for each connection attempt as a password is, so a short-lived
- * token is fresh at every sign-in. The token is sent only over a connection that met the TLS policy, only in the
- * OAUTHBEARER exchange: a server that asks for a password, offers SASL without OAUTHBEARER or answers the exchange out of
- * turn is refused, and nothing falls back to another mechanism.
- */
-export interface BearerConnection extends ConnectionTarget {
-	readonly transport: DirectTlsTransport
-	readonly bearer: ConnectionPassword
-	/** No password beside the token. */
-	readonly password?: never
-}
-
-/**
- * A connection over the server's Unix socket, which takes no password: the server authenticates the operating-system
- * account the kernel names. A server that asks for one anyway (its pg_hba.conf names a password method for `local`) is
- * refused, PasswordAsked, and no password is ever sent.
- */
-export interface UnixSocketConnection extends ConnectionTarget {
-	readonly transport: UnixSocketTransport
-	/** No password: a socket connection that states one does not compile, and the parse refuses it. */
-	readonly password?: never
-	/** No bearer token: the server authenticates the operating-system account. */
-	readonly bearer?: never
-}
-
-/**
- * A connection over a WebSocket, which takes no credential (WebSocketTransport): the far end admits the caller, and the
- * server authenticates the far end's operating-system account.
- */
-export interface WebSocketConnection extends ConnectionTarget {
-	readonly transport: WebSocketTransport
-	/** No password: a WebSocket connection that states one does not compile, and the parse refuses it. */
-	readonly password?: never
-	/** No bearer token: the far end admits the caller. */
-	readonly bearer?: never
+	readonly roleSpace: RoleSpace
 }
 
 /**
@@ -223,17 +183,18 @@ export interface WebSocketConnection extends ConnectionTarget {
  * session as long as its caller lets it: no deadline of grizzle's bounds the wait, which is interruptible and holds
  * nothing, so the caller's own timeout ends it.
  *
- * It states no floor. Without `attach` (KeptPool) a session, once opened, is kept for the pool's life, the layer's, and
- * closed only when it fails or the layer's scope closes: a session's cold cost, its connection and the planning of each
- * statement it runs first, is paid once per session, never again after a pause between requests. With `attach`
- * (ClosingPool), for a process its platform may freeze between requests (a serverless function's), a session idle for its
- * server's reap window is closed, and pg's Pool is handed to `attach`, the platform's hook that keeps the process up
- * until none is left open on the server.
+ * It states no floor, and is one of two kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the
+ * pool's life, the layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its
+ * connection and the planning of each statement it runs first, is paid once per session, never again after a pause
+ * between requests. A `closing` pool (ClosingPool), for a process its platform may freeze between requests (a
+ * serverless function's), closes a session idle for its server's reap window, and hands pg's Pool to `attach`, the
+ * platform's hook that keeps the process up until none is left open on the server.
  */
 export type PoolBounds = KeptPool | ClosingPool
 
 /** A pool that keeps its sessions for its life. */
 export interface KeptPool {
+	readonly kind: "kept"
 	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
 	readonly max: number
 }
@@ -247,6 +208,7 @@ export interface KeptPool {
  * window is the server's: idle_session_timeout where it is set and shorter, else the keepalive's.
  */
 export interface ClosingPool {
+	readonly kind: "closing"
 	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
 	readonly max: number
 	readonly attach: (pool: AttachedPool) => void
@@ -297,7 +259,7 @@ export interface ServedRole<R, P, C extends ServedClock> extends Phantom<{
 
 /**
  * The installation's decoder login as a served login's file names it: the one login `grizzle migrate` grants
- * REPLICATION, which LiveSource.layer over that served login logs in as, its `password` that login's credential, and
+ * REPLICATION, which LiveSource.layer over that served login logs in as, its connection's credential that login's, and
  * whose PostgreSQL role roleNameOf names under the installation's role prefix. `login` is the served login whose file
  * names it, where a refusal of its role is reported; `stem` is the role `grizzle generate` committed, the live source's
  * name, which roleNameOf alone reads. Only a served module (servedLogin) and compileServed build one: the brand no barrel exports keeps a decoder login
@@ -353,7 +315,7 @@ export interface ServedLogin<L, C extends ServedClock> extends Phantom<{
 	readonly roles: ServedRoles<L, C>
 	/**
 	 * The installation's decoder login as the file names it, none where the login serves no read, typed by what L's type
-	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` for a login that reads, no narrowing.
+	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, connection.roleSpace)` for a login that reads, no narrowing.
 	 */
 	readonly decoder: DecoderOf<L>
 	/** The file, read once by servedLogin (served/json.ts servedFile); DbLayer.make loads it. */
@@ -470,11 +432,11 @@ interface DecoderByReads extends Readonly<Record<Reads, ServedDecoder>> {
 }
 
 /**
- * LiveSource.layer's config: the connection of the installation's decoder login, whose `password` is that login's
+ * LiveSource.layer's config: the connection of the installation's decoder login, whose transport's credential is that login's
  * credential over the network (over a Unix socket, the account the kernel names is), the one login that reads the
  * installation's replication slot, and a served login of the installation,
  * whose file carries the installation's live source (texts, names and tables) where the login serves a read. The
- * decoder login is the served login's `decoder`, its PostgreSQL role `roleNameOf(login.decoder, roleSpace(connection.rolePrefix))`.
+ * decoder login is the served login's `decoder`, its PostgreSQL role `roleNameOf(login.decoder, connection.roleSpace)`.
  */
 export type LiveSourceConfigShape<L> = DbConnection & {
 	readonly login: ServedLogin<L, ServedClock>
@@ -497,7 +459,7 @@ export interface LiveSourceConstructor {
  * DbLayer.make; packages/grizzle/src/adapter/public/layer.ts implements it. The config is parsed where it is given: one
  * no connection can use (a driver that is no driver, an empty host or one that is a path, a socket directory that is no
  * absolute path, a port outside 1 to 65535, an empty CA bundle, no servername, a setting of the other transport's, a
- * password beside a Unix socket, a pool bound outside its range) fails the layer with
+ * credential of a kind no network connection signs in with, a pool bound outside its range) fails the layer with
  * OpenError{stage: "config"}, as does a served file of another login than the name its served module was given.
  * Building the layer reads the served file once and rebuilds what runs each of its programs (codecs, readers,
  * decoders, the refusal classifier and the prologue); it compiles nothing and evaluates no schema. L is read off the

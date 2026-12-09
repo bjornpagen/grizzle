@@ -607,7 +607,7 @@ export const measured = (
 					const pool = yield* poolFor(installed.as(login), {
 						...defaultPool,
 						seal: db.ctx.pool.seal,
-						pool: { max: 1 }
+						pool: { kind: "kept", max: 1 }
 					})
 					const calls = memberCalls({ ...db.ctx, pool }, member(loaded, call.program))
 					/** The call's entries, the database's reset before it, and its count as it ran. */

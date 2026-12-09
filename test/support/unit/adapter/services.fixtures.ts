@@ -110,15 +110,21 @@ export const shelvingConfig = (
 	into: Array<Seen>
 ): DbConfigShape<typeof Shelving> & { readonly login: typeof ShelvingServed } => ({
 	driver: pgDriver,
-	transport: memoryTransport(material, asking),
+	transport: {
+		...memoryTransport(material, asking),
+		credential: {
+			kind: "password",
+			password: () =>
+				Effect.flatMap(seen, (s) => {
+					into.push(s)
+					return Effect.fail(
+						new CredentialRefused({ cause: "the property's password refuses every attempt" })
+					)
+				})
+		}
+	},
 	database: "services",
-	password: () =>
-		Effect.flatMap(seen, (s) => {
-			into.push(s)
-			return Effect.fail(
-				new CredentialRefused({ cause: "the property's password refuses every attempt" })
-			)
-		}),
+	roleSpace: { kind: "stems" },
 	pool: clusterPool,
 	login: ShelvingServed
 })

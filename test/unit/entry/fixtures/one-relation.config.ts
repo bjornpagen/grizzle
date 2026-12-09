@@ -29,14 +29,18 @@ export default g.defineConfig({
 			port: 5432,
 			open: () => new net.Socket(),
 			ca: "",
-			servername: "db.internal"
+			servername: "db.internal",
+			credential: {
+				kind: "password",
+				password: () =>
+					Config.Redacted("MIGRATION_PASSWORD").pipe(
+						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+					)
+			}
 		},
 		database: "app",
+		roleSpace: { kind: "stems" },
 		role: "app_owner",
-		password: () =>
-			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-			),
 		signIn: () => Effect.succeed({ kind: "peer" })
 	})
 })

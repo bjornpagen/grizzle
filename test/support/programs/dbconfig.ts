@@ -6,7 +6,7 @@
 export { Effect, Redacted, Result } from "effect"
 export type {
 	DbConfigShape,
-	ClosingPool,
+	KeptPool,
 	PoolBounds,
 	DirectTlsTransport,
 	UnixSocketTransport,

@@ -2374,7 +2374,7 @@ export const runInserterAlone = (
 			...defaultPool,
 			seal: sealText(o.rig.installed.names.claimsReader.schema),
 			transport: { kind: "given", transport: tap.transport },
-			pool: { max: 1 },
+			pool: { kind: "kept", max: 1 },
 			session: servedSession
 		})
 		yield* pool.lease.pipe(

@@ -7,7 +7,7 @@ import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { roleNameOf, roleSpace } from "#adapter/served/served.ts"
+import { roleNameOf } from "#adapter/served/served.ts"
 import {
 	admittedIdentifier,
 	identifierOf,
@@ -15,7 +15,9 @@ import {
 	liveSlotOf,
 	maxIdentifierBytes
 } from "#compiler/core/identity.ts"
+import { prefixedSpaceOf, type RoleSpace } from "#compiler/plan/runtime.ts"
 import { defineConfig } from "#index.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, oneOf } from "#test/support/calls.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
 import { decodersIn, servedSourcedLayer } from "#test/support/live-layer.ts"
@@ -58,21 +60,21 @@ const notesOf = (s: Spaces): ReadonlyArray<SpaceFeature> => [
 	...(s.heldElsewhere ? (["an uninstall refused, then done"] as const) : [])
 ]
 
-/** An installation: its database and its role prefix, none for the stems'. */
+/** An installation: its database and its role space, the stems' or a prefix's. */
 interface Installation {
 	readonly database: string
-	readonly rolePrefix: Option.Option<string>
+	readonly roleSpace: RoleSpace
 }
 
-/** The installation as roleNameOf and a connection name it: its database, and its prefix when it has one. */
-const named = (i: Installation) =>
-	Option.match(i.rolePrefix, {
-		onNone: () => ({ database: i.database }),
-		onSome: (rolePrefix) => ({ database: i.database, rolePrefix })
-	})
+/** The installation as a connection names it: its database and its role space. */
+const named = (i: Installation) => ({ database: i.database, roleSpace: i.roleSpace })
 
-/** The installation's role space, as roleNameOf names its roles in: its prefix parsed (roleSpace). */
-const spaceOf = (i: Installation) => roleSpace(i.rolePrefix.pipe(Option.getOrUndefined))
+/** The role space under `prefix`, a prefix the substrate allocated, which the rule admits. */
+const prefixed = (prefix: string): RoleSpace =>
+	succeeded(prefixedSpaceOf(prefix), "an allocated prefix")
+
+/** The installation's role space, as roleNameOf names its roles in. */
+const spaceOf = (i: Installation): RoleSpace => i.roleSpace
 
 /** The lines a command printed on stdout, sorted. */
 const lines = (ran: CliRun): ReadonlyArray<string> =>
@@ -88,15 +90,17 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const firstPrefix = uniqueSchemaName("ra", 0)
 			const firstDatabase = yield* freshDatabase(substrate.cluster)
 			const secondDatabase = yield* freshDatabase(substrate.cluster)
-			const first: Installation = { database: firstDatabase, rolePrefix: Option.some(firstPrefix) }
+			const first: Installation = { database: firstDatabase, roleSpace: prefixed(firstPrefix) }
 			const second: Installation = {
 				database: secondDatabase,
-				rolePrefix: s.second === "prefixed" ? Option.some(uniqueSchemaName("rb", 0)) : Option.none()
+				roleSpace: s.second === "prefixed" ? prefixed(uniqueSchemaName("rb", 0)) : { kind: "stems" }
 			}
 			const dir = yield* workspace("rolespace")
 			/** The longest prefix either installation is under: the harness's own fact, which its configuration states. */
 			const rolePrefixBytes = Arr.reduce(
-				Arr.flatMap([first, second], (i) => Option.toArray(i.rolePrefix)),
+				Arr.flatMap([first, second], (i) =>
+					i.roleSpace.kind === "prefixed" ? [i.roleSpace.prefix] : []
+				),
 				0,
 				(most, prefix) => Math.max(most, utf8Length(prefix))
 			)
@@ -157,10 +161,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				Effect.map(substrate.login(roleNameOf(served, spaceOf(i))), (credentials) =>
 					servedSourcedLayer(decoderOf, {
 						...clusterConnection(substrate.cluster, over, credentials.password),
-						...Option.match(i.rolePrefix, {
-							onNone: () => ({}),
-							onSome: (rolePrefix) => ({ rolePrefix })
-						}),
+						roleSpace: i.roleSpace,
 						pool: clusterPool,
 						login: served
 					})

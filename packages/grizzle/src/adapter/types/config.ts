@@ -1,4 +1,4 @@
-import type { Config, Effect, FileSystem, Path, PlatformError, Redacted } from "effect"
+import type { Effect, FileSystem, Path, Redacted } from "effect"
 import type { CredentialFailure } from "#adapter/errors/credential.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
@@ -23,14 +23,15 @@ export type SignIn =
 
 /**
  * Every login's sign-in, a function of the login's PostgreSQL role as its installation names it (roleNameOf under the
- * connection's rolePrefix, the installation's decoder login's among them), as a connection's password is a function of
- * the role it signs in as (ConnectionPassword): migrate calls it once for each login of the snapshot it applies, before
+ * connection's role space, the installation's decoder login's among them), as a connection's secret is a function of
+ * the role it signs in as (RoleSecret): migrate calls it once for each login of the snapshot it applies, before
  * any file runs, so a secret it cannot read refuses the apply with nothing run.
  */
 export type LoginSignIn = (role: string) => Effect.Effect<SignIn, CredentialFailure>
 
 /**
- * Where the migration identity connects: exactly a DbLayer's connection (its driver, transport, database and password;
+ * Where the migration identity connects: exactly a DbLayer's connection (its driver, its transport and credential, its
+ * database and role space;
  * no login, verify or pool: migrate opens its own sessions), with the migration identity's login role, which owns every
  * declared schema, and how each login of the installation signs in (`signIn`), which migrate sets.
  */
@@ -85,7 +86,7 @@ export interface Installations {
  * uninstalling it), not editing the configuration alone.
  *
  * The connection is the application's to build, an Effect a command that connects runs, under the command line's
- * FileSystem and Path, so it reads a CA file or a secret as any Effect does; its password is a function of the role
+ * FileSystem and Path, so it reads a CA file or a secret as any Effect does; its transport's secret is a function of the role
  * signed in as, called for each connection attempt (an RDS IAM token, a secret manager's lookup).
  *
  * The default export of a configuration file.
@@ -96,24 +97,24 @@ export interface GrizzleConfig {
 	/** The migrations directory: absolute, or relative to the configuration file's directory. */
 	readonly migrations: string
 	/**
-	 * The bytes of the longest role prefix (DbConnection.rolePrefix) any installation of this configuration is under, a
+	 * The bytes of the longest role prefix (DbConnection.roleSpace) any installation of this configuration is under, a
 	 * fact of its deployment: 0 where every installation's roles are at their stems, as a production database's alone
 	 * on its cluster, or the length of the longest prefix one is under, as a test harness's that installs each case under
 	 * a prefix of its own. An integer from 0 to maxRolePrefixBytes (core/identity.ts RolePrefixBound). Every command
 	 * refuses a login or role whose PostgreSQL role would pass PostgreSQL's 63 bytes under a prefix of this length,
-	 * before anything is written, and every command that calls `connection` refuses one whose `rolePrefix` is longer.
+	 * before anything is written, and every command that calls `connection` refuses one whose role space's prefix is longer.
 	 */
 	readonly rolePrefixBytes: number
 	/**
 	 * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect, and under which role
-	 * prefix (its `rolePrefix`): an Effect each of them runs once, under the command line's FileSystem, Path and
-	 * ConfigProvider, failing as they fail (a CA file not read, a setting not set), its failure or defect refused as
-	 * ConnectionFailed. generate, check and names never run it, so they read no cluster setting and no CA file, and run
+	 * space (its `roleSpace`): an Effect each of them runs once, under the command line's FileSystem, Path and
+	 * ConfigProvider, failing as they fail, with any Error (a CA file not read, a setting not set, an application's own
+	 * tagged error): its failure or defect is refused as ConnectionFailed, which reads nothing of its type. generate, check and names never run it, so they read no cluster setting and no CA file, and run
 	 * where no cluster is reachable.
 	 */
 	readonly connection: Effect.Effect<
 		MigrationConnectionConfig,
-		Config.ConfigError | PlatformError.PlatformError,
+		Error,
 		FileSystem.FileSystem | Path.Path
 	>
 }

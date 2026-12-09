@@ -28,7 +28,7 @@ import type {
 	MigrationConnectionConfig,
 	LoginSignIn
 } from "#adapter/types/config.ts"
-import type { ConnectionPassword, ServedLogin, PasswordConnection } from "#adapter/types/layer.ts"
+import type { RoleSecret, ServedLogin } from "#adapter/types/layer.ts"
 import { type ConfigFile, resolveConfig } from "#cli/config.ts"
 import { type CliError, ConfigMissing, cliError } from "#cli/errors.ts"
 import { type LoadedConfig, loadedConfig } from "#cli/installations.ts"
@@ -48,7 +48,8 @@ import {
 	clusterPool,
 	loginSignIn,
 	signsNoLogin,
-	type SqlError
+	type SqlError,
+	type TlsConnection
 } from "#test/support/pg.ts"
 import { ledger, shop } from "#test/support/pg/cli/fixture.ts"
 import { hardenedNode } from "#test/support/process.ts"
@@ -166,7 +167,7 @@ export const offlinePassword = "offline-password"
  *
  * @internal
  */
-export const offlineConnection: PasswordConnection = {
+export const offlineConnection: TlsConnection = {
 	driver: pgDriver,
 	transport: {
 		kind: "directTls",
@@ -174,14 +175,18 @@ export const offlineConnection: PasswordConnection = {
 		port: clusterPort,
 		open: () => new net.Socket(),
 		ca: "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
-		servername: pgPin.host
+		servername: pgPin.host,
+		credential: {
+			kind: "password",
+			password: () => Effect.succeed(Redacted.make(offlinePassword))
+		}
 	},
 	database: "offline",
-	password: () => Effect.succeed(Redacted.make(offlinePassword))
+	roleSpace: { kind: "stems" }
 }
 
 /** The migration identity's connection to no cluster, for a configuration no test migrates with: it signs no login in. */
-export const offlineOwner: PasswordConnection & {
+export const offlineOwner: TlsConnection & {
 	readonly role: string
 	readonly signIn: LoginSignIn
 } = {
@@ -198,7 +203,7 @@ export const offlineOwner: PasswordConnection & {
 const credentialsOf = (
 	cluster: PgMember,
 	as: ConnectionAs
-): { readonly role: string; readonly password: ConnectionPassword } => {
+): { readonly role: string; readonly password: RoleSecret } => {
 	if (as.kind === "role") {
 		return { role: as.role, password: () => Effect.succeed(Redacted.make(as.password)) }
 	}

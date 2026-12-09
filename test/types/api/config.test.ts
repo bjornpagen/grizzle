@@ -29,8 +29,8 @@ export const config = boxAgreement(finite(word(configBox)), {
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/connection/config.ts",
-			original: 'export const poolSettings = ["max", "attach"] as const',
-			replacement: 'export const poolSettings = ["max", "attach", "maxUses"] as const',
+			original: '\tkept: ["kind", "max"],',
+			replacement: '\tkept: ["kind", "max", "maxUses"],',
 			why: "The reader's pool roster (connection/config.ts poolSettings) gains a setting the type does not state; the agreement's program fails."
 		}
 	]

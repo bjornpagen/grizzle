@@ -58,7 +58,8 @@ export {
 	parseDeclaredName,
 	parseRolePrefixBound,
 	prefixPastBound,
-	type RolePrefixBound
+	type RolePrefixBound,
+	type RoleSpace
 } from "#compiler/core/identity.ts"
 export {
 	type ColumnIdent,

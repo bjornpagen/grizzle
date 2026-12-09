@@ -355,27 +355,23 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `object`: an object holding `settings`; `data`: an object whose settings read as data, with no getter, setter or
  *   refusing proxy; `known`: a setting of its block, one of `settings`;
  * - `driver`: node-postgres as imported, its Client, Pool and DatabaseError classes; `transportKind`: a transport kind,
- *   "directTls", "unixSocket" or "webSocket"; `socketOpener`: a function returning a new, unconnected socket;
+ *   "directTls", "unixSocket" or "webSocket"; `poolKind`: a pool kind, "kept" or "closing"; `socketOpener`: a function returning a new, unconnected socket;
  *   `webSocketUrl`: a `wss:` URL holding no user name, password or fragment; `webSocketOpener`: a function of a URL
  *   returning a new WebSocket to it;
  * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
  *   directory, over which PostgreSQL offers no TLS; `socketDirectory`: an absolute path, holding no NUL;
- * - `socketPassword`: absent, beside a Unix socket, over which the server authenticates the operating-system account;
- * - `webSocketCredential`: absent, beside a WebSocket, whose far end admits the caller and whose server authenticates
- *   the far end's operating-system account;
  * - `integer`: an integer from `least` to `most`, a port number, milliseconds or sessions; `integerFrom`: an integer
  *   from `least`;
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
  *   certificates;
- * - `password`: a function of the role a connection signs in as, returning an Effect yielding a Redacted;
- * - `credentialBeside`: absent beside the other credential, a network connection signing in with a password or a bearer
- *   token, never both;
+ * - `credentialKind`: a network credential's kind, "password" or "bearer"; `secret`: a function of the role a
+ *   connection signs in as, returning an Effect yielding a Redacted, its password or its bearer token;
  * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
  *   snapshot.json, as an import of it yields;
  * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `tokenless`: left out,
  *   since no role of `login` declares a token's context, so no Db of it reads a token; `attester`: a function, since
  *   `role` of `login` declares a context its server attests;
- * - `rolePrefix`: a role prefix, used verbatim; `installedRole`: a prefix under which `role` fits `limit` bytes;
+ * - `roleSpaceKind`: a role space's kind, "stems" or "prefixed"; `rolePrefix`: a role prefix, used verbatim; `installedRole`: a prefix under which `role` fits `limit` bytes;
  *   `declaredPrefix`: a prefix of at most `bound` bytes, the configuration's rolePrefixBytes, not `bytes`.
  */
 export type SettingRule =
@@ -384,14 +380,13 @@ export type SettingRule =
 	| { readonly kind: "known"; readonly settings: ReadonlyArray<string> }
 	| { readonly kind: "driver" }
 	| { readonly kind: "transportKind" }
+	| { readonly kind: "poolKind" }
 	| { readonly kind: "socketOpener" }
 	| { readonly kind: "nonemptyText" }
 	| { readonly kind: "networkHost" }
 	| { readonly kind: "socketDirectory" }
-	| { readonly kind: "socketPassword" }
 	| { readonly kind: "webSocketUrl" }
 	| { readonly kind: "webSocketOpener" }
-	| { readonly kind: "webSocketCredential" }
 	| {
 			readonly kind: "integer"
 			readonly least: number
@@ -401,8 +396,8 @@ export type SettingRule =
 	| { readonly kind: "integerFrom"; readonly least: number }
 	| { readonly kind: "certificates" }
 	| { readonly kind: "readableCertificates" }
-	| { readonly kind: "password" }
-	| { readonly kind: "credentialBeside" }
+	| { readonly kind: "credentialKind" }
+	| { readonly kind: "secret" }
 	| { readonly kind: "servedLogin" }
 	| { readonly kind: "builtLogin" }
 	| { readonly kind: "snapshot" }
@@ -411,6 +406,7 @@ export type SettingRule =
 	| { readonly kind: "tokenless"; readonly login: string }
 	| { readonly kind: "attester"; readonly role: string; readonly login: string }
 	| { readonly kind: "unattested" }
+	| { readonly kind: "roleSpaceKind" }
 	| { readonly kind: "rolePrefix"; readonly fault: RolePrefixFault }
 	| { readonly kind: "installedRole"; readonly role: string; readonly limit: number }
 	| { readonly kind: "declaredPrefix"; readonly bytes: number; readonly bound: number }
@@ -437,6 +433,8 @@ const ruleText = (rule: SettingRule): string => {
 			return 'must be node-postgres as imported (import pg from "pg"): its Client, Pool and DatabaseError classes'
 		case "transportKind":
 			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, "unixSocket", the server\'s Unix-domain socket on this machine, or "webSocket", a wss: WebSocket spliced to the server\'s socket, whose far end admits the caller'
+		case "poolKind":
+			return 'must be "kept", a pool that keeps its sessions for its life, or "closing", one that closes each session idle for its server\'s reap window and hands pg\'s Pool to its `attach`'
 		case "socketOpener":
 			return "must be a function returning a new, unconnected socket"
 		case "nonemptyText":
@@ -445,14 +443,10 @@ const ruleText = (rule: SettingRule): string => {
 			return "must be a network host, a name or an IP address: node-postgres reads a host starting with / as a Unix socket's directory, and PostgreSQL offers no TLS over a Unix socket, which is the \"unixSocket\" transport's"
 		case "socketDirectory":
 			return "must be an absolute path holding no NUL: the directory the server's Unix socket is in, one of its unix_socket_directories"
-		case "socketPassword":
-			return "must be left out beside a Unix socket: the server authenticates the operating-system account the kernel names (peer), and no password is ever sent"
 		case "webSocketUrl":
 			return "must be a wss: URL holding no user name, password or fragment: a WebSocket's connection is TLS its runtime makes"
 		case "webSocketOpener":
 			return "must be a function of a URL returning a new WebSocket to it: (url) => new WebSocket(url)"
-		case "webSocketCredential":
-			return "must be left out beside a WebSocket: its far end admits the caller, the server authenticates the far end's operating-system account (peer), and no password or token is ever sent"
 		case "integer":
 			return `must be an integer ${rule.unit === "port" ? "port number" : "number of milliseconds"} from ${rule.least} to ${rule.most}`
 		case "integerFrom":
@@ -461,10 +455,10 @@ const ruleText = (rule: SettingRule): string => {
 			return "must be PEM certificate text, or a nonempty list of them: TLS is always verify-full"
 		case "readableCertificates":
 			return "must be PEM certificate text TLS reads as certificates"
-		case "password":
+		case "credentialKind":
+			return 'must be "password", a password the server asks for by whatever method, or "bearer", an OAuth bearer token sent by SASL OAUTHBEARER alone'
+		case "secret":
 			return "must be a function of the role a connection signs in as, returning an Effect yielding a Redacted, called for each connection attempt"
-		case "credentialBeside":
-			return "must be left out beside a password: a network connection signs in with a password or a bearer token, never both"
 		case "servedLogin":
 			return "must be a served login, its served module's or compileServed's"
 		case "builtLogin":
@@ -481,6 +475,8 @@ const ruleText = (rule: SettingRule): string => {
 			return `must be a function: role ${rule.role} of login ${rule.login} declares a context its server attests`
 		case "unattested":
 			return "must be left out: no served role declares a context its server attests"
+		case "roleSpaceKind":
+			return 'must be "stems", each role the name grizzle generate committed, or "prefixed", each under its `prefix`'
 		case "rolePrefix":
 			return `must be a role prefix, used verbatim: ${rolePrefixFaultText(rule.fault)}`
 		case "installedRole":

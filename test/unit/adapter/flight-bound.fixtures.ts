@@ -19,7 +19,6 @@ import {
 import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
 import type { BatchFailure, ConnectRefusal, InputTooLarge } from "#adapter/errors/failures.ts"
-import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import {
 	type ApartFailure,
 	type BatchStatement,
@@ -43,7 +42,7 @@ import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { flightPrologue } from "#test/support/flight/model.ts"
 import { scriptedSecret } from "#test/support/flight/scripted.ts"
-import { tlsMaterial } from "#test/support/memory-tls.ts"
+import { type TlsEndpoint, tlsMaterial } from "#test/support/memory-tls.ts"
 import { noPassword } from "#test/support/pg.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -149,7 +148,7 @@ class WireServer {
 	committed = 0
 	resetAt: ResetAt = "never"
 	/** The transport that reaches the server: a TCP socket to its port, verified against its CA as `servername`. */
-	readonly transport: DirectTlsTransport
+	readonly transport: TlsEndpoint
 	readonly #material = tlsMaterial("flight-bound.test")
 	readonly #connections: Array<Socket> = []
 	readonly #opened: Array<Socket> = []
@@ -486,9 +485,9 @@ export const historied: Effect.Effect<
 		...parsedConnection(
 			{
 				driver: pgDriver,
-				transport: server.transport,
+				transport: { ...server.transport, credential: { kind: "password", password: noPassword } },
 				database: "flight",
-				password: noPassword
+				roleSpace: { kind: "stems" }
 			},
 			"flight"
 		),

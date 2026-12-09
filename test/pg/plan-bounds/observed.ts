@@ -198,7 +198,7 @@ const observed = (
 			...defaultPool,
 			seal: db.ctx.pool.seal,
 			transport: { kind: "given", transport: tap.transport },
-			pool: { max: 1 }
+			pool: { kind: "kept", max: 1 }
 		})
 		const ctx = { ...db.ctx, pool }
 		const loaded = yield* Effect.orDie(db.load(b.programs))

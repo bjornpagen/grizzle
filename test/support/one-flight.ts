@@ -80,7 +80,7 @@ export const oneFlight = <C extends ServedDbContext>(
 			...defaultPool,
 			seal: context.pool.seal,
 			transport: { kind: "given", transport: tap.transport },
-			pool: { max: 1 }
+			pool: { kind: "kept", max: 1 }
 		})
 		yield* pool.lease.pipe(
 			Effect.tap((leased) => rowsOn(leased, "SELECT 'warm'::text", [])),

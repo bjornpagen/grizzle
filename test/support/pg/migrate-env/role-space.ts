@@ -98,10 +98,12 @@ export const spaceOf = (w: WalkSpace): RoleSpace =>
 export const prefixBytesOf = (w: WalkSpace): number =>
 	w.kind === "stems" ? 0 : utf8Length(w.prefix)
 
-/** The connection fields that place a connection in the walk's installation (DbConnection's): its database, and its
- * prefix under one. */
-export const placedIn = (w: WalkSpace): Pick<DbConnection, "database" | "rolePrefix"> =>
-	w.kind === "stems" ? { database: w.database } : { database: w.database, rolePrefix: w.prefix }
+/** The connection fields that place a connection in the walk's installation (DbConnection's): its database and its
+ * role space. */
+export const placedIn = (w: WalkSpace): Pick<DbConnection, "database" | "roleSpace"> => ({
+	database: w.database,
+	roleSpace: spaceOf(w)
+})
 
 /**
  * `draw` resolved on the substrate: at the stems, the substrate's database and an allocated schema labelled `label`;

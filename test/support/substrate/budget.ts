@@ -1,8 +1,8 @@
 import * as net from "node:net"
 import { Array as Arr, Data, Effect, Exit, Option, Record as Rec, Result, Scope } from "effect"
 import type { PgSocket } from "#adapter/types/driver.ts"
-import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import type { TlsMember } from "#test/support/cluster.ts"
+import type { TlsEndpoint } from "#test/support/memory-tls.ts"
 import { connectionsOf, type Holder } from "#test/support/substrate/connections.ts"
 
 /** `holders` by label, each label with the connections its holders hold: what a refusal names. */
@@ -75,7 +75,7 @@ interface ConnectionBudget {
 	 * it as it opens a session's, so it draws one for the moment it lives. A Unix socket transport opens no socket of the
 	 * caller's, so a session over one draws through `opened` or `within` instead.
 	 */
-	readonly transport: (transport: DirectTlsTransport, label: string) => DirectTlsTransport
+	readonly transport: <T extends TlsEndpoint>(transport: T, label: string) => T
 	/** The holders that hold the budget's permits now, each as it drew them: what a refusal names. */
 	readonly holders: () => ReadonlyArray<Holder>
 	/**

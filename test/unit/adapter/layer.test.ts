@@ -67,6 +67,7 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					const attached: Array<AttachedPool> = []
 					const pool = d.closing
 						? {
+								kind: "closing" as const,
 								max: d.config.pool.max,
 								attach: (made: AttachedPool) => {
 									attached.push(made)
@@ -140,42 +141,43 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: '\tconst admitted = parseTransport(transportRead.value, [...where, "transport"])',
-				replacement: "\tconst admitted = parseTransport(transportRead.value, where)",
+				original:
+					'\tconst transport = parseTransport(transportRead.value, [...where, "transport"])',
+				replacement: "\tconst transport = parseTransport(transportRead.value, where)",
 				why: "A transport setting's refusal names it as the block's own, its path missing \"transport\"."
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original:
-					'\tpassword.kind !== "absent"\n\t\t? Result.fail(faultAt(where, "password", rule))\n',
-				replacement: '\tfalse\n\t\t? Result.fail(faultAt(where, "password", rule))\n',
-				why: "A password beside a Unix socket or a WebSocket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account or the far end admits the caller."
+				original: '\tunixSocket: ["kind", "directory", "port"],',
+				replacement: '\tunixSocket: ["kind", "directory", "port", "credential"],',
+				why: "A credential beside a Unix socket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account."
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
 				original:
-					'\treturn Predicate.isFunction(given) ? { kind: "given", password: given } : { kind: "invalid" }',
-				replacement: '\treturn { kind: "given", password: given }',
-				why: "A password that is no function of the role, a constant Redacted or Effect among them, is admitted, so the credential stage calls what cannot be called, and a connection grizzle signs in as another role would sign in with one role's credential (R29)."
-			},
-			{
-				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\tif (!own.includes(key)) {",
-				replacement: "\tif (!(key in block)) {",
-				why: "A credential the block only inherits, from its prototype, is read as its own, so a block with no password of its own signs in with one it never stated."
-			},
-			{
-				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original:
-					'\t\tcase "invalid":\n\t\t\treturn Result.fail(faultAt(where, "bearer", { kind: "password" }))',
+					"const isRoleSecret = (value: unknown): value is RoleSecret => Predicate.isFunction(value)",
 				replacement:
-					'\t\tcase "invalid":\n\t\t\treturn Result.fail(faultAt(where, "password", { kind: "password" }))',
-				why: "A bearer token that is no function, given alone, is refused as a missing password, naming a setting the block never gave."
+					"const isRoleSecret = (value: unknown): value is RoleSecret => value !== undefined",
+				why: "A credential's secret that is no function of the role, a constant Redacted or Effect among them, is admitted, so the credential stage calls what cannot be called, and a connection grizzle signs in as another role would sign in with one role's credential (R29)."
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\t\t? Result.succeed({ max, attach })\n",
-				replacement: "\t\t? Result.succeed({ max })\n",
+				original:
+					'\tif (typed.kind !== "directTls" || !own.includes("credential")) {\n\t\treturn { kind: "absent" }\n\t}\n\tconst at: SettingPath = [...where, "credential"]\n\tconst given: unknown = Object.getOwnPropertyDescriptor(typed, "credential")?.value',
+				replacement:
+					'\tif (typed.kind !== "directTls" || !("credential" in typed)) {\n\t\treturn { kind: "absent" }\n\t}\n\tconst at: SettingPath = [...where, "credential"]\n\tconst given: unknown = Reflect.get(typed, "credential")',
+				why: "A credential the transport only inherits, from its prototype, is read as its own, so a transport with no credential of its own signs in with one it never stated."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: '\t\t\tconst key = kind === "password" ? "password" : "token"',
+				replacement: '\t\t\tconst key = "password"',
+				why: "A bearer token's secret is read as a password's, so a bearer credential whose token is no function is refused at a setting it never gave."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: "\t\t\t\t\t? Result.succeed({ kind, max, attach })\n",
+				replacement: '\t\t\t\t\t? Result.succeed({ kind: "kept", max })\n',
 				why: "A closing pool's attach is dropped where its bounds are parsed, so the layer keeps every session for its life and the platform that freezes the process is never handed the pool."
 			}
 		]
@@ -301,10 +303,13 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 							...d.config,
 							login: ClaimingServed,
 							verify,
-							transport: memoryTransport(closingMaterial, () => {
-								opened++
-								return open()
-							})
+							transport: {
+								...memoryTransport(closingMaterial, () => {
+									opened++
+									return open()
+								}),
+								credential: d.config.transport.credential
+							}
 						}
 					/** The options as a JavaScript caller hands them, whatever the role takes. */
 					const options = c.opening.handed === "token" ? { token: c.token } : {}

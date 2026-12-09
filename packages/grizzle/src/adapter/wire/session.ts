@@ -159,7 +159,7 @@ import type {
 	PgSocket,
 	PgWireMode
 } from "#adapter/types/driver.ts"
-import type { ConnectionPassword } from "#adapter/types/layer.ts"
+import type { RoleSecret } from "#adapter/types/layer.ts"
 import type {
 	BatchOutcome,
 	OneShotStatement,
@@ -666,7 +666,7 @@ const credentialPassword = (
  * defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
  */
 const networkPassword = (
-	configured: ConnectionPassword,
+	configured: RoleSecret,
 	role: string,
 	services: AttemptServices
 ): (() => Promise<string>) => {

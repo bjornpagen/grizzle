@@ -180,7 +180,13 @@ export const typedReading = (
 	d: Drawn,
 	ca: string | ReadonlyArray<string>
 ): MigrationConnectionConfig => {
-	const target = { driver: pgDriver, database: d.database, role: d.role, signIn: drawnSignIn }
+	const target = {
+		driver: pgDriver,
+		database: d.database,
+		roleSpace: { kind: "stems" } as const,
+		role: d.role,
+		signIn: drawnSignIn
+	}
 	const t = d.transport
 	switch (t.kind) {
 		case "directTls":
@@ -192,9 +198,12 @@ export const typedReading = (
 					port: t.port,
 					open,
 					ca,
-					servername: t.servername
-				},
-				password: () => Effect.sync(() => Redacted.make(d.password))
+					servername: t.servername,
+					credential: {
+						kind: "password",
+						password: () => Effect.sync(() => Redacted.make(d.password))
+					}
+				}
 			}
 		case "unixSocket":
 			return {
@@ -265,8 +274,9 @@ const resolvedTransport = (
 				open: given.transport.kind === "directTls" && t.open === given.transport.open,
 				password:
 					t.credential.kind === "password" &&
-					given.password !== undefined &&
-					t.credential.password === given.password
+					given.transport.kind === "directTls" &&
+					given.transport.credential.kind === "password" &&
+					t.credential.password === given.transport.credential.password
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }

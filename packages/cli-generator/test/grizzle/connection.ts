@@ -43,12 +43,16 @@ export const serverName = "localhost"
  */
 export const unboundedMillis = 2_147_483_647
 
-/** A connection to `database` on the cluster as grizzle takes one, signing in with `password`, a function of the role. */
+/**
+ * A connection to `database` on the cluster as grizzle takes one, under the role space `roleSpace`, signing in with
+ * `password`, a function of the role.
+ */
 export const connectionTo = (
 	cluster: Cluster,
 	database: string,
-	password: gRuntime.ConnectionPassword
-): gRuntime.PasswordConnection => ({
+	roleSpace: gRuntime.RoleSpace,
+	password: gRuntime.RoleSecret
+): gRuntime.DbConnection => ({
 	driver: pg,
 	transport: {
 		kind: "directTls",
@@ -56,8 +60,9 @@ export const connectionTo = (
 		port: cluster.port,
 		open: () => new net.Socket(),
 		ca: cluster.ca,
-		servername: serverName
+		servername: serverName,
+		credential: { kind: "password", password }
 	},
 	database,
-	password
+	roleSpace
 })

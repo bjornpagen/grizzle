@@ -42,7 +42,7 @@ const sessionOver = (path: SocketPath, role: string, schema: string) =>
 					makePool({
 						connection,
 						session: servedSession,
-						bounds: { max: 1 },
+						bounds: { kind: "kept", max: 1 },
 						seal: sealText(schema)
 					}),
 					(pool) => pool.lease

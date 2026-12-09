@@ -25,7 +25,7 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { served } from "#adapter/served/served.ts"
 import type {
-	ConnectionPassword,
+	RoleSecret,
 	DbLayerOf,
 	DbLayerService,
 	ServedLogin,
@@ -704,7 +704,7 @@ export const draftedWorld = (install: InstallSpec, name: string) =>
 const worldOver = (
 	plan: WorldPlan,
 	installed: Installed,
-	decoderOf: ConnectionPassword,
+	decoderOf: RoleSecret,
 	poolSize: Option.Option<number>
 ) =>
 	Effect.gen(function* () {

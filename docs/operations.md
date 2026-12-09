@@ -14,7 +14,7 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary objects ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
-- **Each login's sign-in, which `grizzle migrate` sets**: the connection's `signIn`, a function of each login's PostgreSQL role (its decoder login's among them, `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))`), yields how it signs in: `{ kind: "password", password }`, a password of printable ASCII (U+0020 to U+007E), the one alphabet every client's SASLprep agrees on; `{ kind: "iam" }`, Amazon RDS's IAM authentication, a membership in `rds_iam` (WITH INHERIT TRUE, SET FALSE) and no password, refused where the cluster has no `rds_iam`; or `{ kind: "peer" }`, the operating-system account over the server's Unix socket or a WebSocket's far end, and no password. Every migrate sets every login's, nothing pending or not, so a rotated secret takes at the next migrate; it calls `signIn` for each login before any file runs, so a secret it cannot read refuses the apply with nothing run (stage `credentials`). No credential is ever text of a statement: migrate computes each password's SCRAM-SHA-256 verifier itself, at the server's `scram_iterations` under a fresh salt, and sends the verifier only as COPY data into a temporary table its transaction drops, which a DO block reads and sets nested and concealed (see [Login sign-in](#login-sign-in)). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one.
+- **Each login's sign-in, which `grizzle migrate` sets**: the connection's `signIn`, a function of each login's PostgreSQL role (its decoder login's among them, `roleNameOf(WebServed.decoder, connection.roleSpace)`), yields how it signs in: `{ kind: "password", password }`, a password of printable ASCII (U+0020 to U+007E), the one alphabet every client's SASLprep agrees on; `{ kind: "iam" }`, Amazon RDS's IAM authentication, a membership in `rds_iam` (WITH INHERIT TRUE, SET FALSE) and no password, refused where the cluster has no `rds_iam`; or `{ kind: "peer" }`, the operating-system account over the server's Unix socket or a WebSocket's far end, and no password. Every migrate sets every login's, nothing pending or not, so a rotated secret takes at the next migrate; it calls `signIn` for each login before any file runs, so a secret it cannot read refuses the apply with nothing run (stage `credentials`). No credential is ever text of a statement: migrate computes each password's SCRAM-SHA-256 verifier itself, at the server's `scram_iterations` under a fresh salt, and sends the verifier only as COPY data into a temporary table its transaction drops, which a DO block reads and sets nested and concealed (see [Login sign-in](#login-sign-in)). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one.
 - **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and no password is sent: the far end admits the caller, and the server signs the session in by the far end's operating-system account (Deploying).
 - **A direct connection.** PgBouncer is not supported.
 
@@ -77,14 +77,18 @@ export default g.defineConfig({
 			port: 5432,
 			open: () => new net.Socket(),
 			ca: caPem,
-			servername: "db.internal"
+			servername: "db.internal",
+			credential: {
+				kind: "password",
+				password: () =>
+					Config.Redacted("MIGRATION_PASSWORD").pipe(
+						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+					)
+			}
 		},
 		database: "app",
+		roleSpace: { kind: "stems" },
 		role: "app_owner",
-		password: () =>
-			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
@@ -118,17 +122,18 @@ Every setting is required, and nothing else is configurable:
   refuses a login or role whose PostgreSQL role, `<prefix>__<stem>`, would pass PostgreSQL's
   63 bytes under a prefix that long, naming the role, its bytes and the limit, before anything is written, so
   `generate` never drafts a role `migrate` would cut short; and every command that connects refuses a connection whose
-  `rolePrefix` is longer.
+  role space's prefix is longer.
 - **`connection`**: an Effect yielding where `migrate`, `drift`, `roles` and `uninstall` connect, as the
   role that owns the schemas, run under the command line's `FileSystem` and `Path`, so it reads a CA file as any Effect
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
-  no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
-  role signed in as, `(role) => Effect<Redacted, CredentialFailure>` (`CredentialRefused` or `CredentialUnavailable`), called for each connection attempt; over the
-  server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none, and over a WebSocket
-  (`transport: { kind: "webSocket", url, open }`) none either. Its `signIn`, `(role) => Effect<SignIn,
+  no cluster setting and no CA file, and run in CI where no cluster is reachable. Its network transport's
+  `credential`, `{ kind: "password", password }` or `{ kind: "bearer", token }`, holds a function of the role signed
+  in as, `(role) => Effect<Redacted, CredentialFailure>`, called for each connection attempt; the server's Unix socket
+  (`transport: { kind: "unixSocket", directory, port }`) holds none, and a WebSocket (`transport: { kind:
+  "webSocket", url, open }`) none either. Its `signIn`, `(role) => Effect<SignIn,
   CredentialFailure>`, is how each login of the installation signs in, which `migrate` sets ([Login sign-in](#login-sign-in)).
-  Its `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two installations on one
-  cluster" below.
+  Its `roleSpace`, which `DbLayer.make` takes too, is the installation's own: `{ kind: "stems" }`, or `{ kind:
+  "prefixed", prefix }`, see "Two installations on one cluster" below.
 
 grizzle reads no file you don't name and no environment variable for where to connect: the config reads its own
 credentials.
@@ -474,7 +479,7 @@ A declared name is ASCII letters, digits and underscores, starting with a letter
 `TaskNote` becomes `task_note` for the schema, tables, derived tables, domains, rosters' domains, columns, row
 checks, a table's whole view and a role's query entries' views; a domain's CHECK is `check`; a schema's schema of
 whole views is hashed over its own, `__` and its own, `_` and a digest. A login's or role's PostgreSQL role joins its schema's conversion and its own, its
-stem, under the installation's role prefix: take it from `roleNameOf(login or role, roleSpace(connection.rolePrefix))`, a schema's from
+stem, under the installation's role prefix: take it from `roleNameOf(login or role, connection.roleSpace)`, a schema's from
 `schemaNameOf(schema)`, a role's schema of views from `roleSchemaNameOf(role)` (none for a role that holds every entry
 whole), and a schema's schema of whole views from `wholeSchemaNameOf`,
 never spell one. A relation or roster whose name a library derives is the exception, records' own among them: its
@@ -494,15 +499,15 @@ database's, a role's or a session's, changes what a migration or a query means.
 
 - **Two installations on one cluster.** PostgreSQL roles are the cluster's, every database's, while an installation is
   one database's: two installations of one schema on one cluster need roles of their own. Give each connection its
-  `rolePrefix`, used verbatim (words of lowercase letters and digits joined by single `_`s, led by a letter,
+  role space, `{ kind: "prefixed", prefix }`, its prefix used verbatim (words of lowercase letters and digits joined by single `_`s, led by a letter,
   `[a-z][a-z0-9]*(_[a-z0-9]+)*`, so no `__` and no last `_`, since a role's first `__` must be its prefix's end, not
   starting with `pg_`, and at most 43 bytes, so the installation's decoder login, `__live_<digest>`, its function owner,
   `__owner_<digest>`, and a login's role set aside while logins are renamed, `__aside_<digest>`, fit under it in
   PostgreSQL's 63; anything else is refused at
   stage `config`), beside its `database`, in `grizzle.config.ts` and in
   `DbLayer.make` alike, and state the longest in the config's `rolePrefixBytes`. Every login's and role's PostgreSQL
-  role is then `<rolePrefix>__<stem>`: `a__keys__dashboard`
-  in one installation, `b__keys__dashboard` in the other, `keys__dashboard` in one without a prefix, the names never
+  role is then `<prefix>__<stem>`: `a__keys__dashboard`
+  in one installation, `b__keys__dashboard` in the other, `keys__dashboard` in one of `{ kind: "stems" }`, the names never
   meeting. One committed `generate` output installs into all of them: the drafted SQL names each role by its variable,
   `:"keys__dashboard"`, as psql writes it, and `migrate` fills each with its installation's before it connects,
   refusing a variable it cannot fill; a statement never filled is a syntax error, never another role. Write a role in a
@@ -512,9 +517,9 @@ database's, a role's or a session's, changes what a migration or a query means.
   files hold the stems, and `check` reads no prefix.
 - **`roles` and `uninstall`.** `grizzle roles` lists the installation's roles in the cluster, one per line: every role
   its migrations create under its role prefix (or at their stems without one) for a level of a committed installation,
-  whatever snapshot the database is at, and no other: each login's and role's, `<rolePrefix>__<level>__<name>`, and the
-  decoder login and the function owner each level's schema names, `<rolePrefix>____live_<digest>` and
-  `<rolePrefix>____owner_<digest>`. `grizzle uninstall` destroys the installation and every row it
+  whatever snapshot the database is at, and no other: each login's and role's, `<prefix>__<level>__<name>`, and the
+  decoder login and the function owner each level's schema names, `<prefix>____live_<digest>` and
+  `<prefix>____owner_<digest>`. `grizzle uninstall` destroys the installation and every row it
   holds: under its apply lock, the lock `grizzle migrate` holds for its whole apply, so either
   command is refused at stage `busy` while the other runs, and in one transaction, it drops its schemas in the connection's database (each level's, each level's schema of
   whole views and each role's schema of views) with everything in them, ends every session holding a temporary object of
@@ -668,7 +673,7 @@ one checks the snapshot and takes on the role and the claims for that transactio
 carries one request's role or claims into the next. An apply with nothing to write still sends BEGIN, those two
 statements and COMMIT, so a stale `Db` never answers `unchanged`.
 
-**Sessions on the server.** A pool of `{ max }` keeps every session it opened until the session fails or the layer's scope closes,
+**Sessions on the server.** A pool of `{ kind: "kept", max }` keeps every session it opened until the session fails or the layer's scope closes,
 so a deployment holds at most its processes times their pools' `max` sessions open on the server, each process the
 most its calls ever needed at once. A platform that suspends an instance between requests, as Vercel's Fluid compute
 does, suspends its sessions with it: an instance that resumes reuses them warm, and the server ends those of an
@@ -686,8 +691,8 @@ reads its window from its server at its first call, beside its connection, and a
 sends nothing more. Silence is counted from the call that last took the session, on the process's monotonic clock and
 its wall clock, the larger reading kept: a freeze neither counts goes unseen (a Firecracker microVM's guest clocks
 continue from the pause until the guest sets its wall clock), and then the first call on a dead session answers
-`commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. A pool of `{ max,
-attach }`, for a platform that freezes its process between requests, closes each session instead once it has been idle
+`commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. A pool of `{ kind:
+"closing", max, attach }`, for a platform that freezes its process between requests, closes each session instead once it has been idle
 for that window, cleanly, where its server would have ended it unseen, and hands the driver's pool to `attach` once, as
 it is made and before any call, for the platform's hook that keeps the process up past each request until its idle
 sessions have closed (Vercel's `attachDatabasePool`). grizzle depends on no platform's package.
@@ -709,26 +714,32 @@ import { Redacted } from "effect"
 
 export const RdsEtlLayer = gRuntime.DbLayer.make({
 	...connection,
+	transport: {
+		...network,
+		credential: {
+			kind: "password",
+			password: (role) =>
+				Effect.tryPromise({
+					try: () =>
+						new Signer({
+							hostname: "db.internal",
+							port: 5432,
+							region: "us-east-1",
+							username: role
+						}).getAuthToken(),
+					catch: (cause) => new g.CredentialUnavailable({ cause })
+				}).pipe(Effect.map(Redacted.make))
+		}
+	},
 	login: EtlServed,
-	pool: { max: 2 },
-	password: (role) =>
-		Effect.tryPromise({
-			try: () =>
-				new Signer({
-					hostname: "db.internal",
-					port: 5432,
-					region: "us-east-1",
-					username: role
-				}).getAuthToken(),
-			catch: (cause) => new g.CredentialUnavailable({ cause })
-		}).pipe(Effect.map(Redacted.make))
+	pool: { kind: "kept", max: 2 }
 })
 ```
 
 **On the database's own machine.** A program beside its PostgreSQL connects over the server's Unix-domain socket,
 `transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }`, the socket file
 `/run/postgresql/.s.PGSQL.5432` that `unix_socket_directories` and `port` name. It states no `ca`, `servername`, `open`
-or `password`, and each is a type error and a `config` refusal beside a socket: the connection sends no SSLRequest and
+or `credential`, and each is a type error and a `config` refusal in a socket's transport: the connection sends no SSLRequest and
 carries no TLS, which PostgreSQL offers over no Unix socket and which nothing crossing no network needs, and the kernel
 tells the server which operating-system account is calling. Authenticate it by that account, mapped to the login's
 role:
@@ -750,7 +761,7 @@ the same socket.
 
 **From a runtime that opens no socket.** A Cloudflare Worker connects over a WebSocket, `transport: { kind:
 "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) }`, whose far end (an origin of your own)
-splices each binary message's bytes to the server's Unix socket, both ways. It states no `password` and no `bearer`:
+splices each binary message's bytes to the server's Unix socket, both ways. Its transport holds no `credential`:
 the far end is the authenticator. It admits the caller by its own means (a secret in the upgrade request, which `open`
 sends), holds the startup to the role it admitted, and the server signs the session in by the far end's account:
 `local app app peer map=edge` in `pg_hba.conf`, `pg_ident.conf` mapping the far end's account to the role. The

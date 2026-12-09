@@ -13,8 +13,7 @@ import {
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
-import { served } from "#adapter/served/served.ts"
-import { roleNameOf, roleSpace } from "#adapter/served/served.ts"
+import { roleNameOf, served } from "#adapter/served/served.ts"
 import type { DecoderLogin, ServedClock, ServedLogin } from "#adapter/types/layer.ts"
 import {
 	maxIdentifierBytes,
@@ -23,8 +22,9 @@ import {
 	identity,
 	loginIdentity,
 	roleIdentity,
+	prefixedSpaceOf,
 	roleInSpace,
-	roleSpaceOf
+	type RoleSpace
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -42,7 +42,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import { throwsRefused } from "#test/support/assert.ts"
+import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { compiledLogin } from "#test/support/served-login.ts"
@@ -172,17 +172,19 @@ export type NameFeature =
  */
 const prefixBudget = 63 - "__".length - "__aside_".length - 10
 
-/** An installation as its connection gives its role prefix: none, or the prefix, verbatim. */
-type Installation = string | undefined
+/** The role space under `prefix`, which the rule admits: a drawn prefix, or one within the budget. */
+const prefixed = (prefix: string): RoleSpace =>
+	succeeded(prefixedSpaceOf(prefix), `the prefix ${prefix}`)
 
-/** The installation a drawn space names. */
-const installationOf = (space: Drawn): Installation => Option.getOrUndefined(space)
+/** The installation a drawn space names: the stems' with no prefix, else its prefix's. */
+const installationOf = (space: Drawn): RoleSpace =>
+	Option.match(space, { onNone: (): RoleSpace => ({ kind: "stems" }), onSome: prefixed })
 
-/** The role `named` installs as in `installation`, its role space parsed from its prefix (roleSpace). */
+/** The role `named` installs as in `installation`. */
 const roleIn = <L>(
 	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
-	installation: Installation
-): string => roleNameOf(named, roleSpace(installation))
+	installation: RoleSpace
+): string => roleNameOf(named, installation)
 
 /** The specification of a role space: the naming door's stem, under `<conversion of the prefix>__` when there is one. */
 const specified = (space: Drawn, stem: string): string =>
@@ -194,17 +196,18 @@ const specified = (space: Drawn, stem: string): string =>
  */
 const connectionOf = <L>(
 	named: AnyLogin | ServedLogin<L, ServedClock> | DecoderLogin,
-	installation: Installation
+	installation: RoleSpace
 ): { readonly user: string } => ({ user: roleIn(named, installation) })
 
 /**
  * The bound of a role space for the roles of `stems`, each named by `name` under a prefix of `q`s: the longest the
  * prefix may be, the budget or what 63 bytes leave the longest role, whichever is less, or one byte past it where
- * `past`. Past the budget, every name is refused as the prefix's (MalformedDescription); within it, each stem is named,
- * or refused (IdentifierTooLong) past 63 bytes. None where no prefix leaves the longest room.
+ * `past`. Past the budget, the prefix is refused by the rule (RolePrefixFault `length`), so no role is named under it;
+ * within it, each stem is named, or refused (IdentifierTooLong) past 63 bytes. None where no prefix leaves the longest
+ * room.
  */
 const boundOf = (
-	stems: ReadonlyArray<readonly [string, (installation: Installation) => string]>,
+	stems: ReadonlyArray<readonly [string, (installation: RoleSpace) => string]>,
 	past: boolean
 ): Option.Option<"at" | "past" | "budget"> => {
 	const longest = Arr.reduce(stems, 0, (most, [s]) => Math.max(most, utf8Length(s)))
@@ -215,17 +218,20 @@ const boundOf = (
 	const length = room + (past ? 1 : 0)
 	const prefix = Str.repeat(length)("q")
 	if (length > prefixBudget) {
-		for (const [stem, name] of stems) {
-			throwsRefused(() => name(prefix), "MalformedDescription", `${stem}'s prefix`)
-		}
+		const refused = prefixedSpaceOf(prefix)
+		assert.ok(
+			!refused.ok && refused.error.kind === "length",
+			"a prefix past the budget is refused by the rule, so no role is named under it"
+		)
 		return Option.some("budget")
 	}
+	const space = prefixed(prefix)
 	for (const [stem, name] of stems) {
 		const bytes = length + 2 + utf8Length(stem)
 		if (bytes > maxIdentifierBytes) {
-			throwsRefused(() => name(prefix), "IdentifierTooLong", `${stem} past the limit`)
+			throwsRefused(() => name(space), "IdentifierTooLong", `${stem} past the limit`)
 		} else {
-			assert.equal(utf8Length(name(prefix)), bytes, `${stem} under the prefix`)
+			assert.equal(utf8Length(name(space)), bytes, `${stem} under the prefix`)
 		}
 	}
 	return Option.some(past ? "past" : "at")
@@ -321,8 +327,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 				return name
 			})
 			for (const r of compiled.success.back.roles) {
-				const parsed = space.pipe(Option.getOrUndefined, roleSpaceOf)
-				const stemmed = parsed.ok ? roleInSpace(parsed.value, r.installed) : parsed
+				const stemmed = roleInSpace(installationOf(space), r.installed)
 				assert.ok(
 					stemmed.ok && roleNames.includes(stemmed.value),
 					`the served role ${r.name} takes on the role roleNameOf names`
@@ -355,7 +360,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			Arr.map(
 				[desk, ...roles],
 				(w) =>
-					(at: Installation): string =>
+					(at: RoleSpace): string =>
 						roleIn(w, at)
 			)
 		)
@@ -367,7 +372,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			c.note("an allocator's schema name")
 		}
 		const atBudget = Str.repeat(prefixBudget)("q")
-		const budgetSpace = roleSpaceOf(atBudget)
+		const budgetSpace = prefixedSpaceOf(atBudget)
 		assert.ok(budgetSpace.ok, "a prefix at the budget is a prefix")
 		for (const stem of [loginStem, ...roleStems]) {
 			const aside = identifierOf(identity.roleAside(stem))
@@ -385,7 +390,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			return
 		}
 		assert.equal(
-			utf8Length(roleIn(decoder, atBudget)),
+			utf8Length(roleIn(decoder, budgetSpace.value)),
 			prefixBudget + 2 + utf8Length(decoderStem),
 			"the decoder login's role fits under a prefix at the budget, whatever the schema's name"
 		)

@@ -233,7 +233,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   (`packages/grizzle/src/adapter/public/compile.ts`) keeps one backend, never both the runtime interpreters and a
   codegen backend (Kleene logic, exact numeric and money, -0, `HostFill`), tests taking an in-process evaluator such
   as `new Function` where production loads static modules with no eval; and generated role and slot names
-  (`SlotCommand`, `roleNameOf`) stay parameterized by `rolePrefix`.
+  (`SlotCommand`, `roleNameOf`) stay parameterized by the role space.
 - **SERVED-REPEATS.** Every repeated shape of a login's served file and OpenAPI document is written once wherever a
   reference can stand, but some are written again where none can. Measured on pantry's author_app as the bytes a
   reference would save over every repeat longer than it: about 397 KB of the served file's 14,908,504 bytes (2.7%),

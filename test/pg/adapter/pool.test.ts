@@ -64,7 +64,7 @@ export const adapterSessionPoolsReleaseWaitsForAnIdleSessionsBackendToExitUntilT
 							poolFor(login, {
 								...defaultPool,
 								seal: sealText(schema),
-								pool: { max: 1 }
+								pool: { kind: "kept", max: 1 }
 							}),
 							layerScope
 						)
@@ -161,7 +161,7 @@ export const adapterSessionPoolsReleaseReturnsOnceNoBackendOfItsIdleSessionsIsLe
 							poolFor(login, {
 								...defaultPool,
 								seal: sealText(schema),
-								pool: { max: k.sessions }
+								pool: { kind: "kept", max: k.sessions }
 							}),
 							layerScope
 						)

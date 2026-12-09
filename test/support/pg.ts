@@ -29,12 +29,12 @@ import {
 } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type {
-	ConnectionPassword,
+	ConnectionCredential,
 	DbConnection,
-	PoolBounds,
-	PasswordConnection,
 	DirectTlsTransport,
-	UnixSocketConnection
+	PoolBounds,
+	RoleSecret,
+	UnixSocketTransport
 } from "#adapter/types/layer.ts"
 import {
 	type ApartFailure,
@@ -65,7 +65,7 @@ import { servedSession } from "#compiler/program/session.ts"
  * ~/.pgpass for it, as it would for an empty text given as the password itself. A server that asks for a password
  * refuses it.
  */
-export const noPassword: ConnectionPassword = () => Effect.succeed(Redacted.make(""))
+export const noPassword: RoleSecret = () => Effect.succeed(Redacted.make(""))
 
 /**
  * The fields of a PostgreSQL ErrorResponse that tests assert on: `code` is the SQLSTATE; the fields PostgreSQL may omit
@@ -712,7 +712,7 @@ export const textSession = (
 	cluster.budget.opened(options.applicationName, connectOnce(cluster, options, serverText))
 
 /** The session pool of a test's DbLayer: one session per core (testPoolMax), each kept for the layer's life. */
-export const clusterPool: PoolBounds = { max: testPoolMax }
+export const clusterPool: PoolBounds = { kind: "kept", max: testPoolMax }
 
 /**
  * The local cluster's transport as a plain Node caller writes it: a new net.Socket for every connection, to the pin's
@@ -720,7 +720,11 @@ export const clusterPool: PoolBounds = { max: testPoolMax }
  * budget's permits while it lives as a pool's session in `database` (substrate/budget.ts ConnectionBudget transport): a
  * DbLayer's pool stays lazy, and each session it opens draws as it opens.
  */
-const clusterTransport = (cluster: BudgetedCluster, database: string): DirectTlsTransport =>
+const clusterTransport = (
+	cluster: BudgetedCluster,
+	database: string,
+	credential: ConnectionCredential
+): DirectTlsTransport =>
 	cluster.budget.transport(
 		{
 			kind: "directTls",
@@ -728,25 +732,32 @@ const clusterTransport = (cluster: BudgetedCluster, database: string): DirectTls
 			port: cluster.port,
 			open: () => new net.Socket(),
 			ca: cluster.tls.ca,
-			servername: pgPin.host
+			servername: pgPin.host,
+			credential
 		},
 		`a pool's session in ${database}`
 	)
 
+/** A connection over the network, its transport verify-full TLS holding its credential. */
+export type TlsConnection = DbConnection & { readonly transport: DirectTlsTransport }
+
 /**
  * A connection to the local cluster's `database` as a plain Node caller writes one, on grizzle's public path: the pg
- * module as the caller imports it as the driver, the cluster's transport and `password`, a function of the role signed
- * in as, or one role's password, the same whatever role it is called with.
+ * module as the caller imports it as the driver, the cluster's transport signing in with `password`, a function of the
+ * role signed in as, or one role's password, the same whatever role it is called with.
  */
 export const clusterConnection = (
 	cluster: BudgetedCluster,
 	database: string,
-	password: Redacted.Redacted | ConnectionPassword
-): PasswordConnection => ({
+	password: Redacted.Redacted | RoleSecret
+): TlsConnection => ({
 	driver: pgDriver,
-	transport: clusterTransport(cluster, database),
+	transport: clusterTransport(cluster, database, {
+		kind: "password",
+		password: Redacted.isRedacted(password) ? () => Effect.succeed(password) : password
+	}),
 	database,
-	password: Redacted.isRedacted(password) ? () => Effect.succeed(password) : password
+	roleSpace: { kind: "stems" }
 })
 
 /**
@@ -758,10 +769,11 @@ export const clusterConnection = (
 export const clusterSocketConnection = (
 	cluster: BudgetedCluster,
 	database: string
-): UnixSocketConnection => ({
+): DbConnection & { readonly transport: UnixSocketTransport } => ({
 	driver: pgDriver,
 	transport: { kind: "unixSocket", directory: cluster.socket, port: cluster.port },
-	database
+	database,
+	roleSpace: { kind: "stems" }
 })
 
 /**

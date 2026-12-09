@@ -83,7 +83,7 @@ const withinBound = (
 	return bytes === undefined
 		? Result.succeed(connection)
 		: new ConnectionRefused({
-				setting: ["connection", "rolePrefix"],
+				setting: ["connection", "roleSpace", "prefix"],
 				rule: { kind: "declaredPrefix", bytes, bound }
 			}).pipe(cliError, Result.fail)
 }

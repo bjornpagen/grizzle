@@ -163,7 +163,7 @@ export const runWarmPages = (
 					o.installed.database,
 					o.installed.as(o.server).password
 				),
-				pool: { max: 1 },
+				pool: { kind: "kept", max: 1 },
 				login: o.served.login
 			})
 		)

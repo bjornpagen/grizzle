@@ -34,7 +34,8 @@ const nowhere = parsedConnection(
 			directory: "/nonexistent/grizzle-parse-before-connect",
 			port: 5432
 		},
-		database: "nowhere"
+		database: "nowhere",
+		roleSpace: { kind: "stems" }
 	},
 	"migrator"
 )

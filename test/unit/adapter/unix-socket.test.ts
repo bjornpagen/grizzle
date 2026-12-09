@@ -80,7 +80,8 @@ const attemptOver = (
 		{
 			driver: pgDriver,
 			transport: { kind: "unixSocket", directory: server.directory, port },
-			database
+			database,
+			roleSpace: { kind: "stems" }
 		},
 		role
 	)
@@ -89,7 +90,12 @@ const attemptOver = (
 			return connectSession({ ...connection, controls: servedSession })
 		case "a Db's lease":
 			return Effect.flatMap(
-				makePool({ connection, session: servedSession, bounds: { max: 1 }, seal: scriptedSeal }),
+				makePool({
+					connection,
+					session: servedSession,
+					bounds: { kind: "kept", max: 1 },
+					seal: scriptedSeal
+				}),
 				(pool) => pool.lease
 			)
 	}

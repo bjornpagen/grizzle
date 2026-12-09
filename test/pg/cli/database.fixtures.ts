@@ -295,13 +295,20 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		const asDropper = (database: string): gDeploy.Deployment => ({
 			...into(database),
 			connection: Effect.flatMap(config.connection, (connection) =>
-				connection.transport.kind === "directTls" && connection.bearer === undefined
+				connection.transport.kind === "directTls" &&
+				connection.transport.credential.kind === "password"
 					? Effect.succeed({
 							driver: connection.driver,
-							transport: connection.transport,
+							transport: {
+								...connection.transport,
+								credential: {
+									kind: "password" as const,
+									password: () => Effect.succeed(dropper.password)
+								}
+							},
 							database,
+							roleSpace: connection.roleSpace,
 							role: dropper.role,
-							password: () => Effect.succeed(dropper.password),
 							signIn: connection.signIn
 						})
 					: Effect.die(new Error("the case's configuration connects over TLS by password"))

@@ -9,9 +9,15 @@
  */
 import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
-import { Config, Effect } from "effect"
+import * as gRuntime from "@bjornpagen/grizzle/runtime"
+import { Config, Data, Effect } from "effect"
 import pg from "pg"
 import { loginPasswordOf, serverName } from "#test/grizzle/connection.ts"
+
+/** The clone's role prefix, which the rule refuses (rolePrefixOf): the configuration's connection fails with it. */
+class PrefixRefused extends Data.TaggedError("PrefixRefused")<{
+	readonly fault: gRuntime.RolePrefixFault
+}> {}
 
 export default g.defineConfig({
 	installations: () => import("#test/grizzle/installations.ts"),
@@ -29,7 +35,13 @@ export default g.defineConfig({
 		const ca = yield* Config.String("EOCG_GRIZZLE_CA")
 		const database = yield* Config.String("EOCG_GRIZZLE_DATABASE")
 		const role = yield* Config.String("EOCG_GRIZZLE_ROLE")
-		const rolePrefix = yield* Config.String("EOCG_GRIZZLE_ROLE_PREFIX")
+		const prefix = yield* Config.String("EOCG_GRIZZLE_ROLE_PREFIX").pipe(
+			Effect.flatMap((text) =>
+				Effect.fromResult(gRuntime.rolePrefixOf(text)).pipe(
+					Effect.mapError((fault) => new PrefixRefused({ fault }))
+				)
+			)
+		)
 		return {
 			driver: pg,
 			transport: {
@@ -38,15 +50,18 @@ export default g.defineConfig({
 				port,
 				open: () => new net.Socket(),
 				ca,
-				servername: serverName
+				servername: serverName,
+				credential: {
+					kind: "password",
+					password: () =>
+						Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
+							Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+						)
+				}
 			},
 			database,
+			roleSpace: { kind: "prefixed", prefix },
 			role,
-			rolePrefix,
-			password: () =>
-				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
-					Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-				),
 			signIn: (role: string) =>
 				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
 					Effect.mapBoth({

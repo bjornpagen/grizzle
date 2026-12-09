@@ -189,7 +189,7 @@ export const runVisits = (taken: SubstrateCase<Generated>, visits: Visits, c: Ca
 			sourcedDbLayer(o.installed, {
 				...connection,
 				transport: countedTransport(connection.transport, sockets),
-				pool: { max: poolMax },
+				pool: { kind: "kept", max: poolMax },
 				login: o.served.login
 			})
 		)
@@ -456,7 +456,7 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 		const context = yield* sourcedDbLayer(o.installed, {
 			...connection,
 			transport: { ...connection.transport, host: "127.0.0.1", port },
-			pool: { max: 1 },
+			pool: { kind: "kept", max: 1 },
 			login: o.served.login
 		}).pipe(Layer.build, Effect.provideService(Clock.Clock, clock))
 		const call = (round: number) =>

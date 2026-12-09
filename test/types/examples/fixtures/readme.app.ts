@@ -42,29 +42,34 @@ declare const WebServed: gRuntime.ServedLogin<
 // @ts-expect-error -- refusal: a served module serves a login its configuration lists, by its declared name
 gRuntime.servedLogin<typeof config, "tracker">(webFile, "tracker")
 
-const connection = {
-	driver: pgDriver,
-	transport: {
-		kind: "directTls",
-		host: "db.internal",
-		port: 5432,
-		open: () => new net.Socket(),
-		ca: caPem,
-		servername: "db.internal"
-	},
-	database: "app"
+/** Where the database is reached: verify-full TLS, each layer's transport beside its own credential. */
+const network = {
+	kind: "directTls",
+	host: "db.internal",
+	port: 5432,
+	open: () => new net.Socket(),
+	ca: caPem,
+	servername: "db.internal"
 } as const
+
+const connection = { driver: pgDriver, database: "app", roleSpace: { kind: "stems" } } as const
 
 /** One pool for the web login, built once per process. */
 const web = ManagedRuntime.make(
 	gRuntime.DbLayer.make({
 		...connection,
+		transport: {
+			...network,
+			credential: {
+				kind: "password",
+				password: () =>
+					Config.Redacted("WEB_DB_PASSWORD").pipe(
+						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+					)
+			}
+		},
 		login: WebServed,
-		password: () =>
-			Config.Redacted("WEB_DB_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-			),
-		pool: { max: 10 },
+		pool: { kind: "kept", max: 10 },
 		verify: (token) =>
 			Effect.tryPromise({
 				try: () => verifyToken(token, { jwtKey: clerkJwtKey }),
@@ -177,19 +182,25 @@ export const POST = (request: Request) =>
 /** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({
 	...connection,
+	transport: {
+		...network,
+		credential: {
+			kind: "password",
+			password: (role) =>
+				Effect.tryPromise({
+					try: () =>
+						new Signer({
+							hostname: "db.internal",
+							port: 5432,
+							region: "us-east-1",
+							username: role
+						}).getAuthToken(),
+					catch: (cause) => new g.CredentialUnavailable({ cause })
+				}).pipe(Effect.map(Redacted.make))
+		}
+	},
 	login: IndexerServed,
-	pool: { max: 2 },
-	password: (role) =>
-		Effect.tryPromise({
-			try: () =>
-				new Signer({
-					hostname: "db.internal",
-					port: 5432,
-					region: "us-east-1",
-					username: role
-				}).getAuthToken(),
-			catch: (cause) => new g.CredentialUnavailable({ cause })
-		}).pipe(Effect.map(Redacted.make))
+	pool: { kind: "kept", max: 2 }
 })
 
 /** A job on the database's machine signs in over its Unix socket, as the account it runs as. */
@@ -197,8 +208,9 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 },
 	database: "app",
+	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { max: 2 }
+	pool: { kind: "kept", max: 2 }
 })
 
 /** A Worker connects over a WebSocket whose far end admits it and splices it to the server's socket. */
@@ -206,8 +218,9 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) },
 	database: "app",
+	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { max: 1 }
+	pool: { kind: "kept", max: 1 }
 })
 
 /** "The indexer's layer needs nothing else: its login reads nothing live." */

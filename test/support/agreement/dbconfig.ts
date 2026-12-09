@@ -36,22 +36,23 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * whose role reads a context needs (verifyRequired, as the login's roles read their contexts).
  *
  * - The keys of each block's type, the top level, each kind of transport and the pool, are exactly the reader's roster
- *   of its settings (connectionSettings and servedLoginSettings' settings, transportSettings by kind, poolSettings).
+ *   of its settings (connectionSettings and servedLoginSettings' settings, transportSettings by kind, a kept pool's
+ *   poolSettings).
  * - Each setting of each roster left out of an otherwise valid config over either transport, for a login whose role
  *   reads no context and one whose role reads Session: the types refuse it exactly where the reader does; and a key no
  *   roster names, in each block, both refuse, as both refuse each setting of the other transport's kind in a transport
  *   (a CA beside a Unix socket, a directory beside a network host). Each call stands on one line, so its refusal is the
  *   line's, wherever the checker reports it.
- * - The channels the reader cannot see, each a type-only domain stated with its reason (typeOnly): a password is a
- *   function of the role whose Effect yields a Redacted, fails only with CredentialFailure and needs no service; verify fails only
+ * - The channels the reader cannot see, each a type-only domain stated with its reason (typeOnly): a credential's
+ *   password is a function of the role whose Effect yields a Redacted, fails only with CredentialFailure and needs no service; verify fails only
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
- *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
- *   missing the verify a login reading a context needs, one giving a verify beside a login whose roles read none, a
- *   network transport's without a password, and a Unix socket's or a WebSocket's with one, and the types admit exactly
- *   what the reader admits and every domain holds. Each is stated as whether DbLayer.make's parameter takes the
- *   config's type (Takes): a call would raise the Effect language service's restatement of the checker's refusal beside
- *   it. A verify beside a login whose roles read none is no setting of its config, which a config written as its
- *   literal states (an object literal's key its type has not), so that config is stated as one.
+ *   combination of a transport, a password in its credential or none, a verify and a driver, the reader admits each
+ *   config but one missing the verify a login reading a context needs, one giving a verify beside a login whose roles
+ *   read none, a network transport's without a credential, and a Unix socket's or a WebSocket's with one, and the types
+ *   admit exactly what the reader admits and every domain holds. Each is stated as the literal of DbLayer.make's
+ *   parameter on one line, its refusal the line's: a credential beside a Unix socket or a WebSocket, or a verify beside
+ *   a login whose roles read none, is no setting of its config, which a literal states (an object literal's key its type
+ *   has not) where a value's structural assignment would take it.
  * - A config is of the login it names: a valid config of one login is taken for its own and never for the other
  *   (Takes).
  *
@@ -113,7 +114,7 @@ const rosterOf = (block: Block, kind: Kind): Arr.NonEmptyReadonlyArray<string> =
 		case "transport":
 			return transportSettings[kind]
 		case "pool":
-			return poolSettings
+			return poolSettings.kept
 	}
 }
 
@@ -132,14 +133,8 @@ const foreignSettings = (kind: Kind): ReadonlyArray<string> =>
 	)
 
 /**
- * Whether a config over a transport of `kind` signs in with a password: over the network alone. A Unix socket signs in
- * by the server's peer map, and a WebSocket's far end admits the caller itself and carries no password
- * (types/layer.ts WebSocketTransport).
- */
-const passwordSigned = (kind: Kind): boolean => kind === "directTls"
-
-/**
- * A password as a config states it: a function of the role, by its Effect's error and service channels; a bare Redacted,
+ * A password as a config states it, in its network transport's credential (types/layer.ts ConnectionCredential), or in
+ * a credential beside a Unix socket's or a WebSocket's transport, which holds none: a function of the role, by its Effect's error and service channels; a bare Redacted,
  * a bare Effect of one and plain text, which neither admits; or none.
  */
 type Password = "redacted" | "effect" | "credential" | "otherFailure" | "service" | "text" | "none"
@@ -192,7 +187,8 @@ const transportOf = {
 			port: 5433,
 			open: () => new net.Socket(),
 			ca: "PEM",
-			servername: "localhost"
+			servername: "localhost",
+			credential: { kind: "password", password: () => Effect.succeed(Redacted.make("secret")) }
 		},
 		text: [
 			["kind", '"directTls"'],
@@ -200,7 +196,11 @@ const transportOf = {
 			["port", "5433"],
 			["open", "() => new net.Socket()"],
 			["ca", '"PEM"'],
-			["servername", '"localhost"']
+			["servername", '"localhost"'],
+			[
+				"credential",
+				'{ kind: "password", password: () => Effect.succeed(Redacted.make("secret")) }'
+			]
 		]
 	},
 	unixSocket: {
@@ -243,7 +243,7 @@ const foreignText = (kind: Kind, key: string): string => {
 	return found.value[1]
 }
 
-const pool = { max: 1 } as const
+const pool = { kind: "kept", max: 1 } as const
 
 /** A verify that refuses every token. */
 const verifyToken: Verify = (token) => Effect.fail(new TokenRefused({ cause: token }))
@@ -252,8 +252,8 @@ const verifyToken: Verify = (token) => Effect.fail(new TokenRefused({ cause: tok
 class Unverified extends Data.TaggedError("Unverified")<{ readonly token: string }> {}
 
 /**
- * A valid config of the login over a transport of `kind`: every setting, a password where it signs in with one
- * (passwordSigned), and verify where the login's role reads a context.
+ * A valid config of the login over a transport of `kind`: every setting, a network transport's credential among them,
+ * and verify where the login's role reads a context.
  */
 const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 	const connection = { ...connectionOf(kind), pool }
@@ -262,23 +262,13 @@ const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 		: { login, config: { ...connection, login: servedOf.WebLogin, verify: verifyToken } }
 }
 
-/** A valid connection over a transport of `kind`: a password where it signs in with one (passwordSigned). */
-const connectionOf = (kind: Kind): DbConnection => {
-	const password = () => Effect.succeed(Redacted.make("secret"))
-	switch (kind) {
-		case "directTls":
-			return {
-				driver: pgDriver,
-				transport: transportOf.directTls.value,
-				database: "work",
-				password
-			}
-		case "unixSocket":
-			return { driver: pgDriver, transport: transportOf.unixSocket.value, database: "work" }
-		case "webSocket":
-			return { driver: pgDriver, transport: transportOf.webSocket.value, database: "work" }
-	}
-}
+/** A valid connection over a transport of `kind`, its role space the stems'. */
+const connectionOf = (kind: Kind): DbConnection => ({
+	driver: pgDriver,
+	transport: transportOf[kind].value,
+	database: "work",
+	roleSpace: { kind: "stems" }
+})
 
 /** The config over `kind` with `key` of `block` left out, the rest as valid. */
 const omitted = (login: LoginName, kind: Kind, block: Block, key: string): LoginConfig =>
@@ -320,20 +310,27 @@ const stranger = (login: LoginName, kind: Kind, block: Block, key: string): Logi
 	})
 }
 
-/** A channel case's config as a JavaScript caller passes it: every Effect and function opaque to the reader. */
+/**
+ * A channel case's config as a JavaScript caller passes it: every Effect and function opaque to the reader, its
+ * password in a credential of its transport, a network one's or one beside a Unix socket or a WebSocket, which none
+ * holds; with none, its transport holds no credential.
+ */
 const channelConfig = (c: ChannelCase): LoginConfig => {
-	const password: Readonly<Record<string, unknown>> =
+	const credential: Readonly<Record<string, unknown>> =
 		c.password === "none"
 			? {}
 			: {
-					password: {
-						redacted: Redacted.make("secret"),
-						effect: Effect.succeed(Redacted.make("secret")),
-						credential: () => Effect.succeed(Redacted.make("secret")),
-						otherFailure: () => Effect.succeed(Redacted.make("secret")),
-						service: () => Effect.succeed(Redacted.make("secret")),
-						text: "secret"
-					}[c.password]
+					credential: {
+						kind: "password",
+						password: {
+							redacted: Redacted.make("secret"),
+							effect: Effect.succeed(Redacted.make("secret")),
+							credential: () => Effect.succeed(Redacted.make("secret")),
+							otherFailure: () => Effect.succeed(Redacted.make("secret")),
+							service: () => Effect.succeed(Redacted.make("secret")),
+							text: "secret"
+						}[c.password]
+					}
 				}
 	const verify: Readonly<Record<string, unknown>> =
 		c.verify === "none"
@@ -348,10 +345,11 @@ const channelConfig = (c: ChannelCase): LoginConfig => {
 		driver: { Client: pgDriver.Client, Pool: pgDriver.Pool, DatabaseError: pgDriver.DatabaseError }
 	}
 	return edited(validConfig(c.login, c.kind), (config) => {
-		const copy = Object.assign({ ...config }, password, c.driver === "pg" ? {} : driver)
+		const transport = Object.assign({ ...config.transport }, credential)
 		if (c.password === "none") {
-			Reflect.deleteProperty(copy, "password")
+			Reflect.deleteProperty(transport, "credential")
 		}
+		const copy = Object.assign({ ...config }, { transport }, c.driver === "pg" ? {} : driver)
 		if (c.verify === "none") {
 			Reflect.deleteProperty(copy, "verify")
 		}
@@ -417,10 +415,11 @@ const settingLines = (
 		...line("top", "driver", "\tdriver: pgDriver,"),
 		...nested("transport", transportOf[kind].text),
 		...line("top", "database", '\tdatabase: "work",'),
-		...(passwordSigned(kind)
-			? line("top", "password", '\tpassword: () => Effect.succeed(Redacted.make("secret")),')
-			: []),
-		...nested("pool", [["max", "1"]]),
+		...line("top", "roleSpace", '\troleSpace: { kind: "stems" },'),
+		...nested("pool", [
+			["kind", '"kept"'],
+			["max", "1"]
+		]),
 		...line("top", "login", `\tlogin: ${login}Served,`),
 		...(login === "WebLogin" ? line("top", "verify", "\tverify: verifyToken,") : []),
 		...(extra?.block === "top"
@@ -466,19 +465,33 @@ const baseOf: { readonly [K in Kind]: string } = {
 	webSocket: "webSocketBase"
 }
 
-/** The program's statement of a channel case: its config's type taken by DbLayer.make's parameter, or refused. */
+/**
+ * The program's statement of a channel case: its config written as the literal of DbLayer.make's parameter, admitted or
+ * refused. A literal's keys are its type's alone, so a credential beside a Unix socket or a WebSocket, or a verify
+ * beside a login whose roles read no token's context, no setting of it, is refused where structural assignment of a
+ * value would take it.
+ */
 const channelOf = (c: ChannelCase, i: number): Stated => {
 	const admitted = readerAdmits(channelConfig(c))
 	const broken = Arr.filter(Rec.toEntries(typeOnly), ([, holds]) => !holds(c))
 	const password = {
-		redacted: ', password: Redacted.make("secret")',
-		effect: ", password: constantPassword",
-		credential: ", password: credentialPassword",
-		otherFailure: ", password: failingPassword",
-		service: ", password: servicedPassword",
-		text: ', password: "secret"',
+		redacted: 'Redacted.make("secret")',
+		effect: "constantPassword",
+		credential: "credentialPassword",
+		otherFailure: "failingPassword",
+		service: "servicedPassword",
+		text: '"secret"',
 		none: ""
 	}[c.password]
+	const endpoint = {
+		directTls: "tlsEndpoint",
+		unixSocket: "socketBase.transport",
+		webSocket: "webSocketBase.transport"
+	}[c.kind]
+	const transport =
+		c.password === "none"
+			? `, transport: ${endpoint}`
+			: `, transport: { ...${endpoint}, credential: { kind: "password", password: ${password} } }`
 	const verify = {
 		none: "",
 		token: ", verify: verifyToken",
@@ -487,17 +500,11 @@ const channelOf = (c: ChannelCase, i: number): Stated => {
 	const driver = c.driver === "pg" ? "" : ", driver: unpipelined"
 	const refused = !admitted || Arr.isReadonlyArrayNonEmpty(broken)
 	const directive = `// @ts-expect-error -- refused: ${Arr.isReadonlyArrayNonEmpty(broken) ? broken[0][0] : "the reader refuses the config"}`
-	const literal = `{ ...${baseOf[c.kind]}, login: ${c.login}Served${password}${verify}${driver} }`
-	if (c.verify !== "none" && !verifyRequired(c.login)) {
-		return {
-			lines: [directive, `export const k${i}: DbConfigShape<typeof ${c.login}> = ${literal}`]
-		}
-	}
+	const literal = `{ ...${baseOf[c.kind]}${transport}, login: ${c.login}Served${verify}${driver} }`
 	return {
 		lines: [
-			`const k${i} = ${literal} as const`,
 			...(refused ? [directive] : []),
-			`export type c${i} = Expect<Takes<typeof ${c.login}, typeof k${i}>>`
+			`export const k${i}: DbConfigShape<typeof ${c.login}> = ${literal}`
 		]
 	}
 }
@@ -583,7 +590,7 @@ const cellOf = (cell: ConfigCell, index: number): Stated => {
 								unixSocket: "UnixSocketTransport",
 								webSocket: "WebSocketTransport"
 							}[cell.transport],
-							pool: "ClosingPool"
+							pool: "KeptPool"
 						}[cell.block]
 					}, ${union(rosterOf(cell.block, cell.transport))}>>`
 				]
@@ -659,11 +666,12 @@ const configHeader: ReadonlyArray<string> = [
 	"export declare const failingPassword: (role: string) => Effect.Effect<Redacted.Redacted, Error>",
 	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
-	'export const base = { driver: pgDriver, transport: { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
-	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", pool: { max: 1 } } as const',
-	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", pool: { max: 1 } } as const',
-	"export const v_PlainLogin = { ...base, login: PlainLoginServed, password: credentialPassword } as const",
-	"export const v_WebLogin = { ...base, login: WebLoginServed, password: credentialPassword, verify: verifyToken } as const",
+	'export const tlsEndpoint = { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" } as const',
+	'export const base = { driver: pgDriver, transport: { ...tlsEndpoint, credential: { kind: "password", password: credentialPassword } }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
+	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
+	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
+	"export const v_PlainLogin = { ...base, login: PlainLoginServed } as const",
+	"export const v_WebLogin = { ...base, login: WebLoginServed, verify: verifyToken } as const",
 	""
 ]
 

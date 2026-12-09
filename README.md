@@ -158,14 +158,18 @@ export default g.defineConfig({
 			port: 5432,
 			open: () => new net.Socket(),
 			ca: caPem,
-			servername: "db.internal"
+			servername: "db.internal",
+			credential: {
+				kind: "password",
+				password: () =>
+					Config.Redacted("MIGRATION_PASSWORD").pipe(
+						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+					)
+			}
 		},
 		database: "app",
+		roleSpace: { kind: "stems" },
 		role: "app_owner",
-		password: () =>
-			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
@@ -236,29 +240,34 @@ import pgDriver from "pg"
 import { caPem, clerkJwtKey } from "../../certs.ts"
 import WebServed from "../../migrations/blog/served/web.ts"
 
-const connection = {
-	driver: pgDriver,
-	transport: {
-		kind: "directTls",
-		host: "db.internal",
-		port: 5432,
-		open: () => new net.Socket(),
-		ca: caPem,
-		servername: "db.internal"
-	},
-	database: "app"
+/** Where the database is reached: verify-full TLS, each layer's transport beside its own credential. */
+const network = {
+	kind: "directTls",
+	host: "db.internal",
+	port: 5432,
+	open: () => new net.Socket(),
+	ca: caPem,
+	servername: "db.internal"
 } as const
+
+const connection = { driver: pgDriver, database: "app", roleSpace: { kind: "stems" } } as const
 
 /** One pool for the web login, built once per process. */
 const web = ManagedRuntime.make(
 	gRuntime.DbLayer.make({
 		...connection,
+		transport: {
+			...network,
+			credential: {
+				kind: "password",
+				password: () =>
+					Config.Redacted("WEB_DB_PASSWORD").pipe(
+						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+					)
+			}
+		},
 		login: WebServed,
-		password: () =>
-			Config.Redacted("WEB_DB_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
-			),
-		pool: { max: 10 },
+		pool: { kind: "kept", max: 10 },
 		verify: (token) =>
 			Effect.tryPromise({
 				try: () => verifyToken(token, { jwtKey: clerkJwtKey }),
@@ -1096,21 +1105,22 @@ interrupted. See [docs/operations.md "Migrations"](docs/operations.md#migrations
 ### Configuration and transports
 
 `g.defineConfig` takes four required settings and no others: `installations` (lazy import of `{ schemas, logins }`),
-`migrations` (directory path), `rolePrefixBytes` (max bytes of any deployment `rolePrefix`, `0` when unprefixed), and
-`connection` (Effect yielding the owner's `driver`, `database`, `role`, `transport`, and credential, executed only by
-connecting commands).
+`migrations` (directory path), `rolePrefixBytes` (max bytes of any deployment's role prefix, `0` when every one is at
+its stems), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,
+which holds its credential, executed only by connecting commands).
 
-Both `connection` and `gRuntime.DbLayer.make` accept three transports (and optional `rolePrefix` to isolate multiple
-installations on one cluster):
+Both `connection` and `gRuntime.DbLayer.make` accept three transports, and state their installation's `roleSpace`:
+`{ kind: "stems" }` for one alone on its cluster, or `{ kind: "prefixed", prefix }` to isolate several installations
+on one cluster:
 
 | `transport.kind` | Fields | Credential |
 | --- | --- | --- |
-| `directTls` | `host`, `port`, `open`, `ca`, `servername` | `password: (role) => Effect<Redacted, CredentialFailure>` or `bearer` for SASL `OAUTHBEARER` (`oauth`) |
+| `directTls` | `host`, `port`, `open`, `ca`, `servername`, `credential` | `credential: { kind: "password", password: (role) => Effect<Redacted, CredentialFailure> }` or `{ kind: "bearer", token }` for SASL `OAUTHBEARER` (`oauth`) |
 | `unixSocket` | `directory`, `port` | None (`pg_hba.conf` `peer` auth over local Unix socket; any password prompt is refused) |
 | `webSocket` | `url` (`wss:`), `open` | None (far-end origin authenticates the upgrade and splices binary frames to the local socket) |
 
-`gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool` (`{ max }` or
-`{ max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify`, exactly when
+`gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool` (`{ kind: "kept", max }`
+or `{ kind: "closing", max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify`, exactly when
 a served role declares a token context: no setting of a login whose roles declare none.
 
 ### Logins, connecting and RDS IAM
@@ -1125,7 +1135,7 @@ export const Indexer = g.login(Blog, "indexer", [
 ])
 ```
 
-Because `password` (and `bearer`) receive the PostgreSQL role name on every new connection, rotated credentials and
+Because a credential's `password` (and a bearer's `token`) receive the PostgreSQL role name on every new connection, rotated credentials and
 per-role RDS IAM tokens work without restarting or duplicating connection configs:
 
 ```ts
@@ -1134,19 +1144,25 @@ import IndexerServed from "./migrations/blog/served/indexer.ts"
 /** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({
 	...connection,
+	transport: {
+		...network,
+		credential: {
+			kind: "password",
+			password: (role) =>
+				Effect.tryPromise({
+					try: () =>
+						new Signer({
+							hostname: "db.internal",
+							port: 5432,
+							region: "us-east-1",
+							username: role
+						}).getAuthToken(),
+					catch: (cause) => new g.CredentialUnavailable({ cause })
+				}).pipe(Effect.map(Redacted.make))
+		}
+	},
 	login: IndexerServed,
-	pool: { max: 2 },
-	password: (role) =>
-		Effect.tryPromise({
-			try: () =>
-				new Signer({
-					hostname: "db.internal",
-					port: 5432,
-					region: "us-east-1",
-					username: role
-				}).getAuthToken(),
-			catch: (cause) => new g.CredentialUnavailable({ cause })
-		}).pipe(Effect.map(Redacted.make))
+	pool: { kind: "kept", max: 2 }
 })
 ```
 
@@ -1158,8 +1174,9 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 },
 	database: "app",
+	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { max: 2 }
+	pool: { kind: "kept", max: 2 }
 })
 ```
 
@@ -1172,8 +1189,9 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) },
 	database: "app",
+	roleSpace: { kind: "stems" },
 	login: IndexerServed,
-	pool: { max: 1 }
+	pool: { kind: "kept", max: 1 }
 })
 ```
 

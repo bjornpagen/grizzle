@@ -16,10 +16,14 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Clock, Duration, Effect, Exit, Result, type Scope } from "effect"
 import type { PgSocket } from "#adapter/types/driver.ts"
-import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import { scriptedSecret } from "#test/support/flight/scripted.ts"
-import { memoryEndpoint, memoryTransport, tlsMaterial } from "#test/support/memory-tls.ts"
+import {
+	memoryEndpoint,
+	memoryTransport,
+	type TlsEndpoint,
+	tlsMaterial
+} from "#test/support/memory-tls.ts"
 import { pickGen } from "#test/support/pick.ts"
 type Refusal = "refused" | "no key"
 export type Startup = "ready" | Refusal
@@ -388,7 +392,7 @@ export class FakeServer {
 	})
 
 	/** The transport that reaches the server: a new connection for each socket pg opens. */
-	readonly transport: DirectTlsTransport = memoryTransport(this.#material, () => {
+	readonly transport: TlsEndpoint = memoryTransport(this.#material, () => {
 		this.opened += 1
 		const socket = this.#connect()
 		this.open.add(socket)

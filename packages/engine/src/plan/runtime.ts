@@ -36,12 +36,12 @@ export {
 	type ParamPlace,
 	parseRolePrefix,
 	paramPlaceText,
+	prefixedSpaceOf,
 	roleInSpace,
 	type RolePrefix,
 	type RolePrefixFault,
 	rolePrefixFaultText,
-	type RoleSpace,
-	roleSpaceOf
+	type RoleSpace
 } from "#compiler/core/identity.ts"
 export { SchemaFingerprint } from "#compiler/core/ids.ts"
 export { enterValues } from "#compiler/core/parameters.ts"

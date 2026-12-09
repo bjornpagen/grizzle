@@ -39,7 +39,7 @@ import {
  * `grizzle roles` and `grizzle uninstall`: an installation's roles in the cluster, and its removal from its database
  * and the cluster.
  *
- * An installation is its database and its role space (MigrationConnection: `database`, `rolePrefix`), and the levels of
+ * An installation is its database and its role space (MigrationConnection: `database`, `roleSpace`), and the levels of
  * the committed installations a command takes (`targets`, cli/migrate.ts chosenInstallations), each level's PostgreSQL
  * schema claimed by exactly one of them. What it holds is read from those levels' schemas, its targets' snapshots', and
  * the catalogs:

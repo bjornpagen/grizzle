@@ -15,13 +15,13 @@ import {
 import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
 import { connectionSignIns, type InstallationSignIns } from "#adapter/migrate/session.ts"
-import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { pgPin } from "#test/support/env.ts"
 import {
 	memoryEndpoint,
 	memoryTransport,
+	type TlsEndpoint,
 	tlsMaterial,
 	unreachableConnection
 } from "#test/support/memory-tls.ts"
@@ -883,7 +883,7 @@ export interface Tap {
 	 * session through it is recorded and gated; every CancelRequest through it is counted. Each socket draws one of the
 	 * cluster's budget's permits while it lives, as the tap's connection to the cluster lives as long.
 	 */
-	readonly transport: DirectTlsTransport
+	readonly transport: TlsEndpoint
 	/** A mark at the end of the traffic so far. */
 	readonly mark: () => number
 	/** The traffic since `mark`. */
@@ -1180,9 +1180,12 @@ export const tappedSession = (
 		const connection = migratingConnection(
 			{
 				driver: pgDriver,
-				transport: tap.transport,
+				transport: {
+					...tap.transport,
+					credential: { kind: "password", password: () => Effect.succeed(options.password) }
+				},
 				database: options.database,
-				password: () => Effect.succeed(options.password)
+				roleSpace: { kind: "stems" }
 			},
 			options.role,
 			loginSignIn(options.cluster)

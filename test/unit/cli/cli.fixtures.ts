@@ -41,8 +41,10 @@ import {
 	maxIdentifierBytes,
 	maxRolePrefixBytes
 } from "#compiler/core/identity.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
+import type { RolePrefix } from "#compiler/plan/runtime.ts"
 import { login, role, schema } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
 import {
@@ -1149,7 +1151,7 @@ export const stemUnderPrefix = (s: ConfigSketch, of: number, past: number): stri
 	return `${identOf(e)}__${nameUnderPrefix(e, s.rolePrefixBytes, past)}`
 }
 
-/** The role prefix of the connection a sketch gives, its connection's `rolePrefix`; none for none. */
+/** The role prefix of the connection a sketch gives, its connection's prefixed role space's; none for the stems'. */
 export const prefixOf = (s: ConfigSketch): Option.Option<string> => {
 	switch (s.connectionPrefix) {
 		case "none":
@@ -1181,9 +1183,13 @@ export const valueOf = (
 ): { readonly value: unknown; readonly connection: GrizzleConfig["connection"] } => {
 	const values = Arr.map(s.schemas, built)
 	const at = (i: number) => defined(values[i], "a configured schema")
+	/** The prefix as a JavaScript caller states it, one past the rule's bound among them, which the parse refuses. */
 	const prefixed = Option.match(prefixOf(s), {
 		onNone: () => offlineOwner,
-		onSome: (rolePrefix) => ({ ...offlineOwner, rolePrefix })
+		onSome: (prefix): typeof offlineOwner => ({
+			...offlineOwner,
+			roleSpace: { kind: "prefixed", prefix: trusted<RolePrefix>(prefix) }
+		})
 	})
 	const connection = Effect.succeed<MigrationConnectionConfig>(
 		s.broken ? { ...prefixed, transport: { ...prefixed.transport, port: 70000 } } : prefixed

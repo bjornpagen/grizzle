@@ -1,4 +1,5 @@
 import net from "node:net"
+import type * as gRuntime from "@bjornpagen/grizzle/runtime"
 import {
 	Array as Arr,
 	Console,
@@ -135,7 +136,7 @@ const main = Effect.gen(function* () {
 			runtime.servedLogin<ColdConfig, "server">(file, "server")
 		)
 		const password = Redacted.make(target.password)
-		const connection = {
+		const connection = (password: gRuntime.RoleSecret): gRuntime.DbConnection => ({
 			driver: pg.default,
 			transport: {
 				kind: "directTls",
@@ -143,10 +144,12 @@ const main = Effect.gen(function* () {
 				port: target.port,
 				open: () => new net.Socket(),
 				ca,
-				servername: target.host
+				servername: target.host,
+				credential: { kind: "password", password }
 			},
-			database: target.database
-		} as const
+			database: target.database,
+			roleSpace: { kind: "stems" }
+		})
 		/**
 		 * The login's layer, given its installation's live source as an application gives it: the probe reads by once
 		 * alone, so the source never connects and never asks its decoder's credential, which the bench's installation,
@@ -154,15 +157,14 @@ const main = Effect.gen(function* () {
 		 */
 		const layer = Layer.provide(
 			runtime.DbLayer.make({
-				...connection,
-				password: () => Effect.succeed(password),
-				pool: { max: 1 },
+				...connection(() => Effect.succeed(password)),
+				pool: { kind: "kept", max: 1 },
 				login
 			}),
 			runtime.LiveSource.layer({
-				...connection,
-				password: () =>
-					Effect.die(new Error("the cold probe reads by once, so its live source asks no decoder")),
+				...connection(() =>
+					Effect.die(new Error("the cold probe reads by once, so its live source asks no decoder"))
+				),
 				login
 			})
 		)

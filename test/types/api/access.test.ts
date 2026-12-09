@@ -31,9 +31,9 @@ export const access = agreement(
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/types/db.ts",
-				original: "\tReadsToken<R> extends true\n\t\t? TakesAttested<R> extends true",
-				replacement: "\tReadsToken<R> extends never\n\t\t? TakesAttested<R> extends true",
-				why: "Db.open takes no token for a role that reads a token's context (adapter/types/db.ts TokenOptions); the agreement's program fails."
+				original: "\t\t\t: TokenOptions\n",
+				replacement: "\t\t\t: TokenOptions | NoOpenOptions\n",
+				why: "Db.open opens a role that reads a token's context with no token (adapter/types/db.ts OpenOptions), a Db holding no fact of the context: the agreement's open with `{}` compiles."
 			},
 			{
 				file: "packages/engine/src/types/schema/world.ts",
@@ -120,14 +120,6 @@ export const access = agreement(
 				replacement:
 					"\treadonly readsRelations: (read: Rl) => void\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
 				why: "a rule's relations are carried contravariantly, so a rule a branch chose, one matching Task and one matching noIds's rows, which read no relation, reads none: BranchedAccounts, whose definition is that rule, records no relation, and a program over a role lacking Task matching it, which the engine refuses (OutsideRole), typechecks."
-			},
-			{
-				file: "packages/grizzle/src/adapter/types/layer.ts",
-				original:
-					"\t/** No password: a socket connection that states one does not compile, and the parse refuses it. */\n\treadonly password?: never\n",
-				replacement:
-					"\t/** No password: a socket connection that states one does not compile, and the parse refuses it. */\n\treadonly password: ConnectionPassword\n",
-				why: "a connection over the server's Unix socket needs a password (adapter/types/layer.ts UnixSocketConnection): a layer over the socket, which signs in with none, does not compile."
 			}
 		]
 	},

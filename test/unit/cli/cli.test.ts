@@ -59,7 +59,7 @@ import {
 	maxRolePrefixBytes,
 	roleInSpace,
 	type RoleSpace,
-	roleSpaceOf
+	prefixedSpaceOf
 } from "#compiler/core/identity.ts"
 import { parseFolderTimestamp } from "#compiler/plan/migration.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
@@ -310,7 +310,7 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 
 /** The role space of a prefix of `bytes` bytes, as migrate fills a role variable under it (core/identity.ts roleInSpace). */
 const declaredSpace = (bytes: number): RoleSpace => {
-	const space = roleSpaceOf(Str.repeat(bytes)("p"))
+	const space = prefixedSpaceOf(Str.repeat(bytes)("p"))
 	assert.ok(space.ok, `a prefix of ${bytes} bytes`)
 	return space.value
 }
@@ -383,7 +383,7 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 						reason._tag === "ConnectionRefused",
 						`refused for its connection: ${reason._tag}`
 					)
-					assert.deepEqual(reason.setting, ["connection", "rolePrefix"])
+					assert.deepEqual(reason.setting, ["connection", "roleSpace", "prefix"])
 					assert.deepEqual(
 						reason.rule,
 						bytes > maxRolePrefixBytes

@@ -52,7 +52,7 @@ export type { Token } from "#adapter/db/token.ts"
 export type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 export type {
 	ConfiguredLoginOf,
-	ConnectionPassword,
+	ConnectionCredential,
 	DbConnection,
 	DbLayerOf,
 	DecoderLogin,
@@ -65,19 +65,16 @@ export type {
 	PoolBounds,
 	KeptPool,
 	ClosingPool,
-	BearerConnection,
+	RoleSecret,
 	DirectTlsTransport,
-	PasswordConnection,
 	ServedClock,
 	ServedDecoder,
 	ServedLogin,
 	ServedRole,
 	ServedRoles,
 	Transport,
-	UnixSocketConnection,
 	UnixSocketTransport,
 	Verify,
-	WebSocketConnection,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
 export { timerMaxMs, timerMinMs } from "#adapter/connection/config.ts"

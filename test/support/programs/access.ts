@@ -5,7 +5,13 @@
 export type { Effect, Layer } from "effect"
 export { Result } from "effect"
 export type { DbOf } from "#adapter/types/db.ts"
-export type { ConnectionPassword, DbConfigShape, Verify } from "#adapter/types/layer.ts"
+export type {
+	DbConfigShape,
+	DbConnection,
+	DirectTlsTransport,
+	PoolBounds,
+	Verify
+} from "#adapter/types/layer.ts"
 export {
 	ChangeSet,
 	login,

@@ -35,7 +35,7 @@ import { parseRolePrefixBound, readCaller, type RolePrefixBound } from "#compile
  * - `rolePrefixBytes`: the bytes of the longest role prefix an installation of the configuration is under, 0 where
  *   none is (core/identity.ts RolePrefixBound). A login or role whose PostgreSQL role would pass PostgreSQL's 63 bytes
  *   under a prefix of that length (core/identity.ts longestRoleBytes) is refused by name, its role, its bytes and the
- *   limit, before any command writes anything; and the connection's `rolePrefix` is held to it (connection.ts).
+ *   limit, before any command writes anything; and the connection's role prefix is held to it (connection.ts).
  * - `connection`: the Effect that yields where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle
  *   uninstall` connect (connection.ts). It is kept as given and run only by them: generate, check and names never run
  *   it, and the configuration refuses only its absence.

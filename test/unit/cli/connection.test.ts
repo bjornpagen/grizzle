@@ -96,8 +96,10 @@ export const theConfigurationsConnectionGeneratedResolvesToExactlyTheDrawnRoleAn
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\t\t\tauthority,\n\t\t\tservername\n\t\t})",
-				replacement: "\t\t\tauthority,\n\t\t\tservername: host\n\t\t})",
+				original:
+					"\t\t\tauthority,\n\t\t\tservername,\n\t\t\tcredential: credential.success\n\t\t})",
+				replacement:
+					"\t\t\tauthority,\n\t\t\tservername: host,\n\t\t\tcredential: credential.success\n\t\t})",
 				why: "The parsed transport names its host as the servername TLS verifies, where the configuration names its own: the drawn connection's servername is not resolved; the agreement fails."
 			}
 		]

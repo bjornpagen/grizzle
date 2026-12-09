@@ -6,13 +6,13 @@ import type { TLSSocket } from "node:tls"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import type { PolicyLack } from "#adapter/errors/failures.ts"
 import type { PgSocket } from "#adapter/types/driver.ts"
-import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import {
 	type Link,
 	memoryEndpointUnder,
 	memoryTransport,
 	policyServer,
 	type ServerProfile,
+	type TlsEndpoint,
 	tlsMaterial
 } from "#test/support/memory-tls.ts"
 import {
@@ -90,9 +90,9 @@ export const resetMoments: Arr.NonEmptyReadonlyArray<ResetMoment> = ["accepted",
  */
 export const resettingServer = (
 	moment: ResetMoment
-): Effect.Effect<DirectTlsTransport, never, Scope.Scope> =>
+): Effect.Effect<TlsEndpoint, never, Scope.Scope> =>
 	Effect.acquireRelease(
-		Effect.callback<{ readonly tcp: Server; readonly transport: DirectTlsTransport }>((resume) => {
+		Effect.callback<{ readonly tcp: Server; readonly transport: TlsEndpoint }>((resume) => {
 			const material = tlsMaterial("reset-postgres.test")
 			const tcp = createServer((raw) => {
 				raw.on("error", () => undefined)
@@ -215,7 +215,7 @@ const cancelRequestCode = 80877102
  */
 export class DirectServer {
 	readonly accepted: Array<Accepted> = []
-	readonly transport: DirectTlsTransport
+	readonly transport: TlsEndpoint
 	readonly #closes = new Set<() => void>()
 	/** What the server answers each Sync with: the read of a session's reap window (pool.fixtures.ts reapWindowAnswerOf). */
 	readonly #reap: Buffer

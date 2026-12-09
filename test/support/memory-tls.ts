@@ -373,13 +373,16 @@ export const unreachableConnection = (): PgSocket =>
 	)
 
 /**
+ * A network transport but for its credential: where a test's server is reached, verify-full TLS to its CA, which a
+ * case's connection completes with the credential it signs in with.
+ */
+export type TlsEndpoint = Omit<DirectTlsTransport, "credential">
+
+/**
  * The transport that reaches a memory endpoint: its sockets, and its CA and servername, verified as any server's. Its
  * host is the servername and its port PostgreSQL's, which a socket in memory never dials.
  */
-export const memoryTransport = (
-	material: TlsMaterial,
-	open: () => PgSocket
-): DirectTlsTransport => ({
+export const memoryTransport = (material: TlsMaterial, open: () => PgSocket): TlsEndpoint => ({
 	kind: "directTls",
 	host: material.servername,
 	port: 5432,

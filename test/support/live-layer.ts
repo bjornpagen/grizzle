@@ -3,7 +3,7 @@ import { CredentialRefused } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { DbLayer, LiveSource } from "#adapter/public/layer.ts"
 import type {
-	ConnectionPassword,
+	RoleSecret,
 	DbConfigShape,
 	DbConnection,
 	DbLayerOf,
@@ -38,7 +38,7 @@ export type SourcedLayer<L, C extends ServedClock> = Layer.Layer<
 
 /** The decoder credential of a file that holds no live source: never asked for, and the defect of asking. */
 const noDecoder =
-	(name: string): ConnectionPassword =>
+	(name: string): RoleSecret =>
 	() =>
 		Effect.die(new Error(`login ${name}'s installation holds no live source, so no decoder`))
 
@@ -49,18 +49,21 @@ const noDecoder =
  */
 const sourced = <const L extends AnyLogin, const C extends ServedClock>(
 	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> },
-	decoder: ConnectionPassword
+	decoder: RoleSecret
 ): SourcedLayer<L, C> => {
 	const target = {
 		driver: config.driver,
 		database: config.database,
-		...(config.rolePrefix === undefined ? {} : { rolePrefix: config.rolePrefix })
+		roleSpace: config.roleSpace
 	}
 	const transport = config.transport
 	const connection = ((): DbConnection => {
 		switch (transport.kind) {
 			case "directTls":
-				return { ...target, transport, password: decoder }
+				return {
+					...target,
+					transport: { ...transport, credential: { kind: "password", password: decoder } }
+				}
 			case "webSocket":
 				return { ...target, transport }
 			case "unixSocket":
@@ -100,7 +103,7 @@ export const sourcedDbLayer = <const L extends AnyLogin, const C extends ServedC
 export const decodersIn = (
 	substrate: SubstrateShape,
 	scope: Scope.Scope
-): Effect.Effect<ConnectionPassword> =>
+): Effect.Effect<RoleSecret> =>
 	Effect.map(
 		Ref.make<ReadonlyMap<string, Redacted.Redacted>>(new Map()),
 		(issued) => (role) =>
@@ -125,7 +128,7 @@ export const decodersIn = (
  * decoder, and its source never asks.
  */
 export const servedSourcedLayer = <const L extends AnyLogin, const C extends ServedClock>(
-	decoderOf: ConnectionPassword,
+	decoderOf: RoleSecret,
 	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> }
 ): SourcedLayer<L, C> => {
 	const decoder: ServedDecoder = config.login.decoder
@@ -136,7 +139,7 @@ export const servedSourcedLayer = <const L extends AnyLogin, const C extends Ser
  * The decoders of a layer built offline, by a unit test that never connects: its live source never asks a decoder's
  * credential, and asking is the defect.
  */
-export const offlineDecoders: ConnectionPassword = () =>
+export const offlineDecoders: RoleSecret = () =>
 	Effect.die(
 		new Error("a layer built offline connects nothing, so its live source asks no decoder")
 	)

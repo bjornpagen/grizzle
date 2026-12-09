@@ -99,7 +99,13 @@ export const installLive = (
 						installed.database,
 						installed.as(world.server).password
 					),
-					transport: tap.transport,
+					transport: {
+						...tap.transport,
+						credential: {
+							kind: "password",
+							password: () => Effect.succeed(installed.as(world.server).password)
+						}
+					},
 					pool
 				},
 				file

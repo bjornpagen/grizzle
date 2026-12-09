@@ -395,8 +395,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			idleTimeoutMillis: 0
 		})
 		native.on("error", () => undefined)
-		if ("attach" in bounds) {
-			bounds.attach(native)
+		switch (bounds.kind) {
+			case "kept":
+				break
+			case "closing":
+				bounds.attach(native)
+				break
 		}
 		/**
 		 * The permits. An ask takes a permit before pg's Pool is asked for a client for it, and the permit comes back
@@ -639,7 +643,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						)
 						if (Exit.isSuccess(read) && Option.isSome(read.value)) {
 							reaping.set(session, { ...read.value.value, taken: yield* takenNow })
-							if ("attach" in bounds) {
+							if (bounds.kind === "closing") {
 								native.options.idleTimeoutMillis = read.value.value.window
 							}
 						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {

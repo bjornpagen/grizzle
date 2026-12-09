@@ -461,7 +461,7 @@ const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, Op
 		: Result.fail(
 				new OpenError({
 					reason: new DbConfigRefused(
-						faultAt(["DbConfig"], "rolePrefix", {
+						faultAt(["DbConfig", "roleSpace"], "prefix", {
 							kind: "installedRole",
 							role: role.error.role,
 							limit: role.error.limit

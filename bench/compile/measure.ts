@@ -183,10 +183,11 @@ const offline: DbConnection = {
 		port: 5432,
 		open: () => new net.Socket(),
 		ca: "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
-		servername: "localhost"
+		servername: "localhost",
+		credential: { kind: "password", password: () => Effect.succeed(Redacted.make("offline")) }
 	},
 	database: "offline",
-	password: () => Effect.succeed(Redacted.make("offline"))
+	roleSpace: { kind: "stems" }
 }
 
 /** The migration identity of a configuration no bench migrates with: it signs no login in, and is never asked to. */
@@ -196,7 +197,7 @@ const owner: MigrationConnectionConfig = {
 	signIn: () => Effect.succeed({ kind: "peer" })
 }
 
-const pool: PoolBounds = { max: 1 }
+const pool: PoolBounds = { kind: "kept", max: 1 }
 
 /** A command line's run in process over the configuration, refused unless it ended with status 0. */
 const command = (phase: Phase, argv: ReadonlyArray<string>, cwd: string, load: ConfigLoader) =>

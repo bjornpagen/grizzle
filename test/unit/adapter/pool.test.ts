@@ -89,14 +89,17 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 							connection: parsedConnection(
 								{
 									driver: pgDriver,
-									transport: server.transport,
+									transport: {
+										...server.transport,
+										credential: { kind: "password", password: noPassword }
+									},
 									database: "fake",
-									password: noPassword
+									roleSpace: { kind: "stems" }
 								},
 								"fake"
 							),
 							session: servedSession,
-							bounds: { max },
+							bounds: { kind: "kept", max },
 							seal: scriptedSeal
 						}),
 						poolScope

@@ -54,7 +54,7 @@ import {
 	TlsRefused
 } from "#adapter/errors/failures.ts"
 import type { AttachedPool, PgSocket } from "#adapter/types/driver.ts"
-import type { DbConnection } from "#adapter/types/layer.ts"
+import type { ConnectionCredential, DbConnection } from "#adapter/types/layer.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, destroyWire, type Session, sessionClient } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -95,11 +95,16 @@ const sessionOver = (
 	server: DirectServer,
 	credential: Credential
 ): Effect.Effect<Session, AcquireRefusal, Scope.Scope> => {
-	const base = { driver: pgDriver, transport: server.transport, database }
-	const connection: DbConnection =
+	const signedIn: ConnectionCredential =
 		credential.kind === "bearer"
-			? { ...base, bearer: () => Effect.succeed(Redacted.make(credential.token)) }
-			: { ...base, password: () => Effect.succeed(Redacted.make("unused")) }
+			? { kind: "bearer", token: () => Effect.succeed(Redacted.make(credential.token)) }
+			: { kind: "password", password: () => Effect.succeed(Redacted.make("unused")) }
+	const connection: DbConnection = {
+		driver: pgDriver,
+		transport: { ...server.transport, credential: signedIn },
+		database,
+		roleSpace: { kind: "stems" }
+	}
 	return connectSession({ ...parsedConnection(connection, role), controls: servedSession })
 }
 
@@ -206,9 +211,15 @@ export const aConnectionResetDuringItsTlsHandshakeIsRefusedAsTheSocketsFailureNe
 							...parsedConnection(
 								{
 									driver: pgDriver,
-									transport,
+									transport: {
+										...transport,
+										credential: {
+											kind: "password",
+											password: () => Effect.succeed(Redacted.make("unused"))
+										}
+									},
 									database,
-									password: () => Effect.succeed(Redacted.make("unused"))
+									roleSpace: { kind: "stems" }
 								},
 								role
 							),
@@ -408,12 +419,18 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 					const reached: Array<number> = []
 					const connection: DbConnection = {
 						driver: pgDriver,
-						transport: server.transport,
+						transport: {
+							...server.transport,
+							credential: {
+								kind: "bearer",
+								token: () => {
+									reached.push(server.accepted.length)
+									return Effect.succeed(Redacted.make(`${tokenMark}prefetched`))
+								}
+							}
+						},
 						database,
-						bearer: () => {
-							reached.push(server.accepted.length)
-							return Effect.succeed(Redacted.make(`${tokenMark}prefetched`))
-						}
+						roleSpace: { kind: "stems" }
 					}
 					const exit = yield* connectSession({
 						...parsedConnection(connection, role),
@@ -538,9 +555,12 @@ export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsI
 					const token = `${tokenMark}held`
 					const connection: DbConnection = {
 						driver: pgDriver,
-						transport: server.transport,
+						transport: {
+							...server.transport,
+							credential: { kind: "bearer", token: () => Effect.succeed(Redacted.make(token)) }
+						},
 						database,
-						bearer: () => Effect.succeed(Redacted.make(token))
+						roleSpace: { kind: "stems" }
 					}
 					const services = yield* Effect.context()
 					const sockets: Array<PgSocket> = []
@@ -627,15 +647,22 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 						const connection = parsedConnection(
 							{
 								driver: pgDriver,
-								transport: server.transport,
+								transport: {
+									...server.transport,
+									credential: {
+										kind: "password",
+										password: () => Effect.succeed(Redacted.make("unused"))
+									}
+								},
 								database,
-								password: () => Effect.succeed(Redacted.make("unused"))
+								roleSpace: { kind: "stems" }
 							},
 							role
 						)
 						const bounds =
 							kind === "closing"
 								? {
+										kind: "closing" as const,
 										max: 2,
 										attach: (pool: AttachedPool) => {
 											attached.push(pool)
@@ -644,7 +671,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 											})
 										}
 									}
-								: { max: 2 }
+								: { kind: "kept" as const, max: 2 }
 						const pool = yield* makePool({
 							connection,
 							session: servedSession,
@@ -692,7 +719,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/pool.ts",
-					original: "\t\t\tbounds.attach(native)\n",
+					original: "\t\t\t\tbounds.attach(native)\n",
 					replacement: "",
 					why: "The closing pool is attached to nothing: its platform cannot hold the process for its idle sessions."
 				}

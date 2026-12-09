@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, type Scope } from "effect"
 import type { BatchRefused } from "#adapter/errors/failures.ts"
-import type { ConnectionPassword, PoolBounds, DirectTlsTransport } from "#adapter/types/layer.ts"
+import type { RoleSecret, PoolBounds } from "#adapter/types/layer.ts"
 import { type ApartFailure, oneShotStatement } from "#adapter/wire/batch.ts"
 import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
 import type { Session } from "#adapter/wire/session.ts"
@@ -10,6 +10,7 @@ import { servedSession } from "#compiler/program/session.ts"
 import type { ServedSession } from "#compiler/served/forms.ts"
 import type { EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
 import { printRoleSetting } from "#compiler/sql/print.ts"
+import type { TlsEndpoint } from "#test/support/memory-tls.ts"
 import {
 	clusterConnection,
 	clusterPool,
@@ -73,7 +74,7 @@ interface PoolOptions {
 		| { readonly kind: "credentials" }
 		| {
 				readonly kind: "given"
-				readonly password: ConnectionPassword
+				readonly password: RoleSecret
 		  }
 	readonly pool: PoolBounds
 	/**
@@ -82,7 +83,7 @@ interface PoolOptions {
 	 */
 	readonly transport:
 		| { readonly kind: "cluster" }
-		| { readonly kind: "given"; readonly transport: DirectTlsTransport }
+		| { readonly kind: "given"; readonly transport: TlsEndpoint }
 	/** The startup options and control texts every session sends: a served file's, or ones a test plants. */
 	readonly session: ServedSession
 	/**
@@ -123,7 +124,9 @@ export const poolFor = (
 				{
 					...connection,
 					transport:
-						options.transport.kind === "given" ? options.transport.transport : connection.transport
+						options.transport.kind === "given"
+							? { ...options.transport.transport, credential: connection.transport.credential }
+							: connection.transport
 				},
 				credentials.role
 			),

@@ -7,16 +7,17 @@ import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Str from "effect/String"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
-import { readHost } from "#adapter/engine.ts"
+import { readHost, toResult } from "#adapter/engine.ts"
 import type { SettingFault, SettingRule } from "#adapter/errors/failures.ts"
 import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 import type {
-	ConnectionPassword,
+	ClosingPool,
+	ConnectionCredential,
 	DbConnection,
 	DirectTlsTransport,
-	ClosingPool,
 	PoolBounds,
+	RoleSecret,
 	Transport,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
@@ -24,9 +25,9 @@ import {
 	type CallerObject,
 	type CallerRecord,
 	roleInSpace,
+	prefixedSpaceOf,
 	type RoleSpace,
-	readCaller,
-	roleSpaceOf
+	readCaller
 } from "#compiler/plan/runtime.ts"
 
 /**
@@ -80,11 +81,11 @@ const portMax = 65_535
  * checked all the same; the rules no type states (a driver whose Client, Pool and DatabaseError are classes, a
  * transport of one of the three kinds holding exactly its own kind's settings, a nonempty network host that is no path, a
  * socket directory that is an absolute path, a WebSocket URL that is `wss:` and holds no user name, password or
- * fragment, a nonempty servername and database, a port from 1 to 65535, a nonempty CA bundle of PEM texts, a password
- * or a bearer token beside a network transport and neither beside a Unix socket or a WebSocket, a migration
- * connection's nonempty role) hold for every caller, and the parsed transport's type carries the host's, the
+ * fragment, a nonempty servername and database, a port from 1 to 65535, a nonempty CA bundle of PEM texts, a network
+ * transport's credential of one of its two kinds holding exactly its own secret, a function, a migration connection's
+ * nonempty role) hold for every caller, and the parsed transport's type carries the host's, the
  * directory's, the URL's and the bundle's, and the credential of its kind (ParsedTransport). The parsed block is required throughout: a session and a
- * pool connect only with one (wire/session.ts). No refusal quotes a password.
+ * pool connect only with one (wire/session.ts). No refusal quotes a secret.
  *
  * What a block holds besides its connection: its own settings' keys (`settings`), and what the parse of the block
  * returns of them beside the connection, `E`, read off the block's plain data where its connection's settings are read
@@ -175,14 +176,12 @@ export const liveSourceSettings: BlockSettings<Readonly<Record<string, never>>> 
 
 /**
  * The settings the block's read leaves unread, each read once off the typed block instead: the driver, a module whose
- * members may be getters; the password and the bearer token; the transport, read by its own read (readTransport), whose
+ * members may be getters; the transport, read by its own read (readTransport), whose
  * `open`, a network transport's or a WebSocket's, is the caller's function; and a DbConfig's login value and its
  * verify, which the layer reads (pool/served.ts); and a migration connection's signIn (parseMigrationConnection).
  */
 const typedSettings: ReadonlySet<string> = new Set([
 	"driver",
-	"password",
-	"bearer",
 	"transport",
 	"login",
 	"verify",
@@ -190,20 +189,13 @@ const typedSettings: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The transport setting its read leaves unread, read once off the typed transport: `open`, a network transport's or a
- * WebSocket's function, the caller's.
+ * The transport settings its read leaves unread, read once off the typed transport: `open`, a network transport's or a
+ * WebSocket's function, the caller's; and a network transport's credential, which holds the caller's secret function.
  */
-const typedTransportSettings: ReadonlySet<string> = new Set(["open"])
+const typedTransportSettings: ReadonlySet<string> = new Set(["open", "credential"])
 
 /** A connection block's own settings, every block's beside its extras' (BlockSettings). */
-export const connectionSettings = [
-	"driver",
-	"transport",
-	"database",
-	"rolePrefix",
-	"password",
-	"bearer"
-] as const
+export const connectionSettings = ["driver", "transport", "database", "roleSpace"] as const
 
 /**
  * A transport's settings, by its kind: each kind admits exactly its own, so a setting of the other kind's, a CA beside a
@@ -211,15 +203,23 @@ export const connectionSettings = [
  * type.
  */
 export const transportSettings = {
-	directTls: ["kind", "host", "port", "open", "ca", "servername"],
+	directTls: ["kind", "host", "port", "open", "ca", "servername", "credential"],
 	unixSocket: ["kind", "directory", "port"],
 	webSocket: ["kind", "url", "open"]
 } as const satisfies {
 	readonly [K in Transport["kind"]]: ReadonlyArray<keyof Extract<Transport, { readonly kind: K }>>
 }
 
-/** A pool's settings: its most sessions, and a closing pool's platform hook (types/layer.ts PoolBounds). */
-export const poolSettings = ["max", "attach"] as const
+/**
+ * A pool's settings, by its kind (types/layer.ts PoolBounds): each kind admits exactly its own, so an `attach` beside a
+ * kept pool is no setting of it. Every kind a PoolBounds has is here, by its type.
+ */
+export const poolSettings = {
+	kept: ["kind", "max"],
+	closing: ["kind", "max", "attach"]
+} as const satisfies {
+	readonly [K in PoolBounds["kind"]]: ReadonlyArray<keyof Extract<PoolBounds, { readonly kind: K }>>
+}
 
 /**
  * A host a socket reaches over the network, as the parse admits it (parseTransport): a name or an IP address, nonempty,
@@ -253,19 +253,24 @@ const pemText = Brand.nominal<PemText>()
 /**
  * A transport as the parse admits it (parseTransport), the one a connection reaches its server through, with the
  * credential the connection signs in with over it: a network connection's TLS and its password or bearer token
- * (ParsedDirectTls); a Unix socket, over which the server authenticates the operating-system account the kernel names,
+ * (ParsedDirectTls, its ConnectionCredential); a Unix socket, over which the server authenticates the operating-system account the kernel names,
  * with none (ParsedUnixSocket); or a WebSocket, whose far end admits the caller, with none (ParsedWebSocket). So no
  * parsed connection holds a credential beside a Unix socket or a WebSocket. Only the parse makes one.
  */
 export type ParsedTransport = ParsedDirectTls | ParsedUnixSocket | ParsedWebSocket
 
 /**
- * How a network connection signs in once its TLS is up: with a password, by whatever method the server asks for; or
- * with a bearer token, by SASL OAUTHBEARER alone (types/layer.ts BearerConnection).
+ * A network credential's settings, by its kind (types/layer.ts ConnectionCredential): each kind admits exactly its own,
+ * a password's `password` and a bearer token's `token`. Every kind a ConnectionCredential has is here, by its type.
  */
-export type NetworkCredential =
-	| { readonly kind: "password"; readonly password: ConnectionPassword }
-	| { readonly kind: "bearer"; readonly token: ConnectionPassword }
+const credentialSettings = {
+	password: ["kind", "password"],
+	bearer: ["kind", "token"]
+} as const satisfies {
+	readonly [K in ConnectionCredential["kind"]]: ReadonlyArray<
+		keyof Extract<ConnectionCredential, { readonly kind: K }>
+	>
+}
 
 /**
  * A network transport as the parse admits it: its host a network host, its port from 1 to 65535, the caller's `open`,
@@ -286,7 +291,7 @@ export interface ParsedDirectTls {
 	 */
 	readonly authority: SecureContext
 	readonly servername: string
-	readonly credential: NetworkCredential
+	readonly credential: ConnectionCredential
 }
 
 /**
@@ -311,7 +316,7 @@ export interface ParsedWebSocket {
 
 /**
  * A block's destination and credentials, its transport's (ParsedTransport), as its driver connects them, and the role
- * space of the installation in its database, its `rolePrefix` read (core/identity.ts roleSpaceOf).
+ * space of the installation in its database (parseRoleSpace).
  */
 export interface ParsedConnection {
 	readonly driver: PgDriver
@@ -345,33 +350,6 @@ const unknownKey = (
 		Arr.findFirst(keys, (k) => !allowed.includes(k)),
 		(unknown) => faultAt(where, unknown, { kind: "known", settings: allowed })
 	)
-
-/**
- * A block's password or bearer token as its one read finds it (credentialSlot): left out, given as a function, which the
- * credential stage calls with the role it signs in as, or given as anything else a JavaScript caller passes, which the
- * parse refuses at its own key.
- */
-type CredentialSlot =
-	| { readonly kind: "absent" }
-	| { readonly kind: "given"; readonly password: ConnectionPassword }
-	| { readonly kind: "invalid" }
-
-/**
- * The credential `key` of `block`, read once off its typed value where it is among the block's own keys (`own`, its
- * read's: core/host.ts readCaller), so the function keeps the channels its type states and an inherited value is none
- * of the block's (CredentialSlot).
- */
-const credentialSlot = (
-	block: DbConnection,
-	own: ReadonlyArray<string>,
-	key: "password" | "bearer"
-): CredentialSlot => {
-	if (!own.includes(key)) {
-		return { kind: "absent" }
-	}
-	const given = block[key]
-	return Predicate.isFunction(given) ? { kind: "given", password: given } : { kind: "invalid" }
-}
 
 /** `text` as PEM certificate text: a text of more than whitespace; none for anything else. */
 const pemTextOf = (text: unknown): Option.Option<PemText> =>
@@ -423,12 +401,69 @@ type Opener =
 
 /**
  * A block's transport as its one read leaves it (readTransport): the copy of its settings, every own key among them,
- * and the caller's `open` where the typed transport holds one, read once off it: a network transport's or a
- * WebSocket's.
+ * the caller's `open` where the typed transport holds one, read once off it, a network transport's or a WebSocket's,
+ * and a network transport's credential, read once off it where it is the transport's own (credentialOf).
  */
 interface TransportRead {
 	readonly setting: CallerObject
 	readonly opener: Opener | undefined
+	readonly credential: CredentialRead
+}
+
+/**
+ * A network transport's credential as its one read finds it: left out, read as its kind and its secret where the
+ * secret is a function, which the credential stage calls with the role it signs in as, or given as anything else a
+ * JavaScript caller passes, the setting it refuses.
+ */
+type CredentialRead =
+	| { readonly kind: "absent" }
+	| { readonly kind: "read"; readonly credential: ConnectionCredential }
+	| { readonly kind: "refused"; readonly fault: SettingFault }
+
+/** Whether `value` is a credential's secret: a function, which the credential stage calls with a role. */
+const isRoleSecret = (value: unknown): value is RoleSecret => Predicate.isFunction(value)
+
+/**
+ * The credential of a typed transport, where it is the transport's own (`own`, its read's) and the transport a network
+ * one: read once off it, a plain object of exactly its kind's settings (credentialSettings), its secret a function,
+ * so the function keeps the channels its type states; anything else is refused at `credential`, at its kind or at its
+ * secret. A Unix socket's or a WebSocket's holds none, and its read leaves `credential` to the roster, which knows no
+ * such setting of those kinds.
+ */
+const credentialOf = (
+	typed: Transport,
+	own: ReadonlyArray<string>,
+	where: SettingPath
+): CredentialRead => {
+	if (typed.kind !== "directTls" || !own.includes("credential")) {
+		return { kind: "absent" }
+	}
+	const at: SettingPath = [...where, "credential"]
+	const given: unknown = Object.getOwnPropertyDescriptor(typed, "credential")?.value
+	if (!Predicate.isObject(given)) {
+		return { kind: "refused", fault: { setting: at, rule: { kind: "object", settings: ["kind"] } } }
+	}
+	const { kind } = given
+	switch (kind) {
+		case "password":
+		case "bearer": {
+			const key = kind === "password" ? "password" : "token"
+			const secret: unknown = Object.getOwnPropertyDescriptor(given, key)?.value
+			if (!isRoleSecret(secret)) {
+				return { kind: "refused", fault: faultAt(at, key, { kind: "secret" }) }
+			}
+			const extra = unknownKey(Rec.keys(given), credentialSettings[kind], at)
+			if (Option.isSome(extra)) {
+				return { kind: "refused", fault: extra.value }
+			}
+			return {
+				kind: "read",
+				credential: kind === "password" ? { kind, password: secret } : { kind, token: secret }
+			}
+		}
+		default:
+			return { kind: "refused", fault: faultAt(at, "kind", { kind: "credentialKind" }) }
+	}
 }
 
 /**
@@ -452,20 +487,24 @@ const openerOf = (typed: Transport, own: ReadonlyArray<string>): Opener | undefi
  * getter or a setter.
  */
 const readTransport = (
-	typed: Transport | undefined
+	typed: Transport,
+	where: SettingPath
 ): Result.Result<Option.Option<TransportRead>, undefined> => {
 	const passed: unknown = typed
-	if (typed === undefined || !Predicate.isObject(passed)) {
+	if (!Predicate.isObject(passed)) {
 		return Result.succeed(Option.none())
 	}
 	const read = readCaller(passed, typedTransportSettings)
 	return read.ok
-		? Result.succeed(Option.some({ setting: read.value, opener: openerOf(typed, read.value.keys) }))
+		? Result.succeed(
+				Option.some({
+					setting: read.value,
+					opener: openerOf(typed, read.value.keys),
+					credential: credentialOf(typed, read.value.keys, where)
+				})
+			)
 		: Result.fail(undefined)
 }
-
-/** A transport's own settings as the parse admits them, before its kind's credential joins them (credentialed). */
-type AdmittedTransport = Omit<ParsedDirectTls, "credential"> | ParsedUnixSocket | ParsedWebSocket
 
 /** The port of a transport at `where`: an integer from 1 to 65535, or refused. */
 const parsePort = (port: unknown, where: SettingPath): Result.Result<number, SettingFault> =>
@@ -483,7 +522,7 @@ const parsePort = (port: unknown, where: SettingPath): Result.Result<number, Set
 const parseTransport = (
 	read: TransportRead,
 	where: SettingPath
-): Result.Result<AdmittedTransport, SettingFault> => {
+): Result.Result<ParsedTransport, SettingFault> => {
 	const { kind } = read.setting.data
 	switch (kind) {
 		case "directTls":
@@ -497,12 +536,30 @@ const parseTransport = (
 	}
 }
 
+/**
+ * A network transport's credential as its read found it (CredentialRead): the one it signs in with, or refused, at
+ * `credential` where it gives none.
+ */
+const signedIn = (
+	read: CredentialRead,
+	where: SettingPath
+): Result.Result<ConnectionCredential, SettingFault> => {
+	switch (read.kind) {
+		case "read":
+			return Result.succeed(read.credential)
+		case "refused":
+			return Result.fail(read.fault)
+		case "absent":
+			return Result.fail(faultAt(where, "credential", { kind: "object", settings: ["kind"] }))
+	}
+}
+
 /** A network transport's settings as its read left them: its host minted a network host and its CA a bundle of PEM
  * texts, or the setting it refuses. */
 const parseNetwork = (
 	read: TransportRead,
 	where: SettingPath
-): Result.Result<AdmittedTransport, SettingFault> => {
+): Result.Result<ParsedTransport, SettingFault> => {
 	const extra = unknownKey(read.setting.keys, transportSettings.directTls, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
@@ -529,19 +586,24 @@ const parseNetwork = (
 	if (typeof servername !== "string" || servername === "") {
 		return Result.fail(faultAt(where, "servername", { kind: "nonemptyText" }))
 	}
+	const credential = signedIn(read.credential, where)
+	if (Result.isFailure(credential)) {
+		return Result.fail(credential.failure)
+	}
 	const bundle = ca.value
 	return Result.map(
 		readHost(faultAt(where, "ca", { kind: "readableCertificates" }), () =>
 			Result.succeed(createSecureContext({ ...tlsPolicy, ca: [...bundle] }))
 		),
-		(authority): AdmittedTransport => ({
+		(authority): ParsedTransport => ({
 			kind: "directTls",
 			host: networkHost(host),
 			port: port.success,
 			open,
 			ca: bundle,
 			authority,
-			servername
+			servername,
+			credential: credential.success
 		})
 	)
 }
@@ -551,7 +613,7 @@ const parseNetwork = (
 const parseUnixSocket = (
 	read: TransportRead,
 	where: SettingPath
-): Result.Result<AdmittedTransport, SettingFault> => {
+): Result.Result<ParsedTransport, SettingFault> => {
 	const extra = unknownKey(read.setting.keys, transportSettings.unixSocket, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
@@ -564,7 +626,7 @@ const parseUnixSocket = (
 	) {
 		return Result.fail(faultAt(where, "directory", { kind: "socketDirectory" }))
 	}
-	return Result.map(parsePort(portSetting, where), (port): AdmittedTransport => ({
+	return Result.map(parsePort(portSetting, where), (port): ParsedTransport => ({
 		kind: "unixSocket",
 		directory: socketDirectory(directory),
 		port
@@ -578,7 +640,7 @@ const parseUnixSocket = (
 const parseWebSocket = (
 	read: TransportRead,
 	where: SettingPath
-): Result.Result<AdmittedTransport, SettingFault> => {
+): Result.Result<ParsedTransport, SettingFault> => {
 	const extra = unknownKey(read.setting.keys, transportSettings.webSocket, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
@@ -601,76 +663,6 @@ const parseWebSocket = (
 }
 
 /**
- * A network transport with the credential the block signs in with over it: its bearer token where it gives one, refused
- * at `bearer` where that is no function or stands beside a password, else its password, refused at `password` where it
- * gives none or one that is no function.
- */
-const networkCredential = (
-	transport: Omit<ParsedDirectTls, "credential">,
-	password: CredentialSlot,
-	bearer: CredentialSlot,
-	where: SettingPath
-): Result.Result<ParsedTransport, SettingFault> => {
-	if (password.kind !== "absent" && bearer.kind !== "absent") {
-		return Result.fail(faultAt(where, "bearer", { kind: "credentialBeside" }))
-	}
-	switch (bearer.kind) {
-		case "given":
-			return Result.succeed({
-				...transport,
-				credential: { kind: "bearer", token: bearer.password }
-			})
-		case "invalid":
-			return Result.fail(faultAt(where, "bearer", { kind: "password" }))
-		case "absent":
-			return password.kind === "given"
-				? Result.succeed({
-						...transport,
-						credential: { kind: "password", password: password.password }
-					})
-				: Result.fail(faultAt(where, "password", { kind: "password" }))
-	}
-}
-
-/**
- * A transport over which the server authenticates an operating-system account, a Unix socket or a WebSocket, as the
- * block gives it: with no credential, a credential the block gives there refused at its key by `rule`.
- */
-const uncredentialed = <T extends ParsedUnixSocket | ParsedWebSocket>(
-	transport: T,
-	password: CredentialSlot,
-	bearer: CredentialSlot,
-	where: SettingPath,
-	rule: Extract<SettingRule, { readonly kind: "socketPassword" | "webSocketCredential" }>
-): Result.Result<T, SettingFault> =>
-	password.kind !== "absent"
-		? Result.fail(faultAt(where, "password", rule))
-		: bearer.kind !== "absent"
-			? Result.fail(faultAt(where, "bearer", rule))
-			: Result.succeed(transport)
-
-/**
- * A block's transport with the credential its kind signs in with: a network transport's password or bearer token, one
- * of which the block must give (networkCredential); and nothing beside a Unix socket or a WebSocket, over which the
- * server authenticates an operating-system account, so a block that states a credential there is refused at it.
- */
-const credentialed = (
-	transport: AdmittedTransport,
-	password: CredentialSlot,
-	bearer: CredentialSlot,
-	where: SettingPath
-): Result.Result<ParsedTransport, SettingFault> => {
-	switch (transport.kind) {
-		case "directTls":
-			return networkCredential(transport, password, bearer, where)
-		case "unixSocket":
-			return uncredentialed(transport, password, bearer, where, { kind: "socketPassword" })
-		case "webSocket":
-			return uncredentialed(transport, password, bearer, where, { kind: "webSocketCredential" })
-	}
-}
-
-/**
  * The block at `where`, which holds `extras` besides its connection: parsed, with what `extras` parses of it, or the
  * setting it refuses and the rule it breaks.
  *
@@ -687,13 +679,13 @@ export const parseConnection = <E>(
 		return Result.fail({ setting: where, rule: { kind: "object", settings } })
 	}
 	/**
-	 * The caller's block, read once at the boundary (core/host.ts readCaller): each own setting once. The password and
-	 * the bearer token, each read off the typed block where it is the block's own so the function keeps the channels its
-	 * type states, are recognized as functions and kept opaque (credentialSlot): the credential stage calls one with its
-	 * role and runs what it returns. The driver's classes are read off the typed block's own driver, once each, and so is
-	 * its own transport, whose read copies its settings but the caller's `open` (readTransport). A setting the block
-	 * only inherits is none of its own. Every other setting is plain data, copied as the read finds it, and every later
-	 * read is of the copy, never of the caller's block.
+	 * The caller's block, read once at the boundary (core/host.ts readCaller): each own setting once. The driver's
+	 * classes are read off the typed block's own driver, once each, and so is its own transport, whose read copies its
+	 * settings but the caller's `open` and a network transport's credential, whose secret is read off the typed
+	 * credential where it is its own so the function keeps the channels its type states, kept opaque: the credential
+	 * stage calls it with its role and runs what it returns (readTransport). A setting the block only inherits is none
+	 * of its own. Every other setting is plain data, copied as the read finds it, and every later read is of the copy,
+	 * never of the caller's block.
 	 */
 	const unreadable: SettingFault = { setting: where, rule: { kind: "data" } }
 	const read = readHost(unreadable, () => {
@@ -702,18 +694,16 @@ export const parseConnection = <E>(
 			return Result.fail(unreadable)
 		}
 		const keys = own.value.keys
-		const password = credentialSlot(block, keys, "password")
-		const bearer = credentialSlot(block, keys, "bearer")
 		const driver = keys.includes("driver") ? driverOf(block.driver) : Option.none()
-		const transport = readTransport(keys.includes("transport") ? block.transport : undefined)
+		const transport = keys.includes("transport")
+			? readTransport(block.transport, [...where, "transport"])
+			: Result.succeed(Option.none<TransportRead>())
 		if (Result.isFailure(transport)) {
 			return Result.fail(unreadable)
 		}
 		return Result.succeed({
 			keys,
 			plain: own.value.data,
-			password,
-			bearer,
 			driver,
 			transport: transport.success
 		})
@@ -721,7 +711,7 @@ export const parseConnection = <E>(
 	if (Result.isFailure(read)) {
 		return Result.fail(read.failure)
 	}
-	const { keys, plain, password, bearer, driver, transport: transportRead } = read.success
+	const { keys, plain, driver, transport: transportRead } = read.success
 	const extra = unknownKey(keys, settings, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
@@ -729,28 +719,24 @@ export const parseConnection = <E>(
 	if (Option.isNone(driver)) {
 		return Result.fail(faultAt(where, "driver", { kind: "driver" }))
 	}
-	const { database, rolePrefix } = plain
+	const { database, roleSpace } = plain
 	if (Option.isNone(transportRead)) {
 		return Result.fail(faultAt(where, "transport", { kind: "object", settings: ["kind"] }))
 	}
-	const admitted = parseTransport(transportRead.value, [...where, "transport"])
-	if (Result.isFailure(admitted)) {
-		return Result.fail(admitted.failure)
+	const transport = parseTransport(transportRead.value, [...where, "transport"])
+	if (Result.isFailure(transport)) {
+		return Result.fail(transport.failure)
 	}
 	if (typeof database !== "string" || database === "") {
 		return Result.fail(faultAt(where, "database", { kind: "nonemptyText" }))
 	}
-	const roles = parseRoleSpace(rolePrefix, where)
+	const roles = parseRoleSpace(roleSpace, where)
 	if (Result.isFailure(roles)) {
 		return Result.fail(roles.failure)
 	}
 	const parsedExtras = extras.parse(plain, where)
 	if (Result.isFailure(parsedExtras)) {
 		return Result.fail(parsedExtras.failure)
-	}
-	const transport = credentialed(admitted.success, password, bearer, where)
-	if (Result.isFailure(transport)) {
-		return Result.fail(transport.failure)
 	}
 	return Result.succeed({
 		driver: driver.value,
@@ -761,26 +747,60 @@ export const parseConnection = <E>(
 	})
 }
 
-/** The role space of a block's `rolePrefix`, as its plain data holds it (core/identity.ts roleSpaceOf), or the
- * prefix refused. */
+/**
+ * A role space's settings, by its kind (types/layer.ts ConnectionTarget roleSpace): the stems' none beside the kind, a
+ * prefixed space's prefix. Every kind a RoleSpace has is here, by its type.
+ */
+const roleSpaceSettings = {
+	stems: ["kind"],
+	prefixed: ["kind", "prefix"]
+} as const satisfies {
+	readonly [K in RoleSpace["kind"]]: ReadonlyArray<keyof Extract<RoleSpace, { readonly kind: K }>>
+}
+
+/** The role space of the stems: every role the name `grizzle generate` committed. */
+const stems: RoleSpace = Object.freeze({ kind: "stems" })
+
+/**
+ * A block's role space, `setting` as its plain data holds it: its kind read first, then exactly its kind's settings
+ * (roleSpaceSettings), a prefixed space's prefix parsed by the one rule of a role prefix (core/identity.ts
+ * prefixedSpaceOf); or the setting it refuses and the rule it breaks.
+ */
 const parseRoleSpace = (
-	rolePrefix: unknown,
+	setting: unknown,
 	where: SettingPath
 ): Result.Result<RoleSpace, SettingFault> => {
-	if (rolePrefix !== undefined && typeof rolePrefix !== "string") {
-		return Result.fail(
-			faultAt(where, "rolePrefix", { kind: "rolePrefix", fault: { kind: "notText" } })
-		)
+	const at: SettingPath = [...where, "roleSpace"]
+	if (!Predicate.isObject(setting)) {
+		return Result.fail({ setting: at, rule: { kind: "object", settings: ["kind"] } })
 	}
-	const space = roleSpaceOf(rolePrefix)
-	return space.ok
-		? Result.succeed(space.value)
-		: Result.fail(faultAt(where, "rolePrefix", { kind: "rolePrefix", fault: space.error }))
+	const { kind } = setting
+	switch (kind) {
+		case "stems":
+			return Option.match(unknownKey(Rec.keys(setting), roleSpaceSettings.stems, at), {
+				onNone: () => Result.succeed(stems),
+				onSome: Result.fail
+			})
+		case "prefixed": {
+			const extra = unknownKey(Rec.keys(setting), roleSpaceSettings.prefixed, at)
+			if (Option.isSome(extra)) {
+				return Result.fail(extra.value)
+			}
+			const { prefix } = setting
+			return typeof prefix === "string"
+				? Result.mapError(toResult(prefixedSpaceOf(prefix)), (fault) =>
+						faultAt(at, "prefix", { kind: "rolePrefix", fault })
+					)
+				: Result.fail(faultAt(at, "prefix", { kind: "rolePrefix", fault: { kind: "notText" } }))
+		}
+		default:
+			return Result.fail(faultAt(at, "kind", { kind: "roleSpaceKind" }))
+	}
 }
 
 /**
  * The PostgreSQL role a block's installation installs for the role stem `stem`, a role a served file or a compile names,
- * under the block's role space (core/identity.ts roleInSpace), or the block's rolePrefix refused when the role is past
+ * under the block's role space (core/identity.ts roleInSpace), or the block's role prefix refused when the role is past
  * PostgreSQL's longest identifier: the one place a layer makes the role its pool logs in as and its Dbs take on.
  */
 export const connectionRole = (
@@ -792,7 +812,7 @@ export const connectionRole = (
 	return role.ok
 		? Result.succeed(role.value)
 		: Result.fail(
-				faultAt(where, "rolePrefix", {
+				faultAt([...where, "roleSpace"], "prefix", {
 					kind: "installedRole",
 					role: role.error.role,
 					limit: role.error.limit
@@ -808,29 +828,45 @@ const isAttach = (value: unknown): value is ClosingPool["attach"] => Predicate.i
 
 /**
  * A DbConfig's pool bounds, `setting` as its block's one read holds them (parseConnection: plain data, a function kept
- * as the caller passed it): parsed, a closing pool with the `attach` that read found, or the bound it refuses and the
- * rule it breaks.
+ * as the caller passed it): its kind read first, then exactly its kind's settings (poolSettings), each parsed: a kept
+ * pool's most sessions, a closing pool's beside the `attach` that read found; or the setting it refuses and the rule it
+ * breaks, a setting of the other kind's refused as no setting of it.
  */
 const parsePool = (
 	setting: unknown,
 	where: SettingPath
 ): Result.Result<PoolBounds, SettingFault> => {
 	if (!Predicate.isObject(setting)) {
-		return Result.fail({ setting: where, rule: { kind: "object", settings: poolSettings } })
+		return Result.fail({ setting: where, rule: { kind: "object", settings: ["kind"] } })
 	}
-	const extra = unknownKey(Rec.keys(setting), poolSettings, where)
+	const { kind } = setting
+	switch (kind) {
+		case "kept":
+			return Result.map(poolMax(setting, poolSettings.kept, where), (max) => ({ kind, max }))
+		case "closing":
+			return Result.flatMap(poolMax(setting, poolSettings.closing, where), (max) => {
+				const { attach } = setting
+				return isAttach(attach)
+					? Result.succeed({ kind, max, attach })
+					: Result.fail(faultAt(where, "attach", { kind: "function" }))
+			})
+		default:
+			return Result.fail(faultAt(where, "kind", { kind: "poolKind" }))
+	}
+}
+
+/** A pool's most sessions, an integer from 1, its settings exactly `settings`; or the setting it refuses. */
+const poolMax = (
+	setting: { readonly [key: PropertyKey]: unknown },
+	settings: ReadonlyArray<string>,
+	where: SettingPath
+): Result.Result<number, SettingFault> => {
+	const extra = unknownKey(Rec.keys(setting), settings, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
 	}
 	const { max } = setting
-	if (typeof max !== "number" || !Number.isSafeInteger(max) || max < 1) {
-		return Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
-	}
-	if (!Predicate.hasProperty(setting, "attach")) {
-		return Result.succeed({ max })
-	}
-	const { attach } = setting
-	return isAttach(attach)
-		? Result.succeed({ max, attach })
-		: Result.fail(faultAt(where, "attach", { kind: "function" }))
+	return typeof max === "number" && Number.isSafeInteger(max) && max >= 1
+		? Result.succeed(max)
+		: Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
 }

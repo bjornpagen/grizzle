@@ -626,14 +626,9 @@ export type RoleSpace =
 	| { readonly kind: "stems" }
 	| { readonly kind: "prefixed"; readonly prefix: RolePrefix }
 
-/** A role space of the installation's role prefix, or of its stems with none: the one reading of an installation's
- * `rolePrefix`, refused as parseRolePrefix refuses it. */
-export const roleSpaceOf = (
-	rolePrefix: string | undefined
-): Result.Result<RoleSpace, RolePrefixFault> =>
-	rolePrefix === undefined
-		? Result.ok({ kind: "stems" })
-		: Result.map(parseRolePrefix(rolePrefix), (prefix) => ({ kind: "prefixed", prefix }))
+/** The role space under the role prefix `text`, as parseRolePrefix admits it, or the fault it breaks the rule by. */
+export const prefixedSpaceOf = (text: string): Result.Result<RoleSpace, RolePrefixFault> =>
+	Result.map(parseRolePrefix(text), (prefix) => ({ kind: "prefixed", prefix }))
 
 /** An installed role past PostgreSQL's maxIdentifierBytes, which no installation can create or log in as: the role,
  * its bytes and the limit. */
