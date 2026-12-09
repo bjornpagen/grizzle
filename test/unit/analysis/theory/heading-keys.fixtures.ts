@@ -4,6 +4,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -48,13 +49,21 @@ export type Terms =
 export type Holding = "live" | "stored"
 
 /**
- * A case: Start's definition, where its rows live, the key's terms, and whether the key reads Start's facts whose `at`
- * is not 0.
+ * The name the key is stated over: Start, or Started, Start's definition under another name, which the schema declares
+ * beside it in every case. Stored, the two are one relation (analysis/derived/canonical.ts), Start, first in name order,
+ * its canonical relation's name and Started an alias of it, installed as Start's table.
+ */
+export type Over = "Start" | "Started"
+
+/**
+ * A case: Start's definition, where its rows live, the key's terms, the name it is stated over, and whether the key
+ * reads Start's facts whose `at` is not 0.
  */
 export interface HeadingCase {
 	readonly arms: Arms
 	readonly holding: Holding
 	readonly terms: Terms
+	readonly over: Over
 	readonly selected: boolean
 }
 
@@ -63,6 +72,7 @@ export const headingGen: Gen<HeadingCase> = (s) => ({
 		element<Arms>(["one arm", "two arms naming at", "two arms renaming to at", "an aggregate"])
 	),
 	holding: s.draw(element<Holding>(["live", "stored"])),
+	over: s.draw(element<Over>(["Start", "Started"])),
 	terms: s.draw(
 		element<Terms>([
 			"number, generation, at",
@@ -85,6 +95,7 @@ export type HeadingFeature =
 	| "a key holding no proven key"
 	| "a key holding no proven key over a stored relation's every fact"
 	| "a key holding no proven key over a stored relation's selection, refused"
+	| "a key holding no proven key over a stored relation's every fact, stated over Started"
 
 const Own = relation("Own", { id: int4, number: int4, generation: int4, epoch: int4, at: int4 }, [
 	"number",
@@ -111,12 +122,12 @@ interface StartHeading {
 	readonly at: Carrier<number>
 }
 
-/** The case's key over Start: over its facts whose `at` is not 0 where the case selects, over every fact else. */
-const keyOver = <S extends RuleReadDerived & Showing<"Start", StartHeading>>(
-	Start: S,
+/** The case's key over Start or Started: over its facts whose `at` is not 0 where the case selects, over every fact else. */
+const keyOver = <S extends RuleReadDerived & Showing<Over, StartHeading>>(
+	over: S,
 	c: HeadingCase
 ) => {
-	const side = c.selected ? select(Start, (x) => x.not(x.eq(x.at, 0))) : Start
+	const side = c.selected ? select(over, (x) => x.not(x.eq(x.at, 0))) : over
 	switch (c.terms) {
 		case "number, generation, at":
 			return key(on(side, "number", "generation", "at"))
@@ -131,7 +142,10 @@ const keyOver = <S extends RuleReadDerived & Showing<"Start", StartHeading>>(
 	}
 }
 
-/** Start of the case's arms over its Base, its heading (number, generation, at), and the case's key over it. */
+/**
+ * Start and Started, each of the case's arms over its Base, their heading (number, generation, at), and the case's key over
+ * the one it names.
+ */
 const schemaOf = (c: HeadingCase) => {
 	const Base = baseOf(c.holding)
 	const ownAt = query(Base).rule((r) => {
@@ -141,72 +155,112 @@ const schemaOf = (c: HeadingCase) => {
 	switch (c.arms) {
 		case "one arm": {
 			const Start = derived("Start", ownAt)
-			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
+			const Started = derived("Started", ownAt)
+			return schema.extend(
+				[Base],
+				"HeadingKeys",
+				[Start, Started],
+				[c.over === "Start" ? keyOver(Start, c) : keyOver(Started, c)]
+			)
 		}
 		case "two arms naming at": {
-			const Start = derived(
-				"Start",
-				ownAt.rule((r) => {
-					const { number, generation, at } = v(Carried, "carried")
-					return r.match(Carried, { number, generation, at }).find({ number, generation, at })
-				})
+			const definition = ownAt.rule((r) => {
+				const { number, generation, at } = v(Carried, "carried")
+				return r.match(Carried, { number, generation, at }).find({ number, generation, at })
+			})
+			const Start = derived("Start", definition)
+			const Started = derived("Started", definition)
+			return schema.extend(
+				[Base],
+				"HeadingKeys",
+				[Start, Started],
+				[c.over === "Start" ? keyOver(Start, c) : keyOver(Started, c)]
 			)
-			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
 		}
 		case "two arms renaming to at": {
-			const Start = derived(
-				"Start",
-				query(Base)
-					.rule((r) => {
-						const { number, generation, epoch } = v(Own, "own")
-						return r
-							.match(Own, { number, generation, epoch })
-							.find({ number, generation, at: epoch })
-					})
-					.rule((r) => {
-						const { number, generation, start } = v(Carried, "carried")
-						return r
-							.match(Carried, { number, generation, start })
-							.find({ number, generation, at: start })
-					})
+			const definition = query(Base)
+				.rule((r) => {
+					const { number, generation, epoch } = v(Own, "own")
+					return r.match(Own, { number, generation, epoch }).find({ number, generation, at: epoch })
+				})
+				.rule((r) => {
+					const { number, generation, start } = v(Carried, "carried")
+					return r
+						.match(Carried, { number, generation, start })
+						.find({ number, generation, at: start })
+				})
+			const Start = derived("Start", definition)
+			const Started = derived("Started", definition)
+			return schema.extend(
+				[Base],
+				"HeadingKeys",
+				[Start, Started],
+				[c.over === "Start" ? keyOver(Start, c) : keyOver(Started, c)]
 			)
-			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
 		}
 		case "an aggregate": {
-			const Start = derived(
-				"Start",
-				query(Base).rule((r) => {
-					const { id, number, at } = v(Own, "own")
-					return r
-						.match(Own, { id, number, at })
-						.find({ number, generation: r.count(), at: r.max(at) })
-				})
+			const definition = query(Base).rule((r) => {
+				const { id, number, at } = v(Own, "own")
+				return r
+					.match(Own, { id, number, at })
+					.find({ number, generation: r.count(), at: r.max(at) })
+			})
+			const Start = derived("Start", definition)
+			const Started = derived("Started", definition)
+			return schema.extend(
+				[Base],
+				"HeadingKeys",
+				[Start, Started],
+				[c.over === "Start" ? keyOver(Start, c) : keyOver(Started, c)]
 			)
-			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
 		}
 	}
 }
 
 /**
- * What the case's compiled schema states of its key: where Start's rows live, the laws its theory states of the key
- * statement, and the keys Start's view as a query reads it holds beyond those its definition proves; or the compile's
- * refusal.
+ * What the case's compiled schema states of its key: where the relation it is stated over lives, the laws its theory
+ * states of the key statement, the keys that relation's view as a query reads it holds beyond those its definition
+ * proves, and the key evidence the theory states of the law; or the compile's refusal.
  */
 export interface Stated {
 	readonly holding: string | undefined
 	readonly laws: number
 	readonly viewKeys: number
+	/**
+	 * Each key the theory states as evidence of the key statement's law: the relation it names, and whether the
+	 * constraint it names is the UNIQUE the law model installs for that law, the constraint a key a query proves by it
+	 * rests on (analysis/physical/evidence.ts theoryCatalog).
+	 */
+	readonly evidenced: ReadonlyArray<{ readonly relation: string; readonly installed: boolean }>
 }
 
 export const statedOf = (c: HeadingCase): Result.Result<Stated, CompileError> =>
 	Result.map(testArtifacts(schemaOf(c), testCompile), (artifacts) => {
 		const checked = artifacts.laws.checked
-		const held = checked.relation("Start", SourceLoc("heading-keys", []))
-		const proven = checked.canonicalNamed("Start")?.definition.read.keys.length ?? 0
+		const held = checked.relation(c.over, SourceLoc("heading-keys", []))
+		const proven = checked.canonicalNamed(c.over)?.definition.read.keys.length ?? 0
+		const keyLaws = Arr.filter(artifacts.laws.theory.laws, (law) => law.source.kind === "key")
 		return {
-			holding: checked.holdings.get("Start")?.kind,
-			laws: Arr.filter(artifacts.laws.theory.laws, (law) => law.source.kind === "key").length,
-			viewKeys: held.kind === "derived" ? held.analysis.read.keys.length - proven : -1
+			holding: checked.holdings.get(c.over)?.kind,
+			laws: keyLaws.length,
+			viewKeys: held.kind === "derived" ? held.analysis.read.keys.length - proven : -1,
+			evidenced: Arr.flatMap(artifacts.laws.theory.evidence.keys, (k) =>
+				Arr.some(keyLaws, (law) => law.id === k.law)
+					? [
+							{
+								relation: k.relation,
+								installed: Arr.some(
+									artifacts.laws.natives,
+									(n) =>
+										n.namespace === "constraint" &&
+										n.object.kind === "Unique" &&
+										n.object.lawIds.includes(k.law) &&
+										identifierOf(n.named) === k.constraint
+								)
+							}
+						]
+					: []
+			)
 		}
 	})
 

@@ -305,8 +305,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			},
 			{
 				file: "packages/engine/src/analysis/theory/theory.ts",
-				original: '\t\t} else if (d.kind === "containment") {',
-				replacement: '\t\t} else if (d.kind === "containment" && immediate.has(law.id)) {',
+				original: '\t\t\tcase "containment": {\n\t\t\t\tconst sides = evidenceSides(d.from, d.to)\n',
+				replacement: '\t\t\tcase "containment": {\n\t\t\t\tconst sides = immediate.has(law.id) ? evidenceSides(d.from, d.to) : undefined\n',
 				why: "Only an immediately enforced containment gives evidence, so a judged one and a deferred native one lose the evidence their law gives; the evidence fails."
 			}
 		]

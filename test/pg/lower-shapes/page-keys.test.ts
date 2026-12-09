@@ -292,15 +292,15 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/analysis/theory/theory.ts",
-			original: "\t\t\tconst key = storedViewKey(d.side)\n",
-			replacement: "\t\t\tconst key = undefined\n",
+			original: "\t\t\t\tkeys.push(storedKeyEvidence(d, law.id))\n",
+			replacement: "",
 			why: "A stored view's declared key is no evidence the catalog resolves: the joined dashboard's status read at the sitting has no key the physical analysis proves, so it is no step of exactly one row and the joined window stands as it is."
 		},
 		{
 			file: "packages/engine/src/analysis/theory/theory.ts",
 			original:
-				'\t\t\tconst contained = stated.kind === "contained" ? viewContainment(stated) : undefined\n',
-			replacement: "\t\t\tconst contained = undefined\n",
+				'\t\t\t\tconst contained = stated.kind === "contained" ? viewContainment(stated) : undefined\n',
+			replacement: "\t\t\t\tconst contained = undefined\n",
 			why: "A containment into a stored view, held by the rule judge, is no existence evidence: no assignment is proven to hold a status, the joined dashboard's status is no step, and the joined window stands as it is."
 		},
 		{

@@ -380,8 +380,8 @@ export const provesKey = (read: ViewRead, fields: ReadonlyArray<string>): boolea
 /**
  * A stored derived relation's view as a Base over its table reads it: its definition's proven keys and each key a law
  * states of its fields, every fact read (ir/desc.ts candidateKeyFields), which the law model installs as a UNIQUE of its
- * table (laws/model/plan.ts projectedKey) and the theory states as its evidence (analysis/theory/theory.ts
- * storedViewKey): a key of the view on that constraint, immediate, as a stored relation's declared key is. One status a
+ * table (laws/model/plan.ts storedKey) and the theory states as its evidence (analysis/theory/theory.ts
+ * storedKeyEvidence): a key of the view on that constraint, immediate, as a stored relation's declared key is. One status a
  * sitting, which metis's laws state of its stored statuses, keys a sitting's status by the sitting, where its definition
  * proves the sitting and the status together alone. A key its definition proves (`provesKey`) is no law, so it adds
  * none. Narrowest first.

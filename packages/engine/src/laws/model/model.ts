@@ -1609,8 +1609,9 @@ class Specializer {
 	}
 
 	/**
-	 * The key a generated UNIQUE's conflicts imply, by its relation's keys, the primary key first, then each declared key
-	 * and each key over a projected side with no range term, in law order: the first every two rows the UNIQUE holds apart
+	 * The key a generated UNIQUE's conflicts imply, by its relation's keys, the primary key first, then each declared key,
+	 * each key over a stored derived relation's fields, by the relation its table is installed as, and each key over a
+	 * projected side with no range term, in law order: the first every two rows the UNIQUE holds apart
 	 * break (plan.ts breaksKey), its selection's conjuncts among the UNIQUE's columns' and its fields among those the rows
 	 * agree at. A state the UNIQUE refuses breaks that key too, whatever index PostgreSQL checks first: the UNIQUE
 	 * discharges the key's law beside its own and reports the key's, the law the state breaks (a superkey a reference's
@@ -1634,6 +1635,11 @@ class Specializer {
 		for (const law of this.theory.laws) {
 			if (law.detail.kind === "key" && !law.detail.key.primary) {
 				add(law.detail.relation, declared(law.detail.key.fields), law)
+			}
+		}
+		for (const law of this.theory.laws) {
+			if (law.detail.kind === "storedKey") {
+				add(law.detail.rel.name, declared(law.detail.fields), law)
 			}
 		}
 		for (const law of this.theory.laws) {
@@ -2000,9 +2006,12 @@ const refusedLaws = (
 	return first === undefined ? entry.laws : [first, ...rest]
 }
 
-/** Whether a law is a key, a declared one or one over a projected side, whose violation an object it plans reports. */
+/**
+ * Whether a law is a key, a declared one, one over a projected side or one over a stored derived relation's fields,
+ * whose violation an object it plans reports.
+ */
 const isKeyLaw = (law: TheoryLaw): boolean =>
-	law.detail.kind === "key" || law.detail.kind === "projectedKey"
+	law.detail.kind === "key" || law.detail.kind === "projectedKey" || law.detail.kind === "storedKey"
 
 /** A planned column's identity: a field by its name, a law column by its identity at the naming door. */
 const plannedColumnText = (c: PlannedColumn): string =>

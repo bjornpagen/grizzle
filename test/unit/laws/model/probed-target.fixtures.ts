@@ -509,7 +509,9 @@ const referencedSets = (installation: Installation): ReadonlyArray<readonly [str
 /** The relation and column set of each key a key law states, a primary key's among them. */
 const keySets = (installation: Installation): ReadonlyArray<readonly [string, string]> => {
 	const keyLaws: ReadonlyArray<LawId> = Arr.flatMap(installation.laws.theory.laws, (l) =>
-		l.detail.kind === "key" || l.detail.kind === "projectedKey" ? [l.id] : []
+		l.detail.kind === "key" || l.detail.kind === "projectedKey" || l.detail.kind === "storedKey"
+			? [l.id]
+			: []
 	)
 	return Arr.flatMap(installation.laws.natives, (n) =>
 		Arr.some(n.object.lawIds, (l) => keyLaws.includes(l)) ? keyNativeSet(n.object) : []
@@ -584,15 +586,19 @@ const boxValue = (l: TypedLiteral): ModelValue =>
 	l.kind === "int" ? l.value : assert.fail(`an integer literal of the box, not ${l.kind}`)
 
 /**
- * The pairs of T's rows a law's statement holds apart, where it is a key: a declared key's, equal at its fields; a
- * projected key's, both in its selection, each conjunct of which fixes a field of the box to a literal, and equal at
- * its terms. None for a law of any other kind.
+ * The pairs of T's rows a law's statement holds apart, where it is a key: a declared key's and a stored derived
+ * relation's key's, equal at its fields; a projected key's, both in its selection, each conjunct of which fixes a field
+ * of the box to a literal, and equal at its terms. None for a law of any other kind.
  */
 const heldApartBy = (law: TheoryLaw): ((x: Row, y: Row) => boolean) | undefined => {
 	const d = law.detail
 	switch (d.kind) {
 		case "key": {
 			const fields = Arr.map(d.key.fields, (f) => f.name)
+			return (x, y) => Arr.every(fields, (f) => x.get(f) === y.get(f))
+		}
+		case "storedKey": {
+			const fields = Arr.map(d.fields, (f) => f.name)
 			return (x, y) => Arr.every(fields, (f) => x.get(f) === y.get(f))
 		}
 		case "projectedKey": {
@@ -623,9 +629,12 @@ const heldApartBy = (law: TheoryLaw): ((x: Row, y: Row) => boolean) | undefined 
 	}
 }
 
-/** Whether a law is a key's: a declared one, the primary key among them, or one over a projected side. */
+/**
+ * Whether a law is a key's: a declared one, the primary key among them, one over a projected side, or one over a stored
+ * derived relation's fields.
+ */
 const isKey = (law: TheoryLaw): boolean =>
-	law.detail.kind === "key" || law.detail.kind === "projectedKey"
+	law.detail.kind === "key" || law.detail.kind === "projectedKey" || law.detail.kind === "storedKey"
 
 /** A unique native of T: its columns and the laws it discharges, the one its constraint reports first. */
 interface UniqueOfT {

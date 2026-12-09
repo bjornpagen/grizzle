@@ -12,6 +12,7 @@ import { familyText, membersSelection } from "#compiler/analysis/theory/families
 import {
 	fieldDatum,
 	fixedSelection,
+	type LawDetail,
 	type ResolvedConjunct,
 	type ResolvedSelection,
 	type ResolvedSelector,
@@ -689,7 +690,7 @@ const tableOf = (r: TheoryRelation): RelationInfo => {
 			defect(`an object of an ordinary relation; ${r.name} is closed, which plan routes elsewhere`)
 		case "stored":
 			defect(
-				`an object of an ordinary relation; ${r.name} is a stored derived relation, whose key plan routes to storedKey and whose containments the theory judges as rules`
+				`an object of an ordinary relation; ${r.name} is a stored derived relation, whose keys plan routes to storedKey and whose containments the theory judges as rules`
 			)
 		case "relation":
 			return r
@@ -697,36 +698,18 @@ const tableOf = (r: TheoryRelation): RelationInfo => {
 }
 
 /**
- * The native object of a key over a stored derived relation `rel`, `side`: a UNIQUE over its fields on its table, which
- * only the judge's phase A writes, so the key refuses at the upkeep's insert of a second fact at one key, 23505 under the
- * key law's constraint, and is never a rule (d11-design §3.2). Its fields hold no key the definition of `rel` proves:
- * such a key is no law (analysis/theory/laws.ts `#key`), and its table holds an index of it already. Its terms are
- * fields over every row: a term or a selection would be a law column of a table no statement of the law model alters,
- * refused, as a range term is, whose exclusion constraint a stored table holds no column for.
+ * The native object of a key over a stored derived relation's scalar fields (LawDetail storedKey): a UNIQUE over its
+ * fields on the table its relation is installed as, which only the judge's phase A writes, so the key refuses at the
+ * upkeep's insert of a second fact at one key, 23505 under the key law's constraint, and is never a rule (d11-design
+ * §3.2). Its fields hold no key the relation's definition proves: such a key is no law (analysis/theory/laws.ts `#key`),
+ * and its table holds an index of it already. The theory refused a key over a selection, a term or a range of a stored
+ * derived relation (laws.ts projectedKeyDetail), so its fields are its columns.
  */
-const storedKey = (
-	side: ResolvedSide,
-	rel: StoredDerivedRelation,
-	loc: SourceLoc
-): ReadonlyArray<NativePlan> => {
-	if (
-		side.selection.conjuncts.length > 0 ||
-		side.terms.some((t) => t.kind !== "field" || isRangeField(t.column))
-	) {
-		return refuse(
-			"UnsupportedLawFamily",
-			loc,
-			`a key over the stored derived relation ${rel.name} over its scalar fields, over every row: ${sideText(side)} is not`
-		)
-	}
-	return [
-		{
-			kind: "Unique",
-			relation: rel,
-			columns: mapNonEmpty(side.terms, (t): PlannedColumn => ({ kind: "field", field: t.column }))
-		}
-	]
-}
+const storedKey = (d: Extract<LawDetail, { readonly kind: "storedKey" }>): NativePlan => ({
+	kind: "Unique",
+	relation: d.rel,
+	columns: mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field }))
+})
 
 /** A primary key's native object as planned: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryKeyPlan =
@@ -1304,6 +1287,7 @@ const scalarParts = (
 		}
 		case "key":
 		case "projectedKey":
+		case "storedKey":
 		case "check":
 		case "domain":
 		case "family":
@@ -2348,6 +2332,7 @@ export class Recognizer {
 				}
 				case "key":
 				case "projectedKey":
+				case "storedKey":
 				case "check":
 				case "domain":
 				case "containment":
@@ -2407,11 +2392,11 @@ export class Recognizer {
 				switch (d.side.rel.kind) {
 					case "closed":
 						return migrationPlan(law)
-					case "stored":
-						return done(storedKey(d.side, d.side.rel, loc))
 					case "relation":
 						return done(this.impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))
 				}
+			case "storedKey":
+				return done([storedKey(d)])
 
 			case "check":
 				return d.rel.kind === "closed"

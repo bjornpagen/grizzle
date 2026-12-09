@@ -12,15 +12,23 @@
  * rule over a live aggregate keyed by its group, a learner's count of attempts by the learner, was judged by a trigger
  * that borrowed every write of an immutable relation it read (test/pg/laws/rule-aggregate.test.ts, BorrowRefused).
  *
+ * A key law over a stored relation's every fact is evidence of a key of it, the UNIQUE its table holds: stated over an
+ * alias of the relation, a second derived relation of its definition, the evidence named the constraint by the alias,
+ * which no table holds, where the law model installs it by the canonical relation (laws/model/model.ts), so a query
+ * resting a key on it rested it on a constraint no installation has (analysis/theory/theory.ts storedKeyEvidence).
+ *
  * The box, exhausted: Start of one arm, of two arms each delivering its own `at`, of two arms renaming their columns to
- * `at`, or of Own's facts aggregated by number; live, or stored in a unit of each number sealed at founding; keyed by
- * its whole heading in its order or in another, by (number, generation), by `number` alone or by `generation` alone;
- * over every fact of Start or the facts whose `at` is not 0.
+ * `at`, or of Own's facts aggregated by number, beside Started of the same definition; live, or stored in a unit of each
+ * number sealed at founding; keyed by its whole heading in its order or in another, by (number, generation), by
+ * `number` alone or by `generation` alone; stated over Start or over Started; over every fact or the facts whose `at` is
+ * not 0.
  *
  * Oracle: a second implementation, the key Start's definition proves read off its arms (heading-keys.fixtures.ts
  * provenKeyOf, holdsProvenKey): its whole heading, or an aggregate's groups. The compiled theory states no law of the
- * key statement where its terms hold the proven key, and one where they do not; Start's view holds one key beyond its
- * proven ones exactly where the key states a law of a stored Start's every fact, the key its table's UNIQUE evidences.
+ * key statement where its terms hold the proven key, and one where they do not; the view of the relation it is stated
+ * over holds one key beyond its proven ones exactly where the key states a law of a stored relation's every fact, the
+ * key its table's UNIQUE evidences, which the theory states as evidence under the name the key is stated over, of the
+ * constraint the law model installs.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
@@ -52,7 +60,8 @@ export const aKeyOverADerivedRelationThatHoldsAKeyItsDefinitionProvesStatesNoLaw
 			"a proven key of a stored relation",
 			"a key holding no proven key",
 			"a key holding no proven key over a stored relation's every fact",
-			"a key holding no proven key over a stored relation's selection, refused"
+			"a key holding no proven key over a stored relation's selection, refused",
+			"a key holding no proven key over a stored relation's every fact, stated over Started"
 		] satisfies ReadonlyArray<HeadingFeature>,
 		check: (_, c) => (drawn) =>
 			Effect.sync(() => {
@@ -65,6 +74,11 @@ export const aKeyOverADerivedRelationThatHoldsAKeyItsDefinitionProvesStatesNoLaw
 					c.note("a key holding no proven key")
 					if (evidenced) {
 						c.note("a key holding no proven key over a stored relation's every fact")
+						if (drawn.over === "Started") {
+							c.note(
+								"a key holding no proven key over a stored relation's every fact, stated over Started"
+							)
+						}
 					}
 					if (stored && drawn.selected) {
 						c.note("a key holding no proven key over a stored relation's selection, refused")
@@ -94,7 +108,11 @@ export const aKeyOverADerivedRelationThatHoldsAKeyItsDefinitionProvesStatesNoLaw
 					}
 				}
 				const stated = succeeded(outcome, `${where}: the schema compiles`)
-				assert.equal(stated.holding, drawn.holding, `${where}: Start is held as the case holds it`)
+				assert.equal(
+					stated.holding,
+					drawn.holding,
+					`${where}: ${drawn.over} is held as the case holds it`
+				)
 				assert.equal(
 					stated.laws,
 					proven ? 0 : 1,
@@ -103,16 +121,27 @@ export const aKeyOverADerivedRelationThatHoldsAKeyItsDefinitionProvesStatesNoLaw
 				assert.equal(
 					stated.viewKeys,
 					evidenced ? 1 : 0,
-					`${where}: Start's view holds ${evidenced ? "the key, its table's UNIQUE evidencing it" : "no key beyond its proven ones"}`
+					`${where}: ${drawn.over}'s view holds ${evidenced ? "the key, its table's UNIQUE evidencing it" : "no key beyond its proven ones"}`
+				)
+				assert.deepEqual(
+					stated.evidenced,
+					evidenced ? [{ relation: drawn.over, installed: true }] : [],
+					`${where}: the theory states ${evidenced ? `the key of ${drawn.over} as evidence, of the UNIQUE the law model installs` : "no key evidence of the law"}`
 				)
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "the key Start's definition proves read off its arms (heading-keys.fixtures.ts provenKeyOf, holdsProvenKey): no law where the key's terms hold it, one where they do not, and a key of a stored Start's view beyond its proven ones exactly where that law reads its every fact"
+			name: "the key Start's definition proves read off its arms (heading-keys.fixtures.ts provenKeyOf, holdsProvenKey): no law where the key's terms hold it, one where they do not, and a key of a stored relation's view beyond its proven ones exactly where that law reads its every fact, evidence of the UNIQUE the law model installs"
 		},
-		box: "Start of one arm, two arms delivering their own at, two arms renaming to at, or Own aggregated by number; live or stored in a unit sealed at founding; keyed by (number, generation, at), (at, number, generation), (number, generation), number or generation; over every fact or those whose at is not 0",
+		box: "Start of one arm, two arms delivering their own at, two arms renaming to at, or Own aggregated by number, beside Started of its definition; live or stored in a unit sealed at founding; keyed by (number, generation, at), (at, number, generation), (number, generation), number or generation; stated over Start or Started; over every fact or those whose at is not 0",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original: "\t\tconstraint: identifierOf(identity.key(d.rel.name, fields)),\n",
+				replacement: "\t\tconstraint: identifierOf(identity.key(d.side.relation, fields)),\n",
+				why: "A key stated over Started, an alias of the stored Start, is evidence naming its constraint by the alias, a UNIQUE no table holds, where the law model installs it by Start; the property fails."
+			},
 			{
 				file: "packages/engine/src/analysis/derived/analyze.ts",
 				original: "\tread.keys.some((k) => k.fields.every((f) => fields.includes(f)))\n",

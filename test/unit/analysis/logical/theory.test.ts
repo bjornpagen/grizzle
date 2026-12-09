@@ -24,9 +24,10 @@ import { array, finite, int, subarray } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import { immediateEvidence, lawIdentityOf } from "#compiler/analysis/theory/theory.ts"
+import { lawIdentityOf } from "#compiler/analysis/theory/theory.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { FieldId } from "#compiler/core/ids.ts"
+import { contextAdmits } from "#compiler/ir/evidence.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import * as G from "#test/support/fixtures/golden/work.ts"
@@ -417,15 +418,13 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
 					c.note("a check")
 					assert.equal(check.context, "immediate")
 				}
-				const immediate = immediateEvidence(t.evidence)
-				assert.deepEqual(immediate.keys, t.evidence.keys)
 				for (const containment of t.evidence.containments) {
 					const intoClosed = t.relations[containment.to.relation]?.kind === "closed"
 					c.note(
 						intoClosed ? "a containment into a closed relation" : "a committed-snapshot containment"
 					)
 					assert.equal(containment.context, intoClosed ? "immediate" : "committedSnapshot")
-					assert.equal(immediate.containments.includes(containment), intoClosed)
+					assert.equal(contextAdmits("transaction", containment.context), intoClosed)
 				}
 			}),
 		oracle: {
@@ -437,8 +436,8 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
 			{
 				file: "packages/engine/src/analysis/theory/theory.ts",
 				original:
-					'\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"',
-				replacement: '\t\t\t\t\t\timmediate.has(law.id) ? "immediate" : "committedSnapshot"',
+					'\t\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id)\n\t\t\t\t\t\t\t\t? "immediate"\n',
+				replacement: '\t\t\t\t\t\t\timmediate.has(law.id)\n\t\t\t\t\t\t\t\t? "immediate"\n',
 				why: "A containment into a closed relation only committed-snapshot evidence (analysis/theory/theory.ts); the evidence context fails."
 			}
 		]
@@ -480,10 +479,7 @@ export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmen
 					}
 					assertThat(
 						Arr.map(
-							Arr.filter(
-								immediateEvidence(t.evidence).containments,
-								(k) => k.context === "immediate"
-							),
+							Arr.filter(t.evidence.containments, (k) => contextAdmits("transaction", k.context)),
 							(k) => k.law
 						),
 						setOf(
@@ -506,8 +502,8 @@ export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmen
 			{
 				file: "packages/engine/src/analysis/theory/theory.ts",
 				original:
-					'\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"',
-				replacement: '\t\t\t\t\t\td.to.rel.kind === "closed" ? "immediate" : "committedSnapshot"',
+					'\t\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id)\n\t\t\t\t\t\t\t\t? "immediate"\n',
+				replacement: '\t\t\t\t\t\t\td.to.rel.kind === "closed"\n\t\t\t\t\t\t\t\t? "immediate"\n',
 				why: "Law specialization's immediate set unread (analysis/theory/theory.ts); the containment context fails."
 			}
 		]

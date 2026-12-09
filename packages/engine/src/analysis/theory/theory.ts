@@ -9,9 +9,7 @@
  *   (laws.ts): a key and a containment over partial projections, a family, a tree and a fold;
  * - every family, a tree's included, resolved (families.ts): its axes' carried pairs and its folds, and their fill
  *   order (fill.ts), every column and relation no write fills refused;
- * - the relation dependency graph: each relation and the relations its laws read;
- * - the capability obligations the laws carry (btree_gist for range keys and coverage with scalar parts, the vector
- *   extension for vector fields).
+ * - the relation dependency graph: each relation and the relations its laws read.
  *
  * No evidence is stated here: law specialization (laws/) recognizes each normalized law, lowers it to its natives,
  * and states the evidence each law gives with the validity context its plans prove (theoryEvidence). A law's identity
@@ -30,6 +28,7 @@ import {
 	type DeclaredDomainUse,
 	fixedSelection,
 	type KeptLaw,
+	type LawDetail,
 	type LawIdentity,
 	LawSides,
 	type NormalizeEnv,
@@ -100,7 +99,6 @@ import {
 	type QueryDesc,
 	termText
 } from "#compiler/ir/desc.ts"
-import type { EvidenceContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import type { FillOrder } from "#compiler/ir/fill.ts"
@@ -115,6 +113,7 @@ import {
 } from "#compiler/ir/law.ts"
 import type { CheckedTheory } from "#compiler/ir/products.ts"
 import {
+	type CallFunction,
 	exprsOf,
 	type HeadingColumn,
 	type KeySet,
@@ -295,6 +294,7 @@ export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement =>
 		case "domain":
 			return domainStatement(d.domain)
 		case "projectedKey":
+		case "storedKey":
 			return {
 				parts: [law.shape, sidePart(d.side, spell)],
 				stem: [...sideStem(d.side, spell), "key", ...sideTerms(d.side, spell)],
@@ -632,7 +632,6 @@ class Builder {
 			primaryKeys,
 			dag,
 			dependencies: this.#dependencies(laws),
-			capabilities: this.#capabilities(laws),
 			families,
 			fill,
 			regionFacts: this.regionFacts,
@@ -881,35 +880,6 @@ class Builder {
 			)
 		)
 	}
-
-	/** A nonoverlap key or a PERIOD reference with scalar equality components needs btree_gist. */
-	#capabilities(laws: ReadonlyArray<TheoryLaw>): ReadonlyArray<string> {
-		const caps = new Set<string>()
-		for (const law of laws) {
-			if (
-				law.detail.kind === "key" &&
-				law.detail.key.range !== undefined &&
-				law.detail.key.fields.length > 1
-			) {
-				caps.add("extension:btree_gist")
-			}
-			if (
-				law.detail.kind === "containment" &&
-				law.detail.pairing.kind === "range" &&
-				law.detail.from.terms.length > 1
-			) {
-				caps.add("extension:btree_gist")
-			}
-		}
-		if (
-			[...this.sides.relations.values()].some((r) =>
-				r.fields.some((c) => baseOf(c.type).carrier === "vector")
-			)
-		) {
-			caps.add("extension:vector")
-		}
-		return Object.freeze([...caps].toSorted(compareStrings))
-	}
 }
 
 /**
@@ -962,18 +932,30 @@ export const ruleViolation = (
 
 /**
  * Whether `dag` reads a stable value: an expression that is (ir/expr.ts exprEffects, which makes a stable argument's
- * reader stable), or a call of a declared function's rows that is not immutable.
+ * reader stable), or a call of a function that is (`callsStable`).
  */
 const readsStable = (dag: ValidDag): boolean =>
 	topoOrder(dag).some(
 		(n) =>
-			(n.kind === "Call" &&
-				n.function.kind !== "split" &&
-				n.function.kind !== "series" &&
-				n.function.kind !== "arm" &&
-				n.function.volatility !== "immutable") ||
+			(n.kind === "Call" && callsStable(n.function)) ||
 			exprsOf(n).some((e) => e.volatility === "stable")
 	)
+
+/**
+ * Whether a call of `fn` reads a stable value: a declared function's rows, or a field of its one row, where the function
+ * is stable; never one of grizzle's splits, a series or a variant's arm, each a function of its arguments alone.
+ */
+const callsStable = (fn: CallFunction): boolean => {
+	switch (fn.kind) {
+		case "declared":
+		case "field":
+			return fn.volatility === "stable"
+		case "split":
+		case "series":
+		case "arm":
+			return false
+	}
+}
 
 /**
  * The sides of a checked schema's laws, resolved as its theory resolves them (LawSides), in the sides' environment its
@@ -983,23 +965,24 @@ const readsStable = (dag: ValidDag): boolean =>
 export const lawSides = (checked: CheckedSchema): LawSides => new LawSides(sidesEnvOf(checked))
 
 /**
- * A key a law states of a stored derived relation's fields, every fact of it read, as evidence: the native UNIQUE the law
- * model installs on the relation's table (laws/model/plan.ts projectedKey), named at the naming door as any key over the
- * fields (core/identity.ts key), immediate at every statement as an ordinary relation's key is. A key over a selection,
- * a term not a field, a range, or another relation's projection gives none.
+ * A key a law states of a stored derived relation's fields, every fact of it read (LawDetail storedKey), as evidence: a
+ * key of the relation under the name the law states it over, which a query's Base over that name reads, resting on the
+ * native UNIQUE the law model installs on the relation's table (laws/model/plan.ts storedKey), named at the naming door
+ * by the relation that table is installed as, an alias's canonical relation (core/identity.ts key), and immediate at
+ * every statement, as an ordinary relation's key is.
  */
-const storedViewKey = (side: ResolvedSide): Omit<KeyEvidence, "law"> | undefined => {
-	const fields = fieldTermsOf(side.terms)
-	if (side.rel.kind !== "stored" || fields === undefined || side.selection.conjuncts.length > 0) {
-		return undefined
-	}
-	const names = mapNonEmpty(fields, (f) => f.field)
+const storedKeyEvidence = (
+	d: Extract<LawDetail, { readonly kind: "storedKey" }>,
+	law: LawId
+): KeyEvidence => {
+	const fields = fieldNames(d.fields)
 	return {
-		relation: side.relation,
-		fields: names,
+		relation: d.side.relation,
+		fields,
 		ranges: [],
 		kind: "unique",
-		constraint: identifierOf(identity.key(side.relation, names)),
+		constraint: identifierOf(identity.key(d.rel.name, fields)),
+		law,
 		context: "immediate"
 	}
 }
@@ -1027,13 +1010,15 @@ const viewContainment = (law: {
 }
 
 /**
- * Each key, row check and containment's evidence, with its validity context: keys and row checks are validated
- * immediate storage facts, and so is a containment into a closed relation, since the roster's domain types a lone field
- * contained in its own roster, a table CHECK reads every other's constant, and one between closed relations holds of
- * their declared facts, which the migration installing them checks. Any other containment is a native reference,
- * immediate where law specialization proves it (`immediate`, a non-deferred native FK) and holding in lawful committed
- * snapshots otherwise. A family's, a tree's and a fold's laws give none of their own: a containment riding a family's
- * axis gives its evidence as a containment.
+ * Each key, row check and containment's evidence, with its validity context, which each reader admits by its execution
+ * context (ir/evidence.ts contextAdmits): keys and row checks are validated immediate storage facts, and so is a
+ * containment into a closed relation, since the roster's domain types a lone field contained in its own roster, a table
+ * CHECK reads every other's constant, and one between closed relations holds of their declared facts, which the
+ * migration installing them checks. Any other containment is a native reference, immediate where law specialization
+ * proves it (`immediate`, a non-deferred native FK) and holding in lawful committed snapshots otherwise, as a
+ * containment the rule judge holds is. A key over a projected side of an ordinary or closed relation gives none, nor do
+ * a domain's, a family's, a tree's and a fold's laws: a containment riding a family's axis gives its evidence as a
+ * containment.
  */
 export const theoryEvidence = (
 	laws: ReadonlyArray<TheoryLaw>,
@@ -1044,52 +1029,55 @@ export const theoryEvidence = (
 	const containments: Array<ContainmentEvidence> = []
 	for (const law of laws) {
 		const d = law.detail
-		if (d.kind === "key") {
-			keys.push({
-				relation: d.relation,
-				fields: fieldNames(d.key.fields),
-				ranges: d.key.range === undefined ? [] : [d.key.range.name],
-				kind: d.key.primary ? "primaryKey" : "unique",
-				constraint: identifierOf(d.key.named),
-				law: law.id,
-				context: "immediate"
-			})
-		} else if (d.kind === "projectedKey") {
-			const key = storedViewKey(d.side)
-			if (key !== undefined) {
-				keys.push({ ...key, law: law.id })
-			}
-		} else if (d.kind === "rule") {
-			const stated = lawOfRule(d.rule)
-			const contained = stated.kind === "contained" ? viewContainment(stated) : undefined
-			if (contained !== undefined) {
-				containments.push({ ...contained, law: law.id })
-			}
-		} else if (d.kind === "check") {
-			checks.push({ relation: d.relation, name: d.name, law: law.id, context: "immediate" })
-		} else if (d.kind === "containment") {
-			const sides = evidenceSides(d.from, d.to)
-			if (sides !== undefined) {
-				containments.push({
+		switch (d.kind) {
+			case "key":
+				keys.push({
+					relation: d.relation,
+					fields: fieldNames(d.key.fields),
+					ranges: d.key.range === undefined ? [] : [d.key.range.name],
+					kind: d.key.primary ? "primaryKey" : "unique",
+					constraint: identifierOf(d.key.named),
 					law: law.id,
-					from: sides.from,
-					to: sides.to,
-					coverage: d.pairing.kind === "range",
-					context:
-						d.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"
+					context: "immediate"
 				})
+				break
+			case "storedKey":
+				keys.push(storedKeyEvidence(d, law.id))
+				break
+			case "rule": {
+				const stated = lawOfRule(d.rule)
+				const contained = stated.kind === "contained" ? viewContainment(stated) : undefined
+				if (contained !== undefined) {
+					containments.push({ ...contained, law: law.id })
+				}
+				break
 			}
+			case "check":
+				checks.push({ relation: d.relation, name: d.name, law: law.id, context: "immediate" })
+				break
+			case "containment": {
+				const sides = evidenceSides(d.from, d.to)
+				if (sides !== undefined) {
+					containments.push({
+						law: law.id,
+						from: sides.from,
+						to: sides.to,
+						coverage: d.pairing.kind === "range",
+						context:
+							d.to.rel.kind === "closed" || immediate.has(law.id)
+								? "immediate"
+								: "committedSnapshot"
+					})
+				}
+				break
+			}
+			case "projectedKey":
+			case "domain":
+			case "family":
+			case "tree":
+			case "fold":
+				break
 		}
 	}
 	return Object.freeze({ keys, checks, containments })
 }
-
-const admitted = (c: EvidenceContext): boolean => c === "immediate"
-
-/** The evidence valid at every statement of a write transaction: what a read inside one, such as a read-back, may rely on. */
-export const immediateEvidence = (evidence: TheoryEvidence): TheoryEvidence =>
-	Object.freeze({
-		keys: evidence.keys,
-		checks: evidence.checks,
-		containments: evidence.containments.filter((c) => admitted(c.context))
-	})

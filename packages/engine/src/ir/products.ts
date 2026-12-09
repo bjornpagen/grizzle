@@ -165,7 +165,7 @@ export interface CompatibilityClass {
 	readonly fields: ReadonlyArray<string>
 }
 
-/** Field compatibility, normalized laws, directed dependencies, evidence, capability obligations. */
+/** Field compatibility, normalized laws, the DAG they lower in, and directed dependencies. */
 export interface CheckedTheory {
 	readonly schema: SchemaFingerprint
 	readonly classes: ReadonlyArray<CompatibilityClass>
@@ -175,7 +175,6 @@ export interface CheckedTheory {
 	readonly dag: ValidDag
 	/** Relation dependencies: each relation and the relations its laws read. */
 	readonly dependencies: Readonly<Record<string, ReadonlyArray<string>>>
-	readonly capabilities: ReadonlyArray<string>
 }
 
 /**

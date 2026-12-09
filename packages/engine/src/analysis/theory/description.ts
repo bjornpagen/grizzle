@@ -65,6 +65,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 		case "domain":
 			return domainLaw(d.domain)
 		case "projectedKey":
+		case "storedKey":
 			return Object.freeze({ kind: "key", side: side(d.side) })
 		case "containment":
 			return Object.freeze({

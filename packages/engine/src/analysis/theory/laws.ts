@@ -106,6 +106,7 @@ import {
 import type { AxisKind, Family, FamilyFold, TreeFamily } from "#compiler/ir/family.ts"
 import type { ViewRead } from "#compiler/ir/keys.ts"
 import {
+	type ClosedTheoryRelation,
 	type DeclaredSide,
 	type FamilyKey,
 	familyKey,
@@ -118,6 +119,7 @@ import {
 	type RelationInfo,
 	type Selector,
 	type RangeField,
+	type StoredDerivedRelation,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { accumulations, type CombineFn, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
@@ -268,9 +270,23 @@ export type LawDetail =
 			readonly uses: ReadonlyArray<DeclaredDomainUse>
 	  }
 	| {
-			/** A key over a side beyond a relation key's: a selected side's, or one with a pred term. */
+			/**
+			 * A key over a side of an ordinary or closed relation beyond a relation key's: a selected side's, or one with
+			 * a pred term.
+			 */
 			readonly kind: "projectedKey"
+			readonly side: ResolvedSide & { readonly rel: RelationInfo | ClosedTheoryRelation }
+	  }
+	| {
+			/**
+			 * A key over a stored derived relation's scalar fields, over every row (`projectedKeyDetail`): the UNIQUE its
+			 * table holds (laws/model/plan.ts storedKey), over `fields`, the side's terms in its order, under the name its
+			 * side states, `rel` the relation its table is installed as.
+			 */
+			readonly kind: "storedKey"
 			readonly side: ResolvedSide
+			readonly rel: StoredDerivedRelation
+			readonly fields: NonEmptyReadonlyArray<LawField>
 	  }
 	| {
 			readonly kind: "containment"
@@ -387,6 +403,33 @@ const containmentShape = (pairing: ContainmentPairing): LawShape => {
 		case "scalar":
 			return "contained"
 	}
+}
+
+/**
+ * The law a key over the projected side `side` states, read once where the key is normalized: over a stored derived
+ * relation, a key over its scalar fields over every row, the UNIQUE its table holds (`storedKey`); over any other
+ * relation, a key over its side (`projectedKey`). A key over a stored derived relation's selection, a term not a field,
+ * or a range is refused: its law column, or its range's exclusion constraint, would be an object of a table only its
+ * upkeep writes, which no statement of the law model alters (d11-design §3.2).
+ */
+const projectedKeyDetail = (
+	side: ResolvedSide,
+	loc: SourceLoc
+): Extract<LawDetail, { readonly kind: "projectedKey" | "storedKey" }> => {
+	const rel = side.rel
+	if (rel.kind !== "stored") {
+		return { kind: "projectedKey", side: { ...side, rel } }
+	}
+	const whole = side.selection.conjuncts.length === 0
+	const fields = whole ? fieldTermsOf(side.terms) : undefined
+	if (fields === undefined || fields.some((t) => isRangeField(t.column))) {
+		return refuse(
+			"UnsupportedLawFamily",
+			loc,
+			`a key over the stored derived relation ${rel.name} over its scalar fields, over every row: ${whole ? "" : "selected "}${side.relation}(${side.terms.map(termText).join(", ")}) is not`
+		)
+	}
+	return { kind: "storedKey", side, rel, fields: mapNonEmpty(fields, (t) => t.column) }
 }
 
 /** Where a domain's values are stored: a column of the domain itself, or one endpoint of a range over it. */
@@ -1714,7 +1757,7 @@ export class Normalizer {
 							shape: "key",
 							source: { statement: index, kind: "key" },
 							reads: new Set([side.relation]),
-							detail: { kind: "projectedKey", side }
+							detail: projectedKeyDetail(side, loc)
 						},
 						sources
 					},
@@ -2130,6 +2173,7 @@ export const lawViolation = (
 				loc
 			)
 		case "projectedKey":
+		case "storedKey":
 			return projectedKeyViolation(b, env, d.side, loc)
 		case "containment":
 			return d.pairing.kind === "range"

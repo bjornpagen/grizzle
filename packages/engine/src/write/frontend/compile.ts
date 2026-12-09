@@ -19,7 +19,6 @@ import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { navigateQuery, Navigation } from "#compiler/analysis/theory/navigate.ts"
 import { editedBy } from "#compiler/analysis/theory/refill.ts"
-import { immediateEvidence } from "#compiler/analysis/theory/theory.ts"
 import { clockParams, sourcedParams } from "#compiler/check/clock.ts"
 import { CheckSession, checkMember, checkReadBack, checkRelation } from "#compiler/check/index.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
@@ -608,12 +607,13 @@ const queriesIn = (drafted: Drafted, dag: ValidDag, at: Counterpart): WriteQueri
 
 /**
  * The evidence a write's statements are read under, in its transaction: an immediate fact holds at every statement and
- * a deferred law only at COMMIT, so the laws' immediate containments alone; and a derived or world relation a member or
- * read-back matches is keyed by its definition's keys. Its frontend's analyses and its read-backs' lowering read it.
+ * a deferred law only at COMMIT, so a containment is relied on where the transaction context admits it (ir/evidence.ts
+ * contextAdmits, logical/attach.ts); and a derived or world relation a member or read-back matches is keyed by its
+ * definition's keys. Its frontend's analyses and its read-backs' lowering read it.
  */
 export const transactionEvidence = (laws: LawModel): LogicalEnv => ({
 	context: "transaction",
-	containments: immediateEvidence(laws.theory.evidence).containments,
+	containments: laws.theory.evidence.containments,
 	keyedViews: true
 })
 

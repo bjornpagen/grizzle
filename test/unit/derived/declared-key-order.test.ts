@@ -70,9 +70,9 @@ export const aKeyLawOverAStoredDerivedRelationIsHeldByAnIndexInTheLawsOrder = pr
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					'\t\t\tcolumns: mapNonEmpty(side.terms, (t): PlannedColumn => ({ kind: "field", field: t.column }))\n',
+					'\tcolumns: mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field }))\n',
 				replacement:
-					'\t\t\tcolumns: mapNonEmpty(side.terms.toSorted((a, b) => a.column.position - b.column.position), (t): PlannedColumn => ({ kind: "field", field: t.column }))\n',
+					'\tcolumns: mapNonEmpty(d.fields.toSorted((a, b) => a.position - b.position), (field): PlannedColumn => ({ kind: "field", field }))\n',
 				why: "A key law over a stored relation is a unique index over its fields in their heading's order, not the law's: the law's order has no index, so a read seeking it finds none."
 			}
 		]
