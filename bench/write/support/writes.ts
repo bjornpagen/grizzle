@@ -16,15 +16,15 @@ import { fromEngine, toResult } from "#adapter/engine.ts"
 import { type ApplyError, OpenError, TransportFailure } from "#adapter/errors/execution.ts"
 import { applyOutcome } from "#adapter/outcomes/index.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
+import { snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry, compiledWrite } from "#adapter/served/forms.ts"
 import type { LoadedChange } from "#adapter/served/load.ts"
-import { artifactsUnder, builtLogin, loginRoles, ownLoginOver } from "#adapter/served/login.ts"
+import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { type SessionPool } from "#adapter/wire/pool.ts"
 import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
-import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	explain,
@@ -43,12 +43,11 @@ import {
 } from "#bench/harness/outcome.ts"
 import type { TransactionPlan, TransactionStatement } from "#bench/harness/transaction.ts"
 import { type Fixture, GateSetupError, installFixture } from "#bench/query/support/kit.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
-import { levelChain, type RowDecoder } from "#compiler/plan/common.ts"
-import { servedSnapshot, snapshotResolver } from "#compiler/plan/serve.ts"
+import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
 import type { Insert, SqlStatement, With } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
@@ -162,7 +161,7 @@ export interface OpenedDb extends ServedDb {
  * login's base owned, the snapshot `installed` reached read over the base's level as that compile reads it, the
  * installation's artifacts planned from what the snapshot records over every relation, its parameters cast to the
  * types the snapshot records the installation installs (ParamSource `recorded`), and the login's roles compiled over
- * them (adapter/served/login.ts loginRoles), its workload among them, so a write compiled through it now is ranked
+ * them, its workload among them, that compile's own, so a write compiled through it now is ranked
  * under the installation's lock order, every served write's borrows ordered as generate orders them (a gate compiles
  * its programs one at a time, observedChange). A role of no login login(...) built, or of none the login holds, is a
  * defect of the gate's setup.
@@ -178,25 +177,20 @@ const servedRoleOf = (
 		}
 		const base = yield* fromEngine(login.base.content.owned())
 		const owned = yield* fromEngine(ownLoginOver(login, base))
-		const snapshot = yield* fromEngine(
-			servedSnapshot(
-				snapshotValue(installed.snapshot, installed.installation),
-				levelChain(login.base.desc).length - 1
-			)
-		)
-		const artifacts = yield* fromEngine(
-			artifactsUnder(owned.base, snapshot.codes, snapshot.derived, { kind: "analyzed" }, new Set())
-		)
-		const roles = yield* Effect.mapError(
-			loginRoles(
+		const compiled = yield* Effect.mapError(
+			snapshotCompiled(
 				{ login, owned },
-				artifacts,
-				lawsAbove(snapshot),
-				snapshotResolver(snapshot, (relation) => artifacts.checked.installedAs(relation))
+				snapshotValue(installed.snapshot, installed.installation),
+				transactionClock
 			),
-			(refused) => refused.error
+			(refused) =>
+				isCompileError(refused.error)
+					? refused.error
+					: new GateSetupError({ what: `openDb: the login's compile: ${refused.error._tag}` })
 		)
-		const found = Option.getOrUndefined(Arr.findFirst(roles, (r) => r.role.name === role.role.name))
+		const found = Option.getOrUndefined(
+			Arr.findFirst(compiled.roles, (r) => r.role.name === role.role.name)
+		)
 		if (found === undefined) {
 			return yield* new GateSetupError({
 				what: `openDb: the login holds no role ${role.role.name}`

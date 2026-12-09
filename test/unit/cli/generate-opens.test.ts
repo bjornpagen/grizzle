@@ -6,9 +6,8 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Layer, Result } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
-import { artifactsOver, loginRoles, workloadReach } from "#adapter/served/login.ts"
+import { artifactsOver, workloadReach } from "#adapter/served/login.ts"
 import { served } from "#adapter/served/served.ts"
-import { noLevelAbove } from "#adapter/witness/keylaw.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
@@ -31,6 +30,7 @@ import {
 	file,
 	type Head,
 	headGen,
+	ownCompile,
 	pairsOf,
 	type Width,
 	widthsOf
@@ -101,12 +101,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 							)
 						)
 					),
-					Effect.flatMap((artifacts) =>
-						Effect.mapError(
-							loginRoles(compiledLogin, artifacts, noLevelAbove, noInstallation),
-							(refused) => refused.error
-						)
-					),
+					Effect.flatMap((artifacts) => ownCompile(compiledLogin, artifacts, noInstallation)),
 					Effect.result
 				)
 				assert.equal(
@@ -156,7 +151,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "DbLayer.make's own compilation of the login's programs (served/login.ts loginRoles), and the select list's bound"
+			name: "the login's own compile of its programs over its artifacts alone (generate-opens.fixtures.ts ownCompile), and the select list's bound"
 		},
 		box: "a program's head on PostgreSQL's select list's bound and one entry past it",
 		caseDeadline: compileCaseDeadline,

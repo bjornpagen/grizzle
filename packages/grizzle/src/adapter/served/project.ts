@@ -78,7 +78,7 @@ import {
 
 /**
  * A login's compile as its served file holds it (packages/engine/src/served/forms.ts ServedFile): what `grizzle
- * generate` writes and `grizzle check` compares, from the one compile of the login's roles (served/login.ts loginRoles)
+ * generate` writes and `grizzle check` compares, from the one compile of the login's roles (served/login.ts plannedLoginRoles)
  * under the snapshot it serves. Compile time only: a layer reads the file, never this.
  *
  * What a login's compile is: its Description, the snapshot it compiles under, at its base's level, and its roles, each

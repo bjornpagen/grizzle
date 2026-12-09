@@ -11,16 +11,10 @@ import {
 	type BorrowInstallation,
 	borrowRefused,
 	refusedMembers,
-	type ChangeEntry,
 	type ChangeRefused,
 	compilingLogin,
-	derivedUnitRelations,
-	installationOrder,
-	installationWrites,
-	installedBorrows,
 	loginChanges,
 	noneKept,
-	regroupedChanges,
 	loginRole,
 	noPlannedFrontends,
 	programsOn,
@@ -29,7 +23,6 @@ import {
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
-	servableRoles,
 	type ServableVariants,
 	variantsEntries,
 	type MemberAt,
@@ -73,7 +66,6 @@ import {
 	silentPhases,
 	SourceLoc,
 	stemOf,
-	transactionClock,
 	type WorldStem
 } from "#compiler/plan/common.ts"
 import {
@@ -699,102 +691,3 @@ export const plannedLoginRoles = (
 		return layerRole(name, role, roleReads, login.workload, bind, above, clock, resolve, borrows)
 	})
 }
-
-/**
- * Every role of a login compiled over the login's artifacts `artifacts` (plannedLoginRoles), its change members compiled
- * over them (loginChangesOver), proved over what the login's roles may write (installationWrites) and ranked under the
- * order their borrows and the judge's need (installationOrder), and its reads compiled over them (loginReadsOver), every
- * reading of the clock the transaction's, as generate compiles a login that is the installation's one.
- */
-export const loginRoles = (
-	{ login, owned }: ServedInput,
-	artifacts: InstalledArtifacts,
-	above: LawsAbove,
-	resolve: IndexResolver
-): Effect.Effect<ReadonlyArray<LayerRole>, WorkloadRefused> =>
-	Effect.gen(function* () {
-		const named = yield* fromEngine(namedLoginOver(owned, artifacts))
-		const changeLogin = compilingLogin(
-			{
-				roles: login.roles,
-				workload: login.workload,
-				named,
-				artifacts,
-				clock: transactionClock,
-				planned: noPlannedFrontends
-			},
-			new RoleViews(artifacts)
-		)
-		const atLogin = (error: CompileError) => changeRefused({ place: { kind: "login" }, error })
-		const writes = yield* Effect.mapError(
-			fromEngine(installationWrites(artifacts, [changeLogin])),
-			atLogin
-		)
-		const regrouped = yield* Effect.mapError(
-			fromEngine(
-				regroupedChanges<ChangeEntry<InstalledSource>, RoleChanges<InstalledSource>, ChangeRefused>(
-					writes,
-					(w) => installedBorrows(artifacts, w),
-					(installation, kept) =>
-						Engine.map(
-							loginChanges(changeLogin, installation, silentPhases, (role, program) =>
-								kept(login.desc.name, role, program)
-							),
-							(changes) => new Map([[login.desc.name, changes] as const])
-						)
-				)
-			),
-			changeRefused
-		)
-		const installation = installedBorrows(artifacts, regrouped.writes)
-		const compiled = yield* Effect.mapError(
-			fromEngine(
-				proved(
-					login.desc.name,
-					regrouped.changes.get(login.desc.name) ??
-						defect("the login's change compile, by its name")
-				)
-			),
-			atLogin
-		)
-		const order = yield* Effect.mapError(
-			fromEngine(
-				installationOrder(
-					artifacts.laws,
-					Arr.flatMap([...compiled], ([role, changes]) =>
-						Arr.flatMap([...changes.members], ([member, variants]) =>
-							Arr.map(variantsEntries(variants), (entry) => ({
-								at: { login: login.desc.name, role, member: { kind: "workload", name: member } },
-								borrows: entry.compiled.locks.borrows
-							}))
-						)
-					),
-					derivedUnitRelations(artifacts.laws)
-				)
-			),
-			atLogin
-		)
-		const changes = yield* rankedOver(compiled, order)
-		const roles = servableRoles(changes)
-		const reads = yield* loginReadsOver(
-			login,
-			roles,
-			artifacts,
-			transactionClock,
-			new RoleReaders()
-		)
-		return yield* plannedLoginRoles(
-			login,
-			roles,
-			reads,
-			artifacts,
-			above,
-			transactionClock,
-			resolve,
-			{
-				login: login.desc.name,
-				installation,
-				order
-			}
-		)
-	})

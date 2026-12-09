@@ -6,7 +6,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The executor's boundary: a program that runs is compiled over a plan an installation stands behind, ParamSource
  * `planned` or `recorded` (program/schema.ts InstalledSource), and never over an `unserved` one, which names a pattern
  * parameter's own domain where no installation installs it. The types hold it: a role's artifacts and a login's are
- * InstalledArtifacts (adapter/served/role.ts RoleContext; adapter/served/login.ts loginRoles), runtimeEntry takes the servable form of a ChangeEntry compiled over them (program/workload/change.ts
+ * InstalledArtifacts (adapter/served/role.ts RoleContext; adapter/served/login.ts plannedLoginRoles), runtimeEntry takes the servable form of a ChangeEntry compiled over them (program/workload/change.ts
  * servableEntry, ServableEntry), and runWrite's input, a WriteEntry, is minted by
  * that door or by a served file's load (adapter/apply/compile.ts installedEntry, adapter/served/load.ts loadedEntry)
  * alone; and a bench gate's compiled query, which the gate runner runs, holds InstalledArtifacts
@@ -65,7 +65,7 @@ const doors: Arr.NonEmptyReadonlyArray<Door> = [
 	{
 		name: "a login's artifacts",
 		probe: (source, i) =>
-			`export const login${i} = loginRoles(loginArgs[0], ${artifactsOver(source)}, loginArgs[2], loginArgs[3])`
+			`export const login${i} = plannedLoginRoles(loginArgs[0], loginArgs[1], loginArgs[2], ${artifactsOver(source)}, loginArgs[4], loginArgs[5], loginArgs[6], loginArgs[7])`
 	},
 	{
 		name: "runWrite over runtimeEntry",
@@ -133,7 +133,7 @@ const boundaryHeader: ReadonlyArray<string> = [
 	"export declare const recordedParams: InstalledParams",
 	"export declare const anySource: ParamSource",
 	"export declare const role: RoleContext",
-	"export declare const loginArgs: Parameters<typeof loginRoles>",
+	"export declare const loginArgs: Parameters<typeof plannedLoginRoles>",
 	"export declare const benchCompiled: Compiled",
 	"type Tail<T extends ReadonlyArray<unknown>> = T extends readonly [unknown, ...infer R] ? R : never",
 	"export declare const parsedRest: Tail<Parameters<typeof compileParsed>>",

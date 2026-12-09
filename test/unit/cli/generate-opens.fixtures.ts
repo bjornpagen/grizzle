@@ -1,6 +1,34 @@
 import { type Gen, int, map } from "@bjornpagen/testing/gen"
-import { Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
+import { fromEngine } from "#adapter/engine.ts"
+import {
+	type LayerRole,
+	loginChangesOver,
+	loginReadsOver,
+	namedLoginOver,
+	plannedLoginRoles,
+	rankedOver,
+	type ServedInput
+} from "#adapter/served/login.ts"
+import { noLevelAbove } from "#adapter/witness/keylaw.ts"
 import { noServedTypes } from "#compiler/physical/ddl/domains.ts"
+import {
+	compilingLogin,
+	derivedUnitRelations,
+	installationOrder,
+	installationWrites,
+	installedBorrows,
+	noPlannedFrontends,
+	RoleViews,
+	servableRoles,
+	variantsEntries
+} from "#compiler/plan/change.ts"
+import {
+	type CompileError,
+	type InstalledArtifacts,
+	transactionClock
+} from "#compiler/plan/common.ts"
+import { type IndexResolver, RoleReaders } from "#compiler/plan/read.ts"
 import type { InstalledSource } from "#compiler/program/schema.ts"
 import { bool } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -106,3 +134,76 @@ export const file = `${repoRoot}app/grizzle.config.ts`
  *   to selectMaxEntries; a different machine; a run that loses this property's worker at the deadline
  */
 export const compileCaseDeadline = 600_000
+
+/**
+ * The login's programs compiled over `artifacts` alone, no snapshot and no installation beside them: its ChangeSets
+ * compiled over what the login's roles may write (installationWrites), proved and ranked under the order their borrows
+ * and the judge's need (installationOrder), its reads compiled once for each role (loginReadsOver), and every role
+ * projected (plannedLoginRoles), every reading of the clock the transaction's, its advice resolved by `resolve`: the
+ * second implementation of the property, the compile a login's own programs owe beside generate's, of no file.
+ */
+export const ownCompile = (
+	input: ServedInput,
+	artifacts: InstalledArtifacts,
+	resolve: IndexResolver
+): Effect.Effect<ReadonlyArray<LayerRole>, CompileError> =>
+	Effect.gen(function* () {
+		const { login, owned } = input
+		const named = yield* Effect.mapError(
+			fromEngine(namedLoginOver(owned, artifacts)),
+			(refused) => refused.error
+		)
+		const views = new RoleViews(artifacts)
+		const writes = yield* fromEngine(
+			installationWrites(artifacts, [
+				compilingLogin(
+					{
+						roles: login.roles,
+						workload: login.workload,
+						named,
+						artifacts,
+						clock: transactionClock,
+						planned: noPlannedFrontends
+					},
+					views
+				)
+			])
+		)
+		const installation = installedBorrows(artifacts, writes)
+		const compiled = yield* Effect.mapError(
+			loginChangesOver(login, named, artifacts, installation, transactionClock, views),
+			(refused) => refused.error
+		)
+		const order = yield* fromEngine(
+			installationOrder(
+				artifacts.laws,
+				Arr.flatMap([...compiled], ([role, changes]) =>
+					Arr.flatMap([...changes.members], ([member, variants]) =>
+						Arr.map(variantsEntries(variants), (entry) => ({
+							at: {
+								login: login.desc.name,
+								role,
+								member: { kind: "workload", name: member }
+							} as const,
+							borrows: entry.compiled.locks.borrows
+						}))
+					)
+				),
+				derivedUnitRelations(artifacts.laws)
+			)
+		)
+		const ranked = yield* Effect.mapError(rankedOver(compiled, order), (refused) => refused.error)
+		const roles = servableRoles(ranked)
+		const reads = yield* Effect.mapError(
+			loginReadsOver(login, roles, artifacts, transactionClock, new RoleReaders()),
+			(refused) => refused.error
+		)
+		return yield* Effect.mapError(
+			plannedLoginRoles(login, roles, reads, artifacts, noLevelAbove, transactionClock, resolve, {
+				login: login.desc.name,
+				installation,
+				order
+			}),
+			(refused) => refused.error
+		)
+	})
