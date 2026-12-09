@@ -1617,14 +1617,34 @@ const readMedia = (
 	)
 }
 
+/**
+ * The schemas of an alternative its codec reads, each at its place: none of an XML body, which is
+ * opaque, so its schema is never consulted (design 6.3, D-SCH3).
+ */
+interface SchemaSites {
+	readonly itemSchema: Option.Option<CanonicalKey>
+	readonly schema: Option.Option<CanonicalKey>
+}
+
+const schemaSitesOf = (codec: Codec, media: Media): SchemaSites => {
+	const siteOf = (field: "itemSchema" | "schema"): Option.Option<CanonicalKey> =>
+		codec === "xml" || media.node[field] === undefined
+			? Option.none()
+			: Option.some(childKey(media.home, field))
+
+	return { itemSchema: siteOf("itemSchema"), schema: siteOf("schema") }
+}
+
 const alternativeRows = (
 	line: SpecLine,
 	codec: Codec,
 	node: MediaNode,
-	schema: boolean,
-	itemSchema: boolean
-): ReadonlyArray<RowId> =>
-	sorted([
+	sites: SchemaSites
+): ReadonlyArray<RowId> => {
+	const schema = Option.isSome(sites.schema)
+	const itemSchema = Option.isSome(sites.itemSchema)
+
+	return sorted([
 		"MED-01",
 		...(schema ? (["MED-02"] as const) : []),
 		...(itemSchema ? (["MED-03"] as const) : []),
@@ -1634,6 +1654,7 @@ const alternativeRows = (
 		...(schema || itemSchema ? [] : ([line === "3.0" ? "RQB-10" : "RQB-09"] as const)),
 		...(codec === "form" ? ([line === "3.2" ? "ENC-28" : "ENC-27", "ENC-29"] as const) : [])
 	])
+}
 
 /**
  * The part rules of an alternative, or its drop, every finding then placed: a refusal that drops
@@ -2451,22 +2472,15 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 	const codec = codecOf(base)
 	const media = yield* readMedia(resolution, mediaSite)
 	const { home, node } = media
+	const sites = schemaSitesOf(codec, media)
+	const read = [...Option.toArray(sites.schema), ...Option.toArray(sites.itemSchema)]
+	if (Arr.some(read, (site) => appliesDynamicKeyword(resolution, site))) {
+		return stopAlternative([])
+	}
+
 	const parts = yield* partsOf(ctx, media, base, codec)
 	if (Parts.$is("Dropped")(parts)) {
 		return stopAlternative(parts.findings)
-	}
-
-	/**
-	 * An XML body is opaque, so its schema is never consulted (design 6.3, D-SCH3).
-	 */
-	const opaque = codec === "xml"
-	const schemaSites = opaque
-		? []
-		: Arr.flatMap(["schema", "itemSchema"] as const, (field) =>
-				node[field] === undefined ? [] : [childKey(home, field)]
-			)
-	if (Arr.some(schemaSites, (site) => appliesDynamicKeyword(resolution, site))) {
-		return stopAlternative([])
 	}
 
 	const result: PlainAlternative = {
@@ -2475,20 +2489,14 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 		mediaType: key,
 		origin: yield* originOf(home),
 		prefixEncoding: parts.prefixEncoding,
-		rows: alternativeRows(
-			line,
-			codec,
-			node,
-			node.schema !== undefined && !opaque,
-			node.itemSchema !== undefined && !opaque
-		)
+		rows: alternativeRows(line, codec, node, sites)
 	}
-	if (node.schema !== undefined && !opaque) {
-		result.schema = { key: schemaKeyAt(resolution, childKey(home, "schema")) }
+	if (Option.isSome(sites.schema)) {
+		result.schema = { key: schemaKeyAt(resolution, sites.schema.value) }
 	}
 
-	if (node.itemSchema !== undefined && !opaque) {
-		result.itemSchema = { key: schemaKeyAt(resolution, childKey(home, "itemSchema")) }
+	if (Option.isSome(sites.itemSchema)) {
+		result.itemSchema = { key: schemaKeyAt(resolution, sites.itemSchema.value) }
 	}
 
 	if (Option.isSome(parts.itemEncoding)) {

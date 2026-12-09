@@ -90,8 +90,8 @@ export const bodyAlternatives = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\tif (node.schema !== undefined && !opaque) {",
-			replacement: "\tif (node.schema !== undefined) {",
+			original: 'codec === "xml" || media.node[field] === undefined',
+			replacement: "media.node[field] === undefined",
 			why: "An XML alternative carries its schema, so an opaque body reads as schema-driven; the property fails (CATCH's evidence, mutant ca8053deda)."
 		},
 		{
