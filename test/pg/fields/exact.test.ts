@@ -249,9 +249,9 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 		kills: [
 			{
 				file: "packages/engine/src/physical/numeric/storage.ts",
-				original: '\tbinary("=", call("scale", [value]), lit.int(exactScale(type), types.integer))',
+				original: '\t\t\t\t\t\tbinary("=", call("scale", [value]), lit.int(scale, types.integer)),',
 				replacement:
-					'\tbinary(">=", call("scale", [value]), lit.int(exactScale(type), types.integer))',
+					'\t\t\t\t\t\tbinary(">=", call("scale", [value]), lit.int(scale, types.integer)),',
 				why: "An exact field's CHECK admits every scale at or above its own, so a direct writer stores 1.5 into an integer and 1.505 into an amount; the refusals fail."
 			},
 			{

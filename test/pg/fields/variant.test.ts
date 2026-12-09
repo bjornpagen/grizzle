@@ -256,7 +256,8 @@ export const aVariantRoundTrips = property.explore(space, {
 	kills: [
 		{
 			file: "packages/engine/src/physical/ddl/variants.ts",
-			original: "\t\t\t\t\t\t\t\t\tpredicate: armCheck(b.names, variant)\n",
+			original:
+				"\t\t\t\t\t\t\t\t\tpredicate: armCheck({ names: b.names, model: b.model }, variant)\n",
 			replacement: "\t\t\t\t\t\t\t\t\tpredicate: lit.bool(true)\n",
 			why: "The variant's domain holds no arm whole: a direct writer's flag of no field is stored, where the domain's CHECK refuses it (23514)."
 		},
@@ -530,8 +531,8 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 		{
 			file: "packages/engine/src/physical/ddl/variants.ts",
 			original:
-				"\t\t\t\t\t\t: [subsetPredicate(names.codes, valueAttribute(f.attribute), f.field.type)]\n",
-			replacement: "\t\t\t\t\t\t: []\n",
+				"\t\t\t\t\tvalueChecks(f.field.type, cx).map((c) => c.predicate(valueAttribute(f.attribute)))\n",
+			replacement: "\t\t\t\t\t[]\n",
 			why: "The variant's domain holds an arm's field of a subset to its roster alone: a direct writer's mark outside the subset is a value of Picked, and a term reading it is typed by a subset it lies outside."
 		}
 	]

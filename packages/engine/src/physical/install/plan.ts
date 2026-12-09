@@ -42,6 +42,7 @@ import {
 	type LawModel
 } from "#compiler/laws/model/model.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
+import { valueCheckLaws } from "#compiler/physical/ddl/column-checks.ts"
 import {
 	type ClosedNames,
 	type ClosedPlan,
@@ -97,11 +98,6 @@ import {
 	worldTextDomainUses
 } from "#compiler/physical/ddl/roles.ts"
 import { sealConstraintLaws } from "#compiler/physical/ddl/seal.ts"
-import {
-	type RangeColumn,
-	rangeColumns,
-	rangeConstraintLaws
-} from "#compiler/physical/range/storage.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import { constraintLawsOf } from "#compiler/runtime/write/laws.ts"
 import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
@@ -411,11 +407,9 @@ export interface InstallPlan {
 	/** Each login's roles read against the installed schema, once: the worlds install them, and the text domains read
 	 * their query entries' view columns, which type their own patterns as a derived relation's do. */
 	readonly logins: ReadonlyArray<CheckedLogin>
-	/** Each range column of a stored relation with its endpoint CHECKs, named (physical/range/storage.ts). */
-	readonly ranges: ReadonlyArray<RangeColumn>
 	/** Every table constraint, unique index and domain constraint, with its owner and the law a violation of it reports:
 	 * the law model's, the sealed units' members' seal triggers' (physical/ddl/seal.ts), the text domains', the domain
-	 * domains', then the range endpoint CHECKs'. A reader that iterates them iterates this list. */
+	 * domains', then the column checks' that report a domain's law (physical/ddl/column-checks.ts valueCheckLaws). A reader that iterates them iterates this list. */
 	readonly constraintLaws: ReadonlyArray<ConstraintLaw>
 	/** Each owner's constraint, unique index and domain constraint names to the law a violation reports, built from
 	 * constraintLaws. */
@@ -807,7 +801,6 @@ export const planInstallation = (
 					}
 		const stored = [...model.relations.values()].map((r) => r.relation)
 		const variants = fieldVariantLaws(model)
-		const ranges = rangeColumns(model)
 		const constraintLaws: ReadonlyArray<ConstraintLaw> = [
 			...model.constraints,
 			...sealConstraintLaws(owned),
@@ -825,7 +818,7 @@ export const planInstallation = (
 				variants,
 				model.owned.declared.domains
 			),
-			...rangeConstraintLaws(ranges, model.owned.declared.domains)
+			...valueCheckLaws({ names, model }, model.owned.declared.domains)
 		]
 		const theoryLaws = model.theory.laws.map((law): DescribedLaw<Identifier<"law">> =>
 			Object.freeze({ law: law.id, described: lawDescription(law) })
@@ -842,7 +835,6 @@ export const planInstallation = (
 			paramDomains,
 			installedParams,
 			logins,
-			ranges,
 			constraintLaws,
 			constraintToLaw: constraintLawMap(constraintLaws),
 			theoryLaws,

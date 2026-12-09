@@ -1,102 +1,156 @@
-import type { Identity } from "#compiler/core/identity.ts"
+import { domainLaw } from "#compiler/analysis/theory/description.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { generationOf } from "#compiler/ir/law.ts"
+import { generationOf, type TheoryRelation } from "#compiler/ir/law.ts"
+import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import { closedSubset } from "#compiler/physical/closed/storage.ts"
 import { dateRange } from "#compiler/physical/date/storage.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type {
+	StorageForm,
+	ValueCheck,
+	ValueCheckContext,
+	ValueCheckIdentity,
+	ValueCheckReason
+} from "#compiler/physical/ddl/value-check.ts"
 import { boundedNumeric, exactNumeric, integerNumeric } from "#compiler/physical/numeric/storage.ts"
-import { enforcement } from "#compiler/physical/obligations/graph.ts"
+import { enforcement, lawReasons } from "#compiler/physical/obligations/graph.ts"
+import { rangeEndpoints, rangeShape, rangeWidth } from "#compiler/physical/range/storage.ts"
 import { vectorNorm } from "#compiler/physical/vector/storage.ts"
-import type { Expr, InlineConstraint } from "#compiler/sql/ast.ts"
+import { recordedLaw } from "#compiler/runtime/law-entry.ts"
+import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
+import type { InlineConstraint } from "#compiler/sql/ast.ts"
 import { tableCol } from "#compiler/sql/build.ts"
 
-/** The identities of the column CHECKs (ColumnCheckKind), one kind each. */
-type ColumnCheckIdentity = Identity<
-	"normCheck" | "dateCheck" | "integerCheck" | "exactCheck" | "boundCheck" | "subsetCheck"
->
-
 /**
- * One kind of a stored column's CHECK of the values its host type or its bound spells, where PostgreSQL's type holds
- * more: the
- * columns it holds of, by their type; its identity, the naming door's hashed one, which no declared check of the
- * relation can claim; its predicate over the unqualified column of the type, as a row CHECK spells it; and the reason
- * its object carries.
+ * The storage forms, in the order a table declares their checks: a vector's cosine domain (physical/vector/storage.ts),
+ * a date's days (physical/date/storage.ts), an integer numeric's integers, an exact field's values at its scale and a
+ * computed numeric's bound (physical/numeric/storage.ts), a closed id subset's codes (physical/closed/storage.ts), and a
+ * range's shape, fixed width and domain endpoints (physical/range/storage.ts).
  */
-interface ColumnCheckKind {
-	readonly holds: (type: ScalarType) => boolean
-	/**
-	 * Whether a field PostgreSQL generates, or a key generation its row CHECK holds equal to its generation, is a value
-	 * the CHECK admits wherever the analysis admitted its generation (analysis/schema.ts generatedTypeRule): such a
-	 * column carries none, since a check the compile proves emits nothing.
-	 */
-	readonly generationProves: boolean
-	readonly named: (relation: string, field: string) => ColumnCheckIdentity
-	readonly predicate: (b: InstallBuilder, column: Expr, type: ScalarType) => Expr
-	readonly reason: (relation: string, field: string, type: ScalarType) => string
-}
-
-/** One column's CHECK: its relation and field, its identity, the constraint its table declares, and its reason. */
-interface ColumnCheck {
-	readonly relation: string
-	readonly field: string
-	readonly named: ColumnCheckIdentity
-	readonly constraint: InlineConstraint
-	readonly reason: string
-}
-
-/**
- * The column CHECKs, in the order a table declares them: a vector's cosine domain (physical/vector/storage.ts), a
- * date's days (physical/date/storage.ts), an integer numeric's integers, an exact field's values at its scale and a
- * computed numeric's bound
- * (physical/numeric/storage.ts), and a closed id subset's codes (physical/closed/storage.ts).
- */
-const kinds: ReadonlyArray<ColumnCheckKind> = [
+const forms: ReadonlyArray<StorageForm> = [
 	vectorNorm,
 	dateRange,
 	integerNumeric,
 	exactNumeric,
 	boundedNumeric,
-	closedSubset
+	closedSubset,
+	rangeShape,
+	rangeWidth,
+	rangeEndpoints
 ]
 
 /**
- * The CHECK of every column of every stored relation each kind holds of, kind by kind, each in relation then field
- * order, for its table's CREATE TABLE to declare (`addColumnChecks` adds their objects once the tables stand). Each is
- * declared inline beside the row's other CHECKs, and PostgreSQL enforces it on every write, grizzle's or a direct SQL
- * writer's. It is the field type's own, not a law of the schema: it has no law id and no witness, and grizzle's own
- * writes meet the codec's host boundary first, which admits only the values the host type spells, so it refuses only a
- * direct writer. A field whose generation proves its kind's CHECK carries none (ColumnCheckKind generationProves).
+ * Every check the storage forms state of a value of `type`, form by form: the one roster a stored column's CHECKs
+ * (`columnChecks`) and a variant's arm field's (physical/ddl/variants.ts armCheck) are both read from, so a value of a
+ * type is held to the same checks wherever it is stored.
  */
-export const columnChecks = (b: InstallBuilder): ReadonlyArray<ColumnCheck> => {
-	const relations = Object.entries(b.model.theory.relations).toSorted(([x], [y]) =>
-		compareStrings(x, y)
-	)
-	return kinds.flatMap((kind) =>
-		relations.flatMap(([name, r]) =>
-			r.kind === "relation"
-				? r.fields
-						.filter(
-							(c) => kind.holds(c.type) && !(kind.generationProves && generationOf(c) !== undefined)
-						)
-						.map((c): ColumnCheck => {
-							const named = kind.named(name, c.name)
-							return {
-								relation: name,
-								field: c.name,
-								named,
-								constraint: {
-									kind: "check",
-									name: b.name(named),
-									predicate: kind.predicate(b, tableCol(b.names.column(name, c.name)), c.type)
-								},
-								reason: kind.reason(name, c.name, c.type)
-							}
-						})
-				: []
+export const valueChecks = (type: ScalarType, cx: ValueCheckContext): ReadonlyArray<ValueCheck> =>
+	forms.flatMap((form) => form(type, cx))
+
+/** The reasons a column check's object carries. */
+const reasonsOf = (
+	reason: ValueCheckReason,
+	relation: string,
+	field: string
+): ReadonlyArray<PhysicalReason> =>
+	reason.kind === "type" ? [enforcement(reason.of(relation, field))] : lawReasons([reason.law])
+
+type StoredRelation = Extract<TheoryRelation, { readonly kind: "relation" }>
+
+/** One stored column's check: its relation and field, and the check. */
+interface StoredCheck {
+	readonly relation: StoredRelation
+	readonly field: string
+	readonly check: ValueCheck
+}
+
+/**
+ * The check of every column of every stored relation, form by form, each in relation then field order, a field whose
+ * generation proves a check carrying none of it (ValueCheck generationProves).
+ */
+const storedChecks = (cx: ValueCheckContext): ReadonlyArray<StoredCheck> => {
+	const relations = Object.values(cx.model.theory.relations)
+		.flatMap((r) => (r.kind === "relation" ? [r] : []))
+		.toSorted((x, y) => compareStrings(x.name, y.name))
+	return forms.flatMap((form) =>
+		relations.flatMap((relation) =>
+			relation.fields.flatMap((c) =>
+				form(c.type, cx)
+					.filter((check) => !(check.generationProves && generationOf(c) !== undefined))
+					.map((check): StoredCheck => ({ relation, field: c.name, check }))
+			)
 		)
 	)
 }
+
+/** One column's CHECK: its relation and field, its identity, the constraint its table declares, and its reasons. */
+interface ColumnCheck {
+	readonly relation: string
+	readonly field: string
+	readonly named: ValueCheckIdentity
+	readonly constraint: InlineConstraint
+	readonly reasons: ReadonlyArray<PhysicalReason>
+}
+
+/**
+ * The CHECK of every column of every stored relation each storage form holds of (`storedChecks`), for its table's CREATE
+ * TABLE to declare (`addColumnChecks` adds their objects once the tables stand). Each is declared inline beside the row's
+ * other CHECKs, and PostgreSQL enforces it on every write, grizzle's or a direct SQL writer's. It is the field type's
+ * own: grizzle's own writes meet the codec's host boundary first, which admits only the values the host type spells, so
+ * it refuses only a direct writer; a range's endpoint check reports its domain's law (`valueCheckLaws`), every other
+ * none.
+ */
+export const columnChecks = (b: InstallBuilder): ReadonlyArray<ColumnCheck> =>
+	storedChecks({ names: b.names, model: b.model }).map(
+		({ relation, field, check }): ColumnCheck => {
+			const named = check.named(relation.name, field)
+			return {
+				relation: relation.name,
+				field,
+				named,
+				constraint: {
+					kind: "check",
+					name: b.name(named),
+					predicate: check.predicate(tableCol(b.names.column(relation.name, field)))
+				},
+				reasons: reasonsOf(check.reason, relation.name, field)
+			}
+		}
+	)
+
+/**
+ * Each column check that reports a domain's law, for the constraint-to-law map: a range's endpoint check reports its
+ * domain's law, described as the domain, because the library evaluates no domain predicate; every other check reports
+ * none, since the codec's host boundary refuses every value it refuses before any SQL is sent.
+ */
+export const valueCheckLaws = (
+	cx: ValueCheckContext,
+	declared: DeclaredEntries["domains"]
+): ReadonlyArray<ConstraintLaw> =>
+	storedChecks(cx).flatMap(({ relation, field, check }): ReadonlyArray<ConstraintLaw> => {
+		const { reason } = check
+		return reason.kind === "type"
+			? []
+			: [
+					{
+						kind: "constraint",
+						name: identifierOf(check.named(relation.name, field)),
+						owner: relation.ident,
+						laws: [
+							{
+								law: reason.law,
+								described: recordedLaw(
+									domainLaw(reason.domain),
+									declared.get(reason.domain) ?? derivedStatement
+								)
+							}
+						]
+					}
+				]
+	})
 
 /** Each column CHECK's object, which its table declares inline, so it carries no statement: after its table. */
 export const addColumnChecks = (b: InstallBuilder, checks: ReadonlyArray<ColumnCheck>): void => {
@@ -111,7 +165,7 @@ export const addColumnChecks = (b: InstallBuilder, checks: ReadonlyArray<ColumnC
 					name: c.named
 				},
 				ddl: [],
-				reasons: [enforcement(c.reason)],
+				reasons: c.reasons,
 				phase: "structure"
 			},
 			[b.table(c.relation)]

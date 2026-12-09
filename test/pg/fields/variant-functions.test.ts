@@ -105,7 +105,7 @@ export const aLibraryLevelsFunctionNamingItsVariantAnswersAlikeUnderEveryApplica
 
 /**
  * A variant's arm field of an exact type is held to its type's scale by the variant's domain, never NaN or an infinity
- * (physical/ddl/variants.ts armCheck, physical/numeric/storage.ts exactPredicate), the one predicate a stored exact
+ * (physical/ddl/variants.ts armCheck, physical/ddl/column-checks.ts valueChecks), the one check a stored exact
  * column's CHECK states: a direct writer's record of Amount's whole arm, an exact integer as QtiValue's integer arm is,
  * holding a fraction, an integer at another scale or NaN is refused (23514), and a declared function's value holding a
  * fraction is refused at the cast the call makes to the domain (lower/conservative/call), where before the domain cast
@@ -152,8 +152,8 @@ export const anExactArmIsHeldToItsScaleByItsVariantsDomain = property.exhaust(fi
 		{
 			file: "packages/engine/src/physical/ddl/variants.ts",
 			original:
-				"\t\t\t\t\texactNumeric.holds(f.field.type)\n\t\t\t\t\t\t? [exactPredicate(valueAttribute(f.attribute), f.field.type)]\n",
-			replacement: "\t\t\t\t\texactNumeric.holds(f.field.type)\n\t\t\t\t\t\t? []\n",
+				"\t\t\t\t\tvalueChecks(f.field.type, cx).map((c) => c.predicate(valueAttribute(f.attribute)))\n",
+			replacement: "\t\t\t\t\t[]\n",
 			why: "The variant's domain holds no exact arm field to its scale, as before: a direct writer's record holding 2.5 is accepted, and amount_of's 2.5 passes the call's cast; the property fails."
 		},
 		{

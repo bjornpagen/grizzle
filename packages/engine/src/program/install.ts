@@ -67,9 +67,9 @@ export const installationOver = (
  * The steps follow the dependency order: the namespace and the refusal function every write statement that can refuse
  * raises through; the isolation default and guard; each roster's names constant and domains and each closed
  * relation's constants (physical/ddl/constants.ts), the structural text domains and the declared domains; the declared
- * functions, their row types and their owner (physical/ddl/functions.ts); the tables with their identities; the tags, keys, CHECKs and references the law model specialized; the shape, width
- * and domain-endpoint CHECKs of every range column (`addRangeStorage`), which every installation carries because a range's
- * storage is never optional; the validation of every closed payload with a nontrivial refinement
+ * functions, their row types and their owner (physical/ddl/functions.ts); the tables with their identities and their column checks (physical/ddl/column-checks.ts), a range's shape, width
+ * and domain-endpoint checks among them, which every installation carries because a range's storage is never optional;
+ * the tags, keys, CHECKs and references the law model specialized; the validation of every closed payload with a nontrivial refinement
  * (`refinedConstantsExtension`), which every installation carries because the compiler relies on a closed fact's
  * membership only once PostgreSQL has validated it; then the caller's extensions; then the law-maintenance and workload
  * indexes, deduplicated against the key indexes; then, in Publish, the worlds: the logins, their roles with their

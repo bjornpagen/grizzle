@@ -78,7 +78,6 @@ import {
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
 import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
-import { addRangeStorage } from "#compiler/physical/range/storage.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
@@ -403,8 +402,8 @@ export const servedPlan = (
 /**
  * The installation of `plan` (servedPlan) over `basis` under `options` and its admitted `settings`
  * (admittedSettings), the last step of an installation's compile (program/install.ts installationOver): its objects
- * built from the plan, those parameters' pattern domains and declared domains among them. The range CHECKs
- * (`addRangeStorage`) and the closed facts' validation (`refinedConstantsExtension`) precede the caller's extensions,
+ * built from the plan, those parameters' pattern domains and declared domains among them. The closed facts'
+ * validation (`refinedConstantsExtension`) precedes the caller's extensions,
  * each once: a caller that lists one extension twice adds nothing twice. Each index it judges refused goes in `keys`;
  * its rules' checks and its index plan are phases reported to `phases` (`judge`, `indexes`).
  */
@@ -447,7 +446,6 @@ export const installationOfPlan = (
 		addClockGuards(b)
 		addImmutableGuards(b)
 		addSeals(b)
-		addRangeStorage(b, plan.ranges)
 
 		const extensionRequests: Array<AskedIndexRequest> = []
 		const programs: Array<ServedProgram> = []

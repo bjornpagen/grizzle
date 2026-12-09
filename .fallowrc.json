@@ -254,9 +254,9 @@
 				// installation (physical/access/catalog.ts) and its roles' world views (world-views.ts), coverage, the one
 				// rule that lands each read of a program compiled under a snapshot on an index the snapshot records
 				// (physical/indexes/coverage.ts landingIn, deploy/snapshot/served.ts snapshotResolver), the index a read
-				// resolves to (physical/indexes/ref.ts), and an exact numeric's storage, which a variant's arm reads
-				// (physical/numeric/storage.ts); the engine that plans and creates the indexes by coverage, and the chains its
-				// indexes share, are the installer's.
+				// resolves to (physical/indexes/ref.ts), and the storage forms and their roster, which a variant's domain reads
+				// as a stored column's CHECK does (physical/*/storage.ts, physical/ddl/column-checks.ts); the engine that plans
+				// and creates the indexes by coverage, and the chains its indexes share, are the installer's.
 				"name": "install",
 				"patterns": [
 					"packages/engine/src/plan/migration.ts",
@@ -266,8 +266,6 @@
 					"packages/engine/src/laws/model/restate.ts",
 					"packages/engine/src/physical/access/{extension,paths}.ts",
 					"packages/engine/src/physical/complete.ts",
-					"packages/engine/src/physical/date/storage.ts",
-					"packages/engine/src/physical/ddl/column-checks.ts",
 					"packages/engine/src/physical/ddl/advance.ts",
 					"packages/engine/src/physical/ddl/rules.ts",
 					"packages/engine/src/physical/ddl/recheck.ts",

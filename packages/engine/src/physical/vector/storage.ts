@@ -2,6 +2,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { vectorFunctions } from "#compiler/lower/conservative/vector/index.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { ValueCheck, ValueCheckContext } from "#compiler/physical/ddl/value-check.ts"
 import { cosineNormMax, cosineNormMin } from "#compiler/scalar/values/fault.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { lit, qualifiedCall, types } from "#compiler/sql/build.ts"
@@ -12,8 +13,8 @@ export const vectorExtension = { name: "vector", version: "0.8.7" } as const
 
 export const isVectorType = (t: ScalarType): boolean => baseOf(t).carrier === "vector"
 
-/** The predicate of the cosine-domain CHECK over the unqualified column `column`, as a row CHECK spells it. */
-const normPredicate = (vectorSchema: string, column: Expr): Expr => ({
+/** The predicate of the cosine-domain check over a vector `value`. */
+const normPredicate = (vectorSchema: string, value: Expr): Expr => ({
 	kind: "between",
 	expr: qualifiedCall(
 		{
@@ -22,14 +23,14 @@ const normPredicate = (vectorSchema: string, column: Expr): Expr => ({
 			name: vectorFunctions.norm,
 			volatility: "IMMUTABLE"
 		},
-		[column]
+		[value]
 	),
 	low: lit.float(cosineNormMin, types.double),
 	high: lit.float(cosineNormMax, types.double),
 	not: false
 })
 
-/** A vector column's norm CHECK, a column CHECK (physical/ddl/column-checks.ts ColumnCheckKind).
+/** A vector's norm check, a storage form (physical/ddl/value-check.ts StorageForm).
  *
  * `vector(N)` is the column `<ext>.vector(N) NOT NULL`, the extension's own type qualified by the schema the
  * installation names (`columnType`), of N dimensions, 1-vectorMaxDimensions, plus the named CHECK of the cosine
@@ -50,15 +51,21 @@ const normPredicate = (vectorSchema: string, column: Expr): Expr => ({
  * so does one whose closed facts alone hold a vector, which their VALUES lists cast to its type. pgvector is not a
  * trusted extension: where the migration identity cannot create it, an administrator creates it first in that schema
  * and the statement finds it present (`vectorProvider`). A schema without vectors gets no extension object at all. */
-export const vectorNorm = Object.freeze({
-	holds: isVectorType,
-	generationProves: false,
-	named: identity.normCheck,
-	predicate: (b: InstallBuilder, column: Expr): Expr =>
-		normPredicate(b.settings.vectorSchema, column),
-	reason: (relation: string, field: string): string =>
-		`the cosine domain of ${relation}.${field}: vector_norm in [${cosineNormMin}, ${cosineNormMax}]`
-})
+export const vectorNorm = (type: ScalarType, cx: ValueCheckContext): ReadonlyArray<ValueCheck> =>
+	isVectorType(type)
+		? [
+				{
+					generationProves: false,
+					named: identity.normCheck,
+					predicate: (value: Expr): Expr => normPredicate(cx.names.vectorSchema, value),
+					reason: {
+						kind: "type",
+						of: (relation: string, field: string): string =>
+							`the cosine domain of ${relation}.${field}: vector_norm in [${cosineNormMin}, ${cosineNormMax}]`
+					}
+				}
+			]
+		: []
 
 /** The extension provider of an installation whose closed or derived relations type a vector, which no stored column's
  * type names: their VALUES lists and views cast to it (InstallBuilder.provider). */

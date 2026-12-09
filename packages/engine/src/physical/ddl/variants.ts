@@ -52,13 +52,13 @@ import {
 	variantAttributeType,
 	variantTagAttribute
 } from "#compiler/ir/physical.ts"
-import { type ArmField, onlyOf, type VariantInfo } from "#compiler/ir/scalar.ts"
+import type { ArmField, VariantInfo } from "#compiler/ir/scalar.ts"
 import { isNegativeZero } from "#compiler/lower/conservative/expr/variant.ts"
-import { subsetPredicate } from "#compiler/physical/closed/storage.ts"
+import { valueChecks } from "#compiler/physical/ddl/column-checks.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
-import { exactNumeric, exactPredicate } from "#compiler/physical/numeric/storage.ts"
+import type { ValueCheckContext } from "#compiler/physical/ddl/value-check.ts"
 import { enforcement } from "#compiler/physical/obligations/graph.ts"
 import type { ColumnDefinition, Expr, ObjectName } from "#compiler/sql/ast.ts"
 import { and, call, cast, eq, lit, types } from "#compiler/sql/build.ts"
@@ -85,14 +85,17 @@ const noneBy = (fn: "num_nulls" | "num_nonnulls", args: ReadonlyArray<Expr>): Re
 
 /**
  * The domain's CHECK over its value: the arm its tag's code names whole, each of its fields present and judged by its
- * own type, each float's zero sign its value's (isNegativeZero), each closed id of a subset among its codes
- * (physical/closed/storage.ts subsetPredicate), which no roster's domain the field is cast to holds, each exact value at
- * its type's scale, never NaN or an infinity (physical/numeric/storage.ts exactPredicate), which the plain numeric the
- * field is cast to does not hold, and every other arm's attributes absent; false at any other code, and at a NULL tag.
- * So a direct writer's value, or a declared function's the call casts to the domain, of an exact integer arm holding
- * 2.5 is refused (23514), as a stored exact column refuses it, where the host could not decode it.
+ * own type, each float's zero sign its value's (isNegativeZero), each held to every check its type's storage forms state
+ * of a stored column of it (physical/ddl/column-checks.ts valueChecks), which the type the field is cast to does not
+ * hold: a closed id of a subset among its codes, an exact value at its type's scale, never NaN or an infinity, a date
+ * among the days a CalendarDate spells, an integer numeric no NaN, a computed numeric within its bound, a range of its
+ * shape, its width and its endpoints' domains; and every other arm's attributes absent; false at any other code, and at
+ * a NULL tag. So a direct writer's value, or a declared function's the call casts to the domain, of an exact integer arm
+ * holding 2.5 or a date arm holding infinity is refused (23514), as a stored column of its type refuses it, where the
+ * host could not decode it.
  */
-const armCheck = (names: PhysicalNames, variant: VariantInfo): Expr => {
+const armCheck = (cx: ValueCheckContext, variant: VariantInfo): Expr => {
+	const { names } = cx
 	const layout = variantAttributes(variant, names.codes)
 	const attributesOf = (f: (typeof layout)[number]["fields"][number]): ReadonlyArray<string> =>
 		f.zero === undefined ? [f.attribute] : [f.attribute, f.zero]
@@ -120,14 +123,7 @@ const armCheck = (names: PhysicalNames, variant: VariantInfo): Expr => {
 							]
 				),
 				...arm.fields.flatMap((f) =>
-					onlyOf(f.field.type) === undefined
-						? []
-						: [subsetPredicate(names.codes, valueAttribute(f.attribute), f.field.type)]
-				),
-				...arm.fields.flatMap((f) =>
-					exactNumeric.holds(f.field.type)
-						? [exactPredicate(valueAttribute(f.attribute), f.field.type)]
-						: []
+					valueChecks(f.field.type, cx).map((c) => c.predicate(valueAttribute(f.attribute)))
 				),
 				...noneBy(
 					"num_nonnulls",
@@ -241,7 +237,7 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 								{
 									kind: "check",
 									name: b.name(identity.domainCheck(domainNamed)),
-									predicate: armCheck(b.names, variant)
+									predicate: armCheck({ names: b.names, model: b.model }, variant)
 								}
 							]
 						}

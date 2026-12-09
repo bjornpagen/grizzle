@@ -257,8 +257,8 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 			},
 			{
 				file: "packages/engine/src/physical/numeric/storage.ts",
-				original: "\t\treturn bound === undefined ? lit.bool(true) : boundPredicate(column, bound)",
-				replacement: "\t\treturn lit.bool(true)",
+				original: "\t\t\t\t\t\t\tand(mapNonEmpty(parts, (part) => part(value)))\n",
+				replacement: "\t\t\t\t\t\t\tlit.bool(true)\n",
 				why: "The column's CHECK holds every numeric, so a direct writer's amount past the bound is stored."
 			}
 		]

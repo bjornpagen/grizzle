@@ -10,12 +10,7 @@ import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/colum
 import { type KeyLedger, Refusal } from "#compiler/core/canonical.ts"
 import type { LockOrder } from "#compiler/core/certificate.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
-import {
-	compareIdentities,
-	type DeclaredName,
-	type Identity,
-	identity
-} from "#compiler/core/identity.ts"
+import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -774,11 +769,6 @@ export class InstallBuilder {
 	/** The domain the installation creates under `name`; none for another type. */
 	typeNamed(name: { readonly schema: string; readonly name: string }): Node<"setup"> | undefined {
 		return this.#types.get(nameKey(name))
-	}
-
-	/** The domain `domain`; none when the installation creates none for it. */
-	domainOf(domain: DeclaredName): Node<"setup"> | undefined {
-		return this.#types.get(nameKey(this.names.domain(domain)))
 	}
 
 	/** Adds the table of the stored relation `relation`, which every object on it is created after (`table`). */
