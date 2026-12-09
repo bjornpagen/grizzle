@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { SearchKey } from "#compiler/check/approximate/index.ts"
 import type { ResolvedRule, ResolvedStage } from "#compiler/check/params.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -61,7 +62,7 @@ export interface CheckServices {
 	 * The approximate searches this check has built, by the identity of their sealed source, score and bound
 	 * (approximate/index.ts): one search per sealed source.
 	 */
-	readonly searches: Map<string, RelNode>
+	readonly searches: Map<SearchKey, RelNode>
 	/** The ScalarType of a descriptor the query carries (a recursive row's fields, say). */
 	readonly fieldType: (desc: FieldDesc, loc: SourceLoc) => ScalarType
 	/**

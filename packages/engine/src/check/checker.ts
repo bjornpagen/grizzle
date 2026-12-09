@@ -1,6 +1,6 @@
 import { emptyAllenMask, parseAllenMask } from "#compiler/allen/mask.ts"
 import { allenExpr } from "#compiler/check/allen.ts"
-import { approximate } from "#compiler/check/approximate/index.ts"
+import { approximate, type SearchKey } from "#compiler/check/approximate/index.ts"
 import { type Carrying, carry } from "#compiler/check/carry.ts"
 import { completeStated } from "#compiler/check/complete.ts"
 import type { CheckedNodeSpec, ScopedServices, StageScope } from "#compiler/check/context.ts"
@@ -61,6 +61,7 @@ import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { allenMaskMax } from "#compiler/core/allen.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import {
 	canonicalEquals,
 	canonicalTextOf,
@@ -266,69 +267,149 @@ interface ParentColumn {
 }
 
 /**
- * A bound value's part of a key (`importedKey`, Checker `#closedCall`), and whether it is closed: a parameter by its
- * name and a constant by its canonical text, closed; an outer value by the node and the column it is read through, not
- * closed, the same rows wherever that node's row is read; and the rows of a query a relation parameter is bound to by
- * that query's own import's key, closed where it is.
+ * A bound value's term in an import's key (ImportTerm): a parameter by its name, a constant by its value and the type
+ * its bind entry states, an outer value by the node and the column it is read through, and the rows of a query a
+ * relation parameter is bound to by that query's own import's term.
  */
-const boundPart = (session: CheckSession, value: BindValue): ImportKey => {
+type BoundTerm =
+	| readonly ["param", string]
+	| readonly ["literal", LiteralDesc, Typing]
+	| readonly ["column", NodeId, string]
+	| readonly ["rows", ImportTerm]
+
+/**
+ * What an import reads: a query, by its identity (check/session.ts ResolvedImports), its place among the objects the
+ * compile's keys name (CheckSession `place`); or a declared function's call, read for its rows or for a field of its
+ * row (Checker `#closedCall`), by the function's name.
+ */
+type Imported =
+	| readonly ["query", number]
+	| readonly ["call", string]
+	| readonly ["callField", string, string]
+
+/**
+ * The term an import's key is the canonical text of (`importKeyOf`): what it reads and each value it is bound to by the
+ * parameter or argument it binds, so a name or a constant is one value of the term and never spells another binding.
+ */
+type ImportTerm = readonly [Imported, ReadonlyArray<readonly [string, BoundTerm]>]
+
+/**
+ * A closed import's key (`importKeyOf`), every value it is bound to a parameter, a constant or closed rows: it reads the
+ * same rows wherever it stands in the compile's queries, whose parameters are one namespace, so the compile holds it
+ * once (check/session.ts CheckSession `closedImports`) and records it on the completed DAG (CheckSession `closed`).
+ * Minted here alone.
+ */
+export type ClosedImportKey = string & { readonly [closedImportKeyBrand]: true }
+declare const closedImportKeyBrand: unique symbol
+const ClosedImportKey = nominal<string, ClosedImportKey>()
+
+/**
+ * A correlated import's key (`importKeyOf`), some value it is bound to an outer value, read through a node of its
+ * check's own: one check holds it (Checker `#regional`), never its compile. Minted here alone.
+ */
+type CorrelatedImportKey = string & { readonly [correlatedImportKeyBrand]: true }
+declare const correlatedImportKeyBrand: unique symbol
+const CorrelatedImportKey = nominal<string, CorrelatedImportKey>()
+
+/**
+ * A call's arguments (Checker `#callArgs`), and each one's term in the call's key (`#closedCall`), by the argument's
+ * name, in its declared order.
+ */
+interface CalledArgs {
+	readonly args: ReadonlyArray<CallArg<LiveRefs>>
+	readonly bound: ReadonlyArray<readonly [string, BoundTerm]>
+}
+
+/** An import's key (`importKeyOf`): a closed one's, among its compile's closed imports, or a correlated one's. */
+type ImportKey =
+	| { readonly kind: "closed"; readonly key: ClosedImportKey }
+	| { readonly kind: "correlated"; readonly key: CorrelatedImportKey }
+
+/**
+ * The key of a check's closed imports among its compile's (check/session.ts CheckSession `closedImports`): the
+ * canonical text of its reading and its clock. Minted here alone (`closedReading`).
+ */
+export type ClosedReading = string & { readonly [closedReadingBrand]: true }
+declare const closedReadingBrand: unique symbol
+const ClosedReading = nominal<string, ClosedReading>()
+
+/** A bound value's term (BoundTerm). */
+const boundTerm = (session: CheckSession, value: BindValue): BoundTerm => {
 	switch (value.kind) {
 		case "param":
-			return { text: `p:${value.cell.name}`, closed: true }
+			return ["param", value.cell.name]
 		case "literal":
-			return { text: `l:${canonicalTextOf([value.value, value.stated])}`, closed: true }
+			return ["literal", value.value, value.stated]
 		case "column":
-			return { text: `c:${value.node}:${value.name}`, closed: false }
-		case "rows": {
-			const key = importedKey(session, value.query, value.values)
-			return { text: `r(${key.text})`, closed: key.closed }
-		}
+			return ["column", value.node, value.name]
+		case "rows":
+			return ["rows", importedTerm(session, value.query, value.values)]
 	}
 }
 
+/** Whether a bound value's term is closed: it reads no outer value, at any depth of the rows it binds. */
+const closedTerm = (term: BoundTerm): boolean => {
+	switch (term[0]) {
+		case "param":
+		case "literal":
+			return true
+		case "column":
+			return false
+		case "rows":
+			return closedBindings(term[1])
+	}
+}
+
+/** Whether every value an import's term binds is closed (`closedTerm`). */
+const closedBindings = ([, bound]: ImportTerm): boolean =>
+	bound.every(([, term]) => closedTerm(term))
+
 /**
- * The key two imports share exactly when they read the same rows (Checker `#imported`): the imported query, by its
- * identity (check/session.ts ResolvedImports), which one resolution of the compile's Descriptions gives every import of
- * it, of one Description object or of several of one identity, in every query it checks (check/session.ts
- * CheckSession), and each bound value (`boundPart`), a parameter by its name, the one parameter of
- * that name its query, or its ChangeSet, whose members' and read-backs' parameters are one namespace, declares, a
- * constant by its canonical text, the rows of a query by that query's import's key, so one guard bound into the
- * imports of several members is one node, and an outer value by the node and the column it is read through: every
- * match of one query at one node's values reads one import, correlated to that node, which the CTE policy computes once
- * at the scope those values come from (lower/optimize/cte-policy rule 3b), where a node built at every match multiplied
- * the query by the import's reads, at every level of a chain of definitions (analysis/theory/navigate.ts sharedImports),
- * and a lookup bound to an attachment's parent row at every read under it (edullm's sittingItem: one session's start,
- * read by every value row of its record, 147K nodes). An import's key is its every bound value's, so every import has
- * one.
+ * The term two imports of a query share exactly when they read the same rows (Checker `#imported`): the imported query,
+ * by its identity (check/session.ts ResolvedImports), which one resolution of the compile's Descriptions gives every
+ * import of it, of one Description object or of several of one identity, in every query it checks (check/session.ts
+ * CheckSession), and each bound value (`boundTerm`), by the parameter it binds, in the order of their names: a
+ * parameter by its name, the one parameter of that name its query, or its ChangeSet, whose members' and read-backs'
+ * parameters are one namespace, declares, a constant by its value, the rows of a query by that query's import's term,
+ * so one guard bound into the imports of several members is one node, and an outer value by the node and the column it
+ * is read through: every match of one query at one node's values reads one import, correlated to that node, which the
+ * CTE policy computes once at the scope those values come from (lower/optimize/cte-policy rule 3b), where a node built
+ * at every match multiplied the query by the import's reads, at every level of a chain of definitions
+ * (analysis/theory/navigate.ts sharedImports), and a lookup bound to an attachment's parent row at every read under it
+ * (edullm's sittingItem: one session's start, read by every value row of its record, 147K nodes).
  */
+const importedTerm = (
+	session: CheckSession,
+	query: ResolvedQuery,
+	values: ReadonlyMap<string, BindValue>
+): ImportTerm => [
+	["query", session.place(query)],
+	[...values]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([param, value]) => [param, boundTerm(session, value)] as const)
+]
+
+/**
+ * The key of the import whose term is `term`: its canonical text, a closed import's where every value it binds is
+ * closed (`closedBindings`), a correlated one's otherwise. Every import has one.
+ */
+const importKeyOf = (term: ImportTerm): ImportKey => {
+	const text = canonicalTextOf(term)
+	return closedBindings(term)
+		? { kind: "closed", key: ClosedImportKey(text) }
+		: { kind: "correlated", key: CorrelatedImportKey(text) }
+}
+
+/** The key of the import of `query` at `values` (`importedTerm`, `importKeyOf`). */
 const importedKey = (
 	session: CheckSession,
 	query: ResolvedQuery,
 	values: ReadonlyMap<string, BindValue>
-): ImportKey => {
-	const parts = [`q${session.place(query)}`]
-	let closed = true
-	for (const [param, value] of [...values].toSorted(([a], [b]) => compareStrings(a, b))) {
-		const part = boundPart(session, value)
-		closed = closed && part.closed
-		parts.push(`${param}=${part.text}`)
-	}
-	return { text: parts.join(" "), closed }
-}
+): ImportKey => importKeyOf(importedTerm(session, query, values))
 
-/** The key of a check's closed imports among the compile's (Checker `#closedImport`): its reading and its clock. */
-const closedReading = (options: CheckOptions): string =>
-	`${options.read} ${canonicalTextOf(options.clock)}`
-
-/**
- * An import's key (`importedKey`): its text, and whether the import is closed, every value it is bound to a parameter,
- * a constant or closed rows, the key the session records on the completed DAG (Checker `root`), or bound to an outer
- * value under region reads, a key of one rule statement's DAG alone.
- */
-interface ImportKey {
-	readonly text: string
-	readonly closed: boolean
-}
+/** The key of a check's closed imports among the compile's (ClosedReading): its reading and its clock. */
+const closedReading = (options: CheckOptions): ClosedReading =>
+	ClosedReading(canonicalTextOf([options.read, options.clock]))
 
 /**
  * The node at the head of `node`'s chain of attachments: `node` itself unless it is an attachment, which the checker
@@ -1173,8 +1254,8 @@ const recordedUse = (cell: ParamCell, use: ParamUse): ParamId => {
  */
 interface ImportJournal {
 	readonly uses: Set<ParamUse>
-	readonly searches: Map<string, RelNode>
-	readonly reads: Map<string, RelNode>
+	readonly searches: Map<SearchKey, RelNode>
+	readonly reads: Map<ClosedImportKey, RelNode>
 }
 
 /**
@@ -1193,9 +1274,9 @@ export interface ClosedImport {
 	readonly unions: ReadonlyArray<readonly [RelNode, UnionArms]>
 	readonly delivered: ReadonlyArray<readonly [RelNode, Heading]>
 	readonly attached: ReadonlyArray<readonly [RelNode, ReadonlySet<string>]>
-	readonly imports: ReadonlyArray<readonly [string, RelNode]>
+	readonly imports: ReadonlyArray<readonly [ClosedImportKey, RelNode]>
 	readonly declared: ReadonlyArray<Declared>
-	readonly searches: ReadonlyArray<readonly [string, RelNode]>
+	readonly searches: ReadonlyArray<readonly [SearchKey, RelNode]>
 	readonly uses: ReadonlyArray<ParamUse>
 }
 
@@ -1251,14 +1332,9 @@ export class Checker {
 	 * every reader of it a reader of that node, where a node built at every import expanded the Description's sharing
 	 * into a tree (a bound query read at many places, a call's rows argument at every read of the call's fields).
 	 */
-	readonly #imported = new Map<string, ClosedImport>()
+	readonly #imported = new Map<ClosedImportKey, ClosedImport>()
 	/** The imports bound to outer values, each built once by its key (`importedKey`), correlated to the values' node. */
-	readonly #regional = new Map<string, RelNode>()
-	/**
-	 * Each import's node by its key (`#imported`, `#regional`), which a call over it reads its argument's key by
-	 * (`#callArgs`): a closed import's closed, a correlated one's correlated to the node its values are read from.
-	 */
-	readonly #importKeys = new Map<RelNode, ImportKey>()
+	readonly #regional = new Map<CorrelatedImportKey, RelNode>()
 	/**
 	 * The admitted patterns the query's compile reads (scalar/regex/patterns.ts), its session's (session.ts
 	 * CheckSession patterns): each parsed, minimized where a proof compares it, and analyzed where a typing computes
@@ -1275,11 +1351,14 @@ export class Checker {
 	/** The labels reserved and not yet defined: the regions of the rules being checked, the recursions being checked. */
 	readonly #reserved = new Set<NodeId>()
 	/** The approximate searches built, by the identity of their sealed source, score and bound (approximate/). */
-	readonly #searches = new Map<string, RelNode>()
+	readonly #searches = new Map<SearchKey, RelNode>()
 	/** The query's own parameters (check/params.ts resolveQuery), on whose cells an adopted import's uses are made again. */
 	readonly #params: ParamTable
-	/** The key of this check's closed imports among the compile's (`#closedImport`): its reading and its clock. */
-	readonly #reading: string
+	/**
+	 * The closed imports the checks of the compile built over this check's schema under its reading and clock
+	 * (check/session.ts CheckSession `closedImports`), which it reads and adds to (`#closedImport`).
+	 */
+	readonly #compiled: Map<ClosedImportKey, ClosedImport>
 	/**
 	 * The journal of each closed import this check is checking (`#checkedImport`), innermost last: what its own check makes
 	 * (`useParam`) and every record of a closed import it reads, however it obtains it (`#journal`), so its record is
@@ -1297,7 +1376,7 @@ export class Checker {
 		this.patterns = options.session.patterns
 		this.b = new DagBuilder(options.session.ids)
 		this.#params = params
-		this.#reading = closedReading(options)
+		this.#compiled = options.session.closedImports(schema, closedReading(options))
 	}
 
 	/**
@@ -2607,7 +2686,7 @@ export class Checker {
 			)
 		return fn.desc.volatility === "volatile"
 			? build(called.args)
-			: this.#closedCall(`rows ${fn.name}`, called, build)
+			: this.#closedCall(["call", fn.name], called, build)
 	}
 
 	/**
@@ -2647,7 +2726,7 @@ export class Checker {
 			)
 		}
 		return this.#closedCall(
-			`field ${fn.name}.${src.field}`,
+			["callField", fn.name, src.field],
 			this.#callArgs(fn, src.args, loc, bind),
 			(args) =>
 				this.node(
@@ -2689,10 +2768,10 @@ export class Checker {
 		given: Extract<ResolvedSource, { readonly kind: "call" }>["args"],
 		loc: SourceLoc,
 		bind: Binder
-	): { readonly args: ReadonlyArray<CallArg<LiveRefs>>; readonly key: ImportKey | undefined } {
+	): CalledArgs {
 		this.#callArguments(fn, Object.keys(given), loc)
-		/** Each argument's part of the call's key (`#closedCall`), none for rows no import of this check delivers. */
-		const parts: Array<ImportKey | undefined> = []
+		/** Each argument's term in the call's key (`#closedCall`), by the argument's name, in its declared order. */
+		const bound: Array<readonly [string, BoundTerm]> = []
 		const args = fn.desc.args.map((declared): CallArg<LiveRefs> => {
 			const at = childLoc(childLoc(loc, "args"), declared.name)
 			const arg = defined(given[declared.name], "an argument #callArguments found")
@@ -2706,8 +2785,7 @@ export class Checker {
 				}
 				const type = this.fieldType(declared.type.type, at)
 				const value = bind(arg, declared.name, at)
-				const part = boundPart(this.options.session, value)
-				parts.push({ text: `${declared.name}=${part.text}`, closed: part.closed })
+				bound.push([declared.name, boundTerm(this.options.session, value)])
 				return {
 					kind: "value",
 					name: declared.name,
@@ -2727,13 +2805,10 @@ export class Checker {
 					`an argument a query passes, a value or rows of values alone; ${fn.name} takes ${functionTypeLabel(declared.type)} at ${declared.name}, of a heading a query builds no rows of, which another function's body passes`
 				)
 			}
-			const rows = this.#importSource(arg, at, bind)
-			const imported = this.#importKeys.get(rows)
-			parts.push(
-				imported === undefined
-					? undefined
-					: { text: `${declared.name}=r(${imported.text})`, closed: imported.closed }
-			)
+			const values = this.boundValues(arg, at, bind)
+			const term = importedTerm(this.options.session, arg.query, values)
+			const rows = this.#keyed(importKeyOf(term), () => this.#importAt(arg, values, at))
+			bound.push([declared.name, ["rows", term]])
 			const columns = mapNonEmpty(heading, (f) => {
 				const type = this.fieldType(f.type, childLoc(at, f.name))
 				const delivered = columnOf(rows.heading, f.name)
@@ -2748,37 +2823,21 @@ export class Checker {
 			})
 			return { kind: "rows", name: declared.name, rows, columns }
 		})
-		const keyed = parts.flatMap((p) => (p === undefined ? [] : [p]))
-		return {
-			args,
-			key:
-				keyed.length === parts.length
-					? { text: keyed.map((p) => p.text).join(" "), closed: keyed.every((p) => p.closed) }
-					: undefined
-		}
+		return { args, bound }
 	}
 
 	/**
 	 * A call of a declared function as one node of the query (`#imported`, `#regional`): `build` builds it at `args`,
 	 * once for every read of one function at arguments of one key, a read of one field of it or of its rows: at closed
 	 * arguments as a closed import is (`#closedImport`), at outer values as a correlated import is, once in this check
-	 * (`#correlatedImport`); at once where a rows argument is no import's.
+	 * (`#correlatedImport`).
 	 */
 	#closedCall(
-		read: string,
-		called: {
-			readonly args: ReadonlyArray<CallArg<LiveRefs>>
-			readonly key: ImportKey | undefined
-		},
+		read: Imported,
+		called: CalledArgs,
 		build: (args: ReadonlyArray<CallArg<LiveRefs>>) => RelNode
 	): RelNode {
-		if (called.key === undefined) {
-			return build(called.args)
-		}
-		const key = { text: `${read} ${called.key.text}`, closed: called.key.closed }
-		return key.closed
-			? this.#closedImport(key.text, () => build(called.args))
-			: this.#correlatedImport(key, () => build(called.args))
+		return this.#keyed(importKeyOf([read, called.bound]), () => build(called.args))
 	}
 
 	/**
@@ -3150,8 +3209,7 @@ export class Checker {
 	}
 
 	#importSource(src: ResolvedImport, loc: SourceLoc, bind: Binder): RelNode {
-		const values = this.boundValues(src, loc, bind)
-		return this.#keyedImport(src, values, loc, importedKey(this.options.session, src.query, values))
+		return this.#keyedImport(src, this.boundValues(src, loc, bind), loc)
 	}
 
 	/** The values an import's bind map binds its parameters to. */
@@ -3167,19 +3225,29 @@ export class Checker {
 		return values
 	}
 
-	/**
-	 * The import of `src` at `values`: one node for every import at one key, a closed one's among the closed imports
-	 * (`#imported`), one bound to an outer value among the correlated ones (`#regional`), this check's alone.
-	 */
+	/** The import of `src` at `values`, one node for every import at its key (`importedKey`, `#keyed`). */
 	#keyedImport(
 		src: Pick<Extract<ResolvedSource, { readonly kind: "query" | "step" }>, "query">,
 		values: ReadonlyMap<string, BindValue>,
-		loc: SourceLoc,
-		key: ImportKey
+		loc: SourceLoc
 	): RelNode {
-		return key.closed
-			? this.#closedImport(key.text, () => this.#importAt(src, values, loc))
-			: this.#correlatedImport(key, () => this.#importAt(src, values, loc))
+		return this.#keyed(importedKey(this.options.session, src.query, values), () =>
+			this.#importAt(src, values, loc)
+		)
+	}
+
+	/**
+	 * The import of `key`, `build`'s at its first read: one node for every import at one key, a closed one's among the
+	 * closed imports (`#closedImport`), one bound to an outer value among the correlated ones (`#correlatedImport`), this
+	 * check's alone.
+	 */
+	#keyed(key: ImportKey, build: () => RelNode): RelNode {
+		switch (key.kind) {
+			case "closed":
+				return this.#closedImport(key.key, build)
+			case "correlated":
+				return this.#correlatedImport(key.key, build)
+		}
 	}
 
 	/**
@@ -3194,17 +3262,10 @@ export class Checker {
 		desc: ResolvedQuery,
 		loc: SourceLoc
 	): RelNode {
-		const values = new Map<string, BindValue>()
-		const key = importedKey(options.session, desc, values)
-		const known = options.session.closedImports(schema).get(`${closedReading(options)} ${key.text}`)
-		return (
-			known?.node ??
-			new Checker(schema, options, new ParamTable([])).#keyedImport(
-				{ query: desc },
-				values,
-				loc,
-				key
-			)
+		return new Checker(schema, options, new ParamTable([])).#keyedImport(
+			{ query: desc },
+			new Map(),
+			loc
 		)
 	}
 
@@ -3213,14 +3274,13 @@ export class Checker {
 	 * in this check (`#regional`), correlated to the node its values are read from, whose rows it reads wherever that
 	 * node's row is read; `build`'s at its first read.
 	 */
-	#correlatedImport(key: ImportKey, build: () => RelNode): RelNode {
-		const known = this.#regional.get(key.text)
+	#correlatedImport(key: CorrelatedImportKey, build: () => RelNode): RelNode {
+		const known = this.#regional.get(key)
 		if (known !== undefined) {
 			return known
 		}
 		const node = build()
-		this.#regional.set(key.text, node)
-		this.#importKeys.set(node, key)
+		this.#regional.set(key, node)
 		return node
 	}
 
@@ -3232,22 +3292,20 @@ export class Checker {
 	 * So no read yields the node without its record, and a record holds its import's whole reading whatever the check
 	 * that made it read before it.
 	 */
-	#closedImport(key: string, build: () => RelNode): RelNode {
+	#closedImport(key: ClosedImportKey, build: () => RelNode): RelNode {
 		const imported = this.#importRecord(key, build)
 		this.#journal(key, imported)
 		return imported.node
 	}
 
 	/** The record of the closed import of `key` (`#closedImport`), this check's own from its first read on. */
-	#importRecord(key: string, build: () => RelNode): ClosedImport {
+	#importRecord(key: ClosedImportKey, build: () => RelNode): ClosedImport {
 		const known = this.#imported.get(key)
 		if (known !== undefined) {
 			return known
 		}
-		const compiled = this.options.session.closedImports(this.schema)
-		const at = `${this.#reading} ${key}`
-		const prior = compiled.get(at)
-		const imported = prior ?? this.#checkedImport(build, at, compiled)
+		const prior = this.#compiled.get(key)
+		const imported = prior ?? this.#checkedImport(build, key)
 		if (prior !== undefined) {
 			this.#adopt(prior)
 		}
@@ -3260,7 +3318,7 @@ export class Checker {
 	 * the read itself after every closed import the record read, its declarations, its searches and its uses of the
 	 * reader's parameters, so the enclosing import's record holds them whether this read checked, adopted or found it.
 	 */
-	#journal(key: string, imported: ClosedImport): void {
+	#journal(key: ClosedImportKey, imported: ClosedImport): void {
 		this.#declarations.entered(imported.declared)
 		const journal = this.#journals.at(-1)
 		if (journal === undefined) {
@@ -3283,9 +3341,8 @@ export class Checker {
 	 * `closed`): a write's DAG merges it by that key (write/frontend/dag.ts QueryMerger), and every analysis of the compile
 	 * shares its annotations by it (CheckSession `analyses`).
 	 */
-	#readImport(key: string, imported: ClosedImport): void {
+	#readImport(key: ClosedImportKey, imported: ClosedImport): void {
 		this.#imported.set(key, imported)
-		this.#importKeys.set(imported.node, { text: key, closed: true })
 		this.#importRoots.add(imported.node)
 		this.options.session.closed(imported.node, key)
 	}
@@ -3294,17 +3351,13 @@ export class Checker {
 	 * A closed import checked: `build`'s node, its own stated orders and merges, which `build` stated in this check and
 	 * which no node outside it reads, taken from this check's and completed over the import's DAG alone (complete.ts),
 	 * and what its check recorded (ClosedImport), each node's facts carried over to the node the completion stands in its
-	 * place (`#adoptNodes`). The compile's other checks read it at `at` in `compiled` unless it holds a node of this
+	 * place (`#adoptNodes`). The compile's other checks read it at `key` (`#compiled`) unless it holds a node of this
 	 * check's own (CheckedImport `shared`).
 	 */
-	#checkedImport(
-		build: () => RelNode,
-		at: string,
-		compiled: Map<string, ClosedImport>
-	): ClosedImport {
+	#checkedImport(build: () => RelNode, key: ClosedImportKey): ClosedImport {
 		const checked = this.#importChecked(build)
 		if (checked.shared) {
-			compiled.set(at, checked.imported)
+			this.#compiled.set(key, checked.imported)
 		} else {
 			this.#private.add(checked.imported.node)
 		}
@@ -3474,7 +3527,7 @@ export class Checker {
 				continue
 			}
 			const nested = defined(
-				this.options.session.closedImports(this.schema).get(`${this.#reading} ${key}`),
+				this.#compiled.get(key),
 				"every closed import a shared record read is shared under its reading"
 			)
 			this.#readImport(key, nested)
@@ -3572,12 +3625,7 @@ export class Checker {
 		bound: Extract<BindValue, { readonly kind: "rows" }>,
 		loc: SourceLoc
 	): RelNode {
-		const rows = this.#keyedImport(
-			bound,
-			bound.values,
-			loc,
-			importedKey(this.options.session, bound.query, bound.values)
-		)
+		const rows = this.#keyedImport(bound, bound.values, loc)
 		this.#deliversHeading(name, heading, rows.heading, loc)
 		return this.#widenArm(
 			rows,

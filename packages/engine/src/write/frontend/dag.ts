@@ -1,5 +1,6 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { ClosedImportKey } from "#compiler/check/checker.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { allocatedKinds, ExprId, NodeId, type ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -71,7 +72,7 @@ export class QueryMerger {
 	 * write DAG holds one node for them, analyzed and lowered once, where each query's copy multiplied the DAG by its
 	 * readers.
 	 */
-	readonly #imports = new Map<string, RelNode>()
+	readonly #imports = new Map<ClosedImportKey, RelNode>()
 
 	constructor(session: CheckSession) {
 		this.#session = session

@@ -6,12 +6,21 @@ import {
 	traceApproximate
 } from "#compiler/check/approximate/trace.ts"
 import type { ApproximatePlugin, ApproximateStage, CheckServices } from "#compiler/check/context.ts"
-import { refuse, unwrap } from "#compiler/core/canonical.ts"
+import { nominal } from "#compiler/core/brand.ts"
+import { canonicalTextOf, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { dagDigest } from "#compiler/ir/dag.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
+
+/**
+ * An approximate search's identity among its check's (check/context.ts CheckServices `searches`): the canonical text of
+ * its sealed source's digest, its score and its bound. Minted here alone (`approximate`).
+ */
+export type SearchKey = string & { readonly [searchKeyBrand]: true }
+declare const searchKeyBrand: unique symbol
+const SearchKey = nominal<string, SearchKey>()
 
 /**
  * approximateNearest: the eligibility check and the sealed node. Approximate retrieval is explicit and still
@@ -100,7 +109,15 @@ export const approximate: ApproximatePlugin = {
 		 * Two HNSW scans of one statement could see different graphs under concurrent inserts, so two
 		 * evaluations of one search are not interchangeable with one.
 		 */
-		const identity = `${unwrap(dagDigest(cx.builder.build([input]), "approximate source", new DagTemplates("derivation")))}\u0000${stage.by}\u0000${stage.take}`
+		const identity = SearchKey(
+			canonicalTextOf([
+				unwrap(
+					dagDigest(cx.builder.build([input]), "approximate source", new DagTemplates("derivation"))
+				),
+				stage.by,
+				stage.take
+			])
+		)
 		const shared = cx.searches.get(identity)
 		if (shared !== undefined) {
 			return shared

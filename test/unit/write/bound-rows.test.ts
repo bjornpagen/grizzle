@@ -56,8 +56,8 @@ export const aGuardOfALevelAboveReadByEveryMemberOfAWriteIsOneNodeOfItsDag = pro
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\t\tconst key = importedKey(session, value.query, value.values)\n",
-				replacement: "\t\t\tconst key = { text: String(Math.random()), closed: false }\n",
+				original: '\t\t\treturn ["rows", importedTerm(session, value.query, value.values)]\n',
+				replacement: '\t\t\treturn ["rows", [["query", Math.random()], []]]\n',
 				why: "An import bound to a query's rows has no key, so each member that reads the guard builds its own: the DAG scans Stage and Visit once for each member."
 			}
 		]

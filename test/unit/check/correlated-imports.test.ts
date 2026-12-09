@@ -74,8 +74,8 @@ export const everyReadOfOneCallAtOneParentsValuesReadsOneCall = property.exhaust
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\t\t: this.#correlatedImport(key, () => this.#importAt(src, values, loc))\n",
-				replacement: "\t\t\t: this.#importAt(src, values, loc)\n",
+				original: "\t\t\t\treturn this.#correlatedImport(key.key, build)\n",
+				replacement: "\t\t\t\treturn build()\n",
 				why: "An import bound to an outer value is built at each read, as it was: each field read builds the call's bound arguments again, so it adds more nodes where more arguments are bound, the description's sharing a tree."
 			}
 		]

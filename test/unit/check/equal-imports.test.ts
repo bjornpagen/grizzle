@@ -155,20 +155,20 @@ export const theInternedProgramReadsTheRowsOfItsImportsBuiltApart = property.exp
 	kills: [
 		{
 			file: "packages/engine/src/check/checker.ts",
-			original: `\t\t\treturn { text: \`c:\${value.node}:\${value.name}\`, closed: false }\n`,
-			replacement: `\t\t\treturn { text: \`c:\${value.node}\`, closed: false }\n`,
+			original: '\t\t\treturn ["column", value.node, value.name]\n',
+			replacement: '\t\t\treturn ["column", value.node]\n',
 			why: "An outer value keyed by its node alone merges the imports of one identity bound to two columns of one region: an argument's stages at a pair's b read as another's at its a."
 		},
 		{
 			file: "packages/engine/src/check/checker.ts",
-			original: `\t\t\treturn { text: \`c:\${value.node}:\${value.name}\`, closed: false }\n`,
-			replacement: '\t\t\treturn { text: "c:", closed: false }\n',
+			original: '\t\t\treturn ["column", value.node, value.name]\n',
+			replacement: '\t\t\treturn ["column"]\n',
 			why: "A value bound to a column, an outer value or a channel a step or a probe binds to the unit's column (ir/desc.ts Channel), leaves the key: the imports of one identity bound to two columns are one node, an argument's stages at a pair's b read as another's at its a."
 		},
 		{
 			file: "packages/engine/src/check/checker.ts",
-			original: `\t\t\treturn { text: \`p:\${value.cell.name}\`, closed: true }\n`,
-			replacement: '\t\t\treturn { text: "p:", closed: true }\n',
+			original: '\t\t\treturn ["param", value.cell.name]\n',
+			replacement: '\t\t\treturn ["param"]\n',
 			why: "A parameter keyed without its name merges the imports of one identity bound to two parameters: an argument's stages at q read as another's at p."
 		}
 	]

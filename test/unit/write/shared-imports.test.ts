@@ -86,9 +86,8 @@ const scansOf = (nodes: ReadonlyArray<RelNode>, relation: string): number =>
 const kills = Object.freeze([
 	{
 		file: "packages/engine/src/check/checker.ts",
-		original:
-			"\t\treturn this.#keyedImport(src, values, loc, importedKey(this.options.session, src.query, values))\n",
-		replacement: "\t\treturn this.#importAt(src, values, loc)\n",
+		original: "\t\treturn this.#keyedImport(src, this.boundValues(src, loc, bind), loc)\n",
+		replacement: "\t\treturn this.#importAt(src, this.boundValues(src, loc, bind), loc)\n",
 		why: "Every import is built where it stands, so each member's eight arguments read eight scans of Item, and each level of the chain two of the level below: the DAG is a tree of the Description's sharing, and the scans are many."
 	},
 	{
@@ -99,8 +98,9 @@ const kills = Object.freeze([
 	},
 	{
 		file: "packages/engine/src/check/checker.ts",
-		original: "\t\tif (called.key === undefined) {\n",
-		replacement: "\t\tif (true) {\n",
+		original:
+			"\t\treturn this.#keyed(importKeyOf([read, called.bound]), () => build(called.args))\n",
+		replacement: "\t\treturn build(called.args)\n",
 		why: "Every read of a field of a closed call is a call of its own, so the members reading one field read as many call nodes as they are."
 	},
 	{
@@ -216,7 +216,7 @@ export const theChecksOfOneCompileCheckEachClosedImportOnceHoweverManyMembersRea
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\tconst prior = compiled.get(at)\n",
+				original: "\t\tconst prior = this.#compiled.get(key)\n",
 				replacement: "\t\tconst prior = undefined\n",
 				why: "No check reads an import another check of the compile built, so every member checks the call's eight arguments again and the checks grow with the members."
 			}

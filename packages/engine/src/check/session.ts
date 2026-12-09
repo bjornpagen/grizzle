@@ -1,5 +1,10 @@
 import type { Carrying, CarryingMemo } from "#compiler/check/carry.ts"
-import type { ClosedImport, QueryRead } from "#compiler/check/checker.ts"
+import type {
+	ClosedImport,
+	ClosedImportKey,
+	ClosedReading,
+	QueryRead
+} from "#compiler/check/checker.ts"
 import type { Resolved, ResolvedQuery } from "#compiler/check/params.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
@@ -148,8 +153,11 @@ export class CheckSession {
 	readonly bound = new Map<string, Heading>()
 	readonly #places = new WeakMap<object, number>()
 	#placed = 0
-	readonly #closed = new WeakMap<RelNode, string>()
-	readonly #imports = new WeakMap<SchemaReading, Map<string, ClosedImport>>()
+	readonly #closed = new WeakMap<RelNode, ClosedImportKey>()
+	readonly #imports = new WeakMap<
+		SchemaReading,
+		Map<ClosedReading, Map<ClosedImportKey, ClosedImport>>
+	>()
 	/** The analyses of the closed imports the checks built (`closed`), each read by every completion that reads it. */
 	readonly analyses = new SharedAnalyses(
 		checkerEvidence,
@@ -157,17 +165,13 @@ export class CheckSession {
 	)
 
 	/**
-	 * The closed imports the checks of the compile built over `schema`, by their reading and key (Checker
-	 * `#closedImport`): one table for each schema, a ChangeSet's base and its role's world apart.
+	 * The closed imports the checks of the compile built over `schema` under `reading`, by their keys (Checker
+	 * `#closedImport`): one table for each schema, a ChangeSet's base and its role's world apart, and each reading.
 	 */
-	closedImports(schema: SchemaReading): Map<string, ClosedImport> {
-		const known = this.#imports.get(schema)
-		if (known !== undefined) {
-			return known
-		}
-		const imports = new Map<string, ClosedImport>()
-		this.#imports.set(schema, imports)
-		return imports
+	closedImports(schema: SchemaReading, reading: ClosedReading): Map<ClosedImportKey, ClosedImport> {
+		return this.#imports
+			.getOrInsertComputed(schema, () => new Map())
+			.getOrInsertComputed(reading, () => new Map())
 	}
 
 	readonly #carried = new WeakMap<ResolvedQuery, Map<string, Carrying>>()
@@ -203,12 +207,12 @@ export class CheckSession {
 	}
 
 	/** Records `node`, a node of a checked query's DAG, as the closed import of `key`. */
-	closed(node: RelNode, key: string): void {
+	closed(node: RelNode, key: ClosedImportKey): void {
 		this.#closed.set(node, key)
 	}
 
 	/** The key `node` was built under as a closed import, none for any other node. */
-	closedKey(node: RelNode): string | undefined {
+	closedKey(node: RelNode): ClosedImportKey | undefined {
 		return this.#closed.get(node)
 	}
 
