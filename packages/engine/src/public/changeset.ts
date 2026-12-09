@@ -4,7 +4,7 @@ import { changeSets } from "#compiler/write/changeset/value.ts"
 
 /**
  * Public barrel: ChangeSet, Delta, the rows a caller writes (Addition, AdditionIn), outcomes, witnesses, the laws an
- * outcome names, what an insertion preview reads and gives (InsertAllRowsOf, InsertPreview, PreviewRows and the
+ * outcome names, what an insertion preview reads and gives (InsertAllRowsOf, InsertPreview, PreviewRows, PreviewRow and the
  * PreviewRefusal arms), and what a facts decoder gives (FactsDecoder, FactsRefused and RowPlace), whose functions,
  * insertPreview and factsDecoder, are the shell's (packages/grizzle/src/adapter/public/host.ts).
  * packages/grizzle/src/index.ts re-exports it.
@@ -56,6 +56,7 @@ export type { FactsDecoder, FactsRefused, RowPlace } from "#compiler/types/chang
 export type {
 	InsertPreview,
 	PreviewRefusal,
+	PreviewRow,
 	PreviewRows
 } from "#compiler/types/changeset/preview.ts"
 

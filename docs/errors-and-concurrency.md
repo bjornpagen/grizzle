@@ -302,8 +302,10 @@ that writes the same families. So a call's compile is the insert of what it prev
 Each call is the write's own binding of its rows, the one every application of it runs before any SQL, so every count,
 index, interval, fold end and copy the write draws, a fresh counted group's whole among them, is the preview's. It is a
 `Result` of `PreviewRows<S>`: every writable relation by name, an empty array where the write stores none of it, each
-row every field the relation stores but those PostgreSQL generates, each its codec's host value, a closed id its handle,
-so `rowEvaluator(schema)` admits and evaluates a row as it is, its generated fields and its checks in one place. A
+row (`PreviewRow`) every field the relation stores but those PostgreSQL generates and those its insert stamps, a
+clock's instant and a place, which no preview knows, each its codec's host value, a closed id its handle, so
+`rowEvaluator(schema)` admits and evaluates a row as it is where its relation has neither, its generated fields and
+its checks in one place, and a row with a clock or a place once its caller states them; the types refuse one without. A
 relation's rows are a set, each once, in no order that means anything. Or it is the refusal the write meets before any
 SQL, a tagged value, never thrown:
 

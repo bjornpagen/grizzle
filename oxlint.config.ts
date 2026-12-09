@@ -51,6 +51,7 @@ const DICTIONARY_MINTS = [
 	"test/types/changeset/entry-owner-append.dictionary.ts",
 	"test/types/changeset/insert-all-computed.dictionary.ts",
 	"test/types/changeset/instants.dictionary.ts",
+	"test/types/changeset/preview-rows.dictionary.ts",
 	"test/types/schema/stored-kinds.dictionary.ts",
 	"test/types/schema/scoped-entries.dictionary.ts",
 	"test/types/schema/empty-level.dictionary.ts",

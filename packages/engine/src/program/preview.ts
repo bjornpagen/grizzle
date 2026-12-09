@@ -245,7 +245,8 @@ const storedValue = (
 /**
  * The one site of the fact "the rows a preview built are PreviewRows<S>": its keys are S's writable relations, which
  * writableNamesOf read off the schema at run time, and each row holds its relation's stored fields but the generated
- * ones, which the written relation's fields named, each the codec's host value its binding admitted or drew, a
+ * ones and those its insert stamps, a clock's instant and a place (PreviewRow), which the written relation's fields
+ * named (`previewWriting`), each the codec's host value its binding admitted or drew, a
  * correlation of S's type with the compiled write that no TypeScript type ties. Its keys are read against the names.
  */
 const isPreviewRowsOf = <S extends AnySchema>(
