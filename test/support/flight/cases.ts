@@ -144,7 +144,7 @@ const smallStatements: Gen<ReadonlyArray<Unlabelled>> = array(
 /**
  * Every case with one statement alone in front of a transaction or none, and at most one statement in the
  * transaction, of every kind but `stuck`, in every frame, its prologue answering every way, BEGIN answered or refused,
- * COMMIT answered or its connection lost: a bounded generator an exhaustive check enumerates whole. A stuck statement
+ * its end answered, its connection lost before COMMIT, or refused: a bounded generator an exhaustive check enumerates whole. A stuck statement
  * drains only once an interruption destroys its connection, which the drawn cases reach.
  */
 export const smallCases: Gen<FlightCase> = (source) => ({
@@ -167,12 +167,12 @@ export const smallCases: Gen<FlightCase> = (source) => ({
 		])
 	),
 	begin: source.draw(element(["answered", "refused"] as const)),
-	commit: source.draw(element(["answered", "lost"] as const))
+	end: source.draw(element(["answered", "lost", "refused"] as const))
 })
 
 /**
  * What a drawn case may hold: the ways its statements fail, the simplest first, and whether BEGIN may be refused and
- * COMMIT's connection lost.
+ * the end lost or refused.
  */
 export interface CaseSpace {
 	readonly failures: Arr.NonEmptyReadonlyArray<StatementKind>
@@ -197,12 +197,16 @@ const beginOf = (space: CaseSpace): Gen<FlightCase["begin"]> =>
 			])
 		: constant("answered")
 
-/** What COMMIT answers: always answered, or, with server faults, its connection lost one case in five. */
-const commitOf = (space: CaseSpace): Gen<FlightCase["commit"]> =>
+/**
+ * What the transaction's end answers: always answered, or, with server faults, its connection lost before COMMIT or the
+ * end refused, one case in five each.
+ */
+const endOf = (space: CaseSpace): Gen<FlightCase["end"]> =>
 	space.serverFaults
-		? weighted<FlightCase["commit"]>([
-				[4, constant("answered")],
-				[1, constant("lost")]
+		? weighted<FlightCase["end"]>([
+				[3, constant("answered")],
+				[1, constant("lost")],
+				[1, constant("refused")]
 			])
 		: constant("answered")
 
@@ -238,5 +242,5 @@ export const caseGen =
 						statements("a", { min: 1, max: 2 }),
 						statements("s", { min: 0, max: 4 })
 					)
-		return { call, begin: source.draw(beginOf(space)), commit: source.draw(commitOf(space)) }
+		return { call, begin: source.draw(beginOf(space)), end: source.draw(endOf(space)) }
 	}

@@ -593,9 +593,7 @@ const probeSession = (session: Session): ProbeSession => ({
 					} else if (answer?._tag === "refused") {
 						resume(Effect.fail(answer.error))
 					} else {
-						resume(
-							Effect.fail(new ConnectionLost({ operation: "query", ended: { by: "transport" } }))
-						)
+						resume(Effect.fail(new ConnectionLost({ ended: { by: "transport" } })))
 					}
 				},
 				() => undefined

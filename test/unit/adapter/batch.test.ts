@@ -149,6 +149,19 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: "\t\t\treturn new BeginRefused({ failure: answer.error })",
+				replacement:
+					'\t\t\treturn new ConnectionLost({ ended: { by: "server", error: answer.error } })',
+				why: "A refused BEGIN is housed as a connection the server ended, its refusal read as a loss: the model's BeginRefused is answered ConnectionLost; the drawn flights' property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: "\t\t\treturn new RollbackRefused({ failure: answer.error })",
+				replacement: "\t\t\treturn new DriverFailure()",
+				why: "A refused ROLLBACK is housed as the driver's failure, the server's report dropped: the model's RollbackRefused is answered DriverFailure; the drawn flights' property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
 					'\t\t\tonSession(session, () => sendPlan(session, [], principal, [], transaction, "closing"))',
 				replacement: '\t\t\tsendPlan(session, [], principal, [], transaction, "closing")',

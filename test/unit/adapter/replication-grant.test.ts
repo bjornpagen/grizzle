@@ -72,7 +72,7 @@ export const aFailedGrantOfTheDecodersReplicationRightCarriesItsFailure = proper
 			{
 				file: "packages/grizzle/src/adapter/migrate/live.ts",
 				original: "\t\treturn yield* unreplicated(refused.value.failure)\n",
-				replacement: '\t\treturn yield* unreplicated(new DriverFailure({ operation: "query" }))\n',
+				replacement: "\t\treturn yield* unreplicated(new DriverFailure())\n",
 				why: "The block's refusal is read without its failure, as live.ts did, so the server's report is lost; the property fails."
 			}
 		]

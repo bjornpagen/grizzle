@@ -251,7 +251,7 @@ const refused = new ServerError({
 })
 
 /** A connection the transport lost under a query. */
-const lost = new ConnectionLost({ operation: "query", ended: { by: "transport" } })
+const lost = new ConnectionLost({ ended: { by: "transport" } })
 
 const readRefused = "the server refused a read"
 const connectionLost = "the connection was lost"

@@ -289,7 +289,8 @@ const plannedAt = (kind: StatementKind, i: number): Planned => {
 
 /**
  * A framed call of a frame `frame` draws, its prologue `prologue`'s, up to two statements that answer their rows and
- * then the statements `last` draws, BEGIN answered or refused as `begin` says and COMMIT answered or lost as `commit`.
+ * then the statements `last` draws, BEGIN answered or refused as `begin` says and its end answered, lost or refused as
+ * `end` says.
  */
 const framedCase =
 	(
@@ -297,7 +298,7 @@ const framedCase =
 		prologue: PrologueAnswer,
 		last: ReadonlyArray<StatementKind>,
 		begin: FlightCase["begin"],
-		commit: FlightCase["commit"]
+		end: FlightCase["end"]
 	): Gen<FlightCase> =>
 	(source) => {
 		const rows = source.draw(int(last.length === 0 ? 1 : 0, 2))
@@ -313,7 +314,7 @@ const framedCase =
 				statements: Arr.map(kinds, plannedAt)
 			},
 			begin,
-			commit
+			end
 		}
 	}
 

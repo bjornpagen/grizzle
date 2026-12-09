@@ -62,6 +62,8 @@ interface Script {
 	 * because the connection is lost before it runs, or none (it commits).
 	 */
 	readonly commit: () => ServerError | "lose" | undefined
+	/** What ROLLBACK answers: a refusal, after which no transaction runs, or none (it rolls back). */
+	readonly rollback: () => ServerError | undefined
 }
 
 /** How the session hands its answers to the client. */
@@ -78,7 +80,8 @@ interface ScriptedOptions {
 export const answeringScript: Script = {
 	statement: (query) => rows([[sentSql(query)]]),
 	begin: () => undefined,
-	commit: () => undefined
+	commit: () => undefined,
+	rollback: () => undefined
 }
 
 /** Answers handed over as they arrive. */
@@ -307,7 +310,10 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		tx = "idle"
 		doomed = false
 		pending = []
-		return { _tag: "answer", answer: completed("ROLLBACK") }
+		const refusedRollback = script.rollback()
+		return refusedRollback === undefined
+			? { _tag: "answer", answer: completed("ROLLBACK") }
+			: { _tag: "answer", answer: refusal(refusedRollback) }
 	}
 
 	const statement = (query: BatchStatement): Made => {

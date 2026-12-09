@@ -99,7 +99,7 @@ export const situations: Arr.NonEmptyReadonlyArray<ScriptedFeature> = [
 const writeFlight = (statements: ReadonlyArray<Planned>): FlightCase => ({
 	call: { kind: "framed", frame: "write", prologue: { kind: "answered" }, statements },
 	begin: "answered",
-	commit: "answered"
+	end: "answered"
 })
 
 /** The run's observation with what committed as a set: the server's table has no order. */
@@ -140,7 +140,7 @@ const flightCases: ReadonlyArray<{
 				statements: [{ kind: "rows", label: "s0" }]
 			},
 			begin: "answered",
-			commit: "answered"
+			end: "answered"
 		},
 		reaches: ["call alongside rollback", "interrupted in flight"]
 	}

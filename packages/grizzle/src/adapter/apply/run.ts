@@ -26,9 +26,11 @@ import {
 	type BatchRefused,
 	type CallInputRefused,
 	type CommitRefused,
+	type BeginRefused,
 	type ConnectionLost,
 	type DriverFailure,
 	type InputTooLarge,
+	type RollbackRefused,
 	type ServerError,
 	literalBound,
 	messageBound,
@@ -309,17 +311,26 @@ const statementOrigin = (sent: ReadonlyArray<SentStatement>, index: number): Fai
 }
 
 /**
- * A write's flight that failed with its session, as the call fails whatever it was sending: a lost connection or the
- * driver's refusal is the transport's, an answer grizzle cannot read or a flight longer than one write the execution's,
- * and a session without pg_plan_advice its own failure.
+ * A write's flight that failed whole, as the call fails whatever it was sending: a lost connection or the driver's
+ * refusal is the transport's; the server's refusal of its BEGIN or its ROLLBACK, an answer grizzle cannot read or a
+ * flight longer than one write the execution's; and a session without pg_plan_advice its own failure.
  */
 const sessionFailure = (
-	failure: ConnectionLost | DriverFailure | UnreadableAnswer | InputTooLarge | AdviceUnloaded
+	failure:
+		| ConnectionLost
+		| DriverFailure
+		| BeginRefused
+		| RollbackRefused
+		| UnreadableAnswer
+		| InputTooLarge
+		| AdviceUnloaded
 ): ApplyError => {
 	switch (failure._tag) {
 		case "ConnectionLost":
 		case "DriverFailure":
 			return new TransportFailure({ reason: failure })
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "UnreadableAnswer":
 		case "InputTooLarge":
 			return new ExecutionFailure({ reason: failure })
@@ -348,6 +359,8 @@ const flightFailure = <R>(
 			)
 		case "CommitLost":
 			return Effect.fail(new CommitUnknown())
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "ConnectionLost":
 		case "DriverFailure":
 		case "UnreadableAnswer":
@@ -439,6 +452,8 @@ const diagnosedRefusal = (
 		case "PrologueRefused":
 		case "StaleSnapshot":
 			return Effect.undefined
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "ConnectionLost":
 		case "DriverFailure":
 		case "UnreadableAnswer":

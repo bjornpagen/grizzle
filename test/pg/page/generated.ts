@@ -933,10 +933,7 @@ const textCell = (cell: unknown): string => {
 const readFailureOf = (error: SqlError): ReadFailure => {
 	const answer = error.cause instanceof DatabaseError ? serverFailure(error.cause) : undefined
 	return new ReadFailure({
-		reason:
-			answer === undefined
-				? new ConnectionLost({ operation: "query", ended: { by: "transport" } })
-				: answer.error
+		reason: answer === undefined ? new ConnectionLost({ ended: { by: "transport" } }) : answer.error
 	})
 }
 

@@ -746,29 +746,48 @@ export class ReplicationEnded extends Data.TaggedError("ReplicationEnded") {
 	}
 }
 
-const operationText = { query: "a query", begin: "BEGIN" } as const
-
 /**
  * The transport failed (socket error or close), or the server ended the session with a FATAL or PANIC ErrorResponse
  * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, before any COMMIT was sent.
  * The session is unusable and never reused: retired, or ended with its connection; whether a statement in flight ran is
  * unknown, and nothing committed. A loss after COMMIT was sent is CommitLost, never this.
  *
- * `operation` is what the session was doing: a query, or a BEGIN the server refused, after which no transaction is
- * open. `ended` is how it ended: by the server, with its FATAL or PANIC report or its refusal of BEGIN, or by the
- * transport, with no report.
+ * `ended` is how it ended: by the server, with its FATAL or PANIC report, or by the transport, with no report.
  */
 export class ConnectionLost extends Data.TaggedError("ConnectionLost")<{
-	readonly operation: "query" | "begin"
 	readonly ended:
 		| { readonly by: "server"; readonly error: ServerError }
 		| { readonly by: "transport" }
 }> {
 	override get message(): string {
-		const during = `the connection was lost during ${operationText[this.operation]}`
 		return this.ended.by === "server"
-			? `${during}: the server ended the session with ${reportText(this.ended.error)}`
-			: during
+			? `the connection was lost: the server ended the session with ${reportText(this.ended.error)}`
+			: "the connection was lost"
+	}
+}
+
+/**
+ * The server refused a transaction's BEGIN with an ErrorResponse, `failure` its report: no transaction ran, nothing of the
+ * flight ran, and the session is retired.
+ */
+export class BeginRefused extends Data.TaggedError("BeginRefused")<{
+	readonly failure: ServerError
+}> {
+	override get message(): string {
+		return `the server refused BEGIN with ${reportText(this.failure)}: no transaction ran`
+	}
+}
+
+/**
+ * The server refused the ROLLBACK that ends a transaction's flight with an ErrorResponse, `failure` its report. The
+ * flight sent no COMMIT, so nothing of it committed; the session, whose transaction the refusal may leave open, is
+ * retired.
+ */
+export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
+	readonly failure: ServerError
+}> {
+	override get message(): string {
+		return `the server refused ROLLBACK with ${reportText(this.failure)}: nothing committed, and the session is retired`
 	}
 }
 
@@ -782,18 +801,10 @@ export class CommitLost extends Data.TaggedError("CommitLost") {
 	}
 }
 
-/**
- * pg would not send a query, or answered what the pipeline cannot account for. The session is retired, never reused.
- * `operation` is what the session was doing: a query, or a ROLLBACK the server refused, after which the transaction's
- * end is unknown.
- */
-export class DriverFailure extends Data.TaggedError("DriverFailure")<{
-	readonly operation: "query" | "rollback"
-}> {
+/** pg would not send a query, or answered what the pipeline cannot account for. The session is retired, never reused. */
+export class DriverFailure extends Data.TaggedError("DriverFailure") {
 	override get message(): string {
-		return this.operation === "query"
-			? "the driver would not send a query, or answered what the pipeline cannot account for"
-			: "the server refused ROLLBACK, so the transaction's end is unknown"
+		return "the driver would not send a query, or answered what the pipeline cannot account for"
 	}
 }
 
@@ -1135,5 +1146,10 @@ export class CommitRefused extends Data.TaggedError("CommitRefused")<{
 /** How a statement alone fails: it meets no COMMIT. */
 export type AloneFailure = BatchRefused | ConnectionLost | DriverFailure | UnreadableAnswer
 
-/** How a flight fails. */
-export type BatchFailure = AloneFailure | CommitRefused | CommitLost
+/** How a flight fails: as a statement alone does, or at its transaction's BEGIN, COMMIT or ROLLBACK. */
+export type BatchFailure =
+	| AloneFailure
+	| BeginRefused
+	| CommitRefused
+	| CommitLost
+	| RollbackRefused

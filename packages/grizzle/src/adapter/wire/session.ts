@@ -1705,8 +1705,8 @@ export type ReplicationFailure = ServerError | ConnectionLost | DriverFailure
  */
 const unexplained = (client: PgClient): ConnectionLost | DriverFailure =>
 	client.connection.stream.destroyed || client.connection.stream.readableEnded
-		? new ConnectionLost({ operation: "query", ended: { by: "transport" } })
-		: new DriverFailure({ operation: "query" })
+		? new ConnectionLost({ ended: { by: "transport" } })
+		: new DriverFailure()
 
 /** The failure an answer that is no result reads as on `client`'s replication connection. */
 const replicationFailure = (
@@ -1718,7 +1718,6 @@ const replicationFailure = (
 			return answer.error
 		case "terminated":
 			return new ConnectionLost({
-				operation: "query",
 				ended: { by: "server", error: answer.error }
 			})
 		case "failed":
@@ -1831,7 +1830,7 @@ const replicationOf = (
 				handleCopyData: (message: unknown) => {
 					const chunk = copyChunk(message)
 					if (chunk === undefined) {
-						resume(Effect.fail(new DriverFailure({ operation: "query" })))
+						resume(Effect.fail(new DriverFailure()))
 						return
 					}
 					data(chunk)

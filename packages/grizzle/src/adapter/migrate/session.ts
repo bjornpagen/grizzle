@@ -157,8 +157,8 @@ export const apartRow = <Row>(
 	Result.flatMap(answer, (outcome) => catalogRow(query, outcome.rows))
 
 /**
- * A transaction's failure as one statement's: the server's refusal of the statement or COMMIT that decided it, the
- * session's failure, a COMMIT whose answer never came (CommitLost, which may have committed), or a transaction longer
+ * A transaction's failure as one statement's: the server's refusal of the statement or COMMIT that decided it, of its
+ * BEGIN or of its ROLLBACK, the session's failure, a COMMIT whose answer never came (CommitLost, which may have committed), or a transaction longer
  * than one write carries, refused unwritten.
  */
 export const decidingFailure = (failure: BatchFailure | InputTooLarge): StatementFailure => {
@@ -166,6 +166,8 @@ export const decidingFailure = (failure: BatchFailure | InputTooLarge): Statemen
 		case "BatchRefused":
 		case "CommitRefused":
 			return failure.failure
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "CommitLost":
 		case "ConnectionLost":
 		case "DriverFailure":

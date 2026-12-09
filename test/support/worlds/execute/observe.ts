@@ -120,7 +120,9 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 				case "CallInputRefused":
 					return Effect.succeed({ kind: "encoding-refused" })
 				case "UnreadableAnswer":
-					return defect("an answer grizzle could not read", error)
+				case "BeginRefused":
+				case "RollbackRefused":
+					return defect("an answer grizzle could not read, or a refused BEGIN or ROLLBACK", error)
 			}
 		}
 	}
@@ -168,6 +170,8 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 		case "NoCancelKey":
 		case "LayerReleased":
 		case "ConnectionLost":
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "CommitLost":
 		case "DriverFailure":
 			return defect(`a read failure at stage ${error.stage}`, error)

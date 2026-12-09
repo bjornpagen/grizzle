@@ -269,8 +269,11 @@ export type Call =
 export interface FlightCase {
 	readonly call: Call
 	readonly begin: "answered" | "refused"
-	/** COMMIT answers, or the connection is lost before it runs. */
-	readonly commit: "answered" | "lost"
+	/**
+	 * What the transaction's end answers: it runs (`answered`); the connection is lost before COMMIT runs (`lost`); or
+	 * the server refuses it, COMMIT or ROLLBACK (`refused`).
+	 */
+	readonly end: "answered" | "lost" | "refused"
 }
 
 /** Every statement of a call, in the order the flight sends them. */
@@ -527,12 +530,15 @@ export type Failure =
 			readonly index: number
 			readonly sqlstate: string
 	  }
-	| { readonly tag: "CommitRefused" | "PrologueRefused"; readonly sqlstate: string }
+	| {
+			readonly tag: "BeginRefused" | "CommitRefused" | "PrologueRefused" | "RollbackRefused"
+			readonly sqlstate: string
+	  }
 	| { readonly tag: "StaleSnapshot"; readonly reason: FenceFault; readonly sqlstate: string }
 	| { readonly tag: "AdviceUnloaded" }
 	| { readonly tag: "CommitLost" }
-	| { readonly tag: "ConnectionLost"; readonly operation: string; readonly sqlstate: string | null }
-	| { readonly tag: "DriverFailure"; readonly operation: string }
+	| { readonly tag: "ConnectionLost"; readonly sqlstate: string | null }
+	| { readonly tag: "DriverFailure" }
 	| { readonly tag: "UnreadableAnswer"; readonly index: number; readonly fate: TransactionFate }
 	| { readonly tag: "InputTooLarge"; readonly statement: number; readonly bytes: number }
 
@@ -561,8 +567,10 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 	switch (failure._tag) {
 		case "BatchRefused":
 			return { tag: failure._tag, index: failure.index, sqlstate: failure.failure.sqlstate }
+		case "BeginRefused":
 		case "CommitRefused":
 		case "PrologueRefused":
+		case "RollbackRefused":
 			return { tag: failure._tag, sqlstate: failure.failure.sqlstate }
 		case "StaleSnapshot":
 			return {
@@ -576,11 +584,10 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 		case "ConnectionLost":
 			return {
 				tag: "ConnectionLost",
-				operation: failure.operation,
 				sqlstate: failure.ended.by === "server" ? failure.ended.error.sqlstate : null
 			}
 		case "DriverFailure":
-			return { tag: "DriverFailure", operation: failure.operation }
+			return { tag: "DriverFailure" }
 		case "UnreadableAnswer":
 			return { tag: "UnreadableAnswer", index: failure.index, fate: failure.fate }
 		case "InputTooLarge": {
@@ -698,12 +705,9 @@ const judgeAlone = (answer: Answer): Judged => {
 		case "refused":
 			return fails({ tag: "BatchRefused", index: 0, sqlstate: answer.error.sqlstate }, false)
 		case "terminated":
-			return fails(
-				{ tag: "ConnectionLost", operation: "query", sqlstate: answer.error.sqlstate },
-				true
-			)
+			return fails({ tag: "ConnectionLost", sqlstate: answer.error.sqlstate }, true)
 		case "failed":
-			return fails({ tag: "ConnectionLost", operation: "query", sqlstate: null }, true)
+			return fails({ tag: "ConnectionLost", sqlstate: null }, true)
 	}
 }
 
@@ -785,18 +789,14 @@ const judgeTransaction = (
 		result: { kind: "failure", failure: f } as const,
 		retired
 	})
-	const lostQuery = (sqlstate: string | null) =>
-		failure({ tag: "ConnectionLost", operation: "query", sqlstate }, true)
+	const lostQuery = (sqlstate: string | null) => failure({ tag: "ConnectionLost", sqlstate }, true)
 	const lost = () => (commits ? failure({ tag: "CommitLost" }, true) : lostQuery(null))
 	switch (begin._tag) {
 		case "result":
 		case "unreadable":
 			break
 		case "refused":
-			return failure(
-				{ tag: "ConnectionLost", operation: "begin", sqlstate: begin.error.sqlstate },
-				true
-			)
+			return failure({ tag: "BeginRefused", sqlstate: begin.error.sqlstate }, true)
 		case "terminated":
 			return lostQuery(begin.error.sqlstate)
 		case "failed":
@@ -862,7 +862,7 @@ const judgeTransaction = (
 		case "refused":
 			return commits
 				? failure({ tag: "CommitRefused", sqlstate: end.error.sqlstate }, false)
-				: failure({ tag: "DriverFailure", operation: "rollback" }, true)
+				: failure({ tag: "RollbackRefused", sqlstate: end.error.sqlstate }, true)
 		case "terminated":
 			return commits ? failure({ tag: "CommitLost" }, true) : lostQuery(end.error.sqlstate)
 		case "failed":
@@ -1057,19 +1057,14 @@ export const expected = (
 					alone.push({ kind: "refused", sqlstate: answer.error.sqlstate })
 					break
 				case "terminated":
-					return fails(
-						{ tag: "ConnectionLost", operation: "query", sqlstate: answer.error.sqlstate },
-						true
-					)
+					return fails({ tag: "ConnectionLost", sqlstate: answer.error.sqlstate }, true)
 				case "unreadable":
 					return fails(
-						lostConnection
-							? { tag: "ConnectionLost", operation: "query", sqlstate: null }
-							: { tag: "DriverFailure", operation: "query" },
+						lostConnection ? { tag: "ConnectionLost", sqlstate: null } : { tag: "DriverFailure" },
 						true
 					)
 				case "failed":
-					return fails({ tag: "ConnectionLost", operation: "query", sqlstate: null }, true)
+					return fails({ tag: "ConnectionLost", sqlstate: null }, true)
 			}
 		}
 		if (
@@ -1152,6 +1147,9 @@ export const fatalStates = ["57P01", "57P02"] as const
 
 /** The SQLSTATE of a refused BEGIN: a read-only server refusing a transaction that may write. */
 export const beginRefusal = "25006"
+
+/** The SQLSTATE of a refused end, COMMIT's or ROLLBACK's: the transaction is in a state that admits neither. */
+export const endRefusal = "25000"
 
 /** What a refused prologue answers: the role is no role the session may take on. */
 export const prologueRefusal = "22023"

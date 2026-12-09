@@ -56,7 +56,7 @@ const report = new ServerError({
 })
 
 /** The server ended the session with the report: a FATAL it closes the connection after. */
-const ended = new ConnectionLost({ operation: "query", ended: { by: "server", error: report } })
+const ended = new ConnectionLost({ ended: { by: "server", error: report } })
 
 const ledgerUnread = new LedgerUnread({ schema: "s", failure: report })
 

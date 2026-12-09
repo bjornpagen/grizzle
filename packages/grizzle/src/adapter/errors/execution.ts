@@ -3,6 +3,7 @@ import {
 	type AcquireRefusal,
 	isAcquireRefusal,
 	type AttestationRefused,
+	type BeginRefused,
 	type ClaimRefused,
 	CommitLost,
 	ConnectionEnvironmentRefused,
@@ -19,6 +20,7 @@ import {
 	ParamRejected,
 	type PayloadRefused,
 	PutTargetConflict,
+	type RollbackRefused,
 	RoleOutsideLayers,
 	ServedLoginRefused,
 	ServerError,
@@ -132,7 +134,8 @@ export class OpenError extends Data.TaggedError("OpenError")<{
 
 /**
  * Why a read failed: the server refused its statement (ServerError), by a law of the schema (LawRejected) or a
- * parameter's pattern (ParamRejected) as the statement bound or cast a value; its session was not acquired
+ * parameter's pattern (ParamRejected) as the statement bound or cast a value, or refused its transaction's BEGIN
+ * (BeginRefused) or the ROLLBACK that ends it (RollbackRefused); its session was not acquired
  * (AcquireRefusal); the session it ran on failed (the connection lost, before or after COMMIT was sent; the driver;
  * rows grizzle cannot read); the compiler refused it before any SQL, for a query that does not compile for this Db; the
  * server refused a temporary table a change member's explain creates to a role without TEMPORARY on the database; or
@@ -142,6 +145,8 @@ export class OpenError extends Data.TaggedError("OpenError")<{
  */
 export type ReadReason =
 	| ServerError
+	| BeginRefused
+	| RollbackRefused
 	| LawRejected
 	| ParamRejected
 	| AcquireRefusal
@@ -180,6 +185,9 @@ const readStage = (reason: ReadReason): ReadStage => {
 	switch (reason._tag) {
 		case "ServerError":
 			return resourceStates.has(reason.sqlstate) ? "resource" : "execute"
+		case "BeginRefused":
+		case "RollbackRefused":
+			return "execute"
 		case "ConnectionLost":
 		case "CommitLost":
 			return "transport"
@@ -338,7 +346,8 @@ export class TransportFailure extends Data.TaggedError("TransportFailure")<{
 
 /**
  * Why a write failed at execution, or was refused before any SQL: the server refused a statement
- * (ServerError), or a parameter's value outside its declared pattern as it bound it (ParamRejected); the compiler
+ * (ServerError), its transaction's BEGIN (BeginRefused) or the ROLLBACK that ends it (RollbackRefused), or a
+ * parameter's value outside its declared pattern as it bound it (ParamRejected); the compiler
  * refused the program, which does not compile for this Db; a relation input is past the size limit; a statement
  * answered rows grizzle cannot read, with what its transaction then did; or the host refused the call's input before
  * any SQL, a codec's refusal (EncodingFailure) or the call's input itself (CallInputRefused), as a read's ReadFailure
@@ -346,6 +355,8 @@ export class TransportFailure extends Data.TaggedError("TransportFailure")<{
  */
 export type ExecutionReason =
 	| ServerError
+	| BeginRefused
+	| RollbackRefused
 	| ParamRejected
 	| CompileError
 	| InputTooLarge

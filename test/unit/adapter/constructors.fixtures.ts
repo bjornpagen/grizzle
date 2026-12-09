@@ -92,6 +92,7 @@ const constructors: {
 } = {
 	AdviceUnloaded: Execution.AdviceUnloaded,
 	AttestationRefused: gRuntime.AttestationRefused,
+	BeginRefused: Failures.BeginRefused,
 	CallInputRefused: Failures.CallInputRefused,
 	ClaimRefused: gRuntime.ClaimRefused,
 	CommitLost: Failures.CommitLost,
@@ -127,6 +128,7 @@ const constructors: {
 	BearerRefused: Failures.BearerRefused,
 	WebSocketFailed: Failures.WebSocketFailed,
 	PutTargetConflict: Failures.PutTargetConflict,
+	RollbackRefused: Failures.RollbackRefused,
 	ReadFailure: Execution.ReadFailure,
 	RoleOutsideLayers: gRuntime.RoleOutsideLayers,
 	ServedLoginRefused: gRuntime.ServedLoginRefused,

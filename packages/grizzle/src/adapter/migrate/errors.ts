@@ -4,12 +4,14 @@ import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import type { StoredSetting } from "#adapter/admission/roles.ts"
 import type { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import type {
+	BeginRefused,
 	CatalogRowRefused,
 	CommitLost,
 	ConnectionLost,
 	ConnectRefusal,
 	DriverFailure,
 	InputTooLarge,
+	RollbackRefused,
 	ServerError,
 	UnreadableAnswer
 } from "#adapter/errors/failures.ts"
@@ -202,10 +204,17 @@ export type MigrateFix =
 type RowFailure = ServerError | CatalogRowRefused
 
 /**
- * A step that failed as a whole: the connection lost, the driver, or an answer grizzle cannot read; or a step longer than
- * one write carries, refused before any byte of it was written.
+ * A step that failed as a whole: the connection lost, the driver, the server's refusal of its transaction's BEGIN or
+ * ROLLBACK, or an answer grizzle cannot read; or a step longer than one write carries, refused before any byte of it
+ * was written.
  */
-type FlightFailure = ConnectionLost | DriverFailure | UnreadableAnswer | InputTooLarge
+type FlightFailure =
+	| ConnectionLost
+	| DriverFailure
+	| BeginRefused
+	| RollbackRefused
+	| UnreadableAnswer
+	| InputTooLarge
 
 /** How a read fails: the server refused it, the session failed, or it answered what the read cannot. */
 type ReadFailure = RowFailure | FlightFailure
@@ -298,6 +307,10 @@ const failureText = (failure: StatementFailure): string => {
 			return failure.message
 		case "ConnectionLost":
 			return `the connection was lost${failure.ended.by === "server" ? `: ${serverSaid(failure.ended.error)}` : ""}`
+		case "BeginRefused":
+			return `the server refused BEGIN: ${serverSaid(failure.failure)}`
+		case "RollbackRefused":
+			return `the server refused ROLLBACK: ${serverSaid(failure.failure)}`
 		case "CommitLost":
 			return failure.message
 		case "CatalogRowRefused":
@@ -312,8 +325,8 @@ const failureText = (failure: StatementFailure): string => {
 }
 
 /**
- * What the server said of a failure: its refusal, or the report it ended the connection with (a FATAL or PANIC, or its
- * refusal of BEGIN); nothing when no server answered, such as a lost connection.
+ * What the server said of a failure: its refusal, of a statement or of a transaction's BEGIN or ROLLBACK, or the report
+ * it ended the connection with (a FATAL or PANIC); nothing when no server answered, such as a lost connection.
  */
 export type ServerReport =
 	| { readonly by: "server"; readonly error: ServerError }
@@ -333,6 +346,9 @@ const serverReport = (failure: StatementFailure): ServerReport => {
 			return { by: "server", error: failure.error }
 		case "ConnectionLost":
 			return failure.ended.by === "server" ? failure.ended : noServerReport
+		case "BeginRefused":
+		case "RollbackRefused":
+			return { by: "server", error: failure.failure }
 		case "CommitLost":
 		case "CatalogRowRefused":
 		case "DriverFailure":
@@ -1145,7 +1161,7 @@ export class GuardedTableUnbracketed extends Data.TaggedError("GuardedTableUnbra
 	}
 }
 
-/** The transaction of `folder`/`file` failed whole: its BEGIN refused, the connection lost, or the driver. */
+/** The transaction of `folder`/`file` failed whole: its BEGIN refused, the connection lost, or the driver (FlightFailure). */
 export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
 	readonly schema: string
 	readonly folder: string
@@ -1153,8 +1169,7 @@ export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
 	readonly failure: FlightFailure
 }> {
 	override get message(): string {
-		const begin = this.failure._tag === "ConnectionLost" && this.failure.operation === "begin"
-		return `${begin ? "BEGIN" : `${this.folder}/${this.file}`} failed: ${failureText(this.failure)}`
+		return `${this.folder}/${this.file} failed: ${failureText(this.failure)}`
 	}
 }
 
@@ -1320,6 +1335,8 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "ServerError":
 			case "LockTableExhausted":
 			case "ConnectionLost":
+			case "BeginRefused":
+			case "RollbackRefused":
 			case "CommitLost":
 			case "CatalogRowRefused":
 			case "DriverFailure":
@@ -1342,6 +1359,8 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 			case "ServerError":
 			case "LockTableExhausted":
 			case "ConnectionLost":
+			case "BeginRefused":
+			case "RollbackRefused":
 			case "CommitLost":
 			case "CatalogRowRefused":
 			case "DriverFailure":
@@ -1461,6 +1480,8 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 const failureFix = (failure: StatementFailure, refused: MigrateFix): MigrateFix => {
 	switch (failure._tag) {
 		case "ServerError":
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "InputTooLarge":
 			return refused
 		case "LockTableExhausted":

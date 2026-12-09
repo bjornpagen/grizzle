@@ -3,6 +3,7 @@ import type { FenceStep } from "#adapter/wire/batch.ts"
 import { type Driven, drive, type Interruption, type Timing } from "#test/support/flight/drive.ts"
 import {
 	beginRefusal,
+	endRefusal,
 	callAnswers,
 	callOf,
 	expected,
@@ -98,7 +99,14 @@ const sessionOf = (c: FlightCase, sent: CallStatements): ScriptedSession => {
 				c.begin === "refused"
 					? serverError({ ...nothingReported, sqlstate: beginRefusal })
 					: undefined,
-			commit: () => (c.commit === "lost" ? "lose" : undefined)
+			commit: () =>
+				c.end === "lost"
+					? "lose"
+					: c.end === "refused"
+						? serverError({ ...nothingReported, sqlstate: endRefusal })
+						: undefined,
+			rollback: () =>
+				c.end === "refused" ? serverError({ ...nothingReported, sqlstate: endRefusal }) : undefined
 		},
 		{ delivery: "stepped" }
 	)

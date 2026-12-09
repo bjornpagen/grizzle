@@ -113,12 +113,15 @@ const openReading = {
  * host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
  * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a domain's or a pattern's domain
  * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; the fence's refusal
- * is `stale`; the rest is the server's or the driver's: pg's
- * refusal of a query on a connection still standing (DriverFailure) is no connection broken, so it is `failed`, and so
- * is a session that does not load pg_plan_advice (AdviceUnloaded), which every call meets until the database loads it.
+ * is `stale`; the rest is the server's or the driver's, `failed`: the server's refusal of a statement, of the
+ * transaction's BEGIN or of its ROLLBACK; pg's refusal of a query on a connection still standing (DriverFailure), which
+ * is no connection broken; and a session that does not load pg_plan_advice (AdviceUnloaded), which every call meets
+ * until the database loads it.
  */
 const readReading = {
 	ServerError: "failed",
+	BeginRefused: "failed",
+	RollbackRefused: "failed",
 	LawRejected: "refused",
 	InputRejected: "refused",
 	ParamRejected: "paramRejected",
@@ -143,15 +146,17 @@ const readReading = {
  * a relation input past its bound, or an input the host refused, `input`; a parameter's value PostgreSQL refused by its
  * pattern as it bound it, `paramRejected`, naming the parameter; a deadlock or a concurrent writer's
  * change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered, `commitUnknown`; the rest is the
- * server's or the driver's: pg's refusal of a query or a ROLLBACK on a connection still standing (DriverFailure), which
- * broke no connection and leaves the transaction's end unproven, is `failed`, and so is a session that does not load
- * pg_plan_advice (AdviceUnloaded).
+ * server's or the driver's, `failed`: the server's refusal of a statement, of the transaction's BEGIN or of its
+ * ROLLBACK; pg's refusal of a query on a connection still standing (DriverFailure), which broke no connection; and a
+ * session that does not load pg_plan_advice (AdviceUnloaded).
  */
 const applyReading = {
 	ConnectionLost: "transport",
 	DriverFailure: "failed",
 	ServerError: "failed",
 	ParamRejected: "paramRejected",
+	BeginRefused: "failed",
+	RollbackRefused: "failed",
 	CompileError: "failed",
 	InputTooLarge: "input",
 	UnreadableAnswer: "failed",
@@ -372,8 +377,8 @@ const lostCallError = (
 
 /**
  * The failure of the process's candidacy for the installation's live leader, by its cause: a refused connection as
- * connectCallError reads it; the server's refusal of a statement, of a fan-out's statement or of its COMMIT by its
- * SQLSTATE (serverCallError); a connection lost as lostCallError reads it; a fan-out's COMMIT whose answer was lost,
+ * connectCallError reads it; the server's refusal of a statement, of a fan-out's statement, of its BEGIN, its COMMIT
+ * or its ROLLBACK by its SQLSTATE (serverCallError); a connection lost as lostCallError reads it; a fan-out's COMMIT whose answer was lost,
  * or a replication stream silent past its deadline, `sessionLost`, a session of the leader lost; a cause every
  * candidacy meets again (sourceFailures), `failed`, as the listener's; and a stream the server ended, `leaderFailed`,
  * since the next candidacy streams afresh.
@@ -386,7 +391,9 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 		case "ServerError":
 			return serverCallError(reason.sqlstate, message)
 		case "BatchRefused":
+		case "BeginRefused":
 		case "CommitRefused":
+		case "RollbackRefused":
 			return serverCallError(reason.failure.sqlstate, message)
 		case "ConnectionLost":
 			return lostCallError(reason, message)

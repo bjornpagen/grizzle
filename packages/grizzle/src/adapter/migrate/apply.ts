@@ -1110,6 +1110,8 @@ const runFile = (
 				case "CommitRefused":
 				case "CommitLost":
 					return failure.pipe(commitFailed, Effect.fail)
+				case "BeginRefused":
+				case "RollbackRefused":
 				case "ConnectionLost":
 				case "DriverFailure":
 				case "UnreadableAnswer":
@@ -1356,6 +1358,8 @@ const recordAlone = (
 					return failed(failure.failure)
 				case "CommitLost":
 					return stopped(new FileCommitLost({ schema, at }))
+				case "BeginRefused":
+				case "RollbackRefused":
 				case "ConnectionLost":
 				case "DriverFailure":
 				case "UnreadableAnswer":
@@ -1439,6 +1443,8 @@ const driftFailure = (
 							})
 					)
 		}
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "CommitRefused":
 		case "CommitLost":
 		case "ConnectionLost":

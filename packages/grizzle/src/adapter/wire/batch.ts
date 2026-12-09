@@ -37,6 +37,7 @@ import {
 	type AloneFailure,
 	type BatchFailure,
 	BatchRefused,
+	BeginRefused,
 	CommitLost,
 	CommitRefused,
 	ConnectionLost,
@@ -44,6 +45,7 @@ import {
 	InputTooLarge,
 	Migrated,
 	Migrating,
+	RollbackRefused,
 	ServerError,
 	type StaleReason,
 	type TransactionFate,
@@ -309,6 +311,8 @@ export const asReadFailure = (failure: FlightFailure): ReadError => {
 		case "CommitRefused":
 		case "PrologueRefused":
 			return new ReadFailure({ reason: failure.failure })
+		case "BeginRefused":
+		case "RollbackRefused":
 		case "CommitLost":
 		case "ConnectionLost":
 		case "DriverFailure":
@@ -526,8 +530,8 @@ type Broken = Exclude<Unanswered, { readonly _tag: "refused" }>
 const broken = (session: Session): ConnectionLost | DriverFailure => {
 	session.retire()
 	return session.state() === "ended"
-		? new ConnectionLost({ operation: "query", ended: { by: "transport" } })
-		: new DriverFailure({ operation: "query" })
+		? new ConnectionLost({ ended: { by: "transport" } })
+		: new DriverFailure()
 }
 
 /** The failure of a query whose answer leaves the session unusable. */
@@ -536,7 +540,7 @@ const lost = (session: Session, answer: Broken): ConnectionLost | DriverFailure 
 		return broken(session)
 	}
 	session.retire()
-	return new ConnectionLost({ operation: "query", ended: { by: "server", error: answer.error } })
+	return new ConnectionLost({ ended: { by: "server", error: answer.error } })
 }
 
 /** The failure of statement `index` from its answer, with no COMMIT at stake. */
@@ -575,10 +579,7 @@ const failureAt = <P, F>(
 				return lost(session, answer)
 			}
 			session.retire()
-			return new ConnectionLost({
-				operation: "begin",
-				ended: { by: "server", error: answer.error }
-			})
+			return new BeginRefused({ failure: answer.error })
 		case "immediate":
 			if (answer._tag !== "refused") {
 				return lost(session, answer)
@@ -592,7 +593,7 @@ const failureAt = <P, F>(
 				return new CommitRefused({ failure: answer.error })
 			}
 			session.retire()
-			return new DriverFailure({ operation: "rollback" })
+			return new RollbackRefused({ failure: answer.error })
 		case "prologue":
 			if (answer._tag !== "refused") {
 				return lost(session, answer)
@@ -931,7 +932,7 @@ const onSession = <A, E>(
 ): Effect.Effect<A, E | ConnectionLost> =>
 	Effect.suspend((): Effect.Effect<A, E | ConnectionLost> =>
 		session.state() === "ended"
-			? Effect.fail(new ConnectionLost({ operation: "query", ended: { by: "transport" } }))
+			? Effect.fail(new ConnectionLost({ ended: { by: "transport" } }))
 			: Effect.uninterruptibleMask(flight)
 	)
 
@@ -1373,8 +1374,10 @@ const nextOf = <A, E>(
 			case "UnreadableAnswer":
 				return { kind: "unreadable", alone, failure }
 			case "BatchRefused":
+			case "BeginRefused":
 			case "CommitRefused":
 			case "CommitLost":
+			case "RollbackRefused":
 				return decided(Effect.succeed({ alone, framed: Result.fail(failure) }))
 		}
 	}

@@ -32,18 +32,17 @@ export const grantFailureOf = (drawn: GrantCase): GrantFailure => {
 		case "a session lost":
 			return {
 				kind: "flight",
-				error: new ConnectionLost({ operation: "query", ended: { by: "transport" } })
+				error: new ConnectionLost({ ended: { by: "transport" } })
 			}
 		case "a session ended by the server":
 			return {
 				kind: "flight",
 				error: new ConnectionLost({
-					operation: "query",
 					ended: { by: "server", error: serverError(sqlstates.adminShutdown) }
 				})
 			}
 		case "pg's refusal":
-			return { kind: "flight", error: new DriverFailure({ operation: "query" }) }
+			return { kind: "flight", error: new DriverFailure() }
 	}
 }
 

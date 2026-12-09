@@ -565,10 +565,9 @@ const sessionFailureOf = (
 ): ConnectionLost | ServerError => {
 	switch (failure.kind) {
 		case "lost by the transport":
-			return new ConnectionLost({ operation: "query", ended: { by: "transport" } })
+			return new ConnectionLost({ ended: { by: "transport" } })
 		case "ended by the server":
 			return new ConnectionLost({
-				operation: "query",
 				ended: {
 					by: "server",
 					error: serverError({ ...nothingReported, sqlstate: failure.sqlstate })
@@ -587,7 +586,7 @@ const causeOf = (
 		case "released":
 			return new LayerReleased()
 		case "driver refused":
-			return new DriverFailure({ operation: "query" })
+			return new DriverFailure()
 		case "lost by the transport":
 		case "ended by the server":
 		case "statement refused":
@@ -793,6 +792,6 @@ export const sharedCauseOf = (
 		case "InputTooLarge":
 			return new InputTooLarge({ bound: { kind: "message", statement: 0, bytes: 2, limit: 1 } })
 		case "DriverFailure":
-			return new DriverFailure({ operation: "query" })
+			return new DriverFailure()
 	}
 }
