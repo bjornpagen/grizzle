@@ -72,6 +72,29 @@ const boxCases: ReadonlyArray<EmptyLevelCase> = [
 		verdict: admitted
 	},
 	{
+		what: "a level over the base declaring a derived relation over the empty level",
+		statement:
+			'schema.extend([Base], "Consts", [derived("Const", query(schema.empty).rule((r) => r.find({ at: 5n })))], [])',
+		verdict: admitted
+	},
+	{
+		what: "a root under the empty level's name, which no declared name is",
+		statement: 'schema("(empty level)", [Hour], [])',
+		verdict: {
+			kind: "refusal",
+			refusal: "a declared name: ASCII letters, digits and underscores, a letter first"
+		}
+	},
+	{
+		what: "a level over the empty level",
+		statement: 'schema.extend([schema.empty], "OverEmpty", [Hour], [])',
+		verdict: {
+			kind: "refusal",
+			refusal:
+				"schema.extend extends a schema: the empty level is below every root, the base of none"
+		}
+	},
+	{
 		what: "a rule over a role holding nothing of the base matching a read of the base's relation",
 		statement:
 			'query(Den).rule((r) => { const { batch, size } = v(wantOf, "want"); return r.match(wantOf, { batch, size }).find({ batch, size }) })',

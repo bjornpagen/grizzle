@@ -179,6 +179,7 @@ export const refusals = [
 	'say whose id this is: domain(key, "ClerkUserId", uuid)',
 	"schema.extend takes its bases as a list: schema.extend([base], name, relations, statements)",
 	"schema.extend's bases are an antichain over one root: each level once, none a level of another, every one over the installation's one root schema",
+	"schema.extend extends a schema: the empty level is below every root, the base of none",
 	"take's k is a positive integer of at most 2147483647, int4's, or a parameter's nonempty name",
 	"the ChangeSets' schemas are not levels of one another",
 	"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text",

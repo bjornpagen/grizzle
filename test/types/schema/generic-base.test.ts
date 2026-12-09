@@ -60,21 +60,24 @@ export const genericBase = boxAgreement(finite(word(genericBaseBox)), {
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
-			replacement: "\tbases: readonly [Base & LeastStated<Least>, ...More],",
+			original:
+				"\tbases: readonly [Base & LeastStated<Least>, ...More] &\n\t\tBasesApart<Base, More> &\n",
+			replacement: "\tbases: readonly [Base & LeastStated<Least>, ...More] &\n",
 			why: "schema.extend's bases are no antichain and declare names apart unchecked: a level over its root beside a level above it, and one over two bases holding two relations of one name, both of which the builder refuses, are admitted; the program fails."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
+			original:
+				"\tbases: readonly [Base & LeastStated<Least>, ...More] &\n\t\tBasesApart<Base, More> &\n",
 			replacement:
-				"\tbases: (Base & LeastStated<Least>) | (readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>),",
+				"\tbases: (Base & LeastStated<Least>) | (readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>) &\n\t\tBasesApart<Base, More> &\n",
 			why: "schema.extend's bases admit a bare schema beside the list, the spelling before the list, which the builder refuses; the program's level over a bare base fails."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
-			replacement: "\tbases: readonly [Base, ...More] & BasesApart<Base, More>,",
+			original:
+				"\tbases: readonly [Base & LeastStated<Least>, ...More] &\n\t\tBasesApart<Base, More> &\n",
+			replacement: "\tbases: readonly [Base, ...More] &\n\t\tBasesApart<Base, More> &\n",
 			why: "The call infers no least level from a base parameter's bound and checks it over the parameter itself: every generic level's call is refused; the program fails."
 		}
 	]

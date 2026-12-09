@@ -79,6 +79,7 @@ import type {
 	BasesRelations,
 	BasesStatements,
 	Declared,
+	EmptyLevel,
 	Extension,
 	Fragment,
 	FragmentsIn,
@@ -880,8 +881,36 @@ const rootSchema = <
 	StatementsBelow<never>,
 	Declared<Relations>,
 	LawNameAt<Statements[number]>
+> =>
+	rootSchemaOver<Name, Relations, Statements>(
+		name,
+		relations,
+		statements,
+		admitSchema(name, relations, statements, extra)
+	)
+
+/** A root schema's value over its admitted level: its name, relations and statements as its builder holds them. */
+const rootSchemaOver = <
+	const Name extends string,
+	const Relations extends ReadonlyArray<
+		AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
+	>,
+	const Statements extends ReadonlyArray<Statement>
+>(
+	name: Name,
+	relations: Relations,
+	statements: Statements & StatementsReadBack<Statements, Declared<Relations>>,
+	admitted: AdmittedLevel
+): Schema<
+	Name,
+	Declared<Relations>,
+	StatementsByName<Statements, Declared<Relations>>,
+	never,
+	FragmentsIn<Relations>,
+	StatementsBelow<never>,
+	Declared<Relations>,
+	LawNameAt<Statements[number]>
 > => {
-	const admitted = admitSchema(name, relations, statements, extra)
 	const read: StatementsReadBack<Statements, Declared<Relations>> = statements
 	return ownValue({
 		kind: "schema",
@@ -902,6 +931,12 @@ const rootSchema = <
 		})
 	})
 }
+
+/**
+ * The empty level's name: no declared name (core/identity.ts DeclaredNamespace), so no schema(...) a caller builds is
+ * named so, and its type's key (types/schema/schema.ts LevelKeyOf, EmptyLevel) is no root's.
+ */
+const emptyLevelName = "(empty level)"
 
 /**
  * The bases a JavaScript caller's list holds: at least one schema built by schema(...) or schema.extend, an antichain,
@@ -925,6 +960,12 @@ const basesOf = (bases: unknown): NonEmptyReadonlyArray<OwnedEntries["schema"]> 
 		throw malformed(
 			"schema.extend",
 			"[base, ...bases], at least one base schema built by schema(...) or schema.extend"
+		)
+	}
+	if (entries.some((e) => e.desc.name === emptyLevelName)) {
+		throw builderRefusal(
+			"schema.extend",
+			"schema.extend extends a schema: the empty level is below every root, the base of none"
 		)
 	}
 	if (!basesApart(entries.map((e) => e.desc))) {
@@ -1198,4 +1239,16 @@ export const fragmentBuilder = <
  */
 export const schemaBuilder: typeof rootSchema & { readonly extend: typeof extend } = Object.freeze(
 	Object.assign(rootSchema, { extend })
+)
+
+/**
+ * schema.empty: the empty level, no relation and no statement, the level below every root (schema/levels.ts
+ * emptyLevel), admitted as a root is but under its own name, which no caller's schema takes, and which schema.extend
+ * refuses as a base (basesOf).
+ */
+export const emptySchema: EmptyLevel = rootSchemaOver(
+	emptyLevelName,
+	[],
+	[],
+	admitLevel({ kind: "root" }, emptyLevelName, [], [], "schema.empty")
 )

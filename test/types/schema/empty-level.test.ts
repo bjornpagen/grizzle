@@ -23,6 +23,26 @@ export const emptyLevel = boxAgreement(finite(word(emptyLevelBox)), {
 	kept: [],
 	kills: [
 		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				"\tReadonly<Record<string, never>> extends Record<Name, true> ? unknown : DeclaredName<Name>\n",
+			replacement:
+				"\tReadonly<Record<string, never>> extends Record<Name, true> ? unknown : unknown\n",
+			why: "A level's name is any text at the types, the empty level's among them, which schema(...) refuses at run time: the root under the empty level's name is admitted, its directive unused."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\t\t| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]> | EmptyLevel>\n",
+			replacement: "\t\t| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]>>\n",
+			why: "schema.extend's relations admit a derived relation over a level of its base alone, never one over the empty level, which its run time admits: the level declaring a derived relation over the empty level is refused, its directive-free cell failing."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\t\tNoEmptyBase<LeastOf<Base, Least> | More[number]>,\n",
+			replacement: "\t\tNoEmptyBase<never>,\n",
+			why: "schema.extend's types take the empty level for a base, which its run time refuses: the level over the empty level is admitted, its directive unused."
+		},
+		{
 			file: "packages/engine/src/types/query/query.ts",
 			original:
 				"\textends QueryBase, Phantom<{ readonly schema: Invariant<S> | Invariant<EmptyLevel> }> {}\n",

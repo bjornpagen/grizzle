@@ -11,7 +11,15 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
-import { accumulated, closedId, drawn, int4, int8, natural } from "#compiler/public/fields.ts"
+import {
+	accumulated,
+	closedId,
+	drawn,
+	generated,
+	int4,
+	int8,
+	natural
+} from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import * as Sc from "#compiler/public/schema.ts"
 import { throwsRefused } from "#test/support/assert.ts"
@@ -80,7 +88,15 @@ const withExtra = (args: Args): WithExtra => {
  */
 const builders: Readonly<Record<string, () => readonly [Builder, Args]>> = {
 	relation: () => [Sc.relation, ["T", { id: int4 }, ["id"]]],
-	"relation.generated": () => [Sc.relation.generated, ["T", { id: int4 }, ["id"], () => ({})]],
+	"relation.generated": () => [
+		Sc.relation.generated,
+		[
+			"T",
+			{ id: int4, n: int4 },
+			["id"],
+			(row: { readonly n: never }) => ({ m: generated(int4, row.n) })
+		]
+	],
 	"closed.ordered": () => [Sc.closed.ordered, ["T", ["a"]]],
 	"closed.unordered": () => [Sc.closed.unordered, ["T", ["a"]]],
 	"closed.zones": () => [Sc.closed.zones, ["T", ["Etc/UTC"]]],

@@ -15,7 +15,7 @@ import {
 	namedGeneratedRelation,
 	namedRelationBuilder
 } from "#compiler/schema/relation.ts"
-import { fragmentBuilder, schemaBuilder } from "#compiler/schema/schema.ts"
+import { emptySchema, fragmentBuilder, schemaBuilder } from "#compiler/schema/schema.ts"
 import {
 	checkBuilder,
 	containedBuilder,
@@ -524,14 +524,16 @@ const extend = <
 		| AnyRelation
 		| AnyClosed
 		| AnyVariant
-		| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]>>
+		| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]> | EmptyLevel>
 		| AnyFragment
 		| AnyFunction
 	>,
 	const Statements extends ReadonlyArray<Statement>,
 	Least extends AnySchema = never
 >(
-	bases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,
+	bases: readonly [Base & LeastStated<Least>, ...More] &
+		BasesApart<Base, More> &
+		NoEmptyBase<LeastOf<Base, Least> | More[number]>,
 	name: Name & LevelName<Name>,
 	relations: Relations & DeclaredOnce<Relations, BasesRelations<LeastOf<Base, Least>, More>>,
 	statements: Statements &
@@ -553,13 +555,19 @@ const extend = <
 		LeastRecord<Base, More, Least, Relations>
 	>(bases, name, relations, statements, extra)
 
+/** The empty level is no base: it is below every root (schema/schema.ts basesOf refuses it at run time too). */
+type NoEmptyBase<Bases> = [Extract<Bases, EmptyLevel>] extends [never]
+	? unknown
+	: Refusal<"schema.extend extends a schema: the empty level is below every root, the base of none">
+
 /**
  * schema.empty: the empty level, no relation and no statement, the level below every root (schema/levels.ts emptyLevel,
- * types/schema/schema.ts EmptyLevel). A query over it reads no relation, a row of its parameters and constants alone,
- * and is a query over every level, so it runs on every role, which holds the empty level whole whatever it holds: a read
- * of no relation is written over it, and the role serving it holds nothing for it. It installs nothing.
+ * types/schema/schema.ts EmptyLevel), under a name no schema a caller builds takes (schema/schema.ts emptyLevelName). A
+ * query over it reads no relation, a row of its parameters and constants alone, and is a query over every level, so it
+ * runs on every role, which holds the empty level whole whatever it holds: a read of no relation is written over it,
+ * and the role serving it holds nothing for it. It installs nothing, and is no base of schema.extend.
  */
-const empty: EmptyLevel = rootSchema("Empty", [], [])
+const empty: EmptyLevel = emptySchema
 
 export const schema: typeof rootSchema & {
 	readonly extend: typeof extend

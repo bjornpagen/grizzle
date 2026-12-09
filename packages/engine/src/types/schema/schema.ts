@@ -1042,7 +1042,9 @@ type RecordOver<B, L> =
 
 /**
  * The empty level, schema.empty's type (schema/api.ts): no relation under any name, no statement, nothing below it, the
- * level below every root, as schema/levels.ts emptyLevel is its content. A query over it reads no relation, so it runs
+ * level below every root, as schema/levels.ts emptyLevel is its content, its name one no declared name is
+ * (schema/schema.ts emptyLevelName), so its key (LevelKeyOf) is no root's and a derived relation over it is held to it
+ * alone; it is no base (schema.extend's NoEmptyBase). A query over it reads no relation, so it runs
  * over every schema and on every role, which holds it whole vacuously: every level's reader of queries admits a query
  * over it beside its own (types/query/query.ts QueryOver), and each check of a source's level that refuses one over no
  * level admits it where no level of its own is the source's, a rule's match (types/query/rule.ts RequireLevel), a
@@ -1054,7 +1056,7 @@ type RecordOver<B, L> =
  * program over it carries its own Invariant, as every program does, so no program pays for it either; the reader pays
  * one instantiation for each level it reads (QueryOver).
  */
-export type EmptyLevel = Schema<"Empty", { readonly [name: string]: never }, readonly []>
+export type EmptyLevel = Schema<"(empty level)", { readonly [name: string]: never }, readonly []>
 
 /**
  * S, every schema below it, and every fragment one of them lists (FragmentsOf). A query over any of them is a query
