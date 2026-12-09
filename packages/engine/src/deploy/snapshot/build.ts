@@ -82,6 +82,7 @@ import type {
 	SnapshotTheory,
 	SnapshotWriting
 } from "#compiler/deploy/snapshot/types.ts"
+import { type RecordedDigest, recordedDigest } from "#compiler/deploy/snapshot/types.ts"
 import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
@@ -169,11 +170,6 @@ const storedRequest = ({ predicate, ...r }: AccessIndexRequest): StoredIndexRequ
 export const isEmptySnapshot = (s: DeploySnapshot): boolean =>
 	s.fingerprint === emptyFingerprint(s.schema)
 
-/** A digest the snapshot records, of a value the compiler built: its failure is a kernel refusal. */
-const recordedDigest = (domain: string, value: unknown, options: EncodeOptions): string => {
-	return unwrap(digest(domain, value, options))
-}
-
 /** What fills a drawn or accumulated field, as its record digests it: its role and its laws, each by its identifier. */
 export interface FillerForm {
 	readonly role: FillRole
@@ -247,7 +243,7 @@ const withoutRosters: EncodeOptions = { omit: (_key, value) => value instanceof 
  * when its roster grows; and the type's is the only roster a type holds, since its domain's predicate resolves no
  * other (scalar/domain.ts).
  */
-const recordedType = (type: ScalarType): string =>
+const recordedType = (type: ScalarType): RecordedDigest =>
 	recordedDigest("scalar-type", { type, roster: rosterOf(type)?.closed }, withoutRosters)
 
 const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory => {
@@ -258,7 +254,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 	const fieldOf = (relation: string, f: LawField): SnapshotField => ({
 		name: f.name,
 		column: f.column,
-		type: recordedType(f.type),
+		typeDigest: recordedType(f.type),
 		writing: fieldWriting(fillers, relation, f, ownFill)
 	})
 	/** The columns each table of the installation is created with: its CREATE TABLE's and its law columns', by name. */
@@ -361,7 +357,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 	const spellings = Object.fromEntries(
 		[...installation.names.spellings.table].toSorted(([a], [b]) => compareStrings(a, b))
 	)
-	return { schema: owned.fingerprint, relations, laws, spellings }
+	return { relations, laws, spellings }
 }
 
 /**
@@ -1179,7 +1175,7 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 				domains: sortedOwners(installation.constraintToLaw.domains)
 			},
 			logins: sortedRecord(
-				Object.fromEntries(installation.worlds.map((l) => [l.name, { role: l.role }] as const))
+				Object.fromEntries(installation.worlds.map((l) => [l.name, l.role] as const))
 			),
 			workload: input.workload.access,
 			accessPaths: input.workload.accessPaths.map((r) => storedRequest(r)),
@@ -1298,7 +1294,7 @@ const writingForm = (w: SnapshotWriting): FormOf<never> => {
 const fieldForm = (f: SnapshotField): SnapshotForm => ({
 	name: f.name,
 	column: f.column,
-	type: f.type,
+	typeDigest: f.typeDigest,
 	writing: writingForm(f.writing)
 })
 
@@ -1361,7 +1357,6 @@ const theoryForm = (
 	t: SnapshotTheory,
 	relation: (r: SnapshotRelation) => SnapshotForm
 ): SnapshotForm => ({
-	schema: t.schema,
 	relations: valuesForm(t.relations, relation),
 	laws: valuesForm(t.laws, lawForm),
 	spellings: t.spellings
@@ -1803,7 +1798,7 @@ const membersForm = (
 	schemaName: c.schemaName,
 	schema: c.schema,
 	theory: theoryForm(c.theory, relation),
-	logins: valuesForm(c.logins, (l): SnapshotForm => ({ role: l.role })),
+	logins: c.logins,
 	workload: valuesForm(c.workload, (programs) => valuesForm(programs, accessForm)),
 	accessPaths: c.accessPaths.map(requestForm)
 })

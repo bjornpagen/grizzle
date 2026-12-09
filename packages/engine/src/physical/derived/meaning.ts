@@ -1,6 +1,6 @@
 import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
-import { rooted, rowsDigestWithin, StatedFacts } from "#compiler/ir/dag.ts"
+import { type DagDigest, rooted, rowsDigestWithin, StatedFacts } from "#compiler/ir/dag.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
 import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
@@ -21,7 +21,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
  *
  * Each view's meaning, by its derived relation's declared name, in the installation's order of its derived relations.
  */
-export const definitionMeanings = (installation: Installation): ReadonlyMap<string, string> => {
+export const definitionMeanings = (installation: Installation): ReadonlyMap<string, DagDigest> => {
 	const analysis = derivedAnalysis(installation.checked)
 	const catalog = evidenceCatalog({
 		laws: installation.laws,

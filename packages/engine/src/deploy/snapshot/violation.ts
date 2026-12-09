@@ -3,6 +3,7 @@ import { unwrap } from "#compiler/core/canonical.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { refuseLaw } from "#compiler/deploy/snapshot/objects.ts"
 import {
+	type DagDigest,
 	type MeaningIdentity,
 	meaningIdentityWithin,
 	rooted,
@@ -87,8 +88,8 @@ const violationQuery = (
 export interface MigrationCheck {
 	readonly law: LawId
 	readonly query: Select
-	readonly digest: string
-	readonly digestUnder: (names: OutsideNames) => string
+	readonly digest: DagDigest
+	readonly digestUnder: (names: OutsideNames) => DagDigest
 	/** The stored columns its violation query reads, as installed (storedColumnsRead): the rows its proof was of. */
 	readonly reads: ReadonlySet<StoredColumnKey>
 }
@@ -174,8 +175,8 @@ export interface RuleCheck {
 	 */
 	readonly check: EveryRowCheck
 	/** Its identity, and that identity as another installation names what it reads (MigrationCheck). */
-	readonly digest: string
-	readonly digestUnder: (names: OutsideNames) => string
+	readonly digest: DagDigest
+	readonly digestUnder: (names: OutsideNames) => DagDigest
 	/** The stored columns its violation query reads, as installed (MigrationCheck `reads`): the rows its proof was of. */
 	readonly reads: ReadonlySet<StoredColumnKey>
 	readonly meaning: "stated" | "defined"

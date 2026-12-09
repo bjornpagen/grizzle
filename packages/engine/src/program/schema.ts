@@ -79,7 +79,7 @@ export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
 	 * own: only artifacts an installation stands behind (InstalledArtifacts) compile a program that runs.
 	 */
 	readonly params: S
-	/** Reality's owned schema, a role's base's for a role, and its fingerprint, the snapshot's (theory.schema). */
+	/** Reality's owned schema, a role's base's for a role, and its fingerprint, its top level's in the snapshot. */
 	readonly owned: Owned
 	readonly fingerprint: SchemaFingerprint
 	/** The installed names of reality: the tables a write's statements write. */

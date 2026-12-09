@@ -4,7 +4,7 @@ import { type Path, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formatKey, isFormatOf } from "#compiler/core/format.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
-import type { SchemaFingerprint } from "#compiler/core/ids.ts"
+import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -41,7 +41,7 @@ import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
  * where it is read. */
 interface LevelJson {
 	readonly name: string
-	readonly schema: string
+	readonly schema: Identifier<"schema">
 	readonly fingerprint: SchemaFingerprint
 	readonly laws: unknown
 }
@@ -195,7 +195,7 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 		if (!schema.ok) {
 			return schema
 		}
-		levels.push({ ...l, schema: trusted<string>(schema.value) })
+		levels.push({ ...l, schema: trusted<Identifier<"schema">>(schema.value) })
 	}
 	const constraintToLaw = revived(served.constraintToLaw, ["constraintToLaw"])
 	if (!constraintToLaw.ok) {

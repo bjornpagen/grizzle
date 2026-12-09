@@ -161,7 +161,7 @@ export const derivedMigrationName = (
 				if (old === undefined) {
 					return [{ verb: "add", ident: column(f.column) }]
 				}
-				return old.type === f.type ? [] : [{ verb: "change", ident: column(f.column) }]
+				return old.typeDigest === f.typeDigest ? [] : [{ verb: "change", ident: column(f.column) }]
 			}),
 			...wasFields.flatMap((w): ReadonlyArray<Change> =>
 				now.fields.some((f) => f.name === w.name) ? [] : [{ verb: "drop", ident: column(w.column) }]

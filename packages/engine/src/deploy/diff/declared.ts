@@ -62,7 +62,6 @@ import {
 	levelSchemaOf,
 	type SnapshotContent,
 	type SnapshotLaw,
-	type SnapshotLogin,
 	type SnapshotRelation,
 	type SnapshotWriting,
 	writingClass
@@ -210,21 +209,21 @@ const heldAlike = (
  * write. */
 const drawnAgain = (writing: SnapshotWriting): boolean => writingClass[writing.kind] !== "retained"
 
-/** A login a snapshot records, under its record's name. */
+/** A login a snapshot records, under its record's name, by its PostgreSQL role. */
 interface HeldLogin {
 	readonly name: string
-	readonly login: SnapshotLogin
+	readonly role: Identifier<"login">
 }
 
 /** The login of `logins` whose name is alike `name` (core/identity.ts declaredAlike): the naming door derives a login's
  * role from its name's conversion, so two alike names are one login. */
 const loginIn = (
-	logins: Readonly<Record<string, SnapshotLogin>>,
+	logins: Readonly<Record<string, Identifier<"login">>>,
 	name: DeclaredName
 ): HeldLogin | undefined => {
-	for (const [held, login] of Object.entries(logins)) {
+	for (const [held, role] of Object.entries(logins)) {
 		if (declaredAlike(declared(held), name)) {
-			return { name: held, login }
+			return { name: held, role }
 		}
 	}
 	return undefined
@@ -407,10 +406,10 @@ export const applyDeclarations = (
 		logins.set(was.name, now)
 	}
 	/** The roles the login renames take. */
-	const takenRoles = new Set([...logins.values()].map((l) => l.login.role))
+	const takenRoles = new Set([...logins.values()].map((l) => l.role))
 	/** Whether a previous login's role is taken by a rename of another. */
 	const loginTaken = (held: HeldLogin): boolean =>
-		!logins.has(held.name) && takenRoles.has(held.login.role)
+		!logins.has(held.name) && takenRoles.has(held.role)
 	/** The first side of a rename that names what an earlier one's side of that kind names. */
 	const repeated = (side: "from" | "to"): Named | undefined => {
 		const seen = new Set<string>()
@@ -472,8 +471,8 @@ export const applyDeclarations = (
 			}
 		}
 	}
-	for (const [name, login] of Object.entries(previous.logins)) {
-		const held: HeldLogin = { name, login }
+	for (const [name, role] of Object.entries(previous.logins)) {
+		const held: HeldLogin = { name, role }
 		const named: Named = { kind: "login", login: declared(name) }
 		const kept =
 			logins.has(name) || (loginIn(target.logins, named.login) !== undefined && !loginTaken(held))
@@ -2083,10 +2082,10 @@ const loginRenamed = (
 		if (was === undefined || target.logins[to.name] === undefined) {
 			defect(`the renamed login ${name} is recorded by both snapshots`)
 		}
-		return { from: name, to: to.name, role: was.role, into: to.login.role }
+		return { from: name, to: to.name, role: was, into: to.role }
 	})
-	const renamedRoles = new Set(moves.map((m) => m.role))
-	const takenRoles = new Set(moves.map((m) => m.into))
+	const renamedRoles = new Set<string>(moves.map((m) => m.role))
+	const takenRoles = new Set<string>(moves.map((m) => m.into))
 	const holders = previous.manifest.objects.flatMap((o) => {
 		if (o.kind !== "role") {
 			return []
@@ -2130,7 +2129,7 @@ const loginRenamed = (
 	/** A record by login name, each renamed login's under the target's name, one whose role a rename takes left out. */
 	const byLogin = <V>(
 		record: Readonly<Record<string, V>>,
-		moved: (v: V, into: string) => V
+		moved: (v: V, into: Identifier<"login">) => V
 	): Readonly<Record<string, V>> =>
 		Object.fromEntries(
 			Object.entries(record).flatMap(([name, v]): ReadonlyArray<readonly [string, V]> => {
@@ -2139,7 +2138,7 @@ const loginRenamed = (
 					return [[m.to, moved(v, m.into)]]
 				}
 				const held = previous.logins[name]
-				return held !== undefined && takenRoles.has(held.role) ? [] : [[name, v]]
+				return held !== undefined && takenRoles.has(held) ? [] : [[name, v]]
 			})
 		)
 	return {
@@ -2147,7 +2146,7 @@ const loginRenamed = (
 		previous: {
 			...previous,
 			manifest: manifestUnderRoles(previous.manifest, roles),
-			logins: byLogin(previous.logins, (_, role) => ({ role })),
+			logins: byLogin(previous.logins, (_, role) => role),
 			workload: byLogin(previous.workload, (programs) => programs)
 		}
 	}

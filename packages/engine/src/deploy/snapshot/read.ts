@@ -35,7 +35,7 @@ export const emptySnapshot = (input: {
 	schemaName: input.schemaName,
 	schema: input.schema,
 	levels: [],
-	theory: { schema: emptyFingerprint(input.schema), relations: {}, laws: {}, spellings: {} },
+	theory: { relations: {}, laws: {}, spellings: {} },
 	manifest: { objects: [], edges: [], roleDefaults: [], publicRevokes: [], comments: [] },
 	constraintToLaw: { tables: {}, domains: {} },
 	logins: {},

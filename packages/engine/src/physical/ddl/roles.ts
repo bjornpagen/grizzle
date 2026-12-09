@@ -32,6 +32,7 @@ import {
 	loginIdentity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -189,7 +190,7 @@ export interface InstalledRole {
 /** One installed login, by its declared name: its PostgreSQL role, and its roles, in name order (addLogin). */
 export interface InstalledLogin {
 	readonly name: string
-	readonly role: string
+	readonly role: Identifier<"login">
 	readonly roles: ReadonlyArray<InstalledRole>
 }
 
