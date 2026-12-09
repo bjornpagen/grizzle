@@ -180,17 +180,6 @@ export const editOf = (installation: Installation, kind: EditedKind): Edit => {
 	return { function: create.name, create }
 }
 
-/** The SQL that edits a function's source as PostgreSQL holds its definition: `definition` with a comment line after its
- * first BEGIN. */
-export const editedDefinition = (definition: string): string => {
-	const at = Str.indexOf("\nBEGIN\n")(definition)
-	assert.ok(
-		Option.isSome(at),
-		"a PL/pgSQL definition begins its block with BEGIN on a line of its own"
-	)
-	return `${Str.slice(0, at.value + "\nBEGIN\n".length)(definition)}  -- planted by hand\n${Str.slice(at.value + "\nBEGIN\n".length)(definition)}`
-}
-
 /** The SQL that renames a constant, plants one, or changes one's header. */
 export const constantPlants = {
 	renamed: (fn: ObjectName) =>

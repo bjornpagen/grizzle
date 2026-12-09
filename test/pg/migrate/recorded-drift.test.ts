@@ -35,7 +35,6 @@ import {
 	constantPlants,
 	definingStatement,
 	driftedOf,
-	editedDefinition,
 	editedKinds,
 	editOf,
 	histories,
@@ -49,6 +48,7 @@ import {
 	type RecordedFeature,
 	versionOf
 } from "#test/pg/migrate/recorded-drift.fixtures.ts"
+import { editedDefinition } from "#test/support/drift/hand-change.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusal } from "#test/support/pg/migrate/support.ts"
