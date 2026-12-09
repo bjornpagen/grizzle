@@ -24,8 +24,15 @@
  * The names: a hidden accumulator is named by its fold's law, so over every order of two or three folds of one family
  * and every fold removed, every other fold's hidden accumulators keep their identifiers (a metamorphic oracle).
  *
+ * The spellings: a law column and the record of what fills a field are named by what their laws are, never by how
+ * the laws are spelled, so over the 84 folds of the box the typing admits, with every law respelled (its parts, so its
+ * canonical text, kept, under another stem, so another identifier, as a change of the stem's budget respells it),
+ * every law column's statement names the column the model names, and every drawn or accumulated field's record of
+ * what fills it is the schema's own (a metamorphic oracle).
+ *
  * Features: each monoid and carrier, named and hidden, ordered and counted, selected or not; each hidden fold removed,
- * a fold before the removed one and one after it.
+ * a fold before the removed one and one after it; each order and accumulators, two planes and a selected step
+ * respelled.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -36,14 +43,17 @@ import { Array as Arr, Effect } from "effect"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { modelOf, onRelation } from "#test/support/unit/laws/model/natives.ts"
 import {
+	admittedShapeGen,
 	checkShape,
+	checkSpellings,
 	type Feature,
 	features,
 	hiddenFolds,
 	hiddenOf,
 	type NamesFeature,
 	removalGen,
-	shapeGen
+	shapeGen,
+	type SpellingFeature
 } from "#test/unit/laws/model/fold.fixtures.ts"
 
 /** A fold's natives are §2.3's: its copies on two axes, its combine and its identity pins a hidden accumulator is named by its fold's law: removing a fold renames none of another fold's. */
@@ -95,8 +105,9 @@ export const aFoldsNativesAre23sItsCopiesOnTwoAxesItsCombineAndItsIdentityPinsAH
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\tconst law = this.#recognizer.foldLaw(familyKey(id), at).law.id",
-				replacement: "\t\tconst law = this.#recognizer.foldLaw(familyKey(id), 0).law.id",
+				original: "\t\t\t\t\t\tfold: fold.law,",
+				replacement:
+					'\t\t\t\t\t\tfold: defined(this.#family.folds[0], "the family\'s first fold").law,',
 				why: "Every fold's hidden accumulators named by the family's first fold's law (laws/model/plan.ts foldColumns); the names fail."
 			}
 		]
@@ -138,6 +149,53 @@ export const aFoldsNativesAre23sItsCopiesOnTwoAxesItsCombineAndItsIdentityPinsEv
 				original: '\t\t{ fn: "union", delta: "met" }',
 				replacement: '\t\t{ fn: "union", delta: "step" }',
 				why: "twos' second plane takes the union of the member's set, not of its meet with the ones before it (ir/monoid.ts, which the host's fill reads too), so the CHECK of its combine admits a row the reference combine refuses; the natives fail."
+			}
+		]
+	})
+
+/** A fold's natives are §2.3's: its copies on two axes, its combine and its identity pins a law column is named by what its laws are: under every law respelled, every law column and every record of what fills a field is the same. */
+export const aFoldsNativesAre23sItsCopiesOnTwoAxesItsCombineAndItsIdentityPinsALawColumnIsNamedByWhatItsLawsAreUnderEveryLawRespelledEveryLawColumnAndEveryRecordOfWhatFillsAFieldIsTheSame =
+	property.exhaust(finite(admittedShapeGen), {
+		needs: {},
+		situations: [
+			"an ordered family",
+			"a counted family",
+			"named accumulators",
+			"hidden accumulators",
+			"two planes",
+			"a selected step"
+		] satisfies ReadonlyArray<Reached<SpellingFeature>>,
+		check: (_, c: Case<SpellingFeature>) => (s) =>
+			Effect.sync(() => {
+				c.note(s.order === "ordered" ? "an ordered family" : "a counted family")
+				c.note(s.accumulators === "named" ? "named accumulators" : "hidden accumulators")
+				if (s.monoid === "twos") {
+					c.note("two planes")
+				}
+				if (s.selected) {
+					c.note("a selected step")
+				}
+				checkSpellings(s)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "metamorphic: every law column's name and every field's record with every law respelled, its canonical text kept and its identifier another"
+		},
+		box: "every monoid on every carrier its typing admits, ordered named, ordered hidden or counted hidden, selected or not",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: `\t\treturn \`{\${part.canonical}}\``,
+				replacement: `\t\treturn \`{\${part.identifier}}\``,
+				why: "A nested identity encoded by its identifier, not its canonical text (core/identity.ts encodePart), so a law column is named by how its laws are spelled; the law columns fail."
+			},
+			{
+				file: "packages/engine/src/laws/model/fillers.ts",
+				original:
+					'export const lawDigest = (law: Identity<"law">): string => contentDigest(law.canonical)',
+				replacement: 'export const lawDigest = (law: Identity<"law">): string => law.identifier',
+				why: "A filler's law recorded by its identifier, not by what it is (laws/model/fillers.ts lawDigest), so a field's record follows its law's spelling; the records fail."
 			}
 		]
 	})

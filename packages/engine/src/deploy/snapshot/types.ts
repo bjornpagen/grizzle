@@ -166,10 +166,17 @@ export type DeclaredRelation = Extract<SnapshotRelation, { readonly level: numbe
  * relations only, once by the migration that installs them, with the digest of the violation query that migration
  * runs, which a change of the law or of the rows it reads changes and a declared rename of what it reads does not
  * (deploy/diff/declared.ts restatedLaws); or a rule over a query, by its triggers, with the digest of the violation
- * query the migration that adds or changes it runs, alike. */
+ * query the migration that adds or changes it runs, alike. Each with its `identity`, the digest of what it is
+ * (laws/model/fillers.ts lawDigest), as the record of a field it fills states it, by which a draft finds the law a
+ * previous field was drawn by (deploy/diff/declared.ts sameSequence). */
 export type SnapshotLaw =
-	| { readonly kind: "native"; readonly shape: string }
-	| { readonly kind: "migration" | "trigger"; readonly shape: string; readonly digest: DagDigest }
+	| { readonly kind: "native"; readonly shape: string; readonly identity: string }
+	| {
+			readonly kind: "migration" | "trigger"
+			readonly shape: string
+			readonly identity: string
+			readonly digest: DagDigest
+	  }
 
 export interface SnapshotTheory {
 	readonly relations: Readonly<Record<string, SnapshotRelation>>

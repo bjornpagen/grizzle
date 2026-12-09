@@ -18,7 +18,8 @@
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FamilyName } from "#compiler/core/causes.ts"
-import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
+import type { Identity } from "#compiler/core/identity.ts"
+import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import {
 	combineAll,
 	compareBooleans,
@@ -40,8 +41,8 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 /** One family: each owner's members indexed by exactly 0 … n − 1. */
 export interface Family {
 	readonly id: FamilyName
-	/** The family's own law, which names its drawn law columns (core/identity.ts LawColumnStatement). */
-	readonly law: Identifier<"law">
+	/** The family's own law, which names its drawn law columns by its identity (core/identity.ts LawColumnStatement). */
+	readonly law: Identity<"law">
 	/** O: an ordinary relation of the schema, as its member is. */
 	readonly owner: RelationInfo
 	/** n: a drawn natural of the owner. */
@@ -106,8 +107,8 @@ export interface AxisPair {
 
 /** A fold over a family: its monoid, the members it steps over, its step, and its planes. */
 export interface FamilyFold {
-	/** The fold's own law, which names its hidden accumulators (core/identity.ts LawColumnStatement). */
-	readonly law: Identifier<"law">
+	/** The fold's own law, which names its hidden accumulators by its identity (core/identity.ts LawColumnStatement). */
+	readonly law: Identity<"law">
 	readonly monoid: MonoidName
 	/** The step side's selection over the member's row, each a conjunct: none steps over every member. */
 	readonly where: ReadonlyArray<ScalarExpr>

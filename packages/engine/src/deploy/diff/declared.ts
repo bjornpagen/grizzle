@@ -21,6 +21,7 @@ import {
 	declaredAlike,
 	identifierOf,
 	identity,
+	type Identity,
 	parseDeclaredName,
 	type TemporaryCensus
 } from "#compiler/core/identity.ts"
@@ -687,9 +688,9 @@ const sequencePlaceOf = (
 /**
  * Whether `was`, the previous snapshot's record of a field the target draws as the index of an ordered family or a
  * tree, or as a tree's start or end, records that place in a family over the same sequence: a law the previous snapshot
- * states of the target family's kind (its shape, "family" or "tree"), whose record of that place is `was` and whose
- * count record is the one the previous snapshot holds on the target family's owner's table and count's column, as the
- * declarations left them. The member's field is the field `was` is recorded on, so the family orders the same members
+ * states of the target family's kind (its shape, "family" or "tree"), whose record of that place, drawn by what the
+ * law is (its recorded `identity`, SnapshotLaw), is `was` and whose count record is the one the previous snapshot holds
+ * on the target family's owner's table and count's column, as the declarations left them. The member's field is the field `was` is recorded on, so the family orders the same members
  * of the same owners: only its group, by which each member names its owner, may differ, and a tree's root and parent
  * among it. An index holds each member's place in its owner's sequence, which its caller wrote, and a tree's interval
  * its rows' pre-order under that order, so each is kept, never drawn again; the family's laws, validated after the
@@ -718,11 +719,14 @@ const sameSequence = (
 	const shape = family.shape.kind === "tree" ? "tree" : "family"
 	return (
 		counted !== undefined &&
-		Object.entries(previous.theory.laws).some(
-			([law, stated]) =>
+		Object.values(previous.theory.laws).some(
+			(stated) =>
 				stated.shape === shape &&
-				canonicalEquals(was, drawnWriting({ role: { kind: role }, laws: [law] })) &&
-				canonicalEquals(counted.writing, drawnWriting({ role: { kind: "count" }, laws: [law] }))
+				canonicalEquals(was, drawnWriting({ role: { kind: role }, laws: [stated.identity] })) &&
+				canonicalEquals(
+					counted.writing,
+					drawnWriting({ role: { kind: "count" }, laws: [stated.identity] })
+				)
 		)
 	)
 }
@@ -760,7 +764,7 @@ class PreviousFill implements FillSpelling {
 		return this.#complete && this.#spell.complete
 	}
 
-	readonly law = (law: TheoryLaw): Identifier<"law"> => this.#spell.law(law)
+	readonly law = (law: TheoryLaw): Identity<"law"> => this.#spell.law(law)
 
 	readonly literal = (value: TypedLiteral, at: LawField): TypedLiteral =>
 		this.#spell.literal(value, at)
@@ -876,10 +880,15 @@ const restatedLaws = (
 	)
 	const restated = theory.laws.flatMap((law) => {
 		const was = restatedLaw(law, names, theory.relations)
-		const record = was === undefined ? undefined : recorded[was]
+		const record = was === undefined ? undefined : recorded[identifierOf(was)]
 		return was === undefined || record === undefined
 			? []
-			: [{ was, records: recordedCheck(law.id, record, checked.get(law.id), names) }]
+			: [
+					{
+						was: identifierOf(was),
+						records: recordedCheck(law.id, record, checked.get(law.id), names)
+					}
+				]
 	})
 	const taken = new Set<string>([...restated.map((r) => r.was), ...theory.laws.map((l) => l.id)])
 	const laws = Object.fromEntries([

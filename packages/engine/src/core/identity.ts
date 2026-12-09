@@ -1318,9 +1318,11 @@ const fieldsOf = (relation: string, fields: ReadonlyArray<KeyColumnName>): strin
  * (next), a counted family's index, a tree's parent start, or a fold's hidden accumulator before or after plane
  * `plane` of the fold whose law is `fold`, so removing another fold renames none of its columns; or a counted family's
  * predecessor, pred of its drawn index, which PostgreSQL generates from the row. A drawn column is named by the laws
- * that say what it holds, so a family or fold that changes what it holds names a new column, which the migration draws
- * again, and one a declared rename only renames keeps its name under the previous snapshot's spelling. Its relation is
- * the table the column is added to, whose namespace holds it.
+ * that say what it holds, each by its identity, what the law is (a nested identity's canonical encoding, never its
+ * identifier): so a family or fold that changes what it holds names a new column, which the migration draws again; one
+ * a declared rename only renames keeps its name under the previous snapshot's spelling; and one whose law is only
+ * spelled otherwise, its identifier's stem cut to another budget, keeps its name, as its keys over it do. Its relation
+ * is the table the column is added to, whose namespace holds it.
  */
 export type LawColumnStatement =
 	| {
@@ -1341,17 +1343,17 @@ export type LawColumnStatement =
 			readonly kind: "next" | "index" | "predecessor"
 			readonly owner: string
 			readonly count: string
-			/** The family's own law. */
-			readonly family: Identifier<"law">
+			/** The family's own law, by what it is: its spelling no part of the column's. */
+			readonly family: Identity<"law">
 	  }
 	| {
 			readonly kind: "before" | "after"
 			readonly owner: string
 			readonly count: string
-			/** The family's own law. */
-			readonly family: Identifier<"law">
+			/** The family's own law, by what it is: its spelling no part of the column's. */
+			readonly family: Identity<"law">
 			/** The fold's own law, whose identity is no position among its family's folds. */
-			readonly fold: Identifier<"law">
+			readonly fold: Identity<"law">
 			readonly plane: 0 | 1
 	  }
 
@@ -1643,7 +1645,7 @@ export const identity = Object.freeze({
 					"lawColumn",
 					[column.kind, column.family, column.fold, `${column.plane}`],
 					[column.kind, ...nameSegments(column.count), `${column.plane}`],
-					`the accumulator ${column.kind} plane ${column.plane} of the fold ${column.fold} over the family ${column.owner}.${column.count}`,
+					`the accumulator ${column.kind} plane ${column.plane} of the fold ${identifierOf(column.fold)} over the family ${column.owner}.${column.count}`,
 					hashed
 				)
 		}

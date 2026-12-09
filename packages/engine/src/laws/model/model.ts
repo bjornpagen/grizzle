@@ -62,7 +62,6 @@ import {
 	type ColumnIdent,
 	type ConstraintName,
 	type DomainName,
-	type Identifier,
 	type IdentityKind,
 	type LawId,
 	makeIdSupply,
@@ -2227,7 +2226,7 @@ const uniqueOrders = (
 export const lawColumnStatement = (
 	plan: LawColumnPlan,
 	spell: Spelling,
-	law: (id: Identifier<"law">) => Identifier<"law">
+	law: (id: Identity<"law">) => Identity<"law">
 ): LawColumnStatement => {
 	switch (plan.kind) {
 		case "constant":

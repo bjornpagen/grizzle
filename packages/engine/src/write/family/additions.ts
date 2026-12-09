@@ -2802,7 +2802,7 @@ const joinedArms = (
 			when: and([joins(alias, scan), ...earlier]),
 			refusal: {
 				kind: "law",
-				law: family.law,
+				law: identifierOf(family.law),
 				relation: relation.name,
 				key: key.map((x) => ({ field: x.field.name, expr: x.expr, type: x.field.type }))
 			}

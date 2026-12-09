@@ -1903,9 +1903,9 @@ export class Normalizer {
 			reads: new Set([step.relation, end.relation]),
 			detail
 		}
-		/** The fold's law's identifier, which names its hidden accumulators: its identity is no position among the
-		 * family's folds, so removing another fold renames none of them. */
-		const law = identifierOf(this.env.named({ ...identity, statements: [index] }))
+		/** The fold's law, which names its hidden accumulators: its identity is no position among the family's folds, so
+		 * removing another fold renames none of them. */
+		const law = this.env.named({ ...identity, statements: [index] })
 		const fold = foldEntry(s, f, law)
 		const monoid = monoidSpecs[s.monoid]
 		const plane =
@@ -2200,7 +2200,14 @@ export const lawViolation = (
 				defect("a fold law's source is its fold statement")
 			}
 			return b.union(
-				foldArms(b, env, familyWitness(f), f, sides.foldSides(f, foldEntry(s, f, law.id), loc), loc)
+				foldArms(
+					b,
+					env,
+					familyWitness(f),
+					f,
+					sides.foldSides(f, foldEntry(s, f, law.named), loc),
+					loc
+				)
 			)
 		}
 	}

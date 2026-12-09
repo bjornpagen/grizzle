@@ -1583,7 +1583,10 @@ export const changeCase = (c: ChangeCase, k: Case<ChangeFeature>) =>
 				),
 				"the regrouped family's compiled form"
 			)
-			const laws = new Set<string>([family.law, ...Arr.map(family.folds, (f) => f.law)])
+			const laws = new Set<string>([
+				identifierOf(family.law),
+				...Arr.map(family.folds, (f) => identifierOf(f.law))
+			])
 			assert.ok(
 				Option.exists(refusedIn(failure), Str.endsWith("_step_3")),
 				`the refusal names the third folder: ${failure.message}`

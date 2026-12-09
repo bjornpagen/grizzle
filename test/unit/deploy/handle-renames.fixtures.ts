@@ -199,7 +199,10 @@ export const restatedLaws = (
 			Str.Order
 		),
 		restated: Arr.sort(
-			Arr.map(theory.laws, (law) => restatedLaw(law, names, theory.relations) ?? "none"),
+			Arr.map(
+				theory.laws,
+				(law) => restatedLaw(law, names, theory.relations)?.identifier ?? "none"
+			),
 			Str.Order
 		)
 	}

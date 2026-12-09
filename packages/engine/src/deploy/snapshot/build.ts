@@ -101,6 +101,7 @@ import {
 	type FillRole,
 	type FillSpelling,
 	fillersOf,
+	lawDigest,
 	ownFill
 } from "#compiler/laws/model/fillers.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -163,7 +164,7 @@ const storedRequest = ({ predicate, ...r }: AccessIndexRequest): StoredIndexRequ
 	...(predicate === undefined ? {} : { predicate: predicate.text })
 })
 
-/** What fills a drawn or accumulated field, as its record digests it: its role and its laws, each by its identifier. */
+/** What fills a drawn or accumulated field, as its record digests it: its role and its laws (fillers.ts fillerLaws). */
 export interface FillerForm {
 	readonly role: FillRole
 	readonly laws: NonEmptyReadonlyArray<string>
@@ -182,7 +183,7 @@ const fillerForm = (
 }
 
 /** The record of a field drawn as `form` says (SnapshotWriting): a drawn field's, and a previous snapshot's record of a
- * family's index or count, read by the identifier of the law the snapshot states it under (deploy/diff/declared.ts). */
+ * family's index or count, read by the identity the snapshot records its law with (deploy/diff/declared.ts). */
 export const drawnWriting = (form: FillerForm): SnapshotWriting => ({
 	kind: "drawn",
 	digest: recordedDigest("drawn", form, everyProperty)
@@ -340,12 +341,13 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 	)) {
 		const checked = migrations.get(law.id)
 		const ruled = rules.get(law.id)
+		const stated = { shape: law.shape, identity: lawDigest(law.named) }
 		laws[law.id] =
 			checked !== undefined
-				? { kind: "migration", shape: law.shape, digest: checked }
+				? { kind: "migration", ...stated, digest: checked }
 				: ruled !== undefined
-					? { kind: "trigger", shape: law.shape, digest: ruled }
-					: { kind: "native", shape: law.shape }
+					? { kind: "trigger", ...stated, digest: ruled }
+					: { kind: "native", ...stated }
 	}
 	const spellings = Object.fromEntries(
 		[...installation.names.spellings.table].toSorted(([a], [b]) => compareStrings(a, b))
@@ -1325,10 +1327,10 @@ const relationForm = (r: SnapshotRelation): SnapshotForm => {
 const lawForm = (l: SnapshotLaw): SnapshotForm => {
 	switch (l.kind) {
 		case "native":
-			return { kind: l.kind, shape: l.shape }
+			return { kind: l.kind, shape: l.shape, identity: l.identity }
 		case "migration":
 		case "trigger":
-			return { kind: l.kind, shape: l.shape, digest: l.digest }
+			return { kind: l.kind, shape: l.shape, identity: l.identity, digest: l.digest }
 	}
 }
 

@@ -17,8 +17,13 @@ import { foldRule } from "#compiler/check/fold.ts"
 import { refuse, sameContent } from "#compiler/core/canonical.ts"
 import type { FamilyName, RunningValueName } from "#compiler/core/causes.ts"
 import { foldBreach } from "#compiler/core/errors.ts"
-import { identifierOf, identity, type LawColumnStatement } from "#compiler/core/identity.ts"
-import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
+import {
+	identifierOf,
+	identity,
+	type Identity,
+	type LawColumnStatement
+} from "#compiler/core/identity.ts"
+import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
@@ -96,7 +101,7 @@ export const slotsText = (id: FamilyName): string => spelledSlots(id, ownSpellin
 const drawnColumn = (
 	kind: Extract<LawColumnStatement, { readonly owner: string }>["kind"] & ("next" | "index"),
 	id: FamilyName,
-	family: Identifier<"law">
+	family: Identity<"law">
 ): ColumnIdent =>
 	identifierOf(identity.lawColumn({ kind, owner: id.owner, count: id.count, family }))
 
@@ -108,7 +113,7 @@ const drawnColumn = (
 const accumulatorColumn = (
 	kind: "before" | "after",
 	f: FamilyShape,
-	fold: Identifier<"law">,
+	fold: Identity<"law">,
 	plane: 0 | 1
 ): ColumnIdent =>
 	identifierOf(
@@ -136,9 +141,9 @@ export const familyStated = (
 	kind: f.shape.kind
 })
 
-/** A family's or tree's law's identifier, as the theory names the law (theory.ts lawIdentityOf). */
-const familyLaw = (stated: FamilyStated): Identifier<"law"> =>
-	identifierOf(identity.law(familyStatement(stated, ownSpelling)))
+/** A family's or tree's law, as the theory names the law (theory.ts lawIdentityOf). */
+const familyLaw = (stated: FamilyStated): Identity<"law"> =>
+	identity.law(familyStatement(stated, ownSpelling))
 
 /** The ordinary relation `name`: a family's owner and member are stored relations a ChangeSet writes. */
 const ordinary = (
@@ -728,7 +733,7 @@ export const foldPlanes = (a: FoldAccumulators): NonEmptyReadonlyArray<FoldPlane
 
 /** A fold of a family before its selection is lowered (ir/family.ts FamilyFold). */
 export interface FoldEntry {
-	readonly law: Identifier<"law">
+	readonly law: Identity<"law">
 	readonly monoid: MonoidName
 	/** The step side's conjuncts over the member's row, which the theory lowers into its DAG. */
 	readonly where: ReadonlyArray<ExprDesc>
@@ -953,7 +958,7 @@ const carrierOf = (
  * projection of its step side, which names what each member contributes and not the set it ranges over: two members
  * of one step value are two steps.
  */
-export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identifier<"law">): FoldEntry => {
+export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identity<"law">): FoldEntry => {
 	const loc = s.loc
 	const monoid = monoidSpecs[s.monoid]
 	const rest = afterGroup(f, s.step, loc)

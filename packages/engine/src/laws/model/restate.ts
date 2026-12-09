@@ -10,7 +10,7 @@ import type { LawSide } from "#compiler/analysis/theory/query.ts"
 import type { SpelledConjunct, Spelling } from "#compiler/analysis/theory/spelling.ts"
 import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
 import type {
 	ComputeFn,
@@ -683,10 +683,10 @@ const restatedSelection = (
 }
 
 /** A spelling of a statement as the previous snapshot names what it reads (PreviousSpelling), as its readers take it:
- * whether it spelled every name, and each law it names by the identifier the previous snapshot states it under. */
+ * whether it spelled every name, and each law it names as the previous snapshot states it. */
 export interface RestatingSpelling extends Spelling {
 	readonly complete: boolean
-	readonly law: (law: TheoryLaw) => Identifier<"law">
+	readonly law: (law: TheoryLaw) => Identity<"law">
 }
 
 /**
@@ -709,7 +709,7 @@ class PreviousSpelling implements RestatingSpelling {
 		return this.#complete
 	}
 
-	#spelled<S extends string>(previous: S | undefined, own: S): S {
+	#spelled<S>(previous: S | undefined, own: S): S {
 		if (previous === undefined) {
 			this.#complete = false
 			return own
@@ -717,9 +717,9 @@ class PreviousSpelling implements RestatingSpelling {
 		return previous
 	}
 
-	/** A law's identifier as the previous snapshot would have named it (restatedLaw). */
-	readonly law = (law: TheoryLaw): Identifier<"law"> =>
-		this.#spelled(restatedLaw(law, this.#names, this.#relations), law.id)
+	/** A law as the previous snapshot would have stated it (restatedLaw). */
+	readonly law = (law: TheoryLaw): Identity<"law"> =>
+		this.#spelled(restatedLaw(law, this.#names, this.#relations), law.named)
 
 	readonly relation = (relation: string): string =>
 		this.#spelled(this.#names.relation(relation), relation)
@@ -782,7 +782,7 @@ export const restatedBy = <A>(
 }
 
 /**
- * A law's identifier as the previous snapshot would have named it (PreviousNames): its statement (theory.ts
+ * A law's identity as the previous snapshot would have minted it (PreviousNames): its statement (theory.ts
  * lawStatement) spelled with every relation, field, handle and conjunct it names under its previous name. None where
  * one of them is new to the migration: such a law is new to it.
  */
@@ -790,8 +790,8 @@ export const restatedLaw = (
 	law: LawIdentity,
 	names: PreviousNames,
 	relations: Relations
-): Identifier<"law"> | undefined =>
-	restatedBy(names, relations, (spell) => identifierOf(identity.law(lawStatement(law, spell))))
+): Identity<"law"> | undefined =>
+	restatedBy(names, relations, (spell) => identity.law(lawStatement(law, spell)))
 
 /**
  * A law column's identifier as the previous snapshot would have named it (PreviousNames): its statement with every
@@ -808,7 +808,8 @@ export const restatedLawColumn = (
 	relations: Relations
 ): Identifier<"lawColumn"> | undefined =>
 	restatedBy(names, relations, (spell) => {
-		const law = (id: LawId): Identifier<"law"> => {
+		const law = (named: Identity<"law">): Identity<"law"> => {
+			const id = identifierOf(named)
 			const stated = laws.get(id)
 			if (stated === undefined) {
 				defect(`the law ${id} a drawn column is named by is a law of the theory`)

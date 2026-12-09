@@ -3,7 +3,8 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { type DrawnRole, drawnNamed } from "#compiler/analysis/theory/families.ts"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import type { Theory } from "#compiler/analysis/theory/theory.ts"
-import type { Identifier, LawId } from "#compiler/core/ids.ts"
+import { contentDigest, identifierOf, type Identity } from "#compiler/core/identity.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { AxisKind, Family } from "#compiler/ir/family.ts"
 import type { LawField } from "#compiler/ir/law.ts"
@@ -54,29 +55,37 @@ export interface CarriedFiller {
 	readonly carriers: NonEmptyReadonlyArray<TheoryLaw>
 }
 
-/** How a writing record spells what fills a field (deploy/snapshot/build.ts fieldWriting): each law by its identifier,
- * a copy's carriers by the identifiers of the laws that state its pair, and a start by its literal, the schema's own
+/** How a writing record spells what fills a field (deploy/snapshot/build.ts fieldWriting): each law by its identity, a
+ * copy's carriers by the identifiers of the laws that state its pair, and a start by its literal, the schema's own
  * (ownFill), or as the previous snapshot names them (deploy/diff/declared.ts PreviousFill), none where it states no
  * such law. */
 export interface FillSpelling {
-	readonly law: (law: TheoryLaw) => Identifier<"law">
+	readonly law: (law: TheoryLaw) => Identity<"law">
 	readonly carriers: (copy: CarriedFiller) => NonEmptyReadonlyArray<LawId>
 	readonly literal: (value: TypedLiteral, at: LawField) => TypedLiteral
 }
 
 /** The schema's own spelling of what fills a field. */
 export const ownFill: FillSpelling = {
-	law: (law) => law.id,
+	law: (law) => law.named,
 	carriers: (copy) => mapNonEmpty(copy.carriers, (law) => law.id),
 	literal: (value) => value
 }
 
+/**
+ * A law as a writing record states it: the digest of its identity, what it is (core/identity.ts contentDigest of its
+ * canonical text), never its identifier, so a law only spelled otherwise, its identifier's stem cut to another budget,
+ * fills every field it fills alike. The snapshot records it beside the law (deploy/snapshot/types.ts SnapshotLaw).
+ */
+export const lawDigest = (law: Identity<"law">): string => contentDigest(law.canonical)
+
 /** The laws a filler's record digests, as `spell` spells them: a stated filler's laws, a copy's family's law then its
- * carriers. */
-export const fillerLaws = (filler: Filler, spell: FillSpelling): NonEmptyReadonlyArray<LawId> =>
+ * carriers, each law by its digest (`lawDigest`) and each carrier by its identifier, which a draft reads off the previous
+ * snapshot's laws (FillSpelling `carriers`). */
+export const fillerLaws = (filler: Filler, spell: FillSpelling): NonEmptyReadonlyArray<string> =>
 	filler.kind === "stated"
-		? mapNonEmpty(filler.laws, spell.law)
-		: [spell.law(filler.law), ...spell.carriers(filler)]
+		? mapNonEmpty(filler.laws, (law) => lawDigest(spell.law(law)))
+		: [lawDigest(spell.law(filler.law)), ...spell.carriers(filler)]
 
 /**
  * The filler of every field the theory's families draw or accumulate, by relation and field name: each family's count,
@@ -101,14 +110,14 @@ export const fillersOf = (theory: Theory): ReadonlyMap<string, ReadonlyMap<strin
 	const filled = (relation: string, field: string): boolean =>
 		out.get(relation)?.has(field) === true
 	for (const f of theory.families) {
-		const family = law(f.law)
+		const family = law(identifierOf(f.law))
 		const member = f.member.name
 		const owner = f.owner.name
 		for (const d of drawnNamed(f)) {
 			put(d.relation.name, d.field.name, { kind: "stated", role: { kind: d.role }, laws: [family] })
 		}
 		for (const fold of f.folds) {
-			const laws: NonEmptyReadonlyArray<TheoryLaw> = [family, law(fold.law)]
+			const laws: NonEmptyReadonlyArray<TheoryLaw> = [family, law(identifierOf(fold.law))]
 			for (const [p, plane] of fold.planes.entries()) {
 				const at: 0 | 1 = p === 0 ? 0 : 1
 				for (const kind of ["before", "after"] as const) {

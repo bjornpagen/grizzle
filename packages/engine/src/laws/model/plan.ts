@@ -3583,7 +3583,6 @@ class FamilyPlanner {
 	/** A fold's hidden accumulators, drawn law columns of the member, each holding its plane's end's values. */
 	#foldColumns(fold: FamilyFold, at: number): ReadonlyArray<NativePlan> {
 		const id = this.#family.id
-		const law = this.#recognizer.foldLaw(familyKey(id), at).law.id
 		return fold.planes.flatMap((plane, p) => {
 			const index: 0 | 1 = p === 0 ? 0 : 1
 			return (["before", "after"] as const).flatMap((kind): ReadonlyArray<NativePlan> => {
@@ -3601,7 +3600,7 @@ class FamilyPlanner {
 						owner: id.owner,
 						count: id.count,
 						family: this.#family.law,
-						fold: law,
+						fold: fold.law,
 						plane: index
 					}
 				)

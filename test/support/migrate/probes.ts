@@ -1,4 +1,5 @@
 import { Array as Arr, Option, String as Str } from "effect"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { Step } from "#compiler/deploy/diff/plan.ts"
 import type { SnapshotTheory } from "#compiler/deploy/snapshot/types.ts"
 import type { NativeColumn } from "#compiler/ir/law.ts"
@@ -266,7 +267,7 @@ export const owedKeyChecks = (
 			...primaryKey(family.member.name),
 			...primaryKey(family.owner.name),
 			{
-				law: family.law,
+				law: identifierOf(family.law),
 				table: member,
 				columns: [
 					...Arr.map(family.group, (g) => g.member.column),

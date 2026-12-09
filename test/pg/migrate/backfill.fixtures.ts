@@ -1761,7 +1761,7 @@ export const rekeyed = (r: Rekey) =>
 						Option.getOrUndefined(Arr.findFirst(target, (f) => f.member.name === memberName(i))),
 						"a broken family's compiled form"
 					)
-					return [family.law, ...Arr.map(family.folds, (f) => f.law)]
+					return [identifierOf(family.law), ...Arr.map(family.folds, (f) => identifierOf(f.law))]
 				})
 			)
 			assert.ok(

@@ -122,14 +122,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   its `contradictory` is still the pairwise test. Fix: read `contradictory` off that order, a strict edge on a cycle,
   or a class whose bounds through the order's paths, columns and placeholders, meet no common value; and an order for
   each literal type the binding folds.
-- **LAW-IDENTIFIER-DIGESTS.** A family's drawn law columns (`next`, `index`, `predecessor`) and a fold's accumulators
-  state their family's law by its identifier, the law's spelled hashed name (`core/identity.ts` `identity.lawColumn`,
-  whose parts are `[column.kind, column.family]`, `family: Identifier<"law">`), not by what the law is. A change that
-  respells the law respells every column of its family and every key and foreign key over them: CLIPPED-ARRAY's stem
-  budget respelled FragmentScope.prints's counted law, and with it 3 drawn columns, 3 keys and 2 foreign keys in
-  Pantry and in Ledger, 8 renames of each consumer's next migration that no change of theirs asked for. Fix: a law
-  column's identity states its family's law by the law's identity parts, so only the law's own objects follow its
-  spelling.
 
 ### Slower writes and migrations
 

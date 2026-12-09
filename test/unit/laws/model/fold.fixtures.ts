@@ -3,7 +3,10 @@
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { ownSpelling } from "#compiler/analysis/theory/spelling.ts"
+import { identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
 import type { ColumnIdent } from "#compiler/core/ids.ts"
+import { fieldWriting } from "#compiler/deploy/snapshot/build.ts"
 import {
 	type FieldDesc,
 	type LiteralDesc,
@@ -11,7 +14,8 @@ import {
 	monoidNames
 } from "#compiler/ir/desc.ts"
 import type { LawField } from "#compiler/ir/law.ts"
-import type { LawModel } from "#compiler/laws/model/model.ts"
+import { type FillSpelling, fillersOf, ownFill } from "#compiler/laws/model/fillers.ts"
+import { type LawModel, lawColumnStatement } from "#compiler/laws/model/model.ts"
 import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -76,16 +80,28 @@ const numericMonoids: Arr.NonEmptyReadonlyArray<NumericMonoid> = nonEmpty(
 	Arr.filter(monoidNames, (m): m is NumericMonoid => m !== "concat")
 )
 
-/** The box: every monoid of the roster on every carrier it admits, an ordered family with named or hidden accumulators
+/** Every monoid of the roster on every carrier `carriers` gives it, an ordered family with named or hidden accumulators
  * or a counted one with hidden ones, stepping over every member or a selected one. */
-export const shapeGen: Gen<Shape> = (source) => {
-	const monoid = source.draw(element(numericMonoids))
-	const carrier = source.draw(element(carriersOf[monoid]))
-	const order = source.draw(element(["ordered", "counted"] as const))
-	const accumulators =
-		order === "ordered" ? source.draw(element(["named", "hidden"] as const)) : "hidden"
-	return { monoid, carrier, order, accumulators, selected: source.draw(boolean) }
-}
+const shapesOver =
+	(carriers: { readonly [M in NumericMonoid]: Arr.NonEmptyReadonlyArray<Carrier> }): Gen<Shape> =>
+	(source) => {
+		const monoid = source.draw(element(numericMonoids))
+		const carrier = source.draw(element(carriers[monoid]))
+		const order = source.draw(element(["ordered", "counted"] as const))
+		const accumulators =
+			order === "ordered" ? source.draw(element(["named", "hidden"] as const)) : "hidden"
+		return { monoid, carrier, order, accumulators, selected: source.draw(boolean) }
+	}
+
+/** The box: every monoid of the roster on every carrier it admits (shapesOver). */
+export const shapeGen: Gen<Shape> = shapesOver(carriersOf)
+
+/** The box of the spellings: every shape whose fold its typing admits, a sum over every carrier but money
+ * (refusedFold). */
+export const admittedShapeGen: Gen<Shape> = shapesOver({
+	...carriersOf,
+	sum: ["int2", "int4", "int8", "natural", "numeric"]
+})
 
 export type Feature =
 	| `monoid ${MonoidName}`
@@ -172,7 +188,7 @@ const foldMonoid = (s: Shape): FoldMonoid => ({
 })
 
 /** A plane's identity: 0, the empty set, or the carrier's least value. */
-const identity = (s: Shape): bigint => (s.monoid === "max" ? leastOf[s.carrier] : 0n)
+const planeIdentity = (s: Shape): bigint => (s.monoid === "max" ? leastOf[s.carrier] : 0n)
 
 /** Each carrier's small values, the identity among them: a box of three a plane, four for a set. */
 const valuesOf = (s: Shape): ReadonlyArray<bigint> => {
@@ -197,7 +213,7 @@ const planes = (s: Shape): 1 | 2 => (s.monoid === "twos" ? 2 : 1)
 
 const schemaOf = (s: Shape): SchemaDesc => {
 	const type = fieldOf[s.carrier]
-	const start = descOf(s.carrier, identity(s))
+	const start = descOf(s.carrier, planeIdentity(s))
 	const accumulated = () => f.accumulated(type, start)
 	const planeNames = upTo(planes(s), (p) => p)
 	const named = s.accumulators === "named"
@@ -295,7 +311,7 @@ const checkMember = (model: LawModel, s: Shape, law: ReturnType<typeof foldLaws>
 	const index = s.order === "ordered" ? "at" : drawnColumn(model, "Member", "index")
 	const values = valuesOf(s)
 	const m = foldMonoid(s)
-	const iota = identity(s)
+	const iota = planeIdentity(s)
 	const xs = s.monoid === "count" ? [0n] : values
 	for (const befores of tuples(values, planes(s))) {
 		const before = defined(nonEmpty(befores)) satisfies Planes
@@ -347,7 +363,7 @@ const checkOwner = (model: LawModel, s: Shape, law: ReturnType<typeof foldLaws>[
 			])
 			assert.equal(
 				accepts(check, row),
-				n > 0n || Arr.every(ends, (e) => e === identity(s)),
+				n > 0n || Arr.every(ends, (e) => e === planeIdentity(s)),
 				`n ${n}, ends ${Arr.join(Arr.map(ends, String), "/")}`
 			)
 		}
@@ -476,3 +492,54 @@ export const hiddenOf = (model: LawModel): ReadonlyMap<MonoidName, ReadonlyArray
 			)
 		)
 	)
+
+export type SpellingFeature =
+	| "an ordered family"
+	| "a counted family"
+	| "named accumulators"
+	| "hidden accumulators"
+	| "two planes"
+	| "a selected step"
+
+/** A law spelled otherwise: its parts, so what it is (its canonical text), kept, under another stem, so another
+ * identifier. */
+const respelled = (law: Identity<"law">): Identity<"law"> =>
+	identity.law({ parts: law.parts, stem: ["respelled"], display: law.display })
+
+/** What fills a field with every law respelled, its carriers and literals the schema's own. */
+const respelledFill: FillSpelling = { ...ownFill, law: (law) => respelled(law.named) }
+
+/**
+ * Every law column and every record of what fills a field the shape's schema names is what their laws are: each law
+ * respelled is what it is under another identifier, and with every law respelled each law column's statement names the
+ * column the model names (laws/model/model.ts lawColumnStatement, as a draft restates it), and each drawn or accumulated
+ * field's record of what fills it is the schema's own (deploy/snapshot/build.ts fieldWriting).
+ */
+export const checkSpellings = (s: Shape): void => {
+	const model = modelOf(schemaOf(s))
+	for (const law of model.theory.laws) {
+		const twin = respelled(law.named)
+		assert.ok(
+			twin.canonical === law.named.canonical && twin.identifier !== law.named.identifier,
+			`the law ${law.id} respelled is what it is, under another identifier`
+		)
+	}
+	for (const n of Arr.filter(model.natives, (x) => x.namespace === "column")) {
+		assert.equal(
+			identifierOf(identity.lawColumn(lawColumnStatement(n.plan, ownSpelling, respelled))),
+			identifierOf(n.named),
+			`the law column ${n.named.display} is named alike with every law respelled`
+		)
+	}
+	const fillers = fillersOf(model.theory)
+	for (const [relation, fields] of fillers) {
+		for (const name of fields.keys()) {
+			const field = fieldNamed(model, relation, name)
+			assert.deepEqual(
+				fieldWriting(fillers, relation, field, respelledFill),
+				fieldWriting(fillers, relation, field, ownFill),
+				`${relation}.${name}'s record of what fills it is alike with every law respelled`
+			)
+		}
+	}
+}

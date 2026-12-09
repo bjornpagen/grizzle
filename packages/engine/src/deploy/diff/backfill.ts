@@ -1,3 +1,15 @@
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	appendNonEmpty,
+	dedupeNonEmpty,
+	flatMapNonEmpty,
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import { nominal } from "#compiler/core/brand.ts"
+import { Refusal } from "#compiler/core/canonical.ts"
+import { unsupported } from "#compiler/core/errors.ts"
 /**
  * The backfill of the families a migration adds to relations that may hold rows: grizzle draws every
  * value a family holds (each index, count, copy and accumulator), so a family new to stored rows takes its values from
@@ -71,18 +83,7 @@
  * its rows' sort, whatever the depth of a tree or the length of a family; a chain's costs a round for each slot of its
  * longest family, or each level of its deepest tree.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	appendNonEmpty,
-	dedupeNonEmpty,
-	flatMapNonEmpty,
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
-import { nominal } from "#compiler/core/brand.ts"
-import { Refusal } from "#compiler/core/canonical.ts"
-import { unsupported } from "#compiler/core/errors.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -2411,7 +2412,7 @@ const familyKeys = (input: BackfillInput, family: Family): ReadonlyArray<Key> =>
 		member,
 		primaryKeyOf(installation, family.owner.name),
 		{
-			law: family.law,
+			law: identifierOf(family.law),
 			table: member.table,
 			columns: appendNonEmpty(
 				family.group.map((g) => g.member.column),
