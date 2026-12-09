@@ -115,11 +115,11 @@ export const roleSettings: BlockSettings<{ readonly role: string }> = {
 }
 
 /**
- * A served DbConfig's: its served login, pool bounds and verify. The parse returns the pool bounds, plain data parsed
- * with the connection's (parsePool); the served login and verify are read off the typed config by the layer
- * (pool/served.ts).
+ * A served DbConfig's: its served login, pool bounds and verify. The parse returns the pool bounds, read once with the
+ * connection's settings (parsePool), a closing pool's `attach` among them; the served login and verify are read off the
+ * typed config by the layer (pool/served.ts).
  */
-export const servedLoginSettings: BlockSettings<{ readonly pool: PoolShape }> = {
+export const servedLoginSettings: BlockSettings<{ readonly pool: PoolBounds }> = {
 	settings: ["login", "pool", "verify"],
 	parse: (plain, where) => {
 		const { pool } = plain
@@ -135,10 +135,9 @@ export const liveSourceSettings: BlockSettings<Readonly<Record<string, never>>> 
 
 /**
  * The settings the block's read leaves unread, each read once off the typed block instead: the driver, a module whose
- * members may be getters; the password; the transport, read by its own read (readTransport), whose `open`, a network
- * transport's or a WebSocket's, is the caller's function; and a DbConfig's login value, its verify and its snapshot, which the layer
- * reads (pool/served.ts),
- * the snapshot by its own parser (boundary/snapshot.ts parseSnapshot).
+ * members may be getters; the password and the bearer token; the transport, read by its own read (readTransport), whose
+ * `open`, a network transport's or a WebSocket's, is the caller's function; and a DbConfig's login value and its
+ * verify, which the layer reads (pool/served.ts).
  */
 const typedSettings: ReadonlySet<string> = new Set([
 	"driver",
@@ -146,8 +145,7 @@ const typedSettings: ReadonlySet<string> = new Set([
 	"bearer",
 	"transport",
 	"login",
-	"verify",
-	"snapshot"
+	"verify"
 ])
 
 /**
@@ -762,13 +760,20 @@ export const connectionRole = (
 }
 
 /**
- * A DbConfig's pool bounds, `setting` as its block's plain data holds them (parseConnection read it as data): parsed,
- * or the bound it refuses and the rule it breaks.
+ * Whether `value` is a closing pool's `attach`: a function, which the layer calls once with pg's Pool, its result
+ * unread, so every function a caller passes is one.
+ */
+const isAttach = (value: unknown): value is ClosingPool["attach"] => Predicate.isFunction(value)
+
+/**
+ * A DbConfig's pool bounds, `setting` as its block's one read holds them (parseConnection: plain data, a function kept
+ * as the caller passed it): parsed, a closing pool with the `attach` that read found, or the bound it refuses and the
+ * rule it breaks.
  */
 const parsePool = (
 	setting: unknown,
 	where: SettingPath
-): Result.Result<PoolShape, SettingFault> => {
+): Result.Result<PoolBounds, SettingFault> => {
 	if (!Predicate.isObject(setting)) {
 		return Result.fail({ setting: where, rule: { kind: "object", settings: poolSettings } })
 	}
@@ -781,26 +786,10 @@ const parsePool = (
 		return Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
 	}
 	if (!Predicate.hasProperty(setting, "attach")) {
-		return Result.succeed({ kind: "kept", max })
+		return Result.succeed({ max })
 	}
-	if (!Predicate.isFunction(setting.attach)) {
-		return Result.fail(faultAt(where, "attach", { kind: "function" }))
-	}
-	return Result.succeed({ kind: "closing", max })
+	const { attach } = setting
+	return isAttach(attach)
+		? Result.succeed({ max, attach })
+		: Result.fail(faultAt(where, "attach", { kind: "function" }))
 }
-
-/**
- * A DbConfig's pool bounds as its plain data holds them (parsePool): a kept pool's most sessions, or a closing pool's.
- * A closing pool's `attach` is read off the typed config (pool/served.ts), so the function keeps the type it was given
- * with; the parse has checked only that it is a function.
- */
-export type PoolShape =
-	| { readonly kind: "kept"; readonly max: number }
-	| { readonly kind: "closing"; readonly max: number }
-
-/** A pool shape with the attach its typed config gives, as a layer's pool takes it (PoolBounds). */
-export const poolBounds = (
-	shape: PoolShape,
-	attach: ClosingPool["attach"] | undefined
-): PoolBounds =>
-	shape.kind === "closing" && attach !== undefined ? { max: shape.max, attach } : { max: shape.max }

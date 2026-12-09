@@ -162,6 +162,8 @@ export const ClaimingServed = compiledServed(Claiming)
 interface Drawn<C extends DbConfigShape<typeof Plain> = DbConfigShape<typeof Plain>> {
 	readonly config: C
 	readonly password: string
+	/** Whether its pool closes its idle sessions, handed to an attach the case counts (types/layer.ts ClosingPool). */
+	readonly closing: boolean
 }
 
 /** A valid config over the network. */
@@ -179,12 +181,14 @@ const networkDrawnGen: Gen<Drawn<PasswordConnection & DbConfigShape<typeof Plain
 	)
 	const servername = source.draw(textGen)
 	const max = source.draw(int(1, 20))
+	const closing = source.draw(boolean)
 	/**
 	 * A verify, or none: the login's roles read no context, so it needs none, and building the layer never calls it.
 	 */
 	const verify = source.draw(boolean)
 	return {
 		password,
+		closing,
 		config: {
 			driver: pgDriver,
 			transport: {
@@ -215,9 +219,11 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 	const database = source.draw(textGen)
 	const password = `pw-${source.draw(textGen)}`
 	const max = source.draw(int(1, 20))
+	const closing = source.draw(boolean)
 	const verify = source.draw(boolean)
 	return {
 		password,
+		closing,
 		config: {
 			driver: pgDriver,
 			transport: { kind: "unixSocket", directory, port },
@@ -252,9 +258,11 @@ const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Pl
 	const database = source.draw(textGen)
 	const password = `pw-${source.draw(textGen)}`
 	const max = source.draw(int(1, 20))
+	const closing = source.draw(boolean)
 	const verify = source.draw(boolean)
 	return {
 		password,
+		closing,
 		config: {
 			driver: pgDriver,
 			transport: { kind: "webSocket", url, open: (to: string) => new WebSocket(to) },

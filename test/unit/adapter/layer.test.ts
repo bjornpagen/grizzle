@@ -17,6 +17,7 @@ import {
 import { openCallError } from "#adapter/live/call-error.ts"
 import { Db } from "#adapter/public/db.ts"
 import { DbLayer } from "#adapter/public/layer.ts"
+import type { AttachedPool } from "#adapter/types/driver.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import { memoryEndpoint, memoryTransport } from "#test/support/memory-tls.ts"
 import { processEnvironment } from "#test/support/process-env.ts"
@@ -60,10 +61,24 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			([d, f]) =>
 				Effect.gen(function* () {
 					const names = nameText(f.names)
-					const valid = yield* built(DbLayer.make(d.config))
+					const attached: Array<AttachedPool> = []
+					const pool = d.closing
+						? {
+								max: d.config.pool.max,
+								attach: (made: AttachedPool) => {
+									attached.push(made)
+								}
+							}
+						: d.config.pool
+					const valid = yield* built(DbLayer.make({ ...d.config, pool }))
 					assert.ok(
 						Exit.isSuccess(valid),
 						`a valid config is refused: ${Exit.isFailure(valid) ? Cause.pretty(valid.cause) : ""}`
+					)
+					assert.equal(
+						attached.length,
+						d.closing ? 1 : 0,
+						"a closing pool is handed to its attach once as its layer is built, a kept pool never"
 					)
 					k.note("valid built")
 					if (d.config.transport.kind === "unixSocket") {
@@ -139,6 +154,12 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 				replacement:
 					'\t\tcase "invalid":\n\t\t\treturn Result.fail(faultAt(where, "password", { kind: "password" }))',
 				why: "A bearer token that is no function, given alone, is refused as a missing password, naming a setting the block never gave."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: "\t\t? Result.succeed({ max, attach })\n",
+				replacement: "\t\t? Result.succeed({ max })\n",
+				why: "A closing pool's attach is dropped where its bounds are parsed, so the layer keeps every session for its life and the platform that freezes the process is never handed the pool."
 			}
 		]
 	})

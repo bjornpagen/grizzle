@@ -3,7 +3,6 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
@@ -12,7 +11,6 @@ import {
 	faultAt,
 	type ParsedConnection,
 	parseConnection,
-	poolBounds,
 	type SettingPath,
 	servedLoginSettings
 } from "#adapter/connection/config.ts"
@@ -33,7 +31,6 @@ import type {
 	DbConnection,
 	DbLayerOf,
 	DbLayerService,
-	ClosingPool,
 	LiveOf,
 	PoolBounds,
 	ServedLogin,
@@ -294,25 +291,15 @@ export const readServedLogin = <L>(
 /**
  * The config's own settings, read once at the boundary as the connection's are (core/host.ts readCaller): the served
  * login and verify, each read once off the typed config and checked as a JavaScript caller may pass any value, and the
- * login's kind and names read once off its copy; nothing after reads the config or the login again. The pool's bounds
- * are plain data, parsed with the connection (connection/config.ts servedLoginSettings).
+ * login's kind and names read once off its copy; nothing after reads the config or the login again. The pool's bounds,
+ * a closing pool's `attach` among them, are read once with the connection (connection/config.ts servedLoginSettings).
  */
 const ownSettings = <L extends AnyLogin>(
 	config: DbConfigShape<L>
-): Result.Result<
-	Pick<ParsedDbConfig, "login" | "token"> & { readonly attach: ClosingPool["attach"] | undefined },
-	SettingFault
-> =>
+): Result.Result<Pick<ParsedDbConfig, "login" | "token">, SettingFault> =>
 	readHost({ setting: dbConfig, rule: { kind: "data" } }, () => {
 		const login = config.login
 		const verify = config.verify
-		const bounds: unknown = config.pool
-		const attach =
-			Predicate.isObject(bounds) &&
-			Predicate.hasProperty(bounds, "attach") &&
-			"attach" in config.pool
-				? config.pool.attach
-				: undefined
 		/** The same value as plain JavaScript passes it: a block written in JavaScript is checked all the same. */
 		const passedVerify: unknown = verify
 		const read = readServedLogin(login, loginRefused)
@@ -324,8 +311,7 @@ const ownSettings = <L extends AnyLogin>(
 		}
 		return Result.succeed({
 			login: read.success,
-			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify },
-			attach
+			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify }
 		})
 	})
 
@@ -333,10 +319,7 @@ const ownSettings = <L extends AnyLogin>(
 export const parseServedConfig = <L extends AnyLogin>(
 	config: DbConfigShape<L>
 ): Result.Result<ParsedDbConfig, OpenError> =>
-	Result.map(
-		parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config)),
-		({ pool, attach, ...parsed }) => ({ ...parsed, pool: poolBounds(pool, attach) })
-	)
+	parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config))
 
 /**
  * `login` as the config's installation installs it: its PostgreSQL role, which every session of its pool logs in as,
