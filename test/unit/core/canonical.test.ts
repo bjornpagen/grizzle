@@ -294,8 +294,8 @@ export const aValueOutsideTheModelIsRefusedAtItsPathInTheDirectionItArisesAndNev
 			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original: '\tif (digits.length > 1 && digits.startsWith("0")) {',
-				replacement: '\tif (digits.startsWith("00")) {',
+				original: "\t(text.length === from + 1 || text.charCodeAt(from) !== zeroDigit)\n",
+				replacement: '\t(text.length === from + 1 || !text.startsWith("00", from))\n',
 				why: "a bigint text with one leading zero admitted; the outside-the-model property fails."
 			}
 		]

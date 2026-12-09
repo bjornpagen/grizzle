@@ -173,10 +173,10 @@ export const theValueCarriersLawsAWrittenPayloadRevivesToItsValueAndOnlyAWritten
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/values/money.ts",
-				original: "\t\t(text.charCodeAt(start) !== 0x30 || text.length === 1)\n",
-				replacement: "\t\ttrue\n",
-				why: "Money's canonical-integer check is dropped, so a payload with a leading zero revives; the revival property fails."
+				file: "packages/engine/src/core/canonical.ts",
+				original: "\t(text.length === from + 1 || text.charCodeAt(from) !== zeroDigit)\n",
+				replacement: "\ttrue\n",
+				why: "The canonical natural's leading-zero check, which Money's minor units read, is dropped, so a payload with a leading zero revives; the revival property fails."
 			}
 		]
 	})

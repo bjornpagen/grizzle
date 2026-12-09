@@ -20,7 +20,7 @@ import { literal } from "@bjornpagen/grizzle-text/regex/words"
  * The module is runtime-free and browser-safe: it imports the value core and core leaves alone.
  */
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { int4Max } from "#compiler/core/canonical.ts"
+import { int4Max, isCanonicalNatural } from "#compiler/core/canonical.ts"
 import {
 	floatSpecialNameOf,
 	floatSpecialNames,
@@ -367,15 +367,8 @@ const smallIntegerOf = (
 }
 
 /** Whether a text is an integer in the wire's grammar: an optional minus sign and digits as JSON writes an integer. */
-const isIntegerSpelling = (text: string): boolean => {
-	const start = text.startsWith("-") ? 1 : 0
-	const length = text.length - start
-	return (
-		length > 0 &&
-		isAsciiDigits(text, start, text.length) &&
-		(length === 1 || text.charCodeAt(start) !== 0x30)
-	)
-}
+const isIntegerSpelling = (text: string): boolean =>
+	isCanonicalNatural(text, text.startsWith("-") ? 1 : 0)
 
 /** An integer a caller's JSON spells as a string in the wire's integer grammar, from `min` to `max` where bounded. */
 const bigIntegerOf = (

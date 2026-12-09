@@ -11,6 +11,7 @@
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
+import { isCanonicalNatural } from "#compiler/core/canonical.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { LiveTextRefused } from "#compiler/live/notify.ts"
 
@@ -85,24 +86,6 @@ export type SenderDeadline =
 
 const noDeadline: SenderDeadline = { kind: "none" }
 
-const zero = 0x30
-
-const nine = 0x39
-
-/** Whether `text` is a non-negative integer as PostgreSQL's output writes one: decimal digits, the first no 0 but a lone one. */
-const isCount = (text: string): boolean => {
-	if (text.length === 0 || (text.length > 1 && text.charCodeAt(0) === zero)) {
-		return false
-	}
-	for (let at = 0; at < text.length; at += 1) {
-		const unit = text.charCodeAt(at)
-		if (unit < zero || unit > nine) {
-			return false
-		}
-	}
-	return true
-}
-
 /**
  * The deadline the live source's sender timeout query's cell states (served/forms.ts ServedLive `senderTimeout`) (SenderDeadline): the timeout's milliseconds, as PostgreSQL's integer
  * output writes them, 0 `none`; any other text is refused.
@@ -111,7 +94,7 @@ export const parseSenderDeadline = (
 	cell: string
 ): Result.Result<SenderDeadline, LiveTextRefused> => {
 	const millis = Number(cell)
-	if (!isCount(cell) || !Number.isSafeInteger(millis)) {
+	if (!isCanonicalNatural(cell, 0) || !Number.isSafeInteger(millis)) {
 		return Result.err({
 			text: cell,
 			expected: "a count of milliseconds: decimal digits, the first no 0 but a lone one"
@@ -140,7 +123,7 @@ const transactionIds = (list: string): ReadonlyArray<bigint> | undefined => {
 	}
 	const ids: Array<bigint> = []
 	for (const id of list.split(",")) {
-		if (!isCount(id)) {
+		if (!isCanonicalNatural(id, 0)) {
 			return undefined
 		}
 		ids.push(BigInt(id))
@@ -160,8 +143,8 @@ export const parseSnapshot = (cell: string): Result.Result<Snapshot, LiveTextRef
 		xmax === undefined ||
 		running === undefined ||
 		rest.length > 0 ||
-		!isCount(xmin) ||
-		!isCount(xmax)
+		!isCanonicalNatural(xmin, 0) ||
+		!isCanonicalNatural(xmax, 0)
 	) {
 		return Result.err({ text: cell, expected: snapshotExpected })
 	}

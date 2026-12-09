@@ -12,6 +12,7 @@ import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { utf8, utf8Length, utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
+import { isCanonicalNatural } from "#compiler/core/canonical.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { namedatalen } from "#compiler/core/identity.ts"
@@ -147,17 +148,10 @@ export type WalPosition = bigint & { readonly [walPositionBrand]: true }
 const walPositionOf = nominal<bigint, WalPosition>()
 
 /** The WAL position a decimal text spells (positionText of program/live.ts), its digits alone, or its refusal. */
-export const parseWalPosition = (text: string): Result.Result<WalPosition, LiveTextRefused> => {
-	if (text.length === 0 || (text.length > 1 && text.charCodeAt(0) === 0x30)) {
-		return refused(text, "a WAL position: decimal digits, no leading zero")
-	}
-	for (let at = 0; at < text.length; at += 1) {
-		if (!isAsciiDigit(text.charCodeAt(at))) {
-			return refused(text, "a WAL position: decimal digits, no leading zero")
-		}
-	}
-	return Result.ok(walPositionOf(BigInt(text)))
-}
+export const parseWalPosition = (text: string): Result.Result<WalPosition, LiveTextRefused> =>
+	isCanonicalNatural(text, 0)
+		? Result.ok(walPositionOf(BigInt(text)))
+		: refused(text, "a WAL position: decimal digits, no leading zero")
 
 /**
  * Whether `text` spells an identifier grizzle installs: a readable one, a declared name's conversion, lowercase ASCII

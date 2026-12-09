@@ -3,6 +3,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkWriter, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import {
 	jsonKeyText,
 	jsonStringText,
@@ -2235,22 +2236,22 @@ export type Revivers = {
 	readonly [tag: string]: (payload: string) => Result.Result<unknown, CompileError>
 }
 
+/** The code unit of the digit 0. */
+const zeroDigit = 0x30
+
+/**
+ * Whether `text` from `from` on is a natural number's one decimal text, as bigint's toString and PostgreSQL's integer
+ * output write one: decimal digits, none of them first a 0 but a lone 0. The one reader of that grammar: an integer's
+ * text (isCanonicalInteger), a WAL position's, a transaction id's and a count of milliseconds are each this text.
+ */
+export const isCanonicalNatural = (text: string, from: number): boolean =>
+	text.length > from &&
+	isAsciiDigits(text, from, text.length) &&
+	(text.length === from + 1 || text.charCodeAt(from) !== zeroDigit)
+
 /** Whether `text` is an integer's one decimal text, as bigint's toString writes it: no leading zero, and no `-0`. */
-export const isCanonicalInteger = (text: string): boolean => {
-	const digits = text.startsWith("-") ? text.slice(1) : text
-	if (digits.length === 0) {
-		return false
-	}
-	for (const ch of digits) {
-		if (ch < "0" || ch > "9") {
-			return false
-		}
-	}
-	if (digits.length > 1 && digits.startsWith("0")) {
-		return false
-	}
-	return !(text.startsWith("-") && digits === "0")
-}
+export const isCanonicalInteger = (text: string): boolean =>
+	text.startsWith("-") ? isCanonicalNatural(text, 1) && text !== "-0" : isCanonicalNatural(text, 0)
 
 /**
  * A container being restored, with the key it is a member under when the container holding it is a record: an

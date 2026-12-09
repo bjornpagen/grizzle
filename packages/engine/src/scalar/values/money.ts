@@ -1,6 +1,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { type Canonicalizable, canonicalTag, type TaggedValue } from "#compiler/core/canonical.ts"
+import {
+	type Canonicalizable,
+	canonicalTag,
+	isCanonicalInteger,
+	type TaggedValue
+} from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription, type ValueFault } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -13,17 +17,8 @@ import { faultError } from "#compiler/scalar/values/fault.ts"
  * Whether the text is a canonical decimal integer of at most int8Digits digits: an optional minus sign, no leading
  * zero, and no minus zero. A per-value hot path, scanned in place.
  */
-const isCanonicalInteger = (text: string): boolean => {
-	const start = text.startsWith("-") ? 1 : 0
-	const length = text.length - start
-	if (length === 0 || length > int8Digits) {
-		return false
-	}
-	return (
-		isAsciiDigits(text, start, text.length) &&
-		(text.charCodeAt(start) !== 0x30 || text.length === 1)
-	)
-}
+const isMinorUnits = (text: string): boolean =>
+	text.length - (text.startsWith("-") ? 1 : 0) <= int8Digits && isCanonicalInteger(text)
 
 /** What a Money's make answers for minor units it could not read. */
 const notMoney = (): ValueFault => "moneyType"
@@ -161,7 +156,7 @@ export class Money implements Canonicalizable {
 
 	/** The reviver for the canonical tag "m": the minor-unit count in canonical decimal integer form. */
 	static fromCanonical(payload: string): Result.Result<Money, CompileError> {
-		if (!isCanonicalInteger(payload)) {
+		if (!isMinorUnits(payload)) {
 			return Result.err(
 				malformedDescription(
 					SourceLoc("canonical Money", []),
