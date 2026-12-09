@@ -7,18 +7,20 @@
  * - **Property:** after the migration of a schema whose rule over a query installs PL/pgSQL functions whose source holds
  *   a tab, which the drafted file writes as an escape string, and a roster's names constant: with nothing planted, the
  *   drift check admits the database, and every PL/pgSQL function's source as PostgreSQL stores it digests to the
- *   record's, function by function; with a source created again under its own header, it refuses, naming that function
- *   by a source mismatch with the record's digest and the installed one, and the committed statement that defines it;
+ *   record's, function by function; with a source created again under its own header, after the first migration alone
+ *   or after a second whose rule reads another literal, it refuses, naming that function by a source mismatch with the
+ *   record's digest and the installed one, and the committed statement that last defines it: the second folder's for a
+ *   function its migration defines again, the first's for one it leaves;
  *   with the names constant renamed, it names the constant missing and the moved one unexpected; with a constant the
  *   snapshot does not name, that one unexpected; with the names constant's header changed, made STABLE, that constant
  *   as differing.
  * - **Oracle:** PostgreSQL: its own SHA-256 of pg_proc.prosrc, the definition it deparses, and the catalog the planted
- *   statement leaves; the defining statement read off the applied folders as `grizzle check` splits them, by the text
- *   the draft files the function's CREATE as.
- * - **Box, exhausted:** each plant once, a source edited once for each kind of PL/pgSQL function the schema installs:
- *   the rule judge, a rule capture, the refusal function and the isolation guard.
- * - **Features:** each plant, each kind edited, a source holding a control character, and a constant missing,
- *   unexpected and differing.
+ *   statement leaves; the defining statement's folder that of the last migration whose drafted plan creates the
+ *   function, and its place in that folder as `grizzle check` splits it, by the text the draft files the CREATE as.
+ * - **Box, exhausted:** each plant once, a source edited once for each kind of PL/pgSQL function the schema installs
+ *   (the rule judge, a rule capture, the refusal function and the isolation guard) after each history.
+ * - **Features:** each plant, each kind edited, each history, a source the second folder defines again and one it
+ *   leaves, a source holding a control character, and a constant missing, unexpected and differing.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -36,7 +38,9 @@ import {
 	editedDefinition,
 	editedKinds,
 	editOf,
+	histories,
 	holdsControlCharacter,
+	laterOf,
 	installedSourcesQuery,
 	names,
 	namesConstant,
@@ -56,6 +60,9 @@ export const recordedDrift = property.exhaust(caseSpace, {
 	situations: [
 		...plants,
 		...Arr.map(editedKinds, (kind) => `a source edited: ${kind}` as const),
+		...Arr.map(histories, (history) => `a source edited after ${history}` as const),
+		"a source defined again by the second folder",
+		"a source the second folder leaves as the first defined it",
 		"a source holding a control character",
 		"a constant missing",
 		"a constant unexpected",
@@ -70,7 +77,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 					label: "recorded_drift",
 					schemaName: { kind: "unique" },
 					first: versionOf,
-					later: [],
+					later: kase.plant === "a source edited" ? laterOf[kase.history] : [],
 					apply: { kind: "noPlaceholders" },
 					declared: () => noDeclarations,
 					observe: noObservation
@@ -102,6 +109,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 					}
 					case "a source edited": {
 						c.note(`a source edited: ${kase.kind}`)
+						c.note(`a source edited after ${kase.history}`)
 						const edit = editOf(installation, kase.kind)
 						const [definition] = yield* substrate.admin.queryValues(
 							"SELECT pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname = $2::text",
@@ -128,6 +136,14 @@ export const recordedDrift = property.exhaust(caseSpace, {
 							),
 							"the edited function's installed source digest"
 						)
+						const definedBy = definingStatement(m.folders, m.migrations, edit.create)
+						if (kase.history === "two folders" && definedBy.kind === "statement") {
+							c.note(
+								definedBy.folder === m.folders[1]?.name
+									? "a source defined again by the second folder"
+									: "a source the second folder leaves as the first defined it"
+							)
+						}
 						assert.deepEqual(
 							Arr.filter(mismatches, (x) => x.kind === "source"),
 							[
@@ -136,7 +152,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 									function: edit.function,
 									expected: Option.getOrThrow(recorded).source,
 									installed,
-									definedBy: definingStatement(m.folders, edit.create)
+									definedBy
 								}
 							],
 							"the edited function's source mismatch, with both digests and its defining statement"
@@ -214,9 +230,9 @@ export const recordedDrift = property.exhaust(caseSpace, {
 			),
 	oracle: {
 		kind: "postgresql",
-		name: "PostgreSQL's SHA-256 of each installed source, its deparsed definitions and the catalog a planted statement leaves, and the defining statement read off the applied folders"
+		name: "PostgreSQL's SHA-256 of each installed source, its deparsed definitions and the catalog a planted statement leaves, and the defining statement in the folder of the last migration whose plan creates the function"
 	},
-	box: "each plant once, a source edited once for each kind of PL/pgSQL function the schema installs",
+	box: "each plant once, a source edited once for each kind of PL/pgSQL function the schema installs after each history",
 	kept: [],
 	kills: [
 		{
@@ -245,6 +261,12 @@ export const recordedDrift = property.exhaust(caseSpace, {
 				"\t\t\t\t\t...sourceMismatches(sources, yield* installedSources.rows(first), folders)\n",
 			replacement: "",
 			why: "A PL/pgSQL function is judged by its header alone, so a source created again under its own header is admitted."
+		},
+		{
+			file: "packages/grizzle/src/adapter/admission/drift.ts",
+			original: "\tfor (const folder of Arr.reverse(folders)) {",
+			replacement: "\tfor (const folder of folders) {",
+			why: "A source mismatch names the first folder that defines the function, so one a later migration defined again points the reader at a statement the database no longer runs."
 		}
 	]
 })

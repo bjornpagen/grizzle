@@ -26,7 +26,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review, unterminated } from "#test/support/migrate/review.ts"
+import { review, takeEvery, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -156,7 +156,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 				"the next version drafts declaring the step's writes"
 			)
 			const step = dataStep(table)
-			const reviewed = review(withDataStep(g, step), { losses: "written", value: treePlaceholder })
+			const reviewed = review(withDataStep(g, step), { decide: takeEvery, value: treePlaceholder })
 			const meta = succeeded(readMeta(g.folder.metaText), "the next version's meta.json read")
 			const through = Option.getOrThrowWith(
 				Arr.findFirstIndex(reviewed.files, (f) => Str.endsWith("-structure.sql")(f.name)),

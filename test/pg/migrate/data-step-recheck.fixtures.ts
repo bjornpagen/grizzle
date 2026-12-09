@@ -176,6 +176,14 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 const versionOf = (name: string, change: Change): Version =>
 	change === "widened" ? markedOf(name, familyOf(name)) : notedOf(name, familyOf(name), change)
 
+/** What a reviewer writes at a draft's data-step slot: nothing, or its statements, at least one. */
+type ReviewerStep =
+	| { readonly kind: "none" }
+	| { readonly kind: "written"; readonly statements: Arr.NonEmptyReadonlyArray<string> }
+
+/** A draft the reviewer writes no step into, so it needs no data-step slot. */
+const noReviewerStep: ReviewerStep = { kind: "none" }
+
 /**
  * What a draft holds of the re-check under `change` (`recheckCase`): whether its Structure holds a data step, whether it
  * refills Toys, and the rules it checks there, by name. A placeholder's field is a step a reviewer writes: everything
@@ -281,7 +289,7 @@ export const recheckCase = (step: Step) =>
 				),
 				`the rule ${name}`
 			)
-		const draftWith = (change: Exclude<Change, "first">, statements: ReadonlyArray<string>) =>
+		const draftWith = (change: Exclude<Change, "first">, step: ReviewerStep) =>
 			Effect.gen(function* () {
 				const next = yield* Effect.orDie(
 					generatedDraft(
@@ -333,7 +341,14 @@ export const recheckCase = (step: Step) =>
 						`${name}, re-checked in Structure, is checked in Validate no more`
 					)
 				}
-				const folder = writtenAtDataStepSlot(next.folder, statements)
+				const folder = (() => {
+					switch (step.kind) {
+						case "none":
+							return next.folder
+						case "written":
+							return writtenAtDataStepSlot(next.folder, step.statements)
+					}
+				})()
 				return { snapshot: next.snapshot, folder }
 			})
 		const migrated = (() => {
@@ -359,15 +374,15 @@ export const recheckCase = (step: Step) =>
 						folder: customDataStep(m.snapshot, m.folders.length, [capped(9)])
 					})
 				case "a draft's step deletes a parent's last child":
-					return draftWith("grown", [lonely])
+					return draftWith("grown", { kind: "written", statements: [lonely] })
 				case "a draft's step raises a cap":
-					return draftWith("grown", [capped(9)])
+					return draftWith("grown", { kind: "written", statements: [capped(9)] })
 				case "a draft with no data step":
-					return draftWith("noted", [])
+					return draftWith("noted", noReviewerStep)
 				case "a draft's generated fill of a column no rule reads":
-					return draftWith("memo", [])
+					return draftWith("memo", noReviewerStep)
 				case "a draft's generated fill of a column a rule reads":
-					return draftWith("widened", [])
+					return draftWith("widened", noReviewerStep)
 			}
 		})()
 		const { snapshot, folder } = yield* migrated

@@ -5,18 +5,19 @@
  */
 
 import { Array as Arr } from "effect"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { dataStepBracket } from "#compiler/physical/ddl/immutable.ts"
+import { dataStepRecheckIn } from "#compiler/physical/ddl/recheck.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { objectName } from "#compiler/sql/build.ts"
 import type { PgErrorFields } from "#test/support/pg.ts"
 
 /**
  * The bracket a migration's runner sends around a custom data step of `installation` (adapter/migrate/apply.ts
  * guardBracket, physical/ddl/immutable.ts dataStepBracket): `before` its statements, every guard of the installation's
- * levels lifted; `after` them, where the installation holds one, its re-check (physical/ddl/recheck.ts), after SET
+ * levels lifted; `after` them, where the installation holds one, its re-check, in its root's schema, the one level that
+ * holds one (physical/ddl/recheck.ts dataStepRecheckIn), as the runner finds it among every level's, after SET
  * CONSTRAINTS ALL IMMEDIATE, which runs the judge and then makes each stored relation over a closed relation its
  * definition's rows again and checks each rule over one over every row, as the judge, whose premise spares a closed
  * relation's removed rows, reads none of them; then each guard created again. The caller reads, where it reads the
@@ -27,9 +28,7 @@ export const dataStepOf = (
 ): { readonly before: ReadonlyArray<string>; readonly after: ReadonlyArray<string> } =>
 	dataStepBracket(
 		Arr.map(installation.names.levels, identifierOf),
-		installation.recheck === undefined
-			? []
-			: [objectName(installation.names.schema, identifierOf(identity.dataStepRecheck()))]
+		installation.recheck === undefined ? [] : [dataStepRecheckIn(installation.names.schema)]
 	)
 
 /**

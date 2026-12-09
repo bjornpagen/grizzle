@@ -34,7 +34,7 @@ import {
 	noDeclarations,
 	type Previous
 } from "#test/support/migrate/kit.ts"
-import { readsBack, review } from "#test/support/migrate/review.ts"
+import { readsBack, review, takeEvery } from "#test/support/migrate/review.ts"
 import { int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
 import type { LiteralRow, ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
@@ -1145,7 +1145,7 @@ const step = (h: History, before: Model, after: Model, note: (f: Feature) => voi
 				draftOf(built, h.schema, declarations, h.previous, h.steps)
 			)
 			const reviewed = review(g, {
-				losses: "written",
+				decide: takeEvery,
 				value: typedValue({ plan, version: v })
 			})
 			assert.deepEqual(

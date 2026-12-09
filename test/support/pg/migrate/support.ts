@@ -64,7 +64,7 @@ import {
 	type Previous,
 	draftedAt
 } from "#test/support/migrate/kit.ts"
-import { type Decisions, review } from "#test/support/migrate/review.ts"
+import { type Decisions, review, takeEvery } from "#test/support/migrate/review.ts"
 import { typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
 import type { ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import type { FactSet } from "#test/support/oracle/install/load.ts"
@@ -158,7 +158,7 @@ const unedited: Reviewer["edit"] = (file) => file.text
 
 /** Every loss written, every placeholder given `value`, an SQL literal each of the folder's placeholders accepts. */
 export const keeping = (value: string): Decisions => ({
-	losses: "written",
+	decide: takeEvery,
 	value: () => value
 })
 
@@ -761,7 +761,7 @@ export const drafted = (
 		previous = fromSnapshot(g.value.snapshot)
 		const after = planOf(step.version, schema)
 		const reviewed = review(g.value, {
-			losses: "written",
+			decide: takeEvery,
 			value: typedValue({ plan: after, version: step.version })
 		})
 		steps.push({ generated: g.value, files: reviewed.files, installation })

@@ -8,6 +8,7 @@ import type { DefinedBy, DriftMismatch } from "#adapter/admission/drift.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { filed } from "#compiler/deploy/render/filed.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { installed, type ManifestObject } from "#compiler/deploy/snapshot/objects.ts"
@@ -31,6 +32,7 @@ import { str } from "#compiler/public/text.ts"
 import type { ObjectName, PlFunction } from "#compiler/sql/ast.ts"
 import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { Id } from "#test/support/ids.ts"
+import { planStatements } from "#test/support/migrate/review.ts"
 
 /**
  * What a case plants after the installation's migration, as its owner: nothing; a PL/pgSQL function of one kind created
@@ -59,37 +61,55 @@ export const editedKinds = [
 ] as const
 type EditedKind = (typeof editedKinds)[number]
 
-/** A case: its plant, and for an edited source, the kind of function edited. */
+/**
+ * The history a source is edited after: the first version alone, or the first and then the second, whose rule reads
+ * another literal, so its migration defines again each function the rule's text reaches and leaves every other as the
+ * first folder defined it.
+ */
+export const histories = ["one folder", "two folders"] as const
+type History = (typeof histories)[number]
+
+/** A case: its plant, and for an edited source, the kind of function edited and the history it is edited after. */
 type DriftCase =
 	| { readonly plant: Exclude<Plant, "a source edited"> }
-	| { readonly plant: "a source edited"; readonly kind: EditedKind }
+	| { readonly plant: "a source edited"; readonly kind: EditedKind; readonly history: History }
 
 export type RecordedFeature =
 	| Plant
 	| `a source edited: ${EditedKind}`
+	| `a source edited after ${History}`
+	| "a source defined again by the second folder"
+	| "a source the second folder leaves as the first defined it"
 	| "a source holding a control character"
 	| "a constant missing"
 	| "a constant unexpected"
 	| "a constant differs"
 
-/** Every case: each plant once, an edited source once for each kind of function. */
+/** Every case: each plant once, an edited source once for each kind of function after each history. */
 export const caseSpace = finite((source): DriftCase => {
 	const plant = source.draw(element(plants))
 	return plant === "a source edited"
-		? { plant, kind: source.draw(element(editedKinds)) }
+		? {
+				plant,
+				kind: source.draw(element(editedKinds)),
+				history: source.draw(element(histories))
+			}
 		: { plant }
 })
 
 /** A note text that may hold a tab, which a rule over a query compares with a literal holding one. */
 const noteText = str.regex("^[a-z\\t]{0,8}$", "u")
 
+/** The note the rule of each version reads: the first's, then the second's. */
+const tabbedNotes = ["a\tb", "a\tc"] as const
+
 /**
- * The schema of a case under `name`: Fact(id, k, kind, note), its kind a roster's closed id, T(k), and Tabbed, the k
- * of each fact whose note is `a<TAB>b`, contained in T: a rule over a query, whose rule judge and captures are PL/pgSQL
- * functions whose source holds the tab, and the roster's names constant. One login `desk` writes and reads every
- * relation.
+ * The schema of a case under `name`, its version `version` (0 or 1): Fact(id, k, kind, note), its kind a roster's
+ * closed id, T(k), and Tabbed, the k of each fact whose note is the version's tabbed note (`a<TAB>b`, then `a<TAB>c`),
+ * contained in T: a rule over a query, whose rule judge and captures are PL/pgSQL functions whose source holds the tab,
+ * and the roster's names constant. One login `desk` writes and reads every relation.
  */
-export const versionOf = (name: string) => {
+const versionAt = (version: 0 | 1) => (name: string) => {
 	const Kind = closed.ordered("Kind", ["plain", "tabbed"])
 	const Fact = relation("Fact", { id: Id, k: int4, kind: closedId(Kind), note: noteText }, ["id"])
 	const T = relation("T", { k: int4 }, ["k"])
@@ -98,12 +118,23 @@ export const versionOf = (name: string) => {
 		"Tabbed",
 		query(Base).rule((r) => {
 			const { k, note } = v(Fact, "fact")
-			return r.match(Fact, { k, note }).where(r.eq(note, "a\tb")).find({ k })
+			return r.match(Fact, { k, note }).where(r.eq(note, tabbedNotes[version])).find({ k })
 		})
 	)
 	const s = schema.extend([Base], `${name}_1`, [Tabbed], [contained(on(Tabbed, "k"), on(T, "k"))])
 	const writer = role(s, "writer", wholeEntriesOf(s), wholeWritesOf(s))
 	return { schema: s, logins: [login(s, "desk", [writer])] }
+}
+
+/** The first version of a case's schema. */
+export const versionOf = versionAt(0)
+
+/** The versions each history migrates after the first. */
+export const laterOf: Readonly<
+	Record<History, ReadonlyArray<(name: string) => ReturnType<typeof versionOf>>>
+> = {
+	"one folder": [],
+	"two folders": [versionAt(1)]
 }
 
 /** The installation's objects of `kind`, its compile's, every statement whole. */
@@ -170,27 +201,43 @@ export const constantPlants = {
 } as const
 
 /**
- * The committed statement that defines `create`, read off the applied folders apart from the drift check: the newest
- * folder's last file holding, as `grizzle check` splits it, a statement whose text holds the function's CREATE as the
- * draft files it, its number counted from 1 in its file.
+ * The committed statement that defines `create`, apart from the drift check's reading of the folders: the folder of the
+ * last migration whose plan creates the function (planStatements, the plan as drafted, never a folder's text), and in
+ * it the one statement, as `grizzle check` splits its files, whose text holds the function's CREATE as the draft files
+ * it, its number counted from 1 in its file.
  */
 export const definingStatement = (
 	folders: ReadonlyArray<FolderTexts>,
+	migrations: ReadonlyArray<MigrationPlan>,
 	create: PlFunction
 ): DefinedBy => {
-	const text = filed(printStatement(create))
-	for (const folder of Arr.reverse(folders)) {
-		for (const file of Arr.reverse(folder.files)) {
-			const at = Arr.findLastIndex(splitStatements(new ChunkView(file.text)), (s) =>
-				Str.includes(text)(s)
-			)
-
-			if (Option.isSome(at)) {
-				return { kind: "statement", folder: folder.name, file: file.name, statement: at.value + 1 }
-			}
-		}
+	const last = Arr.findLastIndex(migrations, (plan) =>
+		Arr.some(
+			planStatements(plan),
+			(s) =>
+				s.kind === "createFunction" &&
+				s.name.schema === create.name.schema &&
+				s.name.name === create.name.name
+		)
+	)
+	if (Option.isNone(last)) {
+		return { kind: "none" }
 	}
-	return { kind: "none" }
+	const folder = defined(folders[last.value], `the folder of migration ${last.value + 1}`)
+	const text = filed(printStatement(create))
+	const defining = Arr.flatMap(folder.files, (file) =>
+		Arr.flatMap(splitStatements(new ChunkView(file.text)), (s, n): ReadonlyArray<DefinedBy> =>
+			Str.includes(text)(s)
+				? [{ kind: "statement", folder: folder.name, file: file.name, statement: n + 1 }]
+				: []
+		)
+	)
+	assert.equal(
+		defining.length,
+		1,
+		`${folder.name} files the CREATE its plan holds of ${printObjectName(create.name)} once`
+	)
+	return defined(defining[0], "the defining statement")
 }
 
 /** The mismatches a refused reapply names: its Drifted's; any other refusal fails the case. */

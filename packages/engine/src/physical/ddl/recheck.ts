@@ -29,7 +29,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isClosedRelation } from "#compiler/analysis/theory/query.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
-import { identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
@@ -41,6 +41,7 @@ import {
 	type Merge,
 	type MergeWhen,
 	nameKey,
+	type ObjectName,
 	type OperandSelect,
 	type PlBlock,
 	type PlFunction,
@@ -193,6 +194,14 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 }
 
 /**
+ * Where an installation whose root's schema is `root` creates its re-check of a data step (addDataStepRecheck): in that
+ * schema, the one level of the installation that holds one, by the name a custom migration's data step finds it by
+ * (adapter/migrate/apply.ts installedRechecks).
+ */
+export const dataStepRecheckIn = (root: string): ObjectName =>
+	objectName(root, identifierOf(identity.dataStepRecheck()))
+
+/**
  * The installation's re-check of a data step (DataStepRecheck), from each rule's check over every row (`checks`), and
  * its function (identity.dataStepRecheck), which a custom migration's data step calls: none where no rule and no stored
  * relation reads a closed relation. SECURITY DEFINER, as the judge, its EXECUTE revoked from PUBLIC: the migration's
@@ -270,7 +279,8 @@ export const addDataStepRecheck = (
 		return undefined
 	}
 	const named = identity.dataStepRecheck()
-	const fn = objectName(b.schema, b.name(named))
+	b.name(named)
+	const fn = dataStepRecheckIn(b.schema)
 	const ddl: readonly [PlFunction, Revoke] = [
 		{
 			kind: "createFunction",

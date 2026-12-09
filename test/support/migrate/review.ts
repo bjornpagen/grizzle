@@ -8,7 +8,7 @@ import {
 	type Draft,
 	type LossDecision,
 	type MigrationPlan,
-	type RetypeReason
+	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import {
@@ -22,12 +22,13 @@ import {
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	confirmMarker,
+	findMarkers,
 	isNoTransaction,
 	lossMarker,
 	placeholderMarker,
 	splitStatements
 } from "#compiler/deploy/render/markers.ts"
-import type { AlterTableAction, ColumnDef, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import type { AlterTableAction, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { placeholderToken, printStatement } from "#compiler/sql/print.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 
@@ -37,18 +38,19 @@ import { chunked, joined } from "#test/support/chunked.ts"
  * The reviewer of a drafted migration folder: the one implementation of what a person does with grizzle generate's
  * draft, for every test that reviews a folder before checking or applying it.
  *
- * Rule: a review decides each loss of stored data, its statement written in or left commented, confirms each confirmed
- * group, and gives every placeholder a value. A rename is declared before the draft (`--rename`, `--drop`), so a draft
+ * Rule: a review decides each marked step on its own (`Decisions.decide`): a loss of stored data, its statement written
+ * in or left commented, and a confirmed group, confirmed or left marked; and it gives every placeholder a value. A rename is declared before the draft (`--rename`, `--drop`), so a draft
  * offers no candidate to choose. It is done twice, and the two must spell the same statements (`renderReviewed` prints
  * the first for the comparison):
  *
  * - On the plan (`reviewPlan`): each loss becomes its statement or nothing, each confirmed group its statements, and
  *   every other drafted action stays. This is the reviewed migration as the draft means it.
  * - On the files' text (`review`), exactly as the markers instruct a person: each file's marked steps, in the draft's
- *   order (a loss, a confirmed group), are met one by one in the text, each in its place. A confirm marker is
- *   confirmed: its two lines go and its statements stay. A loss written in loses its two lines and its statement is
- *   uncommented; one left keeps its lines, so `grizzle check` refuses it as unresolved. Each is decided as its own step
- *   says, never looked up by its text. Then each placeholder marker line goes and the token below it takes the value of
+ *   order (a loss, a confirmed group), are met one by one in the text, each in its place. A confirm marker taken is
+ *   confirmed: its two lines go and its statements stay; one left keeps its lines, so `grizzle migrate` refuses it. A
+ *   loss taken is written in: it loses its two lines and its statement, which must end at a terminated line, is
+ *   uncommented; one left keeps its lines, so `grizzle check` refuses it as unresolved. Each is decided as its own
+ *   step, never looked up by its text. Then each placeholder marker line goes and the token below it takes the value of
  *   the placeholder, the placeholders of the SQL being met in the plan's order.
  *
  * A text that disagrees with meta.json or with the plan is a defect of the draft, thrown as DraftTextDefect.
@@ -57,24 +59,32 @@ export type Placeholder =
 	| (Extract<AlterTableAction, { readonly kind: "addColumnPlaceholder" }> & {
 			readonly table: ObjectName
 	  })
-	| {
-			readonly kind: "placeholderRetype"
-			readonly table: ObjectName
-			readonly column: ColumnDef
-			readonly reason: RetypeReason
-	  }
+	| (SetAside & { readonly kind: "placeholderRetype"; readonly table: ObjectName })
+
+/** The placeholder of a fill's set-aside field `field` of `table`: the value its set-aside column `aside` takes. */
+export const fillPlaceholder = (table: ObjectName, field: SetAside): Placeholder => ({
+	kind: "placeholderRetype",
+	table,
+	...field
+})
+
+/** A drafted step the text marks: a loss, a confirmed group. */
+type Marked = LossDecision | Confirm
 
 /**
- * How a review decides each loss of stored data: its statement written in, so the data is lost, or left commented, so
- * the loss stays unresolved.
+ * How a review decides one marked step: `taken`, a loss's statement written in (the data is lost) or a group
+ * confirmed; or `left`, its marker kept, so the folder stays unresolved.
  */
-type LossReview = "written" | "left"
+type Decided = "taken" | "left"
 
-/** What a review decides: how it decides each loss, and the SQL text it writes for each placeholder. */
+/** What a review decides: each marked step on its own, and the SQL text it writes for each placeholder. */
 export interface Decisions {
-	readonly losses: LossReview
+	readonly decide: (step: Marked) => Decided
 	readonly value: (placeholder: Placeholder) => string
 }
+
+/** Every marked step taken: each loss written in, each group confirmed. */
+export const takeEvery: Decisions["decide"] = () => "taken"
 
 /** One file of the reviewed plan: the drafted file and its reviewed actions. */
 interface ReviewedFile {
@@ -87,19 +97,14 @@ class DraftTextDefect extends Data.TaggedError("DraftTextDefect")<{ readonly def
 
 /** The placeholders of an action, in the order its text holds them, each with its table: an alteration's placeholder
  * columns, and a fill's set-aside fields, each the value its set-aside column takes (deploy/diff/plan.ts SetAside). */
-const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
+export const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
 	switch (a.kind) {
 		case "alteration":
 			return Arr.flatMap(a.actions, (sub): ReadonlyArray<Placeholder> =>
 				sub.kind === "addColumnPlaceholder" ? [{ ...sub, table: a.table }] : []
 			)
 		case "fill":
-			return Arr.map(a.fields, (f): Placeholder => ({
-				kind: "placeholderRetype",
-				table: a.table,
-				column: f.column,
-				reason: f.reason
-			}))
+			return Arr.map(a.fields, (f) => fillPlaceholder(a.table, f))
 		case "statement":
 		case "violation":
 		case "zones":
@@ -147,14 +152,15 @@ export const planStatements = (plan: MigrationPlan): ReadonlyArray<SqlStatement>
 export const draftFiles = (g: GenerateResult): ReadonlyArray<DraftFile> =>
 	g.change === "none" ? [] : planFiles(g.plan)
 
-/** The plan of a generated folder reviewed as `losses` decides each loss, file by file. */
-const reviewPlan = (g: GenerateResult, losses: LossReview): ReadonlyArray<ReviewedFile> =>
+/** The plan of a generated folder reviewed as `decide` decides each marked step, file by file: a loss left is no
+ * statement, and a group, confirmed or left, keeps its statements in the text. */
+const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArray<ReviewedFile> =>
 	Arr.map(draftFiles(g), (draft) => ({
 		draft,
 		actions: Arr.flatMap(draft.drafts, (d): ReadonlyArray<Action> => {
 			switch (d.kind) {
 				case "loss":
-					return losses === "written" ? draftActions(d) : []
+					return decide(d) === "taken" ? draftActions(d) : []
 				case "confirm":
 				case "statement":
 				case "alteration":
@@ -166,9 +172,9 @@ const reviewPlan = (g: GenerateResult, losses: LossReview): ReadonlyArray<Review
 		})
 	}))
 
-/** The reviewed plan of a folder, each loss written in. */
+/** The reviewed plan of a folder, each marked step taken. */
 export const plainPlan = (g: GenerateResult): ReadonlyArray<ReviewedFile> =>
-	reviewPlan(g, "written")
+	reviewPlan(g, takeEvery)
 
 /** The placeholders of a reviewed file, in order. */
 const placeholdersOf = (file: ReviewedFile): ReadonlyArray<Placeholder> =>
@@ -209,23 +215,21 @@ const resolvePlaceholders = (
 	return Arr.join(out, "\n")
 }
 
-/** A drafted step the text marks: a loss, a confirmed group. */
-type Marked = LossDecision | Confirm
-
 /** The marked steps of a file's drafts, in draft order. */
 const markedIn = (drafts: ReadonlyArray<Draft>): ReadonlyArray<Marked> =>
 	Arr.filter(drafts, (d): d is Marked => d.kind === "loss" || d.kind === "confirm")
 
 /**
- * One file's text with its marked steps met in order and decided as `losses` decides each loss. A loss marker is the
- * next marked step's loss: its marker, its instruction, and its statement commented line by line to its terminator. A
- * confirm marker is the next marked step's group: the marker and its instruction go, the statements below stay.
+ * One file's text with its marked steps met in order, each decided as `decide` decides it. A loss marker is the next
+ * marked step's loss: its marker, its instruction, and its statement commented line by line to its terminated line,
+ * which must stand before the file ends or an uncommented line. A confirm marker is the next marked step's group: taken,
+ * the marker and its instruction go and the statements below stay; left, all of it stays.
  */
 const decideLines = (
 	file: string,
 	lines: ReadonlyArray<string>,
 	marked: ReadonlyArray<Marked>,
-	losses: LossReview
+	decide: Decisions["decide"]
 ): ReadonlyArray<string> => {
 	const at = (k: number): string => lines[k] ?? ""
 	const decided: Array<string> = []
@@ -259,8 +263,13 @@ const decideLines = (
 			) {
 				end++
 			}
-			switch (losses) {
-				case "written":
+			if (!(pipe(at(end), Str.startsWith("-- ")) && pipe(at(end), Str.endsWith(";")))) {
+				throw new DraftTextDefect({
+					defect: `${file}: the loss marked at line ${i + 1} has no terminated statement line`
+				})
+			}
+			switch (decide(loss)) {
+				case "taken":
 					decided.push(
 						Arr.join(
 							Arr.map(lines.slice(start, end + 1), (l) => Str.slice("-- ".length)(l)),
@@ -283,6 +292,13 @@ const decideLines = (
 				throw new DraftTextDefect({
 					defect: `${file}: a confirm marker where the draft holds a ${group.kind}`
 				})
+			}
+			switch (decide(group)) {
+				case "taken":
+					break
+				case "left":
+					decided.push(line, at(i + 1))
+					break
 			}
 			i += 2
 			continue
@@ -309,7 +325,7 @@ interface Reviewed {
  * values `decisions` gives the placeholders of the statements it writes; its plan, the decided one.
  */
 export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
-	const plan = reviewPlan(g, decisions.losses)
+	const plan = reviewPlan(g, decisions.decide)
 	if (g.folder.files.length !== plan.length) {
 		throw new DraftTextDefect({
 			defect: `the folder holds ${g.folder.files.length} files, the plan ${plan.length}`
@@ -327,7 +343,7 @@ export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
 			f.name,
 			Str.split(joined(f.text), "\n"),
 			markedIn(reviewed.draft.drafts),
-			decisions.losses
+			decisions.decide
 		)
 		return {
 			name: f.name,
@@ -339,15 +355,22 @@ export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
 	return { files, plan }
 }
 
-/** How a review fails to read back as the decision made: its meta.json unread, or a loss left undecided. */
+/** How a review fails to read back as the decision made: its meta.json unread, a loss left undecided, or a file still
+ * holding a confirm or a placeholder (render/markers.ts findMarkers). */
 type ReadBackFault =
 	| { readonly kind: "unread"; readonly reason: string }
 	| { readonly kind: "undecided"; readonly loss: LossDecided }
+	| {
+			readonly kind: "marked"
+			readonly file: string
+			readonly marker: ReturnType<typeof findMarkers>[number]
+	  }
 
 /**
- * The read-back oracle (CONTRIBUTING, the decision read back is the decision made): a folder reviewed with every loss
- * written in is read by `grizzle check` from its meta.json as written (render/folder.ts readMeta) with no loss left
- * undecided. Every fault found, none when it reads back.
+ * The read-back oracle (CONTRIBUTING, the decision read back is the decision made): a folder reviewed with every
+ * marked step taken and every placeholder given a value is read by `grizzle check` from its meta.json as written
+ * (render/folder.ts readMeta) with no loss left undecided, and `grizzle migrate` finds no confirm or placeholder in
+ * any of its files (findMarkers). Every fault found, none when it reads back.
  */
 export const readsBack = (
 	g: GenerateResult,
@@ -362,11 +385,18 @@ export const readsBack = (
 			{ kind: "unread", reason: "a generated folder's meta.json reads as a custom migration's" }
 		]
 	}
-	return Arr.flatMap(
-		lossDecisions(meta.value.record, files),
-		(loss): ReadonlyArray<ReadBackFault> =>
+	return [
+		...Arr.flatMap(lossDecisions(meta.value.record, files), (loss): ReadonlyArray<ReadBackFault> =>
 			loss.kind === "unresolved" ? [{ kind: "undecided", loss }] : []
-	)
+		),
+		...Arr.flatMap(files, (f) =>
+			Arr.map(findMarkers(new ChunkView(f.text)), (marker): ReadBackFault => ({
+				kind: "marked",
+				file: f.name,
+				marker
+			}))
+		)
+	]
 }
 
 /**
@@ -388,25 +418,39 @@ export const dataStepSlot = `${printStatement({ kind: "setConstraintsImmediate",
 export const holdsDataStepSlot = (file: { readonly text: TextChunks }): boolean =>
 	Str.includes(dataStepSlot)(joined(file.text))
 
-/** `folder` with `statements` written at its data-step slot (dataStepSlot), in order, as a reviewer writes them. */
+/**
+ * `folder` with `statements`, at least one, written at its data-step slot (dataStepSlot), in order, as a reviewer
+ * writes them: the folder's one slot, a defect of the draft where it holds none or more than one, since a reviewer then has no one
+ * place to write a step.
+ */
 export const writtenAtDataStepSlot = <
 	D extends { readonly files: ReadonlyArray<{ readonly text: TextChunks }> }
 >(
 	folder: D,
-	statements: ReadonlyArray<string>
-): Omit<D, "files"> & { readonly files: ReadonlyArray<D["files"][number]> } => ({
-	...folder,
-	files: Arr.map(folder.files, (f): D["files"][number] =>
-		holdsDataStepSlot(f)
-			? {
-					...f,
-					text: chunked(
-						Str.replace(dataStepSlot, Arr.join([dataStepSlot, ...statements], "\n"))(joined(f.text))
-					)
-				}
-			: f
-	)
-})
+	statements: Arr.NonEmptyReadonlyArray<string>
+): Omit<D, "files"> & { readonly files: ReadonlyArray<D["files"][number]> } => {
+	const texts = Arr.map(folder.files, (f) => joined(f.text))
+	const slots = Arr.reduce(texts, 0, (n, text) => n + (Str.split(text, dataStepSlot).length - 1))
+	if (slots !== 1) {
+		throw new DraftTextDefect({
+			defect: `a data step written at the folder's data-step slot, of which it holds ${slots}`
+		})
+	}
+	return {
+		...folder,
+		files: Arr.map(folder.files, (f, n): D["files"][number] => {
+			const text = texts[n] ?? ""
+			return Str.includes(dataStepSlot)(text)
+				? {
+						...f,
+						text: chunked(
+							Str.replace(dataStepSlot, Arr.join([dataStepSlot, ...statements], "\n"))(text)
+						)
+					}
+				: f
+		})
+	}
+}
 
 /** A statement's text without its surrounding blanks and its closing semicolon, as a file's split gives it. */
 export const unterminated = (statement: string): string => {

@@ -38,7 +38,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review, unterminated } from "#test/support/migrate/review.ts"
+import { review, takeEvery, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -163,7 +163,7 @@ export const costAt = (shape: Shape, size: number) =>
 			const g = keyedDraft(tree)
 			const backfill = backfillTexts(g)
 			const reviewed = review(withDataStep(g, treeDataStep(tree, c)), {
-				losses: "written",
+				decide: takeEvery,
 				value: treePlaceholder
 			})
 			const meta = succeeded(readMeta(g.folder.metaText), "the keyed tree's meta.json read")

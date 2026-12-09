@@ -53,7 +53,12 @@ import {
 	parsedMigrationName,
 	type Previous
 } from "#test/support/migrate/kit.ts"
-import { type Decisions, type Placeholder, review } from "#test/support/migrate/review.ts"
+import {
+	type Decisions,
+	type Placeholder,
+	review,
+	takeEvery
+} from "#test/support/migrate/review.ts"
 import { type FactSet, factStatements, loadFacts } from "#test/support/oracle/install/load.ts"
 import {
 	type InstallCompile,
@@ -593,7 +598,7 @@ export const draftVersion = (
 				declared: version.declarations
 			})
 		)
-		const reviewed = review(g, { losses: "written", value: reviewValue(options.review) })
+		const reviewed = review(g, { decide: takeEvery, value: reviewValue(options.review) })
 		return {
 			plan,
 			migration: g.plan,
@@ -1013,7 +1018,7 @@ export const generatedDraft = (
 	reviewing: Review
 ): Effect.Effect<GeneratedDraft, CompileError> =>
 	Effect.map(generatedDrafting(version, at), (drafted) => {
-		const reviewed = review(drafted.generated, { losses: "written", value: reviewValue(reviewing) })
+		const reviewed = review(drafted.generated, { decide: takeEvery, value: reviewValue(reviewing) })
 		return {
 			...drafted,
 			folder: {

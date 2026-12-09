@@ -45,6 +45,7 @@ import {
 	holdsDataStepSlot,
 	type Placeholder,
 	review,
+	takeEvery,
 	writtenAtDataStepSlot
 } from "#test/support/migrate/review.ts"
 
@@ -194,7 +195,7 @@ export const docTree = (): DocTree => {
 		folder: {
 			name: g.folder.name,
 			metaText: g.folder.metaText,
-			files: review(g, { losses: "written", value: treePlaceholder }).files
+			files: review(g, { decide: takeEvery, value: treePlaceholder }).files
 		}
 	}
 }

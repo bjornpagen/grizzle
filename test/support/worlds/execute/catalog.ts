@@ -46,7 +46,7 @@ import { triggerDisabled } from "#test/support/drift/hand-change.ts"
 import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
-import { review } from "#test/support/migrate/review.ts"
+import { review, takeEvery } from "#test/support/migrate/review.ts"
 import type { OracleTable } from "#test/support/oracle/install/model.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import {
@@ -1068,7 +1068,7 @@ export const draftNext = (
 			previous.folders.length
 		)
 		const reviewed = review(g, {
-			losses: "written",
+			decide: takeEvery,
 			value: (placeholder) => {
 				throw new Error(
 					`the next version needs a value for a placeholder of ${placeholder.table.name}`

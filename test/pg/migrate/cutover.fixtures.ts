@@ -86,7 +86,13 @@ import {
 	noDeclarations,
 	type Previous
 } from "#test/support/migrate/kit.ts"
-import { type Placeholder, readsBack, review } from "#test/support/migrate/review.ts"
+import {
+	actionPlaceholders,
+	type Placeholder,
+	readsBack,
+	review,
+	takeEvery
+} from "#test/support/migrate/review.ts"
 import { type RewriteObserver, rewriteObserver } from "#test/support/migrate/rewrites.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
@@ -1473,7 +1479,7 @@ const migration = (
 			assert.notEqual(g.change, "none", `${what}: the version's deltas draft no change`)
 			const expected = placeholdersOf(h, stored)
 			const reviewed = review(withDataStep(g, dataStepOf(h, stored)), {
-				losses: "written",
+				decide: takeEvery,
 				value: (p) =>
 					defined(
 						expected.get(placeholderKey(p)),
@@ -1482,24 +1488,7 @@ const migration = (
 			})
 			assertThat(
 				Arr.flatMap(reviewed.plan, (file) =>
-					Arr.flatMap(file.actions, (a) =>
-						a.kind === "alteration"
-							? Arr.flatMap(a.actions, (sub) =>
-									sub.kind === "addColumnPlaceholder"
-										? [placeholderKey({ ...sub, table: a.table })]
-										: []
-								)
-							: a.kind === "fill"
-								? Arr.map(a.fields, (f) =>
-										placeholderKey({
-											kind: "placeholderRetype",
-											table: a.table,
-											column: f.column,
-											reason: f.reason
-										})
-									)
-								: []
-					)
+					Arr.map(Arr.flatMap(file.actions, actionPlaceholders), placeholderKey)
 				),
 				multisetOf([...expected.keys()]),
 				`${what}: the draft asks a value of exactly the caller fields the version adds to stored relations`

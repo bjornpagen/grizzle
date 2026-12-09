@@ -36,7 +36,7 @@ import {
 } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { textOfHex } from "#test/support/closed/bit-text.ts"
-import type { Placeholder } from "#test/support/migrate/review.ts"
+import { fillPlaceholder, type Placeholder } from "#test/support/migrate/review.ts"
 import { tableOfSource, transformOperand, testTypeSchema } from "#test/support/sql.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -4126,12 +4126,7 @@ class Model {
 				const t = this.#table(a.table)
 				for (const f of a.fields) {
 					this.#columnAt(t, a.table, f.aside, "set-aside")
-					const value = placeholder({
-						kind: "placeholderRetype",
-						table: a.table,
-						column: f.column,
-						reason: f.reason
-					})
+					const value = placeholder(fillPlaceholder(a.table, f))
 					for (const row of t.rows) {
 						row.set(f.aside, { kind: "value", value })
 					}
