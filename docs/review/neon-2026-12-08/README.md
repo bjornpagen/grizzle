@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 18396020: 240 fixed, 28 wrong, 118 open.
+the tables below read the last such line of each finding at main 653e86c9: 262 fixed, 39 wrong, 85 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -199,10 +199,10 @@ the tables below read the last such line of each finding at main 18396020: 240 f
 | [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 7 | 3 | 1 |
 | [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 11 | 1 | 1 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
-| [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
-| [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
-| [tests-oracle.7](tests-oracle.7.md) | N-ORACLE-REF | 8 | 2 | 3 | 3 | 0 | 0 | 8 |
-| [tests-oracle.8](tests-oracle.8.md) | N-ORACLE-REF | 10 | 3 | 1 | 6 | 0 | 0 | 10 |
+| [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 9 | 1 | 0 |
+| [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 4 | 1 | 0 |
+| [tests-oracle.7](tests-oracle.7.md) | N-ORACLE-REF | 8 | 2 | 3 | 3 | 5 | 3 | 0 |
+| [tests-oracle.8](tests-oracle.8.md) | N-ORACLE-REF | 10 | 3 | 1 | 6 | 4 | 6 | 0 |
 | [tests-support.1-r2](tests-support.1-r2.md) | N-TEST-SUPPORT | 12 | 6 | 6 | 0 | 12 | 0 | 0 |
 | [tests-support.1-r3](tests-support.1-r3.md) | N-TEST-SUPPORT | 10 | 3 | 7 | 0 | 10 | 0 | 0 |
 | [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 7 | 0 | 0 |
@@ -233,7 +233,7 @@ the tables below read the last such line of each finding at main 18396020: 240 f
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 6 | 0 | 1 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
-| N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
+| N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 22 | 11 | 0 |
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 25 | 4 | 2 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 13 | 0 | 6 |
@@ -276,9 +276,9 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
 | [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 12585023 |
 | [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 41791b35 |
-| [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
-| [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
-| [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
+| [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | fixed 278f88e9 |
+| [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | fixed 278f88e9 |
+| [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | N-ORACLE-REF | small | 2 | fixed 278f88e9 |
 | [tests-support.4#1](tests-support.4.md) | fixtureNeedBudget sized by one 38 s outlier, summed into template groups | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | fixed 35e65566 |
 | [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | fixed 47758804 |
 | [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 2 | fixed bddd0860 |
@@ -337,8 +337,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.2#8](tests-oracle.2.md) | referenceStatements catches unknown and retries on any ReferenceUnsupported | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
 | [tests-oracle.3#1](tests-oracle.3.md) | killSearched smuggles verdicts through a mutable Ref, mismatching the shrunk case | ACCEPTED | TOOLCHAIN | N-ORACLE-RUNNER | small | 3 | fixed with d7fe5107, in grizzle rather than the toolchain |
 | [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed d7fe5107 |
-| [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
-| [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
+| [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | fixed 278f88e9 |
+| [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | fixed 02f8ee3e |
 | [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | fixed 1b5d730b |
 | [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | fixed 1b5d730b |
 | [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | fixed d8ee05e7 |
@@ -495,23 +495,23 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.3#5](tests-oracle.3.md) | conditionedSpace duck-types spaces with in checks | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
 | [tests-oracle.3#6](tests-oracle.3.md) | Wildcard verdict.kind !== failed guard in killSearched | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed d7fe5107 |
 | [tests-oracle.3#7](tests-oracle.3.md) | printOutcome omits the left side's SQL | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
-| [tests-oracle.4#7](tests-oracle.4.md) | Row width re-checked per row; width fields threaded through plans | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.4#8](tests-oracle.4.md) | RangeOpCode split across a non-exhaustive Set and a string constant | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.4#9](tests-oracle.4.md) | doubleOf diverges from numeric_float8 on overflow and underflow | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.4#10](tests-oracle.4.md) | srcsetOf uses a nullable descriptorEnd sentinel and a rewind hack | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.5#2](tests-oracle.5.md) | readingOrder's bySource clobbers occurrences sharing one source | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.5#3](tests-oracle.5.md) | Occurrence and existence plans fall back on invalid IR; keys not short-circuited | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.5#4](tests-oracle.5.md) | reachOf double-enqueues shared inputs; isClosed walks the subtree twice | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.5#5](tests-oracle.5.md) | sortRows doc is wrong and column types are re-read per comparison | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.7#2](tests-oracle.7.md) | regionPlans ignores correlated variables; matchByDefinition duplicates the driver | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.7#3](tests-oracle.7.md) | window ignores node.heading, skips coerce, and breaks peer ties arbitrarily | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.7#6](tests-oracle.7.md) | Parallel-array decidedKeys forces raw throws and duplicated grouping loops | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.7#7](tests-oracle.7.md) | orderedSetAggregate per-group resolution and mode's choice within a run | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.7#8](tests-oracle.7.md) | Inner-loop row-width checks in matchByPlan and existence | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.8#2](tests-oracle.8.md) | Negative bigint take bound passed straight to slice | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.8#5](tests-oracle.8.md) | recursive's unread seen indices and quadratic dedupeWith | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.8#6](tests-oracle.8.md) | decidedKeys' detached array forces index arithmetic in group and recursive | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-oracle.8#9](tests-oracle.8.md) | recursive leaks #state on exceptions; cast skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
+| [tests-oracle.4#7](tests-oracle.4.md) | Row width re-checked per row; width fields threaded through plans | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 278f88e9 |
+| [tests-oracle.4#8](tests-oracle.4.md) | RangeOpCode split across a non-exhaustive Set and a string constant | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 02f8ee3e |
+| [tests-oracle.4#9](tests-oracle.4.md) | doubleOf diverges from numeric_float8 on overflow and underflow | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 02f8ee3e |
+| [tests-oracle.4#10](tests-oracle.4.md) | srcsetOf uses a nullable descriptorEnd sentinel and a rewind hack | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 02f8ee3e |
+| [tests-oracle.5#2](tests-oracle.5.md) | readingOrder's bySource clobbers occurrences sharing one source | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 3f3d4894 |
+| [tests-oracle.5#3](tests-oracle.5.md) | Occurrence and existence plans fall back on invalid IR; keys not short-circuited | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.5#4](tests-oracle.5.md) | reachOf double-enqueues shared inputs; isClosed walks the subtree twice | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.5#5](tests-oracle.5.md) | sortRows doc is wrong and column types are re-read per comparison | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 278f88e9 |
+| [tests-oracle.7#2](tests-oracle.7.md) | regionPlans ignores correlated variables; matchByDefinition duplicates the driver | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.7#3](tests-oracle.7.md) | window ignores node.heading, skips coerce, and breaks peer ties arbitrarily | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.7#6](tests-oracle.7.md) | Parallel-array decidedKeys forces raw throws and duplicated grouping loops | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.7#7](tests-oracle.7.md) | orderedSetAggregate per-group resolution and mode's choice within a run | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.7#8](tests-oracle.7.md) | Inner-loop row-width checks in matchByPlan and existence | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed with tests-oracle.4#7 |
+| [tests-oracle.8#2](tests-oracle.8.md) | Negative bigint take bound passed straight to slice | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed 02f8ee3e |
+| [tests-oracle.8#5](tests-oracle.8.md) | recursive's unread seen indices and quadratic dedupeWith | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.8#6](tests-oracle.8.md) | decidedKeys' detached array forces index arithmetic in group and recursive | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
+| [tests-oracle.8#9](tests-oracle.8.md) | recursive leaks #state on exceptions; cast skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | fixed d724f567 |
 | [tests-support.1#1](tests-support.1.md) | ExprContext is a flat 5-field product admitting contradictory states | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
 | [tests-support.1#2](tests-support.1.md) | AuditRule union and disciplineRules set split; unlisted rule misclassified | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
 | [tests-support.1#3](tests-support.1.md) | upperIdentifier accepts underscore/digit-only names, breaking its disjointness claim | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
@@ -632,17 +632,17 @@ The lanes judge these too; status as above.
 | [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | fixed 726afca1 |
 | [tests-oracle.2#6](tests-oracle.2.md) | ANALYZE runs twice and overwrites declared schema statistics | N-ORACLE-RUNNER | fixed ed9e75ba |
 | [tests-oracle.2#12](tests-oracle.2.md) | Two Result vocabularies, home-rolled CaseName, runLabelledOracle contract | N-ORACLE-RUNNER | wrong |
-| [tests-oracle.4#3](tests-oracle.4.md) | referencePatterns injects the oracle's regex matcher into lowerings | N-ORACLE-REF | open |
-| [tests-oracle.5#1](tests-oracle.5.md) | Rewrite MatchRegion equalities into union-find slots and dense environments | N-ORACLE-REF | open |
-| [tests-oracle.7#1](tests-oracle.7.md) | existence re-evaluates closed right sides per left row | N-ORACLE-REF | open |
-| [tests-oracle.7#4](tests-oracle.7.md) | window's quadratic per-partition loops and untyped args dispatch | N-ORACLE-REF | open |
-| [tests-oracle.7#5](tests-oracle.7.md) | Intersect and Difference ignore node.heading and project per row | N-ORACLE-REF | open |
-| [tests-oracle.8#1](tests-oracle.8.md) | group expands factorized repeats into flat arrays | N-ORACLE-REF | open |
-| [tests-oracle.8#3](tests-oracle.8.md) | group drops extra aggregate arguments and fabricates true for count(*) | N-ORACLE-REF | open |
-| [tests-oracle.8#4](tests-oracle.8.md) | ScaledReference counts only completed rows and subclasses on a numeric sentinel | N-ORACLE-REF | open |
-| [tests-oracle.8#7](tests-oracle.8.md) | take resolves correlation columns and outer expressions per row | N-ORACLE-REF | open |
-| [tests-oracle.8#8](tests-oracle.8.md) | group re-resolves columns, tuples and repeats per group and member | N-ORACLE-REF | open |
-| [tests-oracle.8#10](tests-oracle.8.md) | Existence fallback rebuilds right tuples for every left row | N-ORACLE-REF | open |
+| [tests-oracle.4#3](tests-oracle.4.md) | referencePatterns injects the oracle's regex matcher into lowerings | N-ORACLE-REF | wrong |
+| [tests-oracle.5#1](tests-oracle.5.md) | Rewrite MatchRegion equalities into union-find slots and dense environments | N-ORACLE-REF | wrong |
+| [tests-oracle.7#1](tests-oracle.7.md) | existence re-evaluates closed right sides per left row | N-ORACLE-REF | wrong |
+| [tests-oracle.7#4](tests-oracle.7.md) | window's quadratic per-partition loops and untyped args dispatch | N-ORACLE-REF | wrong |
+| [tests-oracle.7#5](tests-oracle.7.md) | Intersect and Difference ignore node.heading and project per row | N-ORACLE-REF | wrong |
+| [tests-oracle.8#1](tests-oracle.8.md) | group expands factorized repeats into flat arrays | N-ORACLE-REF | wrong |
+| [tests-oracle.8#3](tests-oracle.8.md) | group drops extra aggregate arguments and fabricates true for count(*) | N-ORACLE-REF | wrong |
+| [tests-oracle.8#4](tests-oracle.8.md) | ScaledReference counts only completed rows and subclasses on a numeric sentinel | N-ORACLE-REF | wrong |
+| [tests-oracle.8#7](tests-oracle.8.md) | take resolves correlation columns and outer expressions per row | N-ORACLE-REF | wrong |
+| [tests-oracle.8#8](tests-oracle.8.md) | group re-resolves columns, tuples and repeats per group and member | N-ORACLE-REF | wrong |
+| [tests-oracle.8#10](tests-oracle.8.md) | Existence fallback rebuilds right tuples for every left row | N-ORACLE-REF | wrong |
 | [theory-rest.1#8](theory-rest.1.md) | Widened PrimaryKeyLaw.law, #written thunk coupling, re-derived primary-key check | N-THEORY | wrong |
 | [theory-rest.6#4](theory-rest.6.md) | formsOf accepts canonical relations without encoding the stored precondition | N-CHECKED-SCHEMA | wrong |
 | [theory-rest.6#5](theory-rest.6.md) | unwrap(descText(d)) panics on unvalidated query input | N-CHECKED-SCHEMA | fixed with 298c320b |
