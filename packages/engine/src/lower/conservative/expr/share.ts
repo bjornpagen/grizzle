@@ -909,6 +909,87 @@ class Sharing {
 	}
 
 	/**
+	 * The chain of equalities `cond(s = v1, r1, cond(s = v2, r2, ... otherwise))` of `links` over `subject`, labelled
+	 * after `like`: a link whose result is the rest of the chain, under a condition that refuses nothing, is no link; one
+	 * link left is the conditional `one` makes of it, which #cond may reduce to a connective (`s = v AND r`, the equality
+	 * an index condition reads); two or more are the membership `s IN (v1, v2, ...)` where every result is the boolean
+	 * constant `otherwise` is not and the subject is never NULL where `facts` hold (its negation where `otherwise` is
+	 * true), the subject once and the values an index reads as one array; and otherwise each the conditional itself,
+	 * never a connective, so the chain stays whole for lowerScalar to print as one simple CASE over its subject
+	 * (equalityChain), the subject once, where a link reduced to `s = v AND r` would end the chain and print the subject
+	 * again.
+	 */
+	#chain(
+		subject: ScalarExpr,
+		links: ReadonlyArray<Link>,
+		otherwise: ScalarExpr,
+		like: ScalarExpr,
+		facts: Facts,
+		one: (condition: ScalarExpr, result: ScalarExpr, otherwise: ScalarExpr) => ScalarExpr
+	): ScalarExpr {
+		const kept: Array<Link> = []
+		let chain = otherwise
+		for (const link of links.toReversed()) {
+			if (link.result !== chain || !this.#droppable(link.condition)) {
+				kept.push(link)
+				chain = this.#built(
+					{
+						kind: "cond",
+						args: [link.condition, link.result, chain],
+						type: like.type,
+						nonNull: "cond"
+					},
+					like
+				)
+			}
+		}
+		const [only, ...more] = kept
+		return only !== undefined && more.length === 0
+			? one(only.condition, only.result, otherwise)
+			: (this.#membership(subject, kept, otherwise, like, facts) ?? chain)
+	}
+
+	/**
+	 * `subject IN (v1, v2, ...)` of `links`, labelled after `like`, where every link's result is the boolean constant
+	 * `otherwise` is not and `subject` is never NULL where `facts` hold, so the membership is the chain's value on every
+	 * row, NULL never among them; its negation where `otherwise` is true. Undefined for any other chain, or a subject
+	 * whose carrier has no IN.
+	 */
+	#membership(
+		subject: ScalarExpr,
+		links: ReadonlyArray<Link>,
+		otherwise: ScalarExpr,
+		like: ScalarExpr,
+		facts: Facts
+	): ScalarExpr | undefined {
+		const holds = truthOf(otherwise)
+		const carrier = baseOf(subject.type).carrier
+		const overload = overloadOf("in", [carrier, ...links.map(() => carrier)])
+		const op = overload === undefined ? undefined : definedIdOf(overload)
+		if (
+			holds === undefined ||
+			op === undefined ||
+			!links.every((link) => truthOf(link.result) === !holds) ||
+			!this.#nonNullAt(subject, facts)
+		) {
+			return undefined
+		}
+		const member = this.#built(
+			{
+				kind: "op",
+				form: "fixed",
+				op,
+				args: [subject, ...links.map((link) => link.value)],
+				type: plainType("bool"),
+				nonNull: "strict",
+				volatility: "immutable"
+			},
+			like
+		)
+		return holds ? this.#negated(member) : member
+	}
+
+	/**
 	 * `e` split on `s` (the module's first rewrite), `s` and each arm as `made` makes it where its facts hold, `s` where it is
 	 * evaluated and each arm where its value holds: as it is, the split measured, or rewritten, the split taken (#rewrite);
 	 * undefined where `s`'s values are unknown, its carrier has no equality, or two of its values that `=` holds equal give
@@ -961,18 +1042,20 @@ class Sharing {
 		if (otherwise === undefined) {
 			return undefined
 		}
-		let chain = otherwise
-		for (const a of arms.toReversed()) {
+		const links: Array<Link> = []
+		for (const a of arms) {
 			if (a.arm === otherwise) {
 				continue
 			}
-			const test = this.#equality(subject, a.literal)
-			if (test === undefined) {
+			const condition = this.#equality(subject, a.literal)
+			if (condition === undefined) {
 				return undefined
 			}
-			chain = this.#cond(test, a.arm, chain, e, facts)
+			links.push({ condition, value: a.literal, result: a.arm })
 		}
-		return chain
+		return this.#chain(subject, links, otherwise, e, facts, (c, t, f) =>
+			this.#cond(c, t, f, e, facts)
+		)
 	}
 
 	/**
@@ -1187,18 +1270,18 @@ class Sharing {
 		const chain = equalityChain(e)
 		if (chain !== undefined) {
 			const subject = this.#rewrite(chain.subject, facts)
-			let rebuilt = this.#rewrite(chain.otherwise, facts)
-			for (const w of chain.whens.toReversed()) {
-				const test = this.#over(w.condition, [subject, w.value])
-				rebuilt = this.#cond(
-					test,
-					this.#rewrite(w.result, this.#withTruths(facts, w.condition)),
-					rebuilt,
-					e,
-					facts
-				)
-			}
-			return rebuilt
+			return this.#chain(
+				subject,
+				chain.whens.map((w) => ({
+					condition: this.#over(w.condition, [subject, w.value]),
+					value: w.value,
+					result: this.#rewrite(w.result, this.#withTruths(facts, w.condition))
+				})),
+				this.#rewrite(chain.otherwise, facts),
+				e,
+				facts,
+				(c, t, f) => this.#factored(this.#cond(c, t, f, e, facts), facts)
+			)
 		}
 		if (e.kind === "cond") {
 			const [c, t, f] = e.args
@@ -1283,6 +1366,13 @@ class Sharing {
 		memo.set(e, chosen)
 		return chosen
 	}
+}
+
+/** A link of a chain of equalities (Sharing #chain): its equality `s = value`, and its result where it holds. */
+interface Link {
+	readonly condition: ScalarExpr
+	readonly value: ScalarExpr
+	readonly result: ScalarExpr
 }
 
 /** What a split makes of each of its parts where `facts` hold: the part as it is, or rewritten (Sharing #split). */

@@ -486,13 +486,16 @@ export const installationOfCase = (sc: Built): Installation => {
 }
 
 /**
- * The installation of a world with g a boolean Gen builds over its row by `term` (scalar/compute/builders.ts
- * computeCore), h Pick's flag at the row's kind.
+ * The installation of a world with g a boolean Gen builds over its world's closed relations and its row by `term`
+ * (scalar/compute/builders.ts computeCore), h Pick's flag at the row's kind.
  */
-export const installationOfBoolean = (world: World, term: (row: Row) => unknown): Installation =>
+export const installationOfBoolean = (
+	world: World,
+	term: (c: Closed, row: Row) => unknown
+): Installation =>
 	installationOf(
 		world,
-		{ sort: "bool", term: (_, r) => term(r) },
+		{ sort: "bool", term },
 		{ sort: "code", term: (c, r) => buildTerm(c, r, flagRead) }
 	)
 

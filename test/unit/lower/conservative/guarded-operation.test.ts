@@ -122,7 +122,7 @@ export const theSharingRewriteEvaluatesAPartialOperationOnlyWhereItsGuardHolds =
 			Effect.sync(() => {
 				k.note(gc.operation)
 				k.note(gc.equalElse ? "a true ELSE arm" : "a false ELSE arm")
-				const installation = installationOfBoolean(countedWorld(1, 1), termOf(gc))
+				const installation = installationOfBoolean(countedWorld(1, 1), (_, row) => termOf(gc)(row))
 				const term = generatedExpr(installation, "g")
 				assert.deepEqual(
 					exposed(term),
