@@ -16,3 +16,10 @@ export const steps = dictionary([
 	"a draft's generated fill of a column no rule reads",
 	"a draft's generated fill of a column a rule reads"
 ] as const)
+
+/**
+ * What the family's tables hold where the plan laws read its re-check routines (data-step-recheck.fixtures.ts
+ * recheckLawsCase): no row, as the installation leaves them, each planned with no statistics; or the family's rows,
+ * each table they fill analyzed over them. The two ways PostgreSQL's planner reads a table, never cases a person chose.
+ */
+export const recheckRows = dictionary(["no row", "the family's rows, analyzed"] as const)

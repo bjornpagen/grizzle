@@ -4,7 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
-import { identity } from "#compiler/core/identity.ts"
+import { dataStepRecheckName, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { draftedStatements, slotFile, type Step as PlanStep } from "#compiler/deploy/diff/plan.ts"
@@ -24,14 +24,15 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import type { steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
+import type { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
+import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
 import { generatedDraft, type Version } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 export type Step = (typeof steps)[number]
 
@@ -225,10 +226,26 @@ const displayOf = (installation: Installation, law: string): string =>
 	)
 
 /**
- * One case: the family installed, its rows inserted by the owner (family 1's parents 1 and 2 at cap 5, each with child
- * c = p and toy 0), then `step` migrated through the runner as the installation's owner. Answers the laws a refusal
- * names, by display, none where the migration applied; and whether every stored row of Toys is a row of its definition
- * and the other way round, read after it.
+ * The rows a case inserts as the owner, by the installation's names of its tables (`table`) and columns (`column`):
+ * family 1's parents 1 and 2 at cap 5, each with child c = p and toy 0, Note's one row, and parent 1's mark 5.
+ */
+const familyRows = (
+	table: (relation: string) => string,
+	column: (relation: string, field: string) => string
+): ReadonlyArray<string> => [
+	...Arr.flatMap([1, 2], (p) => [
+		`INSERT INTO ${table("Parent")} (${column("Parent", "g")}, ${column("Parent", "p")}, ${column("Parent", "cap")}) VALUES (1, ${p}, 5)`,
+		`INSERT INTO ${table("Child")} (${column("Child", "c")}, ${column("Child", "g")}, ${column("Child", "p")}) VALUES (${p}, 1, ${p})`,
+		`INSERT INTO ${table("Toy")} (${column("Toy", "g")}, ${column("Toy", "p")}, ${column("Toy", "t")}) VALUES (1, ${p}, 0)`
+	]),
+	`INSERT INTO ${table("Note")} (${column("Note", "n")}, ${column("Note", "memo")}) VALUES (1, 7)`,
+	`INSERT INTO ${table("Mark")} (${column("Mark", "m")}, ${column("Mark", "g")}, ${column("Mark", "v")}) VALUES (1, 1, 5)`
+]
+
+/**
+ * One case: the family installed, its rows inserted by the owner (`familyRows`), then `step` migrated through the runner
+ * as the installation's owner. Answers the laws a refusal names, by display, none where the migration applied; and
+ * whether every stored row of Toys is a row of its definition and the other way round, read after it.
  */
 export const recheckCase = (step: Step) =>
 	Effect.gen(function* () {
@@ -242,28 +259,9 @@ export const recheckCase = (step: Step) =>
 			"Toys is stored: its definition reads the unit of g alone, at a parent"
 		)
 		yield* m.owner.begin
-		for (const p of [1, 2]) {
-			yield* m.owner.query(
-				`INSERT INTO ${table("Parent")} (${column("Parent", "g")}, ${column("Parent", "p")}, ${column("Parent", "cap")}) VALUES (1, ${p}, 5)`,
-				[]
-			)
-			yield* m.owner.query(
-				`INSERT INTO ${table("Child")} (${column("Child", "c")}, ${column("Child", "g")}, ${column("Child", "p")}) VALUES (${p}, 1, ${p})`,
-				[]
-			)
-			yield* m.owner.query(
-				`INSERT INTO ${table("Toy")} (${column("Toy", "g")}, ${column("Toy", "p")}, ${column("Toy", "t")}) VALUES (1, ${p}, 0)`,
-				[]
-			)
+		for (const statement of familyRows(table, column)) {
+			yield* m.owner.query(statement, [])
 		}
-		yield* m.owner.query(
-			`INSERT INTO ${table("Note")} (${column("Note", "n")}, ${column("Note", "memo")}) VALUES (1, 7)`,
-			[]
-		)
-		yield* m.owner.query(
-			`INSERT INTO ${table("Mark")} (${column("Mark", "m")}, ${column("Mark", "g")}, ${column("Mark", "v")}) VALUES (1, 1, 5)`,
-			[]
-		)
 		yield* m.owner.commit
 		const lonely = `DELETE FROM ${table("Child")} WHERE ${column("Child", "c")} = 1;`
 		const family = [
@@ -409,3 +407,54 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a draft's generated fill of a column no rule reads": undefined,
 	"a draft's generated fill of a column a rule reads": "Marked_low"
 }
+
+/** What the family's tables hold where the plan laws read its re-check routines (data-step-recheck.dictionary.ts). */
+export type RecheckRows = (typeof recheckRows)[number]
+
+/**
+ * One case of the re-check routines' plans: the family installed, its tables holding `rows` (RecheckRows), none or the
+ * family's rows (`familyRows`), inserted by the owner, each table they fill and Toys analyzed over them; then the plan
+ * laws (test/support/advice.ts lawsHold, Laws 1 to 3) over every routine of the installation by the name a custom data
+ * step's bracket calls (core/identity.ts dataStepRecheckName), on the owner's session in one transaction, rolled back:
+ * its refill of Toys, a MERGE whose WHEN NOT MATCHED BY SOURCE PostgreSQL plans as a FULL join, its target read whole
+ * beside its definition's rows and joined to them by a hash (sql/bind.ts Binder `merge`), and each rule's violation
+ * check, each query planned under the advice the routine's SET clause carries.
+ */
+export const recheckLawsCase = (rows: RecheckRows) =>
+	Effect.gen(function* () {
+		const { m } = yield* installFirst("data_step_recheck", (name) => ({
+			version: versionOf(name, "first")
+		}))
+		const table = (r: string) => printObjectName(m.names.relation(r))
+		const column = (r: string, f: string) => quoteIdent(m.names.column(r, f))
+		const scopes = Arr.filter(
+			routineScopes(m.installation),
+			(s) => s.vehicle.kind === "routine" && s.vehicle.routine.name === dataStepRecheckName
+		)
+		assert.ok(scopes.length > 0, "the installation installs a re-check routine")
+		const substrate = yield* Substrate
+		const session = yield* substrate.session({
+			...ownerSession(),
+			label: "data step recheck plans"
+		})
+		yield* heldTransaction(session, (held) =>
+			Effect.gen(function* () {
+				const statements = {
+					"no row": [],
+					"the family's rows, analyzed": [
+						...familyRows(table, column),
+						...Arr.map(
+							["Parent", "Toy", "Child", "Note", "Mark", "Toys"],
+							(relation) => `ANALYZE ${table(relation)}`
+						)
+					]
+				} satisfies Record<RecheckRows, ReadonlyArray<string>>
+				for (const statement of statements[rows]) {
+					yield* held.values(statement, [])
+				}
+				for (const scope of scopes) {
+					yield* lawsHold(held, scope)
+				}
+			})
+		)
+	})

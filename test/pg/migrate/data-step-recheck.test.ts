@@ -23,6 +23,13 @@
  *   re-checks nothing.
  *
  * Oracle: the specification above, Toys read against its definition by plain SQL. Features: each step.
+ *
+ * The re-check's refill of Toys is a MERGE whose WHEN NOT MATCHED BY SOURCE PostgreSQL plans as a FULL join, its target
+ * read whole beside its definition's rows and joined to them by a hash (sql/bind.ts Binder `merge`), its text the same
+ * however the binding reads its target, so its plan alone tells them apart. Each case of the second property installs
+ * the family, its tables holding no row or the family's rows, analyzed, and plans every query of its re-check routines
+ * under the advice their SET clause carries. Oracle: the plan laws over each plan (test/support/advice.ts lawsHold).
+ * Features: what its tables hold.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
@@ -30,8 +37,14 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
-import { brokenBy, recheckCase, type Step } from "#test/pg/migrate/data-step-recheck.fixtures.ts"
+import { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
+import {
+	brokenBy,
+	type RecheckRows,
+	recheckCase,
+	recheckLawsCase,
+	type Step
+} from "#test/pg/migrate/data-step-recheck.fixtures.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A data step that breaks a rule over a closed relation is refused in its own transaction naming it, and one that breaks none leaves each stored relation over closed rows its definition's. */
@@ -145,6 +158,48 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 				original: "\t\t\t\t!rechecked.has(c.law) &&\n",
 				replacement: "",
 				why: "A rule Structure re-checked is checked in Validate again: Marked_low's check over every row runs twice in the draft widening Mark's v."
+			}
+		]
+	})
+
+/** The re-check routines are planned exactly as the advice their SET clause carries states, the refill reading its target whole beside its definition's rows, joined by a hash, its tables holding no row or the family's. */
+export const theRecheckRoutineIsPlannedExactlyAsItsAdviceStatesItsRefillReadingItsTargetWholeBesideItsDefinitionByAHash =
+	property.exhaust(finite(word(recheckRows)), {
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: recheckRows satisfies ReadonlyArray<Reached<RecheckRows>>,
+		check:
+			({ substrate }, c: Case<RecheckRows>) =>
+			(rows) =>
+				Effect.provideServiceEffect(
+					Effect.scoped(
+						Effect.gen(function* () {
+							c.note(rows)
+							yield* recheckLawsCase(rows)
+						})
+					),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "the plan laws over each query of the re-check routines as PostgreSQL 19 plans it under the advice their SET clause carries, the refill's target read whole and joined to its definition's rows by a hash"
+		},
+		box: "the family's re-check routines, its tables holding no row or the family's rows, analyzed",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\tconst depth = inner.depth + 1\n\t\tconst level: Env = { ...inner, depth }\n\t\tconst [entry, ...others] = entriesOf([s.using])\n\t\tif (entry === undefined || others.length > 0) {\n\t\t\treturn defect("a MERGE\'s one source, one item")\n\t\t}\n\t\tconst sourceWritten = writtenOf(entry.source)\n\t\tconst sourceAlias = this.#alias(sourceWritten)\n\t\tconst source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined, unordered)\n\t\tconst alias = this.#alias(s.alias)\n\t\tconst withTarget = withRelation(level, s.alias, alias, depth, 0, undefined)\n\t\tconst here =\n\t\t\tsourceWritten === undefined\n\t\t\t\t? withTarget\n\t\t\t\t: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1, undefined)\n\t\tthis.#level(\n\t\t\tname,\n\t\t\t[\n\t\t\t\t{\n\t\t\t\t\tsource: { kind: "read", table: s.table, alias, access: { kind: "whole" } },\n\t\t\t\t\tstep: { join: "cross" },\n\t\t\t\t\titem: {\n\t\t\t\t\t\talias,\n\t\t\t\t\t\tscan: catalogTable === undefined ? { kind: "rows" } : { kind: "seq" }\n\t\t\t\t\t},\n\t\t\t\t\tmethod: "nestedLoop",\n\t\t\t\t\tappended: []\n\t\t\t\t},\n\t\t\t\t{ ...source, method: "hash" }\n\t\t\t],\n\t\t\tundefined,\n\t\t\t[]\n\t\t)\n\t\tconst [using] = fromOf([source])\n\t\tif (using === undefined) {\n\t\t\treturn defect("a MERGE\'s one source, bound as one item")\n\t\t}\n\t\tconst rename = this.renamer(here)\n\t\treturn {\n\t\t\t...s,\n\t\t\twith: w,\n\t\t\talias,\n\t\t\tusing,\n\t\t\ton: rename.expr(s.on),\n',
+				replacement:
+					'\t\tconst t = this.written(s.table, s.alias, [s.using], s.on, inner, name)\n\t\tconst [using] = t.items\n\t\tif (using === undefined || t.items.length !== 1) {\n\t\t\treturn defect("a MERGE\'s one source, bound as one item")\n\t\t}\n\t\tconst rename = this.renamer(t.env)\n\t\treturn {\n\t\t\t...s,\n\t\t\twith: w,\n\t\t\talias: t.alias,\n\t\t\tusing,\n\t\t\ton: t.where ?? lit.bool(true),\n',
+				why: "The MERGE's target bound as an UPDATE's or a DELETE's is (Binder `written`), its text the same: the refill advised JOIN_ORDER(r1 r6) NESTED_LOOP_PLAIN(r6) INDEX_SCAN(r6 <Toys' key>), a probe of Toys at each row of its definition, which the FULL join PostgreSQL plans for a MERGE with WHEN NOT MATCHED BY SOURCE cannot follow: NESTED_LOOP_PLAIN(r6) matched, failed, PostgreSQL planning HASH_JOIN(r6), which grizzle does not carry, its Hash Join disabled (Law 1), and Toys' g, p and t bound, read outside its index condition (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t\t{ ...source, method: "hash" }\n',
+				replacement: '\t\t\t\t{ ...source, method: "nestedLoop" }\n',
+				why: "The definition's rows joined to the target by a nested loop: NESTED_LOOP_PLAIN of the refill's source, which the FULL join PostgreSQL plans for a MERGE with WHEN NOT MATCHED BY SOURCE cannot follow, a FULL join of a hash or a merge alone (Law 1)."
 			}
 		]
 	})
