@@ -467,6 +467,12 @@ export const descriptionsRefusesEverySampleBrokenAtAnySiteOfAnyRuleAndDecodesEve
 					"\t\t\t(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)) && placesOrderedByOther(r.fields),",
 				replacement: "\t\t\t(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)),",
 				why: 'A decoded relation whose place is ordered by itself or by no field of it decodes; the corruptions property fails at "a place is ordered by another field of its relation".'
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original: "\treturn desc.relations.every((r) => !below.has(r.name))\n",
+				replacement: "\treturn true\n",
+				why: 'A level that declares a relation a level below it declares decodes; the corruptions property fails at "a level declares only the relations it introduces".'
 			}
 		]
 	})

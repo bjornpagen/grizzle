@@ -107,9 +107,10 @@ export const theWritableEntryRuleClassifiesEveryEntryOfTheSmallSpaceAsGrizzlesWr
 		kills: [
 			{
 				file: "packages/engine/src/schema/entry.ts",
-				original: "\t\t\tout.getOrInsert(relation.name, relation)",
-				replacement: "\t\t\t{}",
-				why: "Operator mutant (statement) at packages/engine/src/schema/entry.ts:138 in relationsOf: `out.set(relation.name, relation)` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6). Restated over its getOrInsert spelling (lane UNIFY7)."
+				original:
+					'\t\tif (binding === undefined) {\n\t\t\tif (writer === "caller") {\n\t\t\t\treturn refused(name, { kind: "fieldNotFixed", field })\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n',
+				replacement: "\t\tif (binding === undefined) {\n\t\t\tcontinue\n\t\t}\n",
+				why: "A field its caller writes that the entry leaves out is no refusal, so an entry the rule finds read-only is writable."
 			}
 		]
 	})

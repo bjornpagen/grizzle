@@ -119,17 +119,6 @@ export interface LevelRelation {
 	readonly desc: RelationDesc
 }
 
-/** Whether a level below declares the relation alike: under its name, with its content. */
-const declaredBelow = (below: SchemaContent | undefined, relation: LevelRelation): boolean => {
-	for (let at = below; at !== undefined; at = at.below) {
-		const declared = at.relations.get(relation.name)
-		if (declared !== undefined && sameContent(declared, relation.desc)) {
-			return true
-		}
-	}
-	return false
-}
-
 /** Whether a level below writes the statement of canonical text `text`. */
 const writtenBelow = (below: SchemaContent | undefined, text: string): boolean => {
 	for (let at = below; at !== undefined; at = at.below) {
@@ -202,9 +191,7 @@ export const levelContent = (
 	fragments: ReadonlyArray<SchemaContent>,
 	entries: DeclaredEntries
 ): SchemaContent => {
-	const own = new Map(
-		relations.flatMap((r) => (declaredBelow(below, r) ? [] : [[r.name, r.desc] as const]))
-	)
+	const own = new Map(relations.map((r) => [r.name, r.desc] as const))
 	const texts = new Set(statements.flatMap((s) => (writtenBelow(below, s.text) ? [] : [s.text])))
 	return Object.freeze({
 		relations: own,

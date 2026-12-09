@@ -1516,9 +1516,8 @@ class Owner {
 	}
 
 	/**
-	 * Each relation a level declares: a derived one only above the base, and one declaration per name. A closed
-	 * relation's rows are a set (ir/desc.ts AdmittedClosedRelation), so two declarations of one set of rows are one
-	 * declaration.
+	 * Each relation a level declares: a derived one only above the base. Each name is one level's, the one that
+	 * introduces it (ir/desc.ts levelsApart), so each is one declaration.
 	 */
 	#collectRelations(): void {
 		for (const [level, schema] of this.#levels.entries()) {
@@ -1530,18 +1529,7 @@ class Owner {
 						`derived relation ${r.name} declared in an extension of the schema its definition reads, schema.extend`
 					)
 				}
-				const prior = this.#relations.get(r.name)
-				if (prior === undefined) {
-					this.#relations.set(r.name, { desc: r, level })
-					continue
-				}
-				if (textOf(prior.desc) !== textOf(r)) {
-					refuseWith({
-						_tag: "DuplicateIdentity",
-						at: r.loc,
-						duplicate: { kind: "relation", name: r.name, earlier: prior.desc.loc }
-					})
-				}
+				this.#relations.set(r.name, { desc: r, level })
 			}
 		}
 	}
@@ -2756,18 +2744,14 @@ class Owner {
 	 * and its statements deduplicated in canonical order.
 	 */
 	#canonicalDesc(): SchemaDesc {
-		const placed = new Set<string>()
 		const canonicalLevel = (
 			level: number,
 			schema: SchemaDesc,
 			below: SchemaDesc | undefined
 		): SchemaDesc => {
 			const relations = schema.relations
-				.filter((r) => this.#relations.get(r.name)?.level === level && !placed.has(r.name))
+				.filter((r) => this.#relations.get(r.name)?.level === level)
 				.toSorted((a, b) => compareStrings(a.name, b.name))
-			for (const r of relations) {
-				placed.add(r.name)
-			}
 			const statements = this.#statements
 				.filter((s) => s.level === level)
 				.toSorted((a, b) => compareStrings(a.identity, b.identity))

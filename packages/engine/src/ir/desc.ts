@@ -2061,18 +2061,11 @@ export const levelChain = <D extends { readonly bases: SchemaBases<D> }>(
 }
 
 /**
- * Every relation of every level of a schema, by declared name; the highest level's declaration wins, though a name is
- * declared once across the levels (ownership refuses a conflicting redeclaration).
+ * Every relation of every level of a schema, by declared name: each level declares only the relations it introduces,
+ * none a level below declares (levelsApart, schema/schema.ts declaresFirst), so each name is one level's.
  */
-export const levelRelations = (desc: SchemaDesc): ReadonlyMap<string, RelationDesc> => {
-	const out = new Map<string, RelationDesc>()
-	for (const at of levelChain(desc).toReversed()) {
-		for (const r of at.relations) {
-			out.getOrInsert(r.name, r)
-		}
-	}
-	return out
-}
+export const levelRelations = (desc: SchemaDesc): ReadonlyMap<string, RelationDesc> =>
+	new Map(levelChain(desc).flatMap((at) => at.relations.map((r) => [r.name, r] as const)))
 
 /**
  * A relation of a decoded schema: every closed relation in one is admitted (AdmittedClosedRelation), its rows proved
@@ -4250,16 +4243,43 @@ const functionsShape = S.nonEmptyUniqueArray(functionDescShape, (f) => f.name, "
 
 const schemaDescShape: S.Shape<SchemaDesc> = S.ref("a schema description", () => schemaDescBody)
 
+/**
+ * Whether each level of a schema introduces its relations apart from the levels below it: no name a level declares is
+ * declared at a level below, so a level's Description lists only the relations it introduces and each name is one
+ * level's (levelRelations).
+ */
+const levelsApart = <
+	D extends {
+		readonly relations: ReadonlyArray<{ readonly name: string }>
+		readonly bases: SchemaBases<D>
+	}
+>(
+	desc: D
+): boolean => {
+	const [base] = desc.bases
+	const below = new Set(
+		base === undefined ? [] : levelChain(base).flatMap((at) => at.relations.map((r) => r.name))
+	)
+	return desc.relations.every((r) => !below.has(r.name))
+}
+
+const levelsApartRule =
+	"a level that declares only the relations it introduces, none a level below it declares"
+
 /** The decoder schemaDescShape refers to (S.ref). */
 const schemaDescBody: S.Shape<SchemaDesc> = S.located(
-	S.structWith(
-		{
-			name,
-			relations: S.uniqueArray(schemaRelationShape, (r) => r.name, "relation names"),
-			statements: S.array(statementDescShape),
-			bases: S.atMostOne(schemaDescShape)
-		},
-		{ ...loc, functions: functionsShape }
+	S.refine(
+		S.structWith(
+			{
+				name,
+				relations: S.uniqueArray(schemaRelationShape, (r) => r.name, "relation names"),
+				statements: S.array(statementDescShape),
+				bases: S.atMostOne(schemaDescShape)
+			},
+			{ ...loc, functions: functionsShape }
+		),
+		levelsApart,
+		levelsApartRule
 	)
 )
 
@@ -4270,14 +4290,18 @@ const unadmittedSchemaShape: S.Shape<UnadmittedSchemaDesc> = S.ref(
 
 /** The decoder unadmittedSchemaShape refers to (S.ref). */
 const unadmittedSchemaBody: S.Shape<UnadmittedSchemaDesc> = S.located(
-	S.structWith(
-		{
-			name,
-			relations: S.uniqueArray(relationDescShape, (r) => r.name, "relation names"),
-			statements: S.array(statementDescShape),
-			bases: S.atMostOne(unadmittedSchemaShape)
-		},
-		{ ...loc, functions: functionsShape }
+	S.refine(
+		S.structWith(
+			{
+				name,
+				relations: S.uniqueArray(relationDescShape, (r) => r.name, "relation names"),
+				statements: S.array(statementDescShape),
+				bases: S.atMostOne(unadmittedSchemaShape)
+			},
+			{ ...loc, functions: functionsShape }
+		),
+		levelsApart,
+		levelsApartRule
 	)
 )
 

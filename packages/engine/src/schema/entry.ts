@@ -12,6 +12,7 @@ import {
 	type FieldDesc,
 	type LiteralDesc,
 	levelChain,
+	levelRelations,
 	type MatchDesc,
 	type QueryDesc,
 	type RelationDesc,
@@ -162,17 +163,6 @@ const refused = (
 	entry: string,
 	reason: WritabilityReason
 ): Result.Result<never, WritabilityRefused> => Result.err({ entry, reason })
-
-/** The relations of a schema through every level it extends, by name. */
-const relationsOf = (schema: SchemaDesc): ReadonlyMap<string, RelationDesc> => {
-	const out = new Map<string, RelationDesc>()
-	for (const level of levelChain(schema).toReversed()) {
-		for (const relation of level.relations) {
-			out.getOrInsert(relation.name, relation)
-		}
-	}
-	return out
-}
 
 /**
  * A relation's keys, each its fields: its primary key and every candidate key a statement of any level declares on it,
@@ -367,7 +357,7 @@ export const writableEntry = (
 	}
 	const heads = [...headVars].map(([variable, head]) => ({ head, variable }))
 
-	const relations = relationsOf(base)
+	const relations = levelRelations(base)
 	const candidates = suppliers(arm.matches, relations, heads)
 	const [supplying] = candidates
 	if (supplying === undefined || candidates.length !== 1) {

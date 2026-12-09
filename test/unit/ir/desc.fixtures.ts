@@ -997,6 +997,7 @@ export type DescRule =
 	| "a primary key is nonempty and among the fields"
 	| "a primary key is filled by its writer"
 	| "a place is ordered by another field of its relation"
+	| "a level declares only the relations it introduces"
 	| "a name is storable text"
 	| "a closed relation's rows are each of every field, one per key"
 	| "a closed relation is keyed by closed ids"
@@ -1200,6 +1201,18 @@ export const descCorruptions: Arr.NonEmptyReadonlyArray<DescCorruption> = [
 				}
 			})
 			return [placed("placed"), placed("noSuchField")]
+		}
+	),
+	breaking(
+		"a level declares only the relations it introduces",
+		(part) =>
+			Arr.isArray(Reflect.get(part, "bases")) && Arr.isArray(Reflect.get(part, "relations")),
+		(part) => {
+			const [base] = [Reflect.get(part, "bases")].flat()
+			const [below] = isRecord(base) ? [Reflect.get(base, "relations")].flat() : []
+			return below === undefined
+				? []
+				: [{ ...part, relations: [...[Reflect.get(part, "relations")].flat(), below] }]
 		}
 	),
 	breaking(

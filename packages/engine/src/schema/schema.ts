@@ -16,6 +16,7 @@ import {
 	type SchemaDesc,
 	type StatementDesc,
 	levelChain,
+	levelRelations,
 	schemaLevelDesc
 } from "#compiler/ir/desc.ts"
 import { type DeclaredEntries, mergedDeclared } from "#compiler/schema/declared-entries.ts"
@@ -143,11 +144,11 @@ const means = (prior: RelationDesc, d: DeclaredMeaning): boolean => {
 }
 
 /**
- * Whether `d` is the first declaration of its name in its level, `declared` the level's so far and `below` the
- * schema's below it, the lowest level's declaration of each name (levelRelations). A name is one meaning: a later
- * declaration of a name is the same declaration where it means what the first one does, the lowest level's (means), so
- * the level records it once, and is refused (DuplicateIdentity) where it differs, the first one its earlier. A name a
- * level below declares alike is the level's own declaration too, which ownership owns once, at the lower level.
+ * Whether `d` is the first declaration of its name in the schema, `declared` its level's so far and `below` every
+ * level's below it (ir/desc.ts levelRelations). A name is one meaning: a later declaration of a name is the same
+ * declaration where it means what the first one does (means), so it is recorded once, where it is first declared, at
+ * the lowest level, and is refused (DuplicateIdentity) where it differs, the first one its earlier. A level's
+ * Description lists only the relations it introduces.
  */
 const declaresFirst = (
 	declared: Map<string, LevelDeclaration>,
@@ -158,7 +159,7 @@ const declaresFirst = (
 	if (prior !== undefined && !means(prior, d)) {
 		declaredTwice(d, prior)
 	}
-	return !declared.has(d.desc.name)
+	return prior === undefined
 }
 
 /** Records the relation `d` in its level where it is the first declaration of its name there (declaresFirst). */
@@ -791,20 +792,6 @@ const rootSchema = <
 			statements: Object.freeze([...statements])
 		})
 	})
-}
-
-/**
- * Every relation of `desc` and the levels below it, by name, the lowest level's declaration of a name, with the derived
- * level of each derived relation.
- */
-const levelRelations = (desc: SchemaDesc): Map<string, RelationDesc> => {
-	const out = new Map<string, RelationDesc>()
-	for (const level of levelChain(desc)) {
-		for (const r of level.relations) {
-			out.getOrInsert(r.name, r)
-		}
-	}
-	return out
 }
 
 /**

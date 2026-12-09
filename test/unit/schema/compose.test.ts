@@ -346,14 +346,6 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 				{
 					file: "packages/engine/src/schema/own.ts",
 					original:
-						'\t\t\t\t\t\tduplicate: { kind: "relation", name: r.name, earlier: prior.desc.loc }\n\t\t\t\t\t})\n\t\t\t\t}',
-					replacement:
-						'\t\t\t\t\t\tduplicate: { kind: "relation", name: r.name, earlier: prior.desc.loc }\n\t\t\t\t\t})\n\t\t\t\t}\n\t\t\t\tthis.#relations.set(r.name, { desc: r, level })',
-					why: "A relation's level the last level that lists it."
-				},
-				{
-					file: "packages/engine/src/schema/own.ts",
-					original:
 						"\t\tconst at = new Map<string, number>()\n\t\tfor (const [level, statements] of this.#written.entries()) {",
 					replacement:
 						"\t\tfor (const [level, statements] of this.#written.entries()) {\n\t\t\tconst at = new Map<string, number>()",
