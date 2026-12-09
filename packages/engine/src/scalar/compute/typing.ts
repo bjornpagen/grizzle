@@ -3874,7 +3874,8 @@ class Typing<R extends Refs> {
 				returns: functionTypeLabel(returns)
 			})
 		}
-		if (fn.desc.volatility === "volatile") {
+		const { volatility } = fn.desc
+		if (volatility === "volatile") {
 			return stopGap(here, { kind: "volatileTerm", fn: fn.name })
 		}
 		const named = Object.keys(desc.args)
@@ -3901,12 +3902,11 @@ class Typing<R extends Refs> {
 		const type = unwrap(this.env.fieldType(returns.type, here))
 		return this.emit({
 			kind: "call",
-			function: { name: fn.name, volatility: fn.desc.volatility, definition: fn.definition },
+			function: { name: fn.name, volatility, definition: fn.definition },
 			params: args.map((a) => a.type),
 			args: args.map((a) => a.node),
 			type,
-			nonNull: "returned",
-			volatility: fn.desc.volatility === "stable" ? "stable" : "immutable"
+			nonNull: "returned"
 		})
 	}
 

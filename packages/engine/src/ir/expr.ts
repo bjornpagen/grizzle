@@ -403,6 +403,15 @@ export interface CalledFunction {
 	readonly definition: FunctionDigest
 }
 
+/**
+ * A declared function a term calls (ExprSpecOver `call`): an immutable or a stable one, never a volatile one, which a
+ * term cannot call, being a function of its operands (a match calls one as a source, ir/rel.ts CallFunction). Its
+ * volatility is the call's own, the one copy of it (ownEffects).
+ */
+export interface TermFunction extends CalledFunction {
+	readonly volatility: Volatility
+}
+
 /** The free parameters and source nodes an expression reads, transitively ("dependencies"). */
 export interface ExprDeps {
 	readonly params: ReadonlyArray<ParamId>
@@ -435,8 +444,8 @@ export interface TableArgs {
 
 /**
  * Each kind with its inputs, in operand order, at its arity (leaves have none, an operator any number: least,
- * greatest), its non-null proof, and the volatility only it can state of itself: an operator's (the registry's) and a
- * cast's. Every other kind is immutable of itself, and every kind's volatility joins its arguments' (exprEffects),
+ * greatest), its non-null proof, and the volatility only it can state of itself: an operator's (the registry's), a
+ * cast's, and a call's, its function's (TermFunction). Every other kind is immutable of itself, and every kind's volatility joins its arguments' (exprEffects),
  * which builtExpr computes. An operator names its overload and a cast its registered cast (or the binary coercion),
  * each a DefinedOp or a PartialOp: a partial one stands only with the proof of its precondition, and a domain cast,
  * which PostgreSQL validates, always does. An IEEE 754 operation or rounding (a DefinedOp whose Totality is ieee) may
@@ -610,16 +619,15 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			 * per declared argument in declared order, each passed at its declared type's base (`params`), and its value
 			 * of its declared type, which the lowering casts it to. Its non-null proof is its refusal ("returned"): every
 			 * argument is a value, as every term is, so the function's body runs, whatever its null input, and a NULL
-			 * value is refused where it is returned. PostgreSQL alone runs a body. Its volatility
-			 * is its function's, an immutable or a stable one: a term is a function of its operands, so a volatile
-			 * function is called as a source alone.
+			 * value is refused where it is returned. PostgreSQL alone runs a body. Its own volatility is its function's
+			 * (TermFunction), an immutable or a stable one: a term is a function of its operands, so a volatile function is
+			 * called as a source alone.
 			 */
 			readonly kind: "call"
-			readonly function: CalledFunction
+			readonly function: TermFunction
 			readonly params: ReadonlyArray<ScalarType>
 			readonly args: ReadonlyArray<R["expr"]>
 			readonly nonNull: "returned"
-			readonly volatility: Volatility
 	  }
 )
 
@@ -713,8 +721,9 @@ const ownEffects = <R extends ArgKinds>(spec: ExprSpecOver<R>): Effects => {
 	switch (spec.kind) {
 		case "op":
 		case "cast":
-		case "call":
 			return { volatility: spec.volatility }
+		case "call":
+			return { volatility: spec.function.volatility }
 		case "domainCast":
 		case "column":
 		case "value":

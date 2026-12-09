@@ -209,8 +209,7 @@ export const negativeTerm = (negative: Negative): ScalarExpr => {
 		params: [int2],
 		args: [base],
 		type: bool,
-		nonNull: "returned",
-		volatility: "immutable"
+		nonNull: "returned"
 	})
 	return connective(out, "and", [
 		subject,

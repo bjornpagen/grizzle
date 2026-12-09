@@ -22,6 +22,7 @@ import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import { DecimalText, type DecimalValue, decimalTag } from "#compiler/ir/decimal.ts"
 import {
 	type CalledFunction,
+	type TermFunction,
 	type ColumnRef,
 	definedOp,
 	type ExprDeps,
@@ -824,6 +825,12 @@ export const calledFunctionFields = {
 
 export const calledFunctionShape: S.Shape<CalledFunction> = S.struct(calledFunctionFields)
 
+/** A function a term calls (ir/expr.ts TermFunction): an immutable or a stable one, never a volatile one. */
+const termFunctionShape: S.Shape<TermFunction> = S.struct({
+	...calledFunctionFields,
+	volatility: S.literalsShape(["immutable", "stable"])
+})
+
 const common = <A, N>(args: S.Shape<A>, nonNull: S.Shape<N>) =>
 	({
 		id: exprIdShape,
@@ -924,7 +931,7 @@ const statedExprShape: S.Shape<StatedExpr> = S.tagged<StatedExpr>()("kind", {
 	}),
 	call: S.struct({
 		...common(S.array(exprIdShape), S.literalsShape(["returned"])),
-		function: calledFunctionShape,
+		function: termFunctionShape,
 		params: S.array(scalarTypeShape)
 	}),
 	variant: S.struct({
