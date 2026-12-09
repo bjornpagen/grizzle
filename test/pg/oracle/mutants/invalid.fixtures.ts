@@ -5,8 +5,8 @@ import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import {
+	type RunCell,
 	type Comparison,
-	rawRowKey,
 	repeatsOn,
 	rowMultiset,
 	type Run
@@ -73,7 +73,7 @@ export type KilledFeature = `killed ${InvalidId}` | "the reference told I1 apart
 export const killedFeature = (search: KillSearch): KilledFeature =>
 	search.judge === "conservative" ? `killed ${search.id}` : "the reference told I1 apart"
 
-const distinctKeys = (run: Run, label: string): ReadonlyArray<string> => [
+const distinctKeys = (run: Run<RunCell>, label: string): ReadonlyArray<string> => [
 	...Arr.findFirst(run.statements, (s) => s.label === label)
 		.pipe(Option.match({ onNone: () => [], onSome: (s) => s.rows }), rowMultiset)
 		.keys()
@@ -87,7 +87,7 @@ const distinctKeys = (run: Run, label: string): ReadonlyArray<string> => [
 interface Judged {
 	readonly case: QueryCase
 	readonly left: Run
-	readonly right: Run
+	readonly right: Run<RunCell>
 	readonly comparison: Comparison
 }
 
@@ -137,7 +137,7 @@ const expectLostWitness = (j: Judged, c: Comparison): void => {
 		"the shrunk case reads a semi-join, wherever the shrink left it"
 	)
 	assert.deepEqual(
-		Arr.flatMap(c.diffs, (d) => Arr.map(d.extra, (e) => rawRowKey(e.row))),
+		Arr.flatMap(c.diffs, (d) => d.extra),
 		[],
 		"nothing only in the mutant"
 	)

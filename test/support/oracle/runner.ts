@@ -82,6 +82,7 @@ import {
 	type Labeled,
 	labeledStatements,
 	type Extent,
+	type RunCell,
 	type Run,
 	type StatementRows,
 	wholeRun
@@ -357,7 +358,7 @@ type SideRun =
 	| LoweredRun
 	| {
 			readonly kind: "reference"
-			readonly run: Run
+			readonly run: Run<RunCell>
 			readonly declines: ReadonlyArray<DeclineReason>
 	  }
 
@@ -849,7 +850,6 @@ export const runProgram = (
 				columns: Arr.map(heading, (h) => h.name),
 				parentKeyWidth: keyColumns(part.role).length,
 				codes: schemaCodes(c.schema),
-				unstated: { kind: "none" },
 				types: Arr.map(heading, (h) => h.type),
 				rows
 			})
@@ -919,7 +919,7 @@ const referenceRun = (
 	session: PgConnection,
 	expected: ReadonlyArray<ExpectedStatement>,
 	plan: InstallPlan
-): Effect.Effect<Run, OracleFailure> =>
+): Effect.Effect<Run<RunCell>, OracleFailure> =>
 	renderExpected(session, plan, expected).pipe(
 		Effect.mapError((e) => referenceFailed("render", sqlMessage(e)))
 	)

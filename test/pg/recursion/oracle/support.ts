@@ -297,7 +297,9 @@ export const told = (o: OracleOutcome): boolean => !o.comparison.equal
  * (compare.ts canonicalRows).
  */
 export const repeatsStates = (o: OracleOutcome): boolean => {
+	const mutant = o.right
 	if (
+		mutant.kind !== "lowered" ||
 		o.comparison.past.length > 0 ||
 		o.comparison.structural.length > 0 ||
 		repeatsOn(o.comparison, "left") > 0 ||
@@ -306,7 +308,7 @@ export const repeatsStates = (o: OracleOutcome): boolean => {
 		return false
 	}
 	return Arr.every(o.left.run.statements, (st, i) => {
-		const other = o.right.run.statements[i]
+		const other = mutant.run.statements[i]
 		if (other === undefined) {
 			return false
 		}
@@ -322,7 +324,9 @@ export const repeatsStates = (o: OracleOutcome): boolean => {
  * canonicalRows).
  */
 export const undercounts = (o: OracleOutcome, countColumn: string): boolean => {
+	const mutant = o.right
 	if (
+		mutant.kind !== "lowered" ||
 		o.comparison.past.length > 0 ||
 		o.comparison.structural.length > 0 ||
 		o.comparison.repeated.length > 0
@@ -330,7 +334,7 @@ export const undercounts = (o: OracleOutcome, countColumn: string): boolean => {
 		return false
 	}
 	return Arr.every(o.left.run.statements, (st, i) => {
-		const other = o.right.run.statements[i]
+		const other = mutant.run.statements[i]
 		if (other === undefined) {
 			return false
 		}

@@ -649,7 +649,6 @@ const unfused = (
 			parentKeyWidth: f.parentColumns.length,
 			types: [...columnTypes(parentColumns), ...columnTypes(child)],
 			codes,
-			unstated: { kind: "none" },
 			rows
 		}
 		return {
@@ -694,7 +693,6 @@ export const delivered = (
 				parentKeyWidth: keyColumns(s.role).length,
 				types: columnTypes(heading),
 				codes,
-				unstated: { kind: "none" },
 				rows: s.fused.length === 0 ? raw : Arr.map(raw, (r) => r.slice(0, width))
 			}
 			statements.push(statement)

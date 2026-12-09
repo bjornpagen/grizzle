@@ -159,7 +159,6 @@ export const runOfSent = (name: string, column: Column, sent: Sent): Run => ({
 		parentKeyWidth: 0,
 		types: [columnType(column)],
 		codes: emptyCodebook,
-		unstated: { kind: "none" },
 		rows: part.rows
 	}))
 })

@@ -27,7 +27,15 @@ import {
 	countsOf,
 	excessOf,
 	type MultisetFeature,
+	everyColumnUnstatedSomewhere,
+	type KeyWidthFeature,
+	keyWidthOf,
+	keyWidthPairGen,
 	multisetPairGen,
+	pairable,
+	partialPairGen,
+	type PartialFeature,
+	partialRunOf,
 	type Row,
 	runOf,
 	runPairGen,
@@ -156,3 +164,91 @@ export const canonicalCellKeyedSetsAgreeExactlyWhenEachRunsCellsSpellASetOfValue
 			}
 		]
 	})
+
+/**
+ * A database run and a reference run that leaves cells unstated agree exactly when some one-to-one pairing of their
+ * rows agrees on every cell the reference states, whichever other rows leave a column unstated: every stated cell of a
+ * partial row is compared (neon-r2 h-oracle-core#2), against a model that tries every pairing.
+ */
+export const aRunAgreesWithAReferenceLeavingCellsUnstatedExactlyWhenSomePairingOfTheirRowsAgreesOnEveryStatedCell =
+	property.explore(partialPairGen, {
+		needs: {},
+		situations: [
+			"agree with cells unstated",
+			"told apart",
+			"told apart with every column unstated in some row"
+		] satisfies ReadonlyArray<Reached<PartialFeature>>,
+		check:
+			(_, c: Case<PartialFeature>) =>
+			({ left, right }) =>
+				Effect.sync(() => {
+					const expected = pairable(left, right)
+					const compared = compareRuns(runOf("database", left), partialRunOf("reference", right))
+					assert.equal(compared.equal, expected)
+					if (expected) {
+						c.note("agree with cells unstated")
+					} else if (everyColumnUnstatedSomewhere(right) && left.length === right.length) {
+						c.note("told apart with every column unstated in some row")
+					} else {
+						c.note("told apart")
+					}
+				}),
+		oracle: {
+			kind: "second-implementation",
+			name: "every pairing of the database's rows with the reference's, tried in turn"
+		},
+		budget: { floor: 200, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "test/support/oracle/compare.ts",
+				original:
+					'\tArr.every(partial, (cell, i) => typeof cell !== "string" || cell === cellAt(row, i))',
+				replacement: '\tArr.every(partial, (cell) => typeof cell !== "string" || cell === cell)',
+				why: "A partial row pairs with any row of the database's, its stated cells compared with none, as the comparison projected onto the columns every row states before neon-r2 h-oracle-core#2: a reference leaving each column unstated in some row agrees with any run of its count; this property fails."
+			}
+		]
+	})
+
+/**
+ * Two runs whose statements stitch their rows by parent keys of other widths differ in structure, whatever their
+ * column names, types and rows (neon-r2 h-oracle-core#6): the parent key is part of the heading two statements are
+ * aligned by, against the widths themselves.
+ */
+export const twoRunsStitchingByParentKeysOfOtherWidthsDifferInStructure = property.explore(
+	keyWidthPairGen,
+	{
+		needs: {},
+		situations: ["one parent key", "parent keys of other widths"] satisfies ReadonlyArray<
+			Reached<KeyWidthFeature>
+		>,
+		check:
+			(_, c: Case<KeyWidthFeature>) =>
+			({ left, right }) =>
+				Effect.sync(() => {
+					const same = keyWidthOf(left) === keyWidthOf(right)
+					const compared = compareRuns(left, right)
+					assert.equal(
+						Arr.some(compared.structural, (d) => d.kind === "heading"),
+						!same,
+						"a heading difference exactly where the parent keys differ"
+					)
+					if (same) {
+						assert.equal(compared.equal, compared.repeated.length === 0)
+					}
+					c.note(same ? "one parent key" : "parent keys of other widths")
+				}),
+		oracle: { kind: "second-implementation", name: "the two statements' parent key widths" },
+		budget: { floor: 100, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "test/support/oracle/compare.ts",
+				original:
+					"\tparentKey: s.columns.slice(0, s.parentKeyWidth),\n\tcolumns: s.columns.slice(s.parentKeyWidth)",
+				replacement: "\tparentKey: [],\n\tcolumns: s.columns",
+				why: "The heading two statements are aligned by is their column names alone again, as before neon-r2 h-oracle-core#6, so two runs stitching one rows by parent keys of other widths compare equal; this property fails."
+			}
+		]
+	}
+)

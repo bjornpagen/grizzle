@@ -52,20 +52,20 @@ export const labeledStatements = <S extends { readonly role: StatementRole }>(
 }
 
 /**
- * What a statement of a run leaves unstated: nothing (a database run); or the columns some row leaves unstated, whose
- * unstated cells hold no value's text, and the rows that state every column (by their index), each of which the other
- * run must hold.
+ * A cell a run does not state: the reference's value of a term the host evaluator declines, which PostgreSQL alone
+ * computes. It holds no value's text; the comparison reads its column's type alone.
  */
-type Unstated =
-	| { readonly kind: "none" }
-	| {
-			readonly kind: "some"
-			readonly columns: ReadonlyArray<string>
-			readonly complete: ReadonlyArray<number>
-	  }
+export const unstated = Object.freeze({ kind: "unstated" } as const)
+type Unstated = typeof unstated
 
-/** One statement of a run: what it delivers and the rows it returned. */
-export interface StatementRows {
+/** A cell of a run: its output text, or unstated (the reference's alone: a database run states every cell). */
+export type RunCell = string | Unstated
+
+/**
+ * One statement of a run: what it delivers and the rows it returned, each cell a `C`: a database run's every cell its
+ * text, the reference's a text or unstated.
+ */
+export interface StatementRows<C extends RunCell = string> {
 	readonly label: string
 	/** The output column names, the parent key columns of an attachment first. */
 	readonly columns: ReadonlyArray<string>
@@ -83,16 +83,11 @@ export interface StatementRows {
 	readonly types: ReadonlyArray<ScalarType>
 	/** The installation's codes, which a closed id's or a set's text is read under. */
 	readonly codes: Codebook
-	readonly unstated: Unstated
-	readonly rows: ReadonlyArray<RawRow>
+	readonly rows: ReadonlyArray<ReadonlyArray<C>>
 }
 
-/** The columns a statement leaves unstated in some row. */
-const unstatedColumns = (s: StatementRows): ReadonlyArray<string> =>
-	s.unstated.kind === "some" ? s.unstated.columns : []
-
 /** The cell at column i of a row its statement's heading covers; a missing one is a defect of the run. */
-const cellAt = (row: RawRow, i: number): string => {
+const cellAt = <C extends RunCell>(row: ReadonlyArray<C>, i: number): C => {
 	const cell = row[i]
 	if (cell === undefined) {
 		throw new Error(`a row holds no column ${i}`)
@@ -125,7 +120,10 @@ export const canonicalCell = (type: ScalarType, codes: Codebook): ((cell: string
  * canonical text), its class under PostgreSQL's equality, a float's -0 and 0 one, as the shell stitches by it
  * (StatementRows.parentKeyWidth); any other column's canonical text (canonicalCell), its value.
  */
-const comparedCell = (s: StatementRows, i: number): ((cell: string) => string) => {
+const comparedCell = <C extends RunCell>(
+	s: StatementRows<C>,
+	i: number
+): ((cell: string) => string) => {
 	const type = s.types[i]
 	if (type === undefined) {
 		throw new Error(`${s.label}: no type for column ${i}`)
@@ -139,19 +137,27 @@ const comparedCell = (s: StatementRows, i: number): ((cell: string) => string) =
 }
 
 /**
- * A statement's rows as values: each cell of a column it states read as the text it is compared by (comparedCell), and
- * each cell of a column some row leaves unstated as it is, so two spellings of one value (1.0 and 1.00) are one row.
+ * A database statement's rows as values: each cell read as the text it is compared by (comparedCell), so two spellings
+ * of one value (1.0 and 1.00) are one row.
  */
 export const canonicalRows = (s: StatementRows): ReadonlyArray<RawRow> => {
-	const unstated = new Set(unstatedColumns(s))
-	const texts = Arr.map(s.columns, (c, i): ((cell: string) => string) => {
-		if (unstated.has(c)) {
-			return (cell) => cell
-		}
-		return comparedCell(s, i)
-	})
+	const texts = Arr.map(s.columns, (_, i) => comparedCell(s, i))
 	return Arr.map(s.rows, (row) => Arr.map(texts, (text, i) => text(cellAt(row, i))))
 }
+
+/** A row's cells, each its value's text, or unstated, read by `texts`, one per column. */
+const readCells = (
+	texts: ReadonlyArray<(cell: string) => string>,
+	row: ReadonlyArray<RunCell>
+): ReadonlyArray<RunCell> =>
+	Arr.map(texts, (text, i) => {
+		const cell = cellAt(row, i)
+		return typeof cell === "string" ? text(cell) : cell
+	})
+
+/** A row that states every cell, as such; none for a row leaving one unstated. */
+const statedRow = (row: ReadonlyArray<RunCell>): RawRow | undefined =>
+	Arr.every(row, (cell): cell is string => typeof cell === "string") ? row : undefined
 
 /**
  * How much of its answer a run holds: the whole of it; or a prefix read past what its comparison admits (runner.ts
@@ -164,37 +170,57 @@ export type Extent =
 /** A run that holds its whole answer. */
 export const wholeRun: Extent = Object.freeze({ kind: "whole" })
 
-export interface Run {
+export interface Run<C extends RunCell = string> {
 	readonly name: string
 	readonly extent: Extent
-	readonly statements: ReadonlyArray<StatementRows>
+	readonly statements: ReadonlyArray<StatementRows<C>>
 }
 
 /** One row and how often it occurs, in a deterministic order (by its text). */
-interface RowCount {
-	readonly row: RawRow
+interface RowCount<C extends RunCell = string> {
+	readonly row: ReadonlyArray<C>
 	readonly count: number
 }
 
 interface StatementDiff {
 	readonly label: string
-	/** Rows the left run has more often than the right, with the excess count. */
+	/** Rows the left run, a database run, has that no row of the right one is paired with, with their counts. */
 	readonly missing: ReadonlyArray<RowCount>
-	/** Rows the right run has more often than the left, with the excess count. */
-	readonly extra: ReadonlyArray<RowCount>
+	/** Rows of the right run no row of the left one is paired with, with their counts. */
+	readonly extra: ReadonlyArray<RowCount<RunCell>>
 }
 
 /**
+ * A statement's heading as two runs are aligned by it: the parent key columns an attachment's rows are stitched onto
+ * their parents by (StatementRows.parentKeyWidth), then its own columns.
+ */
+interface Heading {
+	readonly parentKey: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<string>
+}
+
+/** A statement's heading, its columns split at its parent key's width. */
+const headingOf = <C extends RunCell>(s: StatementRows<C>): Heading => ({
+	parentKey: s.columns.slice(0, s.parentKeyWidth),
+	columns: s.columns.slice(s.parentKeyWidth)
+})
+
+/** Whether two headings are one: one parent key and one list of columns, name by name. */
+const sameHeading = (a: Heading, b: Heading): boolean =>
+	sameColumns(a.parentKey, b.parentKey) && sameColumns(a.columns, b.columns)
+
+/**
  * A structural difference of two runs: a statement one run lacks, a statement the two deliver under different
- * headings, or a column both type and type differently. Printed only by printComparison.
+ * headings (a parent key of other columns among them), or a column both type and type differently. Printed only by
+ * printComparison.
  */
 export type StructuralDifference =
 	| { readonly kind: "missing"; readonly side: string; readonly label: string }
 	| {
 			readonly kind: "heading"
 			readonly label: string
-			readonly left: ReadonlyArray<string>
-			readonly right: ReadonlyArray<string>
+			readonly left: Heading
+			readonly right: Heading
 	  }
 	| {
 			readonly kind: "type"
@@ -244,26 +270,31 @@ export const repeatsOn = (c: Comparison, side: RunSide): number =>
 	)
 
 /**
- * A row's identity as text: each cell a text cell, `\u0002` and its text, joined by `\u0000`. PostgreSQL text never
- * holds NUL, so the separator separates columns unambiguously; the marker tells a row of one empty cell from a row of
- * none. A raw row holds no NULL (capture.ts refuses one), so the NULL spelling `\u0001` never occurs.
+ * A row's identity as text: each text cell `\u0002` and its text, an unstated cell `\u0001`, joined by `\u0000`.
+ * PostgreSQL text never holds NUL, so the separator separates columns unambiguously; the marker tells a row of one empty
+ * cell from a row of none, and an unstated cell from any text. A raw row holds no NULL (capture.ts refuses one).
  */
-export const rawRowKey = (row: RawRow): string =>
+export const rawRowKey = (row: ReadonlyArray<RunCell>): string =>
 	Arr.join(
-		Arr.map(row, (cell) => `\u0002${cell}`),
+		Arr.map(row, (cell) => (typeof cell === "string" ? `\u0002${cell}` : "\u0001")),
 		"\u0000"
 	)
 
 /** Adds one row to a multiset keyed by rawRowKey. */
-const counted = (into: Map<string, RowCount>, row: RawRow): void => {
+const counted = <C extends RunCell>(
+	into: Map<string, RowCount<C>>,
+	row: ReadonlyArray<C>
+): void => {
 	const key = rawRowKey(row)
 	const seen = into.get(key)
 	into.set(key, { row, count: (seen?.count ?? 0) + 1 })
 }
 
 /** The multiset of rows: each distinct row with its count, keyed by rawRowKey. */
-export const rowMultiset = (rows: ReadonlyArray<RawRow>): ReadonlyMap<string, RowCount> => {
-	const out = new Map<string, RowCount>()
+export const rowMultiset = <C extends RunCell>(
+	rows: ReadonlyArray<ReadonlyArray<C>>
+): ReadonlyMap<string, RowCount<C>> => {
+	const out = new Map<string, RowCount<C>>()
 	for (const row of rows) {
 		counted(out, row)
 	}
@@ -287,7 +318,7 @@ const excess = (
 export const compareMultisets = (
 	left: ReadonlyArray<RawRow>,
 	right: ReadonlyArray<RawRow>
-): Pick<StatementDiff, "missing" | "extra"> => {
+): { readonly missing: ReadonlyArray<RowCount>; readonly extra: ReadonlyArray<RowCount> } => {
 	const l = rowMultiset(left)
 	const r = rowMultiset(right)
 	return { missing: excess(l, r), extra: excess(r, l) }
@@ -310,7 +341,7 @@ const typeText = (t: ScalarType): string => {
  */
 const typeDifferences = (
 	l: StatementRows,
-	r: StatementRows
+	r: StatementRows<RunCell>
 ): ReadonlyArray<StructuralDifference> => {
 	const [lt, rt] = [l.types, r.types]
 	if (lt.length !== l.columns.length || rt.length !== r.columns.length) {
@@ -350,92 +381,62 @@ const typeDifferences = (
  * a double rendered as real still spells 0.1 as "0.1".
  *
  * A cell a run does not state (the reference's value of a term the host evaluator declines, which PostgreSQL alone
- * computes) is compared by its column's type alone, and every row stating every column must appear in the other run:
- * the rows are compared as multisets projected onto the columns no row of either run leaves unstated, and then each
- * fully stated row of a run leaving some cell unstated must occur in the other run at least as often. A database run
- * states every column, and holds no NULL (capture.ts refuses one), so a column compared by type is still never NULL.
+ * computes, `unstated`) is compared by its column's type alone, and every cell a row states is compared: the left run,
+ * a database run, states every cell, and the two agree on a statement exactly when its rows and the right run's can be
+ * paired one to one, each pair agreeing on every cell the right row states (`statementDiff`, a maximum matching). A
+ * database run holds no NULL (capture.ts refuses one), so a column compared by type is still never NULL.
  *
- * Compares two runs of one case (left is the baseline).
+ * Compares two runs of one case (left is the baseline, a database run).
  */
-export const compareRuns = (left: Run, right: Run): Comparison =>
+export const compareRuns = (left: Run, right: Run<RunCell>): Comparison =>
 	compareRead(readRun(left), readRun(right))
 
 /**
- * A statement's rows read once as values (comparedCell), every comparison of it reads: each distinct row of the
- * columns it states with its count, and each distinct row of its rows that state every column, the same multiset for a
- * statement that leaves no cell unstated. Reading a run once lets one baseline be compared with any number of runs
- * without reading its rows again.
+ * A statement's rows read once as values (comparedCell), every comparison of it reads: each distinct row that states
+ * every cell with its count, and each row leaving some cell unstated, its stated cells as values. Reading a run once
+ * lets one baseline be compared with any number of runs without reading its rows again.
  */
-interface ReadStatement {
-	readonly statement: StatementRows
-	/** The columns it states in every row, in heading order. */
-	readonly stated: ReadonlyArray<string>
-	/** Its rows projected onto `stated`, as values, each distinct row with its count. */
-	readonly projected: ReadonlyMap<string, RowCount>
-	/** Its rows that state every column, as values, each distinct row with its count. */
+interface ReadStatement<C extends RunCell> {
+	readonly statement: StatementRows<C>
+	/** Its rows that state every cell, as values, each distinct row with its count. */
 	readonly complete: ReadonlyMap<string, RowCount>
+	/** Its rows that leave some cell unstated, each stated cell as its value: none for a database run's. */
+	readonly partial: ReadonlyArray<ReadonlyArray<RunCell>>
 }
 
 /** A run read once (readRun): its statements' rows as values. */
-interface ReadRun {
+interface ReadRun<C extends RunCell = string> {
 	readonly name: string
 	readonly extent: Extent
-	readonly statements: ReadonlyArray<ReadStatement>
+	readonly statements: ReadonlyArray<ReadStatement<C>>
 }
 
 /** One statement read once: each row's cells read as values in one pass over its rows. */
-const readStatement = (s: StatementRows): ReadStatement => {
-	const unstated = new Set(unstatedColumns(s))
+const readStatement = <C extends RunCell>(s: StatementRows<C>): ReadStatement<C> => {
 	const texts = Arr.map(s.columns, (_, i) => comparedCell(s, i))
-	const statedAt = Arr.flatMap(s.columns, (c, i) => (unstated.has(c) ? [] : [i]))
-	const valueAt = (row: RawRow, i: number): string => {
-		const text = texts[i]
-		if (text === undefined) {
-			throw new Error(`${s.label}: no reader for column ${i}`)
-		}
-		return text(cellAt(row, i))
-	}
-	const projected = new Map<string, RowCount>()
 	const complete = new Map<string, RowCount>()
-	const completeRows = s.unstated.kind === "some" ? new Set(s.unstated.complete) : undefined
-	for (const [r, row] of s.rows.entries()) {
-		counted(
-			projected,
-			Arr.map(statedAt, (i) => valueAt(row, i))
-		)
-		if (completeRows?.has(r) === true) {
-			counted(
-				complete,
-				Arr.map(s.columns, (_, i) => valueAt(row, i))
-			)
+	const partial: Array<ReadonlyArray<RunCell>> = []
+	for (const row of s.rows) {
+		const cells = readCells(texts, row)
+		const stated = statedRow(cells)
+		if (stated === undefined) {
+			partial.push(cells)
+		} else {
+			counted(complete, stated)
 		}
 	}
-	return {
-		statement: s,
-		stated: Arr.map(statedAt, (i) => columnAt(s.columns, i)),
-		projected,
-		complete: completeRows === undefined ? projected : complete
-	}
-}
-
-/** The column of a heading at `i`; a missing one is a defect of the run. */
-const columnAt = (columns: ReadonlyArray<string>, i: number): string => {
-	const column = columns[i]
-	if (column === undefined) {
-		throw new Error(`a heading holds no column ${i}`)
-	}
-	return column
+	return { statement: s, complete, partial }
 }
 
 /** A run read once: each statement's rows as values (ReadStatement). */
-export const readRun = (run: Run): ReadRun => ({
+export const readRun = <C extends RunCell>(run: Run<C>): ReadRun<C> => ({
 	name: run.name,
 	extent: run.extent,
 	statements: Arr.map(run.statements, readStatement)
 })
 
 /** A run read past the rows its comparison admits: none for a whole run. */
-const pastOf = (run: ReadRun): ReadonlyArray<PastRun> => {
+const pastOf = <C extends RunCell>(run: ReadRun<C>): ReadonlyArray<PastRun> => {
 	switch (run.extent.kind) {
 		case "whole":
 			return []
@@ -444,27 +445,11 @@ const pastOf = (run: ReadRun): ReadonlyArray<PastRun> => {
 	}
 }
 
-/** A statement's projected rows projected further onto `keep`, a subset of the columns it states, counts summed. */
-const projectOnto = (
-	read: ReadStatement,
-	keep: (column: string) => boolean
-): ReadonlyMap<string, RowCount> => {
-	if (Arr.every(read.stated, keep)) {
-		return read.projected
-	}
-	const kept = Arr.flatMap(read.stated, (c, i) => (keep(c) ? [i] : []))
-	const out = new Map<string, RowCount>()
-	for (const entry of read.projected.values()) {
-		const row = Arr.map(kept, (i) => cellAt(entry.row, i))
-		const key = rawRowKey(row)
-		const seen = out.get(key)
-		out.set(key, { row, count: (seen?.count ?? 0) + entry.count })
-	}
-	return out
-}
-
-/** The rows a statement repeats as values, among its rows that state every column, in a deterministic order. */
-const repeatsIn = (side: RunSide, read: ReadStatement): ReadonlyArray<StatementRepeat> =>
+/** The rows a statement repeats as values, among its rows that state every cell, in a deterministic order. */
+const repeatsIn = <C extends RunCell>(
+	side: RunSide,
+	read: ReadStatement<C>
+): ReadonlyArray<StatementRepeat> =>
 	Arr.flatMap(
 		Arr.sort(read.complete.entries(), byKey),
 		([, entry]: readonly [string, RowCount]): ReadonlyArray<StatementRepeat> =>
@@ -473,11 +458,79 @@ const repeatsIn = (side: RunSide, read: ReadStatement): ReadonlyArray<StatementR
 				: []
 	)
 
+/** Whether a database row agrees with a partial row on every cell the partial row states. */
+const agreesOnStated = (row: RawRow, partial: ReadonlyArray<RunCell>): boolean =>
+	Arr.every(partial, (cell, i) => typeof cell !== "string" || cell === cellAt(row, i))
+
 /**
- * Compares two runs read once (readRun), left the baseline: what compareRuns states, reading no row again, so a
- * baseline read once is compared with each of many runs while only that run's rows are read.
+ * The rows of a database statement `l` and of a statement `r` no pairing of the two holds: a maximum one-to-one pairing
+ * of their rows, each pair agreeing on every cell of the right row states. A right row stating every cell pairs only
+ * with a left row of its values, each such row alike to every partial row, so those pair first by their counts (excess);
+ * the left rows they leave pair with the partial rows by augmenting paths (Kuhn's algorithm), the rows neither pairing
+ * holds the difference. The pairing is maximum, so no lawful answer differs, and a partial row's stated cells are each
+ * compared, whichever other rows leave them unstated.
  */
-export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
+const statementDiff = (
+	label: string,
+	l: ReadStatement<string>,
+	r: ReadStatement<RunCell>
+): StatementDiff => {
+	/** Each row the left has past the right's complete rows, once per time past them (excess counts at least one). */
+	const pool: Array<RawRow> = []
+	for (const e of excess(l.complete, r.complete)) {
+		for (let n = 0; n < e.count; n++) {
+			pool.push(e.row)
+		}
+	}
+	const adjacent = Arr.map(r.partial, (p) =>
+		Arr.flatMap(pool, (row, i) => (agreesOnStated(row, p) ? [i] : []))
+	)
+	/** The partial row each pool row is paired with. */
+	const pairedWith = new Map<number, number>()
+	const augment = (p: number, seen: Set<number>): boolean =>
+		Arr.some(adjacent[p] ?? [], (i) => {
+			if (seen.has(i)) {
+				return false
+			}
+			seen.add(i)
+			const q = pairedWith.get(i)
+			if (q === undefined || augment(q, seen)) {
+				pairedWith.set(i, p)
+				return true
+			}
+			return false
+		})
+	const unpaired = Arr.filter(
+		Arr.map(r.partial, (_, p) => p),
+		(p) => !augment(p, new Set())
+	)
+	return {
+		label,
+		missing: Arr.map(
+			Arr.sort(rowMultiset(Arr.filter(pool, (_, i) => !pairedWith.has(i))).entries(), byKey),
+			([, entry]: readonly [string, RowCount]) => entry
+		),
+		extra: [
+			...excess(r.complete, l.complete),
+			...Arr.map(unpaired, (p) => ({ row: elementOf(r.partial, p), count: 1 }))
+		]
+	}
+}
+
+/** The element of `rows` at `i`; a missing one is a defect. */
+const elementOf = <A>(rows: ReadonlyArray<A>, i: number): A => {
+	const row = rows[i]
+	if (row === undefined) {
+		throw new Error(`no row ${i}`)
+	}
+	return row
+}
+
+/**
+ * Compares two runs read once (readRun), left the baseline, a database run: what compareRuns states, reading no row
+ * again, so a baseline read once is compared with each of many runs while only that run's rows are read.
+ */
+export const compareRead = (left: ReadRun, right: ReadRun<RunCell>): Comparison => {
 	const past = [...pastOf(left), ...pastOf(right)]
 	const structural: Array<StructuralDifference> = []
 	const diffs: Array<StatementDiff> = []
@@ -490,35 +543,13 @@ export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
 			structural.push({ kind: "missing", side: right.name, label })
 			continue
 		}
-		if (!sameColumns(l.statement.columns, r.statement.columns)) {
-			structural.push({
-				kind: "heading",
-				label,
-				left: l.statement.columns,
-				right: r.statement.columns
-			})
+		const [lh, rh] = [headingOf(l.statement), headingOf(r.statement)]
+		if (!sameHeading(lh, rh)) {
+			structural.push({ kind: "heading", label, left: lh, right: rh })
 			continue
 		}
 		appendAll(structural, typeDifferences(l.statement, r.statement))
-		const unstated = new Set([...unstatedColumns(l.statement), ...unstatedColumns(r.statement)])
-		const stated = (column: string) => !unstated.has(column)
-		const lp = projectOnto(l, stated)
-		const rp = projectOnto(r, stated)
-		/** Each fully stated row of a side leaving some cell unstated, which the other side does not hold as often. */
-		const complete = (side: ReadStatement, other: ReadStatement): ReadonlyArray<RowCount> => {
-			if (side.statement.unstated.kind === "none") {
-				return []
-			}
-			if (other.statement.unstated.kind === "some") {
-				throw new Error(`${label}: both runs leave a cell unstated`)
-			}
-			return excess(side.complete, other.complete)
-		}
-		const diff: StatementDiff = {
-			label,
-			missing: [...excess(lp, rp), ...complete(l, r)],
-			extra: [...excess(rp, lp), ...complete(r, l)]
-		}
+		const diff = statementDiff(label, l, r)
 		if (diff.missing.length > 0 || diff.extra.length > 0) {
 			diffs.push(diff)
 		}
@@ -542,11 +573,15 @@ export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
 	}
 }
 
-const printRawRow = (row: RawRow): string =>
+const printRawRow = (row: ReadonlyArray<RunCell>): string =>
 	`(${Arr.join(
-		Arr.map(row, (v) => Formatter.format(v)),
+		Arr.map(row, (v) => (typeof v === "string" ? Formatter.format(v) : "(unstated)")),
 		", "
 	)})`
+
+/** A heading as text: its parent key columns, where it has any, then its own. */
+const printHeading = (h: Heading): string =>
+	`(${h.parentKey.length === 0 ? "" : `parent key ${Arr.join(h.parentKey, ", ")}; `}${Arr.join(h.columns, ", ")})`
 
 /** A structural difference as text, for a report. */
 const printStructural = (d: StructuralDifference, leftName: string, rightName: string): string => {
@@ -554,7 +589,7 @@ const printStructural = (d: StructuralDifference, leftName: string, rightName: s
 		case "missing":
 			return `${d.side} has no statement ${d.label}`
 		case "heading":
-			return `${d.label}: ${leftName} delivers (${Arr.join(d.left, ", ")}), ${rightName} (${Arr.join(d.right, ", ")})`
+			return `${d.label}: ${leftName} delivers ${printHeading(d.left)}, ${rightName} ${printHeading(d.right)}`
 		case "type": {
 			const [tl, tr] = [typeText(d.left), typeText(d.right)]
 			return `${d.label}: column ${d.column} is ${tl}${tl === tr ? " (other capabilities)" : ""} on ${leftName} and ${tr} on ${rightName}`
@@ -604,7 +639,7 @@ const extentText = (extent: Extent): string => {
 }
 
 /** A run's rows as text, for reports. */
-export const printRun = (run: Run): string =>
+export const printRun = <C extends RunCell>(run: Run<C>): string =>
 	Arr.join(
 		[
 			`${run.name}:${extentText(run.extent)}`,

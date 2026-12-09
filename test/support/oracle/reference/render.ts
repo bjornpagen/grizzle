@@ -13,13 +13,18 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { cast, lit, namedType, numericType, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
-import { type Run, type StatementRows, wholeRun } from "#test/support/oracle/compare.ts"
+import {
+	type RunCell,
+	type Run,
+	type StatementRows,
+	unstated,
+	wholeRun
+} from "#test/support/oracle/compare.ts"
 import {
 	type ColumnCasts,
 	captureRows,
 	type QueryRunner,
-	type RawCaptureError,
-	type RawRow
+	type RawCaptureError
 } from "#test/support/oracle/install/capture.ts"
 import type { InstallPlan } from "#test/support/oracle/install/model.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
@@ -191,7 +196,7 @@ export const renderExpected = (
 	runner: QueryRunner,
 	plan: InstallPlan,
 	statements: ReadonlyArray<ExpectedStatement>
-): Effect.Effect<Run, SqlError | RawCaptureError> =>
+): Effect.Effect<Run<RunCell>, SqlError | RawCaptureError> =>
 	Effect.gen(function* () {
 		const slots = new Map<string, number>()
 		const exprs: Array<string> = []
@@ -210,8 +215,8 @@ export const renderExpected = (
 			return slot
 		}
 		/**
-		 * A declined term's cell (values.ts Declined) is rendered as no value's text: the comparison reads its column's
-		 * type alone, and each row stating every column (compare.ts).
+		 * A declined term's cell (values.ts Declined) is rendered as no value's text, unstated: the comparison reads its
+		 * column's type alone, and every cell its row states (compare.ts).
 		 */
 		const indexed = Arr.map(statements, (s) =>
 			Arr.map(s.rows, (row) =>
@@ -242,34 +247,21 @@ export const renderExpected = (
 			}
 			return text
 		}
-		/** A row's text, an unstated cell shown in a report as such. */
-		const textOf = (row: ReadonlyArray<number | "unstated">): RawRow =>
-			Arr.map(row, (slot) => (slot === "unstated" ? "(unstated)" : textAt(slot)))
+		/** A row's cells: each slot's text, or unstated. */
+		const cellsOf = (row: ReadonlyArray<number | "unstated">): ReadonlyArray<RunCell> =>
+			Arr.map(row, (slot) => (slot === "unstated" ? unstated : textAt(slot)))
 		return {
 			name: "reference",
 			extent: wholeRun,
-			statements: Arr.map(statements, (s, i): StatementRows => {
+			statements: Arr.map(statements, (s, i): StatementRows<RunCell> => {
 				const rows = elementAt(indexed, i, "the rendered statements")
-				const declined = Arr.flatMap(s.heading, (column, j) =>
-					Arr.some(rows, (row) => row[j] === "unstated") ? [column] : []
-				)
 				return {
 					label: s.label,
 					columns: Arr.map(s.heading, (c) => c.name),
 					parentKeyWidth: s.parentKeyWidth,
 					types: Arr.map(s.heading, (c) => c.type),
 					codes: plan.codes,
-					unstated:
-						declined.length > 0
-							? {
-									kind: "some",
-									columns: Arr.map(declined, (c) => c.name),
-									complete: Arr.flatMap(rows, (row, r) =>
-										Arr.every(row, (slot) => slot !== "unstated") ? [r] : []
-									)
-								}
-							: { kind: "none" },
-					rows: Arr.map(rows, textOf)
+					rows: Arr.map(rows, cellsOf)
 				}
 			})
 		}
