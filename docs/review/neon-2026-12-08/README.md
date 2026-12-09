@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 5a9b01c2: 294 fixed, 40 wrong, 52 open.
+the tables below read the last such line of each finding at main db5d9d4b: 296 fixed, 39 wrong, 51 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -168,9 +168,9 @@ the tables below read the last such line of each finding at main 5a9b01c2: 294 f
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
 | [fields.1](fields.1.md) | N-FIELDS | 5 | 1 | 1 | 3 | 4 | 1 | 0 |
-| [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 2 | 1 | 1 |
+| [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 3 | 1 | 0 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 4 | 1 | 0 |
-| [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
+| [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 1 | 0 | 0 |
 | [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 12 | 0 | 0 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 7 | 0 | 0 |
@@ -228,7 +228,7 @@ the tables below read the last such line of each finding at main 5a9b01c2: 294 f
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
-| N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 7 | 3 | 1 |
+| N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 9 | 2 | 0 |
 | N-LAWS-REPR | laws.3 | 12 | 12 | 0 | 0 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 7 | 0 | 0 |
@@ -414,7 +414,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.4#6](deploy-rest.4.md) | fileOrdinal accepts unsafe or Infinity ordinals; quadratic duplicate scan | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed b465902e |
 | [fields.1#3](fields.1.md) | variant: mutable self box, per-call arm lookup, defined() on caller handle | ADAPTED | S-MODEL | N-FIELDS | small | 4 | fixed 12fc53be |
 | [fields.1#5](fields.1.md) | bit and variant ignore extra arguments; closedIdOf refusal misattributed | ACCEPTED | S-MODEL | N-FIELDS | small | 4 | fixed 12fc53be |
-| [laws.1#4](laws.1.md) | partsKey keys generated CHECKs by law and FK deferrability by identity | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | the |
+| [laws.1#4](laws.1.md) | partsKey keys generated CHECKs by law and FK deferrability by identity | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | fixed 88d92d78 |
 | [laws.2-r2#1](laws.2-r2.md) | rangeObject packs and unpacks the range; its defect check is dead | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | fixed 6fffa117 |
 | [laws.2-r2#4](laws.2-r2.md) | Range unique admits empty equality with guards; late refusal; duplicate type | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 4 | fixed 6fffa117 |
 | [laws.3#2](laws.3.md) | Range key natives loosely typed; gist reverse index representable without range | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | fixed eda37a90 |
@@ -610,7 +610,7 @@ The lanes judge these too; status as above.
 | [fields.1#4](fields.1.md) | closedId/variant subset column duplication and holdsEvery predicate | N-FIELDS | fixed 12fc53be |
 | [laws.1#3](laws.1.md) | lawPatterns skips law columns and domain predicates | N-LAWS-MODEL | wrong |
 | [laws.2-r2#2](laws.2-r2.md) | compared/readsOf mishandle multi-field terms and guards over law columns | N-LAWS-MODEL | wrong |
-| [laws.2#1](laws.2.md) | FK merge loses laws or splits immediate and deferred copies | N-LAWS-MODEL | wrong |
+| [laws.2#1](laws.2.md) | FK merge loses laws or splits immediate and deferred copies | N-LAWS-MODEL | fixed 88d92d78 |
 | [roles.2#1](roles.2.md) | Broken DDL dependency graph for filter functions, probes and policies (truncated) | N-SCHEMA | wrong |
 | [schema.1#1](schema.1.md) | Not a finding: attachment AGENTS.md listed as received | N-SCHEMA | wrong |
 | [schema.1#2](schema.1.md) | Not a finding: attachment SKILL.md listed as received | N-SCHEMA | wrong |
