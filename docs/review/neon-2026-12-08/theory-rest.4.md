@@ -42,6 +42,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - Merge `claimedRows` and `claimsMemberships` into a single `analyzeRoleScope(role: OwnedRole, base: RealitySchema): RoleScope` that checks each unit's `owner.query` once, looks up `base.holdingsByUnit.get(unit.name)` in `O(1)`, and populates both `worldRows.restricted` and `memberships` in one traversal using `zipNonEmptyExact`.
    - **What this deletes and prevents:** Deletes `claimsMemberships`, `claimsFilter` (if prechecks evaluate `Owning.dag` directly), the `role.base.relations[...]?.fields[...]?.desc` reach-back, the nested `base.holdings` scan and `undefined` sentinel branch, and the duplicate `role.scope` loop. Makes partial-key silent truncation, unchecked `QueryDesc` leakage into `CheckedSchema`, and per-write re-checking of `owner.query` impossible.
 
+> **Verdict: ADAPTED** (S-MODEL, small, P4). The positional pairing in claimedRows (analysis/schema.ts:335-370) cannot truncate: owner.fields is the unit heading (schema/scope.ts:33-39) and member and declared fields share its arity. Still pair by field name so the invariant is structural; the scope-by-holdings scan cost is negligible. At `packages/engine/src/analysis/schema.ts:335`.
+
 2. **Split `CheckedSchema` / `CheckedWorld` into `RealitySchema` and `RoleSchema` (make role-over-role and level-within-role unrepresentable; delete `noClaimed`)**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `CheckedWorld`, `RealityWorld`, `RoleWorld`, `RealityReading`, `SchemaRelation`, `noClaimed`.
      - `RoleWorld.base` and `RealityReading`'s `within.installation` are both typed as the conflated `CheckedSchema`, even though `RoleEntry`'s `whole` arm holds `relation: BaseRelation` (excluding `WorldRelation`), `claimedRows` reads `base.holdings`, and `ordinaryOf` reads `base.relations`—all of which prove a role's base and an installation are strictly reality schemas, never roles.
@@ -65,6 +67,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      With `RealitySchema` holding reality-only state (`relations`, `closed`, `holdings`, `holdingsByUnit`, `served`, `reading`, `BaseRelation` lookup) and `RoleSchema` holding `RoleWorld` (constructed via `base.checkRole(role)`).
    - **What this deletes and prevents:** Deletes `CheckedWorld`, `RealityWorld`, `SchemaRelation`, `noClaimed`, and every `world.kind === "role" ? ... : ...` branch on `CheckedSchema`. Makes constructing a role over a role, reading a reality level within a role, accessing holdings/closed tables on a role, reading `claims`/`writes` on reality, and encountering `WorldRelation` in reality code compile-time errors.
 
+> **Verdict: ADAPTED** (S-MODEL, small, P4). CheckedSchema is already generic over its world (analysis/schema.ts:635), so a class split is unnecessary. Type RoleWorld.base (schema.ts:288-293) and RealityReading.installation (schema.ts:317-319) as CheckedSchema<RealityWorld> to rule out role over role and level within role, move claims onto RoleWorld and delete noClaimed (schema.ts:378, 1003, 1070). At `packages/engine/src/analysis/schema.ts:288`.
+
 3. **Delete `ordinaryOf` and stop turning trusted `OwnedRole` invariant failures into user `MalformedDescription` refusals (fixes wrong error message in `claimsMemberships`)**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `ordinaryOf`, `checkedEntryOf`, `claimsMemberships`, `roleWrites`.
      - **Real bug:** `ordinaryOf` hardcodes `refuse("MalformedDescription", loc, \`a write into an ordinary relation of the base, not ${name}\`)`, and `claimsMemberships` calls it for a unit member (`member.relation`), emitting a false error message about a write when the subject is a unit member of `role.scope`.
@@ -83,6 +87,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        	defined(target.fields.get(name), `owned field ${target.name}.${name}`)
        ```
    - **What this deletes and prevents:** Deletes `ordinaryOf` and three spurious `refuse("MalformedDescription", ...)` paths. Eliminates the misleading write-error message on unit members and prevents internal ownership bugs or mismatched `(role, base)` pairs from being disguised as user schema errors.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). ordinaryOf (analysis/schema.ts:381) reports a broken ownership invariant as MalformedDescription with a write-specific message, and claimsMemberships reuses it for unit members (schema.ts:429-460), where the message is wrong. The invariant is ownership's: read it with defined or defect. At `packages/engine/src/analysis/schema.ts:381`.
 
 4. **Promote `WritableEntry`'s filter state to a top-level discriminated union; delete `FilteredEntry`'s intersection hack and `entryRows`'s per-call object copy**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `CheckedEntry`, `FilteredEntry`, `HeldRows`, `entryRows`, `RoleWrite`, `roleWriteRows`, `checkedEntryOf` (and `WritableEntry` in `#compiler/schema/entry.ts`).
@@ -130,6 +136,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - `entryRows` switches exhaustively on `entry.kind` and shares `entry` by reference with zero copying (`return { kind: "filtered", entry }`), and `checkedEntryOf` switches exhaustively on `owned.kind`.
    - **What this deletes and prevents:** Deletes `EntryFilter`'s `{ kind: "none" }` sentinel, the `FilteredEntry` intersection/Extract hack, the `{ ...entry, filter }` copy in `entryRows`, and the duplicated `name`/`mode`/`loc` fields and divergent `relation` vs `writable.target` paths on `RoleWrite`. Makes accessing `.filter` on an unfiltered entry a compile error and eliminates defensive copying.
 
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). FilteredEntry is an intersection type (analysis/schema.ts:253), entryRows copies {...entry, filter} per call (schema.ts:270-278), and RoleWrite restates fields (schema.ts:232-246). Make the filter state a discriminated union on WritableEntry and drop the copy. At `packages/engine/src/analysis/schema.ts:253`.
+
 5. **Partition `OwnedField` into written vs generated fields once to eliminate the temporal-coupling lie in `unwrittenRead` and the conflated `undefined` / decoupled `above` predicate in `GenerationRow`**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `unwrittenRead`, `GenerationRow`.
      - `unwrittenRead(f: OwnedField)` returns `undefined` (meaning "caller-written / allowed") for `case "generated"`, relying purely on a comment-documented pass ordering (*"which `generatedRule` refuses first"*).
@@ -167,6 +175,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        ```
        (Or combine `closed` and `aboveLevel` into one `ReadonlyMap<string, { readonly kind: "usable"; readonly relation: ClosedRelation } | { readonly kind: "aboveLevel" }>` where the typing boundary projects the `"usable"` arm.)
    - **What this deletes and prevents:** Deletes the lying `case "generated": return undefined` branch in `unwrittenRead` and the two per-relation closures (`written`, `above`) in `GenerationRow`. Makes passing a generated field to `unwrittenRead` a compile error and eliminates silent pass-order bugs between `generatedRule` and `keyGeneratedRule`.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). unwrittenRead's generated to undefined (analysis/schema.ts:496-506) is right only because an earlier pass refuses generated reads, and GenerationRow's closures conflate an unknown field with a generated one (schema.ts:537-541). Partition written and generated fields once and pass the partition. At `packages/engine/src/analysis/schema.ts:496`.
 
 6. **Memoize `ClosedTable` on the schema and index `LawField`s by name to eliminate per-write `Map` rebuilds and nested linear scans**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `closedTableOf`, `generatedReadsOf`, `keyedBy`, `checkedEntryOf`, `claimsMemberships`.
@@ -208,3 +218,5 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        }
        ```
    - **What this deletes and prevents:** Deletes `closedTableOf`, per-entry `byName` `Map` allocation in `checkedEntryOf`, and three linear field scans across `claimsMemberships`, `keyedBy`, and `generatedReadsOf`. Brings closed-table lookup on write compilation to `O(1)` with zero allocation and field lookups from `O(|F|)` per field reference to `O(1)`.
+
+> **Verdict: ADAPTED** (S-MODEL, small, P3). closedTableOf (analysis/schema.ts:597) is rebuilt for every write compile, and write/frontend/compile.ts:1447 re-runs closedIndexOf over every closed row (also program/evaluate.ts:610, decode.ts:186). Memoize the closed table and its index once on CheckedSchema. Drop the nested LawField scan items: they are bounded by schema arity. At `packages/engine/src/analysis/schema.ts:597`.

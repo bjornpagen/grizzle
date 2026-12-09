@@ -14,3 +14,5 @@ Call `cli.5`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
    - **Concrete change:** Extract one shared predicate for described constraints and use it in both the `constraint` and `domain constraint` arms:
      ```ts
      /** Exclude constraint triggers (
+
+> **Verdict: ADAPTED** (S-PLAN, small, P2). This is real. PG19 sets attnotnull even for a not-valid not-null constraint (pg_attribute.h:123), and the column arm reads only attnotnull (packages/grizzle/src/adapter/admission/drift.ts:1138), while the constraint arm excludes contype 'n' whatever convalidated says (packages/grizzle/src/adapter/admission/drift.ts:1169). The fix belongs in the constraint arm: exclude 'n' only when convalidated is true (or have the column arm mark it not valid), so an unvalidated NOT NULL from a custom migration shows as drift. The domain-arm duplication the finding names does no harm, because pg_get_constraintdef prints NOT VALID. At `packages/grizzle/src/adapter/admission/drift.ts:1169`.

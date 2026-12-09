@@ -9,3 +9,5 @@ Call `roles.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean 
 ## Findings (verbatim)
 
 1. **Broken DDL dependency graph for write filter functions, key/unique probes, and RLS policies (`packages/engine/src/physical/ddl/roles.ts`: `addRole`, `addPolicy`, `
+
+> **Verdict: REJECTED**. The finding is cut off before its body, and its headline is wrong. Every object is created after each object its statements name (physical/obligations/graph.ts:574-578, 626-640; namedEdges at 172-250). World functions are LANGUAGE sql, so their bodies are walked (physical/ddl/roles.ts:596-608), and a policy's predicate names the filter function it calls. So addRole's [b.schemaNode] (roles.ts:1762) and addPolicy's stated edges (roles.ts:1999) need not list those objects. At `packages/engine/src/physical/ddl/roles.ts:1762`.

@@ -31,6 +31,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      In `killSearched`, drop `last`, `recorded`, and `underPerturbation`, provide `OracleSeat` and `Conditions` directly, route `PropertyFailed` into the unshrinkable abort channel so `searchInline`'s shrinkable error type is solely `KillVerdict`, and read `finding.value[0]` and `finding.error` directly from `finding`.
    - **What it deletes & prevents:** Deletes `last` (`Ref`), `recorded`, the `(error): error is Verdict` type predicate, the `Option.match(shrunk, { onNone, onSome })` fallback, `underPerturbation` inside `killSearched`, and `KillFound`'s divergence caveat. Makes counterexample/report mismatch, cross-shrinking between harness errors/defects and mutant kills, and stale side-channel reads impossible to write.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P3). killSearched records each candidate's verdict in a Ref last (test/support/oracle/runner.ts:1532-1600), so the reported verdict can belong to another candidate than the shrunk case printed (its doc admits it), and a PropertyFailed from a defect clears the kill. Have the toolchain's Falsified (vendor/toolchain/packages/testing/src/runner/protocol.ts:732, runner/inline.ts:173) carry the shrunk value and its typed error and read the verdict from it; callers (test/pg/oracle/mutants/support.ts:58, :125) keep catching harness errors themselves. At `test/support/oracle/runner.ts:1532`.
+
 2. **`underPerturbation` swallows defects and compound causes via `Effect.catchCause`, erases `InvarianceFailed`/`OracleFailure`, and `show` discards `Conditions` (`test/support/oracle/runner.ts`: `underPerturbation`, `CaseFailure`, `Explore`, `reportOf`, and `show` in `oracleProperty`, `seatedOracleProperty`, `installedOracleProperty`, `killSearched`)**
    - **Why it matters:** Putting perturbation reporting in an `Effect.catchCause` wrapper while stripping `Conditions` in `show: ([value]) => spec.show(value)` introduces multiple real bugs and breaks SKILL.md #2/#3:
      1. **Demotes defects (`Cause.die`) into typed `PropertyFailed` failures:** `underPerturbation` catches every non-interrupt-only `Cause` and turns `Cause.die` into `Effect.fail(new PropertyFailed({ report: reportOf(cause) }))`, hiding crashes as normal failures and causing `killSearched` to shrink defects.
@@ -69,6 +71,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
        ) => Property
        ```
    - **What it deletes & prevents:** Deletes `underPerturbation`'s 25-line `Effect.catchCause` block, `CaseFailure`, the duplicate `CurrentPerturbation`/`CurrentRestorage` service split, and `reportOf` (if unused in lines 1–1177, or collapses it to `failureText`). Makes swallowing `Die` defects, dropping compound finalizer defects or interrupts, losing perturbation info on `CaseHung` hangs, losing restorage info on failures/hangs, and erasing `InvarianceFailed`/`OracleFailure` impossible.
+
+> **Verdict: ADAPTED** (S-TEST, small, P3). underPerturbation's Effect.catchCause (test/support/oracle/runner.ts:1233-1262) rewraps every failure, defects included, to attach the conditions to the message, which erases InvarianceFailed and OracleFailure's tags. Print the conditions (perturbation and restorage) once in the outcome's show and stop rewrapping, so defects stay defects; provide one CurrentConditions rather than threading it. At `test/support/oracle/runner.ts:1240`.
 
 3. **Three duplicated property builders (`oracleProperty`, `installedOracleProperty`, `seatedOracleProperty`), inverted `Omit` spec types, and inconsistent `Scope` handling (`test/support/oracle/runner.ts`: lines 1277–1465)**
    - **Why it matters:** Violates "one implementation per concept" and SKILL.md #1/#8:
@@ -144,6 +148,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      ```
    - **What it deletes & prevents:** Deletes `installedOracleProperty`, `seatedOracleProperty`, `InstalledOracleSpec`, `SeatedOracleSpec`, both `Omit<OracleSpec, "check">` definitions, two duplicate `explore(conditionedSpace(...), ...)` blocks, the `{ tx }` vs. `{ installed }` need-key split, and the inconsistent `Effect.scoped` in `seatedOracleProperty`. Makes wiring drift across oracle property variants (conditions, scope, or formatting diverging in one copy) impossible.
 
+> **Verdict: ADAPTED** (S-TEST, small, P4). oracleProperty and installedOracleProperty (test/support/oracle/runner.ts:1345, :1438) repeat one property body over different substrates. Define oracleProperty as installedOracleProperty over the base substrate so one builder remains; Neon's Seat abstraction over all three is more machinery than the duplication warrants. At `test/support/oracle/runner.ts:1345`.
+
 4. **`ComparisonFailed` eagerly stores denormalized `report: string`, is unexported despite appearing in exported APIs, and is duplicated by asymmetric `KillVerdict` (`test/support/oracle/runner.ts`: `ComparisonFailed`, `comparisonFailed`, `Verdict`, `KillVerdict`, `verdictOf`)**
    - **Why it matters:**
      - `comparisonFailed(outcome)` eagerly invokes `printOutcome(outcome)` and stores `report: string` alongside `outcome: OracleOutcome`. Every discarded failing shrink candidate in `oracleProperty` and `killSearched` pays full serialization of the schema, data, query, both runs, and SQL only to throw the string away (a cost bug during shrinking), and storing `report` beside `outcome` lets them drift (as `underPerturbation` already caused by patching `report` without touching `outcome`).
@@ -166,6 +172,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      ```
    - **What it deletes & prevents:** Deletes `ComparisonFailed.report`, `Verdict`, and `verdictOf`. Eliminates eager `printOutcome` allocation on every discarded shrink failure, makes `report`/`outcome` drift impossible, and eliminates two parallel verdict unions that can diverge.
 
+> **Verdict: ACCEPTED** (S-TEST, small, P4). ComparisonFailed builds its report string eagerly (test/support/oracle/runner.ts:1213-1225) and is unexported though exported APIs return it, while KillVerdict restates it through verdictOf. Make the report a lazy getter, export the class, and let KillVerdict be ComparisonFailed | InvarianceFailed, deleting verdictOf. At `test/support/oracle/runner.ts:1213`.
+
 5. **`conditionedSpace` duck-types `"aims" in space` / `"under" in space` over a redundant `Aimed` arm, and `killSearched` rejects `OracleSpace` (`test/support/oracle/runner.ts`: `OracleSpace`, `conditionedSpace`, `killSearched`)**
    - **Why it matters:**
      - `Explore` accepts only `Space<S> | Steered<S, F>` (line 1301), never `Aimed<S, F>`. `conditionedSpace` exists largely to sniff `"aims" in space` and manually unpack `space.space` and `space.aims` into `steeredAtList` — even though `conditioned(steeredAtList(base, aims).under(steering), perturb)` produces the exact same space as `steeredAtList(conditioned(base, perturb), map(aims, conditioned)).under(steering)`. Property-presence ternaries (`"aims" in space ? ... : "under" in space ? ... : ...`) bypass exhaustiveness checking (SKILL.md #6): any renamed field or new space wrapper silently falls through to `conditioned(space, perturb)`.
@@ -184,6 +192,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      ```
      And change `killSearched`'s `space` parameter to `OracleSpace<S, F>` using `conditionedSpace(space, "none")`.
    - **What it deletes & prevents:** Deletes `Aimed` from `OracleSpace`, the `"aims" in space` / `"under" in space` property sniffing, the `steeredAtList` unpacking in `runner.ts`, and the `conditioned` vs. `conditionedSpace` divergence in `killSearched`. Makes silent fall-through on space wrappers impossible and lets every kill population aim its steered phase.
+
+> **Verdict: ADAPTED** (S-TEST, small, P4). conditionedSpace tells spaces apart by 'aims' in space and 'under' in space (test/support/oracle/runner.ts:1324-1330), though the toolchain's Aimed and Steered already carry kind (vendor/toolchain/packages/testing/src/gen.ts:127, :150). Dispatch on typeof function for a bare Gen, then switch on kind; no toolchain change is needed, and killSearched can then accept OracleSpace. At `test/support/oracle/runner.ts:1324`.
 
 6. **Non-exhaustive wildcard guards on `verdict.kind` / `finding.kind` and duplicated `Finding` formatting in `killSearched` (`test/support/oracle/runner.ts`: lines 1572–1589)**
    - **Why it matters:**
@@ -219,6 +229,8 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      ```
    - **What it deletes & prevents:** Deletes the 9-line hand-rolled `falsified` formatter and both wildcard `!==` guards. Makes silently treating a new non-`"passed"` search outcome as a surviving mutant a compile error and prevents `killSearched` reports from drifting from `Formatter.format`.
 
+> **Verdict: ACCEPTED** (S-TEST, small, P4). killSearched tests verdict.kind !== 'failed' (test/support/oracle/runner.ts:1573-1578), so a new Verdict kind falls silently into the not-failed branch. Switch exhaustively over explored, exhausted, replayed and failed (vendor/toolchain/packages/testing/src/runner/protocol.ts:795) and share the finding formatting. At `test/support/oracle/runner.ts:1573`.
+
 7. **`printOutcome` prints only `o.right`'s SQL statement and omits `o.left`'s when lowered (`test/support/oracle/runner.ts`: `printOutcome`, lines 1185–1197)**
    - **Why it matters:** The differential oracle compares three implementations — conservative lowering, optimized lowering, and the reference evaluator (CONTRIBUTING.md). When conservative lowering (`o.left`) and optimized lowering (`o.right`) disagree, both sides are `"lowered"`, yet `printOutcome` only prints `o.right.program.statement.sql.text`, hiding the conservative statement that produced the left result; when conservative lowering is `o.left` and reference is `o.right`, neither SQL statement is printed.
    - **Concrete change:** Print every lowered side uniformly (assuming `o.left` and `o.right` share the same side-outcome union; if `o.left` does not, unify them to one `SideOutcome` type):
@@ -243,3 +255,5 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
      	)
      ```
    - **What it deletes & prevents:** Deletes the asymmetric `right`-only `kind === "lowered"` branch and prevents lowered-vs-lowered failure reports from omitting the left side's SQL.
+
+> **Verdict: ACCEPTED** (S-TEST, small, P4). printOutcome prints o.right's statement but not o.left's (test/support/oracle/runner.ts:1185-1197), so a failure between two lowerings shows half of the SQL that disagreed. Print every lowered side's statement. At `test/support/oracle/runner.ts:1185`.

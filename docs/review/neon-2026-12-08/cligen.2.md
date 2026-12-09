@@ -56,6 +56,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - In `moduleImports`, assert every `name` in `free` is in `declared` or `chosen` (failing otherwise instead of emitting an unbound reference).
    - **Deletes & prevents:** Deletes `apiBindings`, `rootParameters`, the dead `target.from` field pattern, the O(G²) `apiBindings` rebuild/filter, and the redundant `identifier`/`specifier` re-parsing loop in `moduleImports`. Makes silent namespace shadowing, spurious dead imports, false `name-clash` aborts across unrelated groups, and silent unbound identifiers impossible.
 
+> **Verdict: REJECTED**. The namespaces are PascalCase folds planned against every CLI module name (packages/cli-generator/src/names/index.ts:1153-1203; namespaceOf uses pascal at 1157), and the local binders flags/args/groups are lowercase. They cannot shadow each other, so there is no spurious import or clash refusal. At `packages/cli-generator/src/emit/cli.ts:2112`.
+
 2. **Flat `NamePlan.groups` with nullable string `parent?: string` (`packages/cli-generator/src/emit/cli.ts`: `emitCli` lines 2441–2493, `PlannedGroup.parent`)**
    - **Why it matters:** Representing a tag hierarchy as a flat array with a string foreign key causes three defects:
      1. *O(G³) + O(G²) performance bug:* The `while (grew)` fixed-point loop runs up to depth `G` iterations, iterating all `G` groups and calling `Arr.some(plan.groups, ...)` inside each step (**O(G³)** worst case), followed by `Arr.filter(groups, child => child.parent === group.tag)` per group (**O(G²)**). First-principles bound is **O(G)**.
@@ -78,6 +80,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
        Each recursive call builds `group.commands` and recurses on `group.children`; if `commands.emitted.length === 0 && keptChildren.length === 0`, it returns `kept: Option.none()` while still returning all `refusals`. The surviving roots ARE `topLevel` for `rootFile`.
    - **Deletes & prevents:** Deletes `tags`, `orphan`, the `"unknown-parent"` `CliEmitError` reason, the mutable `emitted` Set, the O(G³) `while (grew)` loop, and the O(G²) `Arr.filter` child/root lookups. Reduces emission from O(G³) to O(G) and makes orphan groups and circular group imports unrepresentable.
 
+> **Verdict: ADAPTED** (S-MODEL, small, P4). Cycles and unknown parents are already refused upstream (packages/cli-generator/src/names/index.ts:265-300: parent-cycle, unknown-parent, depth at most 64), and groups come ordered parents before children (packages/cli-generator/src/names/index.ts:80). One reverse pass, or children on PlannedGroup, gives O(G) and deletes the orphan recheck (packages/cli-generator/src/emit/cli.ts:2629-2668). At `packages/cli-generator/src/emit/cli.ts:2629`.
+
 3. **`emitCli` independently re-derives `emitApi`'s contract (`packages/cli-generator/src/emit/cli.ts`: `commandStatement`, `targetsOf`, `apiModules`, `CliEmitInput`)**
    - **Why it matters:** Violates "one implementation per concept" and "parse, don't validate". `emitCli` re-runs `api/`'s emission predicate (`!buildsParameter(parameter)` with comment `"The api/ layer emits no builder for an operation with a parameter it does not build"`), re-constructs `../api/${group.segment}.ts` and `../api/root.ts`, re-filters primaries (`command.alias === undefined`) in `targetsOf`, string-interpolates `${target.identifier}Meta` and re-validates both builder and meta identifiers via `memberName(...)`, and independently calls `inputKeys(command.operation)`. If `emitApi` ever adds a second refusal reason, changes a meta suffix, or alters an input key, `emitCli` compiles cleanly and emits CLI handlers referencing non-existent `api/` exports. It also forces the defensive `if (target === undefined) return yield* refuse("unknown-primary", ...)` guard.
    - **Concrete change:**
@@ -92,6 +96,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
        ```
      - `commandStatement` looks up `emittedOperations.get(command.operation)` once; operations `emitApi` did not emit are already refused in `api`'s refusals and skipped without duplicating `buildsParameter` or guessing module paths and member names.
    - **Deletes & prevents:** Deletes `targetsOf`, `apiModules`, the `!buildsParameter` check, `"unsupported-parameter"` and `"unknown-primary"` in `emitCli`, and both `memberName(...)` re-validations in `commandStatement`. Makes emitting a CLI call to an unemitted or misnamed `api/` builder/meta impossible.
+
+> **Verdict: ACCEPTED** (S-MODEL, large, P4). emitCli rebuilds facts that emitApi already decided: buildsParameter (packages/cli-generator/src/emit/cli.ts:2037-2047), the `${identifier}Meta` name (packages/cli-generator/src/emit/cli.ts:2060) and targetsOf (packages/cli-generator/src/emit/cli.ts:2305). If one emitter changes, the CLI drifts from the API it calls. emitApi should export the contract and emitCli should consume it. At `packages/cli-generator/src/emit/cli.ts:2037`.
 
 4. **Mixed `CliEmitError` channel discriminated at runtime by `isOperationReason`, plus duplicate `CliRefusal` entries for aliased operations (`packages/cli-generator/src/emit/cli.ts`: `commandStatement`, `commandsOf`, `isOperationReason`, `CliEmitError`, `emitCli`)**
    - **Why it matters:**
@@ -108,6 +114,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Dispatch exhaustively on `outcome._tag` in `commandsOf` (no `Effect.result`, no `isOperationReason`, no re-failing).
      - Record operation refusals in a `Map<Operation, CliRefusal>` (or check operation-level refusals once per `Operation` before alias emission) so each refused `Operation` emits at most one `CliRefusal`.
    - **Deletes & prevents:** Deletes `isOperationReason` and the `Effect.result`/re-throw scaffolding in `commandsOf`. Makes misclassifying fatal errors vs operation refusals a compile error and eliminates duplicate `CliRefusal` entries for multi-tagged operations.
+
+> **Verdict: ADAPTED** (S-MODEL, small, P4). Merge this with cligen.1.7. The duplicate refusals are already deduped downstream by refusedOperations (packages/grizzle/src/cli/generate.ts:414). Refuse once per operation in emitCli (packages/cli-generator/src/emit/cli.ts:2266) and delete that downstream dedupe. At `packages/cli-generator/src/emit/cli.ts:2266`.
 
 5. **`PlannedCommand` discards constant and parameter links, causing 3× constant re-derivation, O(P²) re-joining in `parameterInputs`, and non-exhaustive tag sniffing in `describeParameters` (`packages/cli-generator/src/emit/cli.ts`: `parameterInputs`, `describeConstants`, `constantsHelp`, `annotationsOf`, `describeParameters`)**
    - **Why it matters:**
@@ -128,6 +136,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Rewrite `describeParameters`'s flag mapping with `Arr.filterMap` and an exhaustive `switch (flag.source._tag)` ending in `never` (returning `Option.none()` for `"WholeBody"`).
    - **Deletes & prevents:** Deletes `constantsOf` calls and `constantsHelp` from `emit/cli.ts`, the `constantOf` re-check, the O(P²) `Arr.findFirst` joins, and the `"unplanned-parameter"` refusal path. Makes planner/emitter parameter drift and silent `FlagSource` fallthrough unrepresentable.
 
+> **Verdict: ACCEPTED** (S-MODEL, large, P4). constantsOf runs twice per operation and parameterInputs is joined by linear scans (packages/cli-generator/src/emit/cli.ts:1786). Compute the constants once and index the inputs by parameter. At `packages/cli-generator/src/emit/cli.ts:1786`.
+
 6. **Real `2XX`-vs-`default` bug in `matchesSuccess`, fragile `"code" in key` / `!("next" in event)` property sniffing, and duplicate `distinct` (`packages/cli-generator/src/emit/cli.ts`: `matchesSuccess`, `followsOf`, `distinct`, `choicesOf`)**
    - **Why it matters:**
      1. *Real OpenAPI semantics bug:* `matchesSuccess` returns `true` for `"default"` unconditionally, ignoring whether the operation also defines a `2XX` range (`range === 2`). In OpenAPI, `2XX` covers every status `200..299`, so `"default"` can never match a 2xx status when `2XX` is present. An operation with `2XX: application/json` and `default: text/event-stream` (containing a `ready` event) falsely emits `--follow`.
@@ -138,6 +148,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Distinguish ready stop-point events by tag on the SSE event contract union (e.g. `_tag: "ReadyStop"` vs `_tag: "ReadyNext"`, or expose one `hasStopPoint(events)` predicate from `normalize/event-stream.ts`) so `emit/cli.ts` never sniffs `!("next" in event)`.
      - Delete `distinct` and use `Arr.dedupe`.
    - **Deletes & prevents:** Deletes `distinct`, `"code" in key`, and `!("next" in event)`. Fixes the `2XX`-shadows-`default` bug and makes `{ next: undefined }` silently breaking `--follow` impossible.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P3). matchesSuccess counts a default response as success even when a 2XX range is declared (packages/cli-generator/src/emit/cli.ts:1879-1885), so an operation whose default is an event stream gets a spurious --follow. distinct duplicates Arr.dedupe (packages/cli-generator/src/emit/cli.ts:1868). Count default only when no 2xx code or range exists. At `packages/cli-generator/src/emit/cli.ts:1879`.
 
 7. **Boundary parsing and cross-layer internals leaked into `emit/cli.ts`: `commandsModule`/`authorCommands`, stringly-typed `refusedDefaultsOf`, `reserved-segment` re-check, and `""` sentinels in `operationHelp` (`packages/cli-generator/src/emit/cli.ts`: `commandsModule`, `authorCommands`, `refusedDefaultCode`, `childAt`, `refusedDefaultsOf`, `emitCli`, `annotationsOf`)**
    - **Why it matters:**
@@ -150,6 +162,8 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Type `operationHelp`'s `description` and `summary` as `Option.Option<string>`.
    - **Deletes & prevents:** Deletes `commandsModule`, `authorCommands`'s validation/folding loop, `"unsafe-commands-module"`, `"reserved-segment"`, `refusedDefaultCode`, `childAt`, `refusedDefaultsOf`, and the `=== ""` sentinel checks in `annotationsOf`. Eliminates silent cross-layer drift on `S30-27` edit codes and prevents invalid config paths or reserved segments from ever reaching the emitter.
 
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). CommandsModule is already brand-checked in packages/cli-generator/src/model/author-config.ts:489-497, yet emit checks it again (packages/cli-generator/src/emit/cli.ts:2383). The literal 'S30-27/nonconforming-default' (packages/cli-generator/src/emit/cli.ts:2570) duplicates the code in packages/cli-generator/src/normalize/schemas.ts:1027. Drop the recheck and import the code. At `packages/cli-generator/src/emit/cli.ts:2383`.
+
 8. **Coupled boolean flags across `configOf` / `commandStatement` (with unchecked duplicate config keys) and triplicated `plan.credentials.length === 0` branching in `rootFile` (`packages/cli-generator/src/emit/cli.ts`: `Choices`, `configOf`, `commandStatement`, `rootFile`)**
    - **Why it matters:**
      1. `configOf` appends hardcoded entries `["contentType", ...]`, `["accept", ...]`, `["follow", ...]` keyed on `Choices`'s three booleans, and `commandStatement` (and `bodyPlan`) independently re-check the same three booleans and emit raw string paths `path("flags.accept")` and `path("flags.follow")`. Because `configOf` never checks key uniqueness on `entries`, any positional or flag whose identifier collides with `"contentType"`, `"accept"`, or `"follow"` silently emits an object literal with duplicate property keys (`TS1117`).
@@ -158,3 +172,5 @@ Call `cligen.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Replace `Choices` + scattered `if (choices.*)` branches with a single `negotiationPlan(operation)` producing `{ configEntries, contentTypeExpr, acceptExpr, stopPointSteps }` where each `flags.<key>` reference is built from the same `Identifier` constant as its `config` entry, and enforce distinct `entries` keys in `configOf` via `checkDistinct` (or reserve them in `names/plan.ts`).
      - Collapse the three `plan.credentials.length === 0` ternaries in `rootFile` into one `Arr.match(plan.credentials, { onEmpty: ..., onNonEmpty: ... })` returning `{ files, settings, credentialFiles }`, and move `tableEntry` and `subcommands` inside `Arr.match(topLevel, { onEmpty: ..., onNonEmpty: ... })`.
    - **Deletes & prevents:** Deletes `Choices`, two of the three `plan.credentials.length === 0` branches, and dead `subcommands`/`entries` construction in the empty-`topLevel` case. Makes config-entry / `flags.<key>` drift, duplicate config object keys, and `credentialFiles` declaration-vs-use drift impossible.
+
+> **Verdict: ADAPTED** (S-MODEL, small, P3). The collision is real for only one key: fixedFlagIdentifiers (packages/cli-generator/src/names/index.ts:156-161) reserves accept/body/bodyFile/contentType but not follow, while configOf adds a follow entry (packages/cli-generator/src/emit/cli.ts:1935-1937). A path parameter named follow on an SSE operation emits a duplicate object key (TS1117). Derive both from one shared table. The credentials triple branch is only cosmetic. At `packages/cli-generator/src/names/index.ts:156`.

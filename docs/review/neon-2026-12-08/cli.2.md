@@ -47,6 +47,8 @@ Call `cli.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      ```
    - **Deletes & prevents:** Deletes three scattered `if` branches, the implicit fallthrough arm, and four throwaway typed locals; makes adding a `StagedDraft` variant without handling it in `commitSchemaDraft` (or silently mislabeling it as `"drafted"`) a compile error.
 
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). The status cascade in commitSchemaDraft (packages/grizzle/src/cli/generate.ts:1459) ends in an implicit 'drafted' fallthrough instead of an exhaustive match, so a new draft state silently reports as drafted. Replace it with an exhaustive switch over the draft outcome. At `packages/grizzle/src/cli/generate.ts:1459`.
+
 2. **`packages/grizzle/src/cli/generate.ts` — `abandonedSchemas` (lines 1401–1429) and `generateMigrations` (lines 1494–1526): config-wide directory scan repeated per schema inside `draftFor`**
 
    - **Why it matters:** `abandonedSchemas` is file-private, is not called by `generateMigrations`, `commitDraft`, or `commitSchemaDraft`, and takes only `config: LoadedConfig`—its result is an invariant of the migrations directory and `config.schemas`, not of any single schema `s`. Because `generateMigrations` loops over `schemas` calling `draftFor(config, s, options)` without hoisting or memoizing `abandonedSchemas(config)`, every schema undergoing a first draft re-checks `fs.exists(config.migrations)`, re-reads `visibleEntries(fs, config.migrations)`, rebuilds `new Set(Arr.map(config.schemas, (s) => s.ident))`, and re-stats every unconfigured entry. That puts multi-schema first drafts (including post-purge regeneration across all schemas in a config) at $O(S \cdot D)$ filesystem operations instead of $O(D)$ (a cost above its first-principles bound), bills repository-wide I/O inside each schema's `{ name: "schema", of: [s.declared] }` phase, and violates SKILL.md Move 2 (parse boundary state once, share the immutable result downstream) by allowing schemas in one run to observe different filesystem snapshots.
@@ -89,3 +91,5 @@ Call `cli.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      ```
      Inside `draftFor`, replace direct `abandonedSchemas(config)` calls with `yield* abandoned`.
    - **Deletes & prevents:** Deletes per-schema re-scans of `config.migrations` and repeated `configured` set construction while keeping incremental runs (zero first-draft schemas) at zero syscalls; eliminates $O(S \cdot D)$ scaling and mid-run divergence between schemas in the same `generateMigrations` invocation.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). abandonedSchemas (packages/grizzle/src/cli/generate.ts:1401) is recomputed for every schema that takes the empty-snapshot path (packages/grizzle/src/cli/generate.ts:1357), but its input does not depend on the schema. Compute it once per generateMigrations call and pass it down. At `packages/grizzle/src/cli/generate.ts:1401`.

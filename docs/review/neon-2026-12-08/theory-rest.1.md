@@ -65,6 +65,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - **Deletes:** `Builder.constructor`'s duplicate `named` extraction and second `this.sides` reconstruction, and `#stored`'s redundant `stored` array return value.
      - **Class of bug made impossible:** `lawSides` vs `Builder` divergence, missing aliases in `#stored`/`#classes`/`instantRoles`, and any map-key vs `r.name` mismatch across the entire compiler.
 
+> **Verdict: ADAPTED** (S-ISO, small, P1). The real defect is Builder.#stored's known (analysis/theory/theory.ts:654-711), which holds only canonical subject names, while every alias maps to its canonical relation (analysis/schema.ts:1286-1288). A stored relation whose definition reads alias B keeps {kind:'relation',name:B} (analysis/theory/query.ts:1867-1871), so holder(B) and fieldOf(B) miss and heldBy drops B from its upkeep holders (analysis/theory/upkeep.ts:624-637): suspected stale upkeep, needs a witness test first. Resolve reads through installedAs (analysis/schema.ts:1452) or enter every alias in known, and name storedViewKey's constraint by the canonical relation (theory.ts:1009) as plan storedKey does (laws/model/plan.ts:716); the lawSides part is speculative. At `packages/engine/src/analysis/theory/theory.ts:654`.
+
 2. **Frozen stored relations misclassified as mutable `holder`s, and incomplete `RegionFacts.members` during `#stored` and in `Theory.regionFacts` (`packages/engine/src/analysis/theory/theory.ts`, `Builder.#stored` and `Builder.constructor`)**
    - **Why it matters:** Three real bugs in upkeep and region-fact construction:
      1. In `#stored`, `holder` checks `kind === "relation" || kind === "stored"`, returning `true` for frozen stored derived relations (`r.kind === "stored" && r.unit.kind === "frozen"`). This contradicts `#stored`'s own spec ("frozen at the installation, whose rows no COMMIT changes") and causes any upkeep reading a frozen stored relation to treat it as a mutable write target.
@@ -115,6 +117,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - **Deletes:** The two-stage `facts` → `this.regionFacts` mutation/patching in `Builder.constructor`, and the `{ stored, upkeeps }` wrapper object returned by `#stored`.
      - **Class of bug made impossible:** Upkeeps seeing stale/incomplete `RegionFacts`, canonical-only stored relations disappearing from `regionFacts.members`, and non-exhaustive relation/unit mutability classification.
 
+> **Verdict: ADAPTED** (S-ISO, small, P3). holder (analysis/theory/theory.ts:664) counts an installation-held stored relation (StoredHolding kind 'installation', ir/unit.ts:56-61; Neon's 'frozen') as a mutable holder, which only adds wasted upkeep work; make it an exhaustive switch on the holding kind. Build regionFacts before #stored so members are complete where proofs read them (theory.ts:502-509). The claim that canonical subjects miss from holdings is false (analysis/schema.ts:1230-1232). At `packages/engine/src/analysis/theory/theory.ts:664`.
+
 3. **`storedViewKey` omits its documented range check, emitting unsound scalar `UNIQUE` evidence, and duplicates eligibility validation (`packages/engine/src/analysis/theory/theory.ts`, `storedViewKey`)**
    - **Why it matters:** `storedViewKey`'s docstring states: *"A key over a selection, a term not a field, **a range**, or another relation's projection gives none."* Its guard only checks `side.rel.kind !== "stored" || fields === undefined || side.selection.conjuncts.length > 0`—it never checks whether any field is a range column. As `evidenceSides` + `theoryEvidence` (`coverage: d.pairing.kind === "range"`) prove, range columns are ordinary `field` terms accepted by `fieldTermsOf(side.terms)`. A range key on a stored derived relation therefore emits bogus immediate scalar `UNIQUE` evidence (`ranges: []`). This drift happened because `storedViewKey` re-validates `ResolvedSide` instead of reading a parsed classification shared with `laws/model/plan.ts projectedKey` (violating "parse, don't validate" and "one implementation per concept").
    - **Concrete change:**
@@ -133,6 +137,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        constructed by one function that checks `side.rel.kind === "stored"`, `side.selection.conjuncts.length === 0`, `fields = fieldTermsOf(side.terms)`, and `!fields.some((f) => rangeOf(baseOf(fieldTypeOf(side.rel, f.field))) !== undefined)`, minting `constraint` from `identity.key(side.rel.table, names)`.
      - **Deletes:** `storedViewKey` in `theory.ts` and the duplicate eligibility predicate in `laws/model/plan.ts`.
      - **Class of bug made impossible:** Unsound `KeyEvidence` for range keys on stored derived relations, alias-named constraint mismatches, and planner/evidence eligibility drift.
+
+> **Verdict: ADAPTED** (S-ISO, small, P4). storedViewKey (analysis/theory/theory.ts:998) would emit evidence for a range key, but the plan's storedKey refuses range and selection keys on stored derived relations (laws/model/plan.ts:701-715, UnsupportedLawFamily), so no such schema compiles and no unsound evidence ships. Still unify the eligibility predicate in one function both read. At `packages/engine/src/analysis/theory/theory.ts:998`.
 
 4. **`readsStable` misses `"volatile"` expressions and uses a non-exhaustive negative exclusion list over `Call` functions (`packages/engine/src/analysis/theory/theory.ts`, `readsStable`)**
    - **Why it matters:** Line 671 checks `n.function.volatility !== "immutable"` (catching both `"stable"` and `"volatile"`), while line 672 checks `e.volatility === "stable"`, silently admitting `"volatile"` expressions in violation of `ruleViolation`'s invariant ("every value immutable"—a rule whose verdict changes without writes cannot be upheld by the judge or migration check). Simultaneously, `n.function.kind !== "split" && n.function.kind !== "series" && n.function.kind !== "arm"` violates exhaustive tag dispatch: any new `CallFunction` variant bypasses compile-time exhaustiveness checking.
@@ -160,6 +166,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        (With uniform `fn.volatility`, `callVolatility` deletes completely too.)
      - **Deletes:** The three negative `!==` guards and the asymmetric `=== "stable"` check.
      - **Class of bug made impossible:** Volatile expressions slipping past rule-immutability enforcement, and new `CallFunction` variants silently bypassing volatility checking.
+
+> **Verdict: ADAPTED** (S-ISO, small, P4). Volatility is only 'immutable' or 'stable' (ir/expr.ts:296), so there is no volatile case to miss. The CallFunction exclusion list (analysis/theory/theory.ts:974-983, over ir/rel.ts:1138) should still be an exhaustive switch so a new function kind cannot slip through. At `packages/engine/src/analysis/theory/theory.ts:974`.
 
 5. **`theoryEvidence`, `immediateEvidence`, `KeyEvidence`, `CheckEvidence`, and `viewContainment`: non-exhaustive dispatch, discarded proof, dead constant fields, and hardcoded `coverage: false` (`packages/engine/src/analysis/theory/theory.ts`)**
    - **Why it matters:**
@@ -198,6 +206,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - **Deletes:** `admitted`, the non-exhaustive `if / else if` chain, the constant `context: "immediate"` fields on `KeyEvidence`/`CheckEvidence`, and hardcoded `coverage: false`.
      - **Class of bug made impossible:** Passing `"committedSnapshot"` evidence to an immediate-only consumer, forgetting a new law kind in `theoryEvidence`, and silently mistaking a coverage rule for scalar containment.
 
+> **Verdict: ADAPTED** (S-ISO, small, P4). Make theoryEvidence's if/else chain (analysis/theory/theory.ts:1045-1093) an exhaustive switch with absurd. The constant context fields and coverage: false are low value and not worth the churn. At `packages/engine/src/analysis/theory/theory.ts:1045`.
+
 6. **Duplicate law-statement and side-spelling logic in `lawStatement`, `ruleStatement`, `rulePart`, and `ruleDisplay` (`packages/engine/src/analysis/theory/theory.ts` & `spelling.ts`)**
    - **Why it matters:** Violates "one implementation per concept": `ruleStatement` copy-pastes `lawStatement`'s `"check"` arm verbatim and re-implements `"projectedKey"` and `"containment"`, while `rulePart`/`ruleDisplay` duplicate `spelling.ts`'s `sidePart`/`sideDisplay`. The two copies have already drifted: `ruleStatement`'s `"contained"` hardcodes `"in"` instead of `shape === "coverage" ? "covered by" : "in"`, and both `"contained"` and `"key"` drop `sideStem` and term-kind spelling (`sideTerms`).
    - **Concrete change:**
@@ -221,6 +231,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
        and route `case "rule":` through the exact same three helpers after mapping `lawOfRule(d.rule)`'s `LawSide`s through the unified `spelling.ts` functions.
      - **Deletes:** `rulePart`, `ruleDisplay`, and the duplicated `"check"`, `"key"`, and `"contained"` formatting in `ruleStatement`.
      - **Class of bug made impossible:** Law identity, stem, and display drift between stored-relation laws and query-rule laws (including when a derived relation flips between live and stored).
+
+> **Verdict: ACCEPTED** (S-ISO, small, P4). ruleStatement (analysis/theory/theory.ts:343-371) re-implements lawStatement's check arm, and rulePart and ruleDisplay (theory.ts:327-341) re-spell sides spelling.ts already spells. One implementation per concept: route rules through lawStatement and the shared side spelling. At `packages/engine/src/analysis/theory/theory.ts:343`.
 
 7. **`Builder.#capabilities` misses `vector`-typed declared domains, returns untyped strings, and dispatches non-exhaustively (`packages/engine/src/analysis/theory/theory.ts`, `Builder.#capabilities`)**
    - **Why it matters:**
@@ -277,4 +289,8 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - **Deletes:** Bare capability string typing, non-exhaustive `if`s, and the unnecessary `[...this.sides.relations.values()]` array spread.
      - **Class of bug made impossible:** Missing `extension:vector` for vector domains, typoed capability names across compiler/DDL/tests, and new law kinds silently omitting capability requirements.
 
+> **Verdict: ADAPTED** (S-ISO, small, P4). No vector bug: the DDL tracks the vector capability through its own provider (physical/ddl/domains.ts:171 use.vector; physical/vector/storage.ts:64-71). Theory.capabilities (analysis/theory/theory.ts:627, 893; ir/products.ts:178) has no reader anywhere, so delete the field and #capabilities rather than typing them. At `packages/engine/src/analysis/theory/theory.ts:893`.
+
 8. **Widened `PrimaryKeyLaw.law`, temporal thunk coupling in `#written`, re-derived primary-key check in `#declaredFor`, and stale violation-DAG docs (`packages
+
+> **Verdict: REJECTED**. The finding is truncated and states no concrete change. Its one checkable claim is wrong: #declaredFor's source.kind === 'relation' test is exactly the primary-key draft (analysis/theory/laws.ts:1179), every other key drafting as 'key' (laws.ts:1714), so nothing is re-derived. At `packages/engine/src/analysis/theory/laws.ts:1179`.

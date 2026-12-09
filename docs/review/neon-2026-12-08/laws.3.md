@@ -67,6 +67,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      Where any consumer still needs a `DeclaredKey` (string names), derive it from `relation.primary` / `relation.candidateKeys` via one pure projection helper (just like `fieldNames` and `headingColumns`).
    - **What it deletes & prevents:** Deletes `KeyName`, `LawRelation.keyNames`, and four redundant properties on `StoredRelationOf` (`primaryKey`, `keys`, `primaryFields`, `keyFields`), plus the `.filter((c) => c.field !== range)` work in `declaredKeySet`. Makes key-list drift, missing/duplicate primary keys, primary/candidate identity-brand swaps, zero-scalar primary range keys, and `declaredKeyOf(closedRelation, ...)` silent misses impossible to write.
 
+> **Verdict: ACCEPTED** (S-MODEL, large, P4). StoredRelationOf carries primaryKey, keys, primaryFields and keyFields (ir/law.ts:268-274) beside keyNames (:206, :294), kept consistent only by their builders. KeyName admits a primary flag that disagrees with its Identity kind, and closed relations get an empty keyNames. Neon's split into primary and candidate key shapes, with identities only on installed tables, removes the copies; it is large because primaryFields alone has about 139 uses. At `packages/engine/src/ir/law.ts:268`.
+
 2. **Decoupled key kind, column kind (`RangeColumn`), and identity brand on `PrimaryKey`, `WithoutOverlaps`, `PeriodForeignKey`, and `ReverseIndexOn`** (`packages/engine/src/ir/law.ts`: `NativeBody`, `RangeKeyScalars`, `ReverseIndexOn`, `FieldColumn`, `rangeKeySet`)
    - **Why it matters:** `FieldColumn<F extends LawField = LawField>` was explicitly parameterized for `FieldColumn<RangeField>` (per its own JSDoc), yet none of the range natives use it. As a result:
      - `PrimaryKey.named` accepts `Identity<"key">`.
@@ -120,6 +122,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      ```
      Also narrow `rangeKeySet`'s `range` parameter from `NativeColumn` to `RangeColumn`.
    - **What it deletes & prevents:** Deletes `RangeKeyScalars` and the loose `range` + `named` fields on `WithoutOverlaps`. Makes `PrimaryKey` with a candidate-key identity, primary `WithoutOverlaps` over nullable/law columns or with `Identity<"key">`, non-range fields in range positions (`WithoutOverlaps`, `PeriodForeignKey`, `rangeKeySet`), and GiST reverse indexes without a trailing range column unrepresentable.
+
+> **Verdict: ACCEPTED** (S-ISO, small, P4). The PrimaryKey and Unique arms of NativeBody (ir/law.ts:769-878) carry a range key's range as a bare field instead of FieldColumn<RangeField> (:521), and both type `named` as Identity<'primaryKey' | 'key'> (:776, :857). A gist ReverseIndex is representable without a range (:875-890). Narrowing each arm makes these states unwritable at no runtime cost. At `packages/engine/src/ir/law.ts:769`.
 
 3. **Real bugs, silent fallback, and repeated $O(F^2)$ work in `textDigestsOf` and `digestsOf`** (`packages/engine/src/ir/law.ts`: `textDigestsOf`, `digestsOf`, `RelationInfo`, `StoredDerivedRelation`, `ClosedTheoryRelation`)
    - **Why it matters:** Four bugs/violations sit together here:
@@ -188,6 +192,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      (Check `w.desc.args` with a small `single(args)` helper returning `[T] | undefined` instead of any cast, preserving the repository's zero-cast rule.)
    - **What it deletes & prevents:** Deletes `digestsOf`, eliminates per-call $O(F^2)$ recomputation and `Map` allocations, deletes dead `read === undefined`/`read?.kind` guards and silent `!id.ok` swallowing, and fixes missed digests when multiple generated text fields share one expression.
 
+> **Verdict: ADAPTED** (S-MODEL, small, P4). digestsOf recomputes textDigestsOf over the relation's fields on every call (ir/law.ts:133-188), from callers such as check/checker.ts:5193, physical/ddl/context.ts:897 and physical/access/catalog.ts:349, and keeps only the first match. Better: compute the digest map once, where analysis/schema.ts builds RelationInfo, and store it on the relation. A missed match yields a refusal, not a wrong answer, so this is cleanup. At `packages/engine/src/ir/law.ts:133`.
+
 4. **Parallel unlinked `columns`/`targetColumns` arrays on `ForeignKey` and `PeriodForeignKey`, and positional key/payload packing in `ClosedCheck.pairs`** (`packages/engine/src/ir/law.ts`: `NativeBody` arms `ForeignKey`, `PeriodForeignKey`, `ClosedCheck`)
    - **Why it matters:** `ClosedCheck` already represents column correspondences as `pairs`, yet `ForeignKey` and `PeriodForeignKey` right beside it hold two separate arrays `columns` and `targetColumns` with no type-level guarantee that `columns.length === targetColumns.length`. Downstream code must zip by index and either defend against `undefined` or silently truncate/misalign. Meanwhile, `ClosedCheck.pairs` packs target key pairs and target payload pairs into one flat array and relies on a JSDoc convention ("the target's key fields first, in key order") for mixed-radix index construction.
    - **Concrete change:** Use paired structures uniformly across all three arms:
@@ -228,6 +234,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      ```
    - **What it deletes & prevents:** Deletes separate `columns` / `targetColumns` / `targetRange` fields and every downstream zip-by-index guard or `pairs.slice(0, target.primaryFields.length)` split. Makes mismatched FK arity and misplaced key/payload boundaries in `ClosedCheck` impossible to write.
 
+> **Verdict: ACCEPTED** (S-ISO, large, P4). ForeignKey natives hold columns and targetColumns as two arrays aligned by index (ir/law.ts:834, :870), and ClosedCheck (:818) splits its pairs the same way. A length mismatch is therefore representable, and every reader zips by convention. A non-empty array of {from, to} pairs makes the mismatch unwritable; the readers span laws and physical, hence large. At `packages/engine/src/ir/law.ts:834`.
+
 5. **Duplicate `TableRelation` vs. `TheoryTable` abstraction, and `mutable: boolean` smeared onto `StoredRelationOf` beside `RelationInfo.inPlace`** (`packages/engine/src/ir/law.ts`: `TableRelation`, `TheoryTable`, `StoredRelationOf`, `RelationInfo`, `ClosedTheoryRelation`, `StoredDerivedRelation`, `NativeBody`)
    - **Why it matters:**
      1. `StoredRelationOf` puts `mutable: boolean` on `ClosedTheoryRelation` (compile-time constants, never mutable) and `StoredDerivedRelation` (rebuilt by judge upkeep, never updated in place). On `RelationInfo`, `mutable: boolean` sits beside `inPlace: ReadonlyArray<string>`, admitting the illegal state `{ mutable: false, inPlace: ["col"] }`.
@@ -244,6 +252,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      ```
    - **What it deletes & prevents:** Deletes `TableRelation`, deletes always-false `mutable` on `ClosedTheoryRelation` and `StoredDerivedRelation`, and deletes `RelationInfo.inPlace` as an independent field. Makes immutable relations with non-empty `inPlace`, mutable closed/derived relations, and unsealed `TableRelation` stubs impossible to represent.
 
+> **Verdict: ACCEPTED** (S-MODEL, large, P4). StoredRelationOf carries `mutable: boolean` (ir/law.ts:275), while RelationInfo separately lists `inPlace` (:304): two records of one statement that can disagree. TableRelation's installed-identity fields (:221) are restated across relation kinds. One discriminated writing mode removes the disagreement; about 51 `.mutable` reads move, hence large. At `packages/engine/src/ir/law.ts:275`.
+
 6. **Non-installed `RosterDomain` inside `NativeBody`, and schema-scoped `Domain` mixed with table-scoped natives** (`packages/engine/src/ir/law.ts`: `NativeBody`, `NativeObject`, `DomainNative`, `NativeOf`)
    - **Why it matters:** `RosterDomain`'s own JSDoc admits it "installs nothing and carries the laws for the evidence catalog alone." Placing a non-installed bookkeeping record inside `NativeObject` forces every DDL emitter, migration differ, and installed-catalog checker to maintain dead `case "RosterDomain"` skip branches. Likewise, mixing schema-scoped `Domain` (no `relation`) into the same flat union as the 9 table-scoped natives (every one with `relation`) forces every table-level pass to filter out `Domain` and re-narrow `relation`.
    - **Concrete change:** Remove `RosterDomain` from `NativeBody` (track roster-discharged law IDs directly in the law model's evidence/discharge structure as `ReadonlyArray<{ readonly roster: HeldName; readonly lawIds: NonEmptyReadonlyArray<LawId> }>`), and partition installed natives into `TableNative` and `DomainNative`:
@@ -258,6 +268,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      export type NativeObject = TableNative | DomainNative
      ```
    - **What it deletes & prevents:** Deletes the phantom `RosterDomain` arm and every "ignore `RosterDomain`" branch across DDL, diffing, and catalog inspection; table-level passes take `TableNative` directly without filtering out `Domain` or guarding on missing `relation`.
+
+> **Verdict: ACCEPTED** (S-ISO, large, P4). NativeBody (ir/law.ts:769-878) includes a RosterDomain arm (:806) next to the Domain check arm (:784-793). The first is installed type structure, not a law's enforcement, so every exhaustive switch over natives must handle a kind that discharges nothing. Moving installed types out of the native union narrows every law reader. At `packages/engine/src/ir/law.ts:806`.
 
 7. **`LawIndexRequest` uses `blocks` + raw `fixed: number` and bare `string` relation names, and `SuffixColumn` admits non-text fields** (`packages/engine/src/ir/law.ts`: `LawIndexRequest`, `LawIndexKey`, `SuffixColumn`)
    - **Why it matters:** Counting equality keys across nested `blocks` with a detached integer `fixed: number` admits negative counts, counts past the end of `blocks`, counts splitting the middle of an unordered equality block, and `SuffixColumn`s ("a key past its request's equalities") placed inside the equality prefix. `SuffixColumn.of: FieldColumn` admits non-text fields (e.g., `int4` or `daterange`). `LawIndexRequest.relation` is bare `string` even though its own JSDoc boasts every key uses handles "never a name looked up again," and `justification.of` is bare `string` instead of `StoredRelationName`.
@@ -299,6 +311,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      ```
    - **What it deletes & prevents:** Deletes `fixed: number` and every bounds/alignment check on it. Makes out-of-range `fixed`, mid-block `fixed`, suffix keys inside equality blocks, empty key lists, non-text suffix keys, and unverified relation name lookups impossible to write.
 
+> **Verdict: ACCEPTED** (S-PLAN, large, P4). LawIndexRequest (ir/law.ts:677-690) describes an index by separate block and fixed-count numbers and names its relation by a bare string. SuffixColumn (:639-645) admits a suffix over a non-text column. Typing the request over the relation's handle and its column shapes makes these requests unwritable; the index planner consumes it. At `packages/engine/src/ir/law.ts:677`.
+
 8. **Unresolved reads on `FieldWriting` forcing AST traversal, linear string lookup, and a `defined(...)` crash site in `keyHeads`** (`packages/engine/src/ir/law.ts`: `FieldWriting`, `keyHeads`)
    - **Why it matters:** `LawField` promises "no later pass looks the name up again," and both `RowGuard` and `ComputedColumn` carry pre-resolved `reads` handles. `FieldWriting`'s `generated | keyGenerated` arm does not, so `keyHeads` is forced to accept `relation: RelationInfo`, re-walk `fieldReads([f.writing.expr])`, linearly search `relation.fields.find((g) => g.name === name)`, and assert with `defined(...)` — the sole runtime invariant crash assertion in `ir/law.ts`. Because generated and key-generated fields read caller fields alone, caller `LawField` handles already exist with no cycle when generated `LawField`s are constructed in `analysis/schema.ts`.
    - **Concrete change:** Store resolved `reads` in first-read order on `FieldWriting` and simplify `keyHeads`:
@@ -338,6 +352,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      ```
    - **What it deletes & prevents:** Deletes the `defined` and `fieldReads` imports from `ir/law.ts`, deletes the `relation` parameter from `keyHeads`, deletes the O(F) name lookup and runtime throw, and makes a key generation referencing a nonexistent field unrepresentable downstream.
 
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). FieldWriting (ir/law.ts:94-110) records a key generation's reads by name only, so keyHeads (:335-360) resolves them back to LawFields through defined(), an invariant crash if the two ever disagree. Storing the resolved LawFields on the writing removes both the lookup and the crash path. At `packages/engine/src/ir/law.ts:94`.
+
 9. **Unsealed `ColumnKey` minter and brand immediately discarded inside `KeyColumnSet`** (`packages/engine/src/ir/law.ts`: `ColumnKey`, `columnKeyOf`, `KeyColumnSet`, `scalarKeySet`, `rangeKeySet`)
    - **Why it matters:** A `LawField`'s `ColumnKey` is `field.name` (declared name), whereas a `LawColumn`'s `ColumnKey` is `column: ColumnIdent` (SQL identifier starting with `__`). Exporting `columnKeyOf = nominal<string, ColumnKey>()` violates "a brand is minted only in its declaring module": any caller can pass `field.column` (`ColumnIdent`) to `columnKeyOf` and silently mint a wrong `ColumnKey` that never matches `columnKey(fieldColumn(field))`. Worse, `KeyColumnSet` immediately widens `ColumnKey` back to `string` (`columns: NonEmptyCanonicalSet<string>`, `range: string`, `scalars: CanonicalSet<string>`) and uses bare `string` for `relation`, discarding the brand at its very first use.
    - **Concrete change:** Make `columnKeyOf` module-private (mint `ColumnKey` only through `columnKey`, plus `fieldColumnKey(f: LawField)` and `lawColumnKey(c: ColumnIdent)` if callers need them without wrapping a `NativeColumn`), and preserve `ColumnKey` and `StoredRelationName` in `KeyColumnSet`:
@@ -363,6 +379,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
      	  }
      ```
    - **What it deletes & prevents:** Deletes the unchecked public `columnKeyOf` export and the widening to `string` in `KeyColumnSet`. Makes passing a `LawField`'s SQL `ColumnIdent` where a `ColumnKey` is expected a compile error and preserves key-column identity through `KeyColumnSet` and deduplication.
+
+> **Verdict: ACCEPTED** (S-ISO, small, P4). columnKeyOf (ir/law.ts:541) is an exported nominal minter, so any module can mint a ColumnKey from an arbitrary string (write/family/removals.ts passes field names directly), and KeyColumnSet (:565-611) holds its columns at that widened type. Minting keys only from a relation's own fields keeps key sets honest. At `packages/engine/src/ir/law.ts:541`.
 
 10. **Empty-array sentinel `guard: []` in `LawColumnValue`, and unconstrained term list in `DomainCheck`** (`packages/engine/src/ir/law.ts`: `LawColumnValue`, `DomainCheck`, `DomainCheckTerm`)
     - **Why it matters:**
@@ -391,6 +409,8 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
       ```
     - **What it deletes & prevents:** Deletes `DomainCheckTerm`, deletes every `guard.length === 0` nullability check on `LawColumnValue`, and deletes term-order/uniqueness assumptions on `DomainCheck`. Makes empty `CASE WHEN` generation, duplicate domain patterns/predicates, and inverted domain-check order unrepresentable.
 
+> **Verdict: ACCEPTED** (S-ISO, small, P4). LawColumnValue (ir/law.ts:701-718) spells 'no guard' as an empty guard list rather than an arm of its own. DomainCheck (:918-928) types its terms as a plain non-empty list whose order domainCheck sets only by construction (laws/model/model.ts:725). A separate unguarded arm and an ordered term type make both states explicit. At `packages/engine/src/ir/law.ts:711`.
+
 11. **Three direct contract contradictions: `LawField.position`, `Domain.name`, and `plainFields`** (`packages/engine/src/ir/law.ts`: `LawField.position`, `NativeBody` arm `Domain`, `plainFields`)
     - **Why it matters:**
       1. `LawField.position` (line 68) documents "Its position in its relation's fields **and heading**," directly contradicting `StoredRelationOf` (lines 246, 255) which states `fields` is declared order and `heading` is canonical order. Any consumer trusting `LawField.position` to index `relation.heading` silently reads the wrong column whenever declared order differs from canonical order.
@@ -416,7 +436,11 @@ Call `laws.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean s
         ```
     - **What it deletes & prevents:** Deletes `flatMap` singleton allocations in `plainFields`, removes the empty-array contract bug, eliminates arbitrary dropped `DeclaredName` on shared `Domain` natives, and removes the wrong-order indexing trap on `LawField.position`.
 
+> **Verdict: ACCEPTED** (S-ISO, small, P4). The Domain native's doc says it never holds the domain's name, yet the arm has `name: DeclaredName` (ir/law.ts:785-791). plainFields' doc promises undefined only when a law column is present, but it also returns undefined for an empty list (:690-698). LawField.position's doc (:71-72) overstates the order it promises. Correcting the docs, or the types where callers rely on them, is a small cleanup. At `packages/engine/src/ir/law.ts:72`.
+
 12. **Duplicate `FamilyId` vs. `FamilyName`, NUL-delimited `familyKey`, and unbranded `TableCheckOrigin.declared.name`** (`packages/engine/src/ir/law.ts`: `FamilyId`, `familyKey`, `familyNameOf`, `TableCheckOrigin`)
     - **Why it matters:** `law.ts` imports `FamilyName` from `#compiler/core/causes.ts` and immediately redefines the exact same `{ owner: string; count: string }` shape as `FamilyId`, adding `familyNameOf` to convert between them. `familyKey` packs `(owner, count)` into an unbranded `string` via `\u0000` concatenation (sentinel delimiter), right in the same file that uses `KeyTuple` (`TupleMap`) for composite keys. `TableCheckOrigin`'s `declared.name` is bare `string` even though `DeclaredName` is already imported in `law.ts`.
     - **Concrete change:** Delete `FamilyId` (use `FamilyName` with `owner: StoredRelationName` everywhere, keeping `familyNameOf` only if needed to project a subtype down to `{ owner, count }`), replace `familyKey` with a `TupleMap` key `export const familyTuple = (id: FamilyName): readonly [StoredRelationName, string] => [id.owner, id.count]` (or a branded `FamilyKey` if callers use `Map`), and type `TableCheckOrigin`'s `declared` arm with `readonly name: DeclaredName`.
     - **What it deletes & prevents:** Deletes `FamilyId` and `\u0000`-sentinel string packing, unifying family identity and composite map keys onto one representation per concept and preventing unbranded names on declared table checks.
+
+> **Verdict: ACCEPTED** (S-ISO, large, P4). FamilyId (ir/law.ts:720-735) restates core/causes.ts FamilyName field for field, with familyNameOf converting between them. familyKey (:726) joins owner and count with a NUL into a string key used in about 77 places, and TableCheckOrigin (:894-897) names a declared check by a bare string. One FamilyName with a tuple key (TupleMap, as keyTuple does at :617) removes both the copy and the string encoding. At `packages/engine/src/ir/law.ts:720`.

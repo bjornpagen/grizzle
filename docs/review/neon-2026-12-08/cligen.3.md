@@ -79,6 +79,8 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
    - **Deletes:** `drops?: true`, `scope?: "field"`, `dropping`, `Struct.omit(finding, ["drops"])`, every `finding.related ?? []`, `refuseNesting`, `stopAlternative`, `refusedParts`, `noParts`, and the eight wrapper interfaces (`Typing`, `Headers`, `Nesting`, `Batch`, `RuleResult`, `AlternativeResult`, `Parts`, `Keys`).
    - **Bugs made impossible:** Returning an unanchored blocking refusal in `findings`, double-anchoring a drop, attaching `drops`/`hint`/`wire` to a notice, `scope: "field"` without a `WireName`, returning `refused: true` with zero or multiple blocking refusals, and falling through into `nestingOf` or leaking `unsupportedPartStyle` on an already-refused part.
 
+> **Verdict: ACCEPTED** (S-MODEL, large, P3). When headersOf refuses, buildRule (packages/cli-generator/src/normalize/bodies.ts:1565-1631) still runs nestingOf and appends unsupportedPartStyle before it returns an undefined rule, so one bad part yields extra findings. anchorDrops (packages/cli-generator/src/normalize/bodies.ts:421) also keeps drops: true without the same-key check fieldRefusal does (bodies.ts:433). A discriminated Finding union with early return fixes both (merge cligen.4.5). At `packages/cli-generator/src/normalize/bodies.ts:1565`.
+
 2. **Unify schema graph traversal into one `flattenSchema` pass that preserves OpenAPI 3.1/3.2 `$ref` siblings, fails closed on unreadable nodes, and eliminates `Requirement.sure` (`packages/cli-generator/src/normalize/bodies.ts`: `schemaObject`, `nodeAt`, `noSchemaNode`, `flatten`, `requirementOf`, `Requirement`, `isRequired`, `membersOf`, `factsOf`, `isObjectPart`, `extraFields`, `Walk`, `Context`)**
    - **Why it matters:**
      - **Real bug (OAS 3.1/3.2 `$ref` siblings dropped):** Both `flatten` and `requirementOf` immediately call `const at = settle(walk.resolution, next)` (returning a single `CanonicalKey`) and never inspect `next` itself. In OpenAPI 3.1/3.2 (JSON Schema 2020-12), sibling keywords beside `$ref` (`required`, `properties`, `allOf`, `oneOf`/`anyOf`/`if`/`not`/`dependentRequired`/`dependentSchemas`, `type`, `format`, `contentEncoding`, `items`, `prefixItems`, `additionalProperties`) apply alongside the target; all are silently ignored. In `requirementOf`, a sibling `required` or `oneOf` on a `$ref` is lost and the property is falsely treated as optional (`sure: true`).
@@ -113,6 +115,8 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
    - **Deletes:** recursive `requirementOf` walker, `noSchemaNode`, `Walk`, `ctx.walk`, `isObjectPart`'s `Effect.fnUntraced` and `membersOf` call, and 2–3 redundant schema walks per body/part.
    - **Bugs made impossible:** Dropped OAS 3.1/3.2 `$ref` sibling keywords, one malformed schema keyword hiding `required`/`oneOf`/`properties`, fail-open optionality on unreadable/missing schema nodes, and dead `Requirement.names` when unsure.
 
+> **Verdict: ADAPTED** (S-MODEL, large, P3). This is real for 3.1/3.2. settle goes straight to the target (packages/cli-generator/src/check/document-set.ts:113), but $ref siblings are live keywords for 3.1+ schemas (packages/cli-generator/src/resolve/index.ts:596-598), so flatten (packages/cli-generator/src/normalize/bodies.ts:468) and requirementOf (bodies.ts:583) miss sibling required/allOf. The fix is one walk that visits every hop's node, shared by both functions. The all-or-nothing schemaObject concern (bodies.ts:247) is probably moot if grammar already refuses malformed keywords (unverified). At `packages/cli-generator/src/normalize/bodies.ts:468`.
+
 3. **Move `ENC-39` (`transferConflict`) into `headersOf` and evaluate it over `flattenSchema` (`packages/cli-generator/src/normalize/bodies.ts`: `headersOf`, `transferHeaderOf`, `transferConflict`, `writerOwnedCode`, `TransferSchemaNode`, `transferSchema`, `noTransferSchema`, `HeaderNode`, `headerObject`, `buildRule`)**
    - **Why it matters:**
      - **Real bug (wipes out `Content-Disposition` notice):** On `ENC-39`, `buildRule` runs `Arr.filter(headers.findings, ({ code }) => code !== writerOwnedCode)` to undo the notice `headersOf` already emitted for `Content-Transfer-Encoding`. Because `Content-Disposition` emits the exact same `writerOwnedCode` (`"ENC-03/writer-owned-header"`), a `multipart/form-data` part declaring both `Content-Disposition` and a conflicting `Content-Transfer-Encoding` silently loses its `Content-Disposition` notice.
@@ -127,6 +131,8 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      - Replace `Read.record(Read.string, headerObject)` in `encodingObject` with `Read.record(Read.string, Read.members)`.
    - **Deletes:** `transferHeaderOf`, `writerOwnedCode` and the retroactive `Arr.filter` in `buildRule`, `TransferSchemaNode`, `transferSchema`, `noTransferSchema`, `HeaderNode`, and `headerObject`.
    - **Bugs made impossible:** Retroactive code-filtering stripping `Content-Disposition`'s notice, missed duplicate-casing `Content-Transfer-Encoding` conflicts, and bypassing `ENC-39` via `allOf` or boolean schema `false`.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). The writer-owned filter at packages/cli-generator/src/normalize/bodies.ts:1589 discards the ENC-39 notice that transferHeaderOf produces for Content-Disposition (bodies.ts:1489), and the findFirst header match ignores case. Keep the notice and compare names case-insensitively. At `packages/cli-generator/src/normalize/bodies.ts:1589`.
 
 4. **Split top-level and nested rule building and fix the `encoding: {}` nesting bug (`packages/cli-generator/src/normalize/bodies.ts`: `RuleInput`, `PlainNested`, `PlainRule`, `PlainSerialization`, `explicitStyle`, `buildRule`, `buildAll`, `nestingOf`, `toNested`, `withNesting`, `factsOf`)**
    - **Why it matters:**
@@ -163,6 +169,8 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
    - **Deletes:** `depth: 0 | 1`, `BuildAll`, `toNested`, dead `PlainNested.serialization`, `withNesting`, `Struct.keys(given).length > 0`, wasted `originOf`/`rows` work on nested parts, and `factsOf`'s `depth: number`.
    - **Bugs made impossible:** `encoding: {}` silently dropping schema properties or bypassing `ENC-16`, `honorsStyle`/`formData` ever being enabled on a nested part, `nestedItem` appearing without `nested`, and mutating shared rule structs.
 
+> **Verdict: ADAPTED** (S-MODEL, small, P3). This is real: nestingOf decides nests by key count (packages/cli-generator/src/normalize/bodies.ts:1304-1305), while nestedEntries (bodies.ts:1201) and nestedRows (bodies.ts:1287) test `!== undefined`, so encoding: {} drops the default nested rules even though the rows claim ENC-07. Make it a one-line presence test. The proposed depth split is optional. At `packages/cli-generator/src/normalize/bodies.ts:1304`.
+
 5. **Eliminate the O(P²) `memberSchema` scan and flat-array index slicing (`packages/cli-generator/src/normalize/bodies.ts`: `Members`, `membersOf`, `memberSchema`, `NestedEntry`, `nestedEntries`, `nestingOf`, `unknownKeys`, `propertyInputs`, `PartInputs`)**
    - **Why it matters:**
      - **Performance bug (O(P²) nested encoding normalization):** `nestedEntries` iterates `members.properties` (`[name, schema]` pairs), throws `schema` away when creating `NestedEntry`, and then `nestingOf` calls `memberSchema(children, entry.target)` which runs an O(P) `Arr.findFirst(members.properties, ...)` for every property.
@@ -183,6 +191,8 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
    - **Deletes:** `memberSchema`, `NestedEntry` (and its mapping step in `nestingOf`), three `Set` allocations (`seen` in `membersOf`, `declared` in `nestedEntries` and `unknownKeys`), `PartInputs.prefixCount`, and `rules[inputs.length]` / `rules.slice(0, inputs.length)`.
    - **Bugs made impossible:** O(P²) slowdown on wide multipart schemas, and off-by-one slicing errors between property rules, `prefixEncoding` rules, and `itemEncoding`.
 
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). memberSchema scans Members linearly for each target (packages/cli-generator/src/normalize/bodies.ts:550), which is O(P^2) per object, and callers slice by index. Store Members as an ordered Map keyed by name. At `packages/cli-generator/src/normalize/bodies.ts:550`.
+
 6. **Replace `TransferResult`'s three optional fields with a 4-arm `Transfer` tagged enum (`packages/cli-generator/src/normalize/bodies.ts`: `TransferResult`, `noTransfer`, `base64Transfer`, `declaredTransfer`, `transferOf`)**
    - **Why it matters:**
      - Violates SKILL.md #1 and #6: `TransferResult` has `{ encoding: "base64" | undefined; finding: Finding | undefined; row: RowId | undefined }` (8 combinations for 4 real states), and `declaredTransfer` returns `TransferResult | undefined` (using both `undefined` and `noTransfer` to mean "none").
@@ -198,3 +208,5 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
      ```
      - `declaredTransfer(line, label, facts): Transfer` returns `Transfer.None()` when absent.
      - `transferOf(line, label, facts)` checks `
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). TransferResult carries three independent optionals (packages/cli-generator/src/normalize/bodies.ts:1362), so `${found.row}` interpolates a RowId|undefined (bodies.ts:1449). A tagged Transfer union removes the impossible states. At `packages/cli-generator/src/normalize/bodies.ts:1362`.

@@ -42,6 +42,8 @@ Call `tc-prop.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      On `explore` and `exhaust`, accept `coverage?: I` with `const I extends Instrumentation = Readonly<{ kind: "none" }>` (on `batched` and `exhaustBatched`, constrain `I extends CallsOnlyInstrumentation`), replace `CountingContext<N>` in `Check` / `BatchedSpec` with `CallsContext<I>`, and replace `Property.guide` + `Property.coverage` with a single `readonly coverage: Instrumentation` (whose `.kind` is already `CoverageMode`).
    - **What it deletes & prevents:** Deletes `CountsCalls`, `CountingContext`, `Guide`, `GuideOf`, `CALL_COUNTING_KEY` scanning in `property.ts`, `coverageOf` and its `throw new Error(...)`, `Property.guide`, and `ExhaustSpec.guide`. Makes `blocks`+`calls` collision, compile-time/runtime `CallCounter` divergence, and inconsistent `(guide, coverage)` pairs unrepresentable.
 
+> **Verdict: REJECTED**. CALLS is a module-private unique symbol (calls.ts:9,17), so `Need<Calls>` cannot be forged and CountsCalls matches the runtime key exactly. Property derives coverage from its guide in its constructor (property.ts:536-574), and a conflict throws at definition. callCounting is a need in 107 files; moving it off needs is a broad cutover that fixes no wrong answer. At `vendor/toolchain/packages/testing/src/calls.ts:9`.
+
 2. **Exhaustion specs drop `FiniteVocabulary<F>` and admit sampled-only fields (`budget`, `window`/`batches`)**
    - **Defect:** `packages/testing/src/property.ts` — `RequiredSituations`, `ExhaustSpec`, `BatchedSpec`, `property.exhaust`, `property.exhaustBatched`.
    - **Why it matters:** Three separate bugs/illegal states stem from sharing sampled-only spec types with exhaustions and applying `FiniteVocabulary<F>` ad hoc at 4 of 6 constructors:
@@ -82,4 +84,8 @@ Call `tc-prop.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      Constrain both `property.exhaust` and `property.exhaustBatched` with `& FiniteVocabulary<F>`, and pass `spec.batchSize` directly to `exhaustSearch(searched, spec.box, spec.batchSize)` with deadline-only `citedIn` (no `budget` read).
    - **What it deletes & prevents:** Deletes `budget` acceptance on exhaustions, deletes `window`/`batches` fabrication and `batchingOf` misuse in `exhaustBatched`. Makes unbounded `string` note vocabularies in exhaustions, silently ignored exhaustion `budget`s, and dead `window` fields compile-time errors.
 
+> **Verdict: ADAPTED** (TOOLCHAIN, small, P4). property.ts:274-277: an exhaustion's RequiredSituations budget is copied by citedIn, but exhaustSearch (runner/search.ts:1378) reads only window and deadline, and exhaustBatched discards its window (property.ts:825 uses only group). Drop budget from exhaustion specs and give exhaustBatched an explicit batch size. Do not add FiniteVocabulary: features.ts:28 bounds a sampled rotating stream, while an exhaustion enumerates every case. At `vendor/toolchain/packages/testing/src/property.ts:274`.
+
 3. **Duplicated
+
+> **Verdict: REJECTED**. tc-prop.1.md:85 ends at the heading word 'Duplicated': the answer was cut off before it named any code or change. There is nothing to judge. At `docs/review/neon-2026-12-08/tc-prop.1.md:85`.

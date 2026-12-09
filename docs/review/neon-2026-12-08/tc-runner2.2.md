@@ -13,6 +13,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
    - **Concrete change:** Delete `translateToken`, remove `import type { Translation } from "#runner/search.ts"`, and delete the backing `property.translate` / `migrate` path so older token formats are refused as stale by `replayToken`.
    - **What it deletes & prevents:** Deletes `translateToken`, the `Translation` dependency from `run.ts`, and the legacy token-conversion pipeline. Eliminates format-migration drift and silently accepting obsolete token encodings.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, large, P4). run.ts:677-691 translateToken, with cli.ts:32,336-344 and property/search translate, exists only to convert tokens kept before the weighted-decision encoding (37b414b, 2026-11-21). The settled hard-cutover rule refuses an older format as stale rather than converting it. Delete the path so old tokens fail as stale in replayToken. At `vendor/toolchain/packages/testing/src/runner/run.ts:677`.
+
 2. **Fix `Effect.catchCause` swallowing fiber interruption and defects in `collectorOf` / `collectedBy`, and remove `Option` from `collectedBy` (`packages/testing/src/runner/run.ts`: `collectorOf`, `collectedBy`, `collectedAround`)**
    - **Why it matters:**
      - **Real cancellation bug:** `Effect.catchCause` intercepts *all* causes — `Fail`, `Die`, and `Interrupt`. If a run is interrupted (SIGINT, timeout, fiber cancellation) while `Resources.layer` is building in `collectorOf` or while pre-run collection runs in `collectedBy(cluster, "before")`, `catchCause` logs a warning to stderr, returns `Option.none()` / `Effect.void`, and proceeds to execute `effect` (opening run needs and forking the worker pools). Catching `Die` also hides programming defects in `Resources.layer` / `collect` as warnings.
@@ -68,6 +70,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
      (Or, if `collect` is actually intended to drop templates not in `templates`, pass `templates` into `collect` instead of discarding it.)
    - **What it deletes & prevents:** Deletes `Option.match` from `collectedBy`, the no-op finalizer when no cluster exists, and the dead `DatabaseTemplate` list parameter (or fixes the missing plumbing). Makes swallowed cancellation starting a test run after interrupt, and silent masking of defects in collection, impossible.
+
+> **Verdict: ADAPTED** (TOOLCHAIN, small, P4). The catchCause at run.ts:331 and :360 is deliberate best-effort collection (doc :349-352), and an outside interrupt fires again at the next step, so nothing that matters is swallowed. The real defect is collectedAround's templates (:375-387), used only as a non-empty test, and collectedBy's doc ('every template none of the run's properties declares') contradicting resources/collect.ts:228-243, which collects templates no existing checkout claims. Pass whether the run needs the cluster as a boolean and fix the doc. At `vendor/toolchain/packages/testing/src/runner/run.ts:375`.
 
 3. **Fix `tokenPropertyOf` / `replayToken`: forks a live worker pool for missing properties, leaks `Scope.Scope`, parses token labels as CLI module prefixes, and duplicates `PoolSpec` (`packages/testing/src/runner/run.ts`: `tokenPropertyOf`, `replayToken`, `moduleOfArgument`, `servingOf` import)**
    - **Why it matters:**
@@ -157,6 +161,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
    - **What it deletes & prevents:** Deletes `tokenPropertyOf`, `moduleOfArgument`, the `servingOf` import, `Scope.Scope` from `replayToken`, the redundant `PoolSpec` literal, and the `{ module, found: Option<...> }` product type. Makes spawning an unused worker on missing/malformed properties, leaking replay workers past `replayToken`, and drift between run and replay `PoolSpec`s impossible.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:585-635 opens the run needs and forks a worker pool before testing `found`, so a stale token spawns a worker only to report that nothing matches; it resolves the label through moduleOfArgument (:270), duplicates specOf's PoolSpec (:461-473), and replayToken keeps Scope in R. Check for the property first and share one pool-spec helper. At `vendor/toolchain/packages/testing/src/runner/run.ts:585`.
+
 4. **Fix `SeedText` / `givenSeed` accepting out-of-range (>32-bit) decimal seeds and parse into a branded `Seed` (`packages/testing/src/runner/run.ts`: `SeedText`, `givenSeed`, `drawnSeed`, `RunRequest.seedOf`)**
    - **Why it matters:**
      - **Real parsing bug:** `SeedText` checks `^(0x[0-9a-fA-F]{1,8}|[0-9]{1,10})$`, which accepts every decimal from `4_294_967_296` through `9_999_999_999` — more than twice `0xffff_ffff`, violating the stated "32-bit run seed" contract.
@@ -190,6 +196,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
      Update `RunRequest.seedOf` to `(id: PropertyId) => Seed` (and `SearchRun.seed` to `Seed`).
    - **What it deletes & prevents:** Deletes the unverified `Number` coercion returning an unbranded `number`. Makes `TEST_SEED=5000000000` (and negative, float, or `NaN` seeds) impossible to pass downstream.
+
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:389 SeedText admits decimals up to 9,999,999,999, past 0xffffffff, the seed space the streams take. Parse TEST_SEED into a branded uint32 seed at the boundary and refuse the rest. At `vendor/toolchain/packages/testing/src/runner/run.ts:389`.
 
 5. **Fix `reaches` path-prefix bug, fail fast before `discover` in `namedIn`, preserve non-emptiness, and attach `stack` directly on `Loaded` properties (`packages/testing/src/runner/run.ts`: `Argument`, `argumentOf`, `reaches`, `names`, `unnamedOf`, `namedIn`, `Loaded`, `loadPackage`)**
    - **Why it matters:**
@@ -237,6 +245,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
      Run `matchedBy(root, config.smallStack)` concurrently with `discover` (after unincluded arguments are validated) and map `stack` directly onto each entry.
    - **What it deletes & prevents:** Deletes `Loaded.stackOf`, the immediate `Arr.map(discovered, ...)` remapping in `runPackage`, the redundant empty check on the `namedIn` path, and raw prefix matching. Makes accidental cross-module prefix runs (`run` matching `runs.test.ts`, `""` running everything) and wasted full-package imports on typoed CLI args impossible.
+
+> **Verdict: REJECTED**. run.ts:197 reaches matches by raw prefix as documented: RunRequest's doc (run.ts:136) defines a module argument as a module path or 'a directory of them (a prefix of a module's path)', and the effect of a loose prefix is only selecting more properties, never fewer. The other parts (failing before discover in namedIn, keeping non-emptiness, stack on Loaded) are cleanups of an error path with no wrong answer. At `vendor/toolchain/packages/testing/src/runner/run.ts:197`.
 
 6. **Eliminate the string-keyed `pools` Map, impossible `PoolFailed` check, dead `: []` branch, $O(K \cdot N)$ counting, triple `conductOf` calls, and sequential pool forking in `runPackage` (`packages/testing/src/runner/run.ts`: `runPackage`, `Workers`, `labelOfWorkers`, `placesShared`)**
    - **Why it matters:**
@@ -313,6 +323,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
    - **What it deletes & prevents:** Deletes `kinds`, `weighed`, `pools`, the `: []` fallback, `Arr.zip`, the 2nd and 3rd calls to `request.conductOf`, the $O(K \cdot N)$ filter, and the impossible `PoolFailed.make({ message: "no pool was forked for ${label}" })` check. Cuts multi-pool startup latency from $O(K)$ to $O(1)$ and makes a missing pool or `zip` length mismatch unrepresentable at compile time.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:439-489 keys pools by label string with an impossible 'no pool was forked' PoolFailed arm, calls workersOf/conductOf three times per property, counts with an O(K*N) scan and forks pools one after another. Compute each property's worker kind once, group by it, fork the pools concurrently, and attach each run its pool directly. At `vendor/toolchain/packages/testing/src/runner/run.ts:439`.
+
 7. **Fix $O(N^2)$ per-property `pool.usage` snapshot and scan inside `runPackage` (`packages/testing/src/runner/run.ts`: `runPackage`)**
    - **Why it matters:**
      - **Performance bug (Settled rule: "a cost above its first-principles bound (a performance bug is a bug)"):** Inside `Effect.forEach(runs, ...)`, every property completion calls `yield* pool.usage` (materializing the entire pool's usage across all workers and all $N$ properties) and scans all of `usage.properties` with `Arr.filter(..., (one) => one.label === label)` + `Arr.reduce`. Across $N$ properties in a pool, this does $\Omega(N^2)$ work (and $\Omega(N^2 \cdot W)$ with per-worker property entries), plus fetches `pool.usage` a final time per pool after the loop.
@@ -324,6 +336,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
    - **What it deletes & prevents:** Deletes the per-property `pool.usage` call, `Arr.filter`, `Arr.reduce`, and the `unused`, `summed`, and `timelineOf` imports from `run.ts`. Lowers per-run timeline collection from $\Omega(N^2)$ to $O(N)$ and keeps usage aggregation owned by one module.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:502 calls pool.usage once per property, which materializes every property's usage (pool.ts:1557), then filters and reduces it, so N properties cost O(N^2). Add a keyed pool.timeline(label) lookup or take one snapshot after the run. At `vendor/toolchain/packages/testing/src/runner/run.ts:502`.
+
 8. **Fix `process.cpuUsage()` missing its baseline in `runPackage` (`packages/testing/src/runner/run.ts`: `runPackage`)**
    - **Why it matters:** **Real accounting bug.** Line 430 calls `process.cpuUsage()` with *no baseline argument*, unlike `opening`/`opened`, `pooling`/`pooled`, and `runTimed`/`ran` in the same function. That returns cumulative Node CPU time since process startup rather than this run's parent CPU cost. Whenever `runPackage` runs after prior work in the same process (closure/cache hashing before a cached run, or multiple `runPackage` calls inside an in-process test suite such as `budget.test.ts`), `RunOutcome.usage.parent` is contaminated by all earlier CPU and grows monotonically across runs, breaking both the `RunOutcome` contract and hot-path CPU budget checks.
    - **Concrete change:** Capture the baseline at entry to `runPackage` right beside `stopwatch`:
@@ -334,6 +348,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      const parent = yield* Effect.sync(() => process.cpuUsage(started))
      ```
    - **What it deletes & prevents:** Eliminates cross-run and pre-run CPU leakage into `RunOutcome.usage.parent`.
+
+> **Verdict: REJECTED**. run.ts:430 takes process.cpuUsage() as the baseline that `opened` (:436) is measured against, so it has one. `parent` (:558) is the parent process's cumulative CPU by design (usage.ts:15 and :191: loading and discovery are included). At `vendor/toolchain/packages/testing/src/runner/run.ts:430`.
 
 9. **Make `searchedPassed` exhaustive on `Verdict` and match the single-stack invariant (`packages/testing/src/runner/run.ts`: `searchedPassed`)**
    - **Why it matters:**
@@ -353,6 +369,8 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      ```
    - **What it deletes & prevents:** Deletes the intermediate `Arr.filter` allocation, the stale multi-stack assumption, and the negative `!== "failed"` check. Makes silently passing a newly added non-passing `Verdict` variant a compile error.
 
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:115-120 counts any verdict but 'failed' as passed over Verdict's explored, exhausted, replayed and failed (protocol.ts:795), and it gates caching through answersForItsKey (affected.ts:912-918). A new verdict kind would be cached as a pass silently; switch on the kind exhaustively. At `vendor/toolchain/packages/testing/src/runner/run.ts:115`.
+
 10. **Collapse `RunOutcome`'s three parallel worker arrays into one per-worker record, brand `RunLabel`, and remove redundant `PropertyRun.label` (`packages/testing/src/runner/run.ts`: `RunOutcome`, `PropertyRun`, `replayToken`)**
     - **Why it matters:**
       - **Parallel arrays admit misaligned states (SKILL #1, #7):** `RunOutcome` splits per-worker statistics across `workers: ReadonlyArray<number>` (cases), `held: ReadonlyArray<number>` (modules held), and `usage.workers` (CPU), gathered via three separate `Effect.forEach` traversals over `pools.values()` and flattened independently. Nothing in the types enforces equal lengths or matching worker indices across the three arrays.
@@ -361,3 +379,5 @@ Call `tc-runner2.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
       - Replace `RunOutcome.workers`, `RunOutcome.held`, and `RunUsage.workers` with one per-worker record `WorkerOutcome = Readonly<{ cases: number; held: number; usage: WorkerUsage }>` returned by a single `pool.workers` query per pool (collapsing the three sequential `Effect.forEach` loops at the end of `runPackage` into one).
       - Mint a nominal brand `RunLabel` exclusively in `labelOf(id: PropertyId, stack: Stack): RunLabel` (in `#runner/stack.ts`), remove the redundant `label` field from `PropertyRun` (callers derive it via `labelOf(run.id, run.stack)`), and rename/type `replayToken`'s parameter as `label: RunLabel` (parsed at the CLI boundary via `runOfLabel`).
     - **What it deletes & prevents:** Deletes two parallel arrays from `RunOutcome`, two pool-collection loops in `runPackage`, and the redundant `PropertyRun.label` field. Makes mismatched worker stat arrays, `label` drifting from `(id, stack)`, and silently replaying a small-stack property on the default stack due to a `PropertyId`/`RunLabel` mixup unrepresentable.
+
+> **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). run.ts:97-104 keeps per-worker facts in parallel arrays indexed alike, and PropertyRun.label (:80-90) is derivable from its stack and workers. Fold each worker's facts into one record and derive the label; a cleanup with no wrong answer today. At `vendor/toolchain/packages/testing/src/runner/run.ts:97`.

@@ -84,6 +84,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** `isTableSlot`, the separate `Step` wrapper (`{ slot, draft }`), bare `| undefined` on `fill.anchor`, and downstream runtime guards defending against invalid `(slot, draft)` pairs.
    - **Bug class made impossible:** Misplaced actions across phases or non-transactional files, raw `AlterTable` statements silently bypassing single-rewrite coalescing in `TableSlot`, `addColumnPlaceholder` leaking into slots that never emit `DROP DEFAULT`, and non-comment steps landing in comment slots.
 
+> **Verdict: REJECTED**. Differ.push folds every alterTable statement in a table slot into that table's one alteration (diff.ts:1325-1334). An alteration is drafted only through alter(slot: TableSlot), and placeholders arise only in Structure's alteration. So neither a coalescing bypass nor an orphaned DROP DEFAULT is reachable, and a type per slot would be churn with no defect behind it. At `packages/engine/src/deploy/diff/diff.ts:1325`.
+
 2. **Inverted, duplicated slot-to-file mapping leaves contiguity, comments-last, and comment-ownership invariants unchecked** (`packages/engine/src/deploy/diff/plan.ts`: `slots`, `Slot`, `CommentSlot`, `SlotsFile`, `slotsFile`, `setupFile`..`revalidateFile`, `slotFile`, `isCommentSlot`).
    - **Why it matters:** The domain structure is 7 ordered files, each owning its ordered body slots followed by its comments slot. Encoding it backwards as a 37-element flat `slots` array, 7 unexported mutable objects (`validateFile` and `revalidateFile` share identical `{ kind, phase, transaction }` and can only be told apart by reference equality or `comments` string), and a parallel 37-key `slotFile` map repeats every slot name 2–3 times and leaves three invariants unenforced (violating SKILL.md #1, #5, #7, and the no-lying-type-predicates rule):
      1. Nothing prevents two slots mapped to the same `SlotsFile` from being non-adjacent in `slots`, which silently splits one file into two.
@@ -171,6 +173,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** The 37-element `slots` array, the 37-entry `slotFile` object, the 7 unexported `const ...File` variables, the `slotsFile` factory, `SlotsFile.comments`, the template-literal `CommentSlot` type, and the manual `isCommentSlot` predicate (replaced everywhere by `slot.stage === "comments"`, narrowed automatically by TypeScript).
    - **Bug class made impossible:** Non-contiguous slots for one file, comments slots ordered before body slots, a file naming another file's comments slot, drift between `slots`/`slotFile`/`CommentSlot`/`isCommentSlot`, and fragile reference-equality checks distinguishing `validateFile` from `revalidateFile`.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P4). slots (plan.ts:148-186), the slot-to-file map (plan.ts:229-267) and SlotsFile.comments state one roster twice, and nothing checks that a file's slots are contiguous (phases/files.ts:18-31 runsOf would split such a file). Better: derive slots, slotFile and CommentSlot from one files-first roster, where each file lists its phase, its transaction, its body stages and then its comments, and keep Slot as the string union. isCommentSlot is used only by the test fixture rosters.fixtures.ts:481. At `packages/engine/src/deploy/diff/plan.ts:148`.
+
 3. **`draftedStatements` silently omits the `DROP DEFAULT` `AlterTable` executed for placeholder columns, and `placeholderDefaultsDropped` uses bare `| undefined`** (`packages/engine/src/deploy/diff/plan.ts`: `draftedStatements`, `placeholderDefaultsDropped`).
    - **Why it matters:** This is a real contract bug. `plan.ts` states that an `alteration` containing `addColumnPlaceholder` runs two `ALTER TABLE` statements — `alterationStatement(table, actions)` followed by `placeholderDefaultsDropped(table, actions)` — yet `draftedStatements` ("The statements a drafted step runs") returns only `[alterationStatement(draft.table, draft.actions)]` and drops the `DROP DEFAULT` statement. Any caller using `draftedStatements` to audit, count, or analyze every `SqlStatement` in a plan silently misses every placeholder `DROP DEFAULT`. In addition, `placeholderDefaultsDropped` returns `AlterTable | undefined` instead of `Option.Option<AlterTable>` (violating SKILL.md #3 and the Effect vocabulary rule).
    - **Concrete change:** Have `placeholderDefaultsDropped` accept `NonEmptyReadonlyArray<AlterTableAction>` and return `Option.Option<AlterTable>`, and emit it from `draftedStatements`:
@@ -202,6 +206,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** Ad-hoc `!== undefined` branching at callers of `placeholderDefaultsDropped`, and the discrepancy between executed `AlterTable` statements and `draftedStatements`.
    - **Bug class made impossible:** Statement auditors or analyzers silently missing emitted `DROP DEFAULT` statements on placeholder columns.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P3). draftedStatements (plan.ts:493-507) omits the placeholders' DROP DEFAULT, which locks/demand.ts draftSteps (2797-2806) and render/sql.ts spellAction each derive again. Its current consumers (generate.ts:332, diff.ts:4028, demand.ts:2926) give no wrong answer, but there are three definitions of the statements a draft runs. Make draftedStatements include the DROP DEFAULT and derive the other two from it. Keep `| undefined` rather than the proposed Option type, as the repo does elsewhere. At `packages/engine/src/deploy/diff/plan.ts:493`.
+
 4. **`Rename` permits cross-kind renames despite its "two sides of one kind" invariant** (`packages/engine/src/deploy/diff/plan.ts`: `Rename`, `Declarations.renames`).
    - **Why it matters:** `Rename`'s own contract says `"its two sides of one kind"`, yet `{ readonly from: Named; readonly to: Named }` is the Cartesian product `Named × Named`, admitting every cross-kind pair (e.g., renaming a relation to a login or a field to a handle). Worse, even `{ from: A; to: A } | { from: B; to: B }` does not allow TypeScript to narrow `rename.to` when switching on a nested property of `rename.from`; the discriminant must sit at the top level of `Rename`. Furthermore, `Named` comes from `#compiler/core/errors.ts` (diagnostics over all named objects), whereas `Declarations` restricts renames and drops strictly to stored-state kinds (stored relation, field, handle, login). Violates SKILL.md #1 and #2.
    - **Concrete change:** Narrow `Rename` (and `Declarations.drops`) to stored-state `Named` variants and lift the discriminant (`kind`, or `_tag` if Effect-tagged) to the top level of `Rename`:
@@ -219,6 +225,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      Switching once on `rename.kind` narrows both `rename.from` and `rename.to` simultaneously.
    - **Deletes:** Every downstream kind-equality check between `rename.from` and `rename.to`, and every redundant second narrowing of `rename.to` after narrowing `rename.from`.
    - **Bug class made impossible:** Cross-kind renames passing declaration parsing into diffing, and runtime kind mismatches between `from` and `to`.
+
+> **Verdict: ACCEPTED** (S-PLAN, small, P4). Rename is {from: Named, to: Named} (plan.ts:23-26). Cross-kind renames are refused at parse (packages/grizzle/src/cli/renames.ts:254), but the type does not record that, so declared.ts:280, 315, 366 and 396 each check both kinds again. A distributive same-kind union states the rule once. At `packages/engine/src/deploy/diff/plan.ts:23`.
 
 5. **`alterationPass` uses a non-exhaustive fallback over `a.constraint.kind`, and `alterTablePasses` exposes 4 unreachable PostgreSQL-internal passes** (`packages/engine/src/deploy/diff/plan.ts`: `alterTablePasses`, `AlterTablePass`, `alterationPass`).
    - **Why it matters:**
@@ -264,6 +272,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** 4 unreachable members of `AlterTablePass`, any dead branches handling them, the non-exhaustive ternary, and `indexOf` scans in pass-order sorting.
    - **Bug class made impossible:** Silent misclassification of a newly added `TableConstraint` kind into the wrong PostgreSQL `ALTER TABLE` pass (breaking subcommand ordering inside merged `ALTER TABLE`s).
 
+> **Verdict: ADAPTED** (S-PLAN, small, P4). alterationPass's ternary over constraint kinds (plan.ts:337-340) is not exhaustive. It sends exclude to addIndexConstraint, which is correct (sql/ast.ts:1635-1660), so no pass is wrong today. Make it an exhaustive switch that names exclude. Keep all twelve passes, which mirror PostgreSQL's AlterTablePass roster, rather than deleting four. At `packages/engine/src/deploy/diff/plan.ts:337`.
+
 6. **`Declarations.writes` and `MigrationPlan.keptViews` use arrays where their own contracts require uniqueness by key** (`packages/engine/src/deploy/diff/plan.ts`: `Declarations`, `DeclaredWrite`, `noDeclarations`, `MigrationPlan`, `KeptView`).
    - **Why it matters:**
      - `Declarations.writes` documents `"each relation once by the name the target declares it by"`, yet `ReadonlyArray<DeclaredWrite>` admits duplicate relations and forces `declared.ts` to re-validate uniqueness.
@@ -292,6 +302,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** `DeclaredWrite`, `KeptView`, duplicate-relation checks inside `declared.ts`, and linear scans or `Map` rebuilds over `plan.keptViews`.
    - **Bug class made impossible:** Duplicate `--writes` entries for one relation reaching `declared.ts`, duplicate `keptViews` entries for one stored table, and O(n²) lookup loops over `keptViews`.
 
+> **Verdict: REJECTED**. A duplicate --writes is refused at parse (packages/grizzle/src/cli/renames.ts:74, 'twice'), and keptViews gets one entry per view (deploy/snapshot/build.ts:459). Neither array can hold a repeat. At `packages/grizzle/src/cli/renames.ts:74`.
+
 7. **`Swap` decomposes `ObjectName` into bare strings, and distinct identifiers across `Swap`, `SetAside`, `KeptView`, and `Action.zones` are unbranded** (`packages/engine/src/deploy/diff/plan.ts`: `Swap`, `SetAside`, `KeptView`, `Action`).
    - **Why it matters:** Every other table reference in `plan.ts` (`WrittenTable.table`, `Action.alteration.table`, `Action.fill.table`, `alterationStatement`, `placeholderDefaultsDropped`) uses `ObjectName`. `Swap` breaks this single representation with four interchangeable bare `string` fields (`schema`, `table`, `name`, `of`): swapping `name` (the minted temporary index name) and `of` (the target/previous index name it replaces) compiles silently while inverting error-to-law attribution (`folderLaws`) and data-step index exclusion (`stepReads`). Likewise, `SetAside.aside: string` (a minted staging column name) is indistinguishable from `column.name` (real column name), `KeptView.ident: string` is unbranded despite `#compiler/core/identity.ts` and `#compiler/core/ids.ts`, and `Action.zones.roster: string` drops `DeclaredName` (already imported in `plan.ts`) right beside `zones: NonEmptyReadonlyArray<string>`. Violates SKILL.md #4 and one-implementation-per-concept.
    - **Concrete change:** Reuse `ObjectName` and `DeclaredName`, and brand minted temporary names at their declaring modules (`Brand.nominal`):
@@ -312,6 +324,8 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **Deletes:** `Swap`'s duplicate `schema`/`table` decomposition and `{ schema: swap.schema, name: swap.table }` reconstruction boilerplate at call sites.
    - **Bug class made impossible:** Silently transposing `schema`/`table`/`name`/`of` in `Swap`, passing a target column name where a staging `aside` column is required (corrupting rows or dropping the wrong column in `structure.fill`/`structure.settle`), or passing a zone name as a roster's `DeclaredName`.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P4). Swap spells its schema and table as bare strings (plan.ts:466-471), while ObjectName is used for the same pair everywhere else. Use ObjectName there. The new brands proposed for SetAside, KeptView and zones are not needed, since ObjectName already carries the pair. At `packages/engine/src/deploy/diff/plan.ts:466`.
+
 8. **`Loss` is a vestigial single-variant (`kind: "schema"`) union nested inside `LossDecision`** (`packages/engine/src/deploy/diff/plan.ts`: `Loss`, `LossDecision`).
    - **Why it matters:** `Loss` declares `readonly kind: "schema"` as its sole variant — its own docstring confirms `"Every other drop is declared."` A 1-arm discriminated union carries zero bits of information, adds a pointless wrapper inside `LossDecision` (which already carries `kind: "loss"`), and forces dead single-arm `loss.kind` checks downstream (violating SKILL.md #1 and hard cutovers).
    - **Concrete change:** Delete `Loss` and inline its fields directly onto `LossDecision`:
@@ -325,3 +339,5 @@ Call `deploy-rest.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      ```
    - **Deletes:** The `Loss` interface, the zero-information `kind: "schema"` tag, the `loses` wrapper indirection, and every single-case `loss.kind` branch downstream.
    - **Bug class made impossible:** Dead control flow and stale assumptions that undeclared non-schema losses still exist.
+
+> **Verdict: ACCEPTED** (S-PLAN, small, P4). Loss has one arm, kind schema (plan.ts:428-432), nested in LossDecision. Inline its fields into LossDecision and into meta.json's MetaLosses (render/folder.ts:61, render/sql.ts:59). The meta.json format may change under migration bankruptcy. At `packages/engine/src/deploy/diff/plan.ts:428`.

@@ -32,6 +32,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      (Adjust `"base"` to whatever non-domain arm tag(s) `ArrayColumn["check"]` declares in `ast.ts`, keeping the switch exhaustive.) In `"carried" | "setting"`, return `{ ...c, definition, array }`.
    - **What this deletes / makes impossible:** Eliminates stale domain references in `UNNEST` relation inputs after schema moves or domain renames, and makes any new `ArrayColumn["check"]` variant carrying a `TypeRef` a compile error instead of a silent omission.
 
+> **Verdict: ACCEPTED** (S-LOWER, small, P3). sourceChildren's `arrays`/`columns` arms (sql/transform.ts:552-560) rewrite the arrays but never visit `check.domain` (sql/ast.ts:705-717), so a type rename (sql/reach.ts:121 misses it too) or digestedHooks (type-schemas.ts:45) leaves the check naming the installed schema's type. Visit the domain as a type reference. The carried/setting part of the finding is wrong: `{definition, array}` is the whole CarriedColumn. At `packages/engine/src/sql/transform.ts:552`.
+
 2. **Missed `constraintName` rewrite in `INSERT ... ON CONFLICT ON CONSTRAINT` (`packages/engine/src/sql/transform.ts`: `Transform.onConflict`, `Transform.insert`)**
    - **Why it matters:** `AstHooks` promises "`constraintName` every name a table's constraint takes, with the table its statement names as it was", and `createTable`, `alterTableAction`, `renameConstraint`, and `commentTarget` all uphold it. `Transform.onConflict` breaks it: `Transform.insert` does not even pass `i.table`, and `onConflict` immediately returns `c` untouched when `c.kind === "constraint"`. Any pass rewriting constraint names leaves `ON CONFLICT ON CONSTRAINT <name>` referring to the old constraint name. Using `if (c.kind === "constraint")` instead of an exhaustive `switch (c.kind)` also violates SKILL.md Move 6 and hides future `OnConflict` variants.
    - **Concrete change:** Pass `i.table` (the original table name) into `onConflict(c: OnConflict, table: ObjectName): OnConflict` and dispatch exhaustively on `c.kind`:
@@ -53,6 +55,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      (Using the actual constraint-name property on the `"constraint"` arm, and rewriting `c.action` on `"constraint"` as well if that arm carries one.)
    - **What this deletes / makes impossible:** Deletes the special-case early return on `c.kind === "constraint"`, makes dangling `ON CONFLICT ON CONSTRAINT` names after constraint renames impossible, and turns future `OnConflict` variants into compile errors until handled.
 
+> **Verdict: ADAPTED** (S-LOWER, small, P4). onConflict (sql/transform.ts:879-885) does skip constraintName, but no builder ever makes `kind: constraint`: only print.ts:1728 and transform.ts:880 read it, and every producer uses `columns`. Delete the dead variant rather than add a visit for it. At `packages/engine/src/sql/transform.ts:879`.
+
 3. **Missed target bare-name rewrite in `ALTER ... RENAME TO` (`packages/engine/src/sql/transform.ts`: `Transform.ddl`, `case "rename"`)**
    - **Why it matters:** `Transform.indexName` (`this.name({ schema: table.schema, name }, "relation").name`) proves that `AstHooks.objectName` rewrites object `.name`s, not just `.schema`s, and `case "renameConstraint"` rewrites both `s.from` and `s.to`. Yet `case "rename"` rewrites only `s.name` (and `s.args` for `"FUNCTION"`) and never passes the target bare name (`RENAME TO <newName>`) through `this.name({ schema: s.name.schema, name: ... }, space).name`. Any object-renaming pass rewrites the source half of `ALTER TABLE/INDEX/VIEW/DOMAIN/TYPE/FUNCTION ... RENAME TO ...` while leaving the target half stale.
    - **Concrete change:** Generalize `indexName` to `bareName(schema: string, name: string, namespace: NameSpace): string => this.name({ schema, name }, namespace).name` (with `indexName` either calling `bareName(table.schema, name, "relation")` or replaced by it), and in `case "rename"` rewrite both `s.name` and the target bare name in `space = objectSpace(s.object)` under `s.name.schema` (the original schema):
@@ -73,6 +77,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      ```
      (Using the actual target-name property on `RenameObject`.)
    - **What this deletes / makes impossible:** Eliminates half-renamed `ALTER ... RENAME TO` statements whenever `objectName` rewrites object names.
+
+> **Verdict: REJECTED**. The `to` of a rename (sql/transform.ts:1439-1449) is the new name being introduced, and the rename hooks (deploy/snapshot/objects.ts:959-1004) apply only to recorded CREATE statements, mapping old names to installed ones. Rewriting `to` through an old-name map would rename the result wrongly. At `packages/engine/src/sql/transform.ts:1439`.
 
 4. **`statementParams` contradicts its own contract and miscounts function formal arguments as bound parameters (`packages/engine/src/sql/transform.ts`: `statementParams`)**
    - **Why it matters:** `statementParams`'s doc states it returns "the count PostgreSQL gives the statement and a Bind message must supply" (`0` for none), then immediately excuses a bug: `Transform` descends into `createFunction` (`plpgsql` and `sql` bodies), `createConstant`, and `replaceConstant`, counting `$1..$n` formal function arguments as bound query parameters. Calling `statementParams` on a `CREATE FUNCTION` or `CREATE CONSTANT` returns `n > 0` even though PostgreSQL expects `0` Bind parameters (PostgreSQL rejects `$n` bind parameters in all utility/DDL statements). It also pays a full AST walk over DDL trees that bind zero parameters.
@@ -101,6 +107,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      ```
      (If a caller only needs DML/executable statements, narrow the parameter type instead.) Delete the apologetic comment about function arguments.
    - **What this deletes / makes impossible:** Eliminates Bind-count mismatches on `CREATE FUNCTION` / `CREATE CONSTANT` / `REPLACE CONSTANT` and eliminates wasted full-AST walks over DDL statements.
+
+> **Verdict: REJECTED**. statementParams' only caller is print.ts:3376 boundParams, which already holds a statement to statementMaxParams, and the doc at sql/transform.ts:1883-1887 states function arguments never exceed it. Harmless. At `packages/engine/src/sql/transform.ts:1883`.
 
 5. **JS runtime property-order dependence in `inKeyOrder`, actively corrupted by `Transform.insert` and `Transform.#projection` (`packages/engine/src/sql/transform.ts`: `inKeyOrder`, `visitSelect`, `Transform.insert`, `Transform.insertTarget`, `Transform.coreChildren`, `Transform.#projection`)**
    - **Why it matters:**
@@ -134,6 +142,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      3. **Delete `Transform.#projection`.** Compute `targets` and `distinct` directly inside `coreChildren` without allocating a wrapper object, check reference equality before constructing the rebuilt core, and spread `{ ...c, ... }` so `c`'s key order and fields are preserved and unchanged cores allocate zero objects.
    - **What this deletes / makes impossible:** Deletes `inKeyOrder`, `Transform.insertTarget`, and `Transform.#projection`. Makes silent order flips after AST transforms, silent skipped subtrees from misspelled key strings, dropped fields on `Insert`, and per-node key-sniffing/projection allocations impossible.
 
+> **Verdict: ACCEPTED** (S-LOWER, small, P3). inKeyOrder (sql/transform.ts:1958) visits children in for..in key order, and the order is observable because refined casts memoize in visit order; the insert rebuild `{...target, kind, ...}` (901-924) changes that key order. State each node's child order explicitly. The #projection ternary with identical arms (700-715) is part of the same cleanup. At `packages/engine/src/sql/transform.ts:1958`.
+
 6. **Duplicate `constraintName` hook call in `Transform.constraint` and an impossible defensive check in `Transform.ddl` (`case "replaceConstant"`) (`packages/engine/src/sql/transform.ts`: `Transform.constraint`, `Transform.ddl`)**
    - **Why it matters:**
      1. `Transform.constraint` calls `this.constraintName(table, c.name)` at line 580, then delegates `"unique" | "exclude" | "check"` to `this.inlineConstraint(c, table)`, which calls `this.constraintName(table, c.name)` a **second time** and discards the first result. Any collecting/stateful `constraintName` hook fires twice per inline constraint inside `ALTER TABLE ... ADD CONSTRAINT`.
@@ -149,6 +159,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
        ```
    - **What this deletes / makes impossible:** Deletes the duplicate `constraintName` invocation and the unreachable `constant.kind !== "createConstant"` fallback; guarantees statically that transforming a `CreateConstant` returns a `CreateConstant`.
 
+> **Verdict: ACCEPTED** (S-LOWER, small, P4). constraint (sql/transform.ts:1061-1074) calls the constraintName hook twice for one name, and replaceConstant (1450-1455) tests a kind its type already excludes. Call the hook once and drop the dead check. At `packages/engine/src/sql/transform.ts:1061`.
+
 7. **Non-exhaustive tag dispatches (`packages/engine/src/sql/transform.ts`: `placeholderHooks`, `Transform.mergeWhen`, `Transform.mergeInsert`, `Transform.probeBy`)**
    - **Why it matters:** Violates SKILL.md Move 6 ("Exhaustive dispatch over tags"):
      - `placeholderHooks` checks `if (arrays.kind === "count")` and `if (arrays.kind === "columns")`, silently ignoring any future `arrays.source.kind` variant holding a `ParamSlot` (undercounting Bind parameters and dropping slots in `placeholderReadings`/`holdsPlaceholder`).
@@ -159,6 +171,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      - In `Transform.mergeWhen`, replace the nested ternaries, `mergeInsert`, `mergeUpdate`, and `#when` with an exhaustive `switch (w.match)` and exhaustive `switch (w.action.kind)` per arm.
      - In `Transform.probeBy`, switch exhaustively on `by.kind` and rebuild with `{ ...by, columns }`.
    - **What this deletes / makes impossible:** Deletes `mergeInsert`'s dead branch (and `#when` indirection) and converts future additions to `ArraysSource`, `MergeWhen`/`MergeAction`, or `ProbeBy` into compile errors instead of silent traversal omissions.
+
+> **Verdict: ACCEPTED** (S-LOWER, small, P4). placeholderHooks (sql/transform.ts:1831-1858), mergeWhen (978-990) and probeBy (652-659) dispatch on tags with if chains that fall through for a new variant, though the types bind the cases. Replace them with exhaustive switches. At `packages/engine/src/sql/transform.ts:1831`.
 
 8. **Hot-path allocation and complexity bugs across `Transform`, `changedFrom`, tuple/join rebuilds, and placeholder/column queries (`packages/engine/src/sql/transform.ts`: `Transform`, `changedFrom`, `kept`, `Transform.#operands`, `Transform.setOp`, `Transform.exprChildren` `"inList"`, `conditionsRewritten`, `placeholderHooks`, `holdsPlaceholder`, `generationColumns`)**
    - **Why it matters:** A cost above its first-principles bound is a bug (and `changedFrom` explicitly targets zero allocation on unchanged walks, yet defeats itself):
@@ -182,6 +196,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      - Factor `collectOwnColumns(e: Expr, out: Set<string>): void` so `ownColumns` and `generationColumns` allocate one `Set` and one output array.
    - **What this deletes / makes impossible:** Deletes `kept`, `Transform.#operands`, 16 per-instance closure fields, `forEach` per-list closures, redundant `others.every` scans, and wasted `arrayReading` AST allocations on parameter counting/existence checks. Brings read-only walks and unchanged rewrites to $O(1)$ auxiliary allocation and makes `holdsPlaceholder` $O(\text{distance to first placeholder})$ instead of $O(\text{tree size})$.
 
+> **Verdict: ADAPTED** (S-LOWER, small, P4). This is compile-time work only, so most of the finding has little payoff. Make changedFrom (sql/transform.ts:158) a closure-free loop and let holdsPlaceholder (1911) stop at the first hit; leave the rest until a profile shows it. At `packages/engine/src/sql/transform.ts:158`.
+
 9. **Duplicated 47-case DDL switch in `Transform.statement` and duplicated DML switches in `dml`/`cteBody` (`packages/engine/src/sql/transform.ts`: `Transform.statement`, `Transform.dml`, `Transform.cteBody`, `Transform.modified`)**
    - **Why it matters:** `Transform.statement` enumerates all 47 `Ddl["kind"]` tags one by one solely to call `this.ddl(s)`, which then switches on the same 47 tags a second time. Similarly, `Transform.dml` and `Transform.cteBody` both duplicate the 4-way `insert | update | delete | merge` switch already implemented by `Transform.modified`. Every new DDL statement requires editing two giant switches in lockstep (violating "one implementation per concept").
    - **Concrete change:**
@@ -193,3 +209,5 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
        This remains 100% compile-time exhaustive on both sides: adding a non-`Ddl` variant to `SqlStatement` fails type-checking at `this.ddl(s)` (since `s` is no longer assignable to `Ddl`), and adding a `Ddl` variant fails exhaustiveness inside `this.ddl` (which has no `default`). (If the repository's lint preset forbids `default` even when narrowed to a subtype, replace `Transform.ddl`'s switch with a typed `Record<Ddl["kind"], ...>` handler table and dispatch from `statement` by tag lookup.)
      - In `Transform.dml` and `Transform.cteBody`, handle `"select"` and delegate the remaining `Insert | Update | Delete | Merge` union directly to `this.modified(...)`.
    - **What this deletes / makes impossible:** Deletes ~55 lines of duplicated `case` dispatch while preserving strict compile-time exhaustiveness for both `SqlStatement` and `Ddl`.
+
+> **Verdict: ACCEPTED** (S-LOWER, small, P4). statement (sql/transform.ts:1699-1705) lists 47 DDL kinds whose arms all return this.ddl(s). Dispatch once on the DDL/DML category (a Ddl sub-union of Statement) and forward the whole DDL arm to ddl, keeping dml and cteBody through `modified`, so a new DDL kind needs no edit here. At `packages/engine/src/sql/transform.ts:1699`.

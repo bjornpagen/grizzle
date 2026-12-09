@@ -83,6 +83,8 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      Call `rewriteForAside` once per table with a fill when finalizing `Drafting`, feeding `actions` to `inPassOrder` and `checked` directly into `fillSteps`.
    - **What this deletes / prevents:** Deletes `structure` and `aside` from `fillSteps`, deletes the `structure === undefined` fallback, deletes the duplicate AST rewrite, deletes `checked` array allocation per action, and skips `generationColumns` when `aside` is empty. Makes divergence between `addColumnUnchecked` and `SET NOT NULL`—and silently skipping new expression-bearing `AlterTableAction` variants—impossible.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P3). No nullable-column bug is reachable: carryOf refuses a generated column (diff.ts:2850) and setAside adds generated: undefined (diff.ts:1404), so the filter never meets an action it mishandles. The real defect is that fillSteps re-runs asideSubcommand (diff.ts:757-768) and takes structure as TableAlteration | undefined, though setAside always alters Structure (diff.ts:1400). Better: compute the checked subcommand once, where the alteration is drafted, and have the fill hold its Structure alteration as a required field. At `packages/engine/src/deploy/diff/diff.ts:685`.
+
 2. **`roleSettings` (`packages/engine/src/deploy/diff/diff.ts:552–568`): silently drops trailing statements and leaks/duplicates preludes because role settings arrive as an unstructured flat statement list**
    - **Why it matters:**
      - **Real bug (silent drop):** Any non-`alterRole` statement after the last `alterRole` in `list` is appended to `prelude` and silently discarded when the loop ends.
@@ -90,6 +92,8 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      - **Root cause (representation-first #2):** Encoding structured `(prelude, AlterRole)` data as a flat `ReadonlyArray<SqlStatement>` forces `diff.ts` to re-parse the sequence with `s.kind === "alterRole"`.
    - **Concrete change:** Under hard cutover (migration bankruptcy), store role defaults in their structured form directly in the manifest/snapshot—either `ReadonlyArray<{ readonly prelude: ReadonlyArray<SqlStatement>; readonly statement: AlterRole }>` (if preludes are per-setting) or `{ readonly prelude: ReadonlyArray<SqlStatement>; readonly settings: ReadonlyArray<AlterRole> }` (if preludes are a shared prefix)—and delete `roleSettings`.
    - **What this deletes / prevents:** Deletes `roleSettings` and all `[...prelude]` copying. Makes trailing dropped statements, leaked per-setting preludes, and duplicated shared preludes unrepresentable.
+
+> **Verdict: ADAPTED** (S-PLAN, large, P4). The cumulative prelude is intended: it is a shared prefix the runner dedupes by `ran` (diff.ts:4058-4068). No trailing statement other than ALTER ROLE is ever produced, so neither claimed bug occurs (diff.ts:598). The list is still re-parsed, though. Better: record role defaults in structured form (setup queries plus each ALTER ROLE's settings) where they are built (physical/ddl/roles.ts:2176-2246) and in the manifest, so the diff reads them rather than re-splitting statements. At `packages/engine/src/deploy/diff/diff.ts:598`.
 
 3. **`ColumnFate`, `KeptTable`, and `KeptPlan` (`packages/engine/src/deploy/diff/diff.ts:250–287, 433–474`): boolean side-table `reexpressed`, conflated `redefined`, boilerplate object wrappers, and unjoined maps**
    - **Why it matters:**
@@ -124,6 +128,8 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      >
      ```
    - **What this deletes / prevents:** Deletes the five singleton constants, `KeptTable.reexpressed`, and downstream `table.changes.get(...)` / `reexpressed.has(...)` re-checks. Forces every `switch (fate)` to handle `"reexpressed"` and `"droppedEarly"` exhaustively, and makes illegal combinations (`reexpressed` + `dropped`, or missing `FieldChange` on a held field) unrepresentable.
+
+> **Verdict: ADAPTED** (S-PLAN, small, P4). ColumnFate's payload-less object wrappers (diff.ts:273-283) and the reexpressed side set (diff.ts:487, built at 1268-1276 by filtering the fates) are real duplication. Folding re-expression into a flat fate enum, as proposed, would lose a combination, because a re-expressed law column can also be revalued. Better: carry the re-expression on the kept or revalued fate itself, derive the set from the fates, and use plain string tags for the payload-less arms. At `packages/engine/src/deploy/diff/diff.ts:273`.
 
 4. **`Dropped`, `dropOrder`, `Drop`, and `Removal` (`packages/engine/src/deploy/diff/diff.ts:298–357, 404–407, 476–480`): `constant` tied with `functionOwner`, doc-vs-code contradiction, magic ranks with dead gaps, and unbranded `rank`/`order`**
    - **Why it matters:**
@@ -181,6 +187,8 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      Update `Dropped`'s doc to remove the false claim that `"schema"` is never dropped.
    - **What this deletes / prevents:** Deletes magic numbers and stale gaps `7`/`8`/`10`. Makes dropping `functionOwner` before `constant` impossible in every drop step, prevents swapping `rank` and `order` on `Removal`, and keeps TypeScript exhaustiveness over every `Dropped` kind.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P4). constant and functionOwner both rank 16 (diff.ts:355-356). Both are dropped only through publish.removed, whose tie-break is reverse install order (draftRemovals, diff.ts:3849-3858), and dropWorlds and dropReplaced drop neither, so no wrong order is drafted. Better: give functionOwner its own rank after constant (the schema still after both), and correct the Dropped doc (diff.ts:298-301), which says the schema outlives it while the schema ranks 17. Leave the ranks unbranded. At `packages/engine/src/deploy/diff/diff.ts:355`.
+
 5. **`Fate` and `Arrival` (`packages/engine/src/deploy/diff/diff.ts:493–545`): conflated `follows` arm and unbranded `unbound.by: string` back-reference**
    - **Why it matters:**
      - `Arrival`'s `{ kind: "follows", before: RecordedObject }` conflates two distinct relationships (lines 519–521): same-identity evolution and a differently-named primary-key swap (`Fate = "swapped"`). Consumers handling `"follows"` on a primary key must re-detect whether a swap occurred by comparing identities/names.
@@ -206,10 +214,14 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      ```
    - **What this deletes / prevents:** Deletes the unbranded `by: string` link, deletes re-detecting PK swaps inside `follows`, and deletes scanning `previous` for `unbound` entries in `ownConstraint`. Makes orphan `unbound` FKs, mistyped `by` strings, and mishandling a PK swap as an in-place update unrepresentable.
 
+> **Verdict: ADAPTED** (S-PLAN, small, P4). unbound.by is a bare string (diff.ts:553), filled at diff.ts:1060-1090 and resolved by scanning arrivals at diff.ts:3366. No type ties it to the arrival it names. Better than branding the string: carry the unbound foreign keys on the swapped key's arrival itself, which removes both the scan and the string key. At `packages/engine/src/deploy/diff/diff.ts:553`.
+
 6. **`alteredBy`, `alterationDraft`, and `fillSteps` (`packages/engine/src/deploy/diff/diff.ts:739–743, 788–804, 809–828`): two parallel representations of `ALTER TABLE` on `Action`**
    - **Why it matters:** `alterationDraft` produces `{ kind: "alteration", table, actions }` (documented as "the one ALTER TABLE PostgreSQL runs as written"), while `fillSteps` produces `{ kind: "statement", statement: alterationStatement(t, ...) }` (`statement.kind === "alterTable"`). Both carry the exact same `{ table, actions }` payload. Because one concept has two representations, `alteredBy` (lines 811–828)—and any downstream consumer inspecting table alterations—must match both arms or silently miss one.
    - **Concrete change:** Collapse to one representation on `Action`: delete `Action["alteration"]` so `alterationDraft` returns `statement(alterationStatement(a.table, inPassOrder(a, aside)))` (matching `fillSteps`), reducing `alteredBy` to matching only `d.kind === "statement" && d.statement.kind === "alterTable"`—or, if `Action` needs `ALTER TABLE` elevated above opaque statements, exclude `{ kind: "alterTable" }` from `Action["statement"]`'s `SqlStatement` union and emit `{ kind: "alteration", table, actions }` in `fillSteps` too, deleting the `d.statement.kind === "alterTable"` check in `alteredBy`.
    - **What this deletes / prevents:** Deletes one entire duplicate representation and its matching branch in `alteredBy` (and every consumer switching over `Action`), making partial handling of only one `ALTER TABLE` form impossible.
+
+> **Verdict: ACCEPTED** (S-PLAN, large, P4). Action carries both an alteration and a statement-level alterTable (plan.ts:391-397), read by alteredBy (diff.ts:808) and by advise.ts:482 alterationActions. The alteration differs only in adding the placeholders' DROP DEFAULT (locks/demand.ts:2802, render/sql.ts:252). Take Neon's second alternative: exclude alterTable from Action.statement and emit every ALTER TABLE as an alteration (about 29 alterationStatement call sites), so one form is drafted, counted and rendered. At `packages/engine/src/deploy/diff/plan.ts:391`.
 
 7. **`readsAdded` and `inPassOrder` (`packages/engine/src/deploy/diff/diff.ts:664–675, 747–757`): $O(N^2 \cdot |\text{AST}|)$ repeated expression-tree traversal inside `dependencyOrder`**
    - **Why it matters:** A cost above its first-principles bound is a bug. `inPassOrder` passes `readsAdded` directly into `dependencyOrder(actions, readsAdded)`. For every ordered pair `(a, b)` of column-adding actions in a `TableAlteration`, `readsAdded` re-walks the entire `Expr` AST of `a.column.generated` via `generationColumns`, allocates a fresh array of column names, and linearly scans it with `.includes(read.name)`.
@@ -236,3 +248,5 @@ Call `deploy-diff.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
      }
      ```
    - **What this deletes / prevents:** Deletes the standalone `readsAdded` helper and eliminates $O(N^2)$ AST traversals and array allocations (reducing the common no-generated-columns case to $O(
+
+> **Verdict: ACCEPTED** (S-PLAN, small, P4). readsAdded (diff.ts:668) walks a generation expression's AST for every pair dependencyOrder compares (diff.ts:738-750), so the cost is quadratic in columns times AST size. Precompute each column's read set once and compare the sets. At `packages/engine/src/deploy/diff/diff.ts:668`.

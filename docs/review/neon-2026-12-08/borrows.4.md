@@ -36,6 +36,8 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
    - **What it deletes & prevents:** Deletes the `g.field`-only special case and makes stale generated-column bindings (in both `kept` and `found`) after guard-column updates impossible to produce.
 
+> **Verdict: ACCEPTED** (S-ISO, small, P1). writtenRow (analysis/isolation/borrows.ts:3737-3741) drops a law column's stored binding only when one of its g.field is assigned, ignoring the fields its guard reads (GeneratedLawColumn, analysis/isolation/facts.ts:99-104, records no guard reads). An update that flips the guard from false to true keeps the stored (NULL) binding in `found`, so the borrow is taken at the wrong key and the row the write lands on is not locked. Add the guard's read fields to the column's dependencies. At `packages/engine/src/analysis/isolation/borrows.ts:3737`.
+
 2. **`packages/engine/src/analysis/isolation/borrows.ts` — `heldCheck` (lines 3809–3816), `UnitPlace`, and `KeyPlace`:**
    - **Defect:** `heldCheck` matches `to.fields` against `from.fields` by array index `i` (`r.fields[at] === from.fields[i]?.field`) instead of by unit key field identity (`f.key`), does not check `from.fields.length === to.fields.length`, vacuously returns `true` when `to.fields` is empty, and uses `r.columns.indexOf(f.field)`, which inspects only the first matching column if two law columns carry the same target field. Meanwhile `KeyPlace.fields` and `UnitPlace.fields` are typed as `ReadonlyArray<UnitField>`, permitting empty places (forcing `isNonEmpty` checks in `referencingPlace` line 3783 and `pinnedSites` line 3804, while `heldCheck` omits it).
    - **Why it matters:** This is a **borrow-checker soundness bug** and violates "make illegal states unrepresentable" / "never re-validate inside":
@@ -72,6 +74,8 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      }
      ```
    - **What it deletes & prevents:** Deletes `from.fields[i]?.field` optional chaining, the `r.columns.indexOf` / `at >= 0` parallel-array indexing, and the repeated `isNonEmpty(...)` re-validations in `referencingPlace` and `pinnedSites`. Makes swapped-key false positives, order-dependent false negatives, length mismatches, empty-place vacuous truths, and missed duplicate carried target columns impossible.
+
+> **Verdict: REJECTED**. UnitPlace and KeyPlace fields are NonEmpty and stated in the key's order (analysis/isolation/borrows.ts:176-181, 397-402), and both sides name the same unit, so a positional match is a match by key field. No mismatch can be built through the constructors. At `packages/engine/src/analysis/isolation/borrows.ts:176`.
 
 3. **`packages/engine/src/analysis/isolation/borrows.ts` — `carriedReference`, `referencingPlace`, and `pinnedSites` (lines 3696–3712, 3767–3807):**
    - **Defect:** Four coupled representation defects across the foreign-key resolution path:
@@ -162,6 +166,8 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      (Where `Reference` itself stores `pairs: NonEmptyReadonlyArray<{ readonly field: string; readonly column: string }>` instead of parallel `fields`/`columns` arrays.)
    - **What it deletes & prevents:** Deletes `pinnedSites`, deletes `referencingPlace`, deletes `carriedReference`'s raw-vs-carried type ambiguity, deletes `r.fields[r.columns.indexOf(...)]` (`-1` sentinel indexing), deletes repeated `at.relations.get(...)` and linear `generated.find(...)` scans, and deletes `KeyPlace | undefined` / 0-or-1-array encodings. Makes raw-vs-carried mixups a compile error, makes composite keys combining FK columns and target guard pins resolve uniformly in one path, and prevents conflicting guard pins from silently picking the first one.
 
+> **Verdict: ADAPTED** (S-ISO, small, P2). referencingPlace (analysis/isolation/borrows.ts:3767-3776) and pinnedSites (3787-3807) each require every key field from one source, so a key whose fields come partly from a carried foreign key and partly from a guard pin gets a false BorrowRefused. Merge them into one per-field resolver (the FK pair, else the pin) and drop the -1 indexOf sentinel; Neon's new types are more than this needs. At `packages/engine/src/analysis/isolation/borrows.ts:3767`.
+
 4. **`packages/engine/src/analysis/isolation/borrows.ts` — `SiteRead` and `writtenRow` (lines 3726–3735, 3761–3764):**
    - **Defect:** `writtenRow` asserts at entry that `site.read` stands by reference identity inside `site.reads` (`const read = site.reads.indexOf(site.read); if (read < 0) defect("a placed read stands in its body's reads")`), doing an O(n) linear scan even on `w.op === "insert"` where `read` is unused. Then on exit it returns `{ read: { ...site.read, group: isNonEmpty(bound) ? { bound } : undefined }, reads: site.reads }` — a freshly allocated `read` object that is **not** in `site.reads`, so `result.reads.indexOf(result.read) === -1`.
    - **Why it matters:** `writtenRow` returns a `SiteRead` that **violates its own precondition**, so passing its return value back to `writtenRow` or any other consumer asserting `SiteRead`'s invariant crashes with an internal compiler error (`defect`). Violates SKILL.md rules 1 and 2: two distinct concepts (a read placed at a known index in `reads` vs. synthetic row bindings whose `stored` references point back into `reads`) are collapsed into one type, forcing a runtime `indexOf` recovery + `defect` guard.
@@ -178,6 +184,8 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
      Every `PlacedRead` is directly assignable to `SiteBindings` with zero copying, while `writtenRow` returns `SiteBindings`, never `PlacedRead`. Inside `writtenRow`, use `site.index` directly in O(1).
    - **What it deletes & prevents:** Deletes `site.reads.indexOf(site.read)` and the `if (read < 0) defect("a placed read stands in its body's reads")` check entirely. Makes passing a synthetic written row where a placed body read is required a compile error, and eliminates the O(n) scan on every `writtenRow` call.
+
+> **Verdict: ADAPTED** (S-ISO, small, P4). The synthetic read never re-enters writtenRow (its callers at analysis/isolation/borrows.ts:2717 and 2797 pass it to writtenKey), yet its index is recovered by indexOf with a defect at 3732. Carry the read's index from siteOf (1367) and delete the lookup and the defect. At `packages/engine/src/analysis/isolation/borrows.ts:3732`.
 
 5. **`packages/engine/src/analysis/isolation/borrows.ts` — `writtenRow` (lines 3726–3765) and `WriteFact` / `Made`:**
    - **Defect:** Two bugs/defects in `writtenRow`'s inputs and `found` construction:
@@ -272,6 +280,8 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
    - **What it deletes & prevents:** Deletes the `makes: Made` flag beside `w: WriteFact`, dummy empty `sets` on `delete`, quadratic `kept.some(...)`, `generated` scanning on `removed`, and requiring a `PlacedRead` on `inserted`. Makes `(insert, absent)`, `(delete, present)`, and duplicate `stored` bindings on repeated FK columns impossible.
 
+> **Verdict: ADAPTED** (S-ISO, small, P4). A repeated referencing column yields duplicate bindings in `found` (analysis/isolation/borrows.ts:3744-3750), but they are equal, binding one field the same way, so harmless. The (op, makes) product is real but small: derive the row effect from the write itself (a delete carries no sets) instead of passing `makes` beside it, which removes the illegal pairs without Neon's three new types. At `packages/engine/src/analysis/isolation/borrows.ts:3744`.
+
 6. **`packages/engine/src/analysis/isolation/borrows.ts` — `installationOrder` and `judgeLocks` (lines 3818–3888):**
    - **Defect:**
      1. **Duplicate entries bug in `LockOrder` (lines 3874–3885):** `placed` holds only the lock names returned by `lockOrder(...)`. The tail `[...declared, ...derived.map(...)].filter((lock) => !placed.has(lockName(lock)))` never deduplicates within the tail or updates `placed`, while `derived` is an un-deduplicated `ReadonlyArray<string>` (unlike `judgeLocks`, which deduplicates `upkeeps` with `new Set`). Any repeated relation in `derived` (or repeated `series` statement) silently appends duplicate `BorrowLock` entries into `LockOrder`. Also `.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))` recomputes `lockName` O(n log n) times.
@@ -324,3 +334,5 @@ Call `borrows.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      }
      ```
    - **What it deletes & prevents:** Deletes `judgeLocks` as a separate nested-model extractor, deletes the duplicated 4-level inline `model` types and `ReadonlyMap<string, unknown>`, deletes `OwnedStatement` scanning from `analysis/isolation/borrows.ts`, deletes the uncoupled `derived: ReadonlyArray<string>` parameter, eliminates O(n log n) `lockName` recomputation during sorting, and makes duplicate lock entries in `LockOrder` structurally impossible.
+
+> **Verdict: REJECTED**. derivedUnitRelations (program/isolation/input.ts:157-166) is built from the primaryKeys map's keys, units come from a Map, and each relation has one series, so no duplicate can arise. The slice-type remark is not a defect. At `packages/engine/src/program/isolation/input.ts:157`.

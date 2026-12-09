@@ -20,3 +20,5 @@ Call `tc-runner1.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a c
      export type Helper = Readonly<{ pid: string; started: BootMillis }>
 
      type ProcStat = Readonly<{
+
+> **Verdict: ACCEPTED** (TOOLCHAIN, large, P3). work.ts: fieldsOf (:76, clock ticks) and statOf (:85, ms) share one untyped field-reader shape, and startedMillis (:629) returns 0 when the stat is gone, so helpersSince (:274) can record a raced exit as started 0, which helpersLive (:300) then treats as live forever (0 === 0), and keptBackends/keptHelpers pass started 0 into keptServed (:500). Each process's stat is re-read 3-4 times per reading (descendantsOf :215, startedMillis, effortOfProcess :391, ranMillis :136). Parse stat once into a typed record carried through the walk, with a gone process as its own arm. At `vendor/toolchain/packages/testing/src/runner/work.ts:629`.

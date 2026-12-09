@@ -57,6 +57,8 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
    - **What it deletes & prevents:** Deletes the four duplicated fields on `ClosedImport`, caller-rooted `loc` on `ParamUse`, and reference-identity `Set<ParamUse>`. Makes cross-query `SourceLoc` contamination, cross-query mutation of cached literal maps, and forgetting to sync `NodeFacts` with `ClosedImport` unrepresentable.
 
+> **Verdict: ADAPTED** (S-LOWER, small, P4). No loc leaks: use locs are the imported description's own (stage s.loc, check/checker.ts:1561; ParamUse built at check/checker.ts:1299-1314), never the reader's label, and the literal maps are fresh per import (check/checker.ts:6023, 6325, installed by setLiterals at 4020) and never mutated in place. Duplicate ParamUse entries are harmless because recordedUse is idempotent. Keep only the type tightening: ReadonlyMap for ClosedImport.literals (check/checker.ts:1183) and embedding NodeFacts instead of restating its fields (check/checker.ts:1194). At `packages/engine/src/check/checker.ts:1183`.
+
 2. **Missed `isInstantType` check on second endpoint and unsound asymmetric range typing in `rangeFromEnds` (`packages/engine/src/check/checker.ts`: `rangeFromEnds`)**
    - **Why it matters:**
      - *Bug (missed refusal):* `rangeFromEnds` refuses `isInstantType(first.nominal)` but never checks `isInstantType(last.nominal)`. Because `rangeType` accepts `int4`, `int8`, `date`, and domains over them (which is why `isInstantType(first.nominal)` must be checked even when `ranged.ok` holds), `r.range(baseValue, instantValue)` satisfies `ranged.ok`, `!isInstantType(first.nominal)`, and `compatible(last.nominal, first.nominal)`, silently admitting an instant as the upper endpoint.
@@ -98,6 +100,8 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      }
      ```
    - **What it deletes & prevents:** Deletes the asymmetric `first.nominal`-only check. Makes instant smuggling in `args[1]` and unsound domain narrowing of range bounds impossible.
+
+> **Verdict: REJECTED**. compatible is nominal (scalar/compute/types.ts:206), so an instant last endpoint (an instant is a domain, ir/instant.ts:56) is never compatible with a non-instant first one, and the first-endpoint check (check/checker.ts:1033) covers both. The asymmetric example (PositiveInt4 against int4) is refused as incompatible too, so no unsound range type is reachable. At `packages/engine/src/check/checker.ts:1033`.
 
 3. **Unescaped delimiter collisions and unbranded closed/correlated key conflation in `importedKey`, `boundPart`, and `ImportKey` (`packages/engine/src/check/checker.ts`: `boundPart`, `importedKey`, `ImportKey`, `ImportJournal`, `ClosedImport`)**
    - **Why it matters:**
@@ -150,6 +154,8 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      (Using the repository's `Brand.nominal` helper rather than a cast.)
    - **What it deletes & prevents:** Deletes the hand-rolled unescaped string grammar (`q`, `p:`, `l:`, `c:`, `r(...)`, `=`, `" "`) and the `closed: boolean` flag on `ImportKey`. Makes delimiter collisions in import keys and storing a DAG-local correlated import in the session-wide `ClosedImport` cache impossible.
 
+> **Verdict: ACCEPTED** (S-LOWER, small, P3). Parameter names are any nonempty storable string (schema/protocol.ts:105 requireName), so importedKey and boundPart joining with ' ', '=' and 'p:' (check/checker.ts:271-313) can give two different bind maps of one query the same key and reuse the wrong closed-import node, which reads wrong rows. Build the key with canonicalTextOf over a structured term (or nested Maps) so it is injective; branding closed against correlated keys is optional. At `packages/engine/src/check/checker.ts:271`.
+
 4. **Duplicate reading vocabularies (`QueryRead` vs `RootRole`) admit impossible pairs and split the `ClosedImport` cache between `"rows"` and `"page"` (`packages/engine/src/check/checker.ts`: `QueryRead`, `CheckOptions`, `RootRole`, `closedReading`)**
    - **Why it matters:**
      - *Illegal state representable & duplicate vocabulary (SKILL.md #1, #5):* `QueryRead` (`"rows" | "page" | "readBack" | "membership" | "region"`) repeats five of `RootRole`'s seven arms, while `"member"` and `"relation"` pass `options.read: "rows"` alongside a separate `RootRole`. Nothing prevents mismatched combinations such as `options.read: "readBack"` with `origin.role: { kind: "page" }`.
@@ -187,6 +193,8 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
    - **What it deletes & prevents:** Deletes `QueryRead` and any second `RootRole` parameter passed beside `CheckOptions`. Makes `options.read`/`origin.role` disagreement unrepresentable and eliminates redundant re-checking of closed imports across `"rows"` and `"page"` queries.
 
+> **Verdict: ACCEPTED** (S-LOWER, large, P3). QueryRead (check/checker.ts:238) restates RootRole (check/checker.ts:453) and root() takes the role separately (check/checker.ts:1499), so impossible pairs are representable. closedReading keys the import cache by options.read (check/checker.ts:317), so 'rows' and 'page' readings check one closed import twice though only readBack and region matter inside an import (delta check, check/checker.ts:2384). Collapse to one vocabulary and key the cache only by what an import reads. At `packages/engine/src/check/checker.ts:238`.
+
 5. **Column-name collision bug in `producedColumn` and duplicated fresh-column naming (`packages/engine/src/check/checker.ts`: `producedColumn`, `aggregateColumns`)**
    - **Why it matters:**
      - *Bug (duplicate column in heading):* `aggregateColumns` loops until `!taken.has(column)`, but `producedColumn` does only `keyColumns.includes(name) ? `__produced_${name}` : name` without testing whether `__produced_${name}` is already in `keyColumns`. If `keyColumns` contains both `span` and `__produced_span` (e.g., from a parent correlation or prior stage), `producedColumn` emits a colliding heading column name.
@@ -222,6 +230,8 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
      (Or route both through `freshColumnName` if its suffixing matches golden outputs.)
    - **What it deletes & prevents:** Deletes the one-shot `includes` check in `producedColumn` and duplicate collision loops. Makes duplicate heading column names from range producers impossible.
+
+> **Verdict: ADAPTED** (S-LOWER, small, P4). producedColumn (check/checker.ts:840) takes a one-shot __produced_ name while aggregateColumns (check/checker.ts:824) loops for a fresh one; route both through the one fresh-name loop. A collision needs a key column literally named __produced_<x>, so this is consistency, not a live bug. At `packages/engine/src/check/checker.ts:840`.
 
 6. **`boundConstant` fails to enforce a bound constant's stated refinement at wider use types and re-parses on every use (`packages/engine/src/check/checker.ts`: `ScalarBinding`, `boundConstant`)**
    - **Why it matters:**
@@ -270,12 +280,16 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
      ```
    - **What it deletes & prevents:** Deletes deferred/skipped validation of `stated.type` and redundant re-parsing at wider or identical use sites. Makes accepting an invalid typed literal in a `bind` map impossible.
 
+> **Verdict: REJECTED**. compatible is nominal, so the PositiveInt4 and Email examples are refused at boundConstant (check/checker.ts:428), and the literal is parsed at its use type (check/checker.ts:435). The residual case, a stated type differing only by a refinement, still leaves a value valid at its use type, so nothing unsound reaches a query, and the per-use parse is cheap. At `packages/engine/src/check/checker.ts:428`.
+
 7. **Module-global untyped `WeakMap<object, Map<...>>` cache (`deltaKeysOf` / `deltaKeys`) with order-dependent ignored thunk (`packages/engine/src/check/checker.ts`: `deltaKeysOf`, `deltaKeys`)**
    - **Why it matters:**
      - *Weak types & misplaced ownership (SKILL.md #2, #5):* `deltaKeys` accepts `info: object` (erasing the relation type completely), stores results in a module-global mutable `WeakMap<object, Map<"declared" | "none", ReadonlyArray<DeclaredKey>>>`, allocates a dynamic `Map` per relation for a static 2-case pair, and takes a `keys: () => ReadonlyArray<DeclaredKey>` thunk that is silently ignored on every call after the first—even for `"none"`, which is always empty. Its own doc comment calls the result "the schema's own object", and it was spliced right between `boundConstant`'s doc comment and `boundConstant`.
    - **Concrete change:**
      Compute and freeze `{ readonly declared: ReadonlyArray<DeclaredKey>; readonly none: readonly [] }` once per relation inside `SchemaReading` (preserving distinct per-relation frozen array identity for `logical/props.ts leafProps`), exposed via a typed accessor on the relation descriptor (or `SchemaReading.deltaKeys(relation, reading)`), and delete `deltaKeysOf` and `deltaKeys` from `checker.ts`.
    - **What it deletes & prevents:** Deletes module-global mutable state (`deltaKeysOf`), the `info: object` erasure, the dynamic 2-entry `Map`, and the order-dependent `keys` thunk. Makes passing a non-relation object or silently dropping a conflicting key computation impossible.
+
+> **Verdict: ACCEPTED** (S-MODEL, small, P4). deltaKeysOf keeps a module-level WeakMap cache of a derived fact (check/checker.ts:395-420), which CONTRIBUTING.md:432-438 forbids: a cache of a derived fact is never module state. Compute the delta keys once where the relation info is built and hold them on it; also move the misplaced boundConstant JSDoc (check/checker.ts:391-394). At `packages/engine/src/check/checker.ts:395`.
 
 8. **Duplicate types and helpers: `LiteralTyping` vs `Typing`, `groupColumnType` vs `agreedType` vs `commonColumnsOf`, and vestigial `Binding` wrapper on `Slot` (`packages/engine/src/check/checker.ts`: `LiteralTyping`, `groupColumnType`, `agreedType`, `commonColumnsOf`, `Binding`, `Outer`, `Slot`, `ScalarBinding`)**
    - **Why it matters:**
@@ -309,3 +323,5 @@ Call `checker.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clea
        type HiddenSlot = TypedSlot<"hidden">
        ```
    - **What it deletes & prevents:** Deletes `LiteralTyping`, `Binding`, the duplicated `sameTypes`/`compatibleTypes`/`refinement.common` branches, the `widen: undefined` sentinel, and any `slotType(slot)` switch. Makes drift between parallel literal-typing and common-type computations impossible.
+
+> **Verdict: ACCEPTED** (S-LOWER, small, P4). LiteralTyping (check/checker.ts:648) is Typing again, groupColumnType (check/checker.ts:942) repeats agreedType (check/checker.ts:962), commonColumnsOf (check/checker.ts:986) only adds widen: undefined, and the Binding wrapper (check/checker.ts:561) carries nothing of its own. One implementation per concept: delete the duplicates. At `packages/engine/src/check/checker.ts:648`.

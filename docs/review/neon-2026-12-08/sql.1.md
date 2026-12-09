@@ -31,6 +31,8 @@ Call `sql.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      - Short-circuit `distinctAmong` and `distinctConjuncts` on `length <= 1` (`if (among.length <= 1) return among`), and in `withAmong` skip `distinctAmong` when `c.among.length === 0 && among.length === 1`.
    - **Deletes & bugs prevented:** Deletes `fromSourceKinds`, `declaredAlias`, Pass 1's discarded `JSON.stringify`, Pass 2's `{ ...v }` cloning, and the `bigint` string-replacer hack. Makes outer-alias capture in `distinctAmong`, JS property-order divergence in `exprText`, and missed AST variants at compile time impossible.
 
+> **Verdict: ADAPTED** (S-LOWER, small, P4). Neon's alias-capture bug does not exist: aliases are minted unique per statement (sql/build.ts:940-946 states it), and a key-order difference in the JSON text only loses a dedupe, conservatively (sql/bind.ts:3114, 3250, 4754). The real defect is representational: the key is JSON.stringify of an AST with `declaredAlias(unknown)` duck typing (build.ts:911-972). Replace it with a typed, exhaustive structural key over the AST variants. At `packages/engine/src/sql/build.ts:911`.
+
 2. **`readsSet`, `fromReadsSets`, `keyedRead`, `keyedSet`, `DefinedCte`, `cteRead` (`packages/engine/src/sql/build.ts`)**
    - **Why it matters:** **Compiler soundness bug** plus boolean-flag proof erasure and runtime re-validation:
      1. `readsSet` is `source.kind !== "derived" || isSetQuery(source.query)`, claiming every `FromSource` except `derived` produces a set. Twenty lines later, `DefinedCte` explicitly declares `readonly set: boolean` because a CTE's rows may repeat (`set: false`). Reading a non-set CTE (or duplicate-bearing `values` / `function` source) through `keyedRead` or `keyedSet` silently stamps `rows: "keyed"` (a set proof) onto a multiset core.
@@ -67,7 +69,11 @@ Call `sql.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
      And replace `readsSet` with an exhaustive `switch (source.kind)` returning `source is SetFromSource` (only needed for `keyedRead` over arbitrary `FromItem`s).
    - **Deletes & bugs prevented:** Deletes the runtime `defect(...)` and `what: string` parameter from `keyedSet`, deletes the boolean `DefinedCte.set` flag, and deletes downstream `setQueryOf` calls after reading a set CTE. Makes stamping `rows: "keyed"` on a multiset CTE/source or forgetting a new `FromSource` kind in `readsSet` a compile error.
 
+> **Verdict: ACCEPTED** (S-LOWER, large, P2). readsSet (sql/build.ts:1221) answers set for cte, function, arrays and values sources, but a CteBody is an OperandSelect (sql/ast.ts:1389) that may hold duplicates, and keyedRead over cteRefAs(held) (lower/shapes/region/index.ts:1378, 1437) can then stamp `keyed` on a multiset, a wrong-answer risk wherever set-ness licenses a rewrite. Make it an exhaustive switch and have a CTE source carry its set-ness from where the CTE is built, as Neon proposes. At `packages/engine/src/sql/build.ts:1221`.
+
 3. **`amongCondition` and `Among` (`packages/engine/src/sql/build.ts`, `sql/ast.ts`)**
    - **Why it matters:** Violates "make illegal states unrepresentable" and "parse, don't validate" and hides a real semantic bug:
      1. Because `Among` stores an unconstrained `OperandSelect` in `rows` alongside a separate `columns` array, `amongCondition` performs **10 runtime `defect(...)` checks** (`body.kind !== "core"`, `groupBy`, `having`, `among`, `targets.length !== among.columns.length`, `with`, `orderBy`, `limit`, `offset`, plus a redundant `key === undefined` check inside `mapNonEmpty`).
      2. **Silent bug:** `amongCondition` never checks `body.distinct` and discards it when building
+
+> **Verdict: ADAPTED** (S-LOWER, small, P4). The finding is cut off in the file, but the code it names is real: amongCondition (sql/build.ts:1021-1060) checks the rows query's shape at runtime with defects. DISTINCT does not matter under EXISTS (only DISTINCT ON would, and nothing builds it). Type Among.rows as a dedicated from/where/per-column-targets shape so the checks disappear. At `packages/engine/src/sql/build.ts:1021`.
