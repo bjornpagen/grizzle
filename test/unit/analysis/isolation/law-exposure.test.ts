@@ -295,7 +295,7 @@ const installationOf = (c: Case) => {
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
 const input = (slot: string, field: string): ReadBinding =>
-	inputField(ParamId(slot), { kind: "parameter" }, field)
+	inputField({ kind: "parameter", param: ParamId(slot) }, field)
 
 const read = (
 	relation: string,

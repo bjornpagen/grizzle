@@ -64,7 +64,7 @@ const bindingOf = (by: By): ReadBinding => {
 		case "a parameter":
 			return { kind: "param", name: "package" }
 		case "an input's field":
-			return inputField(ParamId("slot"), { kind: "parameter" }, "package")
+			return inputField({ kind: "parameter", param: ParamId("slot") }, "package")
 		case "a proposed row's column":
 			return { kind: "proposed", column: "__package_sel" }
 		case "an own column":

@@ -2202,19 +2202,22 @@ const foundedGroups = (member: MemberFacts, p: PlacedRead, at: BorrowInstallatio
 	})
 }
 
-/** Whether a binding is a field of rows the call states (InputRows `relation`) of one of `at`'s relations, its field
- * there, a union's every arm so. */
+/** Whether a binding is a field of rows the call states (InputKey `member` or `filled`) of one of `at`'s relations, its
+ * field there, a union's every arm so. */
 const statedAt = (
 	by: FieldBinding["by"],
 	at: ReadonlyArray<{ readonly relation: string; readonly field: string }>
 ): boolean => {
 	switch (by.kind) {
 		case "input": {
-			const { rows, field } = by
-			return (
-				rows.kind === "relation" &&
-				at.some((a) => a.relation === rows.relation && a.field === field)
-			)
+			const { input, field } = by
+			switch (input.kind) {
+				case "parameter":
+					return false
+				case "member":
+				case "filled":
+					return at.some((a) => a.relation === input.relation && a.field === field)
+			}
 		}
 		case "union":
 			return by.arms.every((arm) => statedAt(arm, at))

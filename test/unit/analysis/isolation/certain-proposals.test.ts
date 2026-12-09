@@ -391,7 +391,7 @@ const slotsOf =
 	(source: Source) =>
 	(_statement: number, n: number): SlotFill =>
 		n === 2 && source === "an input's rows"
-			? inputField(ParamId("rows"), { kind: "parameter" }, "x")
+			? inputField({ kind: "parameter", param: ParamId("rows") }, "x")
 			: { kind: "param", name: `p${n}` }
 
 /** Whether the model says `source`'s insert proposes its key for certain: one row of the call's values. */

@@ -6,7 +6,7 @@
  * analysis/isolation/facts.ts's.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ParamId } from "#compiler/core/ids.ts"
+import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 
 /** How a read reaches its statement (analysis/isolation/facts.ts ReadFact `mode`). */
@@ -57,21 +57,33 @@ export type BorrowMode = "shared" | "exclusive"
 export type BorrowAt = "flight" | "judge"
 
 /**
- * Whose rows an input of the call is (KeySource `input`): a declared relation parameter's (`parameter`), or the rows the
- * call states of the stored relation `relation` (`relation`), a member slot's or a stratum's filled rows
- * (ir/products.ts filledRowsParam), each a row of `relation` itself, its fields that relation's.
+ * An input of the call whose rows a key reads (KeySource `input`), as itself: a declared relation parameter, by its
+ * declared id (`parameter`); a member slot, by its reserved slot id (ir/slots.ts reservedSlot), the rows the call
+ * states of the stored relation `relation` (`member`); or a stratum's host-filled rows of the stored relation
+ * `relation` (ir/products.ts FilledRows), the walk's nested rows or a fresh fill's members (`filled`), its stratum by its
+ * position and a family by its key, the IR's own values (ir/stratum.ts StratumAt, ir/law.ts FamilyKey) read here as
+ * the number and the text they are, core reading no type of the IR. A member's and a filled input's rows are rows of
+ * `relation` itself, their fields that relation's; a parameter's are no stored relation's. Its identity is
+ * ir/products.ts inputId, read one way, never decoded.
  */
-export type InputRows =
-	| { readonly kind: "parameter" }
-	| { readonly kind: "relation"; readonly relation: string }
+export type InputKey =
+	| { readonly kind: "parameter"; readonly param: ParamId }
+	| { readonly kind: "member"; readonly slot: ParamId; readonly relation: string }
+	| {
+			readonly kind: "filled"
+			readonly stratum: number
+			readonly relation: StoredRelationName
+			readonly rows:
+				| { readonly kind: "walked" }
+				| { readonly kind: "fresh"; readonly family: string }
+	  }
 
 /**
  * One field of a unit key as a call holds it before its first snapshot, by a binding alone: a declared scalar
  * parameter, by its name; a field of a context the session's claims hold, by the context's name and the field's; a
- * field of the call's own rows (`input`), a relation parameter's or a member slot's, by its ParamId (a relation
- * parameter's its name, a member slot's its reserved slot id, ir/slots.ts reservedSlot, one space, inReservedSpace
- * telling them apart), whose rows they are (InputRows), and a field of its heading by name, one key per distinct value
- * among its rows; or a constant the
+ * field of the call's own rows (`input`), a relation parameter's, a member slot's or a stratum's filled rows, by the
+ * input itself (InputKey), and a field of its heading by name, one key per distinct value among its rows; or a constant
+ * the
  * statement spells, by its typed value and its type as core holds them (core/literal.ts), one value, `spelled` its text
  * as the statement prints it, which the borrow statement prints again (write/borrow/plan.ts).
  */
@@ -80,8 +92,7 @@ export type KeySource =
 	| { readonly kind: "context"; readonly context: string; readonly field: string }
 	| {
 			readonly kind: "input"
-			readonly parameter: ParamId
-			readonly rows: InputRows
+			readonly input: InputKey
 			readonly field: string
 	  }
 	| {
@@ -94,11 +105,10 @@ export type KeySource =
 /** A field of the call's own rows (KeySource `input`). */
 export type InputField = Extract<KeySource, { readonly kind: "input" }>
 
-/** The field `field` of the rows `rows` of the call's input `parameter` (InputField): the one spelling of the variant. */
-export const inputField = (parameter: ParamId, rows: InputRows, field: string): InputField => ({
+/** The field `field` of the call's input `input` (InputField): the one spelling of the variant. */
+export const inputField = (input: InputKey, field: string): InputField => ({
 	kind: "input",
-	parameter,
-	rows,
+	input,
 	field
 })
 

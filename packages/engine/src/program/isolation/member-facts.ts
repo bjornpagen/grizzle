@@ -16,12 +16,10 @@ import {
 import type { GeneratedLawColumn, MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { roleWriteRows } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import { inputField, type InputRows } from "#compiler/core/certificate.ts"
+import { inputField, type InputKey } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { ParamId } from "#compiler/core/ids.ts"
 import { headNameOf, headsOf } from "#compiler/ir/instant.ts"
-import { filledRowsParam } from "#compiler/ir/products.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import type {
 	ArrayPart,
@@ -99,7 +97,7 @@ const declaredFill = (value: DeclaredValue): SlotFill => {
 		case "scalar":
 			return { kind: "param", name: value.param }
 		case "relation":
-			return inputFill(value.param, { kind: "parameter" }, value.columns, value.part)
+			return inputFill({ kind: "parameter", param: value.param }, value.columns, value.part)
 	}
 }
 
@@ -120,8 +118,7 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 			return declaredFill(slot.admits)
 		case "member":
 			return inputFill(
-				slot.slot,
-				{ kind: "relation", relation: slot.relation },
+				{ kind: "member", slot: slot.slot, relation: slot.relation },
 				slot.columns,
 				slot.part
 			)
@@ -136,7 +133,7 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 
 /**
  * The fill of one array of a stratum's host-filled rows (ir/products.ts FilledRows), the walk's nested rows or a fresh
- * fill's members: that column of the rows as an input of the call's (ir/products.ts filledRowsParam), one value per row,
+ * fill's members: that column of the rows as an input of the call's (core/certificate.ts InputKey `filled`), one value per row,
  * which a borrow keys by its arrays as a relation parameter's; none for their count.
  */
 const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
@@ -148,16 +145,14 @@ const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
 		defect("a nested rows' array of a column their layout holds")
 	}
 	return inputField(
-		filledRowsParam(slot.stratum, slot.relation, slot.rows),
-		{ kind: "relation", relation: slot.relation },
+		{ kind: "filled", stratum: slot.stratum, relation: slot.relation, rows: slot.rows },
 		column.name
 	)
 }
 
 /** The fill of one array of a relation input: its column's field, or, for its count, none. */
 const inputFill = (
-	parameter: ParamId,
-	rows: InputRows,
+	input: InputKey,
 	columns: ReadonlyArray<RelationColumn>,
 	part: ArrayPart
 ): SlotFill => {
@@ -168,7 +163,7 @@ const inputFill = (
 	if (column === undefined) {
 		defect("an input's array of a column its input holds")
 	}
-	return inputField(parameter, rows, column.name)
+	return inputField(input, column.name)
 }
 
 /**

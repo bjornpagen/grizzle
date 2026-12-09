@@ -330,7 +330,7 @@ export interface MemberParamSlot extends ValuePlaceholder {
  * One placeholder of a stratum's host-filled rows of `relation` (ir/products.ts FilledRows), one array of the rows over
  * `columns`, their layout's columns, key first: the walk's nested rows' sent layout (nesting.ts sentLayout), or a fresh
  * fill's members' fresh layout (write/program/decide.ts freshLayoutOf). Its rows are an input of the call's
- * (ir/products.ts filledRowsParam), whose every column binds a read one value per row.
+ * (core/certificate.ts InputKey `filled`), whose every column binds a read one value per row.
  */
 export interface NestedRowsParamSlot extends ValuePlaceholder {
 	readonly kind: "nestedRows"

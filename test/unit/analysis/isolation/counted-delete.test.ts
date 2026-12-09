@@ -24,6 +24,7 @@ import { draftSchema } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { inputId } from "#compiler/ir/products.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, int4, natural } from "#compiler/public/fields.ts"
@@ -123,7 +124,7 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 									key,
 									(f) =>
 										f.source.kind === "input" &&
-										f.source.parameter === deleted &&
+										inputId(f.source.input) === deleted &&
 										f.source.field === "grp"
 								)
 							)

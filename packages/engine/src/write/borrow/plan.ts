@@ -58,6 +58,7 @@ import { refuseWith } from "#compiler/core/canonical.ts"
 import {
 	type Borrow,
 	type GeneratedKey,
+	type InputKey,
 	type KeyField,
 	type KeySite,
 	type KeyValue,
@@ -67,12 +68,12 @@ import {
 	siteTuples
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
-import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
+import { type FilledRows, inputId, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -120,22 +121,6 @@ export interface UnitKeyField {
 	readonly type: ScalarType
 }
 
-/**
- * A relation input a key reads: a member slot, with the relation an encoding refusal names; a relation parameter; or a
- * stratum's host-filled rows of a relation (ir/products.ts FilledRows, filledRowsParam), the walk's nested rows or a
- * fresh fill's members, in the layout the call sends them in; each by its heading.
- */
-export type KeyInput =
-	| { readonly kind: "slot"; readonly relation: string; readonly heading: Heading }
-	| { readonly kind: "relation"; readonly heading: Heading }
-	| {
-			readonly kind: "rows"
-			readonly stratum: StratumAt
-			readonly relation: StoredRelationName
-			readonly rows: FilledRows
-			readonly heading: Heading
-	  }
-
 /** What the lock plan reads of a write's compile to lower its keys' sources. */
 export interface KeyBindings {
 	/** A unit's key fields, in its key's order. */
@@ -145,9 +130,13 @@ export interface KeyBindings {
 	readonly rowsKey: (relation: string) => NonEmptyReadonlyArray<UnitKeyField>
 	/** A declared scalar parameter, by its name: a call's, or one its served member binds to the database's clock. */
 	readonly param: (name: string) => ScalarParamDecl
-	/** A relation input, by its ParamId: a member slot's (ir/slots.ts reservedSlot), a relation parameter's, or a
-	 * stratum's host-filled rows' (ir/products.ts filledRowsParam). */
-	readonly input: (parameter: ParamId) => KeyInput
+	/** The heading of a member slot or a relation parameter a key reads (core/certificate.ts InputKey). */
+	readonly input: (input: Exclude<InputKey, FilledInput>) => Heading
+	/**
+	 * A stratum's host-filled rows a key reads (core/certificate.ts InputKey `filled`), the walk's nested rows or a fresh
+	 * fill's members, in the IR's own terms (FilledAt).
+	 */
+	readonly filled: (input: FilledInput) => FilledAt
 	/** A context the session's claims hold, by its name: its heading, every field it declares. */
 	readonly context: (context: string) => NonEmptyReadonlyArray<HeadingColumn>
 	/** Where a lookup of `relation` reads it (LookupSource). */
@@ -232,6 +221,19 @@ type LookupOf = (site: LookupSite, key: () => NonEmptyReadonlyArray<Expr>) => Lo
  * statements that write them. A relation parameter's arrays are normalized over the heading its placeholders declare,
  * and nested rows' parts index the layout the call sends them in, so each declares its whole heading.
  */
+/** A stratum's filled rows as a key's input (core/certificate.ts InputKey `filled`). */
+export type FilledInput = Extract<InputKey, { readonly kind: "filled" }>
+
+/**
+ * A filled input in the IR's own terms (KeyBindings `filled`): its stratum (ir/stratum.ts StratumAt), its rows
+ * (ir/products.ts FilledRows) and the heading of the layout the call sends them in.
+ */
+export interface FilledAt {
+	readonly stratum: StratumAt
+	readonly rows: FilledRows
+	readonly heading: Heading
+}
+
 const keyReader = (
 	w: WriteContext,
 	bindings: KeyBindings,
@@ -240,10 +242,11 @@ const keyReader = (
 ) => {
 	const cx = w.cx
 	const slots = new Map<ParamId, NonEmptyReadonlyArray<ArraySlot>>()
-	const inputSlots = (parameter: ParamId): NonEmptyReadonlyArray<ArraySlot> =>
-		slots.getOrInsertComputed(parameter, () => {
-			const input = bindings.input(parameter)
-			const heading = input.heading
+	const inputSlots = (input: InputKey): NonEmptyReadonlyArray<ArraySlot> => {
+		const parameter = inputId(input)
+		return slots.getOrInsertComputed(parameter, () => {
+			const heading =
+				input.kind === "filled" ? bindings.filled(input).heading : bindings.input(input)
 			const origin = { kind: "param", param: parameter } as const
 			const columns = (): ReadonlyArray<RelationColumn> =>
 				relationColumns(
@@ -253,13 +256,13 @@ const keyReader = (
 					unchecked
 				)
 			switch (input.kind) {
-				case "slot": {
+				case "member": {
 					const fields = defined(
 						keyFields.get(parameter),
 						`the fields the borrow statement reads of ${parameter}`
 					)
 					return cx.member(
-						parameter,
+						input.slot,
 						input.relation,
 						() =>
 							relationColumns(
@@ -271,18 +274,15 @@ const keyReader = (
 						"the borrow statement"
 					)
 				}
-				case "relation":
-					return cx.params.relation(parameter, columns)
-				case "rows":
-					return cx.nestedRows(
-						input.stratum,
-						input.relation,
-						input.rows,
-						columns,
-						"the borrow statement"
-					)
+				case "parameter":
+					return cx.params.relation(input.param, columns)
+				case "filled": {
+					const at = bindings.filled(input)
+					return cx.nestedRows(at.stratum, input.relation, at.rows, columns, "the borrow statement")
+				}
 			}
 		})
+	}
 	const reader = (): ArmReader => {
 		const from: Array<FromItem> = []
 		const where: Array<Expr> = []
@@ -353,9 +353,9 @@ const keyReader = (
 					return fieldOf(read, source.field)
 				}
 				case "input": {
-					const read = inputs.getOrInsertComputed(source.parameter, () => {
-						const at = inputSlots(source.parameter)
-						const alias = cx.relationAlias({ kind: "param", param: source.parameter })
+					const read = inputs.getOrInsertComputed(inputId(source.input), () => {
+						const at = inputSlots(source.input)
+						const alias = cx.relationAlias({ kind: "param", param: inputId(source.input) })
 						from.push(arrays(arraysSource(at), alias))
 						return {
 							alias,
@@ -588,7 +588,7 @@ export const borrowStatements = (
 }
 
 /**
- * The fields the keys of `sites` read of each relation input, by its ParamId: every input source of every key field of
+ * The fields the keys of `sites` read of each relation input, by its id (ir/products.ts inputId): every input source of every key field of
  * each, a found key's site's own in turn.
  */
 const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, ReadonlySet<string>> => {
@@ -597,7 +597,7 @@ const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, Readon
 		for (const { source } of keys.flat()) {
 			switch (source.kind) {
 				case "input":
-					read.getOrInsertComputed(source.parameter, () => new Set()).add(source.field)
+					read.getOrInsertComputed(inputId(source.input), () => new Set()).add(source.field)
 					break
 				case "found":
 					visit(source.site.keys)
@@ -615,7 +615,7 @@ const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, Readon
 	const visitGenerated = (key: GeneratedKey): void => {
 		for (const { value } of key.inputs) {
 			if (value.kind === "input") {
-				read.getOrInsertComputed(value.parameter, () => new Set()).add(value.field)
+				read.getOrInsertComputed(inputId(value.input), () => new Set()).add(value.field)
 			} else if (value.kind === "generated") {
 				visitGenerated(value)
 			}

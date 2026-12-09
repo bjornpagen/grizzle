@@ -38,8 +38,6 @@ import {
 	type ClockParamDecl,
 	callerParams,
 	clockedParams,
-	type FilledRows,
-	filledRowsParam,
 	type ProgramArtifacts,
 	type StatementSpec,
 	walkedRows
@@ -144,9 +142,10 @@ import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
 import {
 	borrowStatements,
+	type FilledAt,
+	type FilledInput,
 	type FlightBorrows,
 	type KeyBindings,
-	type KeyInput,
 	lockRanks
 } from "#compiler/write/borrow/plan.ts"
 import { type AddedRows, unitSql } from "#compiler/write/delete/unit.ts"
@@ -1287,44 +1286,48 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
 }
 
 /**
- * The host-filled rows an input's id names (ir/products.ts filledRowsParam), as the lock plan reads their arrays
- * (KeyInput `rows`): a stratum's nested rows of a relation, in the sent layout of the one nesting that lays it out
- * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), or a counted family's fresh members, in its fresh
- * layout (decide.ts freshLayoutOf), each the columns the call sends them in; none for any other id.
+ * The host-filled rows `input` is (core/certificate.ts InputKey `filled`) in the IR's own terms, as the lock plan reads their
+ * arrays: a stratum's nested rows of a relation, in the sent layout of the one nesting that lays it out
+ * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), or a counted family's fresh members, in its fresh layout
+ * (decide.ts freshLayoutOf), each the columns the call sends them in, its stratum the IR's own (ir/stratum.ts StratumAt)
+ * of that position.
  */
-const filledInput = (frontend: RestatedFrontend, parameter: ParamId): KeyInput | undefined => {
+const filledAt = (frontend: RestatedFrontend, input: FilledInput): FilledAt => {
 	const columnsOf = (layout: {
 		readonly key: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 		readonly columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 	}) => layoutColumns(layout).map((c) => ({ name: c.key, type: c.type }))
-	for (const s of new Set(frontend.nested.map((n) => n.stratum))) {
-		for (const [relation, at] of stratumLayouts(frontend.nested, s)) {
-			if (filledRowsParam(s, relation, walkedRows) === parameter) {
-				return {
-					kind: "rows",
-					stratum: s,
-					relation,
-					rows: walkedRows,
-					heading: columnsOf(sentLayout(at.layout))
-				}
-			}
+	const rows = input.rows
+	switch (rows.kind) {
+		case "walked": {
+			const stratum = defined(
+				frontend.nested.find((n) => n.stratum === input.stratum),
+				`a nested write of stratum ${input.stratum}`
+			).stratum
+			const at = defined(
+				stratumLayouts(frontend.nested, stratum).get(input.relation),
+				`the layout of ${input.relation}'s nested rows in their stratum`
+			)
+			return { stratum, rows: walkedRows, heading: columnsOf(sentLayout(at.layout)) }
+		}
+		case "fresh": {
+			const family = defined(
+				frontend.laws.families.find((f) => familyKey(f.id) === rows.family),
+				`the family ${rows.family} whose fresh members ${input.relation} holds`
+			)
+			const stratum = defined(
+				[...frontend.fresh.keys()].find((at) => at === input.stratum),
+				`the fresh fill of stratum ${input.stratum}`
+			)
+			return isSequence(family)
+				? defect(`fresh members of the sequence ${rows.family}, which fills none`)
+				: {
+						stratum,
+						rows: { kind: "fresh", family: familyKey(family.id) },
+						heading: columnsOf(freshLayoutOf(frontend, family, stratum))
+					}
 		}
 	}
-	for (const s of frontend.fresh.keys()) {
-		for (const family of frontend.laws.families) {
-			const rows: FilledRows = { kind: "fresh", family: familyKey(family.id) }
-			if (!isSequence(family) && filledRowsParam(s, family.member.name, rows) === parameter) {
-				return {
-					kind: "rows",
-					stratum: s,
-					relation: family.member.name,
-					rows,
-					heading: columnsOf(freshLayoutOf(frontend, family, s))
-				}
-			}
-		}
-	}
-	return undefined
 }
 
 /**
@@ -1370,23 +1373,23 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 				? defect(`a key bound to the relation parameter ${name}`)
 				: decl
 		},
-		input: (parameter) => {
-			const slot = frontend.slotsById.get(parameter)
-			if (slot !== undefined) {
-				return { kind: "slot", relation: slot.slot.input.relation, heading: slot.slot.heading }
+		input: (input) => {
+			switch (input.kind) {
+				case "member":
+					return defined(frontend.slotsById.get(input.slot), `the member slot ${input.slot}`).slot
+						.heading
+				case "parameter": {
+					const decl = defined(
+						frontend.params.find((p) => p.id === input.param),
+						`the relation input ${input.param}`
+					)
+					return decl.kind === "relation"
+						? decl.heading
+						: defect(`a key bound to the ${decl.kind} parameter ${input.param} as an input`)
+				}
 			}
-			const filled = filledInput(frontend, parameter)
-			if (filled !== undefined) {
-				return filled
-			}
-			const decl = defined(
-				frontend.params.find((p) => p.id === parameter),
-				`the relation input ${parameter}`
-			)
-			return decl.kind === "relation"
-				? { kind: "relation", heading: decl.heading }
-				: defect(`a key bound to the ${decl.kind} parameter ${parameter} as an input`)
 		},
+		filled: (input) => filledAt(frontend, input),
 		generated: (relationName) =>
 			defined(frontend.laws.relations.get(relationName), `the laws of ${relationName}`).relation,
 		context: (context) => {

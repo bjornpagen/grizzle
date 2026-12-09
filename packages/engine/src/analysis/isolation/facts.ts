@@ -13,6 +13,7 @@ import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import type { KeySource, ReadMode } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { inputId } from "#compiler/ir/products.ts"
 
 /**
  * One relation of the installation: the laws the installation's law model still discharges by deferred constraint
@@ -538,7 +539,7 @@ export const bindingText = (b: ReadBinding): string => {
 		case "context":
 			return `context ${JSON.stringify([b.context, b.field])}`
 		case "input":
-			return `input ${JSON.stringify([b.parameter, b.field])}`
+			return `input ${JSON.stringify([inputId(b.input), b.field])}`
 		case "constant":
 			return `constant ${b.spelled}`
 		case "own":

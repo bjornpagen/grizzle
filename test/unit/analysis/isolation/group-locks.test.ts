@@ -39,6 +39,7 @@ import type {
 import { inputField, type KeyField } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { inputId } from "#compiler/ir/products.ts"
 
 interface Case {
 	readonly judged: "seat" | "enrol" | "badge" | "check"
@@ -127,7 +128,7 @@ const installationOf = (c: Case) =>
 	)
 
 const input = (slot: string, field: string): ReadBinding =>
-	inputField(ParamId(slot), { kind: "parameter" }, field)
+	inputField({ kind: "parameter", param: ParamId(slot) }, field)
 
 const read = (
 	relation: string,
@@ -239,7 +240,7 @@ const sourceText = (s: KeyField["source"]): string =>
 	s.kind === "param"
 		? `param ${s.name}`
 		: s.kind === "input"
-			? `input ${s.parameter}.${s.field}`
+			? `input ${inputId(s.input)}.${s.field}`
 			: s.kind
 
 /** A group read is held under the referenced row's unit exactly where the installation's writes of its rows borrow it. */

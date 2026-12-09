@@ -61,6 +61,7 @@ import {
 } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { inputId } from "#compiler/ir/products.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 
 type Judged = "setMode" | "addHolder" | "dropHolder"
@@ -263,7 +264,7 @@ const installationOf = (c: Case) => {
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
 const input = (relation: string, field: string): ReadBinding =>
-	inputField(ParamId(relation), { kind: "parameter" }, field)
+	inputField({ kind: "parameter", param: ParamId(relation) }, field)
 
 const fieldsOf: Readonly<Record<"Mode" | "Total" | "Extra", NonEmptyReadonlyArray<string>>> = {
 	Mode: ["item", "mode"],
@@ -358,7 +359,7 @@ const sourceText = (source: KeyField["source"]): string =>
 	source.kind === "param"
 		? `:${source.name}`
 		: source.kind === "input"
-			? `${source.parameter}.${source.field}`
+			? `${inputId(source.input)}.${source.field}`
 			: source.kind
 
 const siteText = (k: KeySite): string =>

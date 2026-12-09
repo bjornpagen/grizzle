@@ -147,7 +147,7 @@ const installationOf = (c: Case) =>
 /** A field of a mark, bound by the call's input rows. */
 const markBound = (field: string) => ({
 	field,
-	by: inputField(ParamId("Attendance"), { kind: "relation", relation: "Attendance" }, field)
+	by: inputField({ kind: "member", slot: ParamId("Attendance"), relation: "Attendance" }, field)
 })
 
 /** A read of Attendance by `mode` at the call's input rows' `fields`. */

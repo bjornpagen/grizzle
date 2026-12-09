@@ -153,12 +153,12 @@ const installation = borrowInstallation(
 
 /** A field of the rows the call states of `relation`, alone (a member slot) or nested under a fresh owner (filled rows). */
 const stated = (relation: string, slot: string, field: string): ReadBinding =>
-	inputField(ParamId(slot), { kind: "relation", relation }, field)
+	inputField({ kind: "member", slot: ParamId(slot), relation: relation }, field)
 
 const alone = "slot:1:insert:none:Member"
 
 /** A field of a declared relation parameter's rows. */
-const declared: ReadBinding = inputField(ParamId("rows"), { kind: "parameter" }, "owner")
+const declared: ReadBinding = inputField({ kind: "parameter", param: ParamId("rows") }, "owner")
 
 /** The reading statement's one UNION's rows. */
 const AT_UNION: UnionRows = { uses: [], union: 0 }
@@ -371,8 +371,9 @@ export const aReadOfAClosedOwnersFamilyOrOwnerAtTheGroupsOfTheRowsTheStatementAp
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tat.some((a) => a.relation === rows.relation && a.field === field)\n",
-				replacement: "\t\t\t\ttrue\n",
+				original:
+					"\t\t\t\t\treturn at.some((a) => a.relation === input.relation && a.field === field)\n",
+				replacement: "\t\t\t\t\treturn true\n",
 				why: "A read at a stated row's other field, a group no row of the call is appended to, held as founded."
 			},
 			{

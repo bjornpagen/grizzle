@@ -155,7 +155,10 @@ const memberOf = (c: Case): MemberFacts => {
 							bound: [
 								{
 									field: key,
-									by: inputField(ParamId(c.judged), { kind: "relation", relation: c.judged }, key)
+									by: inputField(
+										{ kind: "member", slot: ParamId(c.judged), relation: c.judged },
+										key
+									)
 								}
 							]
 						}

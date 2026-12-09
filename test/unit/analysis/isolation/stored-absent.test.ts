@@ -171,7 +171,7 @@ const installationOf = (c: Case) =>
 /** A field of the key, bound by the call's input. */
 const keyBound = (field: string) => ({
 	field,
-	by: inputField(ParamId("Key"), { kind: "relation", relation: "Key" }, field)
+	by: inputField({ kind: "member", slot: ParamId("Key"), relation: "Key" }, field)
 })
 
 /** The insert of a key, arbitrated at its key by its input. */

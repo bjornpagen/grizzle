@@ -1,5 +1,9 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { InputKey } from "#compiler/core/certificate.ts"
+
+/** The rows of a filled input as core states them (core/certificate.ts InputKey `filled`), which FilledRows is. */
+type InputFilledRows = Extract<InputKey, { readonly kind: "filled" }>["rows"]
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import {
@@ -292,9 +296,9 @@ export const walkedRows: FilledRows = Object.freeze({ kind: "walked" })
  * as one identity (core/text.ts textsId).
  */
 export const filledRowsKey = (
-	stratum: StratumAt,
+	stratum: number,
 	relation: StoredRelationName,
-	rows: FilledRows
+	rows: InputFilledRows
 ): TextsId =>
 	textsId(
 		rows.kind === "walked"
@@ -303,21 +307,26 @@ export const filledRowsKey = (
 	)
 
 /**
- * A stratum's set of filled rows of a relation as a relation input (core/certificate.ts KeySource `input`), by an id in
- * a space of its own, `rows:` and its key (`filledRowsKey`), which no declared parameter's name and no member slot's
- * spelling (ir/slots.ts) takes: a field of its rows binds a read as a relation parameter's or a member slot's does,
- * one value per row, and a borrow statement reads its keys from the rows' arrays as the call sends them.
+ * The identity of an input of the call whose rows a key reads (core/certificate.ts InputKey), one id per input, by
+ * which a borrow statement reads its arrays and a call's facts name it: a declared relation parameter's own id, a
+ * member slot's reserved slot id (ir/slots.ts), and a stratum's filled rows' id in a space of its own, `rows:` and their
+ * key (`filledRowsKey`), length-prefixed, which no declared parameter's name and no member slot's spelling takes. It is
+ * read one way: the input is carried as itself, never decoded from its id.
  */
-export const filledRowsParam = (
-	stratum: StratumAt,
-	relation: StoredRelationName,
-	rows: FilledRows
-): ParamId =>
-	ParamId(
-		`rows:${filledRowsKey(stratum, relation, rows)
-			.texts.map((text) => `${text.length}:${text}`)
-			.join("")}`
-	)
+export const inputId = (input: InputKey): ParamId => {
+	switch (input.kind) {
+		case "parameter":
+			return input.param
+		case "member":
+			return input.slot
+		case "filled":
+			return ParamId(
+				`rows:${filledRowsKey(input.stratum, input.relation, input.rows)
+					.texts.map((text) => `${text.length}:${text}`)
+					.join("")}`
+			)
+	}
+}
 
 /**
  * What fills one placeholder of a statement spec, decided where the lowering allocated it, with its encoder. For a
