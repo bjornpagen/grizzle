@@ -29,7 +29,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { plannedCapture } from "#compiler/physical/ddl/rules.ts"
+import { judgeNames, plannedCapture } from "#compiler/physical/ddl/rules.ts"
 import { type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -83,7 +83,15 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 					c.note(feature)
 				}
 				const [graph, counted] = yield* callCounts(
-					Effect.sync(() => plannedGraph(statements, { deltas: [], capture: plannedCapture })),
+					Effect.sync(() =>
+						plannedGraph(statements, {
+							deltas: [],
+							capture: plannedCapture,
+							parts: [],
+							tags: [],
+							tagVariable: judgeNames.tags
+						})
+					),
 					sites
 				)
 				const slots: Array<readonly [number, string]> = []

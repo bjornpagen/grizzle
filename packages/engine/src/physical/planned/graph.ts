@@ -111,6 +111,17 @@ export interface PlannedDelta {
 export interface PlannedJudge {
 	readonly deltas: ReadonlyArray<PlannedDelta>
 	readonly capture: { readonly slot: string; readonly head: string }
+	/**
+	 * The judge's parts' functions, by their printed names (physical/ddl/rules.ts, identity.ruleJudgePart): a part reads
+	 * its deltas as its tables' nettings deliver them, netted, so a delta of it holds rows only where the call's writes
+	 * leave some standing on its side (PlannedHolds `standing`), and its `<tag> = ANY(__tags)` holds where the call wrote
+	 * the tagged table (`tags`).
+	 */
+	readonly parts: ReadonlyArray<string>
+	/** Each judged table's tag (physical/ddl/rules.ts tagOf), as its captures log it, with the table's printed name. */
+	readonly tags: ReadonlyArray<{ readonly tag: number; readonly table: string }>
+	/** The variable a part reads the transaction's tags in (physical/ddl/rules.ts judgeNames `tags`). */
+	readonly tagVariable: string
 }
 
 /**
@@ -118,12 +129,17 @@ export interface PlannedJudge {
  * holdsRows, `cardinality(<array>) > 0`), which it may only where the call's writes reach the table; that a rule
  * capture's firing is at least the `atLeast`th of its transaction's, from 1 (physical/ddl/rules.ts, the capture's log
  * chaining): its first firing inserts the transaction's slot, its second finds the slot of no head and makes one,
- * every later one finds the head, so a call's walk takes a branch some firing among the call's reaches; and their
- * conjunction, disjunction and negation.
+ * every later one finds the head, so a call's walk takes a branch some firing among the call's reaches; that a
+ * netted delta of `table` on `side` holds a row (`standing`), a part's, which only an insert or an update of the
+ * table leaves on the added side and only a delete or an update on the removed one, a removal's rows netting the
+ * added side's away; that the call wrote `table` at all (`written`), a part's test of the table's tag among the
+ * transaction's; and their conjunction, disjunction and negation.
  */
 export type PlannedHolds =
 	| { readonly kind: "rows"; readonly table: string; readonly side: "added" | "removed" }
 	| { readonly kind: "firing"; readonly atLeast: number }
+	| { readonly kind: "standing"; readonly table: string; readonly side: "added" | "removed" }
+	| { readonly kind: "written"; readonly table: string }
 	| { readonly kind: "and" | "or"; readonly of: ReadonlyArray<PlannedHolds> }
 	| { readonly kind: "not"; readonly of: PlannedHolds }
 
@@ -469,23 +485,44 @@ export const deltaTypeKey = (type: TypeRef): string | undefined =>
  * `deltas`, by its name: `cardinality(<array>) > 0` (physical/ddl/deltas.ts holdsRows), and AND, OR and NOT of such
  * tests; none for any other condition.
  */
+/**
+ * Which of the judge's functions a body is, as its tests are decided (`holdsOf`): a rule capture's, whose tests of its
+ * slot and head its firing decides; a part's, which reads its deltas netted and tests a table's tag among the
+ * transaction's in the variable `tags`, each tag the table of `tagged`; any other's.
+ */
+type Within =
+	| { readonly kind: "capture"; readonly capture: PlannedJudge["capture"] }
+	| { readonly kind: "part"; readonly tags: string; readonly tagged: ReadonlyMap<bigint, string> }
+	| { readonly kind: "other" }
+
 const holdsOf = (
 	condition: Expr,
 	deltas: ReadonlyMap<string, PlannedDelta>,
-	capture: PlannedJudge["capture"] | undefined
+	within: Within
 ): PlannedHolds | undefined => {
 	if (condition.kind === "and" || condition.kind === "or") {
-		const of = condition.args.map((a) => holdsOf(a, deltas, capture))
+		const of = condition.args.map((a) => holdsOf(a, deltas, within))
 		return of.every((h) => h !== undefined) ? { kind: condition.kind, of } : undefined
 	}
 	if (condition.kind === "not") {
-		const of = holdsOf(condition.expr, deltas, capture)
+		const of = holdsOf(condition.expr, deltas, within)
 		return of === undefined ? undefined : { kind: "not", of }
+	}
+	if (
+		within.kind === "part" &&
+		condition.kind === "equalsAny" &&
+		condition.expr.kind === "literal" &&
+		condition.expr.value.kind === "int" &&
+		condition.array.kind === "plVar" &&
+		condition.array.name === within.tags
+	) {
+		const table = within.tagged.get(condition.expr.value.value)
+		return table === undefined ? undefined : { kind: "written", table }
 	}
 	if (condition.kind !== "binary") {
 		return undefined
 	}
-	const placed = capture === undefined ? undefined : firingOf(condition, capture)
+	const placed = within.kind === "capture" ? firingOf(condition, within.capture) : undefined
 	if (placed !== undefined) {
 		return placed
 	}
@@ -503,7 +540,9 @@ const holdsOf = (
 	}
 	const [array] = counted.args
 	const delta = array?.kind === "plVar" ? deltas.get(array.name) : undefined
-	return delta === undefined ? undefined : { kind: "rows", table: delta.table, side: delta.side }
+	return delta === undefined
+		? undefined
+		: { kind: within.kind === "part" ? "standing" : "rows", table: delta.table, side: delta.side }
 }
 
 /**
@@ -521,7 +560,7 @@ type Outline = ReadonlyArray<Run | Branching>
 const outlineOf = (
 	fn: PlFunction,
 	deltas: ReadonlyMap<string, PlannedDelta>,
-	capture: PlannedJudge["capture"] | undefined
+	within: Within
 ): Outline => {
 	const printed = printedFunction(fn)
 	/** Each of its parameters and variables that holds a judge's delta array, by its name (PlannedDelta). */
@@ -597,7 +636,7 @@ const outlineOf = (
 						kind: "if",
 						branches: s.branches.map((branch) => ({
 							condition: branch.condition,
-							holds: holdsOf(branch.condition, deltaVariables, capture),
+							holds: holdsOf(branch.condition, deltaVariables, within),
 							conditionRun: {
 								kind: "run",
 								queries: executed(branch.condition)
@@ -1112,6 +1151,8 @@ export const plannedGraph = (
 	judge: PlannedJudge
 ): PlannedGraph => {
 	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
+	const parts = new Set(judge.parts)
+	const tagged = new Map(judge.tags.map((t) => [BigInt(t.tag), t.table] as const))
 	const indexed = new Indexed()
 	for (const s of statements) {
 		indexed.statement(s)
@@ -1126,7 +1167,15 @@ export const plannedGraph = (
 		indexed.triggers.flatMap((t) => (t.kind === "capture" ? [printObjectName(t.function)] : []))
 	)
 	for (const [name, fn] of indexed.plFunctions) {
-		const outline = outlineOf(fn, deltaTypes, captured.has(name) ? judge.capture : undefined)
+		const outline = outlineOf(
+			fn,
+			deltaTypes,
+			captured.has(name)
+				? { kind: "capture", capture: judge.capture }
+				: parts.has(name)
+					? { kind: "part", tags: judge.tagVariable, tagged }
+					: { kind: "other" }
+		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
 			functions.set(name, { kind: "definer", walked: walkOutline(outline, undefined, undefined) })

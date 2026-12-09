@@ -239,8 +239,8 @@ const plannedOf = (r: Reach): PlannedReach => ({
  * user, its level and its number in the graph, the queries of each user and level apart; and each declared function it
  * calls. Each reach is walked once for each user and level it runs at.
  */
-/** A judged table's side as a walk knows it (Walk `filled`): the table's printed name and the side. */
-const sideKey = (table: string, side: "added" | "removed"): string => `${side}\u0000${table}`
+/** A write's event of a table as a walk knows it (Walk `filled`): the table's printed name and the event's kind. */
+const eventKey = (table: string, event: WriteEvent["kind"]): string => `${event}\u0000${table}`
 
 /**
  * The places among a transaction's firings a capture's tests tell apart (PlannedHolds `firing`): its first, its
@@ -250,6 +250,13 @@ const sideKey = (table: string, side: "added" | "removed"): string => `${side}\u
  *   without a head, the head found
  */
 const captureSteps = 3
+
+/**
+ * How a walk of a reach decides its guarded branches (PlannedReach `guarded`): none, a rule capture fired by a write
+ * of no row, whose deltas hold none; each by whether it may hold of the call (`all`, Walk `may`); or each at the place
+ * among the transaction's firings of the capture whose firing walks it, its firing's tests decided by it.
+ */
+type Guards = "none" | "all" | number
 
 class Walk {
 	readonly entries: {
@@ -272,15 +279,17 @@ class Walk {
 	}
 	readonly declared = new Set<string>()
 	/**
-	 * Each judged table's side a write the walk met may fill (`filled`), by `sideKey`: both of a written table's, whatever
-	 * its event, since a capture nets a removed row into a nettable table's added delta at a negative count
-	 * (physical/ddl/rules.ts), so the sides that hold no row are those of the tables no write reaches.
+	 * Each event a write the walk met wrote rows of a table at (`filled`), by `eventKey`: a captured delta of the added
+	 * side may hold rows where any did, since a capture nets a removed row into a nettable table's added delta at a
+	 * negative count (physical/ddl/rules.ts), one of the removed side only where a delete or an update did; a netted one
+	 * (PlannedHolds `standing`) only where an event leaving rows standing on its side did.
 	 */
 	readonly filled = new Set<string>()
 	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
 	firings = 0
 	readonly #graph: PlannedGraph
-	/** The sides that may hold rows as the walk decides the judge's tests (`may`): every side, or those of a walk before. */
+	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
+	 * before filled. */
 	readonly #holding: ReadonlySet<string> | "every side"
 	/** The captures' firings the call may make as the walk decides their tests (`may`): those of a walk before, or none
 	 * known, every place among them possible. */
@@ -310,15 +319,31 @@ class Walk {
 		return at.includes(true) ? true : at.every((h) => h === false) ? false : undefined
 	}
 
+	/** Whether a write the walk holds of `table` at one of `events` may have written rows (`may`): false where none did. */
+	#wrote(table: string, events: ReadonlyArray<WriteEvent["kind"]>): boolean | undefined {
+		const holding = this.#holding
+		return holding === "every side" || events.some((e) => holding.has(eventKey(table, e)))
+			? undefined
+			: false
+	}
+
 	/** Whether `when` may hold at the `firing`th firing of a capture (`may`). */
 	#mayAt(when: PlannedHolds, firing: number): boolean | undefined {
 		switch (when.kind) {
 			case "firing":
 				return firing >= when.atLeast
 			case "rows":
-				return this.#holding === "every side" || this.#holding.has(sideKey(when.table, when.side))
-					? undefined
-					: false
+				return this.#wrote(
+					when.table,
+					when.side === "added" ? ["insert", "update", "delete"] : ["delete", "update"]
+				)
+			case "written":
+				return this.#wrote(when.table, ["insert", "update", "delete"])
+			case "standing":
+				return this.#wrote(
+					when.table,
+					when.side === "added" ? ["insert", "update"] : ["delete", "update"]
+				)
 			case "not": {
 				const of = this.#mayAt(when.of, firing)
 				return of === undefined ? undefined : !of
@@ -335,29 +360,28 @@ class Walk {
 	}
 
 	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`), walked as `reach` walks it. */
-	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guarded: boolean): void {
+	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guards: Guards): void {
 		this.reach(
 			defined(this.#graph.reaches[key], `the planned reach ${key} the graph's table holds`),
 			user,
 			top,
 			key,
-			guarded
+			guards
 		)
 	}
 
 	/**
 	 * `reach`, its own queries run as `user` at the top level where `top`, everything they reach below it, once for each
-	 * user and level, by `by`, its key in the graph, or itself; its guarded branches where `guarded`, none of a rule
-	 * capture fired by a write of no row, whose deltas hold none (`write`).
+	 * user and level, by `by`, its key in the graph, or itself; its guarded branches as `guards` decides them (Guards).
 	 */
 	reach(
 		reach: PlannedReach,
 		user: PlannedUser,
 		top: boolean,
 		by: PlannedReach | PlannedReachKey,
-		guarded: boolean
+		guards: Guards
 	): void {
-		const at = `${user} ${String(top)} ${String(guarded)}`
+		const at = `${user} ${String(top)} ${String(guards)}`
 		const walked = this.#walked.get(by) ?? new Set<string>()
 		if (walked.has(at)) {
 			return
@@ -378,21 +402,23 @@ class Walk {
 		for (const name of reach.reads) {
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
-				this.keyed(relation.read, user, false, true)
+				this.keyed(relation.read, user, false, "all")
 			}
 		}
 		for (const name of reach.types) {
 			const domain = this.#graph.domains[name]
 			if (domain !== undefined) {
-				this.keyed(domain, user, false, true)
+				this.keyed(domain, user, false, "all")
 			}
 		}
 		for (const write of reach.writes) {
 			this.write(write.relation, write.event, user, true)
 		}
-		for (const branch of guarded ? reach.guarded : []) {
-			if (this.may(branch.when) !== false) {
-				this.keyed(branch.reach, user, top, true)
+		for (const branch of guards === "none" ? [] : reach.guarded) {
+			const may =
+				typeof guards === "number" ? this.#mayAt(branch.when, guards) : this.may(branch.when)
+			if (may !== false) {
+				this.keyed(branch.reach, user, top, guards)
 			}
 		}
 	}
@@ -408,32 +434,31 @@ class Walk {
 				this.declared.add(name)
 				return
 			case "definer":
-				return this.keyed(fn.reach, "owner", false, true)
+				return this.keyed(fn.reach, "owner", false, "all")
 			case "invoker":
-				return this.keyed(fn.reach, caller, false, true)
+				return this.keyed(fn.reach, caller, false, "all")
 		}
 	}
 
 	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
 	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
 		if (rows) {
-			this.filled.add(sideKey(relation, "added"))
-			this.filled.add(sideKey(relation, "removed"))
+			this.filled.add(eventKey(relation, event.kind))
 		}
 		const planned = this.#graph.relations[relation]
 		if (planned === undefined) {
 			return
 		}
 		if (rows && (event.kind === "insert" || event.kind === "update")) {
-			this.keyed(planned.row, writer, false, true)
+			this.keyed(planned.row, writer, false, "all")
 		}
 		for (const trigger of planned.triggers) {
-			if (rows && fires(trigger, event) && trigger.capture) {
-				this.firings += 1
+			if (!fires(trigger, event) || !(rows || trigger.capture)) {
+				continue
 			}
-			if (fires(trigger, event) && (rows || trigger.capture)) {
-				this.keyed(trigger.reach, "owner", trigger.fires === "deferred", rows)
-			}
+			/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
+			const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
+			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
 		}
 	}
 }
@@ -487,13 +512,13 @@ const entriesOf = (
 		const w = new Walk(graph, holding, firings)
 		if (of === "first") {
 			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
-			w.reach(sealReach, "login", false, sealReach, true)
+			w.reach(sealReach, "login", false, sealReach, "all")
 		}
 		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
-		w.reach(prologueReach, "role", false, prologueReach, true)
+		w.reach(prologueReach, "role", false, prologueReach, "all")
 		if (realization === undefined) {
 			const callReach = plannedOf(call.reach)
-			w.reach(callReach, "role", false, callReach, true)
+			w.reach(callReach, "role", false, callReach, "all")
 			return w
 		}
 		/** The call's own statements as they ran: each write of them wrote rows where the realization says so. */
@@ -503,7 +528,7 @@ const entriesOf = (
 				? undefined
 				: new Set(writes.map((x) => `${x.event}\u0000${x.relation}`))
 		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
-		w.reach(callReach, "role", false, callReach, true)
+		w.reach(callReach, "role", false, callReach, "all")
 		for (const write of call.reach.writes) {
 			w.write(
 				write.relation,

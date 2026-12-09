@@ -28,7 +28,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Number as Num, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import {
 	measured,
 	type PlannedFeature,
@@ -75,27 +75,22 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 								`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${texts}`
 							)
 							/**
-							 * The call as it ran, the writes it made and its frame's and texts' top-level entries
+							 * The call as it ran, the writes it made and its own texts' top-level entries
 							 * (realizedQueriesOf): its count is exactly its entries, total and at every user and level, so
-							 * the graph decides every branch the call met: a read's, a warm call's that succeeds, and the
-							 * first lawful call's of one member or of no rule over a query and no join, but an insert of
-							 * several members' and a delete under a rule over a query. A rule judge's and an upkeep's
-							 * bodies over the rows of several members, a delete's netting under a rule, and a row probe's
-							 * recheck of a candidate violation (`IF FOUND THEN IF EXISTS`) branch on rows no realization
-							 * states; a refused call stops at its RAISE, which the count of every statement it reaches
-							 * does not: each is held to its count as it ran as an upper bound.
+							 * the graph decides every branch the call met, for every call that succeeds but a session's
+							 * first insert of a member a rule over a query reads as a child, whose row probe re-checks a
+							 * candidate violation only where its violation query found one (`IF FOUND THEN IF EXISTS`), the
+							 * query's own answer, which no realization carries. A refused call stops at its RAISE, its
+							 * budget the bound's. Each of those is held to its count as it ran as an upper bound.
 							 */
 							const realized = made.realized
 							assert.ok("succeeds" in realized, `${call.program} is counted as it ran`)
 							const exact = realized[made.outcome]
-							const checked = s.join.kind === "join" && s.join.checked
-							const exactly =
-								made.outcome === "succeeds" &&
-								(call.kind === "read" ||
-									which === "a warm call" ||
-									(s.members.length === 1 &&
-										!(checked && Str.startsWith("delete")(call.program))) ||
-									(s.join.kind === "none" && call.program !== "insertAll"))
+							const rechecks =
+								call.program === "insertAll" &&
+								which === "a session's first call" &&
+								Arr.some(s.members, (m) => m.child)
+							const exactly = made.outcome === "succeeds" && !rechecks
 							assert.ok(
 								exactly ? total === exact.queries : total <= exact.queries,
 								`${call.program}, ${form}, made ${String(total)} entries where its count as it ran is ${String(exact.queries)}: ${texts}`
@@ -138,8 +133,8 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: "\t\t\tif (this.may(branch.when) !== false) {\n",
-				replacement: "\t\t\tif (this.may(branch.when) === true) {\n",
+				original: "\t\t\tif (may !== false) {\n",
+				replacement: "\t\t\tif (may === true) {\n",
 				why: "A branch the judge's deltas guard is walked only where its test surely holds, which no write makes it: the judge's parts and probes and the captures' logging leave the bound, and a write of a judged table makes more entries as the owner than its bound."
 			},
 			{
@@ -151,10 +146,30 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			{
 				file: "packages/engine/src/program/planned.ts",
 				original:
-					'\t\t\t\tthis.keyed(trigger.reach, "owner", trigger.fires === "deferred", rows)\n',
+					'\t\t\tconst guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"\n',
 				replacement:
-					'\t\t\t\tthis.keyed(trigger.reach, "owner", trigger.fires === "deferred", true)\n',
+					'\t\t\tconst guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "all"\n',
 				why: "A capture fired by a write of no row takes its delta's guard as though its event wrote rows: an upsert's insert, which met its row stored and updated it, logs nothing, yet its count as it ran counts the insert branch's log, one owner entry past the put's exact count."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: '\t\t\t\t\twhen.side === "added" ? ["insert", "update"] : ["delete", "update"]\n',
+				replacement: '\t\t\t\t\t["insert", "update", "delete"]\n',
+				why: "A part's netted delta holds rows of either side wherever its table was written: a delete's netting leaves no added row standing, yet a part's rule or upkeep over the added side is counted, past a delete's exact count as it ran."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original:
+					'\t\t\tconst guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"\n',
+				replacement:
+					'\t\t\tconst guards: Guards = !trigger.capture ? "all" : rows ? "all" : "none"\n',
+				why: "Each capture takes every place among the transaction's firings: the second capture's chaining of a slot without a head is counted of the first too, past an insert of two members' exact count as it ran."
+			},
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: '\t\treturn table === undefined ? undefined : { kind: "written", table }\n',
+				replacement: "\t\treturn undefined\n",
+				why: "A part's test of a table's tag among the transaction's is decided by nothing: the netting of a table the call never wrote is counted, past a write of one member's exact count as it ran beside another the judge reads."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
@@ -182,15 +197,15 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\t\t\tw.reach(sealReach, "login", false, sealReach, true)\n',
+				original: '\t\t\tw.reach(sealReach, "login", false, sealReach, "all")\n',
 				replacement: "",
 				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past a session's first call's bound."
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\t\tw.reach(prologueReach, "role", false, prologueReach, true)\n',
+				original: '\t\tw.reach(prologueReach, "role", false, prologueReach, "all")\n',
 				replacement:
-					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach, true)\n\t\t}\n',
+					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach, "all")\n\t\t}\n',
 				why: "A warm call's prologue plans nothing: the claims entry's check of the session's secret and its setting of the claims, which every transaction runs, are two entries as the installation's owner past the warm bound, the hot path's budget."
 			}
 		]

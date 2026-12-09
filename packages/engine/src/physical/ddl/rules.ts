@@ -2861,7 +2861,17 @@ export const addRules = (
 			defect("a part of the judge over a delta, where no table is judged")
 		}
 		addJudge(b, [], [], [...tablesOf(judgeHeld)])
-		return { requesters, checks, judge: { deltas: plannedDeltas, capture: plannedCapture } }
+		return {
+			requesters,
+			checks,
+			judge: {
+				deltas: plannedDeltas,
+				capture: plannedCapture,
+				parts: [],
+				tags: [],
+				tagVariable: judgeNames.tags
+			}
+		}
 	}
 	/**
 	 * Each judged table's tag (`JudgeLog`): its dense ordinal among the judged tables in its relation's name order, the
@@ -3300,6 +3310,8 @@ export const addRules = (
 		{ name: judgeNames.nettedTids, type: tidArray },
 		{ name: judgeNames.nettedTags, type: arrayOf(log.tag) }
 	]
+	/** The judge's parts' functions, by their printed names (PlannedJudge `parts`), each as it is made. */
+	const partNames: Array<string> = []
 	const parts = ordered.map((part) => {
 		const relation = tableOfDelta(headNonEmpty(part.deltas)).relation.name
 		const calls = new Map(
@@ -3311,6 +3323,7 @@ export const addRules = (
 			part.pass
 		)
 		const fn = objectName(b.schema, b.name(named))
+		partNames.push(printObjectName(fn))
 		const ddl: readonly [PlFunction, Revoke] = [
 			{
 				kind: "createFunction",
@@ -3779,7 +3792,20 @@ export const addRules = (
 	for (const event of events) {
 		b.name(identity.captureTrigger(event))
 	}
-	return { requesters, checks, judge: { deltas: plannedDeltas, capture: plannedCapture } }
+	return {
+		requesters,
+		checks,
+		judge: {
+			deltas: plannedDeltas,
+			capture: plannedCapture,
+			parts: partNames,
+			tagVariable: judgeNames.tags,
+			tags: tables.map((t) => ({
+				tag: defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`),
+				table: printObjectName(b.names.relation(t.relation.name))
+			}))
+		}
+	}
 }
 
 /**

@@ -1648,6 +1648,10 @@ const holdsForm = (h: PlannedHolds): SnapshotForm => {
 			return { kind: h.kind, table: h.table, side: h.side }
 		case "firing":
 			return { kind: h.kind, atLeast: h.atLeast }
+		case "standing":
+			return { kind: h.kind, table: h.table, side: h.side }
+		case "written":
+			return { kind: h.kind, table: h.table }
 		case "and":
 		case "or":
 			return { kind: h.kind, of: h.of.map(holdsForm) }
