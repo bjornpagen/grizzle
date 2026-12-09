@@ -18,11 +18,12 @@ import { type ParentRows, parentKeysSource } from "#compiler/lower/conservative/
 import { partialOrder } from "#compiler/lower/conservative/take/order.ts"
 import { carriedFrom, positiveLinear } from "#compiler/lower/shapes/attach-recursive/carried.ts"
 import { attachmentOrder, type PipelinedAttachment } from "#compiler/lower/shapes/attach/index.ts"
+import { stateTargets } from "#compiler/lower/shapes/recursion/terms.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, Select, SelectCore, With } from "#compiler/sql/ast.ts"
-import { and, cast, col, core, cteRefAs, provedCore, select, target } from "#compiler/sql/build.ts"
+import { and, col, core, cteRefAs, provedCore, select, target } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 /**
@@ -189,9 +190,6 @@ export const seededAttachment = (
 	const cte = cx.relationAlias(recOrigin)
 	const columns = cx.freshColumns(outputNames(rec.heading), recOrigin)
 	const terms = cx.withFeedback(rec, cte, columns)
-	/** The base's and the step's headings have the state's columns (valid DAG). */
-	const stateTargets = (map: ColumnMap) =>
-		rec.heading.map((c) => target(cast(columnIn(map, c.name), cx.baseTypeRef(c.type))))
 	/**
 	 * The seed: the base for every parent row, LATERAL to the parent's rows, restricted to the states whose origin is
 	 * that parent's key.
@@ -202,10 +200,14 @@ export const seededAttachment = (
 	const restrict = mapNonEmpty(decision.origin, (c) =>
 		cx.equal(columnType(rec.heading, c.child), columnIn(base.map, c.child), parent.column(c.parent))
 	)
-	const seed: SelectCore = core(stateTargets(base.map), [parent.item, base.item], and(restrict))
+	const seed: SelectCore = core(
+		stateTargets(cx, rec, base.map),
+		[parent.item, base.item],
+		and(restrict)
+	)
 	/** The step: uncorrelated to any parent, it reads only the feedback and the stored relations. */
 	const stepSource = terms.source(rec.step, emptyEnv)
-	const step: SelectCore = core(stateTargets(stepSource.map), [stepSource.item], undefined)
+	const step: SelectCore = core(stateTargets(cx, rec, stepSource.map), [stepSource.item], undefined)
 	const body: Select = select({ kind: "setOp", op: "UNION", arms: [seed, step] })
 
 	/** The delivered rows: each origin column as its parent key, then the child's heading. */

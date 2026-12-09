@@ -1,6 +1,7 @@
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Heading, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import {
+	type ColumnMap,
 	columnIn,
 	type Env,
 	headingTargets,
@@ -21,6 +22,19 @@ const castTo = (e: Expr, type: TypeRef): Expr =>
 		(e.kind === "cast" || e.kind === "literal") && sameTypeRef(e.type, type) ? e : cast(e, type),
 		type
 	)
+
+/**
+ * The targets of a term of the recursion `rec` whose state columns `map` reads, in the state heading's order, each cast
+ * to its column's base type and collated as a column of it (castTo): every term of every recursion's lowering, the
+ * recursive CTE's and an attachment's seeded from its parent keys alike, so PostgreSQL's recursive type and collation
+ * agreement holds of each.
+ */
+export const stateTargets = (
+	cx: LowerContext,
+	rec: NodeOf<"Recursive">,
+	map: ColumnMap
+): ReadonlyArray<Target> =>
+	rec.heading.map((c) => target(castTo(columnIn(map, c.name), cx.baseTypeRef(c.type))))
 
 /** A core of no DISTINCT. */
 type PlainCore = Extract<SelectCore, { readonly distinct: false }>
@@ -59,23 +73,20 @@ const castInPlace = (
 	if (body === undefined || rec.heading.length === 0) {
 		return undefined
 	}
-	/** The term's targets by its heading's columns, position by position; a query of another width is not cast here. */
+	/** The term's values by its heading's columns, position by position; a query of another width is not cast here. */
 	const termTargets = body.targets.values()
-	const targetOf = new Map<string, Target>()
+	const valueOf = new Map<string, Expr>()
 	for (const h of heading) {
 		const t = termTargets.next()
 		if (t.done === true) {
 			return undefined
 		}
-		targetOf.set(h.name, t.value)
+		valueOf.set(h.name, t.value.expr)
 	}
 	if (termTargets.next().done !== true) {
 		return undefined
 	}
-	const targets = rec.heading.map((c) =>
-		target(castTo(columnIn(targetOf, c.name).expr, cx.baseTypeRef(c.type)))
-	)
-	return { ...body, targets }
+	return { ...body, targets: stateTargets(cx, rec, valueOf) }
 }
 
 /**
@@ -111,7 +122,7 @@ export const stateTerm = (
 	const targets =
 		rec.heading.length === 0
 			? headingTargets(rec.heading, source.map)
-			: rec.heading.map((c) => target(castTo(columnIn(source.map, c.name), cx.baseTypeRef(c.type))))
+			: stateTargets(cx, rec, source.map)
 	return core(targets, [source.item], undefined)
 }
 
