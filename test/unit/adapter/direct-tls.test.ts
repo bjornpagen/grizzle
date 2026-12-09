@@ -16,6 +16,8 @@
  *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
  *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere;
  *   no refusal carries the token, in its text or as Effect renders it.
+ * - Cancel: a CancelRequest ends `sent` exactly when its write completed, the server reading it, and `unreached` over a
+ *   link that fails that write.
  * - Idle: a closing pool is handed to its attach once, as it is made, and its released session closes once idle for its
  *   server's reap window, which pg's Pool then holds as its idle timeout, the server seeing it close; a kept pool is
  *   attached to nothing and keeps its session.
@@ -119,7 +121,7 @@ export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLa
 				Effect.scoped(
 					Effect.gen(function* () {
 						const { profile, lacks } = profiles[name]
-						const server = new DirectServer(profile, "trust", reapWindowAnswer)
+						const server = new DirectServer(profile, "trust", reapWindowAnswer, "whole")
 						const exit = yield* sessionOver(server, { kind: "password" }).pipe(
 							Effect.scoped,
 							Effect.exit
@@ -215,7 +217,12 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 				Effect.gen(function* () {
 					const secret = `${tokenMark}${bearer.token}`
 					const token = bearer.malformed ? `${secret}\u0001x` : secret
-					const server = new DirectServer(policyServer, bearer.authentication, reapWindowAnswer)
+					const server = new DirectServer(
+						policyServer,
+						bearer.authentication,
+						reapWindowAnswer,
+						"whole"
+					)
 					const exit = yield* sessionOver(server, { kind: "bearer", token }).pipe(
 						Effect.scoped,
 						Effect.exit
@@ -335,7 +342,7 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 		check: (_, c: Case<"fetched before connecting">) => (authentication) =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const server = new DirectServer(policyServer, authentication, reapWindowAnswer)
+					const server = new DirectServer(policyServer, authentication, reapWindowAnswer, "whole")
 					const reached: Array<number> = []
 					const connection: DbConnection = {
 						driver: pgDriver,
@@ -378,6 +385,61 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 	}
 )
 
+type CancelFeature = "sent over a whole link" | "unreached over a link its write broke"
+
+/**
+ * A CancelRequest is sent exactly when its write completes: over a whole link it ends `sent`, the server having read
+ * it; over a link that fails the write carrying it, as a reset or a broken pipe does, it ends `unreached`, the server
+ * having read none of it, so the round that waits on it takes the request as never reaching the server.
+ */
+export const aCancelRequestIsSentExactlyWhenItsWriteCompletesSoAWriteTheLinkFailsLeavesItUnreached =
+	property.exhaust(
+		finite((source) => source.draw(element(["whole", "broken after its handshake"] as const))),
+		{
+			needs: {},
+			situations: [
+				"sent over a whole link",
+				"unreached over a link its write broke"
+			] satisfies ReadonlyArray<Reached<CancelFeature>>,
+			check: (_, c: Case<CancelFeature>) => (link) =>
+				Effect.gen(function* () {
+					const server = new DirectServer(policyServer, "trust", reapWindowAnswer, link)
+					const ended = yield* sessionOver(server, { kind: "password" }).pipe(
+						Effect.flatMap((session) => session.cancel),
+						Effect.scoped
+					)
+					yield* server.allClosed
+					const cancel = server.accepted[1]
+					switch (link) {
+						case "whole":
+							assert.equal(ended, "sent", "a CancelRequest written whole is sent")
+							assert.ok(cancel?.cancelled === true, "the server read the request")
+							c.note("sent over a whole link")
+							return
+						case "broken after its handshake":
+							assert.equal(ended, "unreached", "a CancelRequest whose write failed is unreached")
+							assert.ok(cancel === undefined || !cancel.cancelled, "the server read no request")
+							c.note("unreached over a link its write broke")
+							return
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a CancelRequest sent once its write completed, unreached where its connection or its write failed"
+			},
+			box: "a whole link and one that fails the CancelRequest's write",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/session.ts",
+					original: "\t\t\t\t\tif (error === undefined || error === null) {\n",
+					replacement: "\t\t\t\t\tif (error === undefined || error === null || error !== null) {\n",
+					why: "A CancelRequest is marked sent whatever its write meets, so a write the link failed ends it sent."
+				}
+			]
+		}
+	)
+
 /** The rejection a client's password function answered with, as it rejected. */
 class AskRefused extends Data.TaggedError("AskRefused")<{ readonly rejection: unknown }> {}
 
@@ -410,7 +472,7 @@ export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsI
 			>,
 			check: (_, c: Case<"the password pg holds refused">) => (authentication) =>
 				Effect.gen(function* () {
-					const server = new DirectServer(policyServer, authentication, reapWindowAnswer)
+					const server = new DirectServer(policyServer, authentication, reapWindowAnswer, "whole")
 					const token = `${tokenMark}held`
 					const connection: DbConnection = {
 						driver: pgDriver,
@@ -497,7 +559,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 			check: (_, c: Case<IdleFeature>) => (kind) =>
 				Effect.scoped(
 					Effect.gen(function* () {
-						const server = new DirectServer(policyServer, "trust", shortWindow)
+						const server = new DirectServer(policyServer, "trust", shortWindow, "whole")
 						const attached: Array<AttachedPool> = []
 						const releases: Array<number> = []
 						const connection = parsedConnection(

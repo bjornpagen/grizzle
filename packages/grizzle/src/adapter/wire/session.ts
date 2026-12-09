@@ -736,9 +736,9 @@ const cancelFrame = (key: BackendKey): Uint8Array => {
 }
 
 /**
- * How a CancelRequest ended: `sent`, written over its connection, over the network once its TLS was up, which the
- * server closes once it has read it and signalled the backend; or `unreached`, its connection failed or ended before
- * the request was written, as the operating system reports an unreachable host or socket file (refused, timed out,
+ * How a CancelRequest ended: `sent`, written over its connection, its write completed without error, over the network
+ * once its TLS was up, which the server closes once it has read it and signalled the backend; or `unreached`, its
+ * connection failed or ended before the request's write completed, or the write itself failed, as the operating system reports an unreachable host or socket file (refused, timed out,
  * reset, not there), or as the TLS handshake failed or the server did not meet the TLS policy. An unreached request is the
  * server's own verdict that the client cannot reach it now.
  */
@@ -767,19 +767,26 @@ const cancelRequest = (spec: SessionSpec, key: BackendKey): Effect.Effect<Cancel
 /** A socket a CancelRequest's connection runs over: a stream, plain or TLS. */
 type CancelSocket = NonNullable<ConnectionOptions["socket"]>
 
-/** What a CancelRequest's connection is handed (cancelOver): how to track a socket, mark the request sent, and end it. */
+/**
+ * What a CancelRequest's connection is handed (cancelOver): how to track a socket, send the request over one, and end
+ * it.
+ */
 interface CancelConnection {
 	readonly track: (socket: CancelSocket) => void
-	readonly sent: () => void
+	readonly send: (socket: CancelSocket) => void
 	readonly finish: () => void
 }
 
 /**
- * A CancelRequest's connection, as `start` opens it: every socket it tracks ends the request at its first error or
- * close, and every one is destroyed when the request ends, at its first end or its interruption; the request is
- * `unreached` until `start` marks it sent.
+ * A CancelRequest for the backend `key` over its connection, as `start` opens it: every socket it tracks ends the
+ * request at its first error or close, and every one is destroyed when the request ends, at its first end or its
+ * interruption; the request is `unreached` until the write `start` sends it by completes without error, whose callback
+ * alone marks it sent, so a write that fails (a reset, a broken pipe) leaves it unreached.
  */
-const cancelOver = (start: (connection: CancelConnection) => void): Effect.Effect<CancelEnd> =>
+const cancelOver = (
+	key: BackendKey,
+	start: (connection: CancelConnection) => void
+): Effect.Effect<CancelEnd> =>
 	Effect.callback<CancelEnd>((resume) => {
 		const sockets: Array<CancelSocket> = []
 		let end: CancelEnd = "unreached"
@@ -800,8 +807,12 @@ const cancelOver = (start: (connection: CancelConnection) => void): Effect.Effec
 				socket.on("error", finish)
 				socket.once("close", finish)
 			},
-			sent: () => {
-				end = "sent"
+			send: (socket) => {
+				socket.write(cancelFrame(key), (error) => {
+					if (error === undefined || error === null) {
+						end = "sent"
+					}
+				})
 			},
 			finish
 		})
@@ -817,7 +828,7 @@ const cancelOverDirectTls = (
 	transport: ParsedDirectTls,
 	key: BackendKey
 ): Effect.Effect<CancelEnd> =>
-	cancelOver(({ track, sent, finish }) => {
+	cancelOver(key, ({ track, send, finish }) => {
 		const raw = transport.open()
 		track(raw)
 		raw.once("connect", () => {
@@ -828,8 +839,7 @@ const cancelOverDirectTls = (
 					finish()
 					return
 				}
-				sent()
-				secure.write(cancelFrame(key))
+				send(secure)
 			})
 		})
 		raw.setNoDelay(true)
@@ -841,12 +851,11 @@ const cancelOverDirectTls = (
  * as it connects, in plaintext, the one message the connection carries.
  */
 const cancelOverSocket = (transport: ParsedUnixSocket, key: BackendKey): Effect.Effect<CancelEnd> =>
-	cancelOver(({ track, sent }) => {
+	cancelOver(key, ({ track, send }) => {
 		const socket = new Socket()
 		track(socket)
 		socket.once("connect", () => {
-			sent()
-			socket.write(cancelFrame(key))
+			send(socket)
 		})
 		socket.connect(socketFile(transport))
 	})
@@ -859,12 +868,11 @@ const cancelOverWebSocket = (
 	transport: ParsedWebSocket,
 	key: BackendKey
 ): Effect.Effect<CancelEnd> =>
-	cancelOver(({ track, sent }) => {
+	cancelOver(key, ({ track, send }) => {
 		const stream = new WebSocketStream(transport.url, transport.open)
 		track(stream)
 		stream.once("connect", () => {
-			sent()
-			stream.write(cancelFrame(key))
+			send(stream)
 		})
 		stream.connect()
 	})

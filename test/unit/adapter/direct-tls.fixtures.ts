@@ -7,6 +7,7 @@ import type { PolicyLack } from "#adapter/errors/failures.ts"
 import type { PgSocket } from "#adapter/types/driver.ts"
 import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import {
+	type Link,
 	memoryEndpointUnder,
 	memoryTransport,
 	policyServer,
@@ -130,19 +131,27 @@ export const expectedInitialResponse = (token: string): Buffer => {
 /** The SASLResponse a correct client answers a refusal with: type p, length 5, and the one dummy byte 0x01. */
 export const expectedDummy = Buffer.concat([Buffer.from("p", "latin1"), int32(5), Buffer.from([1])])
 
-/** One connection the server accepted: every typed p message the client sent it, whole, and whether it closed. */
+/**
+ * One connection the server accepted: every typed p message the client sent it, whole, whether its first message was
+ * read (a startup, or a CancelRequest, which `cancelled` marks), and whether it closed.
+ */
 interface Accepted {
 	readonly passwords: Array<Buffer>
 	/** The Syncs it sent, each answered by syncAnswer. */
 	syncs: number
 	startup: boolean
+	cancelled: boolean
 	closed: boolean
 }
+
+/** A CancelRequest's code, its first message's second Int32 (protocol 3.0). */
+const cancelRequestCode = 80877102
 
 /**
  * A PostgreSQL server in memory behind direct TLS under `profile` (memory-tls.ts memoryEndpointUnder), answering each
  * startup by `authentication`, each Sync with `reap`, as PostgreSQL answers the read of a session's reap window, and ending a
- * connection on Terminate.
+ * connection on Terminate, and one whose first message is a CancelRequest once it has read it. Its first connection's
+ * link is whole, every later one's `later` (memory-tls.ts Link).
  */
 export class DirectServer {
 	readonly accepted: Array<Accepted> = []
@@ -152,12 +161,18 @@ export class DirectServer {
 	readonly #reap: Buffer
 	#pid = 5100
 
-	constructor(profile: ServerProfile, authentication: Authentication, reap: Buffer) {
+	constructor(profile: ServerProfile, authentication: Authentication, reap: Buffer, later: Link) {
 		this.#reap = reap
 		const material = tlsMaterial("direct-postgres.test")
-		const endpoint = memoryEndpointUnder(material, profile, "a turn later", (secure) => {
-			this.#serve(secure, authentication)
-		})
+		const endpoint = memoryEndpointUnder(
+			material,
+			profile,
+			"a turn later",
+			(connection) => (connection === 0 ? "whole" : later),
+			(secure) => {
+				this.#serve(secure, authentication)
+			}
+		)
 		this.transport = memoryTransport(material, (): PgSocket => endpoint())
 	}
 
@@ -189,7 +204,13 @@ export class DirectServer {
 	}
 
 	#serve(secure: TLSSocket, authentication: Authentication): void {
-		const accepted: Accepted = { passwords: [], syncs: 0, startup: false, closed: false }
+		const accepted: Accepted = {
+			passwords: [],
+			syncs: 0,
+			startup: false,
+			cancelled: false,
+			closed: false
+		}
 		this.accepted.push(accepted)
 		let read = Buffer.alloc(0)
 		const take = (): void => {
@@ -204,7 +225,11 @@ export class DirectServer {
 				}
 				const message = read.subarray(0, length)
 				read = read.subarray(length)
-				if (!accepted.startup) {
+				if (!accepted.startup && message.readInt32BE(4) === cancelRequestCode) {
+					accepted.startup = true
+					accepted.cancelled = true
+					secure.end()
+				} else if (!accepted.startup) {
 					accepted.startup = true
 					this.#started(secure, authentication)
 				} else {

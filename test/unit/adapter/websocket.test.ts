@@ -220,9 +220,9 @@ export const overAWebSocketAConnectionCarriesNoPasswordAndCancelsOverAWebSocketO
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/session.ts",
-					original: "\t\t\tstream.write(cancelFrame(key))",
-					replacement: "\t\t\tstream.write(new Uint8Array(16))",
-					why: "A WebSocket session's cancel writes sixteen zero bytes where its CancelRequest belongs: the second WebSocket carries no CancelRequest of the session's key."
+					original: "\t\t\tsend(stream)\n",
+					replacement: "\t\t\tstream.write(cancelFrame({ processId: 0, secretKey: 0 }))\n",
+					why: "A WebSocket session's cancel writes a CancelRequest of another backend's key where its own belongs: the second WebSocket carries no CancelRequest of the session's key."
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/websocket.ts",

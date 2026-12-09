@@ -230,6 +230,31 @@ class MemorySocket extends Duplex implements PgSocket {
 type Closing = "at once" | "a turn later"
 
 /**
+ * What a connection's link does with the client's writes (memoryConnection): `whole`, carries every one; `broken after
+ * its handshake`, fails the client's write that carries its first application record past its TLS handshake, the record
+ * after its Finished (TLS 1.3 sends both as application data, record type 23), as a reset or a broken pipe fails a
+ * socket's write, carrying none of it.
+ */
+export type Link = "whole" | "broken after its handshake"
+
+/** The TLS record type of application data, which a TLS 1.3 Finished and every record after it carry. */
+const applicationData = 23
+
+/** The count of application data records among the whole TLS records `chunk` holds. */
+const applicationRecords = (chunk: Uint8Array): number => {
+	const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+	let count = 0
+	let at = 0
+	while (at + 5 <= bytes.length) {
+		if (bytes.readUInt8(at) === applicationData) {
+			count += 1
+		}
+		at += 5 + bytes.readUInt16BE(at + 3)
+	}
+	return count
+}
+
+/**
  * A connection in memory: the client's end, and the server's, which `accept` is handed when the client connects. A
  * write to either end reaches the other in the same call; ending either ends the other's reading, and an end whose
  * reading ends ends its own writing, as Node's TCP socket does (allowHalfOpen false), so a connection either side ends
@@ -238,7 +263,12 @@ type Closing = "at once" | "a turn later"
  * it on a fatal alert and reports the alert first, so pg, which hears the socket's close as the end of the connection,
  * hears the alert before it. Under "at once" it reports its close as it is destroyed.
  */
-const memoryConnection = (accept: (server: Duplex) => void, closing: Closing): MemorySocket => {
+const memoryConnection = (
+	accept: (server: Duplex) => void,
+	closing: Closing,
+	link: Link
+): MemorySocket => {
+	let carried = 0
 	const server: Duplex = new Duplex({
 		allowHalfOpen: false,
 		read() {},
@@ -260,6 +290,11 @@ const memoryConnection = (accept: (server: Duplex) => void, closing: Closing): M
 			allowHalfOpen: false,
 			read() {},
 			write(chunk: Uint8Array, ...[, callback]) {
+				carried += applicationRecords(chunk)
+				if (link === "broken after its handshake" && carried >= 2) {
+					callback(new Error("the link broke past its handshake"))
+					return
+				}
 				server.push(chunk)
 				callback()
 			},
@@ -288,13 +323,14 @@ const memoryConnection = (accept: (server: Duplex) => void, closing: Closing): M
 /**
  * A TLS endpoint in memory: `open` makes the client's end of a new connection, whose server's end terminates TLS from
  * the first byte, as PostgreSQL does a direct connection, with `material` under `profile` (ServerProfile), selecting
- * the profile's ALPN protocol, and hands `serve` the TLS socket, whose plaintext is the client's. Nothing is ever served
- * in plaintext.
+ * the profile's ALPN protocol, and hands `serve` the TLS socket, whose plaintext is the client's, its link the one
+ * `linkOf` gives the connection's index among the endpoint's, from 0. Nothing is ever served in plaintext.
  */
 export const memoryEndpointUnder = (
 	material: TlsMaterial,
 	profile: ServerProfile,
 	closing: Closing,
+	linkOf: (connection: number) => Link,
 	serve: (secure: TLSSocket) => void
 ): (() => PgSocket) => {
 	const context = material.contextUnder(profile)
@@ -307,25 +343,34 @@ export const memoryEndpointUnder = (
 		secure.on("error", () => undefined)
 		serve(secure)
 	}
-	return () => memoryConnection(accept, closing)
+	let opened = 0
+	return () => {
+		const link = linkOf(opened)
+		opened += 1
+		return memoryConnection(accept, closing, link)
+	}
 }
 
 /** A TLS endpoint in memory under grizzle's TLS policy (memoryEndpointUnder, policyServer). */
 export const memoryEndpoint = (
 	material: TlsMaterial,
 	serve: (secure: TLSSocket) => void
-): (() => PgSocket) => memoryEndpointUnder(material, policyServer, "at once", serve)
+): (() => PgSocket) => memoryEndpointUnder(material, policyServer, "at once", () => "whole", serve)
 
 /**
  * A connection to a server the network no longer reaches: it ends as its first bytes, the TLS ClientHello, arrive,
  * unanswered, as a connection whose host the operating system reports unreachable fails before any answer.
  */
 export const unreachableConnection = (): PgSocket =>
-	memoryConnection((server) => {
-		server.once("data", () => {
-			server.destroy()
-		})
-	}, "at once")
+	memoryConnection(
+		(server) => {
+			server.once("data", () => {
+				server.destroy()
+			})
+		},
+		"at once",
+		"whole"
+	)
 
 /**
  * The transport that reaches a memory endpoint: its sockets, and its CA and servername, verified as any server's. Its
