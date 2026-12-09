@@ -447,20 +447,9 @@ type ProducerFields<H> = {
  * What a child's clauses prove beyond its keys (Rule.find): whether a containment proves it, true or never
  * (ContainmentProof), and whether a reflexive self-match proves a nonempty group (ReflexiveProof).
  */
-export interface Proofs<
-	out Contained extends true,
-	out Reflexive extends boolean,
-	out Os = readonly [],
-	out St = never
-> {
+export interface Proofs<out Contained extends true, out Reflexive extends boolean> {
 	readonly contained: Contained
 	readonly reflexive: Reflexive
-	/**
-	 * What the rule reads its rows from at its parent's values, its matches and its statements (RowsPart), which its
-	 * evidence keeps where it is at most one per binding (`read`) and a union reads (ArmsExcluded).
-	 */
-	readonly matches: Os
-	readonly states: St
 }
 type NoProofs = Proofs<never, false>
 
@@ -468,35 +457,60 @@ type NoProofs = Proofs<never, false>
  * The evidence of a finished head H over a rule whose head fields have the origins O and the values V (HeadValues),
  * whose clauses prove Pr, and whose keys are Keys (HeadKeys: each a union of head field names, wrapped as
  * `readonly [Fields]`, the empty one when the head is pinned); what its bindings prove of the head, B (RuleBindings),
- * whether it is pinned and a producer's card.
+ * whether it is pinned and a producer's card; and what the rule reads its rows from at its parent's values, its
+ * matches Os and its statements St (RowsPart), which the evidence keeps where it is at most one per binding and an
+ * aggregate's always (`read`), and a union reads (ArmsExcluded).
+ *
+ * Os and St are the evidence's own arguments, never Pr's: the evidence reads Pr by inference (PinnedEvidence), which
+ * instantiates Pr's arguments again wherever the evidence is instantiated, and a match's bindings are an object literal
+ * type, which the checker walks at each instantiation as a type that may hold type variables. Carried in Pr, the matches
+ * and statements cost each unit of flat records 106 instantiations, in a fragment and served alike
+ * (test/types/schema/budget/records-fragment.ts, served-records.ts), and a unit of records of a document scan 206. A
+ * plain head is tested for its pin here, not in an alias it is passed to, and its keys written in each arm: the checker
+ * instantiates every type parameter an instantiated arm reads, so only a pinned head's evidence reads Pr, Os and St, and
+ * a head that is not pinned costs no more for them (a query of a composite key, test/types/query/budget/keys.ts, 2 more
+ * had every plain head read them).
  */
 export type EvidenceOf<
 	H,
 	Keys,
 	V,
 	O = unknown,
-	Pr extends Proofs<true, boolean, unknown, unknown> = NoProofs,
+	Pr extends Proofs<true, boolean> = NoProofs,
 	B extends RuleBindings<boolean, Card> = RuleBindings<
 		IsPinned<Keys> extends true ? true : never,
 		H[ProducerFields<H>] extends { readonly produces: "intersection" | "range" } ? never : "many"
-	>
+	>,
+	Os = readonly [],
+	St = never
 > = [ProducerFields<H>] extends [never]
 	? [AggregateFields<H>] extends [never]
-		? PlainEvidence<
-				[Keys] extends [never]
-					? readonly [KeyOver<keyof H & string>]
-					: readonly [KeyOver<keyof H & string>, ...ReadonlyArray<KeyOf<Keys>>],
-				B["pinned"],
-				O,
-				Pr
-			> &
+		? (B["pinned"] extends true
+				? PinnedEvidence<
+						[Keys] extends [never]
+							? readonly [KeyOver<keyof H & string>]
+							: readonly [KeyOver<keyof H & string>, ...ReadonlyArray<KeyOf<Keys>>],
+						O,
+						Pr,
+						Os,
+						St
+					>
+				: {
+						readonly keys: [Keys] extends [never]
+							? readonly [KeyOver<keyof H & string>]
+							: readonly [KeyOver<keyof H & string>, ...ReadonlyArray<KeyOf<Keys>>]
+						readonly card: "many"
+						readonly origins: O
+					}) &
 				ValuesPart<V>
 		: GroupedEvidence<
 				Exclude<keyof H, AggregateFields<H> | ConstantFields<H>>,
 				Keys,
 				B["pinned"],
 				O,
-				Pr
+				Pr,
+				Os,
+				St
 			> &
 				ValuesPart<V>
 	: {
@@ -526,11 +540,9 @@ export type BindingsProved<Pinned extends boolean, Produced extends Card> = Rule
 >
 
 /** Proofs over what a rule's clauses prove alone, never the schema they were read off (BindingsProved). */
-export type ProofsOf<Contained extends true, Reflexive extends boolean, Os, St> = Proofs<
+export type ProofsOf<Contained extends true, Reflexive extends boolean> = Proofs<
 	Contained,
-	Reflexive,
-	Os,
-	St
+	Reflexive
 >
 
 /**
@@ -1095,9 +1107,9 @@ type KeyOf<K> = K extends readonly [infer F] ? KeyOver<F & string> : never
 /** Whether the empty key is among the keys: the head has at most one row per input binding. */
 type IsPinned<Keys> = [Extract<Keys, readonly [never]>] extends [never] ? false : true
 
-/** A plain head: one where a containment proves it, an Option otherwise when pinned. */
-type PlainEvidence<Keys, Pinned extends boolean, O, Pr> = Pinned extends true
-	? Pr extends Proofs<infer C, boolean, infer Os, infer St>
+/** A pinned plain head: one where a containment proves it, an Option otherwise. */
+type PinnedEvidence<Keys, O, Pr, Os, St> =
+	Pr extends Proofs<infer C, boolean>
 		? [C] extends [never]
 			? {
 					readonly keys: Keys
@@ -1112,7 +1124,6 @@ type PlainEvidence<Keys, Pinned extends boolean, O, Pr> = Pinned extends true
 					readonly read: RowsPart<Os, St>
 				}
 		: never
-	: { readonly keys: Keys; readonly card: "many"; readonly origins: O }
 
 /**
  * The head fields that hold a constant, a JavaScript value, a typed constant or a parameter: beside an aggregate each is
@@ -1132,17 +1143,13 @@ type ConstantFields<H> = {
  * when a reflexive self-match proves its group nonempty and its group terms are all inputs, which ReflexiveProof
  * requires.
  */
-type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr> = {
+type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr, Os, St> = {
 	readonly keys: [Beside<Keys, G>] extends [never]
 		? readonly [KeyOver<G & string>]
 		: readonly [KeyOver<G & string>, ...ReadonlyArray<KeyOf<Beside<Keys, G>>>]
-	readonly card: Pr extends Proofs<true, true, unknown, unknown>
-		? "one"
-		: Pinned extends true
-			? "atMostOne"
-			: "many"
+	readonly card: Pr extends Proofs<true, true> ? "one" : Pinned extends true ? "atMostOne" : "many"
 	readonly origins: O
-	readonly read: Pr extends Proofs<true, boolean, infer Os, infer St> ? RowsPart<Os, St> : never
+	readonly read: RowsPart<Os, St>
 }
 
 /** The keys other than exactly G. */

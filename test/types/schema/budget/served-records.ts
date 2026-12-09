@@ -199,13 +199,18 @@ const step = 10
  *   lane S-TYPECLI's derived reads through a role, every query and the records it attaches carrying the relations they
  *   read as a type argument of their own beside their contexts (types/query/rule.ts ShownSourceRelations,
  *   types/schema/records.ts RecordsRelations), flat records 10,267, 81 more, and records of an array of options 32,162,
- *   171 more, each measured by this test with each program's count logged, load 200.
+ *   171 more, each measured by this test with each program's count logged, load 200; at main 1428c7aa7d28 (2026-12-09),
+ *   the rule's matches and statements in its proofs (types/evidence/evidence.ts Proofs, a64458cd6207) and tsgo at
+ *   665782f4, 10,378 and 32,306, each over its budget; over it, the matches and statements passed to the evidence as
+ *   arguments of its own, read only where the head is pinned (EvidenceOf's Os and St, PinnedEvidence), the proofs two
+ *   booleans, 10,271 and 32,166, 107 and 140 fewer, each measured by this test with each program's count logged, load
+ *   200.
  * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
  *   dbe5c3d2, 2026-12-09, each program's count logged) plus 27 a unit, half the least a kill of this gate adds a unit
  *   at the shape it slows (the empty level tested beside every level, 54), so a change that adds fewer than 27 a unit,
  *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
- *   12,105 under the roles mapped again, 10,368 under the evidence key, 10,321 under the empty level, against 10,294;
- *   records of an array of options 35,296 under the roles mapped again against 32,189, each kill measured by this test
+ *   12,109 under the roles mapped again, 10,372 under the evidence key, 10,325 under the empty level, against 10,294;
+ *   records of an array of options 35,300 under the roles mapped again against 32,189, each kill measured by this test
  *   at lane S-TYPECLI's tree); a change that adds 27 or more a unit fails here and moves the budget in its own commit,
  *   its cost stated. The growth of a unit's cost with the units before it is a law of its own, no budget's
  *   (served-records.test.ts growth: units in one level, role and login grow no faster than linearly)

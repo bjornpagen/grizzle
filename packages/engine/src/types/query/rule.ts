@@ -178,8 +178,13 @@ type FinishedHead<
 		HeadKeys<S, O, H, St>,
 		HeadValues<H, St>,
 		HeadOrigins<H, O>,
-		ProofsOf<ContainmentProof<S, Sole, H>, ReflexiveProof<O, Fl, H>, O, St>,
-		BindingsProved<PinnedOrSplit<S, HeadKeys<S, O, H, St>, H, O, St, Sp>, ProducedCard<S, H, O, St>>
+		ProofsOf<ContainmentProof<S, Sole, H>, ReflexiveProof<O, Fl, H>>,
+		BindingsProved<
+			PinnedOrSplit<S, HeadKeys<S, O, H, St>, H, O, St, Sp>,
+			ProducedCard<S, H, O, St>
+		>,
+		O,
+		St
 	>,
 	Simplify<Params & ParamsOfValues<H>>,
 	S,

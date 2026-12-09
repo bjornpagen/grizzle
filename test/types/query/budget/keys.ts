@@ -97,7 +97,10 @@ const step = 10
  *   beside its contexts (types/query/rule.ts ShownSourceRelations), a composite key 2,232, 12 more, and a bound query
  *   beside it 3,341, 48 more, each mention of the relations in a signature one instantiation more where the signature
  *   is instantiated, the bound query's bind and match among them (query/budget/plain.ts), each measured by this test
- *   with each program's count logged, load 200.
+ *   with each program's count logged, load 200; at main 1428c7aa7d28 (2026-12-09, tsgo at 665782f4) 2,232 and 3,339,
+ *   and over it, with a plain head's evidence tested for its pin where it is written and only a pinned head's reading
+ *   its proofs, matches and statements (types/evidence/evidence.ts EvidenceOf, PinnedEvidence), 2,219 and 3,326, 13
+ *   fewer each, each measured by this test with each program's count logged, load 200.
  * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
  *   tree: a change that makes a keyed rule cost more fails here and moves the bound in its own commit, its cost stated,
  *   and a change that lowers it lowers the bound
@@ -106,8 +109,8 @@ const step = 10
  *   cost here
  */
 const addedAtMost: { readonly [S in KeyedShape]: number } = {
-	"a composite key": 2232,
-	"a bound query beside a composite key": 3341
+	"a composite key": 2219,
+	"a bound query beside a composite key": 3326
 }
 
 /** How a shape prints. */

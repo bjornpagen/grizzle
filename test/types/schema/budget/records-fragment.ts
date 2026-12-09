@@ -229,12 +229,18 @@ const step = 10
  *   attaches carrying the relations they read as a type argument of their own beside their contexts
  *   (types/query/rule.ts ShownSourceRelations, types/schema/records.ts RecordsRelations), flat records 4,893, 69 more,
  *   records of an array of options 23,136, 149 more, and records of a document scan 100,556, 501 more, each measured by
- *   this test with each program's count logged, load 200.
+ *   this test with each program's count logged, load 200; at main 1428c7aa7d28 (2026-12-09), the rule's matches and
+ *   statements in its proofs (types/evidence/evidence.ts Proofs, a64458cd6207) and tsgo at 665782f4, 5,004, 23,280 and
+ *   100,799, each over its budget: evidence of a plain key read its proofs by inference, so the proofs were made again
+ *   under each mapper, each time walking the matches' bindings; over it, the matches and statements passed to the
+ *   evidence as arguments of its own, read only where the head is pinned (EvidenceOf's Os and St, PinnedEvidence), the
+ *   proofs two booleans, 4,897, 23,140 and 100,552, 107, 140 and 247 fewer, each measured by this test with each
+ *   program's count logged, load 200.
  * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
  *   dbe5c3d2, 2026-12-09, each program's count logged) plus 50 a unit, half the least a kill of this gate adds a unit
  *   at the shape it slows (a key's head read where it needs nothing, 101), so a change that adds fewer than 50 a unit,
  *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
- *   4,994 under the evidence key against 4,943; records of a document scan 114,324 under boxed unions against 100,606,
+ *   4,998 under the evidence key against 4,943; records of a document scan 114,320 under boxed unions against 100,606,
  *   each kill measured by this test at lane S-TYPECLI's tree); a change that adds 50 or more a unit fails here and
  *   moves the budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law
  *   of its own, no budget's (records-fragment.test.ts growth: units in one fragment grow no faster than linearly)
