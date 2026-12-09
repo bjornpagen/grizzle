@@ -832,13 +832,35 @@ const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 	recordHead: recordHead(schema)
 })
 
+/**
+ * A row the apply runner records in a file's transaction (adapter/migrate/apply.ts runFile): the folder's, in the
+ * transaction of the first file of a folder the ledger holds no row of, or in one of its own before a no-transaction
+ * file's statements run alone; a redraft's re-record of its folder, in the transaction of the first file a resume under
+ * the redraft runs; the file's; and the ledger's head, in every one that records the file's.
+ */
+export type RunnerRow = "folder" | "file" | "redraft" | "head"
+
+/** Every row the apply runner may record in a file's transaction (RunnerRow), in the order its locks are counted. */
+export const runnerRows: ReadonlyArray<RunnerRow> = ["folder", "file", "redraft", "head"]
+
 /** The runner's statements as the transaction's locks count them (deploy/locks/demand.ts): the ledger's ACCESS
- * EXCLUSIVE first, then every other, the rows, in their order (runnerAst). */
+ * EXCLUSIVE first, then each row it records, by its row (RunnerRow, runnerAst). */
 export const runnerStatements = (
 	schema: string
-): { readonly exclusive: SqlStatement; readonly rows: ReadonlyArray<SqlStatement> } => {
-	const { exclusive, ...rows } = runnerAst(schema)
-	return { exclusive, rows: Object.values(rows) }
+): {
+	readonly exclusive: SqlStatement
+	readonly rows: { readonly [R in RunnerRow]: SqlStatement }
+} => {
+	const runner = runnerAst(schema)
+	return {
+		exclusive: runner.exclusive,
+		rows: {
+			folder: runner.recordFolder,
+			file: runner.recordFile,
+			redraft: runner.redraftFolder,
+			head: runner.recordHead
+		}
+	}
 }
 
 /** `statement` emitted, with the binder of its parameters `p` (BoundSql). */

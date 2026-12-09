@@ -8,10 +8,14 @@
  * sends it, with a read of pg_locks after BEGIN and after each statement: the most distinct objects its backend held
  * locked between two statements, the session's own locks from before BEGIN (its apply lock) left out, a predicate lock
  * and the virtual transaction id not among them, since neither takes an entry of the shared lock table. For every file
- * of every folder, that peak is at most the count its meta records (RecordedStanding `asWritten`), and for every folder
- * the most its meta records of a file is at most twice the most a transaction of it held: the count is an upper bound,
- * never a guess, and no more than twice what PostgreSQL takes. The report of a file held past its count names what the
- * count missed, each held object by its names against the targets the count holds.
+ * of every folder, that peak is at most the count its meta records (RecordedStanding `asWritten`), and at most the
+ * count of its transaction as the runner sent it, of the ledger's rows it recorded alone (fileLockSets `rows`): the
+ * meta's count holds every row the runner may record, its folder's and a redraft's re-record among them, each of which
+ * keeps the ledger's key locked, so the transaction of a later file of a folder, which records neither, holds one lock
+ * fewer than its meta states, which would hide a miss of one lock elsewhere in it. For every folder the most its meta
+ * records of a file is at most twice the most a transaction of it held: the count is an upper bound, never a guess, and
+ * no more than twice what PostgreSQL takes. The report of a file held past its count names what the count missed, each
+ * held object by its names against the targets the count holds.
  *
  * Oracle: PostgreSQL's pg_locks of the backend that runs each file's transaction.
  *
@@ -41,6 +45,7 @@ import type { StagedStatement } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
+import { type RunnerRow, runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { readMeta } from "#compiler/deploy/render/folder.ts"
@@ -136,11 +141,18 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 								schema: levelsRoot(step.generated.snapshot.levels).schema
 							})
 					)
-					const counted = fileLockSets({
-						schema: levelsRoot(step.generated.snapshot.levels).schema,
-						catalog: migrationCatalog(previous),
-						files: planFiles(step.generated.plan)
-					})
+					const schema = levelsRoot(step.generated.snapshot.levels).schema
+					const files = planFiles(step.generated.plan)
+					/** The targets the count states of the transaction of the file `name` recording the ledger's rows `rows`
+					 * (fileLockSets): every row the runner may record (runnerRows), as its meta states it, or those a run
+					 * recorded. */
+					const countedOf = (name: string, rows: ReadonlyArray<RunnerRow>) => {
+						const set = Arr.findFirst(
+							fileLockSets({ schema, catalog: migrationCatalog(previous), files, rows }),
+							(f) => f.file.name === name
+						)
+						return set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []
+					}
 					let most = 0
 					let held = 0
 					let spare: ReadonlyArray<string> = []
@@ -149,20 +161,21 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 						assertVariant(standing, "kind", "asWritten", `${file.name} states its locks`)
 						const stated = standing.locks
 						most = Math.max(most, stated)
+						const counted = countedOf(file.name, runnerRows)
 						for (const t of Arr.filter(ran, (r) => r.file === file.name)) {
 							held = Math.max(held, t.peak)
-							const set = Arr.findFirst(counted, (f) => f.file.name === file.name)
-							const diff = lockDifference(
-								t.names,
-								t.before,
-								set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []
-							)
+							const diff = lockDifference(t.names, t.before, counted)
 							if (stated === most) {
 								spare = diff.spare
 							}
 							assert.ok(
 								t.peak <= stated,
 								`${step.generated.folder.name}/${file.name} held ${t.peak} locks, past the ${stated} its meta states; the count missed ${Arr.join(diff.missed, ", ")}`
+							)
+							const sent = countedOf(file.name, t.rows)
+							assert.ok(
+								t.peak <= sent.length,
+								`${step.generated.folder.name}/${file.name} held ${t.peak} locks, past the ${sent.length} its count states of its transaction as the runner sent it, recording the ledger's ${Arr.join(t.rows, ", ")} rows; the count missed ${Arr.join(lockDifference(t.names, t.before, sent).missed, ", ")}`
 							)
 						}
 					}

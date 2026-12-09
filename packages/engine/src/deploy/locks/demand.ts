@@ -5,7 +5,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
 import { alterationStatements, type Draft, draftedStatements } from "#compiler/deploy/diff/plan.ts"
-import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
+import { type RunnerRow, runnerRows, runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
@@ -27,6 +27,7 @@ import {
 	type Expr,
 	type GuardBracket,
 	type GuardScope,
+	type Insert,
 	judgeLogColumns,
 	nameKey,
 	type ObjectName,
@@ -74,10 +75,13 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
  *   columns' types (pg_constraint.c CreateConstraintEntry, conpfeqop, conppeqop and conffeqop), the schema an object
  *   lives in, the role that owns it: each is locked by the statement that makes the row naming it. Builtins are pinned
  *   (catalog.c IsPinnedObject: every object of an OID below FirstUnpinnedObjectId) and take no lock.
- * - A relation its query reads, or a relation it writes, with every index of it, which the planner opens to choose a
- *   path (plancat.c get_relation_info) and the executor opens to maintain (execIndexing.c ExecOpenIndices); a view it
- *   reads, with what the view reads (rewriteHandler.c AcquireRewriteLocks); and what each trigger of a table it writes
- *   runs, a statement trigger firing even for no row (trigger.c ExecBSInsertTriggers).
+ * - A relation its query reads, or a relation it updates, deletes from or merges into, with every index of it, which the
+ *   planner opens to choose a path (plancat.c get_relation_info); a view it reads, with what the view reads
+ *   (rewriteHandler.c AcquireRewriteLocks); and what each trigger of a table it writes runs, a statement trigger firing
+ *   even for no row (trigger.c ExecBSInsertTriggers). A table it inserts into it locks without its indexes, which the
+ *   executor opens to maintain and closes with their locks released at the statement's end (execIndexing.c
+ *   ExecOpenIndices, ExecCloseIndices), but where its ON CONFLICT names an arbiter, whose inference opens every index of
+ *   the table and keeps each (plancat.c infer_arbiter_indexes).
  * - A table it alters, and every index of it where the alteration rebuilds them; a table it rewrites, with the
  *   transient table PostgreSQL copies its rows into, that table's TOAST relations and row types, which outlive their
  *   drop as locks (cluster.c make_new_heap, finish_heap_swap's performDeletion of the transient table).
@@ -1555,12 +1559,17 @@ class Locks {
 		}
 	}
 
-	/** A relation a query reads: it and its indexes, and a view's own reads, which the rewriter runs in its place; a
-	 * stored table's definition never is (LockCatalog stored). */
+	/** A relation a query reads: it and its indexes, and a view's own reads (#opened). */
 	read(name: ObjectName): void {
-		const key = named(name)
 		this.add([relation(name)])
 		this.indexes(name)
+		this.#opened(name)
+	}
+
+	/** A relation a statement opens: a view's own reads, which the rewriter runs in its place, once; a stored table's
+	 * definition never is (LockCatalog stored). */
+	#opened(name: ObjectName): void {
+		const key = named(name)
 		if (this.#read.has(key)) {
 			return
 		}
@@ -1572,13 +1581,37 @@ class Locks {
 	}
 
 	/**
-	 * A table a statement writes: it read; its TOAST relations where it may hold them (#toastHeld) and a row of it may
-	 * pass TOAST_TUPLE_THRESHOLD (#toastWritten), which a row stored with a value out of line, or a row deleted or
-	 * replaced that held one, keeps locked RowExclusive to the transaction's end (toast_internals.c toast_save_datum and
-	 * toast_delete_datum close both NoLock); every trigger on it run; and every table a foreign key joins it to read.
+	 * A table a statement updates, deletes from or merges into, or a body writes, whose reach tells no insert apart
+	 * (FunctionReach): it read, and what its write takes (#written).
 	 */
 	write(name: ObjectName): void {
 		this.read(name)
+		this.#written(name)
+	}
+
+	/**
+	 * A table an INSERT writes: it, with every index of it where its ON CONFLICT names an arbiter, whose inference keeps
+	 * each locked (plancat.c infer_arbiter_indexes), and none where it names none, the executor's locks of them released
+	 * at the statement's end (execIndexing.c ExecCloseIndices); a view's own reads (#opened); and what its write takes
+	 * (#written).
+	 */
+	inserted(name: ObjectName, arbiter: boolean): void {
+		this.add([relation(name)])
+		if (arbiter) {
+			this.indexes(name)
+		}
+		this.#opened(name)
+		this.#written(name)
+	}
+
+	/**
+	 * What a write of table `name` takes past the table: its TOAST relations where it may hold them (#toastHeld) and a
+	 * row of it may pass TOAST_TUPLE_THRESHOLD (#toastWritten), which a row stored with a value out of line, or a row
+	 * deleted or replaced that held one, keeps locked RowExclusive to the transaction's end (toast_internals.c
+	 * toast_save_datum and toast_delete_datum close both NoLock); every trigger on it run; and every table a foreign key
+	 * joins it to read.
+	 */
+	#written(name: ObjectName): void {
 		const key = named(name)
 		this.add(this.#toastWritten(key))
 		for (const fn of this.#catalog.triggers.get(key) ?? []) {
@@ -2157,6 +2190,17 @@ const alterationLocks = (
 	}
 }
 
+/**
+ * What an INSERT names but the table it writes, which no query of it reads (Locks inserted): what it names (dmlNames),
+ * the one read its table's own name adds taken out, so a source that reads the table reads it still.
+ */
+const insertedNames = (s: Insert): Names => {
+	const names = dmlNames(s)
+	const own = named(s.table)
+	const at = names.reads.findIndex((r) => named(r) === own)
+	return at === -1 ? names : { ...names, reads: names.reads.filter((_, i) => i !== at) }
+}
+
 /** What one statement locks and keeps, by kind (see the header), added to `locks`: a recorded function or constant as
  * the drift check replays it, its header with a stub body (deploy/snapshot/recorded.ts replayedStatement). */
 const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void => {
@@ -2550,6 +2594,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.names(queryNames(s), "run")
 			return
 		case "insert":
+			locks.names(insertedNames(s), "run")
+			locks.inserted(s.table, s.onConflict !== undefined)
+			return
 		case "update":
 		case "delete":
 		case "merge": {
@@ -2561,7 +2608,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		}
 		case "fillStored":
 			locks.names(queryNames(s.query), "run")
-			locks.write(s.table)
+			locks.inserted(s.table, false)
 			return
 		case "begin":
 		case "commit":
@@ -2758,17 +2805,19 @@ const largest = (sets: ReadonlyArray<ReadonlySet<LockTarget>>): ReadonlySet<Lock
  * The locks of the transaction of each file of a migration of `schema` that holds the most of them, in file order, its
  * drafts counted as drafted: a transactional file's one transaction, the ledger's lock first and its rows last, as the
  * apply runner sends it (adapter/migrate/apply.ts runFile); of a no-transaction file's statements each alone and its
- * rows' transaction, the largest. The files are counted in their order over `catalogOf`, so a file reads what the files
- * before it create.
+ * rows' transaction, the largest. Its rows are `rows`, the rows one run's transaction recorded, where it names them,
+ * and every row the runner may record (runnerRows), as a stated count holds them, where it names none. The files are
+ * counted in their order over `catalogOf`, so a file reads what the files before it create.
  */
 export const fileLockSets = (input: {
 	readonly schema: string
 	readonly catalog: LockCatalog
 	readonly files: ReadonlyArray<DraftFile>
+	readonly rows?: ReadonlyArray<RunnerRow>
 }): ReadonlyArray<{ readonly file: DraftFile; readonly locks: ReadonlySet<LockTarget> }> => {
 	const runner = runnerStatements(input.schema)
 	const exclusive = statementStep(runner.exclusive)
-	const rows = runner.rows.map(statementStep)
+	const rows = (input.rows ?? runnerRows).map((r) => statementStep(runner.rows[r]))
 	return input.files.map((file) => {
 		const steps = file.drafts.flatMap(draftSteps)
 		const locks = file.transaction

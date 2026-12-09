@@ -15,6 +15,7 @@ import {
 	type Transaction
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
+import type { RunnerRow } from "#compiler/deploy/ledger/ledger.ts"
 import { toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
 import { allTypeSpecs } from "#test/support/oracle/gen/domain.ts"
@@ -148,6 +149,10 @@ ${heldLocks}`)
 export interface ProbedTransaction {
 	/** The file whose row the transaction records, by name; none for a transaction of no file's, a ledger or proof write. */
 	readonly file: string | undefined
+	/** The rows of the ledger the transaction records, in the order it sent them (MigrationStage `record`): its file's
+	 * and the head's in every file's, the folder's in its first file's, a redraft's re-record in the first a resume
+	 * under it runs. */
+	readonly rows: ReadonlyArray<RunnerRow>
 	/** The most objects the transaction held locked between two of its statements, the session's own locks before it
 	 * began left out: its apply locks. */
 	readonly peak: number
@@ -181,7 +186,7 @@ const stagedRefusal = (refused: BatchRefused, staged: number) =>
 
 /**
  * What a probed transaction of `staged` held, off its outcomes, the counts at even places among them and the names last
- * (`probingSession`), and the names its `prior` transaction read.
+ * (`probingSession`), the names its `prior` transaction read, and the rows of the ledger it records.
  */
 const probedOf = (
 	staged: ReadonlyArray<StagedStatement>,
@@ -200,6 +205,7 @@ const probedOf = (
 	})
 	return {
 		file: typeof file === "string" ? file : undefined,
+		rows: Arr.flatMap(staged, (s) => (s.stage.kind === "record" ? [s.stage.row] : [])),
 		peak: Arr.reduce(counts, 0, (most, n) => Math.max(most, n)) - baseline,
 		names: Arr.map(outcomes.at(-1)?.rows ?? [], (row) => row[0] ?? ""),
 		before: Arr.map(prior[0]?.rows ?? [], (row) => row[0] ?? "")
