@@ -105,18 +105,7 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 					)
 					assert.deepEqual(served.constraintToLaw, read.constraintToLaw)
 					assert.deepEqual(codesOf(served.codes), codesOf(codebookOf(read)))
-					assert.deepEqual<unknown>(
-						[...served.derived.closed],
-						Arr.map([...derivedOf(installation).closed], ([name, c]) => [
-							name,
-							{
-								...c,
-								payload: Arr.map(c.payload, (p) =>
-									p.dictionary === undefined ? { field: p.field, radix: p.radix } : p
-								)
-							}
-						])
-					)
+					assert.deepEqual<unknown>([...served.derived.closed], [...derivedOf(installation).closed])
 					assert.deepEqual(served.derived.fkCycles, installation.laws.fkCycles)
 				}
 				k.note(c.placement)

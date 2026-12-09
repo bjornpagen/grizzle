@@ -92,6 +92,7 @@ import {
 	cellOfKey,
 	type ClosedConstant,
 	type ClosedKey,
+	type ClosedPayload,
 	type ConstantFunctions,
 	constantValue,
 	held,
@@ -168,16 +169,24 @@ export const payloadMaxCodes = int8Max + 1n
 
 /** The code space of one payload coordinate of a closed relation's cells: a closed id's roster, or an open field's
  * values. */
-type CodeSpace =
-	| { readonly kind: "roster"; readonly field: LawField; readonly codec: RosterCodec }
-	| {
-			readonly kind: "dictionary"
-			readonly field: LawField
-			/** The field's distinct values, in canonical text order, a value's code its position. */
-			readonly values: ReadonlyArray<TypedLiteral>
-			/** Each value's canonical text (laws/model/names.ts literalKey), in code order. */
-			readonly keys: ReadonlyArray<string>
-	  }
+type CodeSpace = RosterSpace | DictionarySpace
+
+/** A closed id's coordinate: its roster's codes. */
+interface RosterSpace {
+	readonly kind: "roster"
+	readonly field: LawField
+	readonly codec: RosterCodec
+}
+
+/** An open-typed field's coordinate: its distinct values. */
+interface DictionarySpace {
+	readonly kind: "dictionary"
+	readonly field: LawField
+	/** The field's distinct values, in canonical text order, a value's code its position. */
+	readonly values: ReadonlyArray<TypedLiteral>
+	/** Each value's canonical text (laws/model/names.ts literalKey), in code order. */
+	readonly keys: ReadonlyArray<string>
+}
 
 /**
  * The codes a coordinate holds: a roster's every minted code, holes included, or a dictionary's values, at least one: a
@@ -390,9 +399,7 @@ const boundedSpace = <S extends KeySpace>(space: S, what: string): S => {
 }
 
 /** A dictionary of `space`'s values, named by the digest of its element type and its values in code order. */
-const plannedDictionary = (
-	space: Extract<CodeSpace, { readonly kind: "dictionary" }>
-): PlannedDictionary => ({
+const plannedDictionary = (space: DictionarySpace): PlannedDictionary => ({
 	kind: "dictionary",
 	named: identity.closedConstant(
 		constantDigest(
@@ -411,9 +418,7 @@ const plannedDictionary = (
  * ARE, read by the key its value is read by; named by the digest of the ARE texts themselves, so a changed translation
  * is a new function.
  */
-const plannedAre = (
-	space: Extract<CodeSpace, { readonly kind: "dictionary" }>
-): PlannedDictionary => {
+const plannedAre = (space: DictionarySpace): PlannedDictionary => {
 	const values = space.values.map((value): TypedLiteral => {
 		if (value.kind !== "text") {
 			defect("a str.pattern field's value is a text")
@@ -437,22 +442,23 @@ interface KeyField {
 }
 
 /**
- * A key as planned: a product of its fields' codes, or a dependent sum over an owner prefix, its block's coordinates
- * each a closed id's codes or a slot of one of its counts (`slot`, the count's position among `counts`), with the
+ * A key as planned: a product of its fields' codes, or a dependent sum over an owner prefix, its block's fields each
+ * with its coordinate (ir/cells.ts BlockCoordinate), a closed id's codes or a slot of one of its counts (the count's
+ * position among `counts`), with the
  * functions that give each owner its block's first cell and each of its counts, planned as closed relations over the
  * owner prefix.
  */
 type PlannedKey =
 	| {
 			readonly kind: "product"
-			readonly space: KeySpace
+			readonly space: Extract<KeySpace, { readonly kind: "product" }>
 			readonly fields: NonEmptyReadonlyArray<KeyField>
 	  }
 	| {
 			readonly kind: "dependent"
 			readonly space: DependentSpace
 			readonly owner: NonEmptyReadonlyArray<KeyField>
-			readonly block: NonEmptyReadonlyArray<KeyField & { readonly slot: number | undefined }>
+			readonly block: NonEmptyReadonlyArray<KeyField & { readonly coordinate: BlockCoordinate }>
 			readonly bases: PlannedCells
 			readonly counts: NonEmptyReadonlyArray<PlannedCells>
 	  }
@@ -574,7 +580,11 @@ const plannedKey = (
 	}
 	const block = mapNonEmpty(rest, (f) => {
 		const slot = slotOf(f.field.name)
-		return { ...f, slot: slot === undefined ? undefined : countOf(slot) }
+		const coordinate: BlockCoordinate =
+			slot === undefined
+				? { kind: "codes", size: f.codec.size }
+				: { kind: "slots", count: countOf(slot) }
+		return { ...f, coordinate }
 	})
 	for (const b of block) {
 		const slot = slotOf(b.field.name)
@@ -597,9 +607,7 @@ const plannedKey = (
 			)
 		}
 	}
-	const coordinates = mapNonEmpty(block, (b): BlockCoordinate =>
-		b.slot === undefined ? { kind: "codes", size: b.codec.size } : { kind: "slots", count: b.slot }
-	)
+	const coordinates = mapNonEmpty(block, (b) => b.coordinate)
 	const space = boundedSpace(dependentSpace(ownerSizes, coordinates, counts), what)
 	const cells = keyCells(space)
 	let next = 0n
@@ -650,21 +658,56 @@ const nonEmptyFins = (fins: ReadonlyArray<PlannedCount>): NonEmptyReadonlyArray<
 	return fins
 }
 
-/** A closed relation's or side's constants as planned: its key, its codes and the dictionaries, with the tuples its
- * codes encode. */
+/**
+ * A payload coordinate as planned, by how its values are read: a closed id's codes (`roster`), an open-typed field's
+ * values through its dictionary (`dictionary`, plannedDictionary), or a str.pattern field's, through its dictionary and
+ * its ARE dictionary (`pattern`, plannedAre), each arm holding exactly the constants it reads.
+ */
+type PlannedPayload =
+	| { readonly kind: "roster"; readonly space: RosterSpace }
+	| {
+			readonly kind: "dictionary"
+			readonly space: DictionarySpace
+			readonly dictionary: PlannedDictionary
+	  }
+	| {
+			readonly kind: "pattern"
+			readonly space: DictionarySpace
+			readonly dictionary: PlannedDictionary
+			readonly are: PlannedDictionary
+	  }
+
+/** A payload coordinate of `space` as planned (PlannedPayload): a str.pattern field's dictionary space with its ARE. */
+const plannedPayload = (space: CodeSpace): PlannedPayload => {
+	if (space.kind === "roster") {
+		return { kind: "roster", space }
+	}
+	const dictionary = plannedDictionary(space)
+	return textOf(space.field.type) === "pattern"
+		? { kind: "pattern", space, dictionary, are: plannedAre(space) }
+		: { kind: "dictionary", space, dictionary }
+}
+
+/** The dictionary a payload coordinate's values are read through: none for a closed id's. */
+const readThrough = (p: PlannedPayload): ReadonlyArray<PlannedDictionary> =>
+	p.kind === "roster" ? [] : [p.dictionary]
+
+/** The ARE dictionary a str.pattern payload coordinate's patterns are read through: none for any other. */
+const areOf = (p: PlannedPayload): ReadonlyArray<PlannedDictionary> =>
+	p.kind === "pattern" ? [p.are] : []
+
+/** A closed relation's or side's constants as planned: its key, its codes and its payload coordinates, with the tuples
+ * its codes encode. */
 interface PlannedSide {
 	readonly key: PlannedKey
 	readonly cells: PlannedCells
-	readonly payload: ReadonlyArray<CodeSpace>
-	readonly dictionaries: ReadonlyArray<PlannedDictionary>
+	readonly payload: ReadonlyArray<PlannedPayload>
 	readonly tuples: ReadonlyArray<Tuple>
 }
 
-/** A closed relation's constants as planned: its side's over its whole heading, its completions (plannedRows), and each
- * str.pattern payload field's ARE dictionary (plannedAre). */
+/** A closed relation's constants as planned: its side's over its whole heading, and its completions (plannedRows). */
 interface PlannedRelation extends PlannedSide {
 	readonly rows: PlannedRows
-	readonly ares: ReadonlyArray<PlannedDictionary>
 }
 
 /**
@@ -753,7 +796,9 @@ const outsideFin = (
 	const past = key.block.flatMap((b, i) => {
 		const code = defined(codes[key.owner.length + i], "a code per block field")
 		const count = defined(radices[i], "a radix per block field")
-		return b.slot !== undefined && code >= count ? [{ field: b.field.name, code, count }] : []
+		return b.coordinate.kind === "slots" && code >= count
+			? [{ field: b.field.name, code, count }]
+			: []
 	})
 	const [slot] = past
 	if (slot === undefined) {
@@ -805,10 +850,7 @@ const plannedSide = (
 	return {
 		key: planned,
 		cells: plannedCells({ key: planned.space, payload: payload.map(radixOf) }, tuples, what),
-		payload,
-		dictionaries: payload.flatMap((space) =>
-			space.kind === "dictionary" ? [plannedDictionary(space)] : []
-		),
+		payload: payload.map(plannedPayload),
 		tuples
 	}
 }
@@ -851,15 +893,7 @@ export const planClosed = (
 		const side = plannedSide(codes, r, key, payload, rows, what, (planned, keyCodes, row) =>
 			outsideFin(planned, keyCodes, row, (field) => childLoc(r.loc, "rows", row, field))
 		)
-		out.set(r.name, {
-			...side,
-			rows: plannedRows(side.key, side.tuples, what),
-			ares: side.payload.flatMap((space) =>
-				space.kind === "dictionary" && textOf(space.field.type) === "pattern"
-					? [plannedAre(space)]
-					: []
-			)
-		})
+		out.set(r.name, { ...side, rows: plannedRows(side.key, side.tuples, what) })
 	}
 	return { relations: out }
 }
@@ -891,9 +925,9 @@ const namedKeyOf = (key: PlannedKey): ClosedKey<Identifier<"closedConstant">> =>
 				kind: "dependent",
 				owner: mapNonEmpty(key.owner, (f) => ({ field: f.field.name, radix: f.codec.size })),
 				block: mapNonEmpty(key.block, (b) =>
-					b.slot === undefined
-						? { kind: "codes", field: b.field.name, radix: b.codec.size }
-						: { kind: "slots", field: b.field.name, count: b.slot }
+					b.coordinate.kind === "codes"
+						? { kind: "codes", field: b.field.name, radix: b.coordinate.size }
+						: { kind: "slots", field: b.field.name, count: b.coordinate.count }
 				),
 				bases: namedFunctions(key.bases),
 				counts: mapNonEmpty(key.counts, namedFunctions),
@@ -915,18 +949,34 @@ const namedFunctions = (
 const layoutOf = (key: PlannedKey): ReadonlyArray<PlannedCells> =>
 	key.kind === "product" ? [] : [key.bases, ...key.counts]
 
+/** How readers address a planned payload coordinate (sql/constants.ts ClosedPayload), each dictionary by its identifier. */
+const namedPayloadOf = (p: PlannedPayload): ClosedPayload<Identifier<"closedConstant">> => {
+	const coordinate = { field: p.space.field.name, radix: radixOf(p.space) }
+	switch (p.kind) {
+		case "roster":
+			return { kind: "roster", ...coordinate }
+		case "dictionary":
+			return { kind: "dictionary", ...coordinate, dictionary: identifierOf(p.dictionary.named) }
+		case "pattern":
+			return {
+				kind: "pattern",
+				...coordinate,
+				dictionary: identifierOf(p.dictionary.named),
+				are: identifierOf(p.are.named)
+			}
+	}
+}
+
 /** How readers address a planned relation's constants (NamedClosed). */
 const namedClosedOf = (plan: PlannedRelation): NamedClosed => {
-	const dictionaries = new Map(plan.dictionaries.map((d) => [d.field.name, d] as const))
-	const ares = new Map(plan.ares.map((d) => [d.field.name, d] as const))
 	const constant = namedFunctions(plan.cells)
 	const others = [
 		...arraysOf(plan.cells).slice(1),
 		...layoutOf(plan.key).flatMap(arraysOf),
 		plan.rows.starts,
 		plan.rows.bits,
-		...plan.dictionaries,
-		...plan.ares
+		...plan.payload.flatMap(readThrough),
+		...plan.payload.flatMap(areOf)
 	]
 		.map((planned) => identifierOf(planned.named))
 		.filter((fn, i, all) => fn !== constant.cells && all.indexOf(fn) === i)
@@ -938,16 +988,7 @@ const namedClosedOf = (plan: PlannedRelation): NamedClosed => {
 			bits: identifierOf(plan.rows.bits.named),
 			width: plan.rows.bits.width
 		},
-		payload: plan.payload.map((space) => {
-			const dictionary = dictionaries.get(space.field.name)
-			const are = ares.get(space.field.name)
-			return {
-				field: space.field.name,
-				radix: radixOf(space),
-				...(dictionary === undefined ? {} : { dictionary: identifierOf(dictionary.named) }),
-				...(are === undefined ? {} : { are: identifierOf(are.named) })
-			}
-		}),
+		payload: plan.payload.map(namedPayloadOf),
 		functions: [constant.cells, ...others]
 	}
 }
@@ -978,6 +1019,21 @@ const qualifiedKey = (schema: string, key: ClosedKey<Identifier<"closedConstant"
 				counts: mapNonEmpty(key.counts, (c) => qualifiedFunctions(schema, c))
 			}
 
+/** A payload coordinate as readers address it in the installed schema `schema`: its dictionaries qualified there. */
+const qualifiedPayload = (
+	schema: string,
+	p: ClosedPayload<Identifier<"closedConstant">>
+): ClosedPayload => {
+	switch (p.kind) {
+		case "roster":
+			return p
+		case "dictionary":
+			return { ...p, dictionary: { schema, name: p.dictionary } }
+		case "pattern":
+			return { ...p, dictionary: { schema, name: p.dictionary }, are: { schema, name: p.are } }
+	}
+}
+
 /** Each closed relation's constants in the installed schema `schema`, as a read calls them (PhysicalNames.closed). */
 export const qualifiedClosed = (
 	schema: string,
@@ -995,12 +1051,7 @@ export const qualifiedClosed = (
 					bits: qualified(c.rows.bits),
 					width: c.rows.width
 				},
-				payload: c.payload.map((p) => ({
-					field: p.field,
-					radix: p.radix,
-					...(p.dictionary === undefined ? {} : { dictionary: qualified(p.dictionary) }),
-					...(p.are === undefined ? {} : { are: qualified(p.are) })
-				})),
+				payload: c.payload.map((p) => qualifiedPayload(schema, p)),
 				functions: mapNonEmpty(c.functions, qualified)
 			}
 		])
@@ -1110,8 +1161,8 @@ const constantsOf = (r: PlannedRelation): ReadonlyArray<PlannedConstant> => [
 	...layoutOf(r.key).flatMap(arraysOf),
 	r.rows.starts,
 	r.rows.bits,
-	...r.dictionaries,
-	...r.ares
+	...r.payload.flatMap(readThrough),
+	...r.payload.flatMap(areOf)
 ]
 
 /** Every closed relation's constants as objects of the installation, in relation name order (constantsOf). */
@@ -1490,7 +1541,7 @@ export const closedMembership = (
 	for (const planned of [
 		...arraysOf(plan.cells),
 		...layoutOf(plan.key).flatMap(arraysOf),
-		...plan.dictionaries
+		...plan.payload.flatMap(readThrough)
 	]) {
 		addPlanned(b, planned, why)
 	}
@@ -1510,33 +1561,32 @@ export const closedMembership = (
 		mapNonEmpty(keyFieldsOf(plan.key), (f) => sourceOf(check.keyPairs, f.field.name))
 	)
 	const functions = qualifiedFunctions(b.schema, namedFunctions(plan.cells))
-	const radices = plan.payload.map(radixOf)
+	const radices = plan.payload.map((p) => radixOf(p.space))
 	const member = !isNonEmpty(plan.payload)
 		? held(functions.cells, index)
-		: plan.payload.every((space) => space.kind === "roster")
+		: plan.payload.every((p) => p.kind === "roster")
 			? pairIn(
 					functions,
 					index,
 					payloadCode(
-						mapNonEmpty(plan.payload, (space) => ({
-							digit: sourceOf(check.payloadPairs, space.field.name),
-							radix: radixOf(space)
+						mapNonEmpty(plan.payload, (p) => ({
+							digit: sourceOf(check.payloadPairs, p.space.field.name),
+							radix: radixOf(p.space)
 						}))
 					)
 				)
 			: and(
-					mapNonEmpty(plan.payload, (space, position) => {
+					mapNonEmpty(plan.payload, (p, position) => {
 						const code = payloadDigit(functions, index, radices, position)
-						const dictionary = plan.dictionaries.find((d) => d.field === space.field)
 						return eq(
-							dictionary === undefined
+							p.kind === "roster"
 								? code
 								: {
 										kind: "subscript",
-										array: constantValue(functionOf(b.schema, dictionary.named)),
+										array: constantValue(functionOf(b.schema, p.dictionary.named)),
 										index: binary("+", code, int(1))
 									},
-							sourceOf(check.payloadPairs, space.field.name)
+							sourceOf(check.payloadPairs, p.space.field.name)
 						)
 					})
 				)

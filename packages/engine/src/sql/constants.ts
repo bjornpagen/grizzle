@@ -101,12 +101,32 @@ export interface CompletionFunctions<F = ObjectName> {
 }
 
 /**
+ * A payload field of a closed relation as its installed constants hold it, its name and its radix, by how a read reads
+ * its value from its code: a closed id's code itself (`roster`); an open-typed field's value through the function of
+ * its dictionary, the field's values in code order (`dictionary`); a str.pattern field's through its dictionary, and its
+ * pattern as an ARE through the function of its ARE dictionary, each value's ARE in that order (`pattern`).
+ */
+export type ClosedPayload<F = ObjectName> =
+	| { readonly kind: "roster"; readonly field: string; readonly radix: number }
+	| {
+			readonly kind: "dictionary"
+			readonly field: string
+			readonly radix: number
+			readonly dictionary: F
+	  }
+	| {
+			readonly kind: "pattern"
+			readonly field: string
+			readonly radix: number
+			readonly dictionary: F
+			readonly are: F
+	  }
+
+/**
  * A closed relation as its installed constants hold it, what a closed law's CHECK and a closed read read: its constant's
  * functions (ConstantFunctions), its cells at the index its key gives its key fields' codes (ClosedKey); its
- * completions (CompletionFunctions); its payload fields in declared order, each with its radix and, for an open-typed field, the
- * function of its dictionary, the field's values in code order, none for a closed id, and for a str.pattern field the
- * function of its ARE dictionary, each value's ARE in that order; and every function a read of it calls, which each
- * role that reads it is granted EXECUTE on.
+ * completions (CompletionFunctions); its payload fields in declared order (ClosedPayload); and every function a read of
+ * it calls, which each role that reads it is granted EXECUTE on.
  *
  * F is how each function is named: by its ObjectName in the installation's schema, as a read calls it, or by its
  * identifier alone, as the snapshot records it (physical/ddl/constants.ts NamedClosed), every constant's name being its
@@ -116,14 +136,7 @@ export interface ClosedConstant<F = ObjectName> {
 	readonly constant: ConstantFunctions<F>
 	readonly key: ClosedKey<F>
 	readonly rows: CompletionFunctions<F>
-	readonly payload: ReadonlyArray<{
-		readonly field: string
-		readonly radix: number
-		/** The field's dictionary, where its values are spelled by one; absent for any other field. */
-		readonly dictionary?: F
-		/** A str.pattern field's ARE dictionary, each value's ARE in code order; absent for any other field. */
-		readonly are?: F
-	}>
+	readonly payload: ReadonlyArray<ClosedPayload<F>>
 	readonly functions: NonEmptyReadonlyArray<F>
 }
 
@@ -377,17 +390,20 @@ export const closedRead = (
 		constant.payload.map((p) => p.radix),
 		position
 	)
-	const dictionary = read.kind === "are" ? payload.are : payload.dictionary
-	if (read.kind === "are" && dictionary === undefined) {
-		return Result.err(
-			`${relation}.at of a str.pattern field as a pattern; ${read.field} holds no patterns`
-		)
+	/** The value at the payload's code in the dictionary `dictionary`, at code + 1. */
+	const through = (dictionary: ObjectName): Expr => ({
+		kind: "subscript",
+		array: constantValue(dictionary),
+		index: plus(digit, int(1))
+	})
+	if (read.kind === "are") {
+		return payload.kind === "pattern"
+			? Result.ok(through(payload.are))
+			: Result.err(
+					`${relation}.at of a str.pattern field as a pattern; ${read.field} holds no patterns`
+				)
 	}
-	return Result.ok(
-		dictionary === undefined
-			? cast(digit, type)
-			: { kind: "subscript", array: constantValue(dictionary), index: plus(digit, int(1)) }
-	)
+	return Result.ok(payload.kind === "roster" ? cast(digit, type) : through(payload.dictionary))
 }
 
 /**

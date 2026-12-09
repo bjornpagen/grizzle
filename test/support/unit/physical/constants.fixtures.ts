@@ -648,7 +648,7 @@ export const closedConstants = (i: Installation): ReadonlySet<string> => {
 		c.rows.starts.name,
 		c.rows.bits.name,
 		...(c.constant.payloads.kind === "codes" ? [c.constant.payloads.function.name] : []),
-		...Arr.flatMap(c.payload, (p) => (p.dictionary === undefined ? [] : [p.dictionary.name]))
+		...Arr.flatMap(c.payload, (p) => (p.kind === "roster" ? [] : [p.dictionary.name]))
 	])
 }
 

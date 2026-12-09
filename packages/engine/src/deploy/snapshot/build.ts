@@ -130,7 +130,7 @@ import {
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import type { ConstantFunctions } from "#compiler/sql/constants.ts"
+import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
@@ -1494,8 +1494,20 @@ const functionsForm = (f: ConstantFunctions<Identifier<"closedConstant">>): Snap
 		f.payloads.kind === "codes" ? { kind: "codes", function: f.payloads.function } : { kind: "one" }
 })
 
-/** The JSON form of a closed relation's constants as readers address them (NamedClosed), a payload field of no
- * dictionary or ARE dictionary stating none. */
+/** The JSON form of a closed payload coordinate (sql/constants.ts ClosedPayload), its members in their fixed order. */
+const payloadForm = (p: ClosedPayload<Identifier<"closedConstant">>): SnapshotForm => {
+	switch (p.kind) {
+		case "roster":
+			return { kind: p.kind, field: p.field, radix: p.radix }
+		case "dictionary":
+			return { kind: p.kind, field: p.field, radix: p.radix, dictionary: p.dictionary }
+		case "pattern":
+			return { kind: p.kind, field: p.field, radix: p.radix, dictionary: p.dictionary, are: p.are }
+	}
+}
+
+/** The JSON form of a closed relation's constants as readers address them (NamedClosed), each payload field by its
+ * kind (sql/constants.ts ClosedPayload) with exactly the functions that kind reads. */
 const closedForm = (c: NamedClosed): SnapshotForm => ({
 	constant: functionsForm(c.constant),
 	key:
@@ -1520,12 +1532,7 @@ const closedForm = (c: NamedClosed): SnapshotForm => ({
 					cells: c.key.cells
 				},
 	rows: { starts: c.rows.starts, bits: c.rows.bits, width: c.rows.width },
-	payload: c.payload.map((p): SnapshotForm => ({
-		field: p.field,
-		radix: p.radix,
-		...(p.dictionary === undefined ? {} : { dictionary: p.dictionary }),
-		...(p.are === undefined ? {} : { are: p.are })
-	})),
+	payload: c.payload.map(payloadForm),
 	functions: c.functions
 })
 
