@@ -3,7 +3,7 @@
  * layer's steps (physical/install/compile.ts admittedSettings, servedPlan, installationOfPlan), so it can be compiled
  * over what only the program layer reads.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { KeyLedger, orThrow } from "#compiler/core/canonical.ts"
@@ -30,7 +30,7 @@ import {
 } from "#compiler/physical/install/plan.ts"
 import { lawModel } from "#compiler/program/laws.ts"
 import { type Owned, type OwnedRelation, wholeViewOf } from "#compiler/schema/own.ts"
-import type { ObjectName } from "#compiler/sql/ast.ts"
+import type { ManifestStatement, ObjectName } from "#compiler/sql/ast.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
 /**
@@ -216,13 +216,25 @@ export interface InstallationMap {
 const mapKey = (name: ObjectName): string => `${name.schema}\u0000${name.name}`
 
 /**
+ * The advice a function's object plans its statements under: its PL/pgSQL function's, none for one PostgreSQL inlines
+ * or an application declares, and for a constant.
+ */
+const adviceOf = (ddl: ReadonlyArray<ManifestStatement>): MappedFunction["advice"] => {
+	const [advice] = ddl.flatMap((s) =>
+		s.kind === "createFunction" && s.language === "plpgsql" ? [s.advice] : []
+	)
+	return advice === undefined ? { kind: "none" } : { kind: "advised", advice }
+}
+
+/**
  * installationMapOf(schema): the fresh installation of a schema built by schema(...) or schema.extend as data, compiled
  * as installedIdentifiersOf compiles it: each table its statements create (a relation's, a stored derived relation's,
  * a head's, the rule judge's log, the live source's secret) and each of the deployment's bookkeeping tables in its root
  * schema (deploy/ledger/ledger.ts bookkeepingTables: the migrations ledger, its files and head, the drift proofs), with
  * what it is and the laws each of its constraints and constraint
  * triggers discharges (physical/install/plan.ts constraintLaws); and each function and constant, with what it is and its
- * advice. A test or a budget names what a measure or a plan touched by it (adapter/served/measure.ts names a table by
+ * advice. Each object is mapped by the identity the naming door minted it from (Installation `identified`), never by
+ * its identifier, which a column, a check or a table of another schema may share. A test or a budget names what a measure or a plan touched by it (adapter/served/measure.ts names a table by
  * its schema and name), never by an object's COMMENT or a pattern of its name. It throws CompileError for a value
  * lawsOf refuses and for a schema whose installation does not compile.
  */
@@ -235,17 +247,10 @@ export const installationMapOf = (schema: AnySchema): InstallationMap => {
 			)
 		})
 	)
-	const identities = new Map<string, Identity<IdentityKind>>([
-		...installation.identities.map((i) => [i.identifier, i] as const),
-		...bookkeepingTables.map((b) => [b.name, b.identity] as const)
-	])
-	const what = (name: ObjectName): MappedIdentity => {
-		const named = identities.get(name.name)
-		if (named === undefined) {
-			return defect(`an identity the installation names ${name.schema}.${name.name} for`)
-		}
-		return { kind: named.kind, display: named.display }
-	}
+	const what = (name: Identity<IdentityKind>): MappedIdentity => ({
+		kind: name.kind,
+		display: name.display
+	})
 	const constraints = new Map<string, Array<MappedConstraint>>()
 	for (const entry of installation.constraintLaws) {
 		switch (entry.kind) {
@@ -267,39 +272,34 @@ export const installationMapOf = (schema: AnySchema): InstallationMap => {
 	}
 	const tables: Array<MappedTable> = []
 	const functions: Array<MappedFunction> = []
-	const table = (name: ObjectName): void => {
+	const table = (installedIn: string, name: Identity<IdentityKind>): void => {
 		tables.push({
 			...what(name),
-			schema: name.schema,
-			table: name.name,
-			constraints: (constraints.get(name.name) ?? []).toSorted((a, b) =>
+			schema: installedIn,
+			table: name.identifier,
+			constraints: (constraints.get(name.identifier) ?? []).toSorted((a, b) =>
 				compareStrings(a.constraint, b.constraint)
 			)
 		})
 	}
-	const fn = (name: ObjectName, advice: MappedFunction["advice"]): void => {
-		functions.push({ ...what(name), schema: name.schema, function: name.name, advice })
-	}
-	for (const statement of installation.statements) {
-		if (statement.kind === "createTable" || statement.kind === "createJudgeLog") {
-			table(statement.table)
-		} else if (statement.kind === "createStoredTable") {
-			table(statement.name)
-		} else if (statement.kind === "createLiveSecret") {
-			table(statement.table)
-		} else if (statement.kind === "createFunction") {
-			fn(
-				statement.name,
-				statement.language === "plpgsql"
-					? { kind: "advised", advice: statement.advice }
-					: { kind: "none" }
-			)
-		} else if (statement.kind === "createConstant" || statement.kind === "createDeclaredFunction") {
-			fn(statement.name, { kind: "none" })
+	for (const object of installation.manifest.objects) {
+		const ident = defined(
+			installation.identified.get(object.ident),
+			`the identity of the manifest's object ${object.ident}`
+		)
+		if (ident.kind === "table") {
+			table(ident.schema.identifier, ident.name)
+		} else if (ident.kind === "function") {
+			functions.push({
+				...what(ident.name),
+				schema: ident.schema.identifier,
+				function: ident.name.identifier,
+				advice: adviceOf(object.ddl)
+			})
 		}
 	}
 	for (const bookkeeping of bookkeepingTables) {
-		table({ schema: installation.names.schema, name: bookkeeping.name })
+		table(installation.names.schema, bookkeeping.identity)
 	}
 	const byName =
 		<T extends { readonly schema: string }>(of: (t: T) => string) =>

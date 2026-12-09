@@ -652,6 +652,11 @@ export class ObligationGraph {
 		return node
 	}
 
+	/** Every object's identity, the names the naming door minted it from, by its manifest key (`identText`). */
+	identities(): ReadonlyMap<string, NodeIdent> {
+		return new Map(Array.from(this.#nodes, ([key, node]) => [key, node.ident] as const))
+	}
+
 	/** Every statement of the objects added so far, each object's in its order, the objects in the order they were added. */
 	statements(): ReadonlyArray<SqlStatement> {
 		return [...this.#nodes.values()].flatMap((n) => n.ddl)

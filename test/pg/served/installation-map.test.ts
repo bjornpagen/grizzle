@@ -14,20 +14,25 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberExplains } from "#adapter/db/handles.ts"
 import { installationMapOf } from "#compiler/program/install.ts"
+import { conversionOf } from "#compiler/public/schema.ts"
 import {
+	coincidingGen,
+	coincidingSchema,
 	mappedSchemaOf,
 	mappedWorldOf,
 	mapTemplate
 } from "#test/pg/served/installation-map.fixtures.ts"
 import { factsOf, graded, gradeOf, programsOf } from "#test/pg/served/measure.fixtures.ts"
-import { loadMigrated } from "#test/support/install-migrate.ts"
+import { ordinarySession } from "#test/support/ambient.ts"
+import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** An object's key in the map and the catalog alike: its schema and its name. */
 const keyOf = (schema: unknown, name: unknown): string => `${String(schema)}.${String(name)}`
@@ -154,6 +159,120 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 				original: '\t\t\t\t\tkind: entry.kind === "constraint" ? "native" : "judged",\n',
 				replacement: '\t\t\t\t\tkind: "native",\n',
 				why: "The map gives a rule's name on a table it reads as a native constraint, which no object of PostgreSQL's holds: the judge decides it at COMMIT."
+			}
+		]
+	}
+)
+
+type Coinciding = "a field named as a relation" | "a check named as a relation"
+
+/**
+ * Each table and function of the map is the one PostgreSQL holds, and is what it is whatever else shares its
+ * identifier: a relation's table is `table`, spelled `relation <Name>`, though a field of some relation or a check
+ * holds its identifier; and every object PostgreSQL holds a COMMENT on, a hashed one, is spelled as the COMMENT
+ * spells it.
+ */
+export const aRelationsTableIsMappedAsItWhateverElseSharesItsIdentifier = property.explore(
+	coincidingGen,
+	{
+		needs: { substrate2: Substrate.fresh(baseSubstrate) },
+		situations: [
+			"a field named as a relation",
+			"a check named as a relation"
+		] satisfies ReadonlyArray<Reached<Coinciding>>,
+		check:
+			({ substrate2 }, k: Case<Coinciding>) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const relations = new Set(Arr.map(drawn, (d) => conversionOf(d.name)))
+					for (const d of drawn) {
+						if (Arr.some(d.fields, (f) => relations.has(f))) {
+							k.note("a field named as a relation")
+						}
+						if (Arr.some(d.checks, (c) => relations.has(conversionOf(c)))) {
+							k.note("a check named as a relation")
+						}
+					}
+					const { installed } = yield* installGenerated(
+						(name) => ({ schema: coincidingSchema(drawn, name), logins: [] }),
+						{ label: "installation_map_coinciding", ambient: ordinarySession }
+					)
+					const map = installationMapOf(coincidingSchema(drawn, installed.declared))
+					const substrate = yield* Substrate
+					const schemas = Arr.dedupe([
+						...Arr.map(map.tables, (t) => t.schema),
+						...Arr.map(map.functions, (f) => f.schema)
+					])
+					const tables = yield* substrate.admin.queryValues(
+						"SELECT n.nspname::text, c.relname::text, coalesce(obj_description(c.oid, 'pg_class'), '') FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname::text = ANY ($1::text[]) ORDER BY 1, 2",
+						[schemas]
+					)
+					assert.deepEqual(
+						Arr.map(map.tables, (t) => keyOf(t.schema, t.table)),
+						Arr.map(tables, ([schema, table]) => keyOf(schema, table)),
+						"the map's tables are the database's, in its order"
+					)
+					const functions = yield* substrate.admin.queryValues(
+						"SELECT n.nspname::text, p.proname::text, coalesce(obj_description(p.oid, 'pg_proc'), '') FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname::text = ANY ($1::text[]) ORDER BY 1, 2",
+						[schemas]
+					)
+					assert.deepEqual(
+						Arr.map(map.functions, (f) => keyOf(f.schema, f.function)),
+						Arr.map(functions, ([schema, fn]) => keyOf(schema, fn)),
+						"the map's functions are the database's, in its order"
+					)
+					const commented = new Map(
+						Arr.map([...tables, ...functions], ([schema, name, comment]) => [
+							keyOf(schema, name),
+							String(comment)
+						])
+					)
+					for (const object of [
+						...Arr.map(map.tables, (t) => ({ ...t, name: t.table })),
+						...Arr.map(map.functions, (f) => ({ ...f, name: f.function }))
+					]) {
+						const comment = commented.get(keyOf(object.schema, object.name)) ?? ""
+						assert.ok(
+							comment === "" || comment === object.display,
+							`${object.schema}.${object.name} is spelled as its COMMENT spells it: ${object.display}, ${comment}`
+						)
+					}
+					for (const d of drawn) {
+						const at = Arr.findFirst(
+							map.tables,
+							(t) => t.schema === installed.schema && t.table === conversionOf(d.name)
+						)
+						assert.deepEqual(
+							at._tag === "Some" ? [at.value.kind, at.value.display] : [],
+							["table", `relation ${d.name}`],
+							`relation ${d.name}'s table is mapped as its table`
+						)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate2, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL's catalog of the installed database (pg_class, pg_proc and their COMMENTs) and each declared relation's name"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/install.ts",
+				original: "\t\t\ttable(ident.schema.identifier, ident.name)\n",
+				replacement:
+					"\t\t\ttable(ident.schema.identifier, installation.identities.findLast((i) => i.identifier === ident.name.identifier) ?? ident.name)\n",
+				why: "The map takes a table's identity from the last identity of its identifier, whatever its kind, so a relation's table a field or a check shares an identifier with is mapped as the column or the check (95f9bdfb)."
+			},
+			{
+				file: "packages/engine/src/program/install.ts",
+				original: "\t\tdisplay: name.display\n",
+				replacement: "\t\tdisplay: name.stem\n",
+				why: "The map spells each object by its stem, never as its identity spells it out."
 			}
 		]
 	}

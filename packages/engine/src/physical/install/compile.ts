@@ -84,6 +84,7 @@ import {
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
 import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
+import type { NodeIdent } from "#compiler/physical/obligations/graph.ts"
 import type { PlannedJudge } from "#compiler/physical/planned/graph.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
@@ -134,6 +135,12 @@ export const installOptions = (owned: Owned): InstallOptions => {
 export interface Installation extends InstallPlan {
 	readonly settings: InstallSettings
 	readonly manifest: InstallationManifest<ManifestStatement>
+	/**
+	 * Each object of the manifest's identity, by its manifest key (InstallObject `ident`): its kind, and the identities
+	 * its schema, its relation and its own name were minted from, which an identifier alone does not tell apart (a
+	 * relation Attribute's table and a field attribute's column are both `attribute`).
+	 */
+	readonly identified: ReadonlyMap<string, NodeIdent>
 	/** The install script: every object's DDL in install order, each table created whole (physical/ddl/whole.ts
 	 * wholeTables), as a first migration creates it, then the PUBLIC revokes, the logins' defaults and every installed
 	 * object's COMMENT. */
@@ -668,6 +675,7 @@ export const installationOfPlan = (
 			...plan,
 			settings,
 			manifest,
+			identified: b.graph.identities(),
 			statements,
 			textDomains: plan.textPlans.map((p) => p.domain),
 			indexes,
