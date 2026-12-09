@@ -2191,7 +2191,8 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 /**
  * The inputs whose emptiness empties `n`, `empty` judging each, or none where no empty input empties it: the one
  * statement of which nodes an empty input leaves no row. A stage that reads one input's rows alone (a filter, a
- * projection, a take, a fold, a step, an ordered result, a window) is empty where its input is; a region where one of
+ * projection, a take, a fold, a step, an ordered result, a window) is empty where its input is, and an attachment and
+ * a law's query, which keep every row of their parent and their violation (keptRowsOf), where those are; a region where one of
  * its occurrences' sources is; a semi-join or an intersection where either side is; an anti-join or a difference where
  * its left side is; a union where every arm is. A fold of no key is no exception: it groups by its input's present
  * column (lower/conservative/group groupingOf), so over no row it is none; a total fold (FoldOver) is one row whatever its
@@ -2213,6 +2214,10 @@ export const emptiedBy = <N>(
 		case "OrderedResult":
 		case "Window":
 			return empty(n.input) ? [n.input] : undefined
+		case "Attach":
+			return empty(n.parent) ? [n.parent] : undefined
+		case "Forbid":
+			return empty(n.violation) ? [n.violation] : undefined
 		case "MatchRegion": {
 			const e = n.occurrences.find((o) => empty(o.source))
 			return e === undefined ? undefined : [e.source]
@@ -2237,8 +2242,6 @@ export const emptiedBy = <N>(
 		case "Recursive":
 		case "SelfRef":
 		case "ApproximateNearest":
-		case "Attach":
-		case "Forbid":
 		case "OrderedSetAggregate":
 		case "Call":
 			return undefined
@@ -2248,7 +2251,7 @@ export const emptiedBy = <N>(
 /**
  * How a node's rows are some of one input's rows under that input's heading: every row unchanged, which a delivering
  * node passes on with something more (an ordered result its order, an attachment its child's statement, a law its
- * violation check), or some rows, which a test of each row (a filter, the left side of a semi-join, anti-join,
+ * violation check, deliveredInput) and a navigation's step reads apart, or some rows, which a test of each row (a filter, the left side of a semi-join, anti-join,
  * intersection or difference) or an order's bound (a take, a page) keeps.
  */
 export interface KeptRows<N> {
@@ -2272,6 +2275,8 @@ export const keptRowsOf = <N>(n: NodeOver<EdgeRefs<N>>): KeptRows<N> | undefined
 			return { input: n.parent, keeps: "every" }
 		case "Forbid":
 			return { input: n.violation, keeps: "every" }
+		case "Step":
+			return { input: n.input, keeps: "every" }
 		case "Filter":
 		case "Take":
 			return { input: n.input, keeps: "some" }
@@ -2296,14 +2301,48 @@ export const keptRowsOf = <N>(n: NodeOver<EdgeRefs<N>>): KeptRows<N> | undefined
 		case "ApproximateNearest":
 		case "Window":
 		case "OrderedSetAggregate":
-		case "Step":
 		case "Call":
 			return undefined
 	}
 }
 
-/** The input a delivering node passes on unchanged: the kept rows that are every input row. */
+/**
+ * The input a delivering node passes on unchanged with something more: an ordered result its order, an attachment its
+ * child's statement, a law's query its violation check. A step keeps every row too (keptRowsOf), but it delivers
+ * nothing: it is a navigation's barrier inside a query, never a delivery's wrapper.
+ */
 export const deliveredInput = <N>(n: NodeOver<EdgeRefs<N>>): N | undefined => {
-	const kept = keptRowsOf(n)
-	return kept?.keeps === "every" ? kept.input : undefined
+	switch (n.kind) {
+		case "OrderedResult":
+			return n.input
+		case "Attach":
+			return n.parent
+		case "Forbid":
+			return n.violation
+		case "Base":
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "MatchRegion":
+		case "Filter":
+		case "ProjectSet":
+		case "Take":
+		case "SemiJoin":
+		case "MarkJoin":
+		case "AntiJoin":
+		case "Union":
+		case "Intersect":
+		case "Difference":
+		case "Group":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "Window":
+		case "OrderedSetAggregate":
+		case "Step":
+		case "Call":
+			return undefined
+	}
 }

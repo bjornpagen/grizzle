@@ -57,7 +57,14 @@ const keepingSituations: ReadonlyArray<Reached<`keeps rows of a ${RelKind}` | "k
 	[
 		"keeps every row",
 		...Arr.map(
-			["Filter", "Take", "OrderedResult", "Attach", "Forbid"] satisfies ReadonlyArray<Keeping>,
+			[
+				"Filter",
+				"Take",
+				"OrderedResult",
+				"Attach",
+				"Forbid",
+				"Step"
+			] satisfies ReadonlyArray<Keeping>,
 			(kind): `keeps rows of a ${RelKind}` => `keeps rows of a ${kind}`
 		)
 	]
@@ -159,12 +166,16 @@ export const theRelNodeFamilyKeepsRowsOnlyOfADataInputWhoseHeadingIsItsOwnForEve
 					}
 					contains(inputsOf(node), kept.input)
 					assert.deepEqual(kept.input.heading, node.heading, `${node.kind} ${node.id}`)
-					assert.equal(deliveredInput(node), kept.keeps === "every" ? kept.input : undefined)
+					assert.equal(
+						deliveredInput(node),
+						kept.keeps === "every" && node.kind !== "Step" ? kept.input : undefined,
+						`${node.kind} ${node.id}: a delivery passes on the input it keeps whole, a step none`
+					)
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a node keeps rows only of a data input of its own heading, and delivers it exactly when it keeps every row"
+			name: "a node keeps rows only of a data input of its own heading, and delivers it exactly when it keeps every row and is no navigation's step"
 		},
 		kept: [],
 		kills: [

@@ -31,7 +31,7 @@ export const aimedDags = <const F extends string>(
 	)
 
 /** The kinds of node that keep rows of their data input. */
-export type Keeping = "Filter" | "Take" | "OrderedResult" | "Attach" | "Forbid"
+export type Keeping = "Filter" | "Take" | "OrderedResult" | "Attach" | "Forbid" | "Step"
 
 /** Whether `value` holds one of `edges` at any depth below it, an edge itself holding one, never read inside an edge. */
 const holdsEdge = (value: unknown, edges: ReadonlySet<unknown>): boolean =>
