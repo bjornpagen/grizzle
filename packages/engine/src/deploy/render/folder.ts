@@ -8,16 +8,19 @@ import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
+	formatRefused,
 	malformedArtifact,
 	malformedDescription,
 	unsupported
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { formatKey, formatOf, isFormatOf } from "#compiler/core/format.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
+import { isRecord } from "#compiler/core/record.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
 	folderSeparator,
@@ -38,6 +41,7 @@ import {
 } from "#compiler/deploy/render/markers.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { daysInMonth } from "#compiler/ir/date.ts"
+import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 
 export const metaFileName = "meta.json"
@@ -69,7 +73,7 @@ export interface MetaLosses {
 	}>
 }
 
-/** One step of a drafted file as meta.json records it, every statement in its place:
+/** One step of a drafted file, every statement in its place, each statement by `S`:
  * - `statement`: a drafted statement, the reviewer's to keep, edit or fill, by its text as the file spells it from its
  *   first token: one that holds a placeholder, which a written statement fills by any value (markers.ts writtenAs), as
  *   generate records it;
@@ -79,12 +83,16 @@ export interface MetaLosses {
  * - `confirm`: statements kept whole or removed whole, by their texts.
  *
  * Every reader of a statement's text keeps it: a decision's, which `grizzle check` reads a review's decision by
- * (lossDecisions), and one a reviewer fills. Every other is recorded by its digest alone (provedRecord). */
-export type MetaStep =
-	| { readonly kind: "statement"; readonly statement: string }
+ * (lossDecisions), and one a reviewer fills. Every other is recorded by its digest alone (provedRecord). meta.json
+ * records each statement by its text (MetaStep); its readers read each text once (ReadStep). */
+type Step<S> =
+	| { readonly kind: "statement"; readonly statement: S }
 	| { readonly kind: "digest"; readonly digest: StatementDigest }
-	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: string }
-	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: S }
+	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<S> }
+
+/** A step as meta.json records it (Step), each statement by its text. */
+export type MetaStep = Step<string>
 
 /** One step of a drafted file as generate drafts it, every statement by its text as the file spells it from its first
  * token, a `statement` holding a placeholder or none: what generate proves its decision record over (provedRecord),
@@ -139,15 +147,28 @@ interface DraftedPath {
 	readonly target: SchemaFingerprint
 }
 
-/** The meta of a folder the generator drafted: what it was drafted under, as `--rename`, `--drop` and `--writes`
- * declared them, `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given, and its
- * decision record, every drafted statement of every file in its place in the draft, so each
- * statement's owner is its position, each a decision's or one holding a placeholder by its text and every other by its
- * digest (MetaStep), as generate proved and recorded it (provedRecord). */
-export interface DraftedMeta extends MetaFields, DraftedPath {
+declare const recordedFilesBrand: unique symbol
+
+/** A drafted folder's files as meta.json records them (MetaFile), their decision record proved readable: minted only
+ * where generate proves it (provedRecord), and trusted where a sealed meta.json is read (decodeMeta), its seal carrying
+ * the proof. */
+export type RecordedFiles = ReadonlyArray<MetaFile> & { readonly [recordedFilesBrand]: true }
+
+const recordedFiles = nominal<ReadonlyArray<MetaFile>, RecordedFiles>()
+
+/** What a folder the generator drafted was drafted under, as `--rename`, `--drop` and `--writes` declared them,
+ * `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given. */
+interface DraftedFields extends MetaFields, DraftedPath {
 	readonly kind: "drafted"
 	readonly declared: Declarations
-	readonly files: ReadonlyArray<MetaFile>
+}
+
+/** The meta of a folder the generator drafted: what it was drafted under (DraftedFields), and its decision record,
+ * every drafted statement of every file in its place in the draft, so each statement's owner is its position, each a
+ * decision's or one holding a placeholder by its text and every other by its digest (MetaStep), as generate proved and
+ * recorded it (RecordedFiles). */
+export interface DraftedMeta extends DraftedFields {
+	readonly files: RecordedFiles
 }
 
 /** The meta of a custom migration, for hand-written data steps: the one snapshot it starts from and reaches. */
@@ -186,21 +207,25 @@ export interface Spelled {
 
 const spell = (text: string): Spelled => ({ text, tokens: statementTokens(text) })
 
-export interface ReadLoss {
-	readonly kind: "loss"
-	readonly loses: MetaLosses
-	readonly statement: Spelled
+/** A step of the record, read (Step): each statement recorded by its text read once (Spelled), a digest as recorded. */
+type ReadStep = Step<Spelled>
+
+/** A loss of the record, read (ReadStep). */
+export type ReadLoss = Extract<ReadStep, { readonly kind: "loss" }>
+
+/** The step `s` with each statement of it `f`'s, a digest as it is. */
+const mapStep = <A, B>(s: Step<A>, f: (statement: A) => B): Step<B> => {
+	switch (s.kind) {
+		case "statement":
+			return { kind: "statement", statement: f(s.statement) }
+		case "digest":
+			return s
+		case "loss":
+			return { kind: "loss", loses: s.loses, statement: f(s.statement) }
+		case "confirm":
+			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => f(x)) }
+	}
 }
-
-/** A step of the record, read: each statement recorded by its text read once (Spelled), a digest as recorded. */
-type ReadStep =
-	| { readonly kind: "statement"; readonly statement: Spelled }
-	| { readonly kind: "digest"; readonly digest: StatementDigest }
-	| ReadLoss
-	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<Spelled> }
-
-/** A step of a drafted file, read: every statement by its text read once (Spelled). */
-type SpelledStep = Exclude<ReadStep, { readonly kind: "digest" }>
 
 interface RecordBody {
 	readonly files: ReadonlyArray<FileRecord<ReadStep>>
@@ -208,28 +233,13 @@ interface RecordBody {
 
 declare const decisionRecordBrand: unique symbol
 
-/** A drafted folder's decisions, read from its meta.json's record (decisionRecord), which generate proved readable
- * before it recorded it (provedRecord), and the seal carries since: every statement whose presence decides something, a
+/** A drafted folder's decisions, as generate proves them (provedRecord) and as its meta.json's record reads
+ * (decisionRecord), which the seal carries the proof of since: every statement whose presence decides something, a
  * loss's statement or a confirmed statement, is written unlike every other recorded statement, so a review's text
  * tells each decision apart. */
 export type DecisionRecord = RecordBody & { readonly [decisionRecordBrand]: true }
 
 const proved = nominal<RecordBody, DecisionRecord>()
-
-/** A drafted step, read: each statement's tokens read once. */
-const spellStep = (s: DraftedStep): SpelledStep => {
-	switch (s.kind) {
-		case "statement":
-			return { kind: "statement", statement: spell(s.statement) }
-		case "loss":
-			return { kind: "loss", loses: s.loses, statement: spell(s.statement) }
-		case "confirm":
-			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => spell(x)) }
-	}
-}
-
-/** A recorded step, read: each statement recorded by its text spelled (spellStep), a digest as recorded. */
-const readStep = (s: MetaStep): ReadStep => (s.kind === "digest" ? s : spellStep(s))
 
 /** Where a drafted statement stands in its file: a statement, the reviewer's to keep, edit or fill; a loss's; or a
  * confirmed one. A loss's and a confirmed one decide something by their presence. */
@@ -365,58 +375,74 @@ const indistinct = (sites: ReadonlyArray<Site>): Indistinct | undefined => {
 	return undefined
 }
 
-/** A drafted step as meta.json records it (MetaStep): a statement holding a placeholder, and every decision's, by its
- * text; any other statement by its tokens' digest. */
-const recordedStep = (s: ClassifiedStep): MetaStep => {
+/** A drafted step as the record holds it (ReadStep): a statement holding a placeholder, and every decision's, by its
+ * text read once; any other statement by its tokens' digest. */
+const recordedStep = (s: ClassifiedStep): ReadStep => {
 	switch (s.kind) {
 		case "statement":
 			return s.statement.shape === "template"
-				? { kind: "statement", statement: s.statement.spelled.text }
+				? { kind: "statement", statement: s.statement.spelled }
 				: { kind: "digest", digest: s.statement.digest }
 		case "loss":
-			return { kind: "loss", loses: s.loses, statement: s.statement.spelled.text }
+			return { kind: "loss", loses: s.loses, statement: s.statement.spelled }
 		case "confirm":
-			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => x.spelled.text) }
+			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => x.spelled) }
 	}
+}
+
+/** A draft's record, proved (provedRecord): its files as meta.json records them, and its decisions as its readers
+ * read them, of the one reading of every drafted statement. */
+export interface ProvedRecord {
+	readonly files: RecordedFiles
+	readonly record: DecisionRecord
 }
 
 /** The one constructor of meta.json's record, which `grizzle generate` drafts it through: every drafted statement read
  * once (classifiedFile), its tokens and, holding no placeholder, its digest, a decision's holding none (Decision); the
  * record's proof (DecisionRecord) checked over every statement, a draft whose record breaks it refused, naming the first
- * pair of statements a review cannot tell apart (indistinct); then the files as meta.json records them (MetaStep), each
- * statement that is no decision's and holds no placeholder by its digest. The seal of the meta that holds them carries
- * the proof to every reader (writeMeta, the shell's boundary/meta.ts), which reads the record without proving it again
- * (decisionRecord). */
+ * pair of statements a review cannot tell apart (indistinct); then, of that one reading, the record (recordedStep), each
+ * statement that is no decision's and holds no placeholder by its digest, and the files as meta.json records them
+ * (RecordedFiles), each statement the record holds by its text. The seal of the meta that holds them carries the proof
+ * to every reader (writeMeta, readMeta), which reads the record without proving it again (decisionRecord). */
 export const provedRecord = (
 	files: ReadonlyArray<DraftedFile>
-): Result.Result<ReadonlyArray<MetaFile>, CompileError> =>
+): Result.Result<ProvedRecord, CompileError> =>
 	Result.flatMap(
 		catchRefusal(() => files.map(classifiedFile)),
 		(classified) => {
 			const fault = indistinct(classified.flatMap(fileSites))
-			return fault === undefined
-				? Result.ok(
-						classified.map((f): MetaFile => ({
-							name: f.name,
-							steps: f.steps.map(recordedStep),
-							locks: f.locks,
-							advice: f.advice
-						}))
-					)
-				: Result.err(recordRefusal(fault))
+			if (fault !== undefined) {
+				return Result.err(recordRefusal(fault))
+			}
+			const read = classified.map((f): FileRecord<ReadStep> => ({
+				name: f.name,
+				steps: f.steps.map(recordedStep),
+				locks: f.locks,
+				advice: f.advice
+			}))
+			return Result.ok({
+				files: recordedFiles(
+					read.map((f): MetaFile => ({
+						name: f.name,
+						steps: f.steps.map((s) => mapStep(s, (x) => x.text)),
+						locks: f.locks,
+						advice: f.advice
+					}))
+				),
+				record: proved({ files: read })
+			})
 		}
 	)
 
-/** The decision record of a meta.json's files, which `grizzle check` and `grizzle migrate` read it through: each
- * statement recorded by its text read once, each digest as recorded. Its proof (DecisionRecord) is no check of this
- * reading: generate proved it over every drafted statement's text where it recorded the files (provedRecord), and the
- * meta's seal carries it, since a meta.json is read only once its seal holds (the shell's boundary/meta.ts); a draft's
- * own record is read from the files it recorded. */
-export const decisionRecord = (files: ReadonlyArray<MetaFile>): DecisionRecord =>
+/** The decision record of a meta.json's files, which `grizzle check` and `grizzle migrate` read it through (readMeta):
+ * each statement recorded by its text read once, each digest as recorded. Its proof (DecisionRecord) is no check of
+ * this reading: generate proved it over every drafted statement's text where it recorded the files (RecordedFiles), and
+ * the meta's seal carries it, since a meta.json is read only once its seal holds (decodeMeta). */
+const decisionRecord = (files: RecordedFiles): DecisionRecord =>
 	proved({
 		files: files.map((f) => ({
 			name: f.name,
-			steps: f.steps.map(readStep),
+			steps: f.steps.map((s) => mapStep(s, spell)),
 			locks: f.locks,
 			advice: f.advice
 		}))
@@ -553,15 +579,14 @@ export const recordedStanding = (
 		: { kind: "advised", advice: recorded.advice, reviewed }
 }
 
+/** A drafted folder's meta as readMeta reads it: what it was drafted under (DraftedFields), and its decision record
+ * read (DecisionRecord). */
+export interface ReadDraftedMeta extends DraftedFields {
+	readonly record: DecisionRecord
+}
+
 /** A committed folder's meta.json as readMeta reads it. */
-export type ReadMeta =
-	| (MetaFields &
-			DraftedPath & {
-				readonly kind: "drafted"
-				readonly declared: Declarations
-				readonly record: DecisionRecord
-			})
-	| CustomMeta
+export type ReadMeta = ReadDraftedMeta | CustomMeta
 
 /** A drafted file of a migration folder: its name, `NN-<phase>.sql`, and its text as its chunks (grizzle-text TextChunks),
  * never joined, which generate writes a chunk at a time and reads its markers from (render/markers.ts findMarkers). */
@@ -816,9 +841,9 @@ const fileOrdinal = (name: string): number | undefined => {
  * The seal of a meta.json: the digest of every property of its meta, in the domain `meta-` and its format, the meta's
  * shape among it (core/format.ts formatOf), over the value JSON gave: so a seal holds only over a meta written under
  * this grizzle's shape, and one relabelled with this format is refused as a hand edit is. It is total over any value,
- * so a read meta.json is checked by it before anything reads its meta (the shell's boundary/meta.ts).
+ * so a read meta.json is checked by it before anything reads its meta (decodeMeta).
  */
-export const metaSeal = (meta: unknown): Result.Result<string, CompileError> =>
+const metaSeal = (meta: unknown): Result.Result<string, CompileError> =>
 	digest(`meta-${formatOf.meta}`, meta, everyProperty)
 
 /** The text of meta.json: `{ format, meta, seal }`, its format (core/format.ts formatOf) and the meta sealed under it
@@ -829,16 +854,47 @@ export const writeMeta = (meta: MigrationMeta): Result.Result<TextChunks, Compil
 		writeJsonText({ [formatKey]: formatOf.meta, meta, seal })
 	)
 
-/** Reads a folder's meta: what its form alone does not say. The shell trusts meta.json's meta once its seal holds
- * (boundary/meta.ts), and hands the meta here. A custom migration's one snapshot is its own field; a drafted
- * folder's files read as its decision record (decisionRecord), proved where generate recorded it (provedRecord) and
- * carried by the seal, so no proof of it runs here. */
-export const readDecodedMeta = (meta: MigrationMeta): Result.Result<ReadMeta, CompileError> => {
+/** The refusal of a meta.json grizzle did not write as it stands. */
+const unsealed = (): CompileError =>
+	malformedArtifact(
+		"meta",
+		[],
+		"a migration's meta.json whose recorded seal is its meta's: this one was edited by hand"
+	)
+
+/** The meta a revived meta.json holds: `{ format, meta, seal }`, refused at its format where it records another than
+ * this grizzle's, or none (core/format.ts formatOf), then the meta trusted once the recorded seal is its own
+ * (metaSeal), which is total over any value, its files as generate proved them (RecordedFiles). Anything else is
+ * refused before its meta is read. */
+const sealedMeta = (file: unknown): Result.Result<MigrationMeta, CompileError> => {
+	if (!isRecord(file)) {
+		return Result.err(unsealed())
+	}
+	if (!isFormatOf("meta", file[formatKey])) {
+		return Result.err(formatRefused("meta", file[formatKey]))
+	}
+	const meta = file["meta"]
+	const computed = metaSeal(meta)
+	return computed.ok && computed.value === file["seal"]
+		? Result.ok(trusted<MigrationMeta>(meta))
+		: Result.err(unsealed())
+}
+
+/** A folder's meta.json as writeMeta writes it: its JSON parsed and its canonical tags revived (decodeFormat), then its
+ * meta trusted once its format is this grizzle's and its seal holds (sealedMeta). A meta.json of another format, or
+ * edited or corrupted outside grizzle, is refused before anything reads its meta. */
+export const decodeMeta = (text: TextChunks): Result.Result<MigrationMeta, CompileError> =>
+	Result.flatMap(decodeFormat(text), sealedMeta)
+
+/** A sealed meta (decodeMeta) as its readers read it: what its form alone does not say. A custom migration's one
+ * snapshot is its own field; a drafted folder's files read as its decision record (decisionRecord), proved where
+ * generate recorded it (provedRecord) and carried by the seal, so no proof of it runs here. */
+const readOf = (meta: MigrationMeta): ReadMeta => {
 	switch (meta.kind) {
 		case "custom":
-			return Result.ok(meta)
+			return meta
 		case "drafted":
-			return Result.ok({
+			return {
 				kind: "drafted",
 				schemaName: meta.schemaName,
 				schema: meta.schema,
@@ -847,9 +903,15 @@ export const readDecodedMeta = (meta: MigrationMeta): Result.Result<ReadMeta, Co
 				laws: meta.laws,
 				declared: meta.declared,
 				record: decisionRecord(meta.files)
-			})
+			}
 	}
 }
+
+/** Reads a folder's meta.json, the one door every reader of it reads through (`grizzle check`, `grizzle migrate`,
+ * generate's committed tree, the lock report): its meta trusted once its seal holds (decodeMeta), then read
+ * (readOf). */
+export const readMeta = (text: TextChunks): Result.Result<ReadMeta, CompileError> =>
+	Result.map(decodeMeta(text), readOf)
 
 /** The files of a folder in apply order, each with its ordinal; two files with one ordinal, or a file that is not
  * `NN-*.sql` (fileOrdinal), is refused. */

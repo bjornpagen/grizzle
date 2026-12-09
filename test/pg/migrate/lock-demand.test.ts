@@ -43,7 +43,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
-import { readDecodedMeta } from "#compiler/deploy/render/folder.ts"
+import { readMeta } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { installedState } from "#compiler/deploy/snapshot/read.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
@@ -128,7 +128,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 						yield* transaction(sub.admin, succeeded(loaded, "A's facts"))
 					}
 					notes.note(i === 0 ? "a fresh install" : migrationOver(model.loaded))
-					const meta = succeeded(readDecodedMeta(step.generated.folder.meta), "the folder's meta")
+					const meta = succeeded(readMeta(step.generated.folder.metaText), "the folder's meta")
 					const previous = installedState(
 						steps[i - 1]?.generated.snapshot ??
 							emptySnapshot({

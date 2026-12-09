@@ -33,12 +33,13 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
-import { decodeMeta, readMeta } from "#adapter/boundary/meta.ts"
+import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { stemOf } from "#compiler/core/identity.ts"
 import {
+	decodeMeta,
 	type DraftedStep,
 	folderName,
+	type MetaFile,
 	type MetaStep,
 	metaFileName,
 	orderFolderFiles,
@@ -46,6 +47,7 @@ import {
 	parseMigrationName,
 	parseFolderTimestamp,
 	provedRecord,
+	readMeta,
 	timestampOf,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
@@ -370,7 +372,7 @@ export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarat
 					const written = succeeded(writeMeta(meta))
 					if (fault.kind === "none") {
 						assert.equal(
-							joined(decodeMeta(written).pipe(succeeded, writeMeta, succeeded)),
+							joined(succeeded(writeMeta(succeeded(decodeMeta(written))))),
 							joined(written)
 						)
 						const read = succeeded(readMeta(written))
@@ -400,12 +402,11 @@ export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarat
 						}
 						return
 					}
-					const text = chunked(handEdited(meta, faultedMeta(meta, fault)))
-					const read = readMeta(text)
-					if (Result.isSuccess(read)) {
-						assert.fail(`${Formatter.format(fault)} is read`)
-					}
-					assert.equal(read.failure.reason._tag, "MalformedArtifact")
+					const text = chunked(handEdited(joined(written), faultedMeta(meta, fault)))
+					assert.equal(
+						failed(readMeta(text), `${Formatter.format(fault)} is read`).reason._tag,
+						"MalformedArtifact"
+					)
 				}),
 		oracle: {
 			kind: "universal",
@@ -456,14 +457,20 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 						return
 					}
 					const recorded = succeeded(provedRecord(files), "a draft whose decisions read apart")
-					assert.deepEqual(
-						recorded,
+					assert.deepEqual<ReadonlyArray<MetaFile>>(
+						recorded.files,
 						Arr.map(files, (f) => ({ ...f, steps: Arr.map(f.steps, recordedAs) })),
 						"each statement recorded as its readers read it"
 					)
 					const read = succeeded(
-						readMeta(succeeded(writeMeta(draftedMetaOf(recorded)), "a drafted meta written")),
+						readMeta(succeeded(writeMeta(draftedMetaOf(recorded.files)), "a drafted meta written")),
 						"a drafted meta read"
+					)
+					assertVariant(read, "kind", "drafted", "a drafted meta reads back drafted")
+					assert.deepEqual(
+						read.record,
+						recorded.record,
+						"the draft's decisions are its meta.json's as its readers read them"
 					)
 					for (const f of files) {
 						const written = { name: f.name, text: chunked(writtenText(f)) }
@@ -499,7 +506,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 						)
 					}
 					c.note("a record proved, each statement by its digest")
-					if (Arr.some(recorded, (f) => Arr.some(f.steps, (s) => s.kind === "statement"))) {
+					if (Arr.some(recorded.files, (f) => Arr.some(f.steps, (s) => s.kind === "statement"))) {
 						c.note("a placeholder kept by its text")
 					}
 				}),

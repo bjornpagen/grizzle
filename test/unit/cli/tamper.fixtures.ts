@@ -13,7 +13,6 @@ import {
 	Order,
 	String as Str
 } from "effect"
-import { decodeMeta } from "#adapter/boundary/meta.ts"
 import { migrationLocks } from "#adapter/public/locks.ts"
 import { check } from "#cli/check.ts"
 import { committedInstallations } from "#cli/committed.ts"
@@ -25,10 +24,10 @@ import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { jsonText, trusted } from "#compiler/core/trusted.ts"
+import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import {
+	decodeMeta,
 	metaFileName,
-	metaSeal,
 	type MigrationMeta,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
@@ -806,7 +805,7 @@ export const decidedNeed = {
 
 /**
  * A copy of the decided directory whose folder's meta.json is edited by hand (editedMeta) under its seal, read by each
- * of meta.json's readers, which all decode it through its seal (boundary/meta.ts readMeta): generate's committed tree,
+ * of meta.json's readers, which all decode it through its seal (render/folder.ts readMeta): generate's committed tree,
  * refused at `snapshot` with ChainRefused `unreadableMeta` naming the folder; check, and migrate's reading before it
  * connects (files-check.ts checkFiles), each finding `unreadableMeta` at the folder's meta.json, and migrate itself refused
  * before connecting; and the lock report (adapter/public/locks.ts migrationLocks), refused. The copy as drafted is read by every one of them first.
@@ -828,7 +827,8 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			const text = yield* fs.readFileString(meta)
 			const original = succeeded(decodeMeta(chunked(text)), "the drafted meta.json")
 
-			const seal = succeeded(metaSeal(original), "the drafted meta's seal")
+			/** The seal grizzle wrote for the drafted meta, as meta.json records it. */
+			const { seal } = trustedJson<{ readonly seal: string }>(text)
 			yield* fs.writeFileString(
 				meta,
 				jsonText(

@@ -1,11 +1,11 @@
 import { Array as Arr, Effect, FileSystem, Path, type PlatformError } from "effect"
 import type { NotUtf8 } from "#adapter/boundary/files.ts"
 import { readNamed } from "#adapter/boundary/laid-out.ts"
-import { readMeta } from "#adapter/boundary/meta.ts"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
+import { fromEngine } from "#adapter/engine.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import { isEntryOf } from "#compiler/plan/migrate.ts"
-import { metaFileName, parseFolderName, replayLocks } from "#compiler/plan/migration.ts"
+import { metaFileName, parseFolderName, readMeta, replayLocks } from "#compiler/plan/migration.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/plan/serve.ts"
 
 /** The locks one schema's directory states of its transactions: each drafted file's, and its snapshot's full replay. */
@@ -29,7 +29,7 @@ const schemaLocks = Effect.fn("schemaLocks")(function* (
 	const files: Array<number> = []
 	for (const entry of Arr.filter(entries, (name) => parseFolderName(name) !== undefined)) {
 		const text = yield* readNamed(path.join(directory, entry), metaFileName, "meta")
-		const meta = yield* Effect.fromResult(readMeta(text))
+		const meta = yield* fromEngine(readMeta(text))
 		if (meta.kind === "drafted") {
 			for (const f of meta.record.files) {
 				files.push(f.locks)

@@ -1,7 +1,7 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Brand, Result } from "effect"
-import { readMeta } from "#adapter/boundary/meta.ts"
+import { toResult } from "#adapter/engine.ts"
 import {
 	type InputFault,
 	InputRefused,
@@ -17,6 +17,7 @@ import {
 	leadingTokens,
 	orderFolderFiles,
 	parseFolderName,
+	readMeta,
 	recordedStanding,
 	resolveVariables,
 	sha256ChunksHex,
@@ -88,7 +89,7 @@ export interface FolderSource {
 /** A folder's texts, parsed (FolderSource): the one parse of a folder, where its texts are read. */
 export const folderSource = (folder: FolderTexts): FolderSource => ({
 	name: folder.name,
-	meta: readMeta(folder.metaText),
+	meta: toResult(readMeta(folder.metaText)),
 	metaDigest: sha256ChunksHex(folder.metaText),
 	files: Arr.map(folder.files, (f) => ({
 		name: f.name,

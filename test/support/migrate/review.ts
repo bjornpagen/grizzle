@@ -1,6 +1,5 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Data, pipe, Result, String as Str } from "effect"
-import { readMeta } from "#adapter/boundary/meta.ts"
+import { Array as Arr, Data, pipe, String as Str } from "effect"
 import {
 	type Action,
 	actionOf,
@@ -16,6 +15,7 @@ import {
 	type LossDecided,
 	lossDecisions,
 	type ReadMeta,
+	readMeta,
 	type RecordedStanding,
 	recordedStanding
 } from "#compiler/deploy/render/folder.ts"
@@ -346,7 +346,7 @@ type ReadBackFault =
 
 /**
  * The read-back oracle (CONTRIBUTING, the decision read back is the decision made): a folder reviewed with every loss
- * written in is read by `grizzle check` from its meta.json as written (the shell's readMeta) with no loss left
+ * written in is read by `grizzle check` from its meta.json as written (render/folder.ts readMeta) with no loss left
  * undecided. Every fault found, none when it reads back.
  */
 export const readsBack = (
@@ -354,16 +354,16 @@ export const readsBack = (
 	files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
 ): ReadonlyArray<ReadBackFault> => {
 	const meta = readMeta(g.folder.metaText)
-	if (Result.isFailure(meta)) {
-		return [{ kind: "unread", reason: meta.failure.message }]
+	if (!meta.ok) {
+		return [{ kind: "unread", reason: meta.error.message }]
 	}
-	if (meta.success.kind !== "drafted") {
+	if (meta.value.kind !== "drafted") {
 		return [
 			{ kind: "unread", reason: "a generated folder's meta.json reads as a custom migration's" }
 		]
 	}
 	return Arr.flatMap(
-		lossDecisions(meta.success.record, files),
+		lossDecisions(meta.value.record, files),
 		(loss): ReadonlyArray<ReadBackFault> =>
 			loss.kind === "unresolved" ? [{ kind: "undecided", loss }] : []
 	)

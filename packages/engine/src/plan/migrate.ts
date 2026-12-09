@@ -13,19 +13,12 @@ export { rowText } from "#compiler/core/decoder.ts"
 export {
 	CompileError,
 	compileReasonText,
-	formatRefused,
 	isCompileError,
 	malformedArtifact,
 	namedSpelling,
 	refusalSite
 } from "#compiler/core/errors.ts"
-export {
-	formatKey,
-	formatRefusal,
-	isFormatOf,
-	recordedFormatText,
-	servedFileFix
-} from "#compiler/core/format.ts"
+export { formatRefusal, recordedFormatText, servedFileFix } from "#compiler/core/format.ts"
 export { readCaller } from "#compiler/core/host.ts"
 export {
 	admittedIdentifier,
@@ -52,7 +45,6 @@ export { SchemaFingerprint } from "#compiler/core/ids.ts"
 export { SourceLoc, siteText } from "#compiler/core/loc.ts"
 export { silentPhases } from "#compiler/core/phase.ts"
 export { statementNameBytes } from "#compiler/core/prepared.ts"
-export { isRecord } from "#compiler/core/record.ts"
 export { sha256ChunksHex, sha256Hex } from "#compiler/core/sha256.ts"
 export { catalogDeparted, sqlstateClass, sqlstates } from "#compiler/core/sqlstate.ts"
 export { quoteIdent, wellFormed } from "#compiler/core/text.ts"
@@ -84,12 +76,11 @@ export {
 	lossDecisions,
 	lossText,
 	metaFileName,
-	metaSeal,
 	metaSource,
 	metaTarget,
 	orderFolderFiles,
 	parseMigrationName,
-	readDecodedMeta,
+	readMeta,
 	recordedStanding,
 	parseFolderName,
 	parseFolderTimestamp,

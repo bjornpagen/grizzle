@@ -808,7 +808,7 @@ export class SnapshotFormat extends Data.TaggedError("SnapshotFormat")<{
 
 /**
  * The meta.json of the folder `folder` of `schema` in `directory` records another format than this grizzle's,
- * `expected`, or none: `recorded`, what it records (boundary/meta.ts decodeMeta, ArtifactFormat). Nothing else of it
+ * `expected`, or none: `recorded`, what it records (render/folder.ts decodeMeta, ArtifactFormat). Nothing else of it
  * is read, and no grizzle converts it: the installation is drafted afresh (core/format.ts formatRefusal).
  */
 export class MetaFormat extends Data.TaggedError("MetaFormat")<{

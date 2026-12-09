@@ -32,7 +32,6 @@ import {
 	type DecisionRecord,
 	type DraftedFolder,
 	type DraftedMeta,
-	decisionRecord,
 	type FolderLaws,
 	type FolderNaming,
 	folderName,
@@ -106,7 +105,8 @@ type DraftChange = "none" | "schema"
 interface DraftOf<F> extends SnapshotFile {
 	readonly change: DraftChange
 	readonly folder: F
-	/** The folder's meta.json files, read as `grizzle check` reads them (decisionRecord), once proved (provedRecord). */
+	/** The folder's decisions, as `grizzle check` reads them from its meta.json, of the one reading that proves them
+	 * (provedRecord). */
 	readonly record: DecisionRecord
 	readonly plan: MigrationPlan
 	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under, which meta.json
@@ -332,10 +332,11 @@ interface RenderedFolder<F> {
  * The folder a planned draft renders, unnamed, and its decision record: its plan grouped into files and rendered, with
  * meta.json's decision record of every file built through the record's one constructor (provedRecord), which proves it
  * over every drafted statement's text before it records each statement that is no decision's and holds no placeholder
- * by its digest, and the meta sealed over it, so `grizzle check` and `grizzle migrate` read it (decisionRecord) without
- * proving it again; every function the folder creates is held to the snapshot's record of its source by the text the
- * folder writes (render/sources.ts assertSourcesAsRecorded), an internal compiler error where they differ. A draft that
- * changes nothing renders a folder of no file.
+ * by its digest, and gives the draft's decisions of that one reading, and the meta sealed over it, so `grizzle check`
+ * and `grizzle migrate` read it (render/folder.ts readMeta) without proving it again; every function the folder creates
+ * is held to the snapshot's record of its source by the text the folder writes (render/sources.ts
+ * assertSourcesAsRecorded), an internal compiler error where they differ. A draft that changes nothing renders a folder
+ * of no file.
  */
 const renderFolder = (
 	planned: PlannedDraft
@@ -363,7 +364,7 @@ const renderFolder = (
 			return unwrap(recordFile(file, f.locks.size, advice))
 		})
 		assertSourcesAsRecorded(draftedRecord, recordedSources(snapshot))
-		const recorded = unwrap(provedRecord(draftedRecord))
+		const { files: recorded, record } = unwrap(provedRecord(draftedRecord))
 		const meta: DraftedMeta = {
 			kind: "drafted",
 			schemaName: levelsRoot(snapshot.levels).name,
@@ -376,7 +377,7 @@ const renderFolder = (
 		}
 		return {
 			folder: { meta, metaText: unwrap(writeMeta(meta)), files },
-			record: decisionRecord(recorded)
+			record
 		}
 	})
 

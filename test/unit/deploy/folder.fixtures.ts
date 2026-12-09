@@ -28,18 +28,17 @@ import type { Named } from "#compiler/core/errors.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { type LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
-import { jsonText, trusted } from "#compiler/core/trusted.ts"
+import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
 import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type DraftedFile,
 	type DraftedStep,
 	type FolderLaws,
-	type MetaFile,
 	metaFileName,
-	metaSeal,
 	type MigrationMeta,
-	provedRecord
+	provedRecord,
+	type RecordedFiles
 } from "#compiler/deploy/render/folder.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
@@ -471,9 +470,9 @@ const draftedOf = (lossDrawn: boolean): ReadonlyArray<DraftedFile> => {
 	]
 }
 
-/** A draft's record as generate records it (provedRecord). */
-const recordOf = (lossDrawn: boolean): ReadonlyArray<MetaFile> =>
-	succeeded(provedRecord(draftedOf(lossDrawn)), "a drafted record proved")
+/** A draft's files as generate records them (provedRecord). */
+const recordOf = (lossDrawn: boolean): RecordedFiles =>
+	succeeded(provedRecord(draftedOf(lossDrawn)), "a drafted record proved").files
 
 /** An installed identifier's spelling: a PostgreSQL schema's, an owner's, a constraint's or a law's. */
 const identGen: Gen<string> = matching(regex("^[a-z][a-z0-9_]{0,8}$"))
@@ -704,14 +703,14 @@ const faultGen = (meta: MigrationMeta): Gen<Fault> => {
 
 /**
  * A meta.json edited by hand: the faulted value in place of the meta, under this grizzle's format and the seal grizzle
- * wrote for the original, null among its faults.
+ * wrote for the original, as its meta.json `written` records it, null among its faults.
  */
-export const handEdited = (meta: MigrationMeta, value: unknown): string =>
+export const handEdited = (written: string, value: unknown): string =>
 	jsonText(
 		trusted<Json>({
 			[formatKey]: formatOf.meta,
 			meta: value,
-			seal: succeeded(metaSeal(meta), "the original meta's seal")
+			seal: trustedJson<{ readonly seal: string }>(written).seal
 		})
 	)
 
@@ -841,7 +840,7 @@ export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = [
 export const proofSpace = finite(proofCaseGen)
 
 /** A drafted meta of a record: its other fields fixed, as no reader of its record reads them. */
-export const draftedMetaOf = (files: ReadonlyArray<MetaFile>): MigrationMeta => ({
+export const draftedMetaOf = (files: RecordedFiles): MigrationMeta => ({
 	kind: "drafted",
 	schemaName: "Repro",
 	schema: "repro",

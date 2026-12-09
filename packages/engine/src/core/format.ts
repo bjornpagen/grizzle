@@ -52,7 +52,7 @@ export type FormattedFile = (typeof formattedFiles)[number]
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "abb4115112953cce272af7458c5315c85551a357e8cfda58a561f2d61b037880",
-	meta: "673110c2f92dbe62c8160235f990423684e02c807c33c0396cea77539461997f",
+	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
 	served: "61f586fa550f732297c86bb3077746d9bab0bedb8a6969cba1bd470a5252c31e"
 }
 
@@ -92,8 +92,8 @@ const purgeAndRegenerate =
 
 /**
  * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text the engine's readers
- * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, the shell's
- * boundary/meta.ts decodeMeta for a meta.json, served/json.ts servedFile for a served file) and the command line prints
+ * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, deploy/render/folder.ts
+ * decodeMeta for a meta.json, served/json.ts servedFile for a served file) and the command line prints
  * (the shell's cli/refusals.ts): purge and regenerate. No grizzle converts a committed snapshot or a meta.json of
  * another format: its installation is dropped and drafted afresh by this grizzle; a served file is written again.
  */

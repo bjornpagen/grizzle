@@ -6,7 +6,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option } from "effect"
-import { readMeta } from "#adapter/boundary/meta.ts"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
 import {
 	explainStatementWith,
@@ -18,7 +17,7 @@ import {
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import { recordedStanding } from "#compiler/plan/migrate.ts"
+import { readMeta, recordedStanding } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"

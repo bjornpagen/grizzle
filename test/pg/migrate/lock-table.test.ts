@@ -49,7 +49,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { replayLocks } from "#compiler/deploy/locks/demand.ts"
-import { readDecodedMeta } from "#compiler/deploy/render/folder.ts"
+import { readMeta } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	answeringLockTable,
@@ -388,7 +388,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				}
 				const g = defined(folders[reached - 1], "the reached folder")
 				const source = defined(sources[reached - 1], "the reached folder's source")
-				const meta = succeeded(readDecodedMeta(g.folder.meta))
+				const meta = succeeded(readMeta(g.folder.metaText))
 				const files = Arr.map(source.files, (f) => {
 					const standing = standingOfText(meta, f)
 					assertVariant(standing, "kind", "asWritten", `${f.name} states its locks`)

@@ -26,7 +26,6 @@ import {
 	Scope,
 	String as Str
 } from "effect"
-import { decodeMeta } from "#adapter/boundary/meta.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -34,7 +33,7 @@ import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { writeMeta } from "#compiler/deploy/render/folder.ts"
+import { decodeMeta, writeMeta } from "#compiler/deploy/render/folder.ts"
 import { findMarkers, placeholderMarker } from "#compiler/deploy/render/markers.ts"
 import type { CallError } from "#compiler/live/index.ts"
 

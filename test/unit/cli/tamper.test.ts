@@ -148,7 +148,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 				why: "A lone part is read as its file whole, so a migration file renamed as one is read as the file and nothing is refused."
 			},
 			{
-				file: "packages/grizzle/src/adapter/boundary/meta.ts",
+				file: "packages/engine/src/deploy/render/folder.ts",
 				original: '\tif (!isFormatOf("meta", file[formatKey])) {',
 				replacement: "\tif (false) {",
 				why: "A meta.json of another format is read as far as its seal, which refuses the one the format before wrote as a hand edit: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git, where it is a format this grizzle drafts afresh."
@@ -205,7 +205,7 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/boundary/meta.ts",
+				file: "packages/engine/src/deploy/render/folder.ts",
 				original: '\treturn computed.ok && computed.value === file["seal"]',
 				replacement: "\treturn computed.ok",
 				why: "meta.json's seal is not checked: a meta.json edited by hand, a digest or a decision's text, is read as grizzle wrote it, and no reader proves its record again (lane META8)."
