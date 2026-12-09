@@ -57,7 +57,9 @@
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",
 		// Reports for other projects: each reproduction runs alone under plain node, psql or sh and is no part of grizzle.
-		"upstream/**"
+		"upstream/**",
+		// Review rounds' raw records (requests, answers, verdicts and their rendered page): data, no part of grizzle.
+		"research/**"
 	],
 	"ignoreDependencies": ["grizzle:config"],
 	"boundaries": {
