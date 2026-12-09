@@ -103,6 +103,12 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
+				original: `const sessionFrame = ["the reap window's read", "the seal"] as const`,
+				replacement: `const sessionFrame = ["the reap window's read"] as const`,
+				why: "A session's first call's frame counts no seal: its first call sends it as the login beside its reap window's read, one top-level entry past its bound, which a read's, sending no ROLLBACK, holds exactly."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
 				original: '\t\twalk.reach(sealReach, "login", false, sealReach)\n',
 				replacement: "",
 				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past a session's first call's bound."

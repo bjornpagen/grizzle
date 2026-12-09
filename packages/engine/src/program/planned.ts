@@ -15,7 +15,8 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
  * - BEGIN, the ledger's fence and the exclusion's LOCK, as the login, before its prologue enters the role; the prologue's
  *   statement, planned as the login and run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
- *   role, and ROLLBACK, as the login, which a failed attempt sends; a stand-up's transaction sends the same texts; and a
+ *   role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
+ *   stand-up's transaction sends the same texts; and a
  *   refused write's diagnosis (adapter apply/run.ts diagnosedWitness), its statements again, its witness query and the
  *   ROLLBACK that ends it, both as the role;
  * - each statement it can send as the role: a write's stand-ups' calls, each of its statements in every form one call
@@ -89,9 +90,14 @@ export interface PlannedCall {
  * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
 const sessionFrame = ["the reap window's read", "the seal"] as const
 
-/** The statements every call's frame sends at the top level as the login: BEGIN, the fence, the prologue's planning and
- * ROLLBACK. */
-const loginFrame = ["BEGIN", "the fence", "the prologue's planning", "ROLLBACK"] as const
+/** The statements every call's frame sends at the top level as the login: BEGIN, the fence and the prologue's planning.
+ * A read sends no ROLLBACK: its one flight ends at COMMIT, which a failed statement's transaction answers ROLLBACK
+ * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
+const loginFrame = ["BEGIN", "the fence", "the prologue's planning"] as const
+
+/** The statements a write's frame sends at the top level as the login beside the frame's: the ROLLBACK a failed flight
+ * ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
+const writeLoginFrame = ["a failed flight's ROLLBACK"] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
 const roleFrame = ["the prologue's run", "COMMIT"] as const
@@ -104,9 +110,10 @@ const writeFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
 type CallOf = "first" | "warm"
 
 /**
- * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s
- * and a session's first call's `sessionFrame`'s; as the role, `roleFrame`'s, and a write's `writeFrame`'s and its SET
- * CONSTRAINTS IMMEDIATE where it sends one.
+ * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s,
+ * a session's first call's `sessionFrame`'s and a write's `writeLoginFrame`'s; as the role, `roleFrame`'s, and a
+ * write's `writeFrame`'s and its SET CONSTRAINTS IMMEDIATE where it sends one. A read's are exactly the statements it
+ * sends.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"],
@@ -117,7 +124,10 @@ const frameEntries = (
 		case "read":
 			return { login, role: roleFrame.length }
 		case "write":
-			return { login, role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0) }
+			return {
+				login: login + writeLoginFrame.length,
+				role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0)
+			}
 	}
 }
 
