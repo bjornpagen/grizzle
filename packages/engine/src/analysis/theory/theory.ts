@@ -47,16 +47,14 @@ import {
 	liveReading,
 	noClocks,
 	type Proofs,
-	proofsOf,
-	type RuleLaw
+	proofsOf
 } from "#compiler/analysis/theory/query.ts"
 import {
 	familyStatement,
 	ownSpelling,
-	sideDisplay,
-	sidePart,
-	sideStem,
-	sideTerms,
+	type SpelledSide,
+	spelledRuleSide,
+	spelledSide,
 	type Spelling,
 	spelledSlots
 } from "#compiler/analysis/theory/spelling.ts"
@@ -73,8 +71,7 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
-	type LawStatement,
-	type Part
+	type LawStatement
 } from "#compiler/core/identity.ts"
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -98,8 +95,7 @@ import {
 	type FieldDesc,
 	fieldTermsOf,
 	type InferredQuery,
-	type QueryDesc,
-	termText
+	type QueryDesc
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -285,95 +281,81 @@ export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement =>
 				display: `${law.shape === "pk" ? "primary key" : "key"} ${relation}(${fields.join(", ")})`
 			}
 		}
-		case "check": {
-			const relation = spell.relation(d.relation)
-			return {
-				parts: [law.shape, relation, d.name],
-				stem: [relation, "check", d.name],
-				display: `check ${d.name} of ${relation}`
-			}
-		}
+		case "check":
+			return checkStatement(law.shape, spell.relation(d.relation), d.name)
 		case "domain":
 			return domainStatement(d.domain)
 		case "projectedKey":
 		case "storedKey":
-			return {
-				parts: [law.shape, sidePart(d.side, spell)],
-				stem: [...sideStem(d.side, spell), "key", ...sideTerms(d.side, spell)],
-				display: `key ${sideDisplay(d.side, spell)}`
-			}
+			return keyStatement(law.shape, spelledSide(d.side, spell))
 		case "containment":
-			return {
-				parts: [law.shape, sidePart(d.from, spell), sidePart(d.to, spell), "contained"],
-				stem: [...sideStem(d.from, spell), "in", spell.relation(d.to.relation)],
-				display: `${sideDisplay(d.from, spell)} ${law.shape === "coverage" ? "covered by" : "in"} ${sideDisplay(d.to, spell)}`
-			}
+			return containedStatement(law.shape, spelledSide(d.from, spell), spelledSide(d.to, spell))
 		case "family":
 		case "tree":
 			return familyStatement(familyStated(d.family), spell)
-		case "rule":
-			return ruleStatement(law.shape, lawOfRule(d.rule), spell)
+		case "rule": {
+			const rule = lawOfRule(d.rule)
+			switch (rule.kind) {
+				case "contained":
+					return containedStatement(
+						law.shape,
+						spelledRuleSide(rule.from, spell),
+						spelledRuleSide(rule.to, spell)
+					)
+				case "key":
+					return keyStatement(law.shape, spelledRuleSide(rule.side, spell))
+				case "check":
+					return checkStatement(law.shape, spell.relation(rule.side.relation), rule.name)
+			}
+		}
 		case "fold": {
 			const owner = spell.relation(d.family.owner)
 			const count = spell.field(d.family.owner, d.family.count)
+			const step = spelledSide(d.step, spell)
+			const end = spelledSide(d.end, spell)
 			return {
-				parts: [law.shape, owner, count, d.monoid, sidePart(d.step, spell), sidePart(d.end, spell)],
+				parts: [law.shape, owner, count, d.monoid, step.part, end.part],
 				stem: [owner, count, d.monoid, "fold"],
-				display: `${d.monoid} fold over ${spelledSlots(d.family, spell)} of ${sideDisplay(d.step, spell)} into ${sideDisplay(d.end, spell)}`
+				display: `${d.monoid} fold over ${spelledSlots(d.family, spell)} of ${step.display} into ${end.display}`
 			}
 		}
 	}
 }
 
-/** A side of a rule over a query as its law's identity states it: its relation, its terms and its conjuncts' texts. */
-const rulePart = (side: LawSide, spell: Spelling): Part => [
-	spell.relation(side.relation),
-	side.terms.map((t) => [t.kind, spell.field(side.relation, t.field)]),
-	spell.texts(side)
-]
+/**
+ * A key over a side, of a stored relation or of a query, as the naming door states it: by its side, its stem the
+ * side's lead, then `key` and its terms.
+ */
+const keyStatement = (shape: LawIdentity["shape"], side: SpelledSide): LawStatement => ({
+	parts: [shape, side.part],
+	stem: [...side.stem, "key", ...side.terms],
+	display: `key ${side.display}`
+})
 
-/** A side of a rule over a query as its law's display spells it: each conjunct as its author's predicate. */
-const ruleDisplay = (side: LawSide, spell: Spelling): string => {
-	const texts = spell.displays(side)
-	return `${spell.relation(side.relation)}(${side.terms
-		.map((t) => termText({ ...t, field: spell.field(side.relation, t.field) }))
-		.join(", ")})${texts.length === 0 ? "" : ` where ${texts.join(" and ")}`}`
-}
-
-/** A rule over a query as the naming door states it: a containment by its sides, a key by its side, a check by its
- * relation and name, as the same rule over stored relations is. */
-const ruleStatement = (
+/**
+ * A containment of one side in another, of stored relations or of queries, as the naming door states it: by its
+ * sides, its stem the source's lead, then `in` and the target's relation; a coverage law's display `covered by`.
+ */
+const containedStatement = (
 	shape: LawIdentity["shape"],
-	rule: RuleLaw<LawSide>,
-	spell: Spelling
-): LawStatement => {
-	switch (rule.kind) {
-		case "contained":
-			return {
-				parts: [shape, rulePart(rule.from, spell), rulePart(rule.to, spell), "contained"],
-				stem: [spell.relation(rule.from.relation), "in", spell.relation(rule.to.relation)],
-				display: `${ruleDisplay(rule.from, spell)} in ${ruleDisplay(rule.to, spell)}`
-			}
-		case "key":
-			return {
-				parts: [shape, rulePart(rule.side, spell)],
-				stem: [
-					spell.relation(rule.side.relation),
-					"key",
-					...rule.side.terms.map((t) => spell.field(rule.side.relation, t.field))
-				],
-				display: `key ${ruleDisplay(rule.side, spell)}`
-			}
-		case "check": {
-			const relation = spell.relation(rule.side.relation)
-			return {
-				parts: [shape, relation, rule.name],
-				stem: [relation, "check", rule.name],
-				display: `check ${rule.name} of ${relation}`
-			}
-		}
-	}
-}
+	from: SpelledSide,
+	to: SpelledSide
+): LawStatement => ({
+	parts: [shape, from.part, to.part, "contained"],
+	stem: [...from.stem, "in", to.relation],
+	display: `${from.display} ${shape === "coverage" ? "covered by" : "in"} ${to.display}`
+})
+
+/** A row check, over a stored relation or a query's facts, as the naming door states it: by its relation and name. */
+const checkStatement = (
+	shape: LawIdentity["shape"],
+	relation: string,
+	name: string
+): LawStatement => ({
+	parts: [shape, relation, name],
+	stem: [relation, "check", name],
+	display: `check ${name} of ${relation}`
+})
 
 /** A law's identity at the naming door: its LawId is the identity's identifier. */
 export const lawIdentityOf = (law: LawIdentity): Identity<"law"> =>
