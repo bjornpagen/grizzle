@@ -30,7 +30,8 @@
  * - Range box: every range rule over at most two rows of Visit and of Shift, keys WITHOUT OVERLAPS over fields and law
  *   columns and PERIOD foreign keys from and into selected sides.
  * - Pairs: two laws over selections of one relation kept apart, each refused by its own constraint but a key whose
- *   every violation breaks the other too, and a rule stated in both orientations installed as one law.
+ *   every violation breaks the other too, or which its relation's primary key implies, and a rule stated in both
+ *   orientations installed as one law.
  *
  * Features: each suite's rule kinds, verdicts and variants (RuleFeature, ExploredFeature, FinFeature, FamilyFeature,
  * RangeFeature, PairFeature), the vocabularies its coverage requires.
@@ -459,6 +460,14 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 				reason:
 					"Two keys over (owner, code) of Items, one where live, the other where code = 1 and live, which the first implies, so the first's UNIQUE lists both laws (laws/model/plan.ts impliedKeysOf); two live Items of owner 9 and code 0 break the first alone, and the pair judge asked of the refusal a constraint not listing the second, where of the installation it asked a constraint holding the second beside the first only as a law no state breaks without it (lane S-ISO's fuzz of laws)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw:-:0.0.0.1.1.3.0.0.0.3.0.1.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Two keys over (owner, code) of Items stated apart, one where code = owner, id = 1 and code = 0, the other where id = owner: Item's primary key (id) implies both, the first by its fixed id and the second by its id equated to its owner term (laws/model/plan.ts breaksKey, impliedKeysOf), so the primary key lists both laws and no state breaks either; the pair judge took a constraint listing both as no law's own beside the other, as it knew only a key the other implies as a law no state breaks without it (rotating seed 0xae7f8190 at main 8f85118c, first red at b178d293)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [

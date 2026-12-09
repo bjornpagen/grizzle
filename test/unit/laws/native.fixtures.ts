@@ -1,6 +1,7 @@
 /** What the properties of native.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
 import { runProgram } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -1065,38 +1066,98 @@ const heldOf = (
 	})
 
 /**
- * Whether every state that breaks `law` breaks `other` too: two keys at one side's terms, every fact `law` selects one
- * `other` selects (selectedWithin), so two facts `law` holds apart are two facts `other` holds apart. No state breaks
- * such a law alone, so none needs a constraint of its own: `other`'s UNIQUE holds it beside `other`'s own law, the one
- * it reports, which every state it refuses breaks (laws/model/plan.ts impliedKeysOf), and is still `other`'s own
- * constraint. Two laws of any other kind are never so judged.
+ * Whether every state of the relations `on` that breaks `law` breaks `other` too. So it is where no state breaks `law`
+ * at all, a key its relation's primary key implies (primaryImplies); and where both are keys at one side's terms, every
+ * fact `law` selects one `other` selects (selectedWithin), so two facts `law` holds apart are two facts `other` holds
+ * apart. No state breaks such a law alone, so none needs a constraint of its own: the implying key's UNIQUE or primary
+ * key holds it beside its own law, the one it reports, which every state it refuses breaks (laws/model/plan.ts
+ * impliedKeysOf), and is still that key's own constraint. Two laws of any other kind are never so judged.
  */
-const breaksWith = (law: Law, other: Law): boolean =>
-	law.kind === "key" &&
-	other.kind === "key" &&
-	law.side.relation === other.side.relation &&
-	law.side.terms.length === other.side.terms.length &&
-	Arr.every(
-		Arr.zip(law.side.terms, other.side.terms),
-		([t, u]) => t.kind === u.kind && t.field === u.field
-	) &&
-	Option.match(other.side.where, {
-		onNone: () => true,
-		onSome: (wider) =>
-			Option.match(law.side.where, {
-				onNone: () => Arr.every(factsOf([wider]), (fact) => phiHolds(wider, fact)),
-				onSome: (narrower) => selectedWithin(narrower, wider)
-			})
-	})
+const breaksWith = (on: Relations, law: Law, other: Law): boolean =>
+	primaryImplies(on, law) ||
+	(law.kind === "key" &&
+		other.kind === "key" &&
+		law.side.relation === other.side.relation &&
+		law.side.terms.length === other.side.terms.length &&
+		Arr.every(
+			Arr.zip(law.side.terms, other.side.terms),
+			([t, u]) => t.kind === u.kind && t.field === u.field
+		) &&
+		Option.match(other.side.where, {
+			onNone: () => true,
+			onSome: (wider) =>
+				Option.match(law.side.where, {
+					onNone: () => Arr.every(factsOf([wider]), (fact) => phiHolds(wider, fact)),
+					onSome: (narrower) => selectedWithin(narrower, wider)
+				})
+		}))
+
+/**
+ * Whether the primary key of the relation of `law`, a key, implies it: every two rows its side holds apart, both
+ * selected, equal at each field term, at each pred term's field and that field above 0 (pred is NULL at 0, and NULLs
+ * meet nowhere), and overlapping at a range term, which two equal ranges do, agree at every field of the primary key,
+ * so they are one row and no state breaks the key. Read over every fact of the fields the selection, the scalar terms
+ * and the primary key read (factsOver), each number field as wide as two rows' fields need: grouped by their terms'
+ * values, the facts the side holds apart give each group one primary key. A primary key over a range field implies none
+ * here, as its rows are not enumerated.
+ */
+const primaryImplies = (on: Relations, law: Law): boolean => {
+	if (law.kind !== "key") {
+		return false
+	}
+	const spec = on[law.side.relation]
+	if (spec === undefined) {
+		throw new Error(`the schema declares no relation ${law.side.relation}`)
+	}
+	const types = new Map(spec.fields)
+	const scalars = Arr.filter(law.side.terms, (t) => types.get(t.field) !== "range")
+	const keyed = [...spec.key, ...Arr.map(scalars, (t) => t.field)]
+	if (Arr.some(spec.key, (f) => types.get(f) === "range")) {
+		return false
+	}
+	const where = Option.getOrUndefined(law.side.where)
+	const reads =
+		where === undefined ? { numbers: [], booleans: [], literals: [] } : selectionReads(where)
+	const numbers = Arr.dedupe([
+		...reads.numbers,
+		...Arr.filter(keyed, (f) => types.get(f) !== "boolean")
+	])
+	const booleans = Arr.dedupe([
+		...reads.booleans,
+		...Arr.filter(keyed, (f) => types.get(f) === "boolean")
+	])
+	const heldApart = (fact: HostFact): boolean =>
+		(where === undefined || phiHolds(where, fact)) &&
+		Arr.every(scalars, (t) => t.kind === "field" || Number(fact[t.field]) > 0)
+	/** Each group's primary key: the first fact's of the group the side holds apart. */
+	const keys = new TupleMap<
+		ReadonlyArray<HostValue | undefined>,
+		ReadonlyArray<HostValue | undefined>
+	>()
+	return Arr.every(
+		factsOver({ numbers, booleans, literals: reads.literals }, 2 * numbers.length),
+		(fact) => {
+			if (!heldApart(fact)) {
+				return true
+			}
+			const key = Arr.map(spec.key, (f) => fact[f])
+			const first = keys.getOrInsertComputed(
+				Arr.map(scalars, (t) => fact[t.field]),
+				() => key
+			)
+			return Arr.every(key, (v, i) => first[i] === v)
+		}
+	)
+}
 
 /**
  * Whether a constraint listing `laws` is `law`'s own beside `other`: it discharges `law`, and holds `other` beside it
- * only where no state breaks `other` without `law` (breaksWith), the implied key whose law the implying key's UNIQUE
- * lists beside its own. A schema holds each law it keeps apart by such a constraint, and refuses by one each state
- * breaking the law and not the other.
+ * only where no state of `on` breaks `other` without `law` (breaksWith), an implied key whose law the implying key's
+ * UNIQUE or primary key lists beside its own. A schema holds each law it keeps apart by such a constraint, and refuses
+ * by one each state breaking the law and not the other.
  */
-const ownBeside = (laws: ReadonlyArray<LawId>, law: Held, other: Held): boolean =>
-	laws.includes(law.law) && (!laws.includes(other.law) || breaksWith(other.stated, law.stated))
+const ownBeside = (on: Relations, laws: ReadonlyArray<LawId>, law: Held, other: Held): boolean =>
+	laws.includes(law.law) && (!laws.includes(other.law) || breaksWith(on, other.stated, law.stated))
 
 /** Whether every fact `narrower` holds of `wider` holds of too, over every fact of the fields they read (factsOf). */
 const selectedWithin = (narrower: Phi, wider: Phi): boolean =>
@@ -1142,22 +1203,34 @@ const selectionReads = (phi: Phi): SelectionReads => {
 }
 
 /**
- * Every fact over the fields `phis` read, each number field over the integers from k below the least literal to k
- * above the greatest (0 among them), k the number fields' count, and each boolean field either way: every order of the
- * number fields among themselves and the literals is one of these facts', so a selection holds of some integer fact
- * exactly when it holds of one of these.
+ * Every fact over the fields `phis` read (factsOver), each number field as wide as one row's fields need.
  */
 const factsOf = (phis: ReadonlyArray<Phi>): ReadonlyArray<HostFact> => {
 	const reads = Arr.map(phis, selectionReads)
 	const numbers = Arr.dedupe(Arr.flatMap(reads, (r) => r.numbers))
-	const booleans = Arr.dedupe(Arr.flatMap(reads, (r) => r.booleans))
-	const literals = Arr.flatMap(reads, (r) => r.literals)
-	const low = Arr.reduce(literals, 0, (a, b) => Math.min(a, b)) - numbers.length
-	const high = Arr.reduce(literals, 0, (a, b) => Math.max(a, b)) + numbers.length
+	return factsOver(
+		{
+			numbers,
+			booleans: Arr.dedupe(Arr.flatMap(reads, (r) => r.booleans)),
+			literals: Arr.flatMap(reads, (r) => r.literals)
+		},
+		numbers.length
+	)
+}
+
+/**
+ * Every fact over the fields `reads` names, each number field over the integers from k below the least literal to k
+ * above the greatest (0 among them), and each boolean field either way: every order of k number fields among
+ * themselves and the literals is one of these facts', so a selection over k such fields holds of some integer fact
+ * exactly when it holds of one of these.
+ */
+const factsOver = (reads: SelectionReads, k: number): ReadonlyArray<HostFact> => {
+	const low = Arr.reduce(reads.literals, 0, (a, b) => Math.min(a, b)) - k
+	const high = Arr.reduce(reads.literals, 0, (a, b) => Math.max(a, b)) + k
 	const values: ReadonlyArray<HostValue> = Array.from({ length: high - low + 1 }, (_, i) => low + i)
 	const domains: ReadonlyArray<readonly [string, ReadonlyArray<HostValue>]> = [
-		...Arr.map(numbers, (field) => [field, values] as const),
-		...Arr.map(booleans, (field) => [field, [false, true]] as const)
+		...Arr.map(reads.numbers, (field) => [field, values] as const),
+		...Arr.map(reads.booleans, (field) => [field, [false, true]] as const)
 	]
 	const none: ReadonlyArray<HostFact> = [{}]
 	return Arr.reduce(domains, none, (facts, [field, domain]) =>
@@ -1216,7 +1289,7 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 	const judged = (law: LawId): boolean =>
 		Arr.some(installed.schema.model.rules, (r) => r.law.id === law)
 	for (const [a, b] of directions) {
-		if (breaksWith(a.stated, b.stated)) {
+		if (breaksWith(on, a.stated, b.stated)) {
 			assert.ok(
 				judged(a.law) ||
 					Arr.some(installed.installation.constraints, (k) => k.laws.includes(a.law)),
@@ -1225,7 +1298,7 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 		} else {
 			assert.ok(
 				judged(a.law) ||
-					Arr.some(installed.installation.constraints, (k) => ownBeside(k.laws, a, b)),
+					Arr.some(installed.installation.constraints, (k) => ownBeside(on, k.laws, a, b)),
 				`the law ${a.law} has no constraint of its own beside ${b.law}'s: ${Arr.join(constraintNames(installed), ", ")}`
 			)
 		}
@@ -1264,7 +1337,7 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 	for (const [a, b] of directions) {
 		if (broken.has(a.law) && !broken.has(b.law)) {
 			assert.ok(
-				Arr.some(refused, (v) => ownBeside(v.laws, a, b)),
+				Arr.some(refused, (v) => ownBeside(on, v.laws, a, b)),
 				`the state breaks ${a.law} and not ${b.law}, and no constraint of ${a.law}'s own refuses it: ${Arr.join(
 					Arr.map(refused, (v) => `${v.kind} ${v.constraint}`),
 					", "
