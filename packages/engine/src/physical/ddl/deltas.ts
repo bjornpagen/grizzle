@@ -715,12 +715,16 @@ const groupStem = "__group_"
  *   <selection> := (SELECT coalesce(array_agg(ROW(r1.<attribute>, ...)::<row type>), '{}') FROM unnest(<delta>) AS r1
  *     WHERE <conjuncts>);
  *
- *   <selection> := '{}'; ...
+ *   SELECT '{}', ... INTO <selection>, ...;
  *   FOR __group_key_<n>, __group_rows_<n> IN SELECT r1.<column> AS c1, array_agg(ROW(r1.<attribute>, ...)::<row type>)
  *       AS c2 FROM unnest(<delta>) AS r1 WHERE r1.<column> IN (<value>, ...) GROUP BY r1.<column> LOOP
  *     CASE __group_key_<n> WHEN <value> THEN <selection> := __group_rows_<n>; <selection> := (SELECT ... FROM
  *       unnest(__group_rows_<n>) AS r1 WHERE <other conjuncts>); ... END CASE;
  *   END LOOP;
+ *
+ * Every selection of a grouped pass starts empty by that one statement, which PL/pgSQL plans once for the pass: an
+ * assignment for each selection was an expression of its own, each planned at a session's first run of its part, 464
+ * plans at qti-pie's publish's first COMMIT in a session.
  *
  * Each group's key is one the IN lists, so the CASE, which has no ELSE, finds a WHEN for each; its key variable is of
  * its column's type, its rows variable of the delta's array type, each declared, so every query PL/pgSQL plans reads
@@ -783,12 +787,23 @@ export const selectionsMade = (
 			)
 		}))
 		const first0 = defined(w0, "a grouped pass's first value")
+		const emptied = mapNonEmpty([first, ...members.slice(1)], (k) => k.selection.variable)
 		return [
-			...members.map((k): PlStatement => ({
-				kind: "assign",
-				target: k.selection.variable,
-				value: lit.text("{}", deltaArrayType(schema, delta))
-			})),
+			{
+				kind: "into",
+				statement: select(
+					provedCore(
+						"oneRow",
+						emptied.map((_, at) => ({
+							expr: lit.text("{}", deltaArrayType(schema, delta)),
+							alias: `c${at + 1}`
+						})),
+						[],
+						undefined
+					)
+				),
+				into: emptied
+			},
 			{
 				kind: "forQuery",
 				variables: [group.key, group.rows],
