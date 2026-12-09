@@ -15,7 +15,7 @@ import type { OperationsError } from "#normalize/operations.ts"
 import { normalizeSchemas } from "#normalize/schemas.ts"
 import type { SchemaImportDefect, ValidationCopy } from "#normalize/schemas.ts"
 import { normalizeSecurityPolicy, normalizeSecuritySchemes } from "#normalize/security.ts"
-import { effectiveServers } from "#normalize/servers.ts"
+import { rootServers } from "#normalize/servers.ts"
 import type { ServersContext } from "#normalize/servers.ts"
 import type { Resolution } from "#resolve/index.ts"
 
@@ -117,15 +117,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	const schemas = yield* normalizeSchemas(resolution)
 	const assembly = yield* assembleOperations(resolution, schemes, servers, context.checkFindings)
 	const policy = yield* normalizeSecurityPolicy(resolution, schemes, Option.none())
-	const rootServers = effectiveServers(
-		{
-			root: {
-				tokens: ["servers"],
-				value: member("servers")
-			}
-		},
-		servers
-	)
+	const rootLevel = rootServers({ tokens: ["servers"], value: member("servers") }, servers)
 	const informational = yield* collectInformational(resolution)
 	const api: Api = {
 		documents: Arr.fromIterable(resolution.documents.keys()),
@@ -146,7 +138,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 			rows: ["SCO-01"]
 		},
 		securitySchemes: schemes.schemes,
-		servers: rootServers.servers,
+		servers: rootLevel.servers,
 		tags: Option.match(Option.filter(member("tags"), isArray), {
 			onNone: () => [],
 			onSome: (tags) => Arr.flatMap(tags, tagOf)
@@ -161,7 +153,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 				...schemes.diagnostics,
 				...schemas.diagnostics,
 				...policy.diagnostics,
-				...rootServers.diagnostics,
+				...rootLevel.diagnostics,
 				...assembly.diagnostics
 			])
 		),

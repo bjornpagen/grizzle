@@ -20,8 +20,10 @@ import {
 	authorConfigOf,
 	configText,
 	configUri,
+	documentAt,
 	entryText,
 	entryUri,
+	normalizedAt,
 	openapiOf
 } from "#test/support/normalizing.ts"
 
@@ -99,6 +101,7 @@ type ServersSketch = Readonly<{
 
 /** What a case reaches. */
 export type ServersFeature =
+	| "operation omitted by its refused level"
 	| "operation level wins"
 	| "path item level wins"
 	| "root level"
@@ -295,10 +298,18 @@ const hostOf = (labels: Arr.NonEmptyReadonlyArray<Part<Label>>): Form => ({
 
 /**
  * An operation's levels and an author config over them, aimed at a host variable's enum expanded, at two variables
- * expanded together, and at a relative template's path value that opens a second authority, which plain draws reach
- * rarely.
+ * expanded together, at a relative template's path value that opens a second authority and at an accepted `ftp`
+ * server, which plain draws reach rarely.
  */
 export const serversSpace = steeredAt(serversDrawn, {
+	"unsupported scheme": serverOf({
+		kind: "absolute",
+		scheme: { kind: "literal", value: "ftp" },
+		userinfo: false,
+		labels: [{ kind: "literal", value: "api" }],
+		path: { kind: "none" },
+		tail: ""
+	}),
 	"enumerated host expanded": serverOf(hostOf([enumeratedLabel(["api", "eu"])])),
 	"two variables expanded": serverOf(
 		hostOf([enumeratedLabel(["api", "eu", "us"]), enumeratedLabel(["eu", "us"])])
@@ -510,12 +521,17 @@ type ModelServer = Readonly<{
 	>
 }>
 
-/** The servers an operation uses and the origins the run binds, as the model states them. */
+/**
+ * The servers an operation uses and the origins the run binds, as the model states them; and the operation as
+ * normalize assembles it, by its servers' pointers: none when its level is refused, since an operation-scope refusal
+ * omits it (design 2.4).
+ */
 type ServersModel = Readonly<{
 	servers: ReadonlyArray<ModelServer>
 	diagnostics: ReadonlyArray<Located>
 	bound: ReadonlyArray<string>
 	boundDiagnostics: ReadonlyArray<Located>
+	assembled: Option.Option<ReadonlyArray<string>>
 }>
 
 /** The code that refuses a server or an origin. */
@@ -808,12 +824,15 @@ export const expectedOf = (sketch: ServersSketch): ServersModel => {
 	const listed = Arr.map(sketch.acceptedOrigins, (each) =>
 		acceptedOriginVerdict(each, sketch.allowInsecure)
 	)
+	const refused = Arr.some(diagnostics, ([, , scope]) => scope === "operation")
+	const usable = refused ? [] : servers
 	return {
-		servers,
+		servers: usable,
 		diagnostics,
+		assembled: refused ? Option.none() : Option.some(Arr.map(usable, (server) => server.pointer)),
 		bound: Arr.sort(
 			Arr.dedupe([
-				...Arr.flatMap(servers, (server) => (server.accepted ? server.origins : [])),
+				...Arr.flatMap(usable, (server) => (server.accepted ? server.origins : [])),
 				...Arr.flatMap(listed, (verdict) => (verdict.kind === "origin" ? [verdict.origin] : []))
 			]),
 			Order.String
@@ -832,7 +851,31 @@ const sourceOf = (value: Option.Option<Level>, at: LevelName): ServerSource => (
 	value: Option.map(value, (declared) => levelJson(at, declared))
 })
 
-/** The servers effectiveServers gives the operation, and the origins boundOrigins binds, under the sketch's config. */
+/** The sketch's levels written into a document whose one operation is `GET /a`. */
+const documentOf = (sketch: ServersSketch): Json => {
+	const written = (value: Option.Option<Level>, at: LevelName): Readonly<Record<string, Json>> =>
+		Option.match(value, {
+			onNone: () => ({}),
+			onSome: (declared) => ({ servers: levelJson(at, declared) })
+		})
+	return documentAt(sketch.line, {
+		...written(sketch.root, "root"),
+		paths: {
+			"/a": {
+				...written(sketch.pathItem, "pathItem"),
+				get: {
+					...written(sketch.operation, "operation"),
+					responses: { "200": { description: "ok" } }
+				}
+			}
+		}
+	})
+}
+
+/**
+ * The servers effectiveServers gives the operation, and the origins boundOrigins binds, under the sketch's config; and
+ * the operation normalize assembles from the document the sketch writes.
+ */
 export const actualOf = (sketch: ServersSketch) =>
 	Effect.gen(function* () {
 		const config = yield* authorConfigOf(configMembers(sketch))
@@ -843,15 +886,19 @@ export const actualOf = (sketch: ServersSketch) =>
 			line: sketch.line,
 			openapi: openapiOf[sketch.line]
 		}
-		const result = effectiveServers(
+		const outcome = effectiveServers(
 			{
 				root: sourceOf(sketch.root, "root"),
 				pathItem: sourceOf(sketch.pathItem, "pathItem"),
 				operation: sourceOf(sketch.operation, "operation")
 			},
-			context
+			context,
+			{ method: "GET", path: "/a" }
 		)
+		const result =
+			outcome._tag === "Usable" ? outcome : { diagnostics: outcome.diagnostics, servers: [] }
 		const bound = boundOrigins(result.servers, context)
+		const { api } = yield* normalizedAt(sketch.line, documentOf(sketch), configMembers(sketch))
 		const located = (diagnostic: (typeof result.diagnostics)[number]): Located => [
 			diagnostic.document,
 			diagnostic.code,
@@ -875,7 +922,10 @@ export const actualOf = (sketch: ServersSketch) =>
 			})),
 			diagnostics: Arr.map(result.diagnostics, located),
 			bound: Arr.map(bound.origins, String),
-			boundDiagnostics: Arr.map(bound.diagnostics, located)
+			boundDiagnostics: Arr.map(bound.diagnostics, located),
+			assembled: Option.map(Arr.head(api.operations), (operation) =>
+				Arr.map(operation.servers, (server) => String(server.origin.pointer))
+			)
 		}
 	})
 
@@ -897,6 +947,7 @@ export const serversFeatures = (
 		})
 	)
 	const facts: ReadonlyArray<readonly [boolean, ServersFeature]> = [
+		[Option.isNone(model.assembled), "operation omitted by its refused level"],
 		[
 			Option.isSome(sketch.operation) &&
 				(Option.isSome(sketch.pathItem) || Option.isSome(sketch.root)),

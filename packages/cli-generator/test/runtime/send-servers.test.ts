@@ -99,8 +99,8 @@ export const boundSends = property.exhaust(sends, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: "\tif (declares(levels.operation)) {",
-			replacement: "\tif (declares(levels.operation) && !declares(levels.pathItem)) {",
+			original: "\tconst outcome = declares(levels.operation)",
+			replacement: "\tconst outcome = declares(levels.operation) && !declares(levels.pathItem)",
 			why: "An operation that declares servers over its path item's takes the path item's, so d-get sends to b's host and binds it; the property fails."
 		}
 	]

@@ -1,11 +1,11 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Order, Predicate, Record, Result, String as Str } from "effect"
+import { Array as Arr, Data, Option, Order, Predicate, Record, Result, String as Str } from "effect"
 import { Url } from "effect/http"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { type DocumentUri, isDocumentUri, isSafeText, isServerTemplate } from "#model/brands.ts"
 import type { SafeText } from "#model/brands.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type { RowId, Server } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -50,6 +50,19 @@ interface ServersResult {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly servers: readonly Server[]
 }
+
+/**
+ * The servers an operation uses: its effective level's servers, beside the diagnostics their acceptance raised; or that
+ * level refused, a value that is no list of Server Objects, an empty override, or a server with an illegal template or
+ * an undeclared variable (SRV-01, SRV-16, SRV-19, SRV-11), each an operation-scope refusal naming the operation, so the
+ * operation is omitted (design 2.4) and no operation is left with no server to call.
+ */
+export type ServersOutcome = Data.TaggedEnum<{
+	Refused: { readonly diagnostics: readonly Diagnostic[] }
+	Usable: ServersResult
+}>
+
+export const ServersOutcome = Data.taggedEnum<ServersOutcome>()
 
 /**
  * The bound origin set, sorted and without duplicates, and the diagnostics raised producing it.
@@ -470,10 +483,33 @@ const rowsOf = (raw: RawServer, level: ServerLevel, implicit: boolean): readonly
 	return Arr.sort(rows, Order.String)
 }
 
-interface Built {
-	readonly diagnostics: readonly Diagnostic[]
-	readonly server: Option.Option<Server>
-}
+/**
+ * One Server Object: built, with the diagnostics its acceptance raised; or refused (SRV-01, SRV-11, SRV-19), which
+ * refuses its level.
+ */
+type Built =
+	| { readonly _tag: "Built"; readonly diagnostics: readonly Diagnostic[]; readonly server: Server }
+	| { readonly _tag: "Refused"; readonly refusal: Diagnostic }
+
+/**
+ * A level as normalized: its servers and their diagnostics, or the refusals that refuse it and the diagnostics its
+ * other servers raised.
+ */
+type LevelOutcome =
+	| { readonly _tag: "Usable"; readonly result: ServersResult }
+	| { readonly _tag: "Refused"; readonly built: readonly Built[] }
+
+const refusedLevel = (refused: Diagnostic): LevelOutcome => ({
+	_tag: "Refused",
+	built: [{ _tag: "Refused", refusal: refused }]
+})
+
+/** A level's diagnostics in the order of its servers, each refusal as `refused` gives it. */
+const diagnosticsOf = (
+	built: readonly Built[],
+	refused: (diagnostic: Diagnostic) => readonly Diagnostic[]
+): readonly Diagnostic[] =>
+	Arr.flatMap(built, (each) => (each._tag === "Built" ? each.diagnostics : refused(each.refusal)))
 
 /**
  * Where an accepted server's entry sits in the author config, and its expansion there.
@@ -497,19 +533,13 @@ const build = (
 	const { url } = raw
 
 	if (!isServerTemplate(url)) {
-		return {
-			diagnostics: [diagnose(context, refusals.invalidTemplate, site)],
-			server: Option.none()
-		}
+		return { _tag: "Refused", refusal: diagnose(context, refusals.invalidTemplate, site) }
 	}
 
 	const { variables } = raw
 
 	if (Arr.some(variableNames(url), (name) => !Record.has(variables, name))) {
-		return {
-			diagnostics: [diagnose(context, refusals.undeclaredVariable, site)],
-			server: Option.none()
-		}
+		return { _tag: "Refused", refusal: diagnose(context, refusals.undeclaredVariable, site) }
 	}
 
 	const line32 = context.line === "3.2"
@@ -546,6 +576,7 @@ const build = (
 	}
 
 	return {
+		_tag: "Built",
 		diagnostics: Option.match(acceptance, {
 			onNone: () => [],
 			onSome: ({ expansion, index }) =>
@@ -560,73 +591,67 @@ const build = (
 					onSuccess: () => []
 				})
 		}),
-		server: Option.some(server)
+		server
 	}
 }
+
+/** The outcome of a level of built servers: usable when none is refused. */
+const levelOf = (built: readonly Built[]): LevelOutcome =>
+	Arr.some(built, (each) => each._tag === "Refused")
+		? { _tag: "Refused", built }
+		: {
+				_tag: "Usable",
+				result: {
+					diagnostics: diagnosticsOf(built, () => []),
+					servers: Arr.flatMap(built, (each) => (each._tag === "Built" ? [each.server] : []))
+				}
+			}
 
 const implicitLevel = (
 	pointer: JsonPointer,
 	level: ServerLevel,
 	context: ServersContext
-): ServersResult => {
-	const built = build(
-		{ name: Option.none(), url: "/", variables: {} },
-		level,
-		pointer,
-		true,
-		context
-	)
-
-	return { diagnostics: built.diagnostics, servers: Option.toArray(built.server) }
-}
+): LevelOutcome =>
+	levelOf([build({ name: Option.none(), url: "/", variables: {} }, level, pointer, true, context)])
 
 const declaredLevel = (
 	value: Json,
 	tokens: readonly string[],
 	level: ServerLevel,
 	context: ServersContext
-): ServersResult => {
+): LevelOutcome => {
 	const pointer = formatPointer(tokens)
 
 	if (!isArray(value)) {
-		return {
-			diagnostics: [diagnose(context, refusals.invalidServer, specSite(context, pointer))],
-			servers: []
-		}
+		return refusedLevel(diagnose(context, refusals.invalidServer, specSite(context, pointer)))
 	}
 
 	if (!Arr.isReadonlyArrayNonEmpty(value)) {
 		return level === "root"
 			? implicitLevel(pointer, level, context)
-			: {
-					diagnostics: [diagnose(context, refusals.emptyOverride, specSite(context, pointer))],
-					servers: []
-				}
+			: refusedLevel(diagnose(context, refusals.emptyOverride, specSite(context, pointer)))
 	}
 
-	const built = Arr.map(value, (entry, index): Built => {
-		const itemPointer = formatPointer([...tokens, String(index)])
+	return levelOf(
+		Arr.map(value, (entry, index): Built => {
+			const itemPointer = formatPointer([...tokens, String(index)])
 
-		return Option.match(rawServerOf(entry), {
-			onNone: () => ({
-				diagnostics: [diagnose(context, refusals.invalidServer, specSite(context, itemPointer))],
-				server: Option.none()
-			}),
-			onSome: (raw) => build(raw, level, itemPointer, false, context)
+			return Option.match(rawServerOf(entry), {
+				onNone: (): Built => ({
+					_tag: "Refused",
+					refusal: diagnose(context, refusals.invalidServer, specSite(context, itemPointer))
+				}),
+				onSome: (raw) => build(raw, level, itemPointer, false, context)
+			})
 		})
-	})
-
-	return {
-		diagnostics: Arr.flatMap(built, (each) => each.diagnostics),
-		servers: Arr.getSomes(Arr.map(built, (each) => each.server))
-	}
+	)
 }
 
 const normalizeLevel = (
 	source: ServerSource,
 	level: ServerLevel,
 	context: ServersContext
-): ServersResult =>
+): LevelOutcome =>
 	Option.match(source.value, {
 		onNone: () => implicitLevel(formatPointer(source.tokens), level, context),
 		onSome: (value) => declaredLevel(value, source.tokens, level, context)
@@ -638,18 +663,39 @@ const declares = (source: ServerSource | undefined): source is ServerSource =>
 /**
  * Chooses the servers an operation uses (operation, then path item, then root) and normalizes that
  * level. An empty override at the operation or path item is refused; an absent or empty root means
- * the single server `/`. A spec server is accepted only when the author config lists it.
+ * the single server `/`. A spec server is accepted only when the author config lists it. A refused
+ * level refuses the operation: each of its refusals names `operation`, beside the diagnostics its
+ * other servers raised.
  */
-export const effectiveServers = (levels: ServerLevels, context: ServersContext): ServersResult => {
-	if (declares(levels.operation)) {
-		return normalizeLevel(levels.operation, "operation", context)
-	}
+export const effectiveServers = (
+	levels: ServerLevels,
+	context: ServersContext,
+	operation: DiagnosticOperation
+): ServersOutcome => {
+	const outcome = declares(levels.operation)
+		? normalizeLevel(levels.operation, "operation", context)
+		: declares(levels.pathItem)
+			? normalizeLevel(levels.pathItem, "pathItem", context)
+			: normalizeLevel(levels.root, "root", context)
 
-	if (declares(levels.pathItem)) {
-		return normalizeLevel(levels.pathItem, "pathItem", context)
-	}
+	return outcome._tag === "Usable"
+		? ServersOutcome.Usable(outcome.result)
+		: ServersOutcome.Refused({
+				diagnostics: diagnosticsOf(outcome.built, (diagnostic) => [{ ...diagnostic, operation }])
+			})
+}
 
-	return normalizeLevel(levels.root, "root", context)
+/**
+ * The root's servers, the document's own (design 6.4): the servers table of every operation that inherits them, and
+ * the origins they bind. A refused root has none: its refusals are each inheriting operation's, which
+ * `effectiveServers` reports with it, so the root reports only the diagnostics its other servers raised.
+ */
+export const rootServers = (source: ServerSource, context: ServersContext): ServersResult => {
+	const outcome = normalizeLevel(source, "root", context)
+
+	return outcome._tag === "Usable"
+		? outcome.result
+		: { diagnostics: diagnosticsOf(outcome.built, () => []), servers: [] }
 }
 
 /**

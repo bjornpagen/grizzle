@@ -2,7 +2,8 @@
  * Effective servers and the bound origin set (design 6.4, 9 I3), as effectiveServers and boundOrigins give them: the
  * operation level wins over the path item, which wins over the root; an absent or empty root is the single server `/`,
  * and an empty override is refused; a value that is no list of Server Objects, an illegal template and an undeclared
- * variable are refused. A server is accepted only when the author config lists it, by URL or, on 3.2, by name, and an
+ * variable are refused, each at operation scope naming the operation, so normalize omits the operation whose level
+ * they refuse and no operation is assembled with no server. A server is accepted only when the author config lists it, by URL or, on 3.2, by name, and an
  * accepted server must pass the baked-default rules (https, or http with allowInsecure; no userinfo, query or
  * fragment; a relative server only through retrievalUri; a scheme or authority variable only with an enum; a path
  * variable value staying on the server's origin), the first refusing assignment of its variables naming the code, at
@@ -13,7 +14,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -31,6 +32,7 @@ import {
 export const serversRules = property.explore(serversSpace, {
 	needs: {},
 	situations: [
+		"operation omitted by its refused level",
 		"operation level wins",
 		"path item level wins",
 		"root level",
@@ -72,9 +74,24 @@ export const serversRules = property.explore(serversSpace, {
 		kind: "specification",
 		name: "design 6.4's server levels and baked-default rules, applied to the drawn templates"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/servers.test.ts#serversRules:1fffffff.0:0.1.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a 3.1 root whose servers is no list (SRV-01, operation scope): its one operation was assembled with no server, so its command called the root's servers silently, where the refusal omits it (operations.ts assembleOne read no servers outcome; neon-r2 cg-normalize#3)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 18, steered: 512 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: '\t\tServersOutcome.$is("Refused")(servers) ||',
+			replacement: "\t\tfalse ||",
+			why: "A refused servers level no longer omits its operation, which is assembled with no servers; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/servers.ts",
 			original: "\tif (Arr.some(variableNames(url), (name) => !Record.has(variables, name))) {",
@@ -101,9 +118,8 @@ export const serversRules = property.explore(serversSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/servers.ts",
-			original:
-				'if (declares(levels.pathItem)) {\n\t\treturn normalizeLevel(levels.pathItem, "pathItem", context)\n\t}',
-			replacement: "{}",
+			original: "\t\t: declares(levels.pathItem)",
+			replacement: "\t\t: false",
 			why: "The path item's servers are never chosen, so an operation under a path item with servers falls to the root's; the property fails (CATCH's evidence, mutant 8b746147d6)."
 		},
 		{

@@ -23,8 +23,7 @@ import type {
 	NamingHint,
 	Operation,
 	Parameter,
-	RowId,
-	Server
+	RowId
 } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -47,7 +46,7 @@ import type { ParameterNotReadable, ParameterSite } from "#normalize/parameters.
 import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSecurityPolicy } from "#normalize/security.ts"
 import type { SchemeNormalization } from "#normalize/security.ts"
-import { effectiveServers } from "#normalize/servers.ts"
+import { effectiveServers, ServersOutcome } from "#normalize/servers.ts"
 import type { ServerSource, ServersContext } from "#normalize/servers.ts"
 import { referenceAt } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
@@ -692,17 +691,15 @@ const serverSource = (tokens: ReadonlyArray<string>, value: Option.Option<Json>)
 	value
 })
 
-const effectiveServersOf = (
-	shared: Shared,
-	raw: RawOperation
-): { readonly diagnostics: readonly Diagnostic[]; readonly servers: readonly Server[] } =>
+const effectiveServersOf = (shared: Shared, raw: RawOperation): ServersOutcome =>
 	effectiveServers(
 		{
 			operation: serverSource(raw.tokens, raw.fields.servers),
 			pathItem: serverSource(raw.item.tokens, raw.item.servers),
 			root: serverSource([], shared.rootServers)
 		},
-		shared.context
+		shared.context,
+		operationInfo(raw)
 	)
 
 /**
@@ -987,6 +984,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 	]
 	if (
 		raises.length > 0 ||
+		ServersOutcome.$is("Refused")(servers) ||
 		Arr.some(responses.diagnostics, (diagnostic) => diagnostic.scope === "operation")
 	) {
 		return { diagnostics: withoutAuthorChoiceNotices(diagnostics), operation: Option.none() }
