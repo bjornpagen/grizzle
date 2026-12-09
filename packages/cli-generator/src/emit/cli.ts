@@ -1789,10 +1789,17 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 	})
 
 	return [
-		...(help.description === "" ? [] : [fn("Command.withDescription", str(help.description))]),
-		...(help.summary === "" || help.summary === help.description
-			? []
-			: [fn("Command.withShortDescription", str(help.summary))]),
+		...Option.match(help.description, {
+			onNone: () => [],
+			onSome: (description) => [fn("Command.withDescription", str(description))]
+		}),
+		...help.summary.pipe(
+			Option.filter((summary) => !Option.contains(help.description, summary)),
+			Option.match({
+				onNone: () => [],
+				onSome: (summary) => [fn("Command.withShortDescription", str(summary))]
+			})
+		),
 		fn(
 			"Command.annotate",
 			path("Describe.Binding"),

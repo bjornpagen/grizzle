@@ -89,15 +89,18 @@ export interface HelpInput {
  */
 interface OperationHelp {
 	readonly arguments: Readonly<Record<string, string>>
-	/** The command's own help: the operation's description, else its summary. */
-	readonly description: SafeText
+	/**
+	 * The command's own help: the operation's description, else its summary; none where there is neither or the one
+	 * there is empty.
+	 */
+	readonly description: Option.Option<SafeText>
 	readonly flags: Readonly<Record<string, string>>
 	readonly sections: readonly (readonly [string, string])[]
 	/**
 	 * The one line a command table shows for the command, which is what OpenAPI's summary is: the summary, else the
-	 * description's first sentence, else nothing.
+	 * description's first sentence; none where there is neither or that line is empty.
 	 */
-	readonly summary: SafeText
+	readonly summary: Option.Option<SafeText>
 }
 
 /**
@@ -659,9 +662,16 @@ export const operationHelp = (input: HelpInput): OperationHelp => {
 
 	return {
 		arguments: record(Arr.map(Arr.filter(input.flags, isArgument), noted(operation))),
-		description: stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
-		summary: stripUnsafeText(
-			line(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))
+		description: Option.fromUndefinedOr(operation.docs.description).pipe(
+			Option.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),
+			Option.filter(Str.isNonEmpty)
+		),
+		summary: Option.fromUndefinedOr(operation.docs.summary).pipe(
+			Option.orElse(() =>
+				Option.map(Option.fromUndefinedOr(operation.docs.description), firstSentence)
+			),
+			Option.map((text) => stripUnsafeText(line(text))),
+			Option.filter(Str.isNonEmpty)
 		),
 		flags: record(
 			Arr.map(

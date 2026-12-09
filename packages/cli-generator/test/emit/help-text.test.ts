@@ -1,15 +1,16 @@
 /**
  * Help as a function of the model. A generated operation, with its flags, the declared schemes, the credentials and
  * certificates the names plan gave them and the run's diagnostics, renders to help whose contract is checked fact by
- * fact: the description is the source description, else the summary, sanitized; the line a command table shows is the
- * summary, else the description's first sentence, on one line; the sections are REQUEST, VARIANTS
- * when a body alternative is discriminated, AUTH, DEPRECATED when the operation is, RESPONSES, RESPONSE HEADERS when a
- * case declares one, NON-STANDARD when a switch marked a flag and REFUSED when an element or field of this operation was
- * refused, in that order; every section and every note is one line of safe text; path parameters are arguments and
- * everything else a flag; each note names its location first, then each switch's note, the body field's choices,
- * default and read-only mark, and `deprecated` last when it applies; REQUEST names the method, path, body media types
- * and operation id; AUTH names each alternative's schemes with their markers, credential sources, flows, scopes and
- * roles; RESPONSES names each case in order; REFUSED names each refused element of this operation and nothing else.
+ * fact: the description is the source description, else the summary, sanitized, and none where that is empty; the line
+ * a command table shows is the summary, else the description's first sentence, on one line, and none where that is
+ * empty; the sections are REQUEST, VARIANTS when a body alternative is discriminated, AUTH, DEPRECATED when the
+ * operation is, RESPONSES, RESPONSE HEADERS when a case declares one, NON-STANDARD when a switch marked a flag and
+ * REFUSED when an element or field of this operation was refused, in that order; every section and every note is one
+ * line of safe text; path parameters are arguments and everything else a flag; each note names its location first, then
+ * each switch's note, the body field's choices, default and read-only mark, and `deprecated` last when it applies;
+ * REQUEST names the method, path, body media types and operation id; AUTH names each alternative's schemes with their
+ * markers, credential sources, flows, scopes and roles; RESPONSES names each case in order; REFUSED names each refused
+ * element of this operation and nothing else.
  *
  * An operation's docs are drawn as normalization holds them, sanitized and whole: a long description is kept to its
  * end.
@@ -18,7 +19,7 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record } from "effect"
+import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import { operationHelp } from "#emit/help.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import {
@@ -91,8 +92,11 @@ export const helpFacts = property.explore(helpInputGen, {
 					findings: helpFindings(input, help)
 				},
 				fieldsAre({
-					description: stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
-					summary: tableLineOf(operation.docs),
+					description: Option.liftPredicate(
+						stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
+						Str.isNonEmpty
+					),
+					summary: Option.liftPredicate(tableLineOf(operation.docs), Str.isNonEmpty),
 					sections: sectionsOf(input),
 					arguments: setOf(Arr.map(Arr.filter(input.flags, isArgument), (flag) => flag.name)),
 					flags: setOf(
@@ -130,16 +134,17 @@ export const helpFacts = property.explore(helpInputGen, {
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
 			original:
-				'description: stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),',
+				"description: Option.fromUndefinedOr(operation.docs.description).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),",
 			replacement:
-				'description: stripUnsafeText(operation.docs.summary ?? operation.docs.description ?? ""),',
+				"description: Option.fromUndefinedOr(operation.docs.summary).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.description)),",
 			why: "Help's description is taken from the summary before the description, so an operation with both shows its summary as its help; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
-			original: 'line(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))',
+			original:
+				"summary: Option.fromUndefinedOr(operation.docs.summary).pipe(\n\t\t\tOption.orElse(() =>\n\t\t\t\tOption.map(Option.fromUndefinedOr(operation.docs.description), firstSentence)\n\t\t\t),",
 			replacement:
-				'line(operation.docs.description === undefined ? (operation.docs.summary ?? "") : firstSentence(operation.docs.description))',
+				"summary: Option.map(Option.fromUndefinedOr(operation.docs.description), firstSentence).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),",
 			why: "The command table's line is taken from the description's first sentence before the summary, so an operation with both shows the wrong line; the property fails."
 		},
 		{
