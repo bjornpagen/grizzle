@@ -82,8 +82,8 @@ export const refRoot = property.explore(trees, {
 		},
 		{
 			file: "packages/cli-generator/src/load/json.ts",
-			original: "\t})\n\tstate.cursor += 1\n}\n",
-			replacement: "\t})\n\t{}\n}\n",
+			original: "\t)\n\tstate.cursor += 1\n}\n",
+			replacement: "\t)\n\t{}\n}\n",
 			why: "Opening an object or array leaves the JSON reader on its bracket, so every JSON member file fails to parse; the property fails (CATCH's evidence, mutant 5bda9a6d80)."
 		},
 		{
