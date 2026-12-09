@@ -37,9 +37,9 @@
  *   editor's alone;
  * - no migration recreates a login or a role: each keeps its OID across the versions, so a password and what other
  *   roles were granted survive, a renamed login included;
- * - each role reads, by the certifier's bound of its direct transactions (physical/ddl/roles.ts readableRelations),
- *   exactly the stored relations PostgreSQL lets a statement of it read: each table it holds a table or column
- *   privilege on, and each its views read, through views to any depth, by the catalog's dependencies.
+ * - each role holds, by its grant plan (physical/ddl/roles.ts grantedPrivileges, what the borrow rules read of what it
+ *   writes), exactly the privileges PostgreSQL grants it on each stored relation's table, SELECT, INSERT, UPDATE and
+ *   DELETE, a column privilege counting as its table's.
  *
  * Features: each knob's turn, the login renamed back, several knobs at once and a history of two migrations, each a
  * steered case constructs while it is pending: a start where the knob turns, and the turn.
@@ -54,7 +54,7 @@ import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { readableRelations } from "#compiler/physical/ddl/roles.ts"
+import { grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import {
 	aims,
 	type Built,
@@ -76,26 +76,17 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * The tables a PostgreSQL role can read, by schema and name: each it holds a table or column privilege on, and each a
- * view it can read depends on, through views to any depth (a view's rewrite rule depends on every relation its
- * definition reads).
+ * The privileges PostgreSQL role $1 holds on each table, by schema, name and privilege: SELECT, INSERT and UPDATE on the
+ * table or on any of its columns, and DELETE on the table, which no column grant holds.
  */
-const reachQuery = `WITH RECURSIVE reach(oid) AS (
-	SELECT c.oid FROM pg_catalog.pg_class AS c
-	WHERE c.relkind IN ('r', 'p', 'v')
-		AND (pg_catalog.has_table_privilege($1::text, c.oid, 'SELECT,INSERT,UPDATE,DELETE')
-			OR pg_catalog.has_any_column_privilege($1::text, c.oid, 'SELECT,INSERT,UPDATE'))
-	UNION
-	SELECT d.refobjid FROM reach AS r
-	JOIN pg_catalog.pg_class AS v ON v.oid = r.oid AND v.relkind = 'v'
-	JOIN pg_catalog.pg_rewrite AS w ON w.ev_class = v.oid
-	JOIN pg_catalog.pg_depend AS d ON d.classid = 'pg_catalog.pg_rewrite'::pg_catalog.regclass
-		AND d.objid = w.oid AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.refobjid <> v.oid
-)
-SELECT n.nspname::text, c.relname::text FROM reach AS r
-JOIN pg_catalog.pg_class AS c ON c.oid = r.oid
+const privilegesQuery = `SELECT n.nspname::text, c.relname::text, p.privilege FROM pg_catalog.pg_class AS c
 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
-WHERE c.relkind IN ('r', 'p')`
+CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS p(privilege)
+WHERE c.relkind IN ('r', 'p')
+	AND CASE p.privilege
+		WHEN 'DELETE' THEN pg_catalog.has_table_privilege($1::text, c.oid, 'DELETE')
+		ELSE pg_catalog.has_any_column_privilege($1::text, c.oid, p.privilege)
+	END`
 
 /**
  * The schemas of views (holding a view and no table) on which role $1 holds USAGE and of whose views it may SELECT
@@ -224,16 +215,20 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 							Option.getOrUndefined(Arr.findFirst(installed, (r) => r.name === name)),
 							`the installed role ${name}`
 						).role
-						const rows = yield* m.owner.values(reachQuery, [pgRole])
-						const reached = Arr.flatMap(rows, (row) => {
+						const rows = yield* m.owner.values(privilegesQuery, [pgRole])
+						const held = Arr.flatMap(rows, (row) => {
 							const relation = tabled.get(`${String(row[0])}.${String(row[1])}`)
-							return relation === undefined ? [] : [relation]
+							return relation === undefined ? [] : [`${relation} ${String(row[2])}`]
 						})
 						const stored = new Set(tabled.values())
 						assertThat(
-							Arr.filter(readableRelations(m.installation.laws, checked), (r) => stored.has(r)),
-							setOf(reached),
-							`${name} reads by its grants exactly what PostgreSQL lets it read`
+							Arr.flatMap(
+								[...grantedPrivileges(m.installation.laws, checked)],
+								([relation, privileges]) =>
+									stored.has(relation) ? Arr.map([...privileges], (p) => `${relation} ${p}`) : []
+							),
+							setOf(held),
+							`${name} holds by its grant plan exactly the table privileges PostgreSQL grants it`
 						)
 						const idleSchemas = yield* m.owner.values(idleViewSchemasQuery, [pgRole])
 						assertThat(
@@ -248,7 +243,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 			),
 	oracle: {
 		kind: "postgresql",
-		name: "the catalog: each login's and role's OID across the versions, the runner's drift check, Db.open's admission, the installed-catalog checker, and each role's privileges and its views' dependencies"
+		name: "the catalog: each login's and role's OID across the versions, the runner's drift check, Db.open's admission, the installed-catalog checker, and each role's table privileges"
 	},
 	kept: [],
 	kills: [
@@ -267,23 +262,16 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
-			original: '\t\t\tentry.kind === "whole" ? [] : entry.reads.flatMap(stored)',
-			replacement: '\t\t\tentry.kind === "whole" ? [] : []',
-			why: "A role's query entries read nothing by its grants, so a direct writer's reads miss a relation its view of the shared notes reads (Share), and the certifier bounds it short of what PostgreSQL lets it read."
-		},
-		{
-			file: "packages/engine/src/physical/ddl/roles.ts",
-			original:
-				"\treturn [...new Set([...viewed, ...grantedPrivileges(model, checked).keys()])].toSorted(",
+			original: "\tnew Map([...grants].map(([r, held]) => [r, new Set(held.keys())] as const))\n",
 			replacement:
-				"\treturn [...new Set([...viewed, ...Object.keys(role.base.relations)])].toSorted(",
-			why: "A role read as reading every relation of its base regardless of its grants (a17decc0's bound), the organizations among the editor's reads."
+				'\tnew Map([...grants].map(([r, held]) => [r, new Set([...held].flatMap(([p, h]) => (h.kind === "table" ? [p] : [])))] as const))\n',
+			why: "A column privilege not counted as its table's, so a privilege a role holds on its query entry's columns alone, the editor's on the notes it writes through Mine, reads as none, and the borrow rules miss what it writes."
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
 			original: "\t\tread.push(view.create.name)",
 			replacement: "\t\tappendAll(read, [...whole.values()].map((v) => v.create.name))",
-			why: "Every role is granted SELECT on every whole view, so the viewer reads the documents' whole view, which it does not hold: a read the installed-catalog checker refuses as a grant to a role not holding the relation, and the certifier's bound of the viewer misses."
+			why: "Every role is granted SELECT on every whole view, so the viewer reads the documents' whole view, which it does not hold: a read the installed-catalog checker refuses as a grant to a role not holding the relation."
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",

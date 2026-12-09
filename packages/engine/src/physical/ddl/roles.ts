@@ -1416,47 +1416,6 @@ export const anonymousTables = (
 	)
 
 /**
- * Every relation a statement of a role can read, by its declared name, in code-unit order, as its installation grants
- * it: each relation its views read as their owner, a whole entry's relation, a stored derived relation it reads in full
- * among them (analysis/schema.ts CheckedSchema), each anonymous canonical table it reads (`anonymousTables`), and each
- * relation a query entry's definition reads, any other derived
- * relation by the relations its own definition reads, which the role reads in its place; and each relation it holds a
- * table privilege on (grantedPrivileges), what it writes and the owners of the families
- * whose members it writes. Its filter functions and key and unique probes, the one other way it reads, read a relation
- * it writes and its entry's membership, which its view reads. PostgreSQL refuses a statement's read of any other
- * relation with 42501 as its executor starts (ExecCheckPermissions), before it reads a row. The reads its writes'
- * foreign key checks and rule triggers make as the owner are its writes' own, which certification reads off them.
- */
-export const readableRelations = (
-	model: LawModel,
-	checked: CheckedSchema<RoleWorld>
-): ReadonlyArray<string> => {
-	const role = checked.world.role
-	const whole = new Set([
-		...Object.values(role.relations).flatMap((entry) =>
-			entry.kind === "whole" ? [entry.relation.name] : []
-		),
-		...role.wholeDerived.filter((name) => checked.holdings.get(name)?.kind === "stored"),
-		...anonymousTables(checked).map((t) => t.name)
-	])
-	const stored = (name: string): ReadonlyArray<string> => {
-		const relation = role.base.relations[name]
-		return relation?.kind === "derived" && !whole.has(name)
-			? relation.reads.flatMap(stored)
-			: [name]
-	}
-	const viewed = [
-		...whole,
-		...Object.values(role.relations).flatMap((entry) =>
-			entry.kind === "whole" ? [] : entry.reads.flatMap(stored)
-		)
-	]
-	return [...new Set([...viewed, ...grantedPrivileges(model, checked).keys()])].toSorted(
-		compareStrings
-	)
-}
-
-/**
  * The field of a family's owner O that a field of its member reads as, for every member: a group field's paired owner
  * key field, or, for a copy, the field of O the owner axis carries into it. The owner axis's foreign key proves each
  * equal; undefined for any other field of the member.
