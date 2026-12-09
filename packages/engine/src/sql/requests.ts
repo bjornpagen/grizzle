@@ -351,6 +351,7 @@ const callResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType 
 	upper_inc: "bool",
 	lower_inf: "bool",
 	upper_inf: "bool",
+	isfinite: "bool",
 	lower: "endpoint",
 	upper: "endpoint"
 }

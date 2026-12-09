@@ -259,6 +259,7 @@ export const builtinFunctions = {
 	upper_inc: { reach: "row", volatility: "IMMUTABLE" },
 	lower_inf: { reach: "row", volatility: "IMMUTABLE" },
 	upper_inf: { reach: "row", volatility: "IMMUTABLE" },
+	isfinite: { reach: "row", volatility: "IMMUTABLE" },
 	int4range: { reach: "row", volatility: "IMMUTABLE" },
 	int8range: { reach: "row", volatility: "IMMUTABLE" },
 	daterange: { reach: "row", volatility: "IMMUTABLE" },

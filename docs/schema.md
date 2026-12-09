@@ -218,7 +218,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `min` and `max`, and may stand in a key or index.
 - **Ranges** are over `int4`, `int8` or `date`, or a domain over one; `range(date)` is a range of days.
   `range(T, width)` fixes `end − start` by a CHECK on the column: a positive `number` over `int4`, a count of days
-  over `date`, a positive `bigint` over `int8`.
+  over `date`, a positive `bigint` over `int8`. A range of no finite width, empty, unbounded or bounded by `±infinity`,
+  is of no fixed width: a direct writer's is refused by a CHECK (23514).
 - **`bytea`** is written and read back whole, nothing more. No key, unique, containment, rule, selection, filter or
   parameter takes one, no scalar term reads one but `Crypto.sha256`, its digest ([Text](reads-and-writes.md#text)), and no
   domain, generated or accumulated field is of one: each is a type error where the types see it and

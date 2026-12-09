@@ -2,6 +2,7 @@ import { unwrap } from "#compiler/core/canonical.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, identity } from "#compiler/core/identity.ts"
 import { ExprId, NodeId } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCalendarDate, lastCalendarDate } from "#compiler/ir/date.ts"
 import {
@@ -67,21 +68,68 @@ const rangeShapePredicate = (value: Expr, carrier: RangeCarrier): Expr => {
 }
 
 /**
- * The fixed width over a range `value`: upper(c)::numeric - lower(c)::numeric = <width> over integers, both endpoints
- * cast to numeric so no width at the endpoint type's limits overflows; upper(c) - lower(c) = <width> over dates, whose
- * difference is the integer count of days between them.
+ * A range's width, by its carrier: the expression of the difference of its endpoints, upper(c)::numeric -
+ * lower(c)::numeric over integers, both endpoints cast to numeric so no width at the endpoint type's limits overflows,
+ * and upper(c) - lower(c) over dates, the integer count of days between them; and the condition under which it has one,
+ * both its endpoints finite: a bounded integer range's, its endpoints NULL where it is empty or unbounded, and over
+ * dates also neither endpoint ±infinity, which a daterange admits as a bound and date subtraction refuses (22008).
  */
-const rangeWidthPredicate = (value: Expr, width: bigint, carrier: RangeCarrier): Expr =>
-	carrier === "rangeDate"
-		? eq(binary("-", call("upper", [value]), call("lower", [value])), lit.int(width, types.integer))
-		: eq(
-				binary(
-					"-",
-					cast(call("upper", [value]), types.numeric),
-					cast(call("lower", [value]), types.numeric)
-				),
-				lit.int(width, types.numeric)
-			)
+interface RangeWidth {
+	readonly finite: (value: Expr) => Expr
+	readonly difference: (value: Expr) => Expr
+	readonly type: TypeRef
+}
+
+/** An integer range's width: bounded on both sides and nonempty, its endpoints' difference in numeric. */
+const integerWidth: RangeWidth = {
+	finite: (value) =>
+		and([
+			not(call("isempty", [value])),
+			not(call("lower_inf", [value])),
+			not(call("upper_inf", [value]))
+		]),
+	difference: (value) =>
+		binary(
+			"-",
+			cast(call("upper", [value]), types.numeric),
+			cast(call("lower", [value]), types.numeric)
+		),
+	type: types.numeric
+}
+
+const rangeWidths: { readonly [C in RangeCarrier]: RangeWidth } = {
+	range4: integerWidth,
+	range8: integerWidth,
+	rangeDate: {
+		finite: (value) =>
+			and([call("isfinite", [call("lower", [value])]), call("isfinite", [call("upper", [value])])]),
+		difference: (value) => binary("-", call("upper", [value]), call("lower", [value])),
+		type: types.integer
+	}
+}
+
+/**
+ * The fixed width over a range `value`, total over every range PostgreSQL admits: `CASE WHEN <its endpoints are finite>
+ * THEN <its width> = <width> ELSE false END` (rangeWidths). A range of width w is one whose endpoints are w apart; an
+ * empty range, an unbounded one and one bounded by ±infinity have no finite width, so none is of width w and the check
+ * is false for each, never NULL and never an error: the CASE reads the difference only where it is defined, so what a
+ * direct writer of such a range is told is a CHECK violation (23514), its shape's or its width's, whatever order
+ * PostgreSQL evaluates the two in.
+ */
+const rangeWidthPredicate = (value: Expr, width: bigint, carrier: RangeCarrier): Expr => {
+	const { finite, difference, type } = rangeWidths[carrier]
+	return {
+		kind: "case",
+		operand: undefined,
+		whens: [
+			{
+				when: finite(value),
+				result: eq(difference(value), lit.int(width, type))
+			}
+		],
+		else: lit.bool(false)
+	}
+}
 
 /** A domain along an endpoint's chain that has a predicate: its name and its predicate's table. */
 interface PredicatedDomain {
@@ -189,9 +237,8 @@ export const rangeShape = (type: ScalarType): ReadonlyArray<ValueCheck> => {
 }
 
 /**
- * A fixed-width range's width check, a storage form (physical/ddl/value-check.ts StorageForm): `upper(c)::numeric -
- * lower(c)::numeric = <width>`, both endpoints cast to numeric before the subtraction so no width at the endpoint type's
- * limits overflows. A range value's codec refuses one whose width differs from its type's fixed width before any SQL is
+ * A fixed-width range's width check, a storage form (physical/ddl/value-check.ts StorageForm): its endpoints `<width>`
+ * apart where both are finite, false for a range of no finite width (`rangeWidthPredicate`). A range value's codec refuses one whose width differs from its type's fixed width before any SQL is
  * sent (`admitRange`), so it refuses only a direct writer.
  */
 export const rangeWidth = (type: ScalarType): ReadonlyArray<ValueCheck> => {
