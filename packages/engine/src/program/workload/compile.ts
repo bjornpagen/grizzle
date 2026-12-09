@@ -56,6 +56,7 @@ import type { CheckedRead } from "#compiler/program/compile.ts"
 import type { ParsedRole, SchemaInput, WorkloadSchema } from "#compiler/program/input.ts"
 import {
 	installationWrites,
+	borrowFacts,
 	installedBorrows,
 	regroupedChanges
 } from "#compiler/program/isolation/borrows.ts"
@@ -1245,9 +1246,10 @@ const servedChanges = <S extends ParamSource>(
 		name: login.name,
 		login: compilingLogin(login, login.views)
 	}))
+	const facts = borrowFacts(options.artifacts)
 	return regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
 		writes,
-		(w) => installedBorrows(options.artifacts, w),
+		(w) => installedBorrows(facts, w),
 		(
 			installation,
 			kept

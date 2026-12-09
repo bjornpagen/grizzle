@@ -60,10 +60,17 @@ export interface RelationFacts {
 	 * `selection`; analysis/derived/drawn.ts SchemaContainments `whole`), onto any relation: every committed row's
 	 * fields at its pairs' `from` are one of the target's rows' at their `to`, as the law holds.
 	 */
-	readonly containments: ReadonlyArray<FieldContainment>
+	readonly containments: ReadonlyArray<WholeContainment>
 	readonly inserts: InsertsFact
 	readonly upkept: ReadonlyArray<string>
 }
+
+/**
+ * A declared containment that reads every fact of its relation (analysis/theory/unit.ts FieldContainment, of no
+ * `selection`; RelationFacts `containments`): every committed row of `from` holds at each pair's `from` the value some
+ * row of `to` holds at its `to`.
+ */
+export type WholeContainment = Pick<FieldContainment, "from" | "to" | "pairs">
 
 /**
  * A family a relation is the member of: its owner relation, and its group, each member field with the owner field it

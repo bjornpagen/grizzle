@@ -69,8 +69,7 @@ const onto = (
 ): RelationFacts["containments"][number] => ({
 	from,
 	to,
-	pairs: Arr.map(fields, (f) => ({ from: statedFieldName(f), to: statedFieldName(f) })),
-	selection: []
+	pairs: Arr.map(fields, (f) => ({ from: statedFieldName(f), to: statedFieldName(f) }))
 })
 
 const learner = { unit: "Learner", fields: [{ key: "child", field: "child" }] } as const

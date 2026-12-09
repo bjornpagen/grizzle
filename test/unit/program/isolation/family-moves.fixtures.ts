@@ -12,7 +12,11 @@ import {
 	memberBorrows
 } from "#compiler/analysis/isolation/borrows.ts"
 import type { BorrowFault, KeyField, KeySite } from "#compiler/core/certificate.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	borrowFacts,
+	installationWrites,
+	installedBorrows
+} from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, int8, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -295,7 +299,7 @@ const loginOf = (c: Case): unknown => {
 export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 	const compiled = changeLogin(loginOf(c))
 	const installation = installedBorrows(
-		compiled.artifacts,
+		borrowFacts(compiled.artifacts),
 		succeeded(installationWrites(compiled.artifacts, [compiled]), "the login's writes")
 	)
 	const proved = c.program === "move" ? "move" : "copy"

@@ -348,7 +348,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 			(artifacts) => ({
 				artifacts,
 				named: namedLoginOver(input.owned, artifacts),
-				installation: installedBorrows(artifacts, served.derived.borrows.writes),
+				installation: installedBorrows(served.derived.borrows.facts, served.derived.borrows.writes),
 				views: new RoleViews(artifacts),
 				readers: new RoleReaders()
 			})

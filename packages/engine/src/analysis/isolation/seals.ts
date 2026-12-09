@@ -230,7 +230,7 @@ export const fixedKey = (
  * with (the pair's `to`).
  */
 export const containedColumns = (
-	containment: FieldContainment,
+	containment: Pick<FieldContainment, "pairs">,
 	carried: ReadonlyMap<string, string>
 ): ReadonlyMap<string, string> =>
 	new Map(

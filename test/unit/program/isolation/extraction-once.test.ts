@@ -26,7 +26,11 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	borrowFacts,
+	installationWrites,
+	installedBorrows
+} from "#compiler/program/isolation/borrows.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
 import { noneKept, servableChanges, variantsEntries } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -53,7 +57,7 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 			Effect.gen(function* () {
 				const login = fencedLoginOf(drawn)
 				const installation = installedBorrows(
-					login.artifacts,
+					borrowFacts(login.artifacts),
 					succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
 				)
 				const [{ roles, certified }, counts] = yield* callCounts(

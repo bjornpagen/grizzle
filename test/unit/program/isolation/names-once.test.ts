@@ -25,7 +25,11 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	borrowFacts,
+	installationWrites,
+	installedBorrows
+} from "#compiler/program/isolation/borrows.ts"
 import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
@@ -101,7 +105,7 @@ export const anInstallationsNamesAreStatedOnceForEveryRoleOverIt = property.exha
 			Effect.gen(function* () {
 				const changes = loginOf(roles)
 				const installation = installedBorrows(
-					changes.artifacts,
+					borrowFacts(changes.artifacts),
 					succeeded(installationWrites(changes.artifacts, [changes]), "the login's writes")
 				)
 				const [compiled, counted] = yield* callCounts(
@@ -139,7 +143,7 @@ export const aRolesBaseIsMadeOnceOverEveryPass = property.exhaust(
 			Effect.gen(function* () {
 				const changes = loginOf(roles)
 				const installation = installedBorrows(
-					changes.artifacts,
+					borrowFacts(changes.artifacts),
 					succeeded(installationWrites(changes.artifacts, [changes]), "the login's writes")
 				)
 				const pass = () => loginChanges(changes, installation, silentPhases, noneKept)

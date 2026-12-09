@@ -31,7 +31,7 @@ import { Array as Arr, Effect } from "effect"
 import { memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow, BorrowFault, InstalledWrite } from "#compiler/core/certificate.ts"
-import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import { borrowFacts, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -214,7 +214,7 @@ export const aStoredRelationThatOnlyGainsRowsIsChangedByNoCall = property.exhaus
 		Effect.sync(() => {
 			const label = `${c.definition}, Form ${c.updated ? "updated" : "closed"}`
 			const artifacts = succeeded(testArtifacts(schemaOf(c), testCompile), label)
-			const installation = installedBorrows(artifacts, writesOf(c))
+			const installation = installedBorrows(borrowFacts(artifacts), writesOf(c))
 			const gains = c.definition === "a join" && !c.updated
 			assert.equal(installation.changed.has("S"), !gains, `${label}: S changed`)
 			const proof = memberBorrows(member, installation)

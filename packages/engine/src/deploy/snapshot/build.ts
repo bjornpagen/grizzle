@@ -1580,7 +1580,13 @@ const indexKeyForm = (k: SnapshotIndexKey): SnapshotForm => {
  * member in the order it was built in, a member of no value (`undefined`) left out, as JSON leaves it, so the revived
  * expression reads every member alike.
  */
-const exprForm = (value: Expr): FormOf<never> => {
+const exprForm = (value: Expr): FormOf<never> => valueForm(value, "an expression")
+
+/**
+ * The JSON form of a plain value (an expression, a literal, a type), every member in its order, each member that holds
+ * undefined left out, as the canonical form leaves it out: a defect at anything no JSON value holds.
+ */
+const valueForm = (value: unknown, what: string): FormOf<never> => {
 	const form = (v: unknown): FormOf<never> | undefined => {
 		if (v === undefined) {
 			return undefined
@@ -1594,7 +1600,7 @@ const exprForm = (value: Expr): FormOf<never> => {
 			return v
 		}
 		if (Array.isArray(v)) {
-			return v.map((x: unknown) => form(x) ?? defect("an expression's array member of a value"))
+			return v.map((x: unknown) => form(x) ?? defect(`an array member of ${what}`))
 		}
 		if (typeof v === "object" && v !== null) {
 			return Object.fromEntries(
@@ -1604,10 +1610,115 @@ const exprForm = (value: Expr): FormOf<never> => {
 				})
 			)
 		}
-		return defect("an expression's member of a JSON value")
+		return defect(`a member of ${what}, a JSON value`)
 	}
-	return form(value) ?? defect("an expression of a value")
+	return form(value) ?? defect(`${what}, a value`)
 }
+
+/** The installation's borrow facts as the installation records them (program/isolation/borrows.ts BorrowFacts). */
+type BorrowFacts = Installation["borrows"]["facts"]
+/** One relation's recorded borrow facts (program/isolation/borrows.ts RecordedRelation). */
+type RecordedRelation = BorrowFacts["relations"][number]
+/** A recorded law its triggers discharge (program/isolation/borrows.ts RecordedTriggerLaw). */
+type RecordedTriggerLaw = RecordedRelation["facts"]["triggerLaws"][number]
+/** A recorded witness's occurrence (program/isolation/borrows.ts RecordedOccurrence). */
+type RecordedOccurrence = RecordedTriggerLaw["witnesses"][number]["rows"][number]
+/** A recorded stored relation (program/isolation/borrows.ts StoredFacts). */
+type StoredFacts = BorrowFacts["stored"][number]
+/** A relation's recorded place in its unit (analysis/isolation/borrows.ts UnitPlace). */
+type UnitPlace = BorrowFacts["units"][number]["place"]
+/** A recorded generated law column (analysis/isolation/facts.ts GeneratedLawColumn). */
+type GeneratedLawColumn = RecordedRelation["facts"]["generated"][number]
+/** A recorded family group (analysis/isolation/facts.ts FamilyGroup). */
+type FamilyGroup = RecordedRelation["facts"]["families"][number]
+/** A recorded reference (analysis/isolation/facts.ts Reference). */
+type Reference = RecordedRelation["facts"]["references"][number]
+
+/**
+ * The JSON form of the installation's borrow facts (program/isolation/borrows.ts BorrowFacts), each member written:
+ * what a served compile from the snapshot alone proves every login's ChangeSets over.
+ */
+const borrowFactsForm = (f: BorrowFacts): FormRecord<BorrowFacts, never> => ({
+	relations: f.relations.map((r) => ({ name: r.name, facts: relationFactsForm(r.facts) })),
+	units: f.units.map((u) => ({ relation: u.relation, place: unitPlaceForm(u.place) })),
+	stored: f.stored.map((s): FormRecord<StoredFacts, never> => ({
+		relation: s.relation,
+		withdrawing: s.withdrawing.map((w) => ({ relation: w.relation, side: w.side })),
+		lineage: s.lineage.map((l) => ({
+			holder: l.holder,
+			fields: l.fields.map((x) => ({ field: x.field, holds: x.holds }))
+		}))
+	})),
+	sealed: f.sealed,
+	series: f.series
+})
+
+/** The JSON form of a unit place (analysis/isolation/borrows.ts UnitPlace). */
+const unitPlaceForm = (p: UnitPlace): FormRecord<UnitPlace, never> => ({
+	unit: p.unit,
+	fields: p.fields.map((x) => ({ key: x.key, field: x.field }))
+})
+
+/** The JSON form of a witness's occurrence as the borrow facts record it (RecordedOccurrence). */
+const occurrenceForm = (o: RecordedOccurrence): FormRecord<RecordedOccurrence, never> => ({
+	relation: o.relation,
+	fields: o.fields.map((x) => ({ field: x.field, class: x.class })),
+	reads: o.reads
+})
+
+/** The JSON form of one relation's borrow facts (RecordedRelation `facts`), each member written. */
+const relationFactsForm = (
+	r: RecordedRelation["facts"]
+): FormRecord<RecordedRelation["facts"], never> => ({
+	triggerLaws: r.triggerLaws.map((t): FormRecord<RecordedTriggerLaw, never> => ({
+		law: t.law,
+		witnesses: t.witnesses.map((w) => ({
+			rows: w.rows.map(occurrenceForm),
+			present: w.present.map(occurrenceForm),
+			absent: w.absent.map(occurrenceForm)
+		})),
+		held: t.held.kind === "unit" ? { kind: t.held.kind, unit: t.held.unit } : { kind: t.held.kind }
+	})),
+	keys: r.keys,
+	primary: r.primary,
+	exclusions: r.exclusions,
+	generated: r.generated.map((g): FormRecord<GeneratedLawColumn, never> => ({
+		column: g.column,
+		field: g.field,
+		reads: g.reads,
+		pins: g.pins.map((p) => ({
+			field: p.field,
+			constant: {
+				kind: p.constant.kind,
+				spelled: p.constant.spelled,
+				value: valueForm(p.constant.value, "a pinned field's literal"),
+				type: valueForm(p.constant.type, "a pinned field's type")
+			}
+		})),
+		pinned: g.pinned
+	})),
+	countedGroups: r.countedGroups,
+	families: r.families.map((f): FormRecord<FamilyGroup, never> => ({
+		owner: f.owner,
+		group: f.group.map((g) => ({ field: g.field, owner: g.owner })),
+		kept: f.kept
+	})),
+	references: r.references.map((x): FormRecord<Reference, never> => ({
+		relation: x.relation,
+		pairs: x.pairs.map((p) => ({ from: p.from, to: p.to })),
+		checked: x.checked
+	})),
+	containments: r.containments.map((c) => ({
+		from: c.from,
+		to: c.to,
+		pairs: c.pairs.map((p) => ({ from: p.from, to: p.to }))
+	})),
+	inserts:
+		r.inserts.kind === "race"
+			? { kind: r.inserts.kind, key: r.inserts.key }
+			: { kind: r.inserts.kind },
+	upkept: r.upkept
+})
 
 /** The JSON form of an index key's column (physical/indexes/coverage.ts KeyTerm), its members in their fixed order. */
 const keyTermForm = (c: KeyTerm): SnapshotForm => {
@@ -1770,7 +1881,8 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 			relation: w.relation,
 			privileges: [...w.privileges],
 			by: writtenByForm(w.by)
-		}))
+		})),
+		facts: borrowFactsForm(d.borrows.facts)
 	},
 	roles: d.roles.map((r) => ({ login: r.login, role: r.role })),
 	tables: Object.fromEntries(

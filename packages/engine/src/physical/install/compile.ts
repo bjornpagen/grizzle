@@ -54,6 +54,7 @@ import { addFunctions } from "#compiler/physical/ddl/functions.ts"
 import { addImmutableGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
+import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { addDataStepRecheck, type DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
 import { addRules, type EveryRowCheck, routineRequests } from "#compiler/physical/ddl/rules.ts"
@@ -87,6 +88,7 @@ import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
 import type { NodeIdent } from "#compiler/physical/obligations/graph.ts"
 import type { PlannedJudge } from "#compiler/physical/planned/graph.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
+import { type BorrowFacts, borrowFacts } from "#compiler/program/isolation/borrows.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
@@ -229,6 +231,12 @@ export interface Installation extends InstallPlan {
 export interface InstalledBorrows {
 	readonly order: LockOrder
 	readonly writes: ReadonlyArray<InstalledWrite>
+	/**
+	 * The installation's borrow facts over its whole law model, every level's laws among them (program/isolation/
+	 * borrows.ts BorrowFacts): what every compile of every login proves its ChangeSets over, generate's and a served
+	 * compile's from the snapshot alone alike.
+	 */
+	readonly facts: BorrowFacts
 }
 
 /**
@@ -238,6 +246,7 @@ export interface InstalledBorrows {
  */
 const borrowsOf = (
 	model: LawModel,
+	names: InstallNames,
 	extensions: ReadonlyArray<InstallExtension>
 ): InstalledBorrows => ({
 	order: unwrap(
@@ -247,7 +256,8 @@ const borrowsOf = (
 			derivedUnitRelations(model)
 		)
 	),
-	writes: extensions.flatMap((e) => e.borrows.writes)
+	writes: extensions.flatMap((e) => e.borrows.writes),
+	facts: borrowFacts({ laws: model, names })
 })
 
 /** Each role of the plan's logins, in login then role order. */
@@ -484,7 +494,7 @@ export const installationOfPlan = (
 ): Result.Result<Installation, CompileError> =>
 	catchRefusal((): Installation => {
 		const { owned, model, planned } = basis
-		const borrows = borrowsOf(model, options.extensions)
+		const borrows = borrowsOf(model, plan.names, options.extensions)
 		const b = new InstallBuilder({
 			owned,
 			checked: plan.checked,

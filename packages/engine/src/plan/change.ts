@@ -61,6 +61,8 @@ export {
 	workloadPlaceText
 } from "#compiler/program/workload/change.ts"
 export {
+	type BorrowFacts,
+	borrowFacts,
 	installationWrites,
 	installedBorrows,
 	regroupedChanges

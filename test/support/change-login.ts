@@ -18,6 +18,7 @@ import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import {
 	installationWrites,
+	borrowFacts,
 	installedBorrows,
 	regroupedChanges
 } from "#compiler/program/isolation/borrows.ts"
@@ -101,7 +102,7 @@ export const membersOrRefused = (
 	const name = login.named.owned.name
 	const regrouped = regroupedChanges<ChangeEntry, RoleChanges, ChangeRefused>(
 		succeeded(installationWrites(login.artifacts, [login]), "the login's writes"),
-		(w) => installedBorrows(login.artifacts, w),
+		(w) => installedBorrows(borrowFacts(login.artifacts), w),
 		(installation, kept) =>
 			Result.map(
 				loginChanges(login, installation, silentPhases, (role, program) =>

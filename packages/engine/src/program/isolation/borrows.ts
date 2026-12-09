@@ -15,6 +15,9 @@ import {
 	borrowInstallation,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
+import type { LawHolding, RelationFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
+import type { WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
+import type { HolderSide } from "#compiler/analysis/theory/unit.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import {
 	type EqualedField,
@@ -26,10 +29,12 @@ import {
 	writePrivileges
 } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
-import { triggerLawsOver } from "#compiler/laws/model/model.ts"
+import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import { type LawModel, triggerLawsOver } from "#compiler/laws/model/model.ts"
 import { checkedRole, grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
@@ -350,50 +355,207 @@ export const regroupedChanges = <
 	})
 
 /**
- * The borrow rules' installation over `artifacts`, the installation's over every relation, and `writes`, what its roles
- * may write (installationWrites): each relation's facts from its law model and its names (input.ts relationFacts); the
- * writes; each relation under a declared unit at its place there, a stored relation (D11) at the unit its holders sit
- * in, its theory's (Theory.stored `declared`), one map every reader reads membership from; the stored relations, each
- * with the sides of its holders' writes that can withdraw a row of it (StoredUpkeep `withdrawing`); the relations a
- * series is declared over; and each stored relation's holders' fields that hold its own (StoredUpkeep `lineage`). What
- * certification and each login's change compile build once and both read, so no member's verdict or lock plan reads
- * another member's compile.
+ * The installation's borrow facts, as the snapshot records them (deploy/snapshot/types.ts SnapshotDerived `borrows`,
+ * physical/install/compile.ts InstalledBorrows `facts`): every relation's facts over the installation's law model, at
+ * every level (`relations`, input.ts relationFacts, the laws its rule-over-query triggers discharge among them, whatever
+ * level states them); each relation under a declared unit at its place there, a stored relation (D11) at the unit its
+ * holders sit in, its theory's (Theory.stored `declared`), one list every reader reads membership from (`units`); the
+ * stored relations, each with the sides of its holders' writes that can withdraw a row of it (StoredUpkeep
+ * `withdrawing`) and its holders' fields that hold its own (StoredUpkeep `lineage`); the units sealed at founding; and
+ * the relations a series is declared over. One value of the installation, made once from its whole law model
+ * (borrowFacts), which every compile of every login proves its ChangeSets over (installedBorrows), generate's and a
+ * served compile's from the snapshot alone alike, so a login over a level below proves its writes against every law
+ * over the relations it writes, a level's above it among them, as generate certified it. Plain data, each map an
+ * entry list and each set a list in code point order, so the snapshot records it as it is.
+ */
+export interface BorrowFacts {
+	readonly relations: ReadonlyArray<RecordedRelation>
+	readonly units: ReadonlyArray<PlacedRelation>
+	readonly stored: ReadonlyArray<StoredFacts>
+	readonly sealed: ReadonlyArray<string>
+	readonly series: ReadonlyArray<string>
+}
+
+/** One relation's facts (RelationFacts), as BorrowFacts records them: its laws' witnesses as plain data. */
+export interface RecordedRelation {
+	readonly name: string
+	readonly facts: Omit<RelationFacts, "triggerLaws"> & {
+		readonly triggerLaws: ReadonlyArray<RecordedTriggerLaw>
+	}
+}
+
+/** A rule over a query its deferred constraint triggers hold (TriggerLaw), its witnesses as plain data. */
+export interface RecordedTriggerLaw {
+	readonly law: LawId
+	readonly witnesses: NonEmptyReadonlyArray<RecordedWitness>
+	readonly held: LawHolding
+}
+
+/** A shape of a law's violation (analysis/theory/query.ts Witness), each occurrence as plain data. */
+export interface RecordedWitness {
+	readonly rows: NonEmptyReadonlyArray<RecordedOccurrence>
+	readonly present: ReadonlyArray<RecordedOccurrence>
+	readonly absent: ReadonlyArray<RecordedOccurrence>
+}
+
+/**
+ * One occurrence of a witness (analysis/theory/query.ts WitnessOccurrence): its relation, each field it binds with
+ * its class, in field order, and every field it reads, in code point order.
+ */
+export interface RecordedOccurrence {
+	readonly relation: string
+	readonly fields: ReadonlyArray<{ readonly field: string; readonly class: number }>
+	readonly reads: ReadonlyArray<string>
+}
+
+/** A relation under a declared unit, at its place there (UnitPlace). */
+export interface PlacedRelation {
+	readonly relation: string
+	readonly place: UnitPlace
+}
+
+/**
+ * A stored relation the judge's upkeep writes (D11): the sides of its holders' writes that can withdraw a row of it,
+ * and, by each holder, the holder's field that holds each of its fields (Lineage), holders and fields in code point
+ * order.
+ */
+export interface StoredFacts {
+	readonly relation: string
+	readonly withdrawing: ReadonlyArray<HolderSide>
+	readonly lineage: ReadonlyArray<{
+		readonly holder: string
+		readonly fields: ReadonlyArray<{ readonly field: string; readonly holds: string }>
+	}>
+}
+
+/** A witness's occurrence as BorrowFacts records it (RecordedOccurrence). */
+const recordedOccurrence = (o: WitnessOccurrence): RecordedOccurrence => ({
+	relation: o.relation,
+	fields: [...o.fields]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([field, c]) => ({ field, class: c })),
+	reads: [...o.reads].toSorted(compareStrings)
+})
+
+/** A recorded occurrence read back (WitnessOccurrence). */
+const occurrenceOf = (o: RecordedOccurrence): WitnessOccurrence => ({
+	relation: o.relation,
+	fields: new Map(o.fields.map((f) => [f.field, f.class] as const)),
+	reads: new Set(o.reads)
+})
+
+/**
+ * The installation's borrow facts (BorrowFacts) over `artifacts`, the installation's over every relation of every
+ * level: what the installation records (physical/install/compile.ts InstalledBorrows `facts`) and generate proves its
+ * logins over, each made from the one law model.
+ */
+export const borrowFacts = (artifacts: {
+	readonly laws: LawModel
+	readonly names: PhysicalNames
+}): BorrowFacts => {
+	const owned = artifacts.laws.owned
+	const upkeeps = artifacts.laws.theory.upkeeps
+	return {
+		relations: [...relationFacts(artifacts.laws, artifacts.names, triggerLawsOver)]
+			.toSorted(([a], [b]) => compareStrings(a, b))
+			.map(([name, facts]): RecordedRelation => ({
+				name,
+				facts: {
+					...facts,
+					triggerLaws: facts.triggerLaws.map((t) => ({
+						law: t.law,
+						witnesses: mapNonEmpty(t.witnesses, (w) => ({
+							rows: mapNonEmpty(w.rows, recordedOccurrence),
+							present: w.present.map(recordedOccurrence),
+							absent: w.absent.map(recordedOccurrence)
+						})),
+						held: t.held
+					}))
+				}
+			})),
+		units: [
+			...[...owned.unitOf].map(([relation, member]) => ({
+				relation,
+				place: placeIn(owned.units, member.unit, member.fields)
+			})),
+			...upkeeps.map((u) => ({
+				relation: u.relation,
+				place: placeIn(owned.units, u.stored.declared.unit, u.stored.declared.fields)
+			}))
+		],
+		stored: upkeeps.map((u) => ({
+			relation: u.relation,
+			withdrawing: u.withdrawing,
+			lineage: [...u.lineage]
+				.toSorted(([a], [b]) => compareStrings(a, b))
+				.map(([holder, fields]) => ({
+					holder,
+					fields: [...fields]
+						.toSorted(([a], [b]) => compareStrings(a, b))
+						.map(([field, holds]) => ({ field, holds }))
+				}))
+		})),
+		sealed: [...owned.units.values()]
+			.flatMap((u) => (u.sealed ? [u.name] : []))
+			.toSorted(compareStrings),
+		series: [
+			...new Set(
+				owned.statements.flatMap(({ statement: s }) => (s.kind === "series" ? [s.relation] : []))
+			)
+		].toSorted(compareStrings)
+	}
+}
+
+/**
+ * The borrow rules' installation (BorrowInstallation) of the installation's borrow facts `facts` (borrowFacts) and
+ * `writes`, what its roles may write (installationWrites): what certification and each login's change compile build
+ * once and both read, generate's over the facts it records and a served compile's over the facts the snapshot
+ * records, so no member's verdict or lock plan reads another member's compile, and none reads the level its login is
+ * over for what the installation holds.
  */
 export const installedBorrows = (
-	artifacts: Pick<SchemaArtifacts, "laws" | "names">,
+	facts: BorrowFacts,
 	writes: ReadonlyArray<InstalledWrite>
-): BorrowInstallation => {
-	const owned = artifacts.laws.owned
-	const units = new Map<string, UnitPlace>()
-	for (const [relation, member] of owned.unitOf) {
-		units.set(relation, placeIn(owned.units, member.unit, member.fields))
-	}
-	/**
-	 * The stored relations the judge writes at COMMIT, each with the declared unit it sits in: exactly those its upkeep
-	 * statements write (analysis/theory/theory.ts upkeeps), each at its admitted unit.
-	 */
-	const kept = artifacts.laws.theory.upkeeps.map((u) => ({
-		name: u.relation,
-		declared: u.stored.declared,
-		withdrawing: u.withdrawing,
-		lineage: u.lineage
-	}))
-	for (const r of kept) {
-		units.set(r.name, placeIn(owned.units, r.declared.unit, r.declared.fields))
-	}
-	return borrowInstallation(
-		relationFacts(artifacts.laws, artifacts.names, triggerLawsOver),
-		[new Map(writes.map((w) => [w.relation, new Set<TablePrivilege>(w.privileges)] as const))],
-		units,
-		new Map(kept.map((r) => [r.name, r.withdrawing] as const)),
-		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
-		new Set(
-			owned.statements.flatMap(({ statement: s }) => (s.kind === "series" ? [s.relation] : []))
+): BorrowInstallation =>
+	borrowInstallation(
+		new Map(
+			facts.relations.map((r): readonly [string, RelationFacts] => [
+				r.name,
+				{
+					...r.facts,
+					triggerLaws: r.facts.triggerLaws.map((t): TriggerLaw => ({
+						law: t.law,
+						witnesses: mapNonEmpty(t.witnesses, (w) => ({
+							rows: mapNonEmpty(w.rows, occurrenceOf),
+							present: w.present.map(occurrenceOf),
+							absent: w.absent.map(occurrenceOf)
+						})),
+						held: t.held
+					}))
+				}
+			])
 		),
+		[new Map(writes.map((w) => [w.relation, new Set<TablePrivilege>(w.privileges)] as const))],
+		new Map(facts.units.map((u) => [u.relation, u.place] as const)),
+		new Map(facts.stored.map((r) => [r.relation, r.withdrawing] as const)),
+		new Set(facts.sealed),
+		new Set(facts.series),
 		new Map(writes.map((w) => [w.relation, w.by] as const)),
-		new Map(kept.map((r) => [r.name, r.lineage] as const))
+		new Map(
+			facts.stored.map(
+				(r) =>
+					[
+						r.relation,
+						new Map(
+							r.lineage.map(
+								(l) =>
+									[l.holder, new Map(l.fields.map((f) => [f.field, f.holds] as const))] as const
+							)
+						)
+					] as const
+			)
+		)
 	)
-}
 
 /** A relation's place in the declared unit `unit` (UnitPlace): each field of the unit's heading with the relation's
  * field that holds it, `fields` in the heading's order. */

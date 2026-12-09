@@ -12,6 +12,7 @@ import {
 } from "#adapter/served/login.ts"
 import { noServedTypes } from "#compiler/physical/ddl/domains.ts"
 import {
+	borrowFacts,
 	compilingLogin,
 	derivedUnitRelations,
 	installationOrder,
@@ -168,7 +169,7 @@ export const ownCompile = (
 				)
 			])
 		)
-		const installation = installedBorrows(artifacts, writes)
+		const installation = installedBorrows(borrowFacts(artifacts), writes)
 		const compiled = yield* Effect.mapError(
 			loginChangesOver(login, named, artifacts, installation, transactionClock, views),
 			(refused) => refused.error

@@ -68,7 +68,7 @@ import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { defined } from "@bjornpagen/testing/assert"
 import { type InstalledWrite, writePrivileges } from "#compiler/core/certificate.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
-import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import { borrowFacts, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import {
 	compileWorkload,
@@ -444,7 +444,7 @@ export const locksOver = (
 		throw new Error(`the names of the artifacts' installation: ${names.error.message}`)
 	}
 	return {
-		installation: installedBorrows(artifacts, writes),
+		installation: installedBorrows(borrowFacts(artifacts), writes),
 		facts: (artifact) => compiledFacts("(a test's write)", artifact, names.value)
 	}
 }

@@ -7,7 +7,11 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { type MemberBorrows, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	borrowFacts,
+	installationWrites,
+	installedBorrows
+} from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -297,7 +301,7 @@ export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 	const proved = provedOf(c)
 	const compiled = changeLogin(proved.value)
 	const installation = installedBorrows(
-		compiled.artifacts,
+		borrowFacts(compiled.artifacts),
 		succeeded(installationWrites(compiled.artifacts, [compiled]), "the login's writes")
 	)
 	return Arr.flatMap(compiledMembers(compiled), (m) =>

@@ -1997,8 +1997,13 @@ containment may have both sides below its level: metis's Serving over the ledger
 shown is gated and every gate is a stop's and every stop a gate's, each a containment between two ledger relations,
 and a ledger login's write of a lawful step is accepted, one of a gate with no stop refused `above`.
 
-A rule over a query may read the levels below through its derived relation, as deferred triggers on their tables. A
-row check may stand over a relation below (next). Anything else stated at `Ledger` over a `Qti` relation is
+A rule over a query may read the levels below through its derived relation, as deferred triggers on their tables.
+Every login's writes are proved against it, whatever level the login is over: the snapshot records the installation's
+borrow facts, every relation's laws at every level among them, and every compile of every login, generate's and
+`DbLayer.make`'s alike, proves its ChangeSets over them. A ledger login whose insert of a presentation a key over
+Serving's derived `Exposed` needs a borrow for is `BorrowRefused` naming the login, the member and the law, as a
+Serving login's would be: hold the rows the law reads in a unit the write borrows, or key the law to the written row.
+A row check may stand over a relation below (next). Anything else stated at `Ledger` over a `Qti` relation is
 `LevelRefused` when the schema is built, with the rule it breaks as its `reach`: a key, `mutable`, `race`, `series`, a
 family, tree or fold decides how its writes are written and how `Qti`'s own containments into it lower (`decides`;
 state it at `Qti`); a containment from a `Qti` relation into a target a write changes (`changing`; state it at `Qti`,

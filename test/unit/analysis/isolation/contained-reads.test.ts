@@ -95,8 +95,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Enrollment",
-					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }],
-					selection: []
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }]
 				}
 			]
 		case "Enrollment code":
@@ -104,8 +103,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Enrollment",
-					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("code") }],
-					selection: []
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("code") }]
 				}
 			]
 		case "Section id":
@@ -113,8 +111,7 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 				{
 					from: "Attendance",
 					to: "Section",
-					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }],
-					selection: []
+					pairs: [{ from: statedFieldName("enrollment"), to: statedFieldName("id") }]
 				}
 			]
 	}

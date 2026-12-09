@@ -8,7 +8,11 @@ import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.t
 import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	borrowFacts,
+	installationWrites,
+	installedBorrows
+} from "#compiler/program/isolation/borrows.ts"
 import type { Variants } from "#compiler/program/workload/change.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -99,7 +103,7 @@ export const changeLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Program
 /** The borrow facts of `login`'s installation, every role of it writing what its grants permit (installedBorrows). */
 export const installationOf = (login: ReturnType<typeof changeLoginOf>): BorrowInstallation =>
 	installedBorrows(
-		login.artifacts,
+		borrowFacts(login.artifacts),
 		succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
 	)
 
