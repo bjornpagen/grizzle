@@ -43,7 +43,8 @@ import {
 	type LowerContext,
 	namedMap,
 	outputNames,
-	restrictedEnv
+	restrictedEnv,
+	restrictsInside
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import {
@@ -359,31 +360,51 @@ export class KeyedLowering {
 	/**
 	 * A node's rows at its key set's rows: a union or a fold read at them inside (#atKeys); a read of stored relations
 	 * alone (Lookups), LATERAL per key, the facts (context.ts factSetCore) of `SELECT r.* FROM <the key set> AS k, LATERAL
-	 * (SELECT ... FROM (<the node>) AS r WHERE r.<key> = k.<key> OFFSET 0) AS r`, where PostgreSQL moves each key into the
-	 * relations the node reads, an index lookup, with no plan that rescans the key set's CTE on a nested loop's inner side,
+	 * (SELECT ... FROM (<the node at k>) AS r WHERE r.<key> = k.<key> OFFSET 0) AS r`, the key placed inside the node as a
+	 * restriction of every node under it it reaches (keys.ts restrictionWalk), the node itself where it holds one inside
+	 * (context.ts restrictsInside), so a region's chain starts at the key (share/sites.ts regionChain), each relation the
+	 * key binds a seek at it: where the node was lowered whole and only filtered at the key outside, a region's chain
+	 * from its root read the root whole, fenced, at every key, and the key reached only the occurrence PostgreSQL
+	 * equated it to (a join of A at its key k and B at (k, y), read at a key set of k, read every row of B per key, where
+	 * at the key it is one seek of A and B's range at k); no plan rescans the key set's CTE on a nested loop's inner side,
 	 * as the EXISTS over the key set it read the node by allowed at an estimate of one row; and any other node as it is,
 	 * its inputs computed at the keys it passes them (KeyAnalysis), where read at its own keys it would meet them in a join
 	 * over a set the statement holds, which no index reads: lower-shapes/read-once's join of the derived relation's CTE
-	 * with the items, 900 rows each rescanning the CTE's 450 at an estimate of one.
+	 * with the items, 900 rows each rescanning the CTE's 450 at an estimate of one. `inner` lowers the node under the
+	 * restrictions it is given, none where it is read as it is.
 	 */
 	body(
 		node: RelNode,
 		keys: Keyed,
 		scope: KeyScope,
-		inner: (cx: LowerContext) => OperandSelect
+		inner: (cx: LowerContext, restricted: ReadonlyMap<RelNode, ColumnEqualities>) => OperandSelect
 	): OperandSelect {
 		const cx = scope.statement
 		if (readAtKeys(node)) {
 			return this.atKeys(node, keys, cx, emptyEnv, scope)
 		}
 		if (!scope.lookups.computedByLookup(node)) {
-			return inner(cx)
+			return inner(cx, new Map())
 		}
 		const origin = { kind: "node", node: node.id } as const
 		const heading = cx.narrowing.heading(node)
 		return unitedArms(keys, (arm) => {
 			const keyRows = this.#keyRows(node, arm, scope)
-			const rows = cx.wrap(inner(cx), heading, origin)
+			const equalities: ColumnEqualities = keyRows.named.map((n) => ({
+				column: n.name,
+				value: equalTo(col(keyRows.alias, n.column))
+			}))
+			const placed = pushedInto(node, equalities, "once", freshCtes())
+			const rows = cx.wrap(
+				inner(
+					cx,
+					restrictsInside(node)
+						? new Map([[node, equalities], ...placed.restricted])
+						: placed.restricted
+				),
+				heading,
+				origin
+			)
 			const atKey = cx.wrapAs(
 				fencedRead(
 					headingTargetsOf(heading, rows.map),

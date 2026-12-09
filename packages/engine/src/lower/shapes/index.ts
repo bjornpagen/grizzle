@@ -37,6 +37,7 @@ import {
 	type LowerContext,
 	type NodeDispatch,
 	type NodeLowerer,
+	restrictedEnv,
 	restrictedRead,
 	sharedEnv,
 	withLeading
@@ -860,7 +861,9 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 				const body = (): OperandSelect =>
 					keys === undefined
 						? plugIn(node, statement, within)
-						: keyed.body(node, keys, state.keyScope(statement), (at) => plugIn(node, at, within))
+						: keyed.body(node, keys, state.keyScope(statement), (at, inside) =>
+								plugIn(node, at, restrictedEnv(within, inside))
+							)
 				return cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>
 					region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
 				)

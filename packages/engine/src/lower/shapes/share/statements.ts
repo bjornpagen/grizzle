@@ -23,6 +23,7 @@ import {
 	emptyEnv,
 	type LowerContext,
 	type NodeDispatch,
+	restrictedEnv,
 	restrictedRead,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -1064,8 +1065,8 @@ export class StatementSharing {
 			const restriction = share.restriction
 			return node === share.node && restriction.kind !== "whole"
 				? this.#statement(node, cx, fillOf(share.key), restriction, (_, scope) =>
-						this.#keyed.body(node, restriction, scope, (within) =>
-							this.#inner(node, within, emptyEnv)
+						this.#keyed.body(node, restriction, scope, (within, restricted) =>
+							this.#inner(node, within, restrictedEnv(emptyEnv, restricted))
 						)
 					)
 				: this.#root(node, cx, env, fillOf(share.key))
@@ -1201,7 +1202,9 @@ export class StatementSharing {
 		return cteAtFirstUse(cx, node, scope, key, "MATERIALIZED", () =>
 			keys === undefined
 				? this.#inner(node, scope.statement, emptyEnv)
-				: this.#keyed.body(node, keys, scope, (within) => this.#inner(node, within, emptyEnv))
+				: this.#keyed.body(node, keys, scope, (within, restricted) =>
+						this.#inner(node, within, restrictedEnv(emptyEnv, restricted))
+					)
 		)
 	}
 }
