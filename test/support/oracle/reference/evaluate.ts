@@ -77,6 +77,7 @@ import {
 	literalOf,
 	outcomeOf,
 	type ReadingOutcome,
+	ReferenceUnsupported,
 	referenceUnsupported,
 	type Row,
 	type Value,
@@ -2321,8 +2322,8 @@ export class Reference {
 
 /**
  * The reference of a case whose facts a perturbation repeated (perturb.ts multiplyFacts): the reference, giving up past
- * scaledRegionRows region rows completed in all. A runner states such a case through it first, and runs the case with
- * its facts as generated when it gives up.
+ * scaledRegionRows region rows completed in all, a refusal of its own kind (values.ts ReferenceUnsupported `scaledPast`).
+ * A runner states such a case through it first, and runs the case with its facts as generated when it gives up.
  */
 class ScaledReference extends Reference {
 	#completed = 0
@@ -2340,7 +2341,7 @@ class ScaledReference extends Reference {
 		if (Option.isSome(row)) {
 			this.#completed++
 			if (this.#completed > scaledRegionRows) {
-				referenceUnsupported(`more than ${scaledRegionRows} region rows over repeated facts`)
+				throw new ReferenceUnsupported({ refusal: { kind: "scaledPast", rows: scaledRegionRows } })
 			}
 		}
 		return row

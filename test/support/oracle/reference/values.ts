@@ -140,13 +140,21 @@ export const valueAt = (row: Row, i: number): Value => {
  * What the reference refuses to evaluate: it evaluates only the generator fragment, and anything else is refused with
  * what it lacks, which makes a harness that compares rows refuse the case. No expression it evaluates fails: every
  * partial operation stands with its proof, so an operation met where its precondition fails is a defect, thrown
- * (outcomeOf).
+ * (outcomeOf). A scaled reference (evaluate.ts ScaledReference) refuses past the region rows it completes, `scaledPast`,
+ * which its runner reads apart from every other refusal: it states the case over the facts as generated instead.
  */
 export class ReferenceUnsupported extends Data.TaggedError("ReferenceUnsupported")<{
-	readonly refusal: { readonly kind: "unsupported"; readonly what: string }
+	readonly refusal:
+		| { readonly kind: "unsupported"; readonly what: string }
+		| { readonly kind: "scaledPast"; readonly rows: number }
 }> {
 	override get message(): string {
-		return `the reference evaluator does not evaluate ${this.refusal.what}`
+		switch (this.refusal.kind) {
+			case "unsupported":
+				return `the reference evaluator does not evaluate ${this.refusal.what}`
+			case "scaledPast":
+				return `the reference evaluator does not evaluate more than ${this.refusal.rows} region rows over repeated facts`
+		}
 	}
 }
 
