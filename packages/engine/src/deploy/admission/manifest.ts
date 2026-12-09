@@ -18,18 +18,26 @@ function refuse(what: string): never {
 	throw new Refusal(malformedArtifact("manifest", [], what))
 }
 
-/** A column or a constraint added after its table, its row security enabled, or its replica identity set: the only
- * ALTER TABLE an installation runs. */
+/** The subcommands of the only ALTER TABLE an installation runs: a column or a constraint added after its table, a
+ * column set NOT NULL (a stored table's every non-key column, as its key is added: physical/derived/objects.ts
+ * viewObjects), its row security enabled, or its replica identity set. */
+const manifestAlterationKinds = [
+	"addColumn",
+	"addConstraint",
+	"setNotNull",
+	"enableRowSecurity",
+	"replicaIdentity"
+] as const satisfies ReadonlyArray<AlterTableAction["kind"]>
+
 type ManifestAlterTableAction = Extract<
 	AlterTableAction,
-	{ readonly kind: "addColumn" | "addConstraint" | "enableRowSecurity" | "replicaIdentity" }
+	{ readonly kind: (typeof manifestAlterationKinds)[number] }
 >
 
+const manifestAlterations: ReadonlySet<AlterTableAction["kind"]> = new Set(manifestAlterationKinds)
+
 const isManifestAction = (a: AlterTableAction): a is ManifestAlterTableAction =>
-	a.kind === "addColumn" ||
-	a.kind === "addConstraint" ||
-	a.kind === "enableRowSecurity" ||
-	a.kind === "replicaIdentity"
+	manifestAlterations.has(a.kind)
 
 /** What an installation manifest holds: each object's creating statements, a validation's queries, the database's
  * defaults, the PUBLIC revocations, and the logins' defaults (ALTER ROLE ... SET) with the query that loads
@@ -122,8 +130,9 @@ const manifestStatement = (s: SqlStatement): ManifestStatement => {
 			if (isManifestAction(first) && rest.every(isManifestAction)) {
 				return { kind: s.kind, table: s.table, actions: [first, ...rest] }
 			}
+			const others = s.actions.filter((a) => !isManifestAction(a)).map((a) => a.kind)
 			return refuse(
-				"a manifest whose ALTER TABLE only adds a column or a constraint, enables row security, or sets a replica identity"
+				`a manifest whose ALTER TABLE only adds a column or a constraint, sets a column NOT NULL, enables row security, or sets a replica identity, not ${others.join(", ")}`
 			)
 		}
 		case "rename":

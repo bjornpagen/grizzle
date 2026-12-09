@@ -1,12 +1,10 @@
-/** What runner-advice.test.ts reads: its schema, the transactions the apply runner sends, and the runner's own rows' scope. */
+/** What runner-advice.test.ts reads beside its schema (test/support/unit/deploy/schemas.ts runnerSchema): the
+ * transactions the apply runner sends, and the runner's own rows' scope. */
 
 import { Array as Arr, Option, String as Str } from "effect"
 import type { MigrationSession, StagedStatement } from "#adapter/migrate/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { LedgerStatements } from "#compiler/deploy/ledger/ledger.ts"
-import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { statementParams } from "#compiler/sql/transform.ts"
 import {
 	type AdvisedPlan,
@@ -14,25 +12,6 @@ import {
 	type ScopeStatement,
 	type Supplied
 } from "#test/support/advice.ts"
-
-/**
- * The schema: T's facts by document and place, in the unit Document; and, `withOnes`, Ones, those of T whose `a` is one,
- * stored at level 1, whose migration creates Ones' table and T's index on `a` and fills Ones by a data step that reads T
- * at its constant `a` through that index, which the drafter creates before it (deploy/render/advise.ts
- * indexesBeforeReaders).
- */
-export const runnerSchema = (withOnes: boolean) => {
-	const T = relation("T", { doc: int4, at: int4, a: int4, b: int4 }, ["doc", "at"])
-	const Base = schema("runner_advice", [T], [unit("Document", { doc: int4 })])
-	const Ones = derived(
-		"Ones",
-		query(Base).rule((r) => {
-			const { doc, at, b } = v(T, "t")
-			return r.match(T, { doc, at, a: 1, b }).find({ doc, at, b })
-		})
-	)
-	return schema.extend([Base], "runner_advice_1", withOnes ? [Ones] : [], [])
-}
 
 /**
  * The migration whose data steps a case holds to their advice: a schema's first, which creates T, its index on `a` and

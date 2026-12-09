@@ -32,8 +32,7 @@ import {
 	statementScope,
 	writingAtStructure,
 	openingAdvice,
-	rowsScope,
-	runnerSchema
+	rowsScope
 } from "#test/pg/migrate/runner-advice.fixtures.ts"
 import {
 	fileScope,
@@ -54,6 +53,7 @@ import {
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import { runnerSchema } from "#test/support/unit/deploy/schemas.ts"
 
 /** A migration file's transaction runs under the plan advice its meta.json records, and the plan laws hold over it. */
 export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = property.exhaust(

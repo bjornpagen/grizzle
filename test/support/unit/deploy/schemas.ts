@@ -2,6 +2,7 @@ import { Array as Arr } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { Bit, closedId, generated, bool, int4 } from "#compiler/public/fields.ts"
+import { query, v } from "#compiler/public/query.ts"
 import * as api from "#compiler/public/schema.ts"
 import {
 	type AuthoredStatementDesc,
@@ -231,4 +232,24 @@ export const setsSchema = (version: "first" | SetChange) => {
 			)
 		]
 	)
+}
+
+/**
+ * runner-advice's schema (test/pg/migrate/runner-advice.test.ts): T's facts by document and place, in the unit Document;
+ * and, `withOnes`, Ones, those of T whose `a` is one, stored at level 1, its table's every non-key column set NOT NULL
+ * as its key is added (physical/derived/objects.ts), whose migration creates Ones' table and T's index on `a` and fills
+ * Ones by a data step that reads T at its constant `a` through that index, which the drafter creates before it
+ * (deploy/render/advise.ts indexesBeforeReaders).
+ */
+export const runnerSchema = (withOnes: boolean) => {
+	const T = api.relation("T", { doc: int4, at: int4, a: int4, b: int4 }, ["doc", "at"])
+	const Base = api.schema("runner_advice", [T], [api.unit("Document", { doc: int4 })])
+	const Ones = api.derived(
+		"Ones",
+		query(Base).rule((r) => {
+			const { doc, at, b } = v(T, "t")
+			return r.match(T, { doc, at, a: 1, b }).find({ doc, at, b })
+		})
+	)
+	return api.schema.extend([Base], "runner_advice_1", withOnes ? [Ones] : [], [])
 }
