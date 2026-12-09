@@ -27,7 +27,8 @@ import {
 	type BuiltArguments,
 	type BuiltSchemaContent,
 	levelContent,
-	type SchemaContent
+	type SchemaContent,
+	sameLevel
 } from "#compiler/schema/levels.ts"
 import { type CanonicalStatement, ownBuilt } from "#compiler/schema/own.ts"
 import {
@@ -37,8 +38,8 @@ import {
 	malformed,
 	ownedDesc,
 	ownedEntry,
-	ownedEntryOf,
 	ownValue,
+	querySchemaOf,
 	requireDeclaredName
 } from "#compiler/schema/protocol.ts"
 import { levelRecord, levelRecordOver } from "#compiler/schema/record.ts"
@@ -93,16 +94,6 @@ const declarationOf = (value: unknown, label: string): Declaration => ({
  * A name declared twice differently: `later` refused, `earlier` the declaration it differs from, both where they were
  * written.
  */
-/**
- * The level a derived relation's definition is written over (query/build/state.ts defineDesc's schema), none for a
- * value no builder made: what its type reads its level from (types/schema/schema.ts DerivedAt), which a definition that
- * imports a live derived relation of another schema as its definition leaves no read of to check.
- */
-const definitionLevel = (value: unknown): Level | undefined => {
-	const entry = ownedEntryOf(hasProperties(value) ? value["definition"] : undefined)
-	return entry?.kind === "query" ? levelOf(entry.content.schema) : undefined
-}
-
 const declaredTwice: (later: Declaration, earlier: Declaration) => never = (later, earlier) => {
 	throw CompileError.make({
 		_tag: "DuplicateIdentity",
@@ -160,36 +151,38 @@ const statementsDeclared = (
 }
 
 /**
- * Whether `fn` is the first declaration of its name in its level, `declared` the level's functions so far and `below`
- * every level's below it: a later declaration whose Description is the first one's (sameContent) is that one, and one
- * that differs is refused (DuplicateIdentity), as a relation's is.
+ * Records `fn` in its level where it is the first declaration of its name, `declared` the level's functions so far and
+ * `below` every level's below it: a later declaration whose Description is the first one's (sameContent) is that one,
+ * recorded once, at the lowest level, and one that differs is refused (DuplicateIdentity), as a relation's is.
  */
 const declaresFunction = (
 	declared: Map<string, FunctionDesc>,
 	below: ReadonlyMap<string, FunctionDesc>,
 	fn: FunctionDesc
-): boolean => {
+): void => {
 	const prior = below.get(fn.name) ?? declared.get(fn.name)
-	if (prior !== undefined && !sameContent(prior, fn)) {
+	if (prior === undefined) {
+		declared.set(fn.name, fn)
+		return
+	}
+	if (!sameContent(prior, fn)) {
 		throw CompileError.make({
 			_tag: "DuplicateIdentity",
 			at: fn.loc,
 			duplicate: { kind: "function", name: fn.name, earlier: prior.loc }
 		})
 	}
-	if (prior !== undefined) {
-		return false
-	}
-	declared.set(fn.name, fn)
-	return true
 }
 
-/** Every function `desc` and the levels below it declare, by name, a higher level's declaration of a name its own. */
+/**
+ * Every function `desc` and the levels below it declare, by name, the lowest level's declaration of a name, as
+ * levelRelations holds a relation's: a level records no function a level below declares (declaresFunction).
+ */
 const levelFunctions = (desc: SchemaDesc): Map<string, FunctionDesc> => {
 	const out = new Map<string, FunctionDesc>()
 	for (const level of levelChain(desc)) {
 		for (const fn of level.functions ?? []) {
-			out.set(fn.name, fn)
+			out.getOrInsert(fn.name, fn)
 		}
 	}
 	return out
@@ -323,13 +316,15 @@ const statementList = (
 	})
 
 /**
- * What a schema builder's admission core reads of its arguments: the level's Description, its content, and the name
- * and value of each relation it declares, in list order, its record's entries.
+ * What a schema builder's admission core reads of its arguments: the level's Description, its content, the name and
+ * value of each relation it declares, in list order, its record's entries, and the place in its list of each fragment
+ * it lists first (listsFirst), whose statements the value holds apart (Schema `listed`).
  */
 interface AdmittedLevel {
 	readonly desc: SchemaDesc
 	readonly content: SchemaContent
 	readonly names: ReadonlyArray<readonly [string, unknown]>
+	readonly fragmentsAt: ReadonlySet<number>
 }
 
 /**
@@ -371,6 +366,28 @@ const listedFragment = (
 	| undefined => ownedEntry(value, "fragment")
 
 /**
+ * Whether a level's list lists the fragment of content `level` first, `held` the fragments it listed before and
+ * `below` the level below: a fragment's identity is its content (sameLevel), so one listed again, in the list or over a
+ * level below that lists it, is the one listed first, its statements written once. Its relations are still declared at
+ * its place, as a relation's second declaration is.
+ */
+const listsFirst = (
+	level: SchemaContent,
+	held: ReadonlyArray<{ readonly content: FragmentContent }>,
+	below: SchemaContent | undefined
+): boolean => {
+	if (held.some((f) => sameLevel(f.content.level, level))) {
+		return false
+	}
+	for (let at = below; at !== undefined; at = at.below) {
+		if (at.fragments.some((f) => sameLevel(f, level))) {
+			return false
+		}
+	}
+	return true
+}
+
+/**
  * Each fragment a level lists, and each a level below it lists, is the level's as it was built: no statement of the
  * schema, at any of its levels or of another fragment it lists, decides how one of the fragment's relations is written
  * unless it is one of the fragment's own (fragment.ts fragmentReach). A level's own fragments are held to its own
@@ -405,6 +422,9 @@ const noDeclarations: ReadonlyMap<string, Declaration> = new Map()
 
 const noFunctions: ReadonlyMap<string, FunctionDesc> = new Map()
 
+/** A root schema's bases, none, frozen as every list a built schema holds. */
+const noBases: readonly [] = Object.freeze([] as const)
+
 /**
  * The admission cores of schema(...) and schema.extend(...): a JavaScript caller's arguments checked and
  * described, the one path a schema's Description is built by.
@@ -429,6 +449,7 @@ export const admitSchema = (
 	const descs: Array<SchemaRelationDesc> = []
 	const functions = new Map<string, FunctionDesc>()
 	const fragments: Array<{ readonly content: FragmentContent }> = []
+	const fragmentsAt = new Set<number>()
 	for (const [i, value] of values.entries()) {
 		const listed = listedFragment(value)
 		if (listed !== undefined) {
@@ -437,7 +458,10 @@ export const admitSchema = (
 					descs.push(d.meaning)
 				}
 			}
-			fragments.push(listed)
+			if (listsFirst(listed.content.level, fragments, undefined)) {
+				fragments.push(listed)
+				fragmentsAt.add(i)
+			}
 			continue
 		}
 		const fn = functionDescOf(value)
@@ -457,11 +481,9 @@ export const admitSchema = (
 		}
 	}
 	heldToRosters(label, declared.values(), new Map(descs.map((d) => [d.name, d] as const)))
-	const stmts = [
-		...statementList(statementValues(statements, label), label),
-		...fragments.flatMap((f) => f.content.statements)
-	]
-	statementsDeclared(stmts, declared, noDeclarations, label)
+	const own = statementList(statementValues(statements, label), label)
+	statementsDeclared(own, declared, noDeclarations, label)
+	const stmts = [...own, ...fragments.flatMap((f) => f.content.statements)]
 	reachesListed(
 		fragments.map((f) => f.content),
 		undefined,
@@ -484,7 +506,8 @@ export const admitSchema = (
 			fragments.map((f) => f.content.level),
 			levelEntries(values, fragments, label)
 		),
-		names: namesOf(declared)
+		names: namesOf(declared),
+		fragmentsAt
 	}
 }
 
@@ -531,8 +554,8 @@ const rootSchema = <
 			name,
 			relations: levelRecord<Relations>(admitted.names),
 			statements: frozenTuple(read),
-			listed: listedStatements(relations),
-			bases: []
+			listed: listedOf(relations, admitted.fragmentsAt),
+			bases: noBases
 		},
 		desc: admitted.desc,
 		content: builtContent(admitted, {
@@ -618,6 +641,7 @@ const admitExtend = (
 	const functions = new Map<string, FunctionDesc>()
 	const lowerFunctions = levelFunctions(baseDesc)
 	const fragments: Array<{ readonly content: FragmentContent }> = []
+	const fragmentsAt = new Set<number>()
 	for (const [i, value] of values.entries()) {
 		const listed = listedFragment(value)
 		if (listed !== undefined) {
@@ -626,7 +650,10 @@ const admitExtend = (
 					descs.push(d.meaning)
 				}
 			}
-			fragments.push(listed)
+			if (listsFirst(listed.content.level, fragments, baseEntry.content)) {
+				fragments.push(listed)
+				fragmentsAt.add(i)
+			}
 			continue
 		}
 		const fn = functionDescOf(value)
@@ -634,27 +661,34 @@ const admitExtend = (
 			declaresFunction(functions, lowerFunctions, fn)
 			continue
 		}
-		const draft = derivedDraftOf(value)
-		if (draft === undefined) {
+		const derived = ownedEntry(value, "derived")
+		if (derived === undefined) {
 			const desc = relationDescOf(value, `${label} relation ${i}`)
 			if (declaresFirst(declared, lower, { value, meaning: desc })) {
 				descs.push(desc)
 			}
 			continue
 		}
-		if (!declaresFirst(declared, lower, { value, meaning: draft })) {
-			continue
-		}
-		let level = 1
-		/** A definition written over no level of the schema it extends is refused before what it reads: a relation of its
-		 * own level, which it may name, is no level below. */
-		const over = definitionLevel(value)
+		const draft = derived.desc
+		const first = declaresFirst(declared, lower, { value, meaning: draft })
+		/**
+		 * A definition written over no level of the schema it extends is refused before what it reads, a relation of its
+		 * own level, which it may name, being no level below, and whether or not an alike definition of its name stands
+		 * before it: the level is the one its query was built over (query/build/state.ts defineDesc's schema), what its type
+		 * reads it from (types/schema/schema.ts DerivedAt), which no Description holds. A JavaScript look-alike of a query
+		 * (protocol.ts queryDescOf) is over no level, its reads held to the levels below alone.
+		 */
+		const over = levelOf(querySchemaOf(derived.value.definition))
 		if (over !== undefined && !isLevelOver(over, baseLevel)) {
 			throw builderRefusal(
 				`${label} derived ${draft.name}`,
 				"a derived definition is a query over a level of the schema it extends"
 			)
 		}
+		if (!first) {
+			continue
+		}
+		let level = 1
 		for (const read of draft.reads) {
 			const lowerRead = below.get(read)
 			if (lowerRead === undefined) {
@@ -682,11 +716,9 @@ const admitExtend = (
 		declared.values(),
 		new Map([...below, ...descs.map((d) => [d.name, d] as const)])
 	)
-	const stmts = [
-		...statementList(statementValues(statements, label), label),
-		...fragments.flatMap((f) => f.content.statements)
-	]
-	statementsDeclared(stmts, declared, lower, label)
+	const own = statementList(statementValues(statements, label), label)
+	statementsDeclared(own, declared, lower, label)
+	const stmts = [...own, ...fragments.flatMap((f) => f.content.statements)]
 	reachesListed(
 		fragments.map((f) => f.content),
 		baseEntry.content,
@@ -714,7 +746,8 @@ const admitExtend = (
 			fragments.map((f) => f.content.level),
 			levelEntries(values, fragments, label)
 		),
-		names: namesOf(declared)
+		names: namesOf(declared),
+		fragmentsAt
 	}
 }
 
@@ -750,7 +783,7 @@ const extend = <
 	Object.freeze(all)
 	const listed: ReadonlyArray<
 		Base["listed"][number] | FragmentsIn<Relations>["statements"][number]
-	> = Object.freeze([...base.listed, ...listedStatements(relations)])
+	> = Object.freeze([...base.listed, ...listedOf(relations, admitted.fragmentsAt)])
 	return ownValue({
 		kind: "schema",
 		value: {
@@ -760,7 +793,7 @@ const extend = <
 			relations: levelRecordOver<Base["relations"], Relations>(base.relations, admitted.names),
 			statements: all,
 			listed,
-			bases: [base]
+			bases: frozenTuple([base])
 		},
 		desc: admitted.desc,
 		content: builtContent(admitted, {
@@ -773,15 +806,17 @@ const extend = <
 }
 
 /**
- * The statements of the fragments a level's list holds, each fragment's in its own order and the fragments in the
- * list's, frozen: a listed fragment's statements are its level's, held apart from the level's own (Schema `listed`).
+ * The statements of the fragments a level holds as its own, at the places `at` of its list its admission found them
+ * (AdmittedLevel fragmentsAt), each fragment's in its own order and the fragments in the list's, frozen: a listed
+ * fragment's statements are its level's, held apart from the level's own (Schema `listed`), once a content.
  */
-const listedStatements = <Relations extends ReadonlyArray<unknown>>(
-	relations: Relations
+const listedOf = <Relations extends ReadonlyArray<unknown>>(
+	relations: Relations,
+	at: ReadonlySet<number>
 ): ReadonlyArray<FragmentsIn<Relations>["statements"][number]> =>
 	Object.freeze(
 		relations
-			.filter((item): item is FragmentsIn<Relations> => listedFragment(item) !== undefined)
+			.filter((_item, i): _item is FragmentsIn<Relations> => at.has(i))
 			.flatMap((f): ReadonlyArray<FragmentsIn<Relations>["statements"][number]> => f.statements)
 	)
 
