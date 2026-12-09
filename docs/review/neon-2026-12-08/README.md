@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main ee670f4e: 285 fixed, 40 wrong, 61 open.
+the tables below read the last such line of each finding at main f0005fd0: 286 fixed, 40 wrong, 60 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -171,7 +171,7 @@ the tables below read the last such line of each finding at main ee670f4e: 285 f
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 2 | 1 | 1 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 4 | 1 | 0 |
 | [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
-| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 10 | 0 | 2 |
+| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 11 | 0 | 1 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 7 | 0 | 0 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
@@ -229,7 +229,7 @@ the tables below read the last such line of each finding at main ee670f4e: 285 f
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 7 | 3 | 1 |
-| N-LAWS-REPR | laws.3 | 12 | 10 | 0 | 2 |
+| N-LAWS-REPR | laws.3 | 12 | 11 | 0 | 1 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 7 | 0 | 0 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
@@ -576,7 +576,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | open |
 | [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
 | [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 7b3b3f6e |
-| [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
+| [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | fixed 4a85de99 |
 | [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed cc64c258 |
 | [laws.3#7](laws.3.md) | LawIndexRequest: loose block counts, string relation, SuffixColumn over non-text | ACCEPTED | S-PLAN | N-LAWS-REPR | large | 4 | fixed 1317b198 |
 | [laws.3#12](laws.3.md) | FamilyId duplicates FamilyName; familyKey NUL-joined string; TableCheckOrigin string name | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 5e053754 |
