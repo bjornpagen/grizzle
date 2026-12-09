@@ -148,6 +148,8 @@ Call `sql.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
 
 > **Verdict: ACCEPTED** (S-LOWER, small, P3). inKeyOrder (sql/transform.ts:1958) visits children in for..in key order, and the order is observable because refined casts memoize in visit order; the insert rebuild `{...target, kind, ...}` (901-924) changes that key order. State each node's child order explicitly. The #projection ternary with identical arms (700-715) is part of the same cleanup. At `packages/engine/src/sql/transform.ts:1958`.
 
+> **Status:** fixed e4299b88 — a visit meets a node's children in the order its constructors state its fields, each of Visit's methods naming them in turn, inKeyOrder deleted; Transform.insert rebuilds a changed INSERT by spreading the insert itself, its conflict clause and RETURNING after its WITH, table and source, and the #projection ternary is gone, coreChildren allocating nothing for an unchanged projection. Generated SQL byte-identical. Witness: test/unit/sql/transform.test.ts.
+
 6. **Duplicate `constraintName` hook call in `Transform.constraint` and an impossible defensive check in `Transform.ddl` (`case "replaceConstant"`) (`packages/engine/src/sql/transform.ts`: `Transform.constraint`, `Transform.ddl`)**
    > **Status:** fixed b4b1f328 — constraint asks the constraint hook once per name, in its primary key and foreign key arms, its unique, exclude and check arms leaving the name to inlineConstraint alone; replaceConstant rewrites through a createConstant method shared with the DDL arm, its dead kind test deleted
    - **Why it matters:**
