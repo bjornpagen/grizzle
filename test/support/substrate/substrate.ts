@@ -963,9 +963,9 @@ export interface TemplateBinding {
 }
 
 /**
- * A need of a database a template clones: the toolchain's need over it carries the template (DatabaseNeed), which the
- * runner's collection reads off a property's needs (templatesOf), so the templates a run declares are kept and every
- * other is collected; grizzle's needs over one carry it on in turn.
+ * A need of a database a template clones: the toolchain's need over it carries the template (DatabaseNeed), so a run
+ * reads off a property's needs whether it declares one and collects the cluster around a run that does, keeping the
+ * templates an existing checkout claims; grizzle's needs over one carry it on in turn.
  */
 export type TemplateNeed<A> = Need<A> & Readonly<{ template: DatabaseTemplate }>
 
