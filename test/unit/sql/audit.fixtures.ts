@@ -169,8 +169,10 @@ export const universal = (t: Twinned): void => {
 	assert.equal(order.length, used.size, "one type per placeholder index")
 	assert.equal(
 		statementParams(s),
-		s.kind === "createConstant" ? s.params.length : order.length,
-		"the parameters a Bind of the statement supplies, or a constant's arguments, which statementParams counts"
+		s.kind === "createConstant" || s.kind === "replaceConstant" || s.kind === "createFunction"
+			? 0
+			: order.length,
+		"the parameters a Bind of the statement supplies, none of a function's arguments, which statementParams counts"
 	)
 	for (const [i, type] of order.entries()) {
 		unorderedEqual([...(used.get(i + 1) ?? [])], [printType(type)], `$${i + 1}`)

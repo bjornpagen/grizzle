@@ -12,6 +12,7 @@ import type {
 	AlterDomainAction,
 	AlterTable,
 	AlterTableAction,
+	ArrayCheck,
 	ArrayColumn,
 	Assignment,
 	Call,
@@ -22,6 +23,7 @@ import type {
 	ConflictAction,
 	CoreProjection,
 	CountStar,
+	CreateConstant,
 	CreateDeclaredFunction,
 	CreateDomain,
 	CreateExtension,
@@ -252,9 +254,12 @@ export class Transform {
 	): NonEmptyReadonlyArray<ObjectName> => mapNonEmptyKept(list, (n) => this.name(n, namespace))
 	readonly name = (name: ObjectName, namespace: NameSpace): ObjectName =>
 		this.#objectName(name, namespace)
-	/** An index's bare name, a relation of its table's schema, through the name hook. */
-	readonly indexName = (table: ObjectName, name: string): string =>
-		this.name({ schema: table.schema, name }, "relation").name
+	/**
+	 * A bare name of an object in `schema`'s `namespace` through the name hook: an index's, a relation of its table's
+	 * schema, and a RENAME's new name, of the schema of the object it renames.
+	 */
+	readonly bareName = (schema: string, name: string, namespace: NameSpace): string =>
+		this.name({ schema, name }, namespace).name
 	/** A constraint's name, of the table `table` names as the statement had it, through the constraint hook. */
 	readonly constraintName = (table: ObjectName, name: string): string =>
 		this.#constraintName(table, name)
@@ -556,10 +561,7 @@ export class Transform {
 					case "count":
 						return item
 					case "columns": {
-						const columns = mapNonEmptyKept(source.columns, (c) => {
-							const definition = this.columnDefinition(c.definition)
-							return definition === c.definition ? c : { ...c, definition }
-						})
+						const columns = mapNonEmptyKept(source.columns, (c) => this.arrayColumn(c))
 						return columns === source.columns ? item : { ...item, source: { ...source, columns } }
 					}
 					case "carried":
@@ -586,6 +588,24 @@ export class Transform {
 				return columns === item.columns && refusal === item.refusal
 					? item
 					: { ...item, columns, refusal }
+			}
+		}
+	}
+
+	/** A relation input's column: its definition's type and its check's domain through the type hook. */
+	arrayColumn(c: ArrayColumn): ArrayColumn {
+		const definition = this.columnDefinition(c.definition)
+		const check = this.arrayCheck(c.check)
+		return definition === c.definition && check === c.check ? c : { ...c, definition, check }
+	}
+
+	arrayCheck(check: ArrayCheck): ArrayCheck {
+		switch (check.kind) {
+			case "base":
+				return check
+			case "domain": {
+				const domain = this.type(check.domain)
+				return domain === check.domain ? check : { ...check, domain }
 			}
 		}
 	}
@@ -876,12 +896,18 @@ export class Transform {
 		}
 	}
 
-	onConflict(c: OnConflict): OnConflict {
-		if (c.kind === "constraint") {
-			return c
+	/** An INSERT's conflict clause on the table `table` names as its statement had it. */
+	onConflict(c: OnConflict, table: ObjectName): OnConflict {
+		switch (c.kind) {
+			case "columns": {
+				const action = this.conflictAction(c.action)
+				return action === c.action ? c : { ...c, action }
+			}
+			case "constraint": {
+				const constraint = this.constraintName(table, c.constraint)
+				return constraint === c.constraint ? c : { ...c, constraint }
+			}
 		}
-		const action = this.conflictAction(c.action)
-		return action === c.action ? c : { ...c, action }
 	}
 
 	/** An INSERT's columns and source, rebuilt arm by arm, so a VALUES source keeps its columns. */
@@ -902,7 +928,8 @@ export class Transform {
 		const w = i.with === undefined ? undefined : this.with(i.with)
 		const table = this.table(i.table)
 		const target = this.insertTarget(i)
-		const onConflict = i.onConflict === undefined ? undefined : this.onConflict(i.onConflict)
+		const onConflict =
+			i.onConflict === undefined ? undefined : this.onConflict(i.onConflict, i.table)
 		const returning = this.targets(i.returning)
 		if (
 			w === i.with &&
@@ -1060,11 +1087,13 @@ export class Transform {
 
 	/** A constraint of the table `table` names as its statement had it. */
 	constraint(c: TableConstraint, table: ObjectName): TableConstraint {
-		const name = this.constraintName(table, c.name)
 		switch (c.kind) {
-			case "primaryKey":
+			case "primaryKey": {
+				const name = this.constraintName(table, c.name)
 				return name === c.name ? c : { ...c, name }
+			}
 			case "foreignKey": {
+				const name = this.constraintName(table, c.name)
 				const references = this.name(c.references, "relation")
 				return references === c.references && name === c.name ? c : { ...c, name, references }
 			}
@@ -1109,7 +1138,7 @@ export class Transform {
 			}
 			case "addConstraintUsingIndex": {
 				const name = this.constraintName(table, a.name)
-				const index = this.indexName(table, a.index)
+				const index = this.bareName(table.schema, a.index, "relation")
 				return name === a.name && index === a.index ? a : { ...a, name, index }
 			}
 			case "validateConstraint":
@@ -1199,7 +1228,7 @@ export class Transform {
 	}
 
 	readonly createIndex = (s: CreateIndex): CreateIndex => {
-		const name = this.indexName(s.table, s.name)
+		const name = this.bareName(s.table.schema, s.name, "relation")
 		const table = this.name(s.table, "relation")
 		const keys = mapNonEmptyKept(s.keys, (k) => this.indexKey(k))
 		const where = s.where === undefined ? undefined : this.expr(s.where)
@@ -1412,6 +1441,16 @@ export class Transform {
 		return this.type(r)
 	}
 
+	createConstant(s: CreateConstant): CreateConstant {
+		const name = this.name(s.name, "function")
+		const params = mapList(s.params, (p) => this.functionParam(p))
+		const returns = this.type(s.returns)
+		const body = this.expr(s.body)
+		return name === s.name && params === s.params && returns === s.returns && body === s.body
+			? s
+			: { ...s, name, params, returns, body }
+	}
+
 	readonly ddl = (s: Ddl): Ddl => {
 		switch (s.kind) {
 			case "createSchema":
@@ -1440,18 +1479,18 @@ export class Transform {
 				if (s.object === "ROLE" || s.object === "SCHEMA") {
 					return s
 				}
-				const name = this.name(s.name, objectSpace(s.object))
+				const space = objectSpace(s.object)
+				const name = this.name(s.name, space)
+				const to = this.bareName(s.name.schema, s.to, space)
 				if (s.object === "FUNCTION") {
 					const args = mapList(s.args, (t) => this.type(t))
-					return name === s.name && args === s.args ? s : { ...s, name, args }
+					return name === s.name && to === s.to && args === s.args ? s : { ...s, name, to, args }
 				}
-				return name === s.name ? s : { ...s, name }
+				return name === s.name && to === s.to ? s : { ...s, name, to }
 			}
 			case "replaceConstant": {
-				const constant = this.ddl(s.constant)
-				return constant === s.constant || constant.kind !== "createConstant"
-					? s
-					: { ...s, constant }
+				const constant = this.createConstant(s.constant)
+				return constant === s.constant ? s : { ...s, constant }
 			}
 			case "renameColumn":
 			case "dropTrigger": {
@@ -1535,15 +1574,8 @@ export class Transform {
 				const fn = this.name(s.function, "function")
 				return fn === s.function ? s : { ...s, function: fn }
 			}
-			case "createConstant": {
-				const name = this.name(s.name, "function")
-				const params = mapList(s.params, (p) => this.functionParam(p))
-				const returns = this.type(s.returns)
-				const body = this.expr(s.body)
-				return name === s.name && params === s.params && returns === s.returns && body === s.body
-					? s
-					: { ...s, name, params, returns, body }
-			}
+			case "createConstant":
+				return this.createConstant(s)
 			case "stubConstant": {
 				const name = this.name(s.name, "function")
 				const params = mapList(s.params, (p) => this.functionParam(p))
@@ -1881,14 +1913,26 @@ export const placeholderReadings = (q: OperandSelect): ReadonlyArray<Placeholder
 }
 
 /**
+ * The walk of the placeholders a statement binds (placeholderHooks): a function's or a constant's body, whose
+ * placeholders are its arguments, which a call supplies and a Bind of its CREATE never does, is not entered.
+ */
+class BoundPlaceholders extends Transform {
+	override createFunction(s: CreateFunction): CreateFunction {
+		return s
+	}
+
+	override createConstant(s: CreateConstant): CreateConstant {
+		return s
+	}
+}
+
+/**
  * The parameters a statement binds: its highest placeholder, a value's `$n` or a relation input's array or count, 0 for
- * none, which is the count PostgreSQL gives the statement and a Bind message must supply. A function body's placeholders are its
- * arguments, which a CREATE FUNCTION binds none of and PostgreSQL allows 100 of, so they never raise the count past any
- * bound.
+ * none, which is the count PostgreSQL gives the statement and a Bind message must supply (BoundPlaceholders).
  */
 export const statementParams = (statement: SqlStatement): number => {
 	let highest = 0
-	new Transform(
+	new BoundPlaceholders(
 		placeholderHooks((p) => {
 			highest = Math.max(highest, p.number)
 		})

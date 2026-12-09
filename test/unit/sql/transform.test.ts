@@ -6,17 +6,34 @@
  *
  * Oracle: the identity law of a traversal that changes nothing, and the visitor's leaves in order (a second
  * traversal). Features: every statement kind.
+ *
+ * A rewrite of names reaches every name a statement prints (sql/transform.ts AstHooks): over each name-bearing form, a
+ * rewrite of every object name, constraint name and named type leaves none of the old ones in the printed statement,
+ * asks the constraint hook once per constraint name, and the statement binds the parameters a Bind of it supplies, a
+ * constant's arguments none (statementParams).
+ *
+ * Oracle: specification, what AstHooks promises and PostgreSQL's Bind count. Bound: each form of the box's six,
+ * exhausted. Features: each form.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
-import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
+import { printStatement } from "#compiler/sql/print.ts"
+import { identityHooks, statementParams, transformStatement } from "#compiler/sql/transform.ts"
 import { statementGen } from "#test/support/kernel/sqlgen.ts"
 import { sqlCatalog } from "#test/unit/sql/audit/catalog.ts"
-import { leaves, marker } from "#test/unit/sql/transform.fixtures.ts"
+import {
+	everyNameRenamed,
+	leaves,
+	marker,
+	type NamedForm,
+	namedForms,
+	namedStatements
+} from "#test/unit/sql/transform.fixtures.ts"
 
 /**
  * The SQL AST traversals keep an unchanged statement, and rebuild exactly the changed leaf of every generated
@@ -67,3 +84,74 @@ export const theSQLASTTraversalsKeepAnUnchangedStatementAndRebuildExactlyTheChan
 			}
 		]
 	})
+
+/**
+ * A rewrite of every name reaches every name of each name-bearing statement form, asks the constraint hook once per
+ * constraint name, and the statement binds the parameters a Bind of it supplies.
+ */
+export const aRewriteOfEveryNameReachesEveryNameOfEachNameBearingStatementFormAndTheStatementBindsWhatItsBindSupplies =
+	property.exhaust(
+		finite((s) => s.draw(element(namedStatements))),
+		{
+			needs: {},
+			box: "each name-bearing statement form of six",
+			situations: namedForms satisfies ReadonlyArray<Reached<NamedForm>>,
+			check: (_, c: Case<NamedForm>) => (named) =>
+				Effect.sync(() => {
+					const { statement, constraints } = everyNameRenamed(named.statement)
+					const printed = printStatement(statement)
+					assert.equal(Str.includes("old_")(printed), false, `every name renamed: ${printed}`)
+					assert.equal(
+						new Set(constraints).size,
+						constraints.length,
+						"each constraint name asked once"
+					)
+					assert.equal(
+						statementParams(named.statement),
+						named.binds,
+						"the parameters a Bind supplies"
+					)
+					c.note(named.form)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "AstHooks reaches every name a statement holds, each constraint name once; a Bind supplies a query's placeholders, never a function's arguments"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original:
+						'\t\t\tcase "constraint": {\n\t\t\t\tconst constraint = this.constraintName(table, c.constraint)',
+					replacement: '\t\t\tcase "constraint": {\n\t\t\t\tconst constraint = c.constraint',
+					why: "ON CONFLICT ON CONSTRAINT keeps the constraint's old name; the INSERT's case fails."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: "\t\t\t\tconst to = this.bareName(s.name.schema, s.to, space)",
+					replacement: "\t\t\t\tconst to = s.to",
+					why: "A RENAME's new name keeps the old spelling; both RENAME cases fail."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: "\t\tconst check = this.arrayCheck(c.check)",
+					replacement: "\t\tconst check = c.check",
+					why: "A relation input's domain check names the old domain; the input's case fails."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: '\t\t\tcase "check":\n\t\t\t\treturn this.inlineConstraint(c, table)',
+					replacement:
+						'\t\t\tcase "check":\n\t\t\t\tthis.constraintName(table, c.name)\n\t\t\t\treturn this.inlineConstraint(c, table)',
+					why: "An added constraint's name asked of its hook twice, as before; the added CHECK's case fails."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original:
+						"\toverride createConstant(s: CreateConstant): CreateConstant {\n\t\treturn s\n\t}",
+					replacement: "",
+					why: "A constant's arguments counted as the parameters a Bind supplies; the constant's case fails."
+				}
+			]
+		}
+	)

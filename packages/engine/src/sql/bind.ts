@@ -7502,7 +7502,7 @@ class Binder {
 			with: w,
 			table: s.table,
 			alias: targetAlias,
-			onConflict: s.onConflict === undefined ? undefined : rename.onConflict(s.onConflict),
+			onConflict: s.onConflict === undefined ? undefined : rename.onConflict(s.onConflict, s.table),
 			returning: rename.targets(s.returning)
 		} as const
 		if (isValuesTarget(s)) {
