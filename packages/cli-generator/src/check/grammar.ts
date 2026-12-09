@@ -13,6 +13,7 @@ import {
 } from "#check/path-items.ts"
 import type { Operation, PathItem, Place } from "#check/path-items.ts"
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
+import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
@@ -20,8 +21,8 @@ import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
 import { specSectionUrl, patchVersion } from "#model/spec-section.ts"
-import { keyOf } from "#resolve/canonical.ts"
-import { allOfReferrers, implicitComponent } from "#resolve/index.ts"
+import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
+import { allOfReferrers, mappingTarget, securitySchemeKey } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
 
 interface Rule {
@@ -296,14 +297,22 @@ const compilesWithU = (source: string): boolean =>
 const at = (code: Code, pointer: string): Finding => ({ code, pointer })
 
 /**
- * A discriminator mapping value: a component schema name first, else a reference into the set
- * (`implicitComponent`); either way the target must be a Schema Object.
+ * The node at `key`, read from its own document of the set.
  */
-const mappingResolves = (resolution: Resolution, value: string): boolean =>
-	Option.match(implicitComponent(resolution, "schemas", value), {
-		onNone: () => false,
-		onSome: (key) => Option.exists(nodeAt(resolution.value, key.pointer), isObject)
-	})
+const nodeOfKey = (resolution: Resolution, key: CanonicalKey): Option.Option<Json> =>
+	Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(key.document)), (document) =>
+		nodeAt(document, key.pointer)
+	)
+
+/**
+ * A discriminator mapping value of a schema in the document `within`: a component schema name
+ * first, else a reference resolved against `within`'s base into any document of the set
+ * (`mappingTarget`); either way the target must be a Schema Object.
+ */
+const mappingResolves = (resolution: Resolution, within: DocumentUri, value: string): boolean =>
+	Option.exists(mappingTarget(resolution, within, value), (key) =>
+		Option.exists(nodeOfKey(resolution, key), isObject)
+	)
 
 /**
  * One checkGrammar call's walk through allOf, oneOf and anyOf: answers already settled, and the
@@ -458,14 +467,14 @@ const discriminatorFindings = (
 			? []
 			: [at("DSC-10/missing-default-mapping", base)]
 	const mapped = Arr.flatMap(entriesOf(Record.get(discriminator, "mapping")), ([key, value]) =>
-		Predicate.isString(value) && !mappingResolves(resolution, value)
+		Predicate.isString(value) && !mappingResolves(resolution, place.document, value)
 			? [at("DSC-03/unresolved-target", childPointer(childPointer(base, "mapping"), key))]
 			: []
 	)
 	const fallback =
 		resolution.line === "3.2" &&
 		defaultMapping !== undefined &&
-		!mappingResolves(resolution, defaultMapping)
+		!mappingResolves(resolution, place.document, defaultMapping)
 			? [at("DSC-04/unresolved-target", childPointer(base, "defaultMapping"))]
 			: []
 
@@ -1097,12 +1106,9 @@ const operationServerFindings = (
 }
 
 const schemeNode = (resolution: Resolution, name: string): Option.Option<JsonObject> =>
-	Option.flatMap(implicitComponent(resolution, "securitySchemes", name), (key) =>
-		Option.flatMap(
-			Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(key.document)), (document) =>
-				nodeAt(document, key.pointer)
-			),
-			(node) => Option.map(locate(resolution, key, node), (place) => place.node)
+	Option.flatMap(securitySchemeKey(resolution, name), (key) =>
+		Option.flatMap(nodeOfKey(resolution, key), (node) =>
+			Option.map(locate(resolution, key, node), (place) => place.node)
 		)
 	)
 

@@ -31,7 +31,7 @@ import type {
 	RowId,
 	StyleName
 } from "#model/entities.ts"
-import { childPointer, formatPointer, isPointerWithin } from "#model/pointer.ts"
+import { childPointer, isPointerWithin } from "#model/pointer.ts"
 import { flattenSchema, Stop } from "#model/schema-graph.ts"
 import type { FlattenedSchema, Located, SchemaGraph, SchemaKeywords } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
@@ -64,7 +64,7 @@ import type { ScalarCover } from "#normalize/parameters.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
-import { allOfReferrers, implicitComponent } from "#resolve/index.ts"
+import { allOfReferrers, mappingTarget } from "#resolve/index.ts"
 import type { Resolution, ResolvedReference } from "#resolve/index.ts"
 import * as Read from "#runtime-src/runtime/read.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
@@ -2619,7 +2619,7 @@ const emptyContent = (line: SpecLine, at: CanonicalKey): Finding =>
 interface Discriminated {
 	readonly anyOf: ReadonlyArray<unknown> | undefined
 	readonly discriminator: {
-		readonly mapping: Readonly<Record<string, unknown>> | undefined
+		readonly mapping: Readonly<Record<string, string>> | undefined
 		readonly propertyName: string
 	}
 	readonly oneOf: ReadonlyArray<unknown> | undefined
@@ -2630,7 +2630,7 @@ const discriminatorObject: Read.Reader<Discriminated["discriminator"]> = (value)
 		Read.struct(
 			object,
 			{
-				mapping: optional(object, "mapping", Read.record(Read.string, Read.anything)),
+				mapping: optional(object, "mapping", Read.record(Read.string, Read.string)),
 				propertyName: Read.member(
 					object,
 					"propertyName",
@@ -2673,62 +2673,47 @@ const discriminatorRefused = (findings: readonly Diagnostic[], root: CanonicalKe
 	)
 }
 
-interface Component {
-	readonly key: CanonicalKey
-	readonly name: string
-}
-
-/**
- * The entry's component schemas, in document key order.
- */
-const entrySchemas = (resolution: Resolution): readonly Component[] => {
-	const names = pipe(
-		Read.members(resolution.value),
-		Result.flatMap((root) => Read.member(root, "components", Read.members)),
-		Result.flatMap((components) => Read.member(components, "schemas", Read.members)),
-		Result.match({ onFailure: (): ReadonlyArray<string> => [], onSuccess: Record.keys })
-	)
-
-	return Arr.map(names, (name) => ({
-		key: { document: resolution.document, pointer: formatPointer(["components", "schemas", name]) },
-		name
-	}))
-}
-
 /**
  * The `/allOf/<i>` step that ends a referring site's pointer.
  */
 const allOfMember = regex("/allOf/\\d+$", "u")
 
 /**
- * The entry components whose own `allOf[<i>]` references `root` directly (DSC-11).
+ * The entry components whose own `allOf[<i>]` references `root` directly (DSC-11), in document key
+ * order.
  */
-const allOfChildren = (
-	resolution: Resolution,
-	components: readonly Component[],
-	root: CanonicalKey
-): readonly CanonicalKey[] => {
+const allOfChildren = (resolution: Resolution, root: CanonicalKey): readonly CanonicalKey[] => {
 	const parents = new Set(
 		Arr.map(allOfReferrers(resolution).get(keyOf(root)) ?? [], (site) =>
 			keyOf({ document: site.document, pointer: Str.replace(allOfMember, "")(site.pointer) })
 		)
 	)
 
-	return Arr.flatMap(components, (component) =>
-		parents.has(keyOf(component.key)) ? [component.key] : []
+	return Arr.flatMap(Arr.fromIterable(resolution.componentSchemas.values()), ({ key }) =>
+		parents.has(keyOf(key)) ? [key] : []
 	)
 }
 
 /**
- * The composition that lists the branches itself: `oneOf` wins over `anyOf`.
+ * A composition that lists a discriminator's branches itself, and its members.
  */
-const listedKeyword = (node: Discriminated): "anyOf" | "oneOf" | undefined => {
-	if ((node.oneOf ?? []).length > 0) {
-		return "oneOf"
-	}
-
-	return (node.anyOf ?? []).length > 0 ? "anyOf" : undefined
+interface Listed {
+	readonly keyword: "anyOf" | "oneOf"
+	readonly members: ReadonlyArray<unknown>
 }
+
+/**
+ * The composition that lists the branches itself: `oneOf` wins over `anyOf`; none when neither has
+ * a member.
+ */
+const listedComposition = (node: Discriminated): Option.Option<Listed> =>
+	Arr.findFirst(
+		[
+			{ keyword: "oneOf", members: node.oneOf ?? [] },
+			{ keyword: "anyOf", members: node.anyOf ?? [] }
+		] satisfies ReadonlyArray<Listed>,
+		({ members }) => members.length > 0
+	)
 
 /**
  * The usable discriminator of the schema at `site`, after its `$ref` chain; none when check
@@ -2747,27 +2732,25 @@ const hintAt = (
 		return undefined
 	}
 
-	const components = entrySchemas(resolution)
-	const names = new Map(Arr.map(components, (component) => [keyOf(component.key), component.name]))
-	const listed = listedKeyword(node)
-	const targets =
-		listed === undefined
-			? allOfChildren(resolution, components, root)
-			: Arr.map(node[listed] ?? [], (_, index) =>
-					settle(resolution, childKey(root, listed, String(index)))
-				)
-	const mapped = Arr.flatMap(Record.toEntries(node.discriminator.mapping ?? {}), ([label, value]) =>
-		Predicate.isString(value)
-			? Option.match(implicitComponent(resolution, "schemas", value), {
-					onNone: () => [],
-					onSome: (key) => [[keyOf(key), label] as const]
-				})
-			: []
+	const listed = listedComposition(node)
+	const targets = Option.match(listed, {
+		onNone: () => allOfChildren(resolution, root),
+		onSome: ({ keyword, members }) =>
+			Arr.map(members, (_, index) => settle(resolution, childKey(root, keyword, String(index))))
+	})
+	const labelled = Arr.groupBy(
+		Arr.flatMap(Record.toEntries(node.discriminator.mapping ?? {}), ([label, value]) =>
+			Option.match(mappingTarget(resolution, root.document, value), {
+				onNone: () => [],
+				onSome: (key) => [{ at: keyOf(settle(resolution, key)), label }]
+			})
+		),
+		({ at }) => at
 	)
 	const branches = Arr.map(targets, (target, index): Branch => {
 		const key = keyOf(target)
-		const component = names.get(key)
-		const labels = Arr.flatMap(mapped, ([at, label]) => (at === key ? [label] : []))
+		const component = resolution.componentSchemas.get(key)?.name
+		const labels = Arr.map(labelled[key] ?? [], ({ label }) => label)
 
 		return component === undefined
 			? { index, labels }
@@ -2778,7 +2761,7 @@ const hintAt = (
 		? undefined
 		: {
 				branches,
-				keyword: listed ?? "allOf",
+				keyword: Option.match(listed, { onNone: () => "allOf", onSome: ({ keyword }) => keyword }),
 				propertyName: node.discriminator.propertyName
 			}
 }

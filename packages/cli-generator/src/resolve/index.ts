@@ -93,16 +93,28 @@ export interface ResolvedReference extends Docs {
 }
 
 /**
+ * One of the entry document's component schemas: its place and its name.
+ */
+export interface ComponentSchema {
+	readonly key: CanonicalKey
+	readonly name: string
+}
+
+/**
  * The resolved document set. Maps are keyed by `keyOf` of a canonical key; `defs` maps each schema
  * target to its `$defs` key. `diagnostics` holds notices and element-scope refusals; a
  * document-scope refusal fails the resolution instead. `value` is the entry document, not a copy;
  * `documents` holds every document of the set, the entry included, by retrieval URI, so a target
- * key's node is `nodeAt(documents.get(key.document), key.pointer)`. `allOfReferrers` maps each
- * target to the `allOf` member use sites that reference it, in reference order.
+ * key's node is `nodeAt(documents.get(key.document), key.pointer)`; `bases` holds each one's base
+ * URI, and `resources` every resource URI a document is known by (its retrieval URI and its base)
+ * to that document. `allOfReferrers` maps each target to the `allOf` member use sites that
+ * reference it, in reference order; `componentSchemas` holds the entry's component schemas by
+ * `keyOf` of their place, in document key order.
  */
 export interface Resolution {
 	readonly allOfReferrers: ReadonlyMap<string, readonly CanonicalKey[]>
-	readonly base: string
+	readonly bases: ReadonlyMap<DocumentUri, string>
+	readonly componentSchemas: ReadonlyMap<string, ComponentSchema>
 	readonly defs: ReadonlyMap<string, string>
 	readonly diagnostics: readonly Diagnostic[]
 	readonly document: DocumentUri
@@ -110,6 +122,7 @@ export interface Resolution {
 	readonly line: SpecLine
 	readonly operationIds: ReadonlyMap<string, CanonicalKey>
 	readonly references: ReadonlyMap<string, ResolvedReference>
+	readonly resources: ReadonlyMap<string, DocumentUri>
 	readonly value: Json
 }
 
@@ -119,11 +132,6 @@ export interface Resolution {
 class ResolveRefusal extends Data.TaggedError("ResolveRefusal")<{
 	readonly diagnostic: Diagnostic
 }> {}
-
-/**
- * A Components map whose names implicit connections refer to.
- */
-export type ComponentSection = "schemas" | "securitySchemes"
 
 /**
  * How a resolve finding is reported: its scope and severity, and the text and spec section it
@@ -1496,6 +1504,30 @@ const isAllOfMember = (site: CanonicalKey): boolean => {
 	return tokens.at(-2) === "allOf" && arrayIndex.test(tokens.at(-1) ?? "")
 }
 
+/**
+ * The entry document's component schemas, by `keyOf` of their place, in document key order.
+ */
+const componentSchemasOf = (
+	document: DocumentUri,
+	value: Json
+): ReadonlyMap<string, ComponentSchema> => {
+	const schemas = Option.filter(
+		Option.flatMap(memberOf(value, "components"), (components) => memberOf(components, "schemas")),
+		isObject
+	)
+
+	return new Map(
+		Arr.map(
+			Option.match(schemas, { onNone: (): readonly string[] => [], onSome: Record.keys }),
+			(name): [string, ComponentSchema] => {
+				const key = { document, pointer: formatPointer(["components", "schemas", name]) }
+
+				return [keyOf(key), { key, name }]
+			}
+		)
+	)
+}
+
 const referrersOf = (
 	references: ReadonlyMap<string, ResolvedReference>
 ): ReadonlyMap<string, readonly CanonicalKey[]> => {
@@ -1551,7 +1583,8 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 
 	return {
 		allOfReferrers: referrersOf(resolver.references),
-		base: entry.base,
+		bases: new Map(Arr.map(resolver.all, (member) => [member.document, member.base])),
+		componentSchemas: componentSchemasOf(input.document, input.value),
 		defs: resolver.defs,
 		diagnostics,
 		document: input.document,
@@ -1559,6 +1592,12 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		line: input.line,
 		operationIds: resolver.operationIds,
 		references: resolver.references,
+		resources: new Map(
+			Arr.map(Arr.fromIterable(resolver.documents), ([resource, member]) => [
+				resource,
+				member.document
+			])
+		),
 		value: input.value
 	}
 })
@@ -1573,51 +1612,78 @@ export const referenceAt = (
 	resolution.references.get(keyOf({ document: resolution.document, pointer }))
 
 /**
- * A name read as a URI, resolved inside the set only: a 3.2 Security Scheme URI (SEC-10) or a
- * discriminator mapping value that is not a component name (DSC-03, DSC-08).
+ * A name read as a URI reference, resolved against the base of `within`, the document of the set
+ * that holds it, and found inside the set only: its resource is a document of the set, by its
+ * retrieval URI or its base, and its fragment a JSON Pointer to a node of that document.
  */
-const componentByUri = (resolution: Resolution, name: string): Option.Option<CanonicalKey> => {
-	const resolved = resolveUri(name, resolution.base).pipe(Option.map(splitFragment))
-	const resource = resolved.pipe(
-		Option.map(([uri]) => uri),
-		Option.getOrUndefined
-	)
-	const retrieval = stripFragment(
-		Option.getOrElse(resolveUri(resolution.document, resolution.document), () => "")
-	)
-	const inSet = resource === resolution.base || resource === retrieval
-	const pointer = inSet
-		? resolved.pipe(
-				Option.flatMap(([, fragment]) => fragment),
-				Option.map(fragmentPointer),
-				Option.getOrUndefined
+const componentByUri = (
+	resolution: Resolution,
+	within: DocumentUri,
+	name: string
+): Option.Option<CanonicalKey> =>
+	Option.flatMap(
+		Option.flatMap(Option.fromUndefinedOr(resolution.bases.get(within)), (base) =>
+			Option.map(resolveUri(name, base), splitFragment)
+		),
+		([resource, fragment]) =>
+			Option.flatMap(Option.fromUndefinedOr(resolution.resources.get(resource)), (document) =>
+				Option.flatMap(
+					Option.flatMap(fragment, (text) => Option.fromUndefinedOr(fragmentPointer(text))),
+					(pointer) =>
+						Option.as(
+							Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(document)), (value) =>
+								nodeAt(value, pointer)
+							),
+							{ document, pointer }
+						)
+				)
 			)
-		: undefined
-
-	return pointer !== undefined && Option.isSome(nodeAt(resolution.value, pointer))
-		? Option.some({ document: resolution.document, pointer })
-		: Option.none()
-}
+	)
 
 /**
- * Resolves an implicit connection by name from the entry document only (design 3.3). For a schema
- * on every line, and for a 3.2 security scheme, a name that is not a component name is a URI
- * resolved inside the set.
+ * The entry component of `section` named `name`: implicit connections by name resolve from the
+ * entry document only (design 3.3).
  */
-export const implicitComponent = (
+const componentNamed = (
 	resolution: Resolution,
-	section: ComponentSection,
+	section: "schemas" | "securitySchemes",
 	name: string
 ): Option.Option<CanonicalKey> => {
 	const pointer = formatPointer(["components", section, name])
-	if (Option.isSome(nodeAt(resolution.value, pointer))) {
-		return Option.some({ document: resolution.document, pointer })
-	}
 
-	return section === "schemas" || resolution.line === "3.2"
-		? componentByUri(resolution, name)
-		: Option.none()
+	return Option.as(nodeAt(resolution.value, pointer), { document: resolution.document, pointer })
 }
+
+/**
+ * The target of a discriminator mapping value (DSC-03, DSC-04, DSC-08): an entry component schema
+ * name first (design 3.3), else a URI reference resolved against the base of `within`, the
+ * document of the set that holds the discriminator, to a node of any document of the set.
+ */
+export const mappingTarget = (
+	resolution: Resolution,
+	within: DocumentUri,
+	value: string
+): Option.Option<CanonicalKey> =>
+	Option.orElse(componentNamed(resolution, "schemas", value), () =>
+		componentByUri(resolution, within, value)
+	)
+
+/**
+ * The Security Scheme a requirement names: an entry component name, else on 3.2 a URI resolved
+ * against the entry's base to a node of the entry (SEC-10).
+ */
+export const securitySchemeKey = (
+	resolution: Resolution,
+	name: string
+): Option.Option<CanonicalKey> =>
+	Option.orElse(componentNamed(resolution, "securitySchemes", name), () =>
+		resolution.line === "3.2"
+			? Option.filter(
+					componentByUri(resolution, resolution.document, name),
+					(key) => key.document === resolution.document
+				)
+			: Option.none()
+	)
 
 /**
  * The `allOf` members that reference each schema, keyed by `keyOf` of the target: the use sites

@@ -218,8 +218,8 @@ export const securityRules = property.explore(securitySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: 'return section === "schemas" || resolution.line === "3.2"',
-			replacement: 'return section === "schemas"',
+			original: "componentByUri(resolution, resolution.document, name)",
+			replacement: "Option.none()",
 			why: "A 3.2 security scheme's URI resolves to nothing, so it is refused; the property fails."
 		}
 	]
@@ -399,8 +399,9 @@ export const discriminatorRules = property.explore(discriminatorSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: "onSome: (key) => Option.exists(nodeAt(resolution.value, key.pointer), isObject)",
-			replacement: "onSome: () => false",
+			original: "Option.exists(mappingTarget(resolution, within, value), (key) =>",
+			replacement:
+				"Option.exists(Option.filter(mappingTarget(resolution, within, value), () => false), (key) =>",
 			why: "No mapping value resolves, so every one is refused; the property fails."
 		}
 	]

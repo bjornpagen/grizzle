@@ -22,7 +22,7 @@ import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
 import type { Resolution } from "#resolve/index.ts"
-import { implicitComponent } from "#resolve/index.ts"
+import { securitySchemeKey } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
 
 /**
@@ -723,15 +723,12 @@ const lookupOf = (schemes: SchemeNormalization): Lookup => ({
 })
 
 /**
- * A 3.2 requirement name that is not a component name resolves as a URI inside the set. The result
- * is the component name it reaches, or undefined when it reaches nothing that is a component.
+ * A 3.2 requirement name that is not a component name resolves as a URI inside the set
+ * (`securitySchemeKey`). The result is the component name it reaches, or undefined when it reaches
+ * nothing that is a component.
  */
 const uriComponentName = (resolution: Resolution, name: string): string | undefined => {
-	if (resolution.line !== "3.2") {
-		return undefined
-	}
-
-	const key = implicitComponent(resolution, "securitySchemes", name)
+	const key = securitySchemeKey(resolution, name)
 	if (Option.isNone(key)) {
 		return undefined
 	}

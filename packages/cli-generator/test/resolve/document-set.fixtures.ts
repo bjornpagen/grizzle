@@ -24,11 +24,11 @@ import { type DocumentUri, fixedDocumentUri } from "#model/brands.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
 import {
-	implicitComponent,
 	type Resolution,
 	type ResolveMember,
 	referenceAt,
-	resolve
+	resolve,
+	securitySchemeKey
 } from "#resolve/index.ts"
 import { specLines } from "#test/model/spec-section.dictionary.ts"
 import {
@@ -933,7 +933,7 @@ export const connectionsResolved = (connections: Connections) => {
 		})
 	}).pipe(
 		Effect.map((resolution): Connected => ({
-			scheme: implicitComponent(resolution, "securitySchemes", SCHEME),
+			scheme: securitySchemeKey(resolution, SCHEME),
 			operationIds: Arr.sort(Arr.fromIterable(resolution.operationIds.keys()), Order.String),
 			path: Option.map(
 				Option.fromNullishOr(referenceAt(resolution, "/paths/~1a")),
