@@ -42,6 +42,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). includedOf (workspace/quarantine.ts:72-87) takes the first `include` substring anywhere in the text, a comment's included, and literalsOf (quarantine.ts:42-64) scans quotes from the next `[`. The defect is real, but the quarantine is a dead transitional form: no repository in the tree (grizzle, metis, edullm, toolchain) tracks a quarantine.vitest.config.ts, the migration note keeps it only 'until the Vitest adapter goes' (vendor/toolchain/docs/migrations.md:1573), which is gone from packages/testing, and nothing in packages/testing reads it. Delete it (quarantine.ts with its fixtures and test, the parent.ts snapshot, the shape-exemption check) so any Vitest config is a plain no-vitest-config finding and every override turning testing/test-module-shape off is refused. At `vendor/toolchain/packages/devtools/src/workspace/quarantine.ts:72`.
 
+> **Status:** fixed d325748 — the quarantine deleted (quarantine.ts with its fixtures and test, parent.ts, the shape-exemption check): any Vitest configuration is a plain no-vitest-config finding, and every override holding testing/test-module-shape below error is refused.
+
 2. **Defect: `packages/devtools/src/workspace/quarantine.ts` — `allowedOf` and `quarantineFindings` (three ratchet bypasses that break "the list only falls").**
    - **Why it matters:** Directly contradicts the module's core invariant (*"The list only falls: a file enters it only while it is still the legacy test module it was in the parent commit, never a new one"*), and violates SKILL.md #1 and #3 (fail-open fallback).
      - **Clean-package / delete-and-recreate bypass:** In `allowedOf`, when `before.textOf(path)` is `Option.none()`, `onNone` permits *every tracked file* under `directoryOf(path)` in `parent`. A package that finished migrating and deleted `quarantine.vitest.config.ts` in commit $t$ (list fell $1 \to 0$) can recreate it in commit $t+1$ with every pre-existing test module (or even non-test files like `src/index.ts`), turning $1 \to 0$ into $1 \to 0 \to N$. Any clean package that never used Vitest can likewise create a quarantine and move all its existing tests out of `toolchain-test`.
@@ -60,6 +62,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & bugs made impossible:** Deletes the `directoryOf(path) === ""` prefix bypass and the fail-open `onNone` branch. Makes quarantine re-introduction after deletion, quarantining clean packages, cross-package capture via root/ancestor configs, overlapping quarantines, and lingering empty quarantine files impossible.
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). allowedOf's onNone branch (workspace/quarantine.ts:106-111) admits every file of the package when the parent kept no readable list, and for a quarantine at the repository root directoryOf is "", so it admits every tracked file; both break 'the list only falls'. Same change as #1: delete the quarantine rather than repair its ratchet. At `vendor/toolchain/packages/devtools/src/workspace/quarantine.ts:106`.
+
+> **Status:** fixed d325748 — deleted with the quarantine (#1): its ratchet against the parent commit (allowedOf, parent.ts) is gone, not repaired.
 
 3. **Defect: `packages/devtools/src/workspace/quarantine.ts` — `Snapshot`, `quarantineFindings`, and `allowedOf` (split `files` / partial `textOf` representation forces silent fallbacks and $O(E \cdot F + E^2)$ scans).**
    - **Why it matters:** Violates SKILL.md #1 (make illegal states unrepresentable), #2 (parse at the boundary), #3 (no fallbacks), and the first-principles performance bound.
@@ -81,6 +85,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). Snapshot keeps the file list apart from a partial textOf, so the quarantine falls back silently where a text is missing (workspace/quarantine.ts:114, 151: an unreadable list becomes no entries, an absent text becomes "") and scans every entry against every file. Real, but it lives only in the quarantine: delete it with #1, and parent.ts's snapshot of the parent's quarantines (workspace/parent.ts:54-59) goes with it. At `vendor/toolchain/packages/devtools/src/workspace/quarantine.ts:114`.
 
+> **Status:** fixed d325748 — deleted with the quarantine (#1): Snapshot, textOf's fallbacks and parent.ts's snapshot of the parent's quarantines are gone; each file is read once, classified by its name with its content.
+
 4. **Defect: `packages/devtools/src/workspace/quarantine.ts` — `quarantineFindings`, `beneath`, `GLOB_MARKS` (one-way `shapeExemptions` check contradicts exact-equality contract, invalid entries leak into `quarantined`, and validated quarantined set is discarded).**
    - **Why it matters:** Contradicts the file's own documented contract and error message, and leaks unvalidated strings into a trusted set (SKILL.md #2).
      - **Contract contradiction:** Both the module docstring (*"the oxlint override that exempts the quarantined modules from a test module's shape names exactly them"*) and the finding message (*"it names exactly the quarantined files"*) state set equality, yet lines 178–186 only check `shapeExemptions ⊆ quarantined`. A quarantined file missing from `shapeExemptions`, or duplicates in either `include` or `shapeExemptions`, produce zero findings.
@@ -98,6 +104,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). The shape-exemption check (workspace/quarantine.ts:199-209) refuses an exemption naming no quarantined file but not a quarantined file without an exemption, against its 'names exactly the quarantined files' message, and invalid entries still count as quarantined. Delete with #1: with no quarantine, every override turning testing/test-module-shape off is refused outright. At `vendor/toolchain/packages/devtools/src/workspace/quarantine.ts:199`.
 
+> **Status:** fixed d325748 — deleted with the quarantine (#1): no shape exemption remains, and every override holding testing/test-module-shape below error is a no-vitest-config finding.
+
 5. **Defect: `packages/devtools/src/turbo.ts` — `main` (`compileCacheOf(process.cwd())`).**
    - **Why it matters:** Direct doc-vs-code contradiction, cache fragmentation/inode leak, and cross-checkout write hazard.
      - The docstring explicitly contracts that `NODE_COMPILE_CACHE` is set to *"the repository root's compile cache ... its own directory in `toolchain-test`'s store, which no other checkout writes"*.
@@ -108,6 +116,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & bugs made impossible:** Deletes the ambient `process.cwd()` assumption at the compile-cache call site. Makes subdirectory cache fragmentation and cross-checkout compile-cache aliasing impossible.
 
 > **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). main calls compileCacheOf(process.cwd()) (turbo.ts:38) though the module doc says it sets NODE_COMPILE_CACHE to the repository root's compile cache (turbo.ts:17-18), so a run started from a package directory keys a separate cache there while turbo itself walks up to the root. Resolve the repository root and pass that; Neon's --cwd scenario is speculative but the fix is the same. At `vendor/toolchain/packages/devtools/src/turbo.ts:38`.
+
+> **Status:** fixed efabb68 — toolchain-turbo keys NODE_COMPILE_CACHE to the repository root (shared/repository.ts), not process.cwd() (compile-cache.test.ts 4 cases, 2/2 kills).
 
 6. **Defect: `packages/devtools/src/turbo.ts` — `Arguments` and `main` (unparsed `string[]` forwarding creates `--concurrency` vs `TURBO_CONCURRENCY` split-brain and accepts empty `run`).**
    - **Why it matters:** Violates SKILL.md #1 (two representations of one concept that can disagree) and #2 (parse once at the boundary).
@@ -126,6 +136,8 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P4). The wrapper forwards every argument to turbo and sets TURBO_CONCURRENCY to its width (turbo.ts:29, 44-46) while runWidth reads only TURBO_CONCURRENCY or turbo's configured concurrency (shared/threads.ts:74-83), so a --concurrency flag, which turbo honors over the variable the wrapper sets, splits the run's real width from the width each task divides the machine by. Refuse --concurrency at the boundary so width has one channel; a full parse of turbo's arguments is unnecessary, and an empty `run` is harmless. At `vendor/toolchain/packages/devtools/src/turbo.ts:29`.
 
+> **Status:** fixed efabb68 — turboRunOf splits at `--` and parses a TurboRun, refusing (exit 2) a bare `run` and `--concurrency` or `--cwd` among turbo's own arguments, so turbo's width is the TURBO_CONCURRENCY its tasks get (turbo.test.ts 20 cases, 6/6 kills).
+
 7. **Defect: `packages/devtools/src/tool-oxlint.ts` — `main` (silent fallback from `tsrs-lint` to `tsgolint`).**
    - **Why it matters:** Violates SKILL.md #2 (parse/resolve at the boundary), #3 (no fallbacks), the hard-cutover rule (*"one code path"*), and the performance-regression rule (*"a performance regression is a bug and blocks like a red"*).
      - The docstring commits to running type-aware rules exclusively in `tsrs-lint` (TypeScript 7.1.0-beta, 8–11 s) rather than `tsgolint` (TypeScript 7.0.2, 1,451 s — ~150× slower), relying solely on `oxlint`'s `try_find_tsgolint_executable` preferring `tsrs-lint` on `node_modules/.bin` ahead of `tsgolint`.
@@ -142,3 +154,5 @@ Call `tc-gate2.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & bugs made impossible:** Deletes the implicit reliance on `oxlint`'s ambient binary search order. Makes silent fallback to `tsgolint`, checker-version skew against `tool-typecheck`, and the 150× lint slowdown impossible.
 
 > **Verdict: REJECTED**. Harmless: main (tool-oxlint.ts:15-18) only forwards to oxlint, and oxlint-tsgolint is no dependency of any package in the tree, only oxlint's optional peer (pnpm-lock.yaml:1646-1651), while tsgo-components refuses a repository with no tsrs installed (workspace/tsgo-components.ts:13-14). So a missing tsrs-lint makes oxlint's type-aware run fail loudly for want of any linter binary rather than fall back silently; pinning the path through an environment variable would add a second channel for what the install already decides. At `vendor/toolchain/packages/devtools/src/tool-oxlint.ts:15`.
+
+> **Status:** fixed efabb68 — taken despite the verdict, so oxlint lints with the root's tsrs whatever directory it runs in: a Tool carries an environment, oxlint's sets OXLINT_TSGOLINT_PATH to <root>/node_modules/.bin/tsrs-lint, and a root without it fails exit 2 before oxlint starts (tool-oxlint.test.ts 8 cases, 3/3 kills).

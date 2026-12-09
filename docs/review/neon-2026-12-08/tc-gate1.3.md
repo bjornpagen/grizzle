@@ -38,6 +38,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). Real as in tc-gate1-r3 #2: the union of resolved rules across scopes (workspace/core-lint.ts:311-314) masks a rule dropped at top level, turnedOn (core-lint.ts:137) treats `allow` as on, and RESOLVED_PREFIXES (core-lint.ts:149-153) lacks five of oxlint's aliases (n/ is not one; oxlint has no n plugin). Neon's claim that coreFaults needs name normalization is wrong (CORE_RULES are devtools/* names, preset.ts:602) and its quadratic lookup is harmless. One change covers it: per-scope comparison, an ordered extends merge, and the canonical alias table shared with the preset. At `vendor/toolchain/packages/devtools/src/workspace/core-lint.ts:137`.
 
+> **Status:** fixed b04a94b — same change as tc-gate1-r3 #2: each scope compared with oxlint's own resolution of it, extends merged by oxlint, `allow` is off; no alias table is needed, since every name is oxlint's own (13 configurations, 11/11 kills).
+
 2. **`packages/devtools/src/workspace/core-lint.ts` (`isLintConfiguration`, `STATED_PRINTER`, `judgedConfiguration`) crashes on `.oxlintrc.jsonc` via `JSON.parse`, wastes a Node subprocess on JSON/JSONC, and suffers from boolean blindness.**
    - **Why it matters:**
      - *Real bug:* `isLintConfiguration` explicitly accepts `.oxlintrc.jsonc` and `STATED_PRINTER` explicitly branches on `file.endsWith(".jsonc")`, then passes the file text to `JSON.parse(readFileSync(file, "utf8"))`—which throws `SyntaxError` on any comment or trailing comma, failing the gate on valid JSONC oxlint configs.
@@ -58,6 +60,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & prevents:** Deletes boolean `isLintConfiguration`, the duplicate `.json`/`.jsonc` branch and `node:fs` import in `STATED_PRINTER`, and Node process spawns for JSON/JSONC configs. Makes `.jsonc` `JSON.parse` crashes and `oxlint..config.ts` false matches impossible.
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P3). STATED_PRINTER (workspace/core-lint.ts:116-125) JSON.parses the file it prints, so an `.oxlintrc.jsonc` with comments throws a SyntaxError (reproduced) though oxlint reads it. The `oxlint..config.ts` spelling Neon cites is harmless, and a config with no default export already fails as a DevtoolFailure. Parse JSON/JSONC in process with a JSONC parser, keep the subprocess for TypeScript configs only, and replace isLintConfiguration's boolean with a discriminated config kind (part of the tc-gate1-r3 #2 change). At `vendor/toolchain/packages/devtools/src/workspace/core-lint.ts:116`.
+
+> **Status:** fixed b04a94b — LintConfiguration is { kind: json | module }; JSON/JSONC is read by oxlint (and jsonc-parser for plugin locations), the Node subprocess and JSON.parse deleted.
 
 3. **`packages/devtools/src/workspace/test-system.ts` (`Tree`, `readsText`, `stemIn`, `Manifest`, `scriptsOf`, `lineHolding`, `commandsOf`, `RULES`) scans `QUARANTINE` files as shell commands and silently skips unreadable/malformed manifests because `readsText` discards file kind and `Tree` decouples files from their text.**
    - **Why it matters:**
@@ -86,6 +90,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P4). The QUARANTINE file is fed through the no-worker-flags command scan (workspace/test-system.ts:63-73, 291), scriptsOf turns an undecodable package.json into no scripts (test-system.ts:122, 141-142), and lineHolding searches from line 1 (test-system.ts:146). The textOf fallbacks Neon lists are dead by construction, since workspace-gate.ts:131-136 loads every readsText file. Classify each file once into a kind that carries its text, fail on an undecodable manifest, and drop the quarantine kind with the deletion in tc-gate2.4 #1. At `vendor/toolchain/packages/devtools/src/workspace/test-system.ts:141`.
 
+> **Status:** fixed d325748 — each file classified once by its name, carrying its parsed content: a manifest read as a JSON tree (jsonTreeOf), a malformed one fails the gate, each script's line from its key's offset; the quarantine kind is gone with tc-gate2.4 #1.
+
 4. **`packages/devtools/src/workspace/test-system.ts` (`WORKER_FLAGS`, `linesOf`, `wordsOf`, `isWorkerFlag`) is trivially bypassed by kebab-case Vitest flags, shell/YAML delimiters, and CRLF line endings.**
    - **Why it matters:**
      - *Kebab-case bypass:* `WORKER_FLAGS` mixes kebab-case (`--no-file-parallelism`) and camelCase (`--maxWorkers`, `--minWorkers`, `--fileParallelism`, `--runInBand`, `--singleThread`, `--singleFork`). Vitest's CLI accepts kebab-case for all of these (`--max-workers=1`, `--min-workers=1`, `--file-parallelism=false`, `--no-fileParallelism`, `--run-in-band`, `--single-thread`, `--single-fork`), and every one of them sails past `no-worker-flags`.
@@ -104,6 +110,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ACCEPTED** (TOOLCHAIN, small, P3). WORKER_FLAGS (workspace/test-system.ts:37-47) holds camelCase spellings only and isWorkerFlag (test-system.ts:113-115) compares whole words, while wordsOf (test-system.ts:96) splits only at spaces, tabs and quotes and linesOf (test-system.ts:91-92) only at \n; so `--max-workers=2`, `--runInBand;`, `--maxWorkers&&...` and a CRLF line's trailing `\r` all pass. Normalize flags (kebab to camel, value stripped), tokenize at shell and YAML delimiters, and split lines at /\r?\n/, as Neon proposes. At `vendor/toolchain/packages/devtools/src/workspace/test-system.ts:37`.
 
+> **Status:** fixed d325748 — flags canonicalized (hyphens dropped, lowercased) and read by a single-pass word scanner that ends a word at white space, quotes, a shell's or YAML's punctuation and \r (31/31 kills).
+
 5. **`packages/devtools/src/workspace/core-lint.ts` (`judgedConfiguration`, `repositoryCoreLintFindings`) silently turns `PLUGIN_MODULE` resolution failures into `undefined` and falsely rejects package-name `jsPlugins`.**
    - **Why it matters:**
      - *Silent fallback masking toolchain breakage (SKILL #3):* `realOf` turns any `fs.realPath` error into `undefined` via `Effect.option` → `Option.getOrUndefined`. When `PLUGIN_MODULE` fails `fs.realPath` (missing build artifact or bad path), `plugin` silently becomes `undefined`, `loadsPlugin` silently becomes `false`, and the gate blames every repository oxlint config for "loads no dev tools plugin" instead of failing with `DevtoolFailure`.
@@ -115,6 +123,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & prevents:** Deletes `realOf`'s `Option.getOrUndefined` bridge, `Effect.undefined`, and `plugin !== undefined`. Prevents a broken toolchain installation from producing bogus config findings and eliminates false refusals on package-specifier `jsPlugins`.
 
 > **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). realOf (workspace/core-lint.ts:286-287) maps a realPath failure to undefined through Effect.option, so an unresolvable PLUGIN_MODULE silently disables the plugin comparison, and a jsPlugins entry written as a package name becomes Effect.undefined (core-lint.ts:289-295) and is refused as not the plugin. Resolve PLUGIN_MODULE once, failing as a DevtoolFailure, and resolve package-name entries through module resolution. At `vendor/toolchain/packages/devtools/src/workspace/core-lint.ts:286`.
+
+> **Status:** fixed b04a94b — devToolsPlugin resolves PLUGIN_MODULE once, failing as a DevtoolFailure; a package-name or # entry is resolved with createRequire from the configuration that names it.
 
 6. **`packages/devtools/src/workspace/rules.ts` (`WORKSPACE_RULES`, `Paths`, `Exceptions`, `EffectFree`) keeps `WORKSPACE_RULES` private (forcing bare rule-ID strings in checks like `core-lint.ts`) and leaves path invariants only in JSDoc comments.**
    - **Why it matters:**
@@ -145,6 +155,8 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
 
 > **Verdict: ADAPTED** (TOOLCHAIN, small, P4). WORKSPACE_RULES is module-private (workspace/rules.ts:25) and checks name their findings with bare strings such as "core-lint" (workspace/core-lint.ts:35) while Finding.rule is a plain string. Export the roster and type each check's rule id from it so a misspelled id fails the typecheck. Branded path types are unnecessary: effect-free-packages (tsconfigs.ts listedFindings) and dead-paths already refuse a bad path at the gate. At `vendor/toolchain/packages/devtools/src/workspace/rules.ts:25`.
 
+> **Status:** fixed bd9e715 — the workspace rules are two exported rosters (workspace/rules.ts EXEMPTABLE_WORKSPACE_RULES, MANDATORY_WORKSPACE_RULES) and every check returns WorkspaceFinding<its rule>, so a misspelled or another check's id fails the typecheck (13 of 13 witnesses); the bare rule-id constants deleted, turbo-pnpm-verified made exemptable, the gate filters every finding through the exceptions once; branded paths left out, as the verdict says.
+
 7. **`packages/devtools/src/workspace/test-system.ts` (`isVitestBlock`) uses line-prefix and substring heuristics that both miss valid Vite `test` blocks and false-positive on comments and plugin options.**
    - **Why it matters:**
      - *False negatives (bypass):* `isVitestBlock` checks `Str.includes("vitest")(text)` or a trimmed line starting with `"test:"` or `"test :"`. A single-line Vite config (`export default defineConfig({ test: { globals: true } })`), quoted keys (`"test": { ... }`, `'test': { ... }`), tabbed colons (`test\t:`), or ES6 shorthand (`const test = { ... }; export default defineConfig({ test })`) all return `false` and bypass `no-vitest-config`.
@@ -154,3 +166,5 @@ Call `tc-gate1.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a cle
    - **Deletes & prevents:** Deletes the `Str.includes("vitest")` and `Str.startsWith("test:")` / `Str.startsWith("test :")` line heuristics, closing single-line/quoted/shorthand bypasses while eliminating false positives from comments and nested plugin `test:` properties.
 
 > **Verdict: ACCEPTED** (TOOLCHAIN, small, P4). isVitestBlock (workspace/test-system.ts:158-163) calls a Vite config Vitest's if its text contains "vitest" anywhere (a comment, a plugin's name) or a trimmed line starts with `test:`, so `defineConfig({ plugins, test: {...} })` on one line or a quoted `"test": {` key is missed while a comment matches. Parse the config with the TypeScript AST and look for a `test` property of the exported configuration object, as Neon proposes. At `vendor/toolchain/packages/devtools/src/workspace/test-system.ts:158`.
+
+> **Status:** fixed d325748 — a Vite configuration is parsed with TypeScript's native AST (syntaxOf): Vitest's where it imports, re-exports or references Vitest, or holds a top-level `test` member of the configuration it exports.
