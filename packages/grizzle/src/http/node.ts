@@ -31,10 +31,21 @@ export interface NodeResponse {
 class Unanswered extends Data.TaggedError("Unanswered")<{ readonly cause: unknown }> {}
 
 /**
- * The origin a request's target is read against. A Node request holds its target alone (`/web/member/posts`), and the
+ * The origin a request's target is written after. A Node request holds its target alone (`/web/member/posts`), and the
  * handler routes by path and query alone (request.ts requestLine), so the origin is a name no host holds (RFC 2606).
  */
 const origin = "http://grizzle.invalid"
+
+/**
+ * A request's target as the URL a handler reads, in origin-form alone (RFC 9112 section 3.2.1): a path, beginning with a
+ * slash, and its query, written after the origin as it stands, never resolved against it, so a target beginning `//`
+ * names no authority and stays a path, whose first segment is empty and which no route serves; none for any other form
+ * (absolute-form, authority-form, asterisk-form), which a server of routes never answers.
+ */
+const originForm = (target: string): Option.Option<URL> =>
+	Str.startsWith("/")(target)
+		? Option.liftThrowable(() => new URL(`${origin}${target}`))()
+		: Option.none()
 
 /** The methods whose requests Fetch builds with no body, whatever the request held. */
 const bodiless: ReadonlySet<string> = new Set(["GET", "HEAD"])
@@ -63,11 +74,6 @@ const fetchHeaders = (raw: ReadonlyArray<string>): Headers => {
 }
 
 /**
- * A Node request as Fetch's, aborted by `signal`: its method, its target against the origin, its headers, and its
- * body, a stream of its chunks, for a method that holds one. A request without a method or a target, which a server's
- * never is, and one Fetch refuses (a method it forbids, such as TRACE) are none.
- */
-/**
  * A request's body as a web stream: ReadableStream.from's algorithm (the Streams Standard's ReadableStreamFromIterable)
  * over the request's async iterator, written with the constructor every lib declares, where it called
  * ReadableStream.from, which Node declares and the DOM's lib does not, so a consumer typechecking this module under the
@@ -93,16 +99,22 @@ const bodyOf = (request: NodeRequest): ReadableStream<Uint8Array> => {
 	)
 }
 
+/**
+ * A Node request as Fetch's, aborted by `signal`: its method, its target in origin-form (originForm), its headers, and
+ * its body, a stream of its chunks, for a method that holds one. A request without a method or a target, which a
+ * server's never is, one whose target is in another form, and one Fetch refuses (a method it forbids, such as TRACE)
+ * are none.
+ */
 const fetchRequest = (request: NodeRequest, signal: AbortSignal): Option.Option<Request> =>
 	Option.flatMap(
 		Option.all({
 			method: Option.fromNullishOr(request.method),
-			target: Option.fromNullishOr(request.url)
+			url: Option.flatMap(Option.fromNullishOr(request.url), originForm)
 		}),
-		({ method, target }) =>
+		({ method, url }) =>
 			Option.liftThrowable(
 				() =>
-					new Request(new URL(target, origin), {
+					new Request(url, {
 						method,
 						headers: fetchHeaders(request.rawHeaders),
 						...(bodiless.has(method)

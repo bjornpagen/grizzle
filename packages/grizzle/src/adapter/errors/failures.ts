@@ -401,6 +401,7 @@ export type SettingRule =
 	| { readonly kind: "function" }
 	| { readonly kind: "verifier"; readonly role: string; readonly login: string }
 	| { readonly kind: "attester"; readonly role: string; readonly login: string }
+	| { readonly kind: "unattested" }
 	| { readonly kind: "rolePrefix"; readonly fault: RolePrefixFault }
 	| { readonly kind: "installedRole"; readonly role: string; readonly limit: number }
 	| { readonly kind: "declaredPrefix"; readonly bytes: number; readonly bound: number }
@@ -467,6 +468,8 @@ const ruleText = (rule: SettingRule): string => {
 			return `must be a function: role ${rule.role} of login ${rule.login} declares a token's context`
 		case "attester":
 			return `must be a function: role ${rule.role} of login ${rule.login} declares a context its server attests`
+		case "unattested":
+			return "must be left out: no served role declares a context its server attests"
 		case "rolePrefix":
 			return `must be a role prefix, used verbatim: ${rolePrefixFaultText(rule.fault)}`
 		case "installedRole":

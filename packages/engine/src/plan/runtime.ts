@@ -140,6 +140,7 @@ export {
 	encodeInput,
 	encodeKey,
 	encodeRecord,
+	encodeRouteError,
 	type ParsedInput,
 	parseInput,
 	slotDecoders,

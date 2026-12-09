@@ -22,6 +22,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import {
 	type CallError,
 	type CallErrorKind,
+	type CallErrorOf,
 	type CredentialReason,
 	callError,
 	callErrors,
@@ -1045,6 +1046,14 @@ const encodeError = (
 	}
 	return out
 }
+
+/**
+ * The JSON of a CallError met at the HTTP door before any route, so before any role and its witness: a request line no
+ * route serves, `route`, whose payload is its message alone, encoded by the one classification every CallError is
+ * (encodeError over callErrors), its witness none, since no refusal is its kind.
+ */
+export const encodeRouteError = (error: CallErrorOf<"route">, options: WireOptions): WireJson =>
+	encodeError([], error, options)
 
 /**
  * Each event slot's encoder for one member's events (live/events.ts EventSlotValues), the member of a role whose

@@ -5,7 +5,7 @@
  * one whole or paged, write relations through ChangeSets, and perhaps a query entry reading a context), each compiled
  * as `grizzle generate` compiles it, served as an application serves its committed file, its layer built with no
  * database, given a live source that connects nothing (test/support/live-layer.ts), and the handler over it
- * (http/handler.ts httpHandler):
+ * (http/handler.ts httpAnswers, httpHandler's answers):
  *
  * - The routes are the members: httpRoutes lists exactly `POST /<login>/<role>/<program>` for each member of each role
  *   the served file holds, and nothing else.
@@ -16,7 +16,8 @@
  *   `tokenRefused`; a body that is no JSON is an `input`.
  * - Every answer is 200, text/event-stream, no cache and no proxy buffering, and its stream, read as WHATWG HTML reads
  *   one (test/support/event-stream.ts), is one `error` event whose CallError has its kind's retry, then `end`, with no
- *   `id` and no `retry` field.
+ *   `id` and no `retry` field; and its progress (http/handler.ts httpAnswers HttpAnswer) has come as far as any
+ *   `pending(n)` waits for, no member having run.
  *
  * The oracle is the served file itself, its roles' members and contexts, and the order of the call's checks.
  *
@@ -42,7 +43,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
 import { served } from "#adapter/served/served.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
-import { httpHandler, httpRoutes } from "#http/index.ts"
+import { httpAnswers } from "#http/handler.ts"
+import { httpRoutes } from "#http/index.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { clusterPool } from "#test/support/pg.ts"
@@ -128,16 +130,21 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						}
 						const probes = probesOf(probing, planned, routes)
 						yield* Effect.gen(function* () {
-							const handler = yield* httpHandler({ logins: [login], heartbeatMs })
+							const answers = yield* httpAnswers({ logins: [login], heartbeatMs })
 							for (const probe of probes) {
 								const { request, expected } = probeRequest(routes, lines, probe, notes.note)
-								const { response, read } = yield* answered(handler, request)
+								const answer = answers(request)
+								const { response, read } = yield* answered(
+									() => Promise.resolve(answer.response),
+									request
+								)
 								refusedAs(
 									response,
 									read,
 									expected,
 									() => `${printed()}\n${Formatter.format(probe)}`
 								)
+								yield* answer.pending(0)
 							}
 						}).pipe(
 							withLayer(
@@ -180,10 +187,18 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				{
 					file: "packages/grizzle/src/http/handler.ts",
 					original:
-						"\t\tconst token = yield* Effect.fromResult(openingToken(route.role.held.role, given))\n\t\tconst attested = yield* openingAttested(attesting, route.role.held.role, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
+						"\t\tconst token = yield* Effect.fromResult(openingToken(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
 					replacement:
-						"\t\tconst body = yield* bodyJson(request)\n\t\tconst token = yield* Effect.fromResult(openingToken(route.role.held.role, given))\n\t\tconst attested = yield* openingAttested(attesting, route.role.held.role, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
+						"\t\tconst body = yield* bodyJson(request)\n\t\tconst token = yield* Effect.fromResult(openingToken(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
 					why: "A call's missing token is checked after its body's JSON, so a call with no bearer token and no JSON body is an `input`."
+				},
+				{
+					file: "packages/grizzle/src/http/handler.ts",
+					original:
+						'\t\tcase "unasked":\n\t\t\treturn false\n\t\tcase "asked":\n\t\t\treturn read.taken >= taken\n\t\tcase "ended":\n\t\tcase "refused":\n\t\t\treturn true',
+					replacement:
+						'\t\tcase "unasked":\n\t\tcase "refused":\n\t\t\treturn false\n\t\tcase "asked":\n\t\t\treturn read.taken >= taken\n\t\tcase "ended":\n\t\t\treturn true',
+					why: "An answer refused before its member ran never comes as far as any pending(n) waits for, as when no refusal was its own read: its pending(0) waits forever."
 				}
 			]
 		}

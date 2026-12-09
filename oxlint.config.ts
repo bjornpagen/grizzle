@@ -107,6 +107,8 @@ const DICTIONARY_MINTS = [
 	"test/unit/cli/served-types.dictionary.ts",
 	"test/unit/cli/skill.dictionary.ts",
 	"test/unit/client/document.dictionary.ts",
+	"test/unit/http/attest.dictionary.ts",
+	"test/unit/http/node-target.dictionary.ts",
 	"test/unit/compute/bits.dictionary.ts",
 	"test/unit/compute/evaluation.dictionary.ts",
 	"test/unit/core/identity.dictionary.ts",
