@@ -18,7 +18,6 @@ import { aimed, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { type CompareOp, compareOps } from "#compiler/ir/desc.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
@@ -305,7 +304,6 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 						installation,
 						timestamp: draftedAt(1),
 						previous: fromEmpty,
-						workload: noWorkload,
 						declared: noDeclarations,
 						name: "installed"
 					})
@@ -326,7 +324,6 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 						installation: compile(overV(shape), { ...asDrafted, codes: installedCodes(codes) }),
 						timestamp: draftedAt(2),
 						previous: fromSnapshot(installed.snapshot),
-						workload: noWorkload,
 						declared: renamed,
 						name: "renamed"
 					})

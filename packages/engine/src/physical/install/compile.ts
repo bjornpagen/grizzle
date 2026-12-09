@@ -26,13 +26,14 @@ import {
 	type AskedIndexRequest,
 	type IndexRequest,
 	type InstallationManifest,
-	roleDefaultStatements
+	roleDefaultStatements,
+	type WorkloadAccess
 } from "#compiler/ir/products.ts"
 import type { RegexRef } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import { installCatalog } from "#compiler/physical/access/catalog.ts"
-import { pathOf } from "#compiler/physical/access/paths.ts"
+import { pathOf, uniquePaths, uniqueRequests } from "#compiler/physical/access/paths.ts"
 import { addClockGuards } from "#compiler/physical/ddl/clocked.ts"
 import { addClosedRelations, addRosters } from "#compiler/physical/ddl/constants.ts"
 import {
@@ -191,7 +192,7 @@ export interface Installation extends InstallPlan {
 	/**
 	 * Each served program's access paths, by its login and its name, every read its bound statements make
 	 * (physical/access/paths.ts pathOf), which the installation asked an index for: what the snapshot records of a
-	 * program (program/workload/compile.ts servedAccess), and `grizzle check` compares; and the requests they are the paths
+	 * program (Installation `served`), and `grizzle check` compares; and the requests they are the paths
 	 * of, in their order, which the snapshot records as asked, each as the installation planned it.
 	 */
 	readonly programAccess: ReadonlyArray<{
@@ -200,6 +201,11 @@ export interface Installation extends InstallPlan {
 		readonly paths: ReadonlyArray<AccessPath>
 		readonly requests: ReadonlyArray<AccessIndexRequest>
 	}>
+	/** Its served programs' access as the snapshot records it, read once off `programAccess` (servedAccess). */
+	readonly served: {
+		readonly access: WorkloadAccess
+		readonly requests: ReadonlyArray<AccessIndexRequest>
+	}
 	/**
 	 * The re-check a data step runs after its statements (physical/ddl/recheck.ts), none where no rule and no stored
 	 * relation reads a closed relation: what a draft's Structure runs after the reviewer's data step
@@ -260,6 +266,48 @@ const statedOnce = <R extends RoleOfLogin>(
 		}
 	}
 	return stated
+}
+
+/**
+ * The access of an installation's served programs, what the installation states (Installation `served`), the snapshot
+ * records (deploy/snapshot/build.ts targetState) and `grizzle check` compares: each login's programs' paths, every read their bound statements make
+ * (physical/install/compile.ts Installation `programAccess`), by login then program in code point order, each path once
+ * in canonical order, every login the installation installs among them; and every program's requests once by their
+ * paths, in the paths' canonical order (physical/access/paths.ts uniqueRequests), each as the installation asked an
+ * index for it.
+ */
+const servedAccess = (
+	installation: Pick<Installation, "worlds" | "programAccess">
+): { readonly access: WorkloadAccess; readonly requests: ReadonlyArray<AccessIndexRequest> } => {
+	const byLogin = new Map<string, Map<string, Array<AccessPath>>>(
+		installation.worlds.map((w) => [w.name, new Map()] as const)
+	)
+	for (const p of installation.programAccess) {
+		const programs = byLogin.getOrInsertComputed(p.login, () => new Map())
+		appendAll(
+			programs.getOrInsertComputed(p.program, () => []),
+			p.paths
+		)
+	}
+	const access: WorkloadAccess = Object.fromEntries(
+		[...byLogin]
+			.toSorted(([a], [b]) => compareStrings(a, b))
+			.map(
+				([login, programs]) =>
+					[
+						login,
+						Object.fromEntries(
+							[...programs]
+								.toSorted(([a], [b]) => compareStrings(a, b))
+								.map(([program, paths]) => [program, { paths: uniquePaths(paths) }] as const)
+						)
+					] as const
+			)
+	)
+	return {
+		access,
+		requests: uniqueRequests(installation.programAccess.flatMap((p) => p.requests))
+	}
 }
 
 /**
@@ -645,6 +693,7 @@ export const installationOfPlan = (
 			ruleChecks: rules.checks,
 			judge: rules.judge,
 			programAccess,
+			served: servedAccess({ worlds: worlds.worlds, programAccess }),
 			recheck
 		}
 	})

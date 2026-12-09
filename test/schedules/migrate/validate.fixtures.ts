@@ -12,7 +12,6 @@ import { reportedOwner } from "#adapter/witness/keylaw.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ConstraintLaws, lawsOfConstraint } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -258,8 +257,7 @@ export const prepare = (
 				installation,
 				name: "tighten",
 				/** After the installing folders, on the tests' one clock (migrate/kit.ts draftedAt). */
-				timestamp: draftedAt(done.folders.length),
-				workload: noWorkload
+				timestamp: draftedAt(done.folders.length)
 			})
 		)
 		/** Every folder the schema has, the installing one as it ran, then the new one. */

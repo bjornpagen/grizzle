@@ -7,7 +7,6 @@ import { isList, isRecord } from "#compiler/core/record.ts"
 import {
 	derivedOf,
 	finishSnapshot,
-	noWorkload,
 	reportOf,
 	targetState,
 	writeSnapshot
@@ -466,11 +465,7 @@ export const sizesOf = (installation: Installation) => {
 		)
 	]
 	const snapshot = succeeded(
-		finishSnapshot(
-			succeeded(
-				targetState({ installation, workload: noWorkload, checks: lawChecks(installation) })
-			)
-		)
+		finishSnapshot(succeeded(targetState({ installation, checks: lawChecks(installation) })))
 	)
 	const files = succeeded(
 		writeSnapshot({ snapshot, derived: derivedOf(installation), report: reportOf(installation) })

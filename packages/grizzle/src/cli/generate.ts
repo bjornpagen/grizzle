@@ -105,7 +105,6 @@ import {
 	type PlannedDraft,
 	type ProgramFootprints,
 	renderMigration,
-	servedAccess,
 	servedWorkload,
 	servedWorkloadExtension,
 	type Spellings,
@@ -120,7 +119,6 @@ import {
 	installationsOf,
 	installBasis,
 	type PriorSnapshot,
-	noWorkload,
 	recordHolds,
 	rosterFates,
 	type SnapshotFile,
@@ -659,7 +657,6 @@ const draftInput = Effect.fn("draftInput")(function* (
 		input: {
 			previous,
 			installation: compiled.installation,
-			workload: compiled.workload,
 			abandoned,
 			declared
 		},
@@ -680,7 +677,7 @@ export interface CodesFrom {
 
 /**
  * A schema compiled under the codes drafted from `history` (CodesFrom): its installation with every installer extension
- * a deployment needs, its logins' workloads' access, and what each login's served file compiles over. An ordered roster
+ * a deployment needs, which holds its logins' workloads' access, and what each login's served file compiles over. An ordered roster
  * declared out of its codes' order is RosterReordered. The schema's basis is compiled once: the artifacts the workloads'
  * access paths are planned against and the installation the draft installs share one law model and one plan of the
  * closed constants (physical/install/plan.ts installBasis). Each login's programs are compiled once, in the workload
@@ -694,7 +691,6 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 ): Effect.fn.Return<
 	{
 		readonly installation: Installation
-		readonly workload: DraftInput["workload"]
 		readonly served: ServedBasis
 	},
 	CliError
@@ -753,14 +749,6 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	)
 	return {
 		installation,
-		workload:
-			planned === undefined
-				? noWorkload
-				: ((indexed) => ({
-						access: indexed.access,
-						accessPaths: indexed.requests,
-						live: planned.plan.live
-					}))(servedAccess(installation)),
 		served: planned === undefined ? { kind: "noLogin" } : { kind: "logins", ...planned.served }
 	}
 })

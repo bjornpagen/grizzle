@@ -6,7 +6,6 @@ import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
 import { initMigrationName, timestampOf } from "#compiler/deploy/render/folder.ts"
 import { generateMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -17,7 +16,6 @@ import { lowerQuery } from "#compiler/program/describe.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
-import { servedAccess } from "#compiler/program/workload/compile.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { natural } from "#compiler/public/fields.ts"
@@ -234,18 +232,11 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	const installation = timed(`${f.label} installation`, () =>
 		ok(compileInstallation(owned, options), "installation")
 	)
-	const drafted =
-		plan === undefined
-			? noWorkload
-			: ((served) => ({ access: served.access, accessPaths: served.requests, live: plan.live }))(
-					servedAccess(installation)
-				)
 	const generate = timed(`${f.label} migration`, () =>
 		ok(
 			generateMigration({
 				previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
 				installation,
-				workload: drafted,
 				naming: { kind: "named", name: initMigrationName },
 				timestamp: ok(
 					timestampOf({ year: 2026, month: 10, day: 12, hour: 0, minute: 0, second: 1 }),

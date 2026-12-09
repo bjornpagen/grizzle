@@ -6,7 +6,6 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Record as Rec } from "effect"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -151,7 +150,6 @@ export const judgedWhole = (spec: FillSpec, note: (f: WholeFeature) => void): vo
 	const draft = draftMigration({
 		previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
 		installation,
-		workload: noWorkload,
 		declared: noDeclarations,
 		abandoned: []
 	})

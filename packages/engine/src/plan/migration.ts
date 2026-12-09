@@ -136,7 +136,6 @@ export {
 	loginFootprints,
 	planWorkload,
 	type ProgramFootprints,
-	servedAccess,
 	type ServedWorkloadPlan,
 	servedWorkload,
 	servesRead,

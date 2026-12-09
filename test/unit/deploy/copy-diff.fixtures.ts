@@ -10,7 +10,6 @@ import {
 	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { AlterTableAction, Expr, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
@@ -589,7 +588,6 @@ const drafted = (c: CopyCase): Drafted => {
 			installation: first,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "first"
 		})
@@ -603,7 +601,6 @@ const drafted = (c: CopyCase): Drafted => {
 				installation: second,
 				timestamp: draftedAt(2),
 				previous: fromSnapshot(initial.snapshot),
-				workload: noWorkload,
 				declared: declaredOf(c),
 				name: "second"
 			})

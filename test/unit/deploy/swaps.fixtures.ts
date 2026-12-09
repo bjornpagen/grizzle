@@ -5,7 +5,6 @@ import { aimed, type Gen, map, shuffled } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Record } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import { type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -174,7 +173,6 @@ const draftTo = (from: SwapCase, to: Successor) => {
 			name: "first",
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations
 		})
 	)
@@ -185,7 +183,6 @@ const draftTo = (from: SwapCase, to: Successor) => {
 			installation: after,
 			name: to,
 			timestamp: draftedAt(2),
-			workload: noWorkload,
 			declared: noDeclarations
 		})
 	)

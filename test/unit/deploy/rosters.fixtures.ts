@@ -32,7 +32,6 @@ import {
 import { type MigrationDraft, draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
 	codebookOf,
-	noWorkload,
 	rosterFates,
 	spellingsOf,
 	writeSnapshot
@@ -727,7 +726,6 @@ const drafting = (
 	const draft = draftMigration({
 		previous,
 		installation,
-		workload: noWorkload,
 		declared,
 		abandoned: []
 	})
@@ -748,7 +746,6 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 	const draft = draftMigration({
 		previous: emptyOf(),
 		installation,
-		workload: noWorkload,
 		declared: { writes: [], renames: [], drops: [] },
 		abandoned: []
 	})

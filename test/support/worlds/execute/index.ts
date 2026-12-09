@@ -36,7 +36,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { codebookOf, noWorkload, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
@@ -492,7 +492,6 @@ const releaseDraft = (
 		name,
 		timestamp,
 		previous: fromEmpty,
-		workload: noWorkload,
 		declared: noDeclarations
 	})
 	return draft.ok

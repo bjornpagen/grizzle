@@ -4,7 +4,6 @@
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -214,7 +213,6 @@ export const judge = (c: DrawingsCase): void => {
 			installation: first,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "first"
 		})
@@ -225,7 +223,6 @@ export const judge = (c: DrawingsCase): void => {
 			installation: second,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(initial.snapshot),
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "second"
 		})

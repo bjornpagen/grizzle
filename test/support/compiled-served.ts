@@ -28,7 +28,6 @@ import { installationOver } from "#compiler/program/install.ts"
 import { compilingLogin, RoleViews } from "#compiler/program/workload/change.ts"
 import {
 	planWorkload,
-	servedAccess,
 	type ServedWorkloadPlan,
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
@@ -182,14 +181,12 @@ export const compiledSnapshots = (
 	codes: Codebook
 ): Effect.Effect<{ readonly snapshot: DeploySnapshot; readonly json: unknown }, ServedRefusal> =>
 	Effect.gen(function* () {
-		const { installation, plan } = yield* compiledInstallation(login, owned, codes)
-		const { access, requests } = servedAccess(installation)
+		const { installation } = yield* compiledInstallation(login, owned, codes)
 		const snapshot = succeeded(
 			finishSnapshot(
 				succeeded(
 					targetState({
 						installation,
-						workload: { access, accessPaths: requests, live: plan.live },
 						checks: lawChecks(installation)
 					}),
 					"the base's target state"
@@ -227,8 +224,8 @@ export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L> => 
 	)
 }
 
-/** An installation that serves a workload, with the access its snapshot records (program/workload/compile.ts
- * servedAccess). */
+/** An installation that serves a workload, with the access its snapshot records (physical/install/compile.ts Installation
+ * served). */
 export interface ServedInstallation {
 	readonly installation: Installation
 	readonly access: WorkloadAccess
@@ -256,7 +253,7 @@ export const servedInstallation = (
 				return Result.err(refusal.error)
 			},
 			onSuccess: ({ installation }): Result.Result<ServedInstallation, CompileError> =>
-				Result.ok({ installation, ...servedAccess(installation) })
+				Result.ok({ installation, ...installation.served })
 		}),
 		Effect.runSync
 	)

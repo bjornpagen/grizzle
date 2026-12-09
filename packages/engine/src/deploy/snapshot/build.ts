@@ -93,8 +93,7 @@ import type {
 	PhysicalReason,
 	ProgramAccess,
 	StoredIndexRequest,
-	StoredRequestKey,
-	WorkloadAccess
+	StoredRequestKey
 } from "#compiler/ir/products.ts"
 import { Roster, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -108,7 +107,7 @@ import {
 } from "#compiler/laws/model/fillers.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
-import { type LivePlan, type LiveSource, noLive } from "#compiler/live/notify.ts"
+import type { LivePlan, LiveSource } from "#compiler/live/notify.ts"
 import type { ClosedNames, NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import { type TextDomainNames, textDomainNames } from "#compiler/physical/ddl/domains.ts"
 import { definitionMeanings } from "#compiler/physical/derived/meaning.ts"
@@ -548,22 +547,8 @@ export const discontinuedRoster = (
 const installationLogins = (installation: Installation): ReadonlyArray<string> =>
 	installation.worlds.map((l) => l.role)
 
-/**
- * A draft's workload: each login's programs' access, the access requests they and the roles' write filters make, and the
- * live plan of its read programs' footprints (program/workload/compile.ts ServedWorkloadPlan live).
- */
-export interface DraftWorkload {
-	readonly access: WorkloadAccess
-	readonly accessPaths: ReadonlyArray<AccessIndexRequest>
-	readonly live: LivePlan
-}
-
-/** The workload of a schema without one. */
-export const noWorkload: DraftWorkload = { access: {}, accessPaths: [], live: noLive }
-
 interface TargetInput {
 	readonly installation: Installation
-	readonly workload: DraftWorkload
 	/** The installation's checks (snapshot/violation.ts lawChecks), whose digests the snapshot records. */
 	readonly checks: LawChecks
 }
@@ -1114,6 +1099,7 @@ export const derivedFacts = (
 export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
 	catchRefusal(() => {
 		const { installation } = input
+		const served = installation.served
 		const schema = installation.names.schema
 		const objects: Array<ManifestObject> = []
 		/** Each bookkeeping table follows the installation's digest domain, which its digest columns name, so the first
@@ -1189,9 +1175,9 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			logins: sortedRecord(
 				Object.fromEntries(installation.worlds.map((l) => [l.name, l.role] as const))
 			),
-			workload: input.workload.access,
-			accessPaths: input.workload.accessPaths.map((r) => storedRequest(r)),
-			live: input.workload.live
+			workload: served.access,
+			accessPaths: served.requests.map((r) => storedRequest(r)),
+			live: installation.live
 		}
 	})
 

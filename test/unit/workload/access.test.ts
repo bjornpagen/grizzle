@@ -1,5 +1,5 @@
 /**
- * The served workload's access (program/workload/compile.ts servedAccess): the snapshot records each program's access
+ * The served workload's access (physical/install/compile.ts Installation `served`): the snapshot records each program's access
  * under its name, the same for one program under any name, and asks exactly the paths its programs' bound statements
  * read through (sql/plan.ts planRequests), whatever the programs are named or in what order the workload lists them.
  *

@@ -28,7 +28,6 @@ import { type SnapshotIndexKey, indexesOf } from "#adapter/public/compile.ts"
 import {
 	derivedOf,
 	finishSnapshot,
-	noWorkload,
 	reportOf,
 	targetState,
 	writeSnapshot
@@ -81,7 +80,6 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 				const content = succeeded(
 					targetState({
 						installation,
-						workload: noWorkload,
 						checks: lawChecks(installation)
 					})
 				)

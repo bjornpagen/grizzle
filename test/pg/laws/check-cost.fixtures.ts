@@ -22,7 +22,6 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -430,7 +429,6 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 			name: "install",
 			timestamp: draftedAt(0),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations
 		}),
 		"the template's migration drafted again"

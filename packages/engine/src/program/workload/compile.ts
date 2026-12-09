@@ -45,11 +45,9 @@ import {
 import { keyJoinNormalDag } from "#compiler/lower/optimize/eliminate/index.ts"
 import { allenNormalDag } from "#compiler/lower/optimize/simplify/allen.ts"
 import type { WorkloadPhysical } from "#compiler/physical/access/extension.ts"
-import { uniquePaths, uniqueRequests } from "#compiler/physical/access/paths.ts"
 import { type RoleWorldViews, worldViewTypes } from "#compiler/physical/access/world-views.ts"
 import { type ServedTypes, servedTogether, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
 import { namedRole } from "#compiler/physical/ddl/names.ts"
-import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { RoleCall, RoleCarriers, ServedProgram } from "#compiler/physical/install/extension.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
@@ -531,48 +529,6 @@ const changeSetIr = (
 		}),
 		(frontend) => ({ ir: { roots: frontend.ir.dag.roots, params: frontend.params }, frontend })
 	)
-}
-
-/**
- * The access of an installation's served programs, what the snapshot records and `grizzle check` compares
- * (deploy/snapshot/build.ts DraftWorkload): each login's programs' paths, every read their bound statements make
- * (physical/install/compile.ts Installation `programAccess`), by login then program in code point order, each path once
- * in canonical order, every login the installation installs among them; and every program's requests once by their
- * paths, in the paths' canonical order (physical/access/paths.ts uniqueRequests), each as the installation asked an
- * index for it.
- */
-export const servedAccess = (
-	installation: Pick<Installation, "worlds" | "programAccess">
-): { readonly access: WorkloadAccess; readonly requests: ReadonlyArray<AccessIndexRequest> } => {
-	const byLogin = new Map<string, Map<string, Array<AccessPath>>>(
-		installation.worlds.map((w) => [w.name, new Map()] as const)
-	)
-	for (const p of installation.programAccess) {
-		const programs = byLogin.getOrInsertComputed(p.login, () => new Map())
-		appendAll(
-			programs.getOrInsertComputed(p.program, () => []),
-			p.paths
-		)
-	}
-	const access: WorkloadAccess = Object.fromEntries(
-		[...byLogin]
-			.toSorted(([a], [b]) => compareStrings(a, b))
-			.map(
-				([login, programs]) =>
-					[
-						login,
-						Object.fromEntries(
-							[...programs]
-								.toSorted(([a], [b]) => compareStrings(a, b))
-								.map(([program, paths]) => [program, { paths: uniquePaths(paths) }] as const)
-						)
-					] as const
-			)
-	)
-	return {
-		access,
-		requests: uniqueRequests(installation.programAccess.flatMap((p) => p.requests))
-	}
 }
 
 /**

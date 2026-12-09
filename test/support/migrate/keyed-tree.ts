@@ -14,7 +14,6 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
@@ -183,7 +182,6 @@ export const docTree = (): DocTree => {
 			installation: compile(docTreeOf([]), asDrafted),
 			name: "first",
 			timestamp: draftedAt(0),
-			workload: noWorkload,
 			declared: noDeclarations
 		}),
 		"the stored tree drafts from nothing"

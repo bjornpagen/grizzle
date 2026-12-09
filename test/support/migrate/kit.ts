@@ -26,12 +26,7 @@ import {
 	type GenerateResult,
 	generateMigration
 } from "#compiler/deploy/render/generate.ts"
-import {
-	type DraftWorkload,
-	noWorkload,
-	rosterFates,
-	targetState
-} from "#compiler/deploy/snapshot/build.ts"
+import { rosterFates, targetState } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
@@ -300,14 +295,12 @@ export const parsedMigrationName = (name: string): MigrationName => {
 	return parsed
 }
 
-/** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, its workload (noWorkload for
- * none), the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
+/** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
  * timestamp read as a folder's is (parsedTimestamp) and its name parsed as `--name` is (parsedMigrationName). */
 interface DraftInput {
 	readonly installation: Installation
 	readonly timestamp: string
 	readonly previous: Previous
-	readonly workload: DraftWorkload
 	readonly declared: Declarations
 	readonly name: string
 }
@@ -322,7 +315,6 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 						schema: input.installation.names.schema
 					}),
 		installation: input.installation,
-		workload: input.workload,
 		declared: input.declared,
 		naming: { kind: "named", name: parsedMigrationName(input.name) },
 		timestamp: parsedTimestamp(input.timestamp),
@@ -338,7 +330,7 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 export const installedStatements = (installation: Installation): ReadonlyArray<SqlStatement> =>
 	Arr.flatMap(
 		succeeded(
-			targetState({ installation, workload: noWorkload, checks: lawChecks(installation) }),
+			targetState({ installation, checks: lawChecks(installation) }),
 			"the installation's content"
 		).manifest.objects,
 		(o) => o.ddl
@@ -367,7 +359,6 @@ export const draftChain = (
 				installation: compile(s.desc, { ...s.options, codes: installedCodes(codes) }),
 				timestamp: draftedAt(i + 1),
 				previous: from,
-				workload: noWorkload,
 				declared: s.declared,
 				name: `step_${i + 1}`
 			})

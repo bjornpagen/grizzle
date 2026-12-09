@@ -19,12 +19,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
-import {
-	derivedHolds,
-	noWorkload,
-	recordHolds,
-	writeSnapshot
-} from "#compiler/deploy/snapshot/build.ts"
+import { derivedHolds, recordHolds, writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { float8, int4, int8, Money, money, Numeric, numeric } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -166,7 +161,6 @@ export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDr
 								installation,
 								timestamp: draftedAt(ordinal),
 								previous,
-								workload: noWorkload,
 								declared: noDeclarations,
 								name: "literals"
 							}),

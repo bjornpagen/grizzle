@@ -15,7 +15,6 @@ import {
 	rowsTouched
 } from "#bench/harness/explain.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { readMeta, recordedStanding } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
@@ -131,7 +130,6 @@ const keyedDraft = (tree: DocTree) =>
 			installation: compile(keyedTreeOf(), asDrafted),
 			name: "keyed",
 			timestamp: draftedAt(1),
-			workload: noWorkload,
 			declared: {
 				writes: [],
 				renames: [],

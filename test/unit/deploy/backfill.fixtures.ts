@@ -27,7 +27,6 @@ import {
 } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { splitStatements, statementTokens } from "#compiler/deploy/render/markers.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { SlotsDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -112,7 +111,6 @@ const declaredMigrationOf = (
 			installation: first,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "first"
 		})
@@ -123,7 +121,6 @@ const declaredMigrationOf = (
 			installation: second,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(firstDraft.snapshot),
-			workload: noWorkload,
 			declared,
 			name: "second"
 		})
@@ -145,7 +142,6 @@ const successorOf = (m: Migration, to: DeploySubject, declared: Declarations): M
 				installation: second,
 				timestamp: draftedAt(3),
 				previous: fromSnapshot(m.secondDraft.snapshot),
-				workload: noWorkload,
 				declared,
 				name: "third"
 			})
@@ -1421,7 +1417,6 @@ const keyedTree = (() => {
 				installation,
 				name: "keyed",
 				timestamp: draftedAt(1),
-				workload: noWorkload,
 				declared: {
 					writes: [],
 					renames: [],
@@ -1829,7 +1824,6 @@ export const judgeClocked = (c: Clocked): void => {
 				installation: compile(signedBefore("user and email"), asDrafted),
 				timestamp: draftedAt(1),
 				previous: fromEmpty,
-				workload: noWorkload,
 				declared: noDeclarations,
 				name: "first"
 			})
@@ -1838,7 +1832,6 @@ export const judgeClocked = (c: Clocked): void => {
 			installation: compile(signedAfter(c.head), asDrafted),
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "second"
 		})

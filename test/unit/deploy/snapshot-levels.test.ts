@@ -31,7 +31,6 @@ import {
 	targetState,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -62,7 +61,6 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 						succeeded(
 							targetState({
 								installation,
-								workload: noWorkload,
 								checks: lawChecks(installation)
 							})
 						)
@@ -158,7 +156,7 @@ export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNot
 				const installation = installationOf(level)
 				const checks = lawChecks(installation)
 				const [state, built] = yield* callCounts(
-					Effect.sync(() => succeeded(targetState({ installation, workload: noWorkload, checks }))),
+					Effect.sync(() => succeeded(targetState({ installation, checks }))),
 					{
 						theories: {
 							file: "packages/engine/src/analysis/theory/theory.ts",

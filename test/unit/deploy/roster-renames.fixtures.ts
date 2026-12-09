@@ -3,7 +3,6 @@
 import { boolean, element, type Gen, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
@@ -157,7 +156,6 @@ const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declara
 			installation: compile(first, asDrafted),
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "installed"
 		})
@@ -168,7 +166,6 @@ const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declara
 			installation: compile(second, { ...asDrafted, codes: installedCodes(codes) }),
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(snapshot),
-			workload: noWorkload,
 			declared,
 			name: "renamed"
 		})

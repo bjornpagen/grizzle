@@ -6,12 +6,7 @@ import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration, type MigrationDraft } from "#compiler/deploy/render/generate.ts"
-import {
-	noWorkload,
-	rosterFates,
-	spellingsOf,
-	withAttnums
-} from "#compiler/deploy/snapshot/build.ts"
+import { rosterFates, spellingsOf, withAttnums } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
@@ -135,9 +130,7 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value)
 		)
 	)
-	return succeeded(
-		draftMigration({ previous, installation, workload: noWorkload, declared, abandoned: [] })
-	)
+	return succeeded(draftMigration({ previous, installation, declared, abandoned: [] }))
 }
 
 /** A program's state after a prefix of its applied commands: the model, and the draft that reached it. */

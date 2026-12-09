@@ -6,7 +6,6 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { alterationStatement, type Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
@@ -216,7 +215,6 @@ const statementsOf = (
 	const drafted = draftMigration({
 		previous,
 		installation,
-		workload: noWorkload,
 		declared,
 		abandoned: []
 	})

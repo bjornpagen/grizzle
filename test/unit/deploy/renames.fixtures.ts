@@ -12,12 +12,7 @@ import {
 	type Step
 } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import {
-	codebookOf,
-	noWorkload,
-	rosterFates,
-	spellingsOf
-} from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf, rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
@@ -614,7 +609,6 @@ export const draft = (
 	const drafted = draftMigration({
 		previous,
 		installation,
-		workload: noWorkload,
 		declared,
 		abandoned: []
 	})

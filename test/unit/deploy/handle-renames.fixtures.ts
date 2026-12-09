@@ -4,7 +4,6 @@ import { shuffled, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
 import { bit, closedId, int4, variant } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -183,7 +182,6 @@ const renamedOver = (r: HandleRenaming, derives: boolean) => {
 			installation: installed,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "installed"
 		})
@@ -218,7 +216,6 @@ export const renamedDraft = (
 			installation: renamed,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(snapshot),
-			workload: noWorkload,
 			declared,
 			name: "renamed"
 		})

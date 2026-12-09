@@ -19,7 +19,6 @@ import { Effect } from "effect"
 import { keptOf } from "#cli/generate.ts"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationOf, wholeCaseGen } from "#test/support/unit/deploy/whole-tables.fixtures.ts"
@@ -68,7 +67,6 @@ export const whatTheCliKeepsOfADraftHoldsItsFolderAndSnapshotAndNeitherItsPlanNo
 					draftMigration({
 						previous: emptySnapshot({ schemaName: "Whole", schema: "whole" }),
 						installation: installationOf(spec),
-						workload: noWorkload,
 						declared: noDeclarations,
 						abandoned: []
 					})

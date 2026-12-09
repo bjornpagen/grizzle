@@ -16,7 +16,6 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { InstalledIndex } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
@@ -249,7 +248,6 @@ const draftedReads = (
 			installation,
 			timestamp: draftedAt(2),
 			previous: from,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "step_2"
 		})

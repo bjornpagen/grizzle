@@ -20,7 +20,6 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -588,7 +587,6 @@ export const draftVersion = (
 				name: installName,
 				timestamp: draftedAt(at.step),
 				previous: at.previous,
-				workload: noWorkload,
 				declared: version.declarations
 			})
 		)

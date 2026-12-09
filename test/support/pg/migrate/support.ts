@@ -41,7 +41,6 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { MigrationFolder } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -750,7 +749,6 @@ export const drafted = (
 			installation,
 			name: `step_${i + 1}`,
 			timestamp: draftedAt(i + 1),
-			workload: noWorkload,
 			declared
 		})
 		if (!g.ok) {

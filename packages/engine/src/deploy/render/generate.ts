@@ -48,7 +48,6 @@ import {
 	derivedOf,
 	reportOf,
 	discontinuedRoster,
-	type DraftWorkload,
 	finishSnapshot,
 	rosterFates,
 	targetState,
@@ -76,10 +75,9 @@ export interface DraftInput {
 	 * first migration. */
 	readonly previous: PriorSnapshot
 	/** The current schema's installation, compiled with every extension it needs (derived relations, the workload's
-	 * access paths and statistics), as a fresh install would be. */
+	 * access paths and statistics), as a fresh install would be: its logins' programs' access, their access requests and
+	 * its live plan, which the snapshot records, are its own (deploy/snapshot/build.ts targetState). */
 	readonly installation: Installation
-	/** The current workloads: each login's programs' access and the access requests, none for a schema without one. */
-	readonly workload: DraftWorkload
 	/** The renames and drops this migration declares (`--rename`, `--drop`). */
 	readonly declared: Declarations
 	/** The schemas the migrations directory holds that the configuration no longer lists, which the CLI names for a
@@ -197,7 +195,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		const { installation } = input
 		/** The installation's checks, written once: their digests the snapshot records, their queries the diff drafts. */
 		const checks = lawChecks(installation)
-		const state = unwrap(targetState({ installation, workload: input.workload, checks }))
+		const state = unwrap(targetState({ installation, checks }))
 		const root = snapshotRoot(input.previous)
 		if (root.schema !== installation.names.schema) {
 			throw new Refusal(

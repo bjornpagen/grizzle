@@ -5,7 +5,6 @@ import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen
 import { Array as Arr, Effect, String as Str } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -337,7 +336,6 @@ export const runCase = (c: LiteralCase, note: (feature: LiteralFeature) => void)
 				installation,
 				name: "literals",
 				timestamp: draftedAt(1),
-				workload: noWorkload,
 				declared: noDeclarations
 			}),
 			"the case's schema drafts"

@@ -35,7 +35,6 @@ import { catchRefusal } from "#compiler/core/canonical.ts"
 import {
 	derivedOf,
 	finishSnapshot,
-	noWorkload,
 	targetState,
 	writeRuntimeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
@@ -91,7 +90,6 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 								succeeded(
 									targetState({
 										installation,
-										workload: noWorkload,
 										checks: lawChecks(installation)
 									})
 								)

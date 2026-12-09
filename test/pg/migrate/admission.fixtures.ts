@@ -9,7 +9,6 @@ import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { Expr, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
@@ -74,7 +73,6 @@ export const historyOf = (
 				installation,
 				timestamp: draftedAt(i + 1),
 				previous,
-				workload: noWorkload,
 				name: `step_${i + 1}`
 			})
 		)

@@ -5,7 +5,6 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Slot } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
@@ -72,7 +71,6 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 	const draft = draftMigration({
 		previous,
 		installation,
-		workload: noWorkload,
 		declared: noDeclarations,
 		abandoned: []
 	})

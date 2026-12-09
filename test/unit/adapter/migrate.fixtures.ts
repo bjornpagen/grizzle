@@ -34,7 +34,6 @@ import {
 import { generateMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { confirmMarker, placeholderMarker } from "#compiler/deploy/render/markers.ts"
 import type { InstallationNames } from "#compiler/deploy/render/variables.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { databaseLock } from "#compiler/sql/catalog.ts"
 import { placeholderToken, printStatement } from "#compiler/sql/print.ts"
@@ -162,7 +161,6 @@ const abandoning = succeeded(
 			extensions: [],
 			codes: firstCodes
 		}),
-		workload: noWorkload,
 		declared: noDeclarations,
 		abandoned: [{ schema: "Store", directory: "store" }],
 		naming: { kind: "named", name: parsedMigrationName("step_1") },

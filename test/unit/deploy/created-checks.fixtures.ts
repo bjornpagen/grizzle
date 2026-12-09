@@ -4,7 +4,6 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -198,7 +197,6 @@ export const secondDraft = (shape: Shape) =>
 						installation,
 						timestamp: draftedAt(2),
 						previous: from,
-						workload: noWorkload,
 						declared: noDeclarations,
 						name: "step_2"
 					})

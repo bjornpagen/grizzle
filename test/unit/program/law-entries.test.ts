@@ -39,7 +39,6 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
 	derivedOf,
 	finishSnapshot,
-	noWorkload,
 	targetState,
 	writeRuntimeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
@@ -399,7 +398,6 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								succeeded(
 									targetState({
 										installation: whole,
-										workload: noWorkload,
 										checks: lawChecks(whole)
 									})
 								)

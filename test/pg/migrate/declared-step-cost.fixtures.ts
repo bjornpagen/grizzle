@@ -6,7 +6,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { readMeta, recordedStanding } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
@@ -143,7 +142,6 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 					installation: compile(docTreeOf([besideNode]), asDrafted),
 					name: "declared",
 					timestamp: draftedAt(1),
-					workload: noWorkload,
 					declared: {
 						renames: [],
 						drops: [],

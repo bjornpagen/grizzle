@@ -19,7 +19,6 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import {
 	columnsOf,
 	first,
@@ -99,7 +98,6 @@ export const attnums = property.exhaust(finite(int(1, slack + past)), {
 						}),
 						timestamp: draftedAt(3),
 						previous: fromSnapshot(m.snapshot),
-						workload: noWorkload,
 						declared: noDeclarations,
 						name: "step_3"
 					})

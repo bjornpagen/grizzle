@@ -57,7 +57,6 @@ import {
 	statementDigest,
 	statementTokens
 } from "#compiler/deploy/render/markers.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { failed, succeeded, throwsDefect } from "#test/support/assert.ts"
 import { secondOfDigits } from "#test/support/calendar.ts"
@@ -303,7 +302,6 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 					generateMigration({
 						previous: first.snapshot,
 						installation: compile(labelSchema(l.after), asDrafted),
-						workload: noWorkload,
 						declared: noDeclarations,
 						naming: { kind: "derived" },
 						timestamp: draftedAt(2),

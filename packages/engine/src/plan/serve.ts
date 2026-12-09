@@ -18,7 +18,6 @@ export {
 export {
 	codebookOf,
 	derivedHolds,
-	noWorkload,
 	recordHolds,
 	rosterFates,
 	spellingsOf

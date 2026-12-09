@@ -6,7 +6,6 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, array, boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str, Struct } from "effect"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { type ExprDesc, guardedExpr } from "#compiler/ir/desc.ts"
@@ -525,7 +524,6 @@ const renamedOver = (
 			installation,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
-			workload: noWorkload,
 			declared,
 			name: "renamed"
 		})
@@ -605,7 +603,6 @@ const installedOver = (schema: SchemaDesc, bound: number): Installed => {
 			installation,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "installed"
 		})
@@ -631,7 +628,6 @@ export const respelledOver = (
 			installation,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "respelled"
 		})

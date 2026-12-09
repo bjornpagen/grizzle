@@ -24,7 +24,6 @@ import {
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { isNoTransaction, noTransactionMarker } from "#compiler/deploy/render/markers.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { commandsOf } from "#compiler/sql/print.ts"
@@ -427,7 +426,6 @@ const draftOf = (
 			installation,
 			timestamp: draftedAt(ordinal),
 			previous: from,
-			workload: noWorkload,
 			declared,
 			name: `step_${ordinal}`
 		})

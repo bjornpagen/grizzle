@@ -5,7 +5,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { CallCounter } from "@bjornpagen/testing/calls"
 import { Array as Arr, Effect } from "effect"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
@@ -62,7 +61,6 @@ const drafted = (installation: Installation, previous: PriorSnapshot) => {
 	const draft = draftMigration({
 		previous,
 		installation,
-		workload: noWorkload,
 		declared: { writes: [], renames: [], drops: [] },
 		abandoned: []
 	})

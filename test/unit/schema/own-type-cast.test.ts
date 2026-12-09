@@ -16,7 +16,6 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { Text, Type } from "#compiler/public/compute.ts"
 import { generated, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -67,7 +66,6 @@ const readingsOf = (target: Target, cast: boolean) => {
 			installation,
 			timestamp: draftedAt(1),
 			previous: fromEmpty,
-			workload: noWorkload,
 			declared: noDeclarations,
 			name: "casts"
 		})

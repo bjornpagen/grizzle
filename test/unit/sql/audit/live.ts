@@ -10,7 +10,6 @@ import {
 	type Declarations,
 	type Draft
 } from "#compiler/deploy/diff/plan.ts"
-import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -491,7 +490,6 @@ const draftedMigrations = (
 			generate({
 				previous,
 				installation: installationOf(desc, codes),
-				workload: noWorkload,
 				declared,
 				name: `step_${i + 1}`,
 				timestamp: `2026101200000${i}`
