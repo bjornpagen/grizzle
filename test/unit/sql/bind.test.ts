@@ -111,6 +111,9 @@ import {
 	type GroupColumn,
 	type GroupJoin,
 	groupJoins,
+	type VectorJoin,
+	vectorJoins,
+	vectorJoinStatement,
 	groupJoinStatement,
 	type Valued,
 	boundsBelowTen,
@@ -838,8 +841,9 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\tthis.#bindsKey(perRow.query)\n",
-					replacement: "\t\t\t\t\ttrue\n",
+					original:
+						"\t\t\t\t: joining.length > 0 && (this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
+					replacement: "\t\t\t\t: joining.length > 0\n",
 					why: "A derived table read per row wherever a conjunct joining it pushes in: S joined to T's groups by b at g.b = s.k reads the groups again at each row of S, every row of T at b each time, where they are derived once and joined by a hash (fuzz-c7b1's 13,333 parents times 4,444 rows)."
 				},
 				{
@@ -860,6 +864,55 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 			]
 		}
 	)
+
+/**
+ * A set join pairs its sides by a hash only at an equality a hash class serves (sql/bind.ts Binder `#hashes`,
+ * levelJoins' hash classes), and a derived table whose conjuncts joining it to an earlier item no hash class serves is
+ * read per row at them, LATERAL, since no set join could pair them: T's rows joined to T's groups by v, a vector,
+ * through pgvector's `=`, which a B-tree orders and no hash class serves, read the groups at each row's v, never derived
+ * once and hashed. Serving's kept token 8 (read6, Rel1x0's attachment at its vector field0) failed its advised
+ * HASH_JOIN over the vector class once S-ATTACH's whole arm (17471421) and the LATERAL rule (58614ef9) met: PostgreSQL
+ * kept no hash clause, its Nested Loop disabled.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aSetJoinHashesOnlyAnEqualityAHashClassServes = property.exhaust(
+	finite((source) => source.draw(element(vectorJoins))),
+	{
+		needs: {},
+		situations: ["groups", "scans"],
+		check: (_, c: Case<VectorJoin>) => (join) =>
+			Effect.sync(() => {
+				c.note(join)
+				const bound = bindSelect(vectorJoinStatement(join), new AdviceScope(), catalog)
+				assert.deepEqual(
+					topJoins(bound.statement, bound.plan),
+					join === "groups"
+						? { lateral: [true], where: false, hashed: false }
+						: { lateral: [], where: true, hashed: false },
+					`no hash pairs the vectors: the groups read per row of T at v, the CTE's scans joined by no hash\n${printStatement(bound.statement)}`
+				)
+			}),
+		oracle: { kind: "specification", name: "the binding rules" },
+		box: "T's rows joined to T's groups by its vector v, and two scans of a CTE of its vectors joined by them",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\t: joining.length > 0 && (this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
+				replacement: "\t\t\t\t: joining.length > 0 && this.#bindsKey(perRow.query)\n",
+				why: "A derived table no hash could join is derived once and joined as a set: T's groups by v are hashed at pgvector's `=`, which no hash class serves, a HASH_JOIN PostgreSQL fails (serving's kept token 8)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tconst hashClasses = levelClasses(innerClauses.filter(hashes), items)\n",
+				replacement: "\tconst hashClasses = levelClasses(innerClauses, items)\n",
+				why: "Every class a hash join's: two scans of T's vectors joined at pgvector's `=` are advised a HASH_JOIN no hash class serves."
+			}
+		]
+	}
+)
 
 /**
  * Every whole view an installation creates names its table, in its body, by the alias the binding's catalog reads it

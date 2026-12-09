@@ -45,6 +45,8 @@ import {
 	countStar,
 	cteRef,
 	cteRefAs,
+	definedCte,
+	definedRefAs,
 	derived,
 	distinctCore,
 	eq,
@@ -3434,6 +3436,87 @@ export const castWorldRead = (
 		catalog: {
 			...tablesOnly,
 			view: (key) => (key === nameKey({ schema: "app", name: "t_cast_world" }) ? view : undefined)
+		}
+	}
+}
+
+/**
+ * Where a join pairs two items at T's vector v through pgvector's `=`, which no hash class serves: T's rows joined to
+ * T's groups by v (`groups`), no key of T holding v; or two scans of a MATERIALIZED CTE of T's v (`scans`).
+ */
+export type VectorJoin = "groups" | "scans"
+
+/** Each join at a vector. */
+export const vectorJoins: Arr.NonEmptyReadonlyArray<VectorJoin> = ["groups", "scans"]
+
+/** pgvector's `=` of `left` and `right`. */
+const vectorEq = (left: Expr, right: Expr): Expr => ({
+	kind: "binary",
+	op: "=",
+	left,
+	right,
+	schema: "vector_ext"
+})
+
+/** The read of a join at a vector (VectorJoin). */
+export const vectorJoinStatement = (join: VectorJoin): Select => {
+	if (join === "groups") {
+		const groups: OperandSelect = operandSelect(
+			grouped(
+				core(
+					[target(col("t", "v")), targetAs(countStar(), "n")],
+					[table("app", "t", "t")],
+					undefined
+				),
+				[col("t", "v")]
+			)
+		)
+		return select(
+			keyedSet(
+				[target(col("g", "n"))],
+				[table("app", "t", "x"), derived(groups, "g", false)],
+				vectorEq(col("g", "v"), col("x", "v")),
+				"a read of T's rows joined to T's groups by v"
+			)
+		)
+	}
+	const vectors = definedCte(
+		"t_vectors",
+		["a", "v"],
+		operandSelect(
+			keyedSet(
+				[target(col("t", "a")), target(col("t", "v"))],
+				[table("app", "t", "t")],
+				undefined,
+				"T's vectors by its key"
+			)
+		)
+	)
+	return {
+		...select(
+			keyedSet(
+				[target(col("l", "a")), target(col("r", "a"))],
+				[definedRefAs(vectors, "l"), definedRefAs(vectors, "r")],
+				vectorEq(col("l", "v"), col("r", "v")),
+				"two scans of T's vectors joined by v"
+			)
+		),
+		with: {
+			recursive: false,
+			ctes: [
+				{
+					name: "t_vectors",
+					materialized: "MATERIALIZED",
+					query: operandSelect(
+						keyedSet(
+							[target(col("t", "a")), target(col("t", "v"))],
+							[table("app", "t", "t")],
+							undefined,
+							"T's vectors by its key"
+						)
+					)
+				}
+			]
 		}
 	}
 }

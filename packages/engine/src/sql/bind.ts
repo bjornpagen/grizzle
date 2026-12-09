@@ -202,6 +202,7 @@ import {
 	type RowExpression,
 	rowCondition,
 	rowFunction,
+	unhashedType,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
@@ -3580,7 +3581,8 @@ interface JoinUnit {
 const levelJoins = (
 	bound: NonEmptyReadonlyArray<BoundEntry>,
 	where: Expr | undefined,
-	antis: ReadonlyArray<AntiJoin>
+	antis: ReadonlyArray<AntiJoin>,
+	hashes: (equality: Expr) => boolean
 ): JoinMember<AccessIndexRequest> => {
 	const aliases = bound.map((b) => writtenOf(b.source))
 	const placeOf = new Map(
@@ -3617,6 +3619,12 @@ const levelJoins = (
 		...bound.flatMap((b) => (b.step.join === "left" ? ownConditions(b) : []))
 	]
 	const classes = levelClasses(innerClauses, items)
+	/**
+	 * The classes a hash join is keyed by: those of the level's equalities a hash class serves (`hashes`), as
+	 * PostgreSQL hashes a join clause only at an operator of a hash family (pathkeys.c, hashjoinable clauses); a
+	 * class of pgvector's `=`, which a B-tree orders and no hash class serves, links its entries and hashes none.
+	 */
+	const hashClasses = levelClasses(innerClauses.filter(hashes), items)
 	/** Each entry's lateral reads: the entries before it it reads in its source. */
 	const reads: ReadonlyArray<ReadonlySet<number>> = bound.map((b, at) => {
 		const read = placesOf(namedBy((t) => t.source(b.source)).keys())
@@ -3731,8 +3739,8 @@ const levelJoins = (
 		return {
 			member,
 			join: keysJoin(
-				classes,
-				entry?.step.join === "left" ? ownConditions(entry) : [],
+				hashClasses,
+				entry?.step.join === "left" ? ownConditions(entry).filter(hashes) : [],
 				aliasesAt(unit.places),
 				aliasesAt(before)
 			)
@@ -3771,7 +3779,9 @@ const levelJoins = (
 			...spine.joined,
 			...after.map((a): JoinedMember<AccessIndexRequest> => ({
 				member: { kind: "item", item: a.item },
-				join: outerJoinKeys(classes, a.on, new Set([a.item.alias]), items) ? "hash" : "nestedLoop"
+				join: outerJoinKeys(hashClasses, a.on.filter(hashes), new Set([a.item.alias]), items)
+					? "hash"
+					: "nestedLoop"
 			}))
 		]
 		return {
@@ -6554,6 +6564,24 @@ class Binder {
 	}
 
 	/**
+	 * Whether a hash class serves the comparison of `c`, an `=` a hash join may then pair its sides by (`levelJoins`,
+	 * `derivedEntry`): an extension's operator, the only one an equality names a schema of (ir/compare.ts
+	 * operatorSchemaOf), is pgvector's vector `=`, which a B-tree orders and no hash class serves; a builtin's serves its
+	 * sides' type where some hash class does (requests.ts unhashedType), each typed as written, and a type the binding
+	 * does not hold, a side under a name its level minted, is judged hashed as every key is. Any other conjunct keys no
+	 * hash join and holds as it stands.
+	 */
+	readonly #hashes = (c: Expr): boolean => {
+		if (c.kind !== "binary" || c.op !== "=") {
+			return true
+		}
+		const type = this.#uncast.typing.typedAt(c.left) ?? this.#uncast.typing.typedAt(c.right)
+		return (
+			c.schema === undefined && (type === undefined || !unhashedType(type, this.#catalog.namedBase))
+		)
+	}
+
+	/**
 	 * A level's plan, where the scope names it: its join problem over its bound entries (`levelJoins`), under `where`,
 	 * the conditions its WHERE states beside its bound reads', then the items of the anti joins PostgreSQL makes of its
 	 * NOT EXISTS conjuncts (`#anti`).
@@ -6576,7 +6604,7 @@ class Binder {
 		this.#levels.push({
 			kind: "joins",
 			name,
-			problem: levelJoins(bound, where, antis),
+			problem: levelJoins(bound, where, antis, this.#hashes),
 			appended: bound.flatMap((b) => b.appended)
 		})
 	}
@@ -7951,8 +7979,10 @@ class Binder {
 	 * its reader's level (`pulledUnion`), else as a level its alias names, fenced where PostgreSQL would pull it up. The
 	 * table is LATERAL, read per row before it, where the lowering wrote it so or where the conjuncts that also read
 	 * earlier items of its level, pushed in, bind a whole unique key of a stored read of its query (`#bindsKey`), read at
-	 * that key as a probe is, and then every conjunct reading earlier items is pushed in too: the table's decision, made once over every conjunct before
-	 * any moves, so no conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
+	 * that key as a probe is, or where a hash class serves none of them (`#hashes`), which no set join could pair, so
+	 * its one read per row is at them, never its whole rows read again for each; and then every conjunct reading
+	 * earlier items is pushed in too: the table's decision, made once over every conjunct before any moves, so no
+	 * conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
 	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
 	 * level's, a set join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived
 	 * again for each row before it, a CTE's scan or a fold over every row read once.
@@ -7991,11 +8021,11 @@ class Binder {
 			return { query, pushed }
 		}
 		const perRow = pushing(earlier)
+		const joining = perRow.pushed.filter((c) => [...qualifiersOf(c)].some(earlier))
 		const lateral =
 			source.lateral !== false
 				? source.lateral
-				: perRow.pushed.some((c) => [...qualifiersOf(c)].some(earlier)) &&
-					this.#bindsKey(perRow.query)
+				: joining.length > 0 && (this.#bindsKey(perRow.query) || !joining.some(this.#hashes))
 		const { query, pushed } = lateral === false ? pushing(() => false) : perRow
 		for (const c of pushed) {
 			pool.splice(pool.indexOf(c), 1)
