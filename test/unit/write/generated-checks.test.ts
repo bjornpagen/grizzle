@@ -5,7 +5,7 @@
  * reading, which evaluates a generated field over the row, never the stated fields alone.
  *
  * The box: Item's generated target of its stated kind, read off a closed relation, contained in the allowed targets, and Slot's generated copy of
- * its stated span, a range over a domain from 0; an insert of up to two rows that hold the CHECK, then one that breaks it.
+ * its stated window, a range over a domain from 0; an insert of up to two rows that hold the CHECK, then one that breaks it.
  * The CHECK PostgreSQL reports is the one over the generated field.
  *
  * The oracle, the specification: the refusal's witness is the key of the first row that breaks the CHECK, and it names

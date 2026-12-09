@@ -63,9 +63,9 @@ const minuteKey = Symbol("GeneratedMinute")
 /** A minute from 0: a range over it whose start is below 0 breaks its endpoint CHECK. */
 const Minute = domain(minuteKey, "GeneratedMinute", int4, (n) => Logic.ge(n, 0))
 
-/** Slot's generated copy `copy` of its stated span, a range over Minute, which its endpoint CHECK judges. */
-const Slot = relation.generated("Slot", { id: Id, span: range(Minute) }, ["id"], (r) => ({
-	copy: generated(range(Minute), r.span)
+/** Slot's generated copy `copy` of its stated window, a range over Minute, which its endpoint CHECK judges. */
+const Slot = relation.generated("Slot", { id: Id, window: range(Minute) }, ["id"], (r) => ({
+	copy: generated(range(Minute), r.window)
 }))
 
 const endpointSchema = schema("GeneratedEndpoint", [Slot], [])
@@ -124,7 +124,7 @@ const changeOf = (c: CheckCase) => {
 					Slot,
 					Arr.map(c.rows, (r, i) => ({
 						id: uuidOf(i + 1),
-						span: r === "holds" ? { start: 1, end: 3 } : { start: -5, end: 3 }
+						window: r === "holds" ? { start: 1, end: 3 } : { start: -5, end: 3 }
 					}))
 				)
 			}
