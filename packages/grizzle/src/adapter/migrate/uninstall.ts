@@ -175,6 +175,17 @@ const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): Readonly
 	)
 }
 
+/**
+ * The roles among `names`, cluster roles by name, that are `targets`' installation's under the session's role space (see
+ * the header), each once, in code point order: database.ts's reading of which of the roles no database depends on are
+ * a dropped database's installations'.
+ */
+export const installationRolesAmong = (
+	session: MigrationSession,
+	targets: ReadonlyArray<MigrationTarget>,
+	names: ReadonlyArray<string>
+): ReadonlyArray<string> => Arr.map(rolesHeld(namespaceOf(session, targets), names), (r) => r.role)
+
 /** A catalog statement as uninstall sends it, printed: every role in it named as pg_roles read it. */
 const sent = (statement: UninstallStatement): BatchStatement =>
 	oneShotStatement(emitCatalog(statement), [])

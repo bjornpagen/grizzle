@@ -172,6 +172,19 @@ const deployment: gDeploy.Deployment = { ...config, migrations: `${import.meta.d
 export const deploy = gDeploy.migrate(deployment, Option.none())
 ```
 
+The deployment's database itself, its connection's `database`, is the migration identity's to make and drop, from
+another database of the cluster it connects to (`maintenance`, `postgres` on most), with CREATEDB:
+`gDeploy.ensureDatabase(deployment, maintenance)` makes it from `template0` under the builtin provider's `C.UTF-8` in
+UTF-8, the one locale every installation assumes, where none of that name stands (`made`), takes one standing under
+that locale as it is (`stood`), and refuses one under another (`DatabaseUnfit`, stage `database`);
+`gDeploy.copyDatabase(deployment, { maintenance, template })` makes it as a byte copy of `template`, which PostgreSQL
+refuses while another session is connected to the template, so a test suite installs once and copies per file; and
+`gDeploy.dropDatabase(deployment, maintenance)` drops it `WITH (FORCE)`, every session on it ended, after the replication
+slots made in it, then, in one transaction, every role of the installations its migrations directory commits that no
+database or shared object depends on any longer. A copy's roles are its template's, so dropping either leaves them
+while the other stands, and the last drop takes them; a refused role drop (stage `orphans`) leaves the database dropped
+and the roles standing, and dropping again drops them. No name is ever spliced: each is a quoted identifier.
+
 `--name` is lowercase ASCII letters and digits in words joined by `_` or `-`, at most 240 characters, so that the folder `<timestamp>_<name>` fits
 one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after its change. The timestamp is the
 committed chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the

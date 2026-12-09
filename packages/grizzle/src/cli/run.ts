@@ -107,6 +107,10 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "ProofsUnrecorded":
 		case "NamespaceUnread":
 		case "UninstallRefused":
+		case "DatabaseUnread":
+		case "DatabaseUnfit":
+		case "DatabaseRefused":
+		case "OrphansRefused":
 			return []
 	}
 }
@@ -132,6 +136,8 @@ const outcomeLine = (command: ConnectingCommand, outcome: MigrateOutcome): strin
 			return command === "migrate"
 				? "Every folder applied and the catalog is the snapshot's; its proofs were not recorded."
 				: "Nothing was applied; the catalog is the snapshot's, and its proofs were not recorded."
+		case "databaseDropped":
+			return "The database is dropped; its installations' roles stand until the database is dropped again."
 	}
 }
 

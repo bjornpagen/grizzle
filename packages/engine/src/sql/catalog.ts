@@ -66,6 +66,7 @@ export const catalogRelations = [
 	"pg_roles",
 	"pg_sequence",
 	"pg_settings",
+	"pg_shdepend",
 	"pg_statistic_ext",
 	"pg_stats",
 	"pg_stats_ext",
@@ -393,6 +394,26 @@ export type UninstallStatement =
 	| { readonly kind: "dropRoles"; readonly roles: NonEmptyReadonlyArray<string> }
 
 /**
+ * Where a database a deployment makes starts from: `empty`, PostgreSQL's template0, under the one locale grizzle
+ * assumes, the builtin provider's C.UTF-8 in UTF-8, so its text orders and compares as every installation's reads and
+ * keys assume; or `copy`, a byte copy of `template`, another database of the cluster, whatever it holds (its
+ * installations' schemas, ledgers and rows), its locale its own.
+ */
+export type DatabaseSource =
+	| { readonly kind: "empty" }
+	| { readonly kind: "copy"; readonly template: string }
+
+/**
+ * A statement of a database's lifecycle (adapter/migrate/database.ts), each sent alone on a session of another
+ * database of the cluster, its own implicit transaction, as PostgreSQL runs neither in a transaction block: CREATE
+ * DATABASE `name` from `from` (DatabaseSource); DROP DATABASE `name` WITH (FORCE), which ends every session connected
+ * to it first. Each name is printed as a quoted identifier, never spliced.
+ */
+export type DatabaseStatement =
+	| { readonly kind: "createDatabase"; readonly name: string; readonly from: DatabaseSource }
+	| { readonly kind: "dropDatabase"; readonly name: string }
+
+/**
  * LISTEN <channel>: a session's subscription to a notification channel, the installation's live fan-out channel
  * (live/notify.ts), named by its live source's publication.
  */
@@ -568,6 +589,7 @@ export type CatalogStatement =
 	| SetClosedSearchPath
 	| DoBlock
 	| UninstallStatement
+	| DatabaseStatement
 	| SignInStatement
 	| Listen
 

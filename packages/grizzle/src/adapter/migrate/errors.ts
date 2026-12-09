@@ -67,6 +67,10 @@ import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/m
  * - `grizzle roles` and `grizzle uninstall`: `uninstall`, the installation's roles or schemas could not be read, or
  *   the transaction that drops them was refused and rolled back whole, as PostgreSQL refuses DROP ROLE while anything of
  *   another database depends on a role (2BP01, its DETAIL naming the database). Nothing was dropped.
+ * - A deployment's database (adapter/migrate/database.ts): `database`, the cluster's databases or roles unread, a
+ *   database standing under another locale than grizzle assumes, or a CREATE DATABASE, a slot's drop or a DROP DATABASE
+ *   refused, which made or dropped nothing; `orphans`, the database dropped and the drop of its installations' roles
+ *   nothing depends on refused and rolled back, so they stand until the database is dropped again.
  * - Before any folder runs, after the survey: `credentials`, a login's sign-in the configuration's `signIn` could not
  *   give, or a server whose pg_stat_statements would record it (adapter/migrate/sign-in.ts). Nothing was written.
  * - After every folder applied: `signIn`, the logins' sign-in refused and rolled back, so every login signs in as it did
@@ -108,13 +112,21 @@ export type MigrateStage =
 	| "unchecked"
 	| "proofs"
 	| "uninstall"
+	| "database"
+	| "orphans"
 
 /**
  * What ran before a stage stopped the command, as the report's outcome line says it: nothing at all, the files before
  * the failed one (a rerun resumes), every folder with a catalog that differs, every folder with no verdict, or every
  * folder with the catalog the snapshot's (`applied`, its proofs unrecorded).
  */
-export type MigrateOutcome = "nothingRan" | "resumes" | "drifted" | "noVerdict" | "applied"
+export type MigrateOutcome =
+	| "nothingRan"
+	| "resumes"
+	| "drifted"
+	| "noVerdict"
+	| "applied"
+	| "databaseDropped"
 
 /** The outcome of each stage. */
 const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
@@ -141,7 +153,9 @@ const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
 	drift: "drifted",
 	unchecked: "noVerdict",
 	proofs: "applied",
-	uninstall: "nothingRan"
+	uninstall: "nothingRan",
+	database: "nothingRan",
+	orphans: "databaseDropped"
 }
 
 /**
@@ -180,6 +194,9 @@ export type MigrateFix =
 	| "unchecked"
 	| "proofs"
 	| "uninstall"
+	| "database"
+	| "unfit"
+	| "orphans"
 
 /** A statement apart's answer that is no row its query reads: the server's refusal, or a row the catalog cannot give. */
 type RowFailure = ServerError | CatalogRowRefused
@@ -511,6 +528,73 @@ export class UninstallRefused extends Data.TaggedError("UninstallRefused")<{
 }> {
 	override get message(): string {
 		return `the uninstall was refused and rolled back, nothing dropped (the sessions it ended stay ended): ${failureText(this.failure)}`
+	}
+}
+
+/**
+ * The cluster's catalog of databases or roles could not be read on the maintenance database's session, while a
+ * deployment's database was made, copied or dropped (adapter/migrate/database.ts). Nothing was made or dropped.
+ */
+export class DatabaseUnread extends Data.TaggedError("DatabaseUnread")<{
+	readonly database: string
+	readonly failure: ReadFailure
+}> {
+	override get message(): string {
+		return `the cluster's databases or roles could not be read for database ${this.database}: ${failureText(this.failure)}`
+	}
+}
+
+/** A database's locale: its provider's code in pg_database, its locale, none for libc, and its encoding. */
+export interface DatabaseLocale {
+	readonly provider: string
+	readonly locale: string
+	readonly encoding: string
+}
+
+/**
+ * The deployment's database stands under `found`, another locale than `assumed`, the builtin provider's C.UTF-8 in
+ * UTF-8, by which every installation's text orders and compares; ensureDatabase takes no such database.
+ */
+export class DatabaseUnfit extends Data.TaggedError("DatabaseUnfit")<{
+	readonly database: string
+	readonly found: DatabaseLocale
+	readonly assumed: DatabaseLocale
+}> {
+	override get message(): string {
+		const f = this.found
+		return `database ${this.database} stands under locale provider ${f.provider}, locale ${f.locale === "" ? "(none)" : f.locale}, encoding ${f.encoding}; grizzle assumes the builtin provider's ${this.assumed.locale} in ${this.assumed.encoding}`
+	}
+}
+
+/**
+ * The server refused a statement of a deployment's database's lifecycle, each alone: its CREATE DATABASE from template0
+ * (`create`) or as a copy of a template (`copy`), the drop of the replication slots made in it (`dropSlots`), or its
+ * DROP DATABASE (`drop`): a database of that name standing (42P04), a template another session is connected to
+ * (55006), a role without CREATEDB (42501), a slot a leader streams from (55006). The statement made or dropped
+ * nothing; slots an earlier `dropSlots` dropped stay dropped.
+ */
+export class DatabaseRefused extends Data.TaggedError("DatabaseRefused")<{
+	readonly database: string
+	readonly step: "create" | "copy" | "dropSlots" | "drop"
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `the ${this.step} of database ${this.database} was refused: ${failureText(this.failure)}`
+	}
+}
+
+/**
+ * The deployment's database is dropped, and the transaction that drops `roles`, its installations' roles no database
+ * or shared object depends on any longer, was refused and rolled back: they stand, and dropping the database again
+ * drops them.
+ */
+export class OrphansRefused extends Data.TaggedError("OrphansRefused")<{
+	readonly database: string
+	readonly roles: Arr.NonEmptyReadonlyArray<string>
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `database ${this.database} is dropped; the drop of its installations' roles ${Arr.join(this.roles, ", ")} was refused and rolled back: ${failureText(this.failure)}`
 	}
 }
 
@@ -1313,6 +1397,10 @@ export type MigrateReason =
 	| ProofsUnrecorded
 	| NamespaceUnread
 	| UninstallRefused
+	| DatabaseUnread
+	| DatabaseUnfit
+	| DatabaseRefused
+	| OrphansRefused
 
 /** The stage each reason stops at. */
 const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
@@ -1358,7 +1446,11 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	DriftUnchecked: "unchecked",
 	ProofsUnrecorded: "proofs",
 	NamespaceUnread: "uninstall",
-	UninstallRefused: "uninstall"
+	UninstallRefused: "uninstall",
+	DatabaseUnread: "database",
+	DatabaseUnfit: "database",
+	DatabaseRefused: "database",
+	OrphansRefused: "orphans"
 }
 
 /**
@@ -1425,6 +1517,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "LedgerUnread":
 		case "NamespaceUnread":
 		case "SignInUnread":
+		case "DatabaseUnread":
 			return failureFix(reason.failure, "read")
 		case "StatementFailed":
 		case "GuardedTableUnbracketed":
@@ -1458,6 +1551,12 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "proofs")
 		case "UninstallRefused":
 			return failureFix(reason.failure, "uninstall")
+		case "DatabaseUnfit":
+			return "unfit"
+		case "DatabaseRefused":
+			return failureFix(reason.failure, "database")
+		case "OrphansRefused":
+			return failureFix(reason.failure, "orphans")
 	}
 }
 
@@ -1496,6 +1595,10 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "RoleUnread":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "DatabaseUnread":
+			case "DatabaseRefused":
+			case "OrphansRefused":
+			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInTracked":
 			case "SignInUnread":
@@ -1594,6 +1697,10 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "ProofsUnrecorded":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "DatabaseUnread":
+			case "DatabaseRefused":
+			case "OrphansRefused":
+			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInTracked":
 			case "SignInUnplanned":
@@ -1628,6 +1735,9 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "ProofsUnrecorded":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "DatabaseUnread":
+			case "DatabaseRefused":
+			case "OrphansRefused":
 			case "DecoderUnreplicated":
 			case "SignInUnread":
 			case "SignInFailed":
@@ -1660,6 +1770,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "SignInRefused":
 			case "SignInTracked":
 			case "SignInUnplanned":
+			case "DatabaseUnfit":
 				return noServerReport
 		}
 	}

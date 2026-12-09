@@ -230,7 +230,13 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 	proofs:
 		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs",
 	uninstall:
-		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again"
+		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again",
+	database:
+		"nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again",
+	unfit:
+		"the database stands under another locale than the builtin provider's C.UTF-8 in UTF-8, which every installation assumes: drop it, or deploy to another database, which ensureDatabase makes under that locale",
+	orphans:
+		"the database is dropped and its installations' roles stand: fix what the server's refusal names, then drop the database again, which drops the roles nothing depends on"
 }
 
 /**

@@ -1,5 +1,12 @@
 import { Array as Arr, Effect, type FileSystem, Option, Path, Result } from "effect"
 import { applyMigrations, checkDriftOf, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import {
+	type DroppedDatabase,
+	databaseCopied,
+	databaseDropped,
+	databaseEnsured,
+	type EnsuredDatabase
+} from "#adapter/migrate/database.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
@@ -195,6 +202,54 @@ export const uninstall = Effect.fn("uninstall")(function* (
 ): Effect.fn.Return<UninstallReport, DeploymentError, FileSystem.FileSystem | Path.Path> {
 	const { connection, installations } = yield* opened(deployment, "uninstall", schema)
 	return yield* uninstallTargets({ connection, targets: Arr.map(installations, targetOf) })
+})
+
+/**
+ * The deployment's database, its connection's `database`, made where it does not stand, from template0 under the
+ * builtin provider's C.UTF-8 in UTF-8, which every installation assumes, and taken as it is where it stands under that
+ * locale (DatabaseUnfit where under another), on a session of `maintenance`, another database of the cluster
+ * (adapter/migrate/database.ts). The migration identity needs CREATEDB. It reads no migrations directory.
+ */
+export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
+	deployment: Deployment,
+	maintenance: string
+): Effect.fn.Return<EnsuredDatabase, DeploymentError, FileSystem.FileSystem | Path.Path> {
+	const connection = yield* migrationConnection(deployment)
+	return yield* databaseEnsured({ connection, maintenance })
+})
+
+/**
+ * The deployment's database made as a byte copy of `template`, another database of the cluster, whatever it holds (an
+ * installed template a test copies per file), on a session of `maintenance`: refused where one of that name stands, or
+ * while another session is connected to the template (adapter/migrate/database.ts). The copy's installations share the
+ * template's roles, which stand until the last database that depends on them is dropped (dropDatabase).
+ */
+export const copyDatabase = Effect.fn("copyDatabase")(function* (
+	deployment: Deployment,
+	copy: { readonly maintenance: string; readonly template: string }
+): Effect.fn.Return<void, DeploymentError, FileSystem.FileSystem | Path.Path> {
+	const connection = yield* migrationConnection(deployment)
+	return yield* databaseCopied({ connection, ...copy })
+})
+
+/**
+ * The deployment's database dropped WITH (FORCE), every session connected to it ended, after the replication slots made
+ * in it; then every role of the installations its migrations directory commits, abandoned ones among them, that no
+ * database or shared object depends on any longer, in one transaction, on a session of `maintenance`
+ * (adapter/migrate/database.ts): a copy's drop leaves the roles its template still holds, the last drop takes them, and
+ * a rerun drops what a refused one left.
+ */
+export const dropDatabase = Effect.fn("dropDatabase")(function* (
+	deployment: Deployment,
+	maintenance: string
+): Effect.fn.Return<DroppedDatabase, DeploymentError, FileSystem.FileSystem | Path.Path> {
+	const connection = yield* migrationConnection(deployment)
+	const installations = yield* committedInstallations(deployment.migrations)
+	return yield* databaseDropped({
+		connection,
+		maintenance,
+		targets: Arr.map(installations, targetOf)
+	})
 })
 
 /**

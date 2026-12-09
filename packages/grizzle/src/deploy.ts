@@ -9,15 +9,26 @@
  * commands load and no more: no schema, no compiler.
  */
 export {
+	copyDatabase,
 	type Deployment,
 	type DeploymentError,
 	type DriftReport,
 	drift,
+	dropDatabase,
+	ensureDatabase,
 	migrate,
 	roles,
 	uninstall
 } from "#cli/migrate.ts"
+export type { DroppedDatabase, EnsuredDatabase } from "#adapter/migrate/database.ts"
 export type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
-export { MigrateError } from "#adapter/migrate/errors.ts"
+export {
+	type DatabaseLocale,
+	DatabaseRefused,
+	DatabaseUnfit,
+	DatabaseUnread,
+	MigrateError,
+	OrphansRefused
+} from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
 export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"

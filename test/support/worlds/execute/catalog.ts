@@ -207,6 +207,10 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "ProofsUnrecorded":
 		case "NamespaceUnread":
 		case "UninstallRefused":
+		case "DatabaseUnread":
+		case "DatabaseUnfit":
+		case "DatabaseRefused":
+		case "OrphansRefused":
 			return Option.none()
 	}
 }

@@ -122,6 +122,7 @@ import {
 	type CatalogFrom,
 	type CatalogSelect,
 	type CatalogStatement,
+	type DatabaseSource,
 	type DoBlock,
 	type DoStatement,
 	databaseLock,
@@ -3384,6 +3385,16 @@ const writeDo = (out: Lines, block: DoBlock): void => {
 	quotedLines(out, "DO", body)
 }
 
+/** What CREATE DATABASE makes a database from (sql/catalog.ts DatabaseSource): its TEMPLATE, and template0's locale. */
+const databaseSourceText = (from: DatabaseSource): string => {
+	switch (from.kind) {
+		case "empty":
+			return `TEMPLATE "template0" ENCODING 'UTF8' LOCALE_PROVIDER builtin LOCALE 'C.UTF-8'`
+		case "copy":
+			return `TEMPLATE ${quoteIdent(from.template)}`
+	}
+}
+
 /** A statement of the catalog language (sql/catalog.ts), written into `out`: a read on one line, a DO block nested. */
 const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void => {
 	switch (statement.kind) {
@@ -3405,6 +3416,12 @@ const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void =>
 			return out.line(`DROP OWNED BY ${statement.roles.map(quoteIdent).join(", ")}`)
 		case "dropRoles":
 			return out.line(`DROP ROLE ${statement.roles.map(quoteIdent).join(", ")}`)
+		case "createDatabase":
+			return out.line(
+				`CREATE DATABASE ${quoteIdent(statement.name)} ${databaseSourceText(statement.from)}`
+			)
+		case "dropDatabase":
+			return out.line(`DROP DATABASE ${quoteIdent(statement.name)} WITH (FORCE)`)
 		case "createSignInCarrier":
 			return out.line(
 				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ON COMMIT DROP`
