@@ -279,7 +279,7 @@ export const updateWithCopies = (
  * them (see the header): the copy hops but `drawn`'s it fires (`firedHops`), from its rows as it leaves them
  * (`ownerLeft`), each copy write after the reads it reads (`copyWrites`); none where it fires none.
  */
-export const ownerCopies = (
+const ownerCopies = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,

@@ -8,8 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
-import { changesThrough } from "#compiler/ir/copies.ts"
-import { fieldColumnKey, fieldNames, type LawField } from "#compiler/ir/law.ts"
+import { fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
@@ -46,7 +45,7 @@ import {
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
-import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
+import { type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
 	inputGuarantees,
@@ -204,13 +203,10 @@ interface UpsertSpec extends PutSpec {
 }
 
 /** The shared head of every put statement: the input CTE r1 reading the member as facts of the relation, cast into its
- * column types, and the same-key check r4 when the input is not proved unique on the key.
- *
- * The least key that occurs twice, so the witness never depends on the plan. */
+ * column types. */
 const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string) => {
 	const { relation, input } = spec
 	const payload = spec.inPlace.payload
-	const guarantees = inputGuarantees(input)
 	const all = keyFirst(relation)
 	/** The written fields its input carries: a put's facts state the caller's fields, and an enumerated put
 	 * of an owner carries its counts and ends beside them (input.ts RelationInput family), at their starts or as its
@@ -232,14 +228,8 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	const r1 = supply.relation(internal("input"))
 	const r2 = supply.relation(internal("put"))
 	const r3 = supply.relation(internal(`target ${relation.name}`))
-	const r4 = keyUniqueBy(guarantees.keyUnique)
-		? undefined
-		: supply.relation(internal("same-key check"))
 	const inputs = fieldColumns(written, () => supply.column(internal("input column")))
 	const carriedInputs = fieldColumns(carried, (f) => inputs.of(f))
-	const keys = fieldColumns(r4 === undefined ? [] : pk, () =>
-		supply.column(internal("same-key column"))
-	)
 	const read = readInput(
 		w,
 		input,
@@ -261,9 +251,6 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 				})
 			]
 		: [cte(r1, namedBody(read.select, namesOrUnit(inputs.columns)))]
-	if (r4 !== undefined) {
-		ctes.push(sameKeyCte(r4, r1, pk, keys, inCol))
-	}
 	const column = (f: LawField) => w.names.column(relation.name, f.name)
 	/** A requested fact's value at any field (insert/statement.ts requestedValue). */
 	const requested = requestedValue(w, relation, written, inCol)
@@ -276,8 +263,6 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 		r1,
 		r2,
 		r3,
-		r4,
-		keys,
 		inputs,
 		inCol,
 		requested,
@@ -286,16 +271,40 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	}
 }
 
-/** The second arm of a statement's verdict rows with a same-key check: the input's facts at the key r4 holds, in each
- * of the verdict heading's groups of fact columns, then the marker true. Every column is an input value, so none is
+/** The same-key check of an UPDATE ... FROM's input: the CTE `r4` of the least primary key two of its facts share, each
+ * key field in its column of `keys`, so the witness never depends on the plan; none where the input is proved unique on
+ * the key. An upsert's input is a relation parameter, normalized by the host (input.ts inputGuarantees), so it has none,
+ * and only the update states one. */
+interface SameKeyCheck {
+	readonly r4: string
+	readonly keys: FieldColumns<string>
+}
+
+const sameKeyCheck = (
+	input: WriteInput,
+	supply: NameSupply,
+	head: ReturnType<typeof putHead>
+): SameKeyCheck | undefined => {
+	if (keyUniqueBy(inputGuarantees(input).keyUnique)) {
+		return undefined
+	}
+	const r4 = supply.relation(internal("same-key check"))
+	const keys = fieldColumns(head.pk, () => supply.column(internal("same-key column")))
+	head.ctes.push(sameKeyCte(r4, head.r1, head.pk, keys, head.inCol))
+	return { r4, keys }
+}
+
+/** The second arm of a statement's verdict rows with a same-key check `check`: the input's facts at the key it holds, in
+ * each of the verdict heading's groups of fact columns, then the marker true. Every column is an input value, so none is
  * manufactured. */
 const sameKeyArm = (
 	w: WriteContext,
 	head: ReturnType<typeof putHead>,
-	r4: string,
+	check: SameKeyCheck,
 	groups: ReadonlyArray<FieldColumns<string>>
 ): SetCore => {
-	const r4Col = (f: LawField) => col(r4, head.keys.of(f))
+	const { r4 } = check
+	const r4Col = (f: LawField) => col(r4, check.keys.of(f))
 	const facts = groups.flatMap((group) => group.pairs.map((p) => target(head.requested(p.field))))
 	return provedCore(
 		"keyed",
@@ -461,27 +470,6 @@ export const buildUpsert = <T extends StatementText>(
 			returning: returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column))
 		}
 		ctes.push(cte(r2, insert))
-		/** The stored rows its DO UPDATE changes, as it leaves them, whose copies its stored members hold: each payload
-		 * field at the input's value (write/family/copies.ts). The rows it inserts have no members yet. */
-		const payloadAt = new Map(payload.map((f) => [fieldColumnKey(f), f] as const))
-		ownerCopies(
-			w,
-			supply,
-			ctes,
-			relation,
-			changesThrough(relation, (c) => c.kind === "field" && payloadAt.has(fieldColumnKey(c.field))),
-			[],
-			(t) => ({
-				at: (key) => {
-					const f = payloadAt.get(key)
-					return f === undefined ? undefined : inCol(f)
-				},
-				reach: () => ({
-					from: [cteRef(r1)],
-					where: putReach(w, supply, head, t, probe === undefined ? [] : [probe.gate()])
-				})
-			})
-		)
 		const columns = factHeading(all)
 		const result: PutResult = {
 			kind: "upsert",
@@ -552,7 +540,9 @@ export const buildUpdateFrom = <T extends StatementText>(
 	const at = `put update ${relation.name}`
 	return buildPut(w, (supply) => {
 		const head = putHead(w, spec, supply, at)
-		const { all, pk, payload, r1, r2, r3, r4, inCol, ctes, column } = head
+		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
+		const check = sameKeyCheck(spec.input, supply, head)
+		const r4 = check?.r4
 		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
 		const old = fieldColumns(all, () => supply.column(internal("old column")))
 		const c9 = r4 === undefined ? undefined : supply.column(internal("same-key marker"))
@@ -602,7 +592,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 				removed: { columns: old, conditions: [] }
 			}
 		} as const
-		if (c9 === undefined || r4 === undefined) {
+		if (c9 === undefined || check === undefined) {
 			return {
 				ast: {
 					...returnedRows("keyed", text(r2), [cteRef(r2)], undefined),
@@ -623,7 +613,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 				[cteRef(r2)],
 				undefined
 			),
-			sameKeyArm(w, head, r4, [fresh, old])
+			sameKeyArm(w, head, check, [fresh, old])
 		])
 		const ast = guardedPut(
 			w,
