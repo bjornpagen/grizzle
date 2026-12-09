@@ -30,10 +30,10 @@ import {
 	drawnGen,
 	type EnvironmentFeature,
 	environmentGen,
+	injectedConfig,
 	type LayerFeature,
 	nameText,
 	payloadValue,
-	Plain,
 	processValues,
 	ruleOf,
 	settingOf,
@@ -72,23 +72,7 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					if (d.config.transport.kind === "webSocket") {
 						k.note("valid built over a WebSocket")
 					}
-					/** The config with the fault injected at its place, the rest of the config as drawn. */
-					const injected: DbConfigShape<typeof Plain> =
-						f.place === "top"
-							? Object.assign({ ...d.config }, f.override)
-							: f.place === "transport"
-								? Object.assign(
-										{ ...d.config },
-										{
-											transport: Object.assign({ ...d.config.transport }, f.override)
-										}
-									)
-								: Object.assign(
-										{ ...d.config },
-										{
-											pool: Object.assign({ ...d.config.pool }, f.override)
-										}
-									)
+					const injected = injectedConfig(d, f)
 					const exit = yield* built(DbLayer.make(injected))
 					assert.ok(Exit.isFailure(exit), `the fault at ${names} builds a layer`)
 					const error = Cause.squash(exit.cause)
@@ -131,22 +115,30 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
 				original:
-					'\t\t\tif (keys.includes("password")) {\n\t\t\t\treturn Result.fail(faultAt(where, "password", { kind: "socketPassword" }))\n\t\t\t}\n',
-				replacement: "",
-				why: "A password beside a Unix socket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account."
+					'\tpassword.kind !== "absent"\n\t\t? Result.fail(faultAt(where, "password", rule))\n',
+				replacement: '\tfalse\n\t\t? Result.fail(faultAt(where, "password", rule))\n',
+				why: "A password beside a Unix socket or a WebSocket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account or the far end admits the caller."
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
 				original:
-					'\t\t\tif (keys.includes("password")) {\n\t\t\t\treturn Result.fail(faultAt(where, "password", { kind: "webSocketCredential" }))\n\t\t\t}\n',
-				replacement: "",
-				why: "A password beside a WebSocket is admitted, so a JavaScript caller's password sits unused where the far end admits the caller."
+					'\treturn Predicate.isFunction(given) ? { kind: "given", password: given } : { kind: "invalid" }',
+				replacement: '\treturn { kind: "given", password: given }',
+				why: "A password that is no function of the role, a constant Redacted or Effect among them, is admitted, so the credential stage calls what cannot be called, and a connection grizzle signs in as another role would sign in with one role's credential (R29)."
 			},
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original: "\tPredicate.isFunction(given) ? Option.some(given) : Option.none()",
-				replacement: "\tOption.some(given)",
-				why: "A password that is no function of the role, a constant Redacted or Effect among them, is admitted, so the credential stage calls what cannot be called, and a connection grizzle signs in as another role would sign in with one role's credential (R29)."
+				original: "\tif (!own.includes(key)) {",
+				replacement: "\tif (!(key in block)) {",
+				why: "A credential the block only inherits, from its prototype, is read as its own, so a block with no password of its own signs in with one it never stated."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original:
+					'\t\tcase "invalid":\n\t\t\treturn Result.fail(faultAt(where, "bearer", { kind: "password" }))',
+				replacement:
+					'\t\tcase "invalid":\n\t\t\treturn Result.fail(faultAt(where, "password", { kind: "password" }))',
+				why: "A bearer token that is no function, given alone, is refused as a missing password, naming a setting the block never gave."
 			}
 		]
 	})

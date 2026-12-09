@@ -59,7 +59,8 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  * host that is a path, which node-postgres would read as a Unix socket's, over which PostgreSQL offers no TLS; a socket
  * directory that is no absolute path or holds a NUL; a port outside 1 to 65535 or no integer; a pool bound outside its
  * range, or no integer; an unknown key at the top, in the transport or in the pool, the settings the connection no
- * longer has among them, and every setting of the other transport's kind; a password beside a Unix socket, or a credential beside a WebSocket; a transport
+ * longer has among them, and every setting of the other transport's kind; a password beside a Unix socket, or a credential beside a WebSocket; a bearer token alone that is no function, refused at
+ * the bearer token; a credential the block only inherits, which is none of its own; a transport
  * no verify-full connection can use; a login no served(...) built; a verify that is no function; no verify for a login
  * one of whose roles reads a context), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
  * faulty setting by its path (SettingFault), the rule an unknown key, a host that is a path, a socket directory and a
@@ -133,7 +134,7 @@ const Item = relation("Item", { id: Id, owner: Id }, ["id"])
 
 const Shelf = schema("Shelf", [Item], [])
 
-export const Plain = login(Shelf, "plain", [role(Shelf, "shelver", { Item })])
+const Plain = login(Shelf, "plain", [role(Shelf, "shelver", { Item })])
 
 const Session = context("Session", { sub: Id })
 
@@ -295,7 +296,9 @@ type Setting =
 /**
  * What a run reaches: its valid config built, over any transport, and its fault refused at the setting it breaks, or
  * as an unknown key, a setting of another transport's among them; a host that is a path refused at the host; a
- * password beside a Unix socket refused at the password; a password or bearer token beside a WebSocket refused at it.
+ * password beside a Unix socket refused at the password; a password or bearer token beside a WebSocket refused at it;
+ * a bearer token alone that is no function refused at the bearer token; and a credential the block only inherits,
+ * none of its own, refused as no password.
  */
 export type LayerFeature =
 	| "valid built"
@@ -307,14 +310,20 @@ export type LayerFeature =
 	| "refused a host that is a path"
 	| "refused a password beside a Unix socket"
 	| "refused a credential beside a WebSocket"
+	| "refused a bearer token alone that is no function"
+	| "refused a credential the block only inherits"
 
 /** What a refusal must name: a setting of DbConfig, or an unknown key, quoted. */
 type Named =
 	| { readonly kind: "setting"; readonly setting: Setting }
 	| { readonly kind: "unknown"; readonly key: string }
 
-/** Where a fault overrides settings: at the top, in the transport, or in the pool. */
-type Place = "top" | "transport" | "pool"
+/**
+ * Where a fault overrides settings: at the top, in the transport, or in the pool; or in place of the block's credential,
+ * its own password and bearer token left out and the fault's settings its own (`credential`) or only its prototype's
+ * (`inherited`), which a block's read never takes for its own.
+ */
+type Place = "top" | "transport" | "pool" | "credential" | "inherited"
 
 /** One fault: the settings it overrides at its place, what the refusal must name, and what its refusal reaches. */
 interface Fault {
@@ -348,6 +357,41 @@ const unknownKey = (key: string): Named => ({ kind: "unknown", key })
 export const nameText = (names: Named): string =>
 	names.kind === "setting" ? `DbConfig.${names.setting}` : Formatter.format(names.key)
 
+/**
+ * A drawn config with `f` injected at its place (Place), the rest of the config as drawn: its settings at the top, its
+ * transport's or its pool's overridden, or its own credential left out and the fault's settings given as its own or as
+ * its prototype's.
+ */
+export const injectedConfig = (d: Drawn, f: Fault): DbConfigShape<typeof Plain> => {
+	switch (f.place) {
+		case "top":
+			return Object.assign({ ...d.config }, f.override)
+		case "transport":
+			return Object.assign(
+				{ ...d.config },
+				{
+					transport: Object.assign({ ...d.config.transport }, f.override)
+				}
+			)
+		case "pool":
+			return Object.assign(
+				{ ...d.config },
+				{ pool: Object.assign({ ...d.config.pool }, f.override) }
+			)
+		case "credential":
+		case "inherited": {
+			const uncredentialed = { ...d.config }
+			Reflect.deleteProperty(uncredentialed, "password")
+			Reflect.deleteProperty(uncredentialed, "bearer")
+			if (f.place === "credential") {
+				return Object.assign(uncredentialed, f.override)
+			}
+			Reflect.setPrototypeOf(uncredentialed, f.override)
+			return uncredentialed
+		}
+	}
+}
+
 /** The setting a fault's refusal must name, its path from the DbConfig: a setting's, or an unknown key's at its place. */
 export const settingOf = (f: Fault): ReadonlyArray<string> =>
 	f.names.kind === "setting"
@@ -373,7 +417,10 @@ export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 						? Option.some("webSocketUrl")
 						: f.reaches === "refused a credential beside a WebSocket"
 							? Option.some("webSocketCredential")
-							: Option.none()
+							: f.reaches === "refused a bearer token alone that is no function" ||
+								  f.reaches === "refused a credential the block only inherits"
+								? Option.some("password")
+								: Option.none()
 
 /** A setting of the other transport's kind, beside this one's: no setting of it, refused as an unknown key. */
 const otherKindSetting = (key: string, value: unknown): Fault => ({
@@ -440,6 +487,24 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 					map(element<unknown>(["token", 1, null, Redacted.make("token")]), (bearer) =>
 						fault(setting("bearer"), "top", { bearer })
 					)
+				],
+				[
+					"refused a bearer token alone that is no function",
+					map(element<unknown>(["token", 1, null, Redacted.make("token")]), (bearer) => ({
+						place: "credential",
+						override: { bearer },
+						names: setting("bearer"),
+						reaches: "refused a bearer token alone that is no function"
+					}))
+				],
+				[
+					"refused a credential the block only inherits",
+					map(element(["password", "bearer"] as const), (key) => ({
+						place: "inherited",
+						override: { [key]: () => Effect.succeed(Redacted.make("inherited")) },
+						names: setting("password"),
+						reaches: "refused a credential the block only inherits"
+					}))
 				],
 				[
 					"refused a setting of the other transport",
@@ -756,7 +821,13 @@ export const configSpace = aimed(configCaseGen, {
 	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
 	"refused a host that is a path": configAt("refused a host that is a path"),
 	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket"),
-	"refused a credential beside a WebSocket": configAt("refused a credential beside a WebSocket")
+	"refused a credential beside a WebSocket": configAt("refused a credential beside a WebSocket"),
+	"refused a bearer token alone that is no function": configAt(
+		"refused a bearer token alone that is no function"
+	),
+	"refused a credential the block only inherits": configAt(
+		"refused a credential the block only inherits"
+	)
 })
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
