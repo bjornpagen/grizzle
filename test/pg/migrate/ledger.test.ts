@@ -116,9 +116,8 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),\n\t\trecordOf(\n\t\t\t"head",\n\t\t\toneShotStatement(\n\t\t\t\tstatements.recordHead.text,\n\t\t\t\theadParams(folder, filesBefore(folder, file) + 1)\n\t\t\t)\n\t\t)\n',
-			replacement:
-				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file)))\n',
+				'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\trecordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))\n',
+			replacement: '\t\trecordOf("file", fileRecord(statements, folder, file))\n',
 			why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
 		}
 	]
@@ -149,13 +148,14 @@ export const aFolderIsCompleteOnceItsLastFileIsRecordedWhicheverOrdinalsItsFiles
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "headParams(folder, filesBefore(folder, file) + 1)",
-				replacement: "headParams(folder, file.ordinal)",
+				original: "headRecord(statements, folder, filesBefore(folder, file) + 1)",
+				replacement: "headRecord(statements, folder, file.ordinal)",
 				why: "The head counts a file's ordinal as the files the ledger records of its folder: a folder whose ordinals skip one, recorded whole, stays unfinished in the head, so the guard refuses every Db after it, the ledger reading it complete."
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: "\tcomplete: eq(param(3, types.integer), param(4, types.integer))\n",
+				original:
+					'\tcomplete: eq(\n\t\tparam(headParam("recorded"), types.integer),\n\t\tparam(headParam("files"), types.integer)\n\t)\n',
 				replacement: "\tcomplete: lit.bool(true)\n",
 				why: "The head's folder complete at every file's transaction: a folder stopped past its first file reads complete in the head, so the guard admits a Db mid-migration, the ledger holding it partial."
 			}

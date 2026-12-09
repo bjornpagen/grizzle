@@ -5,6 +5,7 @@
  * modules a runtime never loads.
  */
 export {
+	type BoundSql,
 	type CompleteFolder,
 	type LedgerFileRow,
 	type LedgerFolderRow,

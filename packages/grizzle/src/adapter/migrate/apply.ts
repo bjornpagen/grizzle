@@ -74,18 +74,18 @@ import { ownSettingsQuery } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
-	adviceParams,
-	fileParams,
+	adviceSet,
+	fileRecord,
 	filesBefore,
-	folderParams,
-	headParams,
+	folderRecord,
+	headRecord,
 	installedLedger,
 	type LedgerRead,
 	ledgerExistsRead,
 	ledgerPresence,
 	ledgerRowsRead,
 	ledgerStateOf,
-	redraftParams,
+	redraftRecord,
 	statementsFor
 } from "#adapter/migrate/ledger.ts"
 import {
@@ -973,7 +973,7 @@ const runFile = (
 	 * it may drop or add to.
 	 */
 	const levels = folder.meta.laws.schemas
-	const advise = (advice: string) => oneShotStatement(statements.advise.text, adviceParams(advice))
+	const advise = (advice: string) => adviceSet(statements, advice)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
 		stopped(
 			new StatementFailed({
@@ -1008,17 +1008,9 @@ const runFile = (
 	/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet. */
 	const record = (held: FolderLedger): ReadonlyArray<FileStatement> => [
 		...redraft,
-		...(held === "open"
-			? []
-			: [recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder)))]),
-		recordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),
-		recordOf(
-			"head",
-			oneShotStatement(
-				statements.recordHead.text,
-				headParams(folder, filesBefore(folder, file) + 1)
-			)
-		)
+		...(held === "open" ? [] : [recordOf("folder", folderRecord(statements, folder))]),
+		recordOf("file", fileRecord(statements, folder, file)),
+		recordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))
 	]
 	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
 	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError => {
@@ -1313,8 +1305,8 @@ const recordFolderRow = (
 	return Effect.mapError(
 		session.transaction([
 			...fence,
-			recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder))),
-			recordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, recorded)))
+			recordOf("folder", folderRecord(statements, folder)),
+			recordOf("head", headRecord(statements, folder, recorded))
 		]),
 		(failure: BatchFailure | InputTooLarge) => {
 			switch (failure._tag) {
@@ -1356,12 +1348,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		/** A redraft's re-record, which the transaction of the first file it runs carries, and no other. */
 		let redraft: ReadonlyArray<FileStatement> =
 			r.kind === "redraft"
-				? [
-						recordOf(
-							"redraft",
-							oneShotStatement(statements.redraftFolder.text, redraftParams(r.folder, r.record))
-						)
-					]
+				? [recordOf("redraft", redraftRecord(statements, r.folder, r.record))]
 				: []
 		for (const f of runFiles(r)) {
 			yield* runFile(session, plan.schema, statements, r.folder, f, held, broken, redraft)
@@ -1602,11 +1589,10 @@ const recordProofs = (
 			Arr.map(
 				[
 					oneShotStatement(proofs.clear.text, []),
-					oneShotStatement(proofs.record.text, [
-						textArrayParam(Arr.map(held.rows, (r) => r.object)),
-						textArrayParam(Arr.map(held.rows, (r) => r.ddl)),
-						textArrayParam(Arr.map(held.rows, (r) => r.description))
-					])
+					oneShotStatement(
+						proofs.record.text,
+						Arr.map(proofs.record.bind(held.rows), textArrayParam)
+					)
 				],
 				(statement): StagedStatement => ({ stage: proofsStage, statement })
 			)

@@ -28,6 +28,7 @@ import {
 } from "#compiler/plan/migrate.ts"
 import type { Redraft } from "#compiler/plan/migration.ts"
 import type {
+	BoundSql,
 	LedgerFileRow,
 	LedgerFolderRow,
 	LedgerState,
@@ -183,24 +184,37 @@ export const ledgerStateOf = (schema: string, read: LedgerRead): LedgerState => 
 	}
 }
 
-/** The folder row, if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json. */
-export const folderParams = (folder: ParsedFolder): ReadonlyArray<ParamText> => [
-	textParam(folder.name),
-	textParam(metaSource(folder.meta)),
-	textParam(metaTarget(folder.meta)),
-	countParam(folder.files.length),
-	textParam(folder.metaDigest)
-]
+/** `statement` sent alone, bound to its parameters' values by name (deploy/ledger/ledger.ts BoundSql). */
+const bound = <P extends string>(
+	statement: BoundSql<P>,
+	values: { readonly [K in P]: ParamText }
+): BatchStatement => oneShotStatement(statement.text, statement.bind(values))
+
+/** The folder's row, if absent (LedgerStatements `recordFolder`): its name, its fingerprints and file count as its
+ * meta.json records them, and the digest of its meta.json. */
+export const folderRecord = (statements: LedgerStatements, folder: ParsedFolder): BatchStatement =>
+	bound(statements.recordFolder, {
+		folder: textParam(folder.name),
+		source: textParam(metaSource(folder.meta)),
+		target: textParam(metaTarget(folder.meta)),
+		files: countParam(folder.files.length),
+		meta: textParam(folder.metaDigest)
+	})
 
 /**
- * A folder's row re-recorded under its redraft `record` (decide.ts Redraft): $1 folder, $2 the redraft's target, $3
- * the digest of its meta.json.
+ * A folder's row re-recorded under its redraft `record` (decide.ts Redraft, LedgerStatements `redraftFolder`): the
+ * redraft's target and the digest of its meta.json.
  */
-export const redraftParams = (folder: ParsedFolder, record: Redraft): ReadonlyArray<ParamText> => [
-	textParam(folder.name),
-	textParam(record.target),
-	textParam(record.meta)
-]
+export const redraftRecord = (
+	statements: LedgerStatements,
+	folder: ParsedFolder,
+	record: Redraft
+): BatchStatement =>
+	bound(statements.redraftFolder, {
+		folder: textParam(folder.name),
+		target: textParam(record.target),
+		meta: textParam(record.meta)
+	})
 
 /**
  * How many of `folder`'s files the ledger records before the runner runs `file`: the files before it in their order
@@ -211,25 +225,36 @@ export const filesBefore = (folder: ParsedFolder, file: ParsedFile): number =>
 	Arr.filter(folder.files, (f) => f.ordinal < file.ordinal).length
 
 /**
- * The ledger's head as a transaction recording a row of `folder` leaves it (LedgerStatements `recordHead`): $1 folder,
- * $2 its target, $3 `recorded`, how many of its files the ledger records once the transaction commits, and $4 how many
- * it holds, so its folder is complete exactly when the ledger records every file of it, the rule the ledger's state
- * reads it by (ledgerState).
+ * The ledger's head as a transaction recording a row of `folder` leaves it (LedgerStatements `recordHead`): the folder,
+ * its target, `recorded`, how many of its files the ledger records once the transaction commits, and how many it
+ * holds, so its folder is complete exactly when the ledger records every file of it, the rule the ledger's state reads
+ * it by (ledgerState).
  */
-export const headParams = (folder: ParsedFolder, recorded: number): ReadonlyArray<ParamText> => [
-	textParam(folder.name),
-	textParam(metaTarget(folder.meta)),
-	countParam(recorded),
-	countParam(folder.files.length)
-]
+export const headRecord = (
+	statements: LedgerStatements,
+	folder: ParsedFolder,
+	recorded: number
+): BatchStatement =>
+	bound(statements.recordHead, {
+		folder: textParam(folder.name),
+		target: textParam(metaTarget(folder.meta)),
+		recorded: countParam(recorded),
+		files: countParam(folder.files.length)
+	})
 
-/** A file's transaction's advice set (LedgerStatements `advise`): $1 the advice its statements next run under. */
-export const adviceParams = (advice: string): ReadonlyArray<ParamText> => [textParam(advice)]
+/** A file's transaction's advice set (LedgerStatements `advise`): the advice its statements next run under. */
+export const adviceSet = (statements: LedgerStatements, advice: string): BatchStatement =>
+	bound(statements.advise, { advice: textParam(advice) })
 
-/** A file's row: $1 folder, $2 ordinal, $3 file, $4 digest of the applied text. */
-export const fileParams = (folder: ParsedFolder, file: ParsedFile): ReadonlyArray<ParamText> => [
-	textParam(folder.name),
-	countParam(file.ordinal),
-	textParam(file.name),
-	textParam(file.digest)
-]
+/** A file's row (LedgerStatements `recordFile`): its folder, its ordinal and name, and the digest of the applied text. */
+export const fileRecord = (
+	statements: LedgerStatements,
+	folder: ParsedFolder,
+	file: ParsedFile
+): BatchStatement =>
+	bound(statements.recordFile, {
+		folder: textParam(folder.name),
+		ordinal: countParam(file.ordinal),
+		file: textParam(file.name),
+		digest: textParam(file.digest)
+	})

@@ -10,6 +10,12 @@ import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
+import {
+	enterParameters,
+	type ParameterName,
+	parameters,
+	type StatementParameters
+} from "#compiler/core/parameters.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import type { Installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
@@ -100,6 +106,25 @@ const ledgerPrivilegesIdent = (schema: string): string => {
 
 /** The bytes a digest's text parameter $n spells (sql/build.ts digestOfHex). */
 const digestParam = (n: number): Expr => digestOfHex(param(n, types.text))
+
+/**
+ * A statement's text with its parameters' binder (core/parameters.ts StatementParameters `bind`): the values a caller
+ * sends it, $1 to $n, from a record of them by name.
+ */
+export interface BoundSql<P extends string> extends EmittedSql {
+	readonly bind: <V>(values: { readonly [K in P]: V }) => ReadonlyArray<V>
+}
+
+/**
+ * A statement's text whose parameters are arrays read in lockstep, one row per element, with their binder
+ * (StatementParameters `bindRows`): the arrays a caller sends it, $1 to $n, each the values of its parameter of the
+ * rows, in their order, so no two arrays it is sent differ in length.
+ */
+export interface RowsBoundSql<P extends string> extends EmittedSql {
+	readonly bind: <V>(
+		rows: ReadonlyArray<{ readonly [K in P]: V }>
+	) => ReadonlyArray<ReadonlyArray<V>>
+}
 
 /**
  * The kind of a column of grizzle's bookkeeping tables: a text, in the ledger's collation; a folder's or a file's name,
@@ -198,11 +223,12 @@ const readColumns = <C extends string>(
 		targetAs(columnKinds[columns.kinds[c]].read(col(alias, c)), `c${i + 1}`)
 	)
 
-/** The row a write of `columns` inserts, $1 to $n in table order, each column's parameter (KindOfColumn `param`). */
+/** The row a write of `columns` inserts, each column's parameter (KindOfColumn `param`) numbered by the write's `p`. */
 const parameterRow = <C extends string>(
-	columns: BookkeepingColumns<C>
+	columns: BookkeepingColumns<C>,
+	p: StatementParameters<C>
 ): NonEmptyReadonlyArray<Expr> =>
-	mapNonEmpty(columns.order, (c, i) => columnKinds[columns.kinds[c]].param(i + 1))
+	mapNonEmpty(columns.order, (c) => columnKinds[columns.kinds[c]].param(p.number(c)))
 
 /** The ledger's folders' columns (ledgerTable): the rows statement's `folders` columns c1 to c5. */
 const ledgerFolderColumns = {
@@ -221,6 +247,9 @@ const proofColumns = {
 	order: ["object", "ddl", "description"],
 	kinds: { object: "text", ddl: "digest", description: "digest" }
 } as const satisfies BookkeepingColumns<string>
+
+/** The parameters of the proofs' write (ProofStatements `record`), their columns in table order, each an array. */
+const proofParameters = parameters(proofColumns.order)
 
 /** The ledger's file name domain of `schema` (fileNameDomainDdl), in the schema of the installation's types. */
 const fileNameDomainName = (schema: string): ObjectName =>
@@ -613,11 +642,12 @@ const emitted = (statement: SqlStatement): EmittedSql => {
 	return unwrap(emit(statement, emptyNameMap, costChosen))
 }
 
-/** The INSERT of one row of `columns` into `into`, $1 to $n in table order (parameterRow), `onConflict` its handling of
- * a key it repeats. */
+/** The INSERT of one row of `columns` into `into`, its parameters `p` (parameterRow), `onConflict` its handling of a
+ * key it repeats. */
 const insertRow = <C extends string>(
 	into: ObjectName,
 	columns: BookkeepingColumns<C>,
+	p: StatementParameters<C>,
 	onConflict: Insert["onConflict"]
 ): Insert => ({
 	kind: "insert",
@@ -625,7 +655,7 @@ const insertRow = <C extends string>(
 	table: into,
 	alias: undefined,
 	columns: [...columns.order],
-	source: { kind: "values", rows: [parameterRow(columns)] },
+	source: { kind: "values", rows: [parameterRow(columns, p)] },
 	onConflict,
 	returning: []
 })
@@ -639,29 +669,52 @@ export interface RunnerStatements<S> {
 	/** The lock a migration's transaction takes after its advice, before any statement of its file: the ledger's ACCESS
 	 * EXCLUSIVE. */
 	readonly exclusive: S
-	/** INSERT the folder's row if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json
-	 * (ledgerFolderColumns). */
+	/** INSERT the folder's row if absent, its parameters its columns (folderParameters): folder, source, target, files,
+	 * and meta, the digest of its meta.json. */
 	readonly recordFolder: S
-	/** INSERT a file's row: $1 folder, $2 ordinal, $3 file, $4 digest of the file (ledgerFileColumns). */
+	/** INSERT a file's row, its parameters its columns (fileParameters): folder, ordinal, file, and digest, the digest of
+	 * the file. */
 	readonly recordFile: S
 	/**
 	 * UPDATE the row of a folder resumed under a redraft (deploy/ledger/decide.ts Redraft), in the transaction of the
-	 * file it resumes at: the folder $1 takes the redraft's target $2 and the digest $3 of the redraft's meta.json.
+	 * file it resumes at: the folder takes the redraft's target and meta, the digest of the redraft's meta.json
+	 * (redraftParameters).
 	 */
 	readonly redraftFolder: S
 	/**
-	 * The ledger's head as the transaction that records a row of the folder $1 leaves it (headTable), its one row
-	 * inserted or replaced: the folder $1, its target $2, complete where $3, how many of the folder's files the ledger
-	 * records once the transaction commits, is $4, the folder's file count: none, of the folder's row alone, or the
-	 * files before the one it records and that one, since the runner records a folder's files in their order. Every
-	 * transaction that records a row of the ledger runs it last.
+	 * The ledger's head as the transaction that records a row of the folder leaves it (headTable), its one row inserted
+	 * or replaced: the folder, its target, complete where `recorded`, how many of the folder's files the ledger records
+	 * once the transaction commits, is `files`, the folder's file count: none, of the folder's row alone, or the files
+	 * before the one it records and that one, since the runner records a folder's files in their order
+	 * (headParameters). Every transaction that records a row of the ledger runs it last.
 	 */
 	readonly recordHead: S
 }
 
+/** The parameters of a folder's row's write (LedgerStatements `recordFolder`), its columns in table order. */
+const folderParameters = parameters(ledgerFolderColumns.order)
+
+/** The parameters of a file's row's write (LedgerStatements `recordFile`), its columns in table order. */
+const fileParameters = parameters(ledgerFileColumns.order)
+
+/** The parameters of a redraft's re-record of its folder (LedgerStatements `redraftFolder`), each a column of the
+ * folder's row: the folder, the redraft's target, and the digest of its meta.json. */
+const redraftParameters = parameters(["folder", "target", "meta"])
+
+/** The parameters of the ledger's head's write (LedgerStatements `recordHead`): the folder, its target, how many of its
+ * files the ledger records once the transaction commits, and how many it holds. */
+const headParameters = parameters(["folder", "target", "recorded", "files"])
+
+/** The parameter of a file's transaction's advice (LedgerStatements `advise`). */
+const adviceParameters = parameters(["advice"])
+
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger: the runner's
- * (RunnerStatements), and the rest. */
+ * (RunnerStatements), each a write with its parameters' binder (BoundSql), and the rest. */
 export interface LedgerStatements extends RunnerStatements<EmittedSql> {
+	readonly recordFolder: BoundSql<ParameterName<typeof folderParameters>>
+	readonly recordFile: BoundSql<ParameterName<typeof fileParameters>>
+	readonly redraftFolder: BoundSql<ParameterName<typeof redraftParameters>>
+	readonly recordHead: BoundSql<ParameterName<typeof headParameters>>
 	/** Every folder's row as its columns in ledgerFolderColumns order, each as its text, by folder. */
 	readonly folders: EmittedSql
 	/** Every file's row as its columns in ledgerFileColumns order, each as its text, by folder and ordinal. */
@@ -669,24 +722,22 @@ export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	/** The fence a Db transaction and admission take first (see `snapshotGuardDdl`): the ledger's ACCESS SHARE lock, NOWAIT. */
 	readonly fence: EmittedSql
 	/**
-	 * A migration file's transaction's first statement: the plan advice $1 its folder's meta.json records of the file
+	 * A migration file's transaction's first statement: the plan advice its folder's meta.json records of the file
 	 * (deploy/render/folder.ts statedAdvice), its data steps' plans joined, local to the transaction, so each statement of
 	 * the file is planned under it, as a Db transaction's prologue sets its own (`enter`).
 	 */
-	readonly advise: EmittedSql
-	/** Admission's check: the guard of $1, the snapshot's fingerprint. */
-	readonly guard: EmittedSql
+	readonly advise: BoundSql<ParameterName<typeof adviceParameters>>
 	/**
 	 * A login session's seal, once, before its first transaction (physical/ddl/session.ts): one row, the session's secret,
 	 * which every Db transaction on it enters its claims with.
 	 */
 	readonly seal: EmittedSql
 	/**
-	 * A Db transaction's prologue statement, the first that takes its snapshot: the guard of $1, the Db's snapshot
-	 * fingerprint, the entry of the claims document $3 under the session's secret $2, then the role $4 and the plan advice
-	 * $5 of everything the transaction sends, each local to the transaction.
+	 * A Db transaction's prologue statement, the first that takes its snapshot: the guard of the Db's snapshot
+	 * fingerprint, the entry of the claims document under the session's secret, then the role and the plan advice of
+	 * everything the transaction sends, each local to the transaction (core/parameters.ts enterParameters).
 	 */
-	readonly enter: EmittedSql
+	readonly enter: BoundSql<ParameterName<typeof enterParameters>>
 }
 
 const ledgerLock = (
@@ -700,9 +751,12 @@ const ledgerLock = (
 	wait
 })
 
-/** The row of the folder $1 re-recorded under a redraft (LedgerStatements.redraftFolder). */
+/** The row of the folder re-recorded under a redraft (LedgerStatements.redraftFolder), each parameter its column's of
+ * the folder's row (KindOfColumn `param`), numbered by redraftParameters. */
 const redraftUpdate = (schema: string): Update => {
 	const ledger = ledgerTableName
+	const value = (c: ParameterName<typeof redraftParameters>): Expr =>
+		columnKinds[ledgerFolderColumns.kinds[c]].param(redraftParameters.number(c))
 	return {
 		kind: "update",
 		with: undefined,
@@ -710,22 +764,28 @@ const redraftUpdate = (schema: string): Update => {
 		alias: ledger,
 		/** The ledger's folders generate no column (ledgerTable). */
 		set: assignments(ungenerated, ledger, [
-			{ column: "target", value: digestParam(2) },
-			{ column: "meta", value: digestParam(3) }
+			{ column: "target", value: value("target") },
+			{ column: "meta", value: value("meta") }
 		]),
 		from: [],
-		where: eq(col(ledger, "folder"), param(1, types.text)),
+		where: eq(col(ledger, "folder"), value("folder")),
 		returning: [],
 		region: { kind: "rows", of: "the ledger's row of the folder $1" }
 	}
 }
 
-/** Each column of the ledger's head as the transaction recording a row of the folder $1 writes it (recordHead). */
+/** The parameter `name` of the ledger's head's write (headParameters). */
+const headParam = headParameters.number
+
+/** Each column of the ledger's head as the transaction recording a row of the folder writes it (recordHead). */
 const headValues: { readonly [C in LedgerHeadColumn]: Expr } = {
 	head: lit.bool(true),
-	folder: param(1, types.text),
-	target: digestParam(2),
-	complete: eq(param(3, types.integer), param(4, types.integer))
+	folder: param(headParam("folder"), types.text),
+	target: digestParam(headParam("target")),
+	complete: eq(
+		param(headParam("recorded"), types.integer),
+		param(headParam("files"), types.integer)
+	)
 }
 
 /** The ledger's head's one row inserted or replaced (LedgerStatements.recordHead), every column past its key
@@ -762,12 +822,12 @@ const recordHead = (schema: string): Insert => {
  * file's rows, a redraft's re-record of its folder, and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
-	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, {
+	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, folderParameters, {
 		kind: "columns",
 		columns: ["folder"],
 		action: { kind: "doNothing" }
 	}),
-	recordFile: insertRow(filesName(schema), ledgerFileColumns, undefined),
+	recordFile: insertRow(filesName(schema), ledgerFileColumns, fileParameters, undefined),
 	redraftFolder: redraftUpdate(schema),
 	recordHead: recordHead(schema)
 })
@@ -781,13 +841,25 @@ export const runnerStatements = (
 	return { exclusive, rows: Object.values(rows) }
 }
 
-/** The runner's statements emitted (RunnerStatements), each like every other text. */
-const runnerEmitted = (r: RunnerStatements<SqlStatement>): RunnerStatements<EmittedSql> => ({
+/** `statement` emitted, with the binder of its parameters `p` (BoundSql). */
+const bound = <P extends string>(
+	statement: SqlStatement,
+	p: StatementParameters<P>
+): BoundSql<P> => ({
+	...emitted(statement),
+	bind: p.bind
+})
+
+/** The runner's statements emitted (RunnerStatements), each like every other text, each write with its parameters'
+ * binder. */
+const runnerEmitted = (
+	r: RunnerStatements<SqlStatement>
+): Pick<LedgerStatements, keyof RunnerStatements<SqlStatement>> => ({
 	exclusive: emitted(r.exclusive),
-	recordFolder: emitted(r.recordFolder),
-	recordFile: emitted(r.recordFile),
-	redraftFolder: emitted(r.redraftFolder),
-	recordHead: emitted(r.recordHead)
+	recordFolder: bound(r.recordFolder, folderParameters),
+	recordFile: bound(r.recordFile, fileParameters),
+	redraftFolder: bound(r.redraftFolder, redraftParameters),
+	recordHead: bound(r.recordHead, headParameters)
 })
 
 /** Every row of `columns` of the table `name`, each column as its text, c1 to cn in table order, by `by`. */
@@ -845,16 +917,16 @@ const clearProofs = (schema: string): Delete => ({
 	returning: []
 })
 
-/** The proofs' rows inserted from three text arrays, $1 to $3 in proofColumns order, read in lockstep, each element
- * read as its column's value (KindOfColumn `fromText`). */
+/** The proofs' rows inserted from three text arrays, $1 to $3 in proofColumns order (proofParameters), read in
+ * lockstep, each element read as its column's value (KindOfColumn `fromText`). */
 const recordProofs = (schema: string): Insert => {
 	const a1 = "a1"
 	const source = arrays(
 		{
 			kind: "columns",
-			columns: mapNonEmpty(proofColumns.order, (name, i) => ({
+			columns: mapNonEmpty(proofColumns.order, (name) => ({
 				definition: { name, type: types.text, collation: cUtf8Collation },
-				array: { placeholder: "value", number: i + 1 },
+				array: { placeholder: "value", number: proofParameters.number(name) },
 				check: { kind: "base" }
 			})),
 			ordinal: undefined
@@ -883,11 +955,11 @@ const recordProofs = (schema: string): Insert => {
 	}
 }
 
-/** The guard of the fingerprint at `$1`. */
-const guardCall = (schema: string): Expr =>
+/** The guard of the fingerprint at the parameter $n. */
+const guardCall = (schema: string, n: number): Expr =>
 	qualifiedCall(
 		{ kind: "qualified", schema: schema, name: snapshotGuardName, volatility: "VOLATILE" },
-		[param(1, types.text)]
+		[param(n, types.text)]
 	)
 
 /** A setting local to the transaction, `set_config('<name>', $n, true)`. */
@@ -905,23 +977,27 @@ export const sealQuery = (schema: string): Select =>
 /**
  * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, the
  * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and the plan
- * advice (sql/print.ts adviceSettingName), each local to the transaction. PostgreSQL evaluates a target list in its
- * order, so the entry runs before the role is taken on, as the login, which alone holds EXECUTE on it. The
- * advice is the transaction's, every statement and unit it may send joined (sql/advice.ts transactionAdvice), set by every
- * transaction before its first statement, so each plan and replan of each of them, a prepared statement's cached for
- * the session included, is made under it in whichever transaction PostgreSQL makes it.
+ * advice (sql/print.ts adviceSettingName), each local to the transaction, its parameters numbered by enterParameters.
+ * PostgreSQL evaluates a target list in its order, so the entry runs before the role is taken on, as the login, which
+ * alone holds EXECUTE on it. The advice is the transaction's, every statement and unit it may send joined
+ * (sql/advice.ts transactionAdvice), set by every transaction before its first statement, so each plan and replan of
+ * each of them, a prepared statement's cached for the session included, is made under it in whichever transaction
+ * PostgreSQL makes it.
  */
 export const enterQuery = (schema: string): Select =>
 	provedSelect(
 		"oneRow",
 		[
-			targetAs(guardCall(schema), "c1"),
+			targetAs(guardCall(schema, enterParameters.number("snapshot")), "c1"),
 			targetAs(
-				sessionCall(schema, claimsEntryName, [param(2, types.uuid), param(3, types.text)]),
+				sessionCall(schema, claimsEntryName, [
+					param(enterParameters.number("secret"), types.uuid),
+					param(enterParameters.number("claims"), types.text)
+				]),
 				"c2"
 			),
-			targetAs(localSetting("role", 4), "c3"),
-			targetAs(localSetting(adviceSettingName, 5), "c4")
+			targetAs(localSetting("role", enterParameters.number("role")), "c3"),
+			targetAs(localSetting(adviceSettingName, enterParameters.number("advice")), "c4")
 		],
 		[],
 		undefined
@@ -935,12 +1011,17 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 		folders: emitted(rowsRead(ledgerName(schema), ledgerFolderColumns, ["folder"])),
 		files: emitted(rowsRead(filesName(schema), ledgerFileColumns, ["folder", "ordinal"])),
 		fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),
-		advise: emitted(
-			provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
+		advise: bound(
+			provedSelect(
+				"oneRow",
+				[targetAs(localSetting(adviceSettingName, adviceParameters.number("advice")), "c1")],
+				[],
+				undefined
+			),
+			adviceParameters
 		),
-		guard: emitted(provedSelect("oneRow", [targetAs(guardCall(schema), "c1")], [], undefined)),
 		seal: emitted(sealQuery(schema)),
-		enter: emitted(enterQuery(schema))
+		enter: bound(enterQuery(schema), enterParameters)
 	}))
 
 /** The statements the drift check reads and migrate writes the drift check's proofs by (proofsTable), emitted like every
@@ -956,10 +1037,10 @@ export interface ProofStatements {
 	/** DELETE every row, which `record` then writes afresh. */
 	readonly clear: EmittedSql
 	/**
-	 * INSERT the rows: $1 the objects, $2 their proof digests and $3 their descriptions' digests, three text arrays read
-	 * in lockstep, one row per element.
+	 * INSERT the rows: their objects, their proof digests and their descriptions' digests, three text arrays read in
+	 * lockstep, one row per element, each the values of its column of the rows (proofParameters).
 	 */
-	readonly record: EmittedSql
+	readonly record: RowsBoundSql<ParameterName<typeof proofParameters>>
 }
 
 /** The statements of `schema`'s proofs. */
@@ -968,7 +1049,7 @@ export const proofStatements = (schema: string): Result.Result<ProofStatements, 
 		rows: emitted(rowsRead(proofsName(schema), proofColumns, ["object"])),
 		held: emitted(proofHeld(schema)),
 		clear: emitted(clearProofs(schema)),
-		record: emitted(recordProofs(schema))
+		record: { ...emitted(recordProofs(schema)), bind: proofParameters.bindRows }
 	}))
 
 /** A folder's row of the ledger, as the shell converts the rows statement's `folders` row: the ledger is grizzle's own

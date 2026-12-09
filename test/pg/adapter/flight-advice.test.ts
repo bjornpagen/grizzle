@@ -55,13 +55,14 @@ export const aStatementIsPlannedUnderItsTransactionsAdvice = property.exhaust(fi
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/wire/batch.ts",
-			original: "\t\ttextParam(frame.advice)\n",
-			replacement: '\t\ttextParam("")\n',
+			original: "\t\t\tadvice: textParam(frame.advice)\n",
+			replacement: '\t\t\tadvice: textParam("")\n',
 			why: "A transaction's prologue sets no advice, so a statement it sends is planned, and its plan kept for the session, by PostgreSQL's costs alone; the property fails at the scan the planner would not have picked."
 		},
 		{
 			file: "packages/engine/src/deploy/ledger/ledger.ts",
-			original: '\t\t\ttargetAs(localSetting(adviceSettingName, 5), "c4")\n',
+			original:
+				'\t\t\ttargetAs(localSetting(adviceSettingName, enterParameters.number("advice")), "c4")\n',
 			replacement: '\t\t\ttargetAs(lit.bool(true), "c4")\n',
 			why: "The prologue binds the advice but sets none, so every statement of the transaction is planned under the session's advice, none; the property fails."
 		}

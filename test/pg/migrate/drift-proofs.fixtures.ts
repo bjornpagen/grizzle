@@ -139,11 +139,10 @@ export const proofsHeld = (
 		Arr.map(
 			[
 				oneShotStatement(statements.clear.text, []),
-				oneShotStatement(statements.record.text, [
-					textArrayParam(Arr.map(rows, (r) => r.object)),
-					textArrayParam(Arr.map(rows, (r) => r.ddl)),
-					textArrayParam(Arr.map(rows, (r) => r.description))
-				])
+				oneShotStatement(
+					statements.record.text,
+					Arr.map(statements.record.bind(rows), textArrayParam)
+				)
 			],
 			(statement) => ({ stage: proofsStage, statement })
 		)

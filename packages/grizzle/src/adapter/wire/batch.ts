@@ -16,6 +16,7 @@ import * as Result from "effect/Result"
 import {
 	type Advice,
 	defect,
+	enterValues,
 	type ExplainText,
 	type Prepared,
 	sqlstates,
@@ -365,17 +366,20 @@ const asLogin: Principal<never, never> = {
 
 /**
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
- * session sealed under `secret`: the Db's snapshot, the secret and the Db's claims, which the entry enters under it, the
- * Db's role, and the transaction's advice.
+ * session sealed under `secret` by name (core/parameters.ts enterValues): the Db's snapshot, the secret and the Db's
+ * claims, which the entry enters under it, the Db's role, and the transaction's advice.
  */
 export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
-	preparedStatement(frame.prologue.enter, [
-		textParam(frame.prologue.snapshot),
-		textParam(secret),
-		textParam(frame.prologue.claims),
-		textParam(frame.prologue.role),
-		textParam(frame.advice)
-	])
+	preparedStatement(
+		frame.prologue.enter,
+		enterValues({
+			snapshot: textParam(frame.prologue.snapshot),
+			secret: textParam(secret),
+			claims: textParam(frame.prologue.claims),
+			role: textParam(frame.prologue.role),
+			advice: textParam(frame.advice)
+		})
+	)
 
 /**
  * Whether the server's refusal of the prologue's `step` is the snapshot guard's first, 55Z04: the session does not load

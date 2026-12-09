@@ -155,17 +155,22 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		alone(text(revoke)),
 		{
 			sql: statements.value.recordFolder.text,
-			params: [
-				"20261023000000_flight",
-				digestHexOf("flight-source"),
-				flightSnapshot,
-				0,
-				digestHexOf("flight")
-			]
+			params: statements.value.recordFolder.bind<string | number>({
+				folder: "20261023000000_flight",
+				source: digestHexOf("flight-source"),
+				target: flightSnapshot,
+				files: 0,
+				meta: digestHexOf("flight")
+			})
 		},
 		{
 			sql: statements.value.recordHead.text,
-			params: ["20261023000000_flight", flightSnapshot, 0, 0]
+			params: statements.value.recordHead.bind<string | number>({
+				folder: "20261023000000_flight",
+				target: flightSnapshot,
+				recorded: 0,
+				files: 0
+			})
 		},
 		alone(`GRANT USAGE ON SCHEMA ${quoteIdent(schema)} TO ${role}`),
 		alone(`GRANT SELECT ON ${ledger} TO ${role}`),
