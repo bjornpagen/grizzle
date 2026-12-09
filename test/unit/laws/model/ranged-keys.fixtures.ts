@@ -38,7 +38,7 @@ export interface RangedKey {
 /**
  * A key of R: a scalar key over a, b or both, referenced or not, or a range key over `during` beside any of id, a and
  * b, each over every fact or over the facts of kind 1, but a range key over the facts of kind 1 comparing its range
- * alone, which the law model refuses (laws/model/uniques.ts relationLaws).
+ * alone, which the law model refuses (laws/model/uniques.ts rangeObject).
  */
 const rangedKeyGen: Gen<RangedKey> = (source) => {
 	const range = source.draw(boolean)

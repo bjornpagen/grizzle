@@ -10,6 +10,7 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { unsupported } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ConstraintName, LawId } from "#compiler/core/ids.ts"
+import type { SourceLoc } from "#compiler/core/loc.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	lawColumnGuard,
@@ -75,40 +76,50 @@ export type GuardedReach =
 	| { readonly kind: "index"; readonly columns: NonEmptyReadonlyArray<HeldColumn> }
 	| { readonly kind: "fields" }
 
-/** A unique object: the handles of the fields two facts must share to conflict, in the object's order, and for a
- * UNIQUE over law columns (`guarded`) the guards both facts must meet, its columns' guards' conjuncts, and how a probe
- * reaches its rows, for a range object the range two facts' values must overlap at, its compared fields of key types as
- * btree_gist compares them, and the guards both facts must meet, none for a key over every fact. */
+/** A key over every fact: the handles of the fields two facts must share to conflict, in the object's order. */
+interface KeyShape {
+	readonly kind: "key"
+	readonly equal: NonEmptyReadonlyArray<LawField>
+}
+
+/** A range object over every fact: the range two facts' values must overlap at, and its compared fields of key types as
+ * btree_gist compares them, none for a range key over its range alone. */
+interface RangeOverEvery {
+	readonly kind: "range"
+	readonly equal: ReadonlyArray<LawField>
+	readonly range: RangeField
+	readonly within: readonly []
+}
+
+/** A range object over a selection, whose guards both facts must meet: it compares a field beside its range, since a
+ * write's probe and its pair check bind a range object's rows by its compared fields and read no selection over a range
+ * alone, which the law model refuses as it forms it (`rangeObject`). */
+interface RangeOverSelection {
+	readonly kind: "range"
+	readonly equal: NonEmptyReadonlyArray<LawField>
+	readonly range: RangeField
+	readonly within: NonEmptyReadonlyArray<UniqueGuard>
+}
+
+/** A unique object: a key over every fact; a UNIQUE over law columns (`guarded`), the fields two facts must share
+ * under the guards both must meet, its columns' guards' conjuncts, with how a probe reaches its rows; or a range
+ * object, over every fact or over a selection. */
 export type UniqueObject = Named &
 	(
-		| { readonly kind: "key"; readonly equal: NonEmptyReadonlyArray<LawField> }
+		| KeyShape
 		| {
 				readonly kind: "guarded"
 				readonly equal: NonEmptyReadonlyArray<LawField>
 				readonly within: NonEmptyReadonlyArray<UniqueGuard>
 				readonly reach: GuardedReach
 		  }
-		| {
-				readonly kind: "range"
-				readonly equal: ReadonlyArray<LawField>
-				readonly range: RangeField
-				readonly within: ReadonlyArray<UniqueGuard>
-		  }
+		| RangeOverEvery
+		| RangeOverSelection
 	)
 
-/** A declared key's object: a PRIMARY KEY or UNIQUE constraint, or one WITHOUT OVERLAPS when it holds a range field, over
- * the key's own handles. */
-export type PrimaryKeyObject = Named &
-	(
-		| { readonly kind: "key"; readonly equal: NonEmptyReadonlyArray<LawField> }
-		| {
-				readonly kind: "range"
-				readonly equal: ReadonlyArray<LawField>
-				readonly range: RangeField
-				/** A declared key holds every fact apart: no guard. */
-				readonly within: readonly []
-		  }
-	)
+/** A declared key's object, over the key's own handles: a PRIMARY KEY or UNIQUE constraint, a key, or one WITHOUT
+ * OVERLAPS when it holds a range field, a range over every fact; either holds every fact apart. */
+export type PrimaryKeyObject = Named & (KeyShape | RangeOverEvery)
 
 export interface UniqueObjects {
 	readonly primary: PrimaryKeyObject
@@ -223,45 +234,92 @@ const compared = (
 	}
 }
 
-/** The unique object a UNIQUE over law columns is (`compared`): a key over its fields when its columns are total, else
- * guarded by its columns' guards. */
+/** The unique object a UNIQUE over law columns is (`compared`): guarded by its columns' guards. Every law column a
+ * UNIQUE holds is guarded (laws/model/plan.ts termColumn): a selected side's term under its selection, a pred term
+ * under its own x > 0, a family's columns under its members or its holding; only a reference's constant source is
+ * total, and no UNIQUE holds one. */
 const projected = (
 	relation: LawRelation,
 	columns: NonEmptyReadonlyArray<NativeColumn>,
 	lawColumns: LawColumns,
 	named: Named
-): UniqueObject | undefined => {
+): Extract<UniqueObject, { readonly kind: "guarded" }> | undefined => {
 	const c = compared(relation, columns, lawColumns)
 	if (c === undefined) {
 		return undefined
 	}
 	const [first, ...rest] = c.within
-	return first === undefined
-		? { ...named, kind: "key", equal: c.equal }
-		: { ...named, kind: "guarded", equal: c.equal, within: [first, ...rest], reach: c.reach }
+	if (first === undefined) {
+		defect(
+			`a UNIQUE over law columns of ${relation.name} (${named.name}), under their guards, which the law model planned`
+		)
+	}
+	return { ...named, kind: "guarded", equal: c.equal, within: [first, ...rest], reach: c.reach }
 }
 
-/** The range object a WITHOUT OVERLAPS is: its scalar columns' fields compared, its range column's field overlapped,
- * under its columns' guards. Undefined for one over a drawn law column. */
+/** A range object, over every fact or over a selection. */
+type RangeObject = Named & (RangeOverEvery | RangeOverSelection)
+
+/**
+ * The range object a WITHOUT OVERLAPS of `relation` at `loc` is: its scalar columns' fields compared, its range
+ * column's field overlapped, under its columns' guards, the range column's first, each once. Each is read apart
+ * (`compared`), so the range column reads one range field, which no scalar column reads. Undefined for one over a drawn
+ * law column. One over a selected side comparing its range alone is refused here (RangeOverSelection): its key binds no
+ * scalar, and a write's probe and its pair check read no selection over a range.
+ */
 const rangeObject = (
 	relation: LawRelation,
+	loc: SourceLoc,
 	scalars: ReadonlyArray<NativeColumn>,
 	range: NativeRangeColumn,
 	lawColumns: LawColumns,
 	named: Named
-): Extract<UniqueObject, { readonly kind: "range" }> | undefined => {
-	const c = compared(relation, [range, ...scalars], lawColumns)
-	if (c === undefined) {
+): RangeObject | undefined => {
+	const overlapped = compared(relation, [range], lawColumns)
+	const [scalar, ...rest] = scalars
+	const by:
+		| { readonly equal: ReadonlyArray<LawField>; readonly within: ReadonlyArray<UniqueGuard> }
+		| undefined =
+		scalar === undefined
+			? { equal: [], within: [] }
+			: compared(relation, [scalar, ...rest], lawColumns)
+	if (overlapped === undefined || by === undefined) {
 		return undefined
 	}
-	const [rangeField, ...equal] = c.equal
-	if (!isRangeField(rangeField) || equal.includes(rangeField)) {
+	const [rangeField, ...more] = overlapped.equal
+	const { equal } = by
+	if (!isRangeField(rangeField) || isNonEmpty(more) || equal.includes(rangeField)) {
 		defect(
-			`a range key's range column, a range field's values, of ${relation.name}, which the law model planned`
+			`a range key's range column, one range field's values no scalar column of it reads, of ${relation.name}, which the law model planned`
 		)
 	}
-	return { ...named, kind: "range", equal, range: rangeField, within: c.within }
+	const [guard, ...guards] = [
+		...overlapped.within,
+		...by.within.filter((g) => !overlapped.within.some((h) => h.predicate === g.predicate))
+	]
+	if (guard === undefined) {
+		return { ...named, kind: "range", equal, range: rangeField, within: [] }
+	}
+	const [field, ...fields] = equal
+	if (field === undefined) {
+		throw new Refusal(
+			unsupported(
+				loc,
+				`a range-alone key over a selected side of ${relation.name} (${named.name}), whose selection a write's probe and pair check do not read`
+			)
+		)
+	}
+	return {
+		...named,
+		kind: "range",
+		equal: [field, ...fields],
+		range: rangeField,
+		within: [guard, ...guards]
+	}
 }
+
+/** Whether a range object holds every fact apart, under no guard. */
+const overEveryFact = (u: RangeObject): u is Named & RangeOverEvery => u.within.length === 0
 
 /** The fields of `relation` a row predicate reads, in declared field order. */
 const readsOf = (relation: LawRelation, predicate: ScalarExpr): ReadonlyArray<LawField> => {
@@ -270,11 +328,15 @@ const readsOf = (relation: LawRelation, predicate: ScalarExpr): ReadonlyArray<La
 }
 
 /**
- * The unique object a named native is (Placed): an ordinary relation's UNIQUE, a declared candidate key's own where its
- * set is one, and a range key's WITHOUT OVERLAPS, a declared one a key of its relation; none for a primary key, a stored
- * relation's UNIQUE or any other kind.
+ * The unique object a named native of a relation at `loc` is (Placed): an ordinary relation's UNIQUE, a declared
+ * candidate key's own where its set is one, and a range key's WITHOUT OVERLAPS, a declared one a key of its relation;
+ * none for a primary key, a stored relation's UNIQUE or any other kind.
  */
-const uniqueOf = (n: NamedNative, lawColumns: LawColumns): ReadonlyArray<Placed> => {
+const uniqueOf = (
+	n: NamedNative,
+	loc: SourceLoc,
+	lawColumns: LawColumns
+): ReadonlyArray<Placed> => {
 	if (n.namespace !== "constraint") {
 		return []
 	}
@@ -315,14 +377,14 @@ const uniqueOf = (n: NamedNative, lawColumns: LawColumns): ReadonlyArray<Placed>
 			if (o.key.kind === "primary") {
 				return []
 			}
-			const object = rangeObject(o.relation, o.key.scalars, o.key.range, lawColumns, named)
+			const object = rangeObject(o.relation, loc, o.key.scalars, o.key.range, lawColumns, named)
 			if (object === undefined) {
 				return []
 			}
 			/** A declared range key is a key of its relation; one over a projected side holds apart only its side's rows. */
 			const declared = o.relation.keyNames.some((k) => k.named === o.key.named)
-			return declared && object.within.length === 0
-				? [{ relation: o.relation, role: "key", object: { ...object, within: [] } }]
+			return declared && overEveryFact(object)
+				? [{ relation: o.relation, role: "key", object }]
 				: [{ relation: o.relation, role: "other", object }]
 		}
 		case "TableCheck":
@@ -337,11 +399,12 @@ const uniqueOf = (n: NamedNative, lawColumns: LawColumns): ReadonlyArray<Placed>
  * An ordinary relation with the unique objects the law model installs on it: every native object PostgreSQL checks as
  * a row enters its index, holding apart two facts it cannot both hold.
  *
- * - key: a PRIMARY KEY or UNIQUE constraint, two facts equal at its fields;
+ * - key: a PRIMARY KEY or a UNIQUE constraint over its relation's fields, two facts equal at them;
  * - guarded: a UNIQUE NULLS DISTINCT over law columns, two facts equal at its fields and both meeting its guards (a
  *   key over a selected side or a pred term, or the UNIQUE a reference into one needs);
- * - range: a constraint WITHOUT OVERLAPS, two facts equal at its scalar fields whose ranges overlap (a range key, the
- *   primary key's among them, and the temporal unique of a PERIOD reference's selected target).
+ * - range: a constraint WITHOUT OVERLAPS, two facts equal at its scalar fields whose ranges overlap, over every fact
+ *   or, beside a scalar field, both meeting its guards (a range key, the primary key's among them, and the temporal
+ *   unique of a PERIOD reference's selected target).
  *
  * Each relation has its primary key, a key or a range key, and its other unique objects in law order. Every reader of
  * unique objects (the put targets, the insert protocol's probes, the write's abort rules) takes them from here.
@@ -435,14 +498,16 @@ export const relationLaws = (
 		own.set(n.object.column, n.object)
 		lawColumns.set(n.object.relation.name, own)
 	}
-	const keyedNames = new Set(keyed.map((k) => k.relation.name))
+	const keyedByName = new Map(keyed.map((k) => [k.relation.name, k.relation]))
 	const unnamed = new Set<string>()
 	const placed = Map.groupBy(
 		natives.flatMap((n) => {
-			if (n.namespace !== "constraint" || !keyedNames.has(n.object.relation.name)) {
+			const relation =
+				n.namespace === "constraint" ? keyedByName.get(n.object.relation.name) : undefined
+			if (n.namespace !== "constraint" || relation === undefined) {
 				return []
 			}
-			const own = uniqueOf(n, lawColumns)
+			const own = uniqueOf(n, relation.loc, lawColumns)
 			const o = n.object
 			if (
 				own.length === 0 &&
@@ -468,18 +533,6 @@ export const relationLaws = (
 				keys: Object.freeze(keys)
 			})
 			const beyond = Object.freeze(beyondPrimary(uniques))
-			const guardedRange = own.find(
-				(o) =>
-					o.object.kind === "range" && o.object.equal.length === 0 && o.object.within.length > 0
-			)
-			if (guardedRange !== undefined) {
-				throw new Refusal(
-					unsupported(
-						relation.loc,
-						`a range-alone key over a selected side of ${relation.name} (${guardedRange.object.name}), whose selection a write's probe and pair check do not read`
-					)
-				)
-			}
 			return [
 				relation.name,
 				Object.freeze({ relation, primaryKey, uniques, beyond, named: !unnamed.has(relation.name) })

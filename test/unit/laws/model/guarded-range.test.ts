@@ -1,10 +1,10 @@
 /**
- * A range key compares its scalar fields and overlaps its range (laws/model/uniques.ts relationLaws), over every fact of
+ * A range key compares its scalar fields and overlaps its range (laws/model/uniques.ts rangeObject), over every fact of
  * its relation or over a selection, whose rows a guard holds. A range key over a selected side that compares nothing
  * beside its range is a range unique object whose rows its selection guards and whose key binds no scalar: a write's
- * probe and its pair check read no selection over a range, so the law model refuses it as it is built, a typed
- * UnsupportedOperation at generate. Every other range key compiles: over every fact, its range alone or beside scalars,
- * and over a selection, beside a scalar.
+ * probe and its pair check read no selection over a range, so the law model refuses it where it forms that object, a
+ * typed UnsupportedOperation at generate. Every other range key compiles: over every fact, its range alone or beside
+ * scalars, and over a selection, beside a scalar.
  *
  * Property: every range key of T (an id, scalar fields a and b, a selector kind and a range during), over every fact or
  * over the facts of one kind, keyed by its range beside any ordered choice of a and b, none included, builds its
@@ -67,17 +67,15 @@ export const aRangeKeyIsRefusedAsTheLawModelIsBuiltExactlyWhenItComparesNothingB
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
-				original:
-					'\t\t\t\t(o) =>\n\t\t\t\t\to.object.kind === "range" && o.object.equal.length === 0 && o.object.within.length > 0',
-				replacement: '\t\t\t\t(o) => o.object.kind === "range" && o.object.equal.length === 0',
-				why: "A range-alone key over every fact is refused too (laws/model/uniques.ts)."
+				original: "\tif (guard === undefined) {\n",
+				replacement: "\tif (guard === undefined && equal.length > 0) {\n",
+				why: "A range-alone key over every fact is refused too (laws/model/uniques.ts rangeObject)."
 			},
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
-				original:
-					'\t\t\t\t(o) =>\n\t\t\t\t\to.object.kind === "range" && o.object.equal.length === 0 && o.object.within.length > 0',
-				replacement: '\t\t\t\t(o) => o.object.kind === "range" && o.object.within.length > 0',
-				why: "A selected range key is refused beside a scalar too (laws/model/uniques.ts)."
+				original: "\tif (field === undefined) {\n",
+				replacement: "\tif (true) {\n",
+				why: "A selected range key is refused beside a scalar too (laws/model/uniques.ts rangeObject)."
 			}
 		]
 	})
