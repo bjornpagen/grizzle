@@ -1147,7 +1147,7 @@ const siteReads = (
 								value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
 							}))
 						),
-						(node, at) => cx.sourcePerValue(node, at, true)
+						(node, at) => cx.sourcePerValue(node, at, "repeating")
 					)
 			}
 			return [o, read] as const
@@ -1157,7 +1157,8 @@ const siteReads = (
 /**
  * A stored relation read at `equalities` in `scope`, LATERAL, a fence PostgreSQL neither pulls up nor reorders
  * (step/index.ts fencedRead): a seek of its key at those values, its rows there alone, which no restriction placed on
- * the relation itself would hold (`restrictedAt` restricts none).
+ * the relation itself would hold (`restrictedAt` restricts none); again for each row of the key set it is read at
+ * (keySetOf), which holds each key once.
  */
 const fencedAt = (
 	cx: LowerContext,
@@ -1165,7 +1166,7 @@ const fencedAt = (
 	source: NodeOf<"Base">,
 	equalities: ColumnEqualities
 ): InputSource => {
-	const rows = cx.sourcePerValue(source, scope, true)
+	const rows = cx.sourceAs(source, scope, true)
 	const heading = cx.narrowing.heading(source)
 	const kept = equalitiesOver(cx, heading, rows.map, equalities)
 	return cx.wrapAs(
@@ -1179,9 +1180,9 @@ const fencedAt = (
 /**
  * `source` read at `equalities` in `scope`, LATERAL as `lateral` reads it (`restrictedAt`): again for each row of a key
  * set (keySetOf), which holds each key once, and at the rows before a fenced site as LowerContext sourcePerValue reads
- * them (siteReads), once a value of what it reads of them where its evaluation condenses; each node under it read at
- * several reads held once in its own query's WITH, where the values it reads of the rows before it are in scope, never
- * in the region's.
+ * rows that may repeat a value (siteReads), once a value of what it reads of them where its evaluation may read a row
+ * it does not deliver; each node under it read at several reads held once in its own query's WITH, where the values it
+ * reads of the rows before it are in scope, never in the region's.
  */
 const readAt = (
 	scope: Env,

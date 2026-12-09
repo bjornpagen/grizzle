@@ -7,7 +7,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
-import type { NodeId } from "#compiler/core/ids.ts"
+import type { NodeId, VarId } from "#compiler/core/ids.ts"
+import { holdsKey } from "#compiler/ir/delivered.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { SelectionKey } from "#compiler/ir/physical.ts"
 import {
@@ -43,6 +44,7 @@ import {
 	noRestriction,
 	refuseStep,
 	restrictedEnv,
+	type RowsBefore,
 	wholeSelect
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -307,34 +309,37 @@ const fixedValues = (cx: LowerContext, env: Env, free: (e: ScalarExpr) => boolea
 
 /**
  * `scope` with each existence test held at its left side's keys (cte-policy heldAtLeftKeys) that occurrence `o`'s
- * source is or reads where a restriction of its rows holds (context.ts heldInside: a projection's or a filter's input, a
- * region's sources, a union's arms, a fold's input at its keys) restricted at the values the region fixes the source's
- * columns at: each constant of the occurrence's, at its value where the region is evaluated (`fixed`, FixedValue), and
- * each column it binds to a variable of a class an occurrence placed before it binds, at the placed row's column
- * (`placed`), the source then read LATERAL to that row (`correlated`), as regionParts reads every source that reads a
- * variable of the region. The test holds them inside its left side's CTE (context.ts restrictsInside,
- * semi-join/exists.ts atLeftKeys), a fence the region's conditions, which state them as well, stop at: read whole
- * there, the left side read every unit's rows where the region reads one unit's, its key bound by no condition inside
- * the fence (metis's networks in force of the organization a constant or the row of an organization the learner holds
- * a role in fixes, BorrowRefused on the organization's unit). A column `scope` restricts a node at already stays at
- * that value; every other source is read as it stands.
+ * source is or reads where a restriction of its rows holds (context.ts heldInside: a projection's or a filter's input,
+ * a region's sources, a union's arms, a fold's input at its keys) restricted at the values the region fixes the
+ * source's columns at: each constant of the occurrence's, at its value where the region is evaluated (`fixed`,
+ * FixedValue), and each column it binds to a variable of a class an occurrence placed before it binds, at the placed
+ * row's column (`placed`), the source then read LATERAL to that row (`rowHeld`, the variables it holds so), as
+ * regionParts reads every source that reads a variable of the region. The test holds them inside its left side's CTE
+ * (context.ts restrictsInside, semi-join/exists.ts atLeftKeys), a fence the region's conditions, which state them as
+ * well, stop at: read whole there, the left side read every unit's rows where the region reads one unit's, its key
+ * bound by no condition inside the fence (metis's networks in force of the organization a constant or the row of an
+ * organization the learner holds a role in fixes, BorrowRefused on the organization's unit). A column `scope` restricts
+ * a node at already stays at that value; every other source is read as it stands.
  */
 const atFixedValues = (
 	o: Occurrence,
 	scope: Env,
 	fixed: FixedValue,
 	placed: (v: VarDecl) => Expr | undefined
-): { readonly env: Env; readonly correlated: boolean } => {
-	const entries = [
+): { readonly env: Env; readonly rowHeld: ReadonlySet<VarDecl> } => {
+	const entries: ReadonlyArray<{
+		readonly column: FieldName
+		readonly value: { readonly at: () => ColumnValue; readonly row: VarDecl | undefined }
+	}> = [
 		...o.constants.flatMap((k) => {
 			const at = fixed(k.expr)
-			return at === undefined ? [] : [{ column: k.column, value: { at, row: false } }]
+			return at === undefined ? [] : [{ column: k.column, value: { at, row: undefined } }]
 		}),
 		...o.bindings.flatMap((b) => {
 			const row = placed(b.var)
 			return row === undefined
 				? []
-				: [{ column: b.column, value: { at: () => equalTo(row), row: true } }]
+				: [{ column: b.column, value: { at: () => equalTo(row), row: b.var } }]
 		})
 	]
 	const added = [...heldInside(o.source, entries)].map(([at, held]) => {
@@ -358,7 +363,9 @@ const atFixedValues = (
 				)
 			)
 		),
-		correlated: added.some((a) => a.held.some((e) => e.value.row))
+		rowHeld: new Set(
+			added.flatMap((a) => a.held.flatMap((e) => (e.value.row === undefined ? [] : [e.value.row])))
+		)
 	}
 }
 
@@ -622,10 +629,104 @@ export const regionParts = (
 	/** Whether placement puts an occurrence after one its fence waits for (`fenceWaits`, RowReads `placement`). */
 	const waits = (o: Occurrence, unplaced: ReadonlyArray<Occurrence>): boolean =>
 		rows.kind === "placement" && atValues(o) && fenceWaits(node, o, unplaced, placedValue)
+	/**
+	 * The rows occurrence `o`'s source, read LATERAL to the occurrences placed before it, reads before it (context.ts
+	 * RowsBefore), `unplaced` those placed after it: none where it reads no value of theirs (`correlated`, and
+	 * `rowHeld`, the variables its read holds at a placed row's value, `atFixedValues`); repeating where a call's
+	 * evaluation joins them (`evaluating`); else distinct where every occurrence PostgreSQL may join before it holds a
+	 * key of its source at columns an evaluation of it fixes, so its rows there are one: its constants the region fixes
+	 * at a value (FixedValue), its bindings of a class the source reads, a correlation so fixes or an occurrence so held
+	 * binds, and the columns the source reads of it. Those are every other occurrence but the ones placed after it that
+	 * read it or one that does, through its source, or through a class it reads that no occurrence placed before it
+	 * binds and, besides it, only those bind, so its row reads theirs; or, where placement orders the FROM list
+	 * (RowReads `placement`), through a class it binds so, so its row joins theirs alone (sql/bind.ts levelJoins joins an
+	 * entry after those it reads laterally or is linked to alone), never where a chain orders its steps itself
+	 * (RowReads `chain`), which may lead with it.
+	 */
+	const rowsBefore = (
+		o: Occurrence,
+		rowHeld: ReadonlySet<VarDecl>,
+		correlated: boolean,
+		unplaced: ReadonlyArray<Occurrence>
+	): RowsBefore => {
+		if (!correlated && rowHeld.size === 0) {
+			return "none"
+		}
+		if (evaluating.size > 0) {
+			return "repeating"
+		}
+		const classesOf = (names: Iterable<FieldName>): ReadonlyArray<VarId> =>
+			[...names].flatMap((name) => {
+				const v = varOf.get(name)
+				return v === undefined ? [] : [classOf(v)]
+			})
+		const valued = new Set(node.vars.filter((v) => value.has(v)).map(classOf))
+		const bindersBeside = (p: Occurrence, c: VarId): ReadonlyArray<Occurrence> =>
+			node.occurrences.filter((q) => q !== p && q.bindings.some((b) => classOf(b.var) === c))
+		const reading = new Set([o])
+		for (let grew = true; grew;) {
+			grew = false
+			for (const p of unplaced) {
+				const needs = occurrenceNeeds(cx, node, p, shared)
+				if (
+					!reading.has(p) &&
+					([...reading].some((r) => needs.sources.has(r.source.id)) ||
+						[
+							...classesOf(needs.vars),
+							...(rows.kind === "placement" ? p.bindings.map((b) => classOf(b.var)) : [])
+						].some((c) => {
+							const by = bindersBeside(p, c)
+							return !valued.has(c) && isNonEmpty(by) && by.every((q) => reading.has(q))
+						}))
+				) {
+					reading.add(p)
+					grew = true
+				}
+			}
+		}
+		const read = cx.freeRefs(o.source)
+		const fixed = new Set([
+			...classesOf(occurrenceNeeds(cx, node, o, shared).vars),
+			...[...rowHeld].map(classOf),
+			...node.correlated
+				.filter((c) => regionValues(c.expr) !== undefined)
+				.map((c) => classOf(c.var))
+		])
+		const others = node.occurrences.filter((p) => !reading.has(p))
+		const held = new Set<Occurrence>()
+		for (let grew = true; grew;) {
+			grew = false
+			for (const p of others) {
+				if (
+					held.has(p) ||
+					!holdsKey(
+						p.source,
+						new Set([
+							...p.constants.filter((k) => regionValues(k.expr) !== undefined).map((k) => k.column),
+							...p.bindings.filter((b) => fixed.has(classOf(b.var))).map((b) => b.column),
+							...(read.get(p.source.id) ?? [])
+						])
+					)
+				) {
+					continue
+				}
+				held.add(p)
+				for (const b of p.bindings) {
+					fixed.add(classOf(b.var))
+				}
+				grew = true
+			}
+		}
+		return held.size === others.length ? "distinct" : "repeating"
+	}
 	/** An occurrence's source read at the values the region fixes (`atFixedValues`), LATERAL where they read a row. */
-	const readAtValues = (o: Occurrence, correlated: boolean): InputSource => {
+	const readAtValues = (
+		o: Occurrence,
+		correlated: boolean,
+		unplaced: ReadonlyArray<Occurrence>
+	): InputSource => {
 		const held = atFixedValues(o, scope(), regionValues, placedValue)
-		return cx.sourcePerValue(o.source, held.env, correlated || held.correlated)
+		return cx.sourcePerValue(o.source, held.env, rowsBefore(o, held.rowHeld, correlated, unplaced))
 	}
 
 	/**
@@ -663,10 +764,10 @@ export const regionParts = (
 			site !== undefined
 				? site.read((a) => defined(placedOf.get(a), "a row site's value read after it"), scope())
 				: key === undefined || o.source.kind !== "Call"
-					? readAtValues(o, correlated)
+					? readAtValues(o, correlated, pending)
 					: cx
 							.withEvaluations(placedEvaluation(cx, o.source, key, scope(), evaluated, items))
-							.sourcePerValue(o.source, scope(), correlated)
+							.sourcePerValue(o.source, scope(), "repeating")
 		const probe = shared.has(o.source.id)
 			? undefined
 			: withLawColumns(cx, o, read, probeKeys(cx, o))

@@ -887,7 +887,7 @@ export class KeyedLowering {
 				const r = cx.sourcePerValue(
 					node,
 					restrictedEnv(emptyEnv, new Map([[node.input, at]])),
-					true
+					"repeating"
 				)
 				from.push(r.item)
 				bindAll(atom, (name) => columnIn(r.map, name), type, inside)

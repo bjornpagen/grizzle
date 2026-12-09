@@ -15,7 +15,11 @@
  * The rows a probe reads W at hold each value its read reads of them once (their DISTINCT), so it reads W again for
  * each, joined by a plain nested loop: a Memoize keyed by those values, PostgreSQL's cache and its bet on its
  * estimates, would hold values no row repeats (lower/conservative/context.ts #lateralOf reads a source once a value,
- * under a Memoize, only where its evaluation condenses, a take's or a fold's).
+ * under a Memoize, only where the rows before it may repeat a value it reads, which the DISTINCT's do not,
+ * lower/conservative/match-region regionParts `rowsBefore`, and its evaluation may read a row it does not deliver, as
+ * the read of W filtering n > 0 does). The read of W is a step of a chain (RowReads `chain`), which orders its steps
+ * itself, and `rowsBefore` judges it as it judges a placed read: by whether each occurrence PostgreSQL may join before
+ * it holds a key of its source, counting after it only the occurrences that read it.
  *
  * The box is exhausted: the selection compares W's key column n, its column a of no key, or its generated prior, which
  * the reverse probe binds by equality, above 0 or at most 100.
@@ -117,10 +121,16 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 			why: "A unique index all of whose keys a law's request names serves it though the request ranges one of them: the probe ranging n lands on W's primary key (s, n), a range of n within the sitting."
 		},
 		{
-			file: "packages/engine/src/lower/conservative/context.ts",
-			original: "\t\t\tcondenses(node) &&\n",
-			replacement: "",
-			why: "A rule's every read at the values of the rows before it is read once a value where each is of a type a hash class serves, its evaluation condensing or not: the reverse probe's read of W, binding s, held and prior at the distinct rows a write removes, is joined through a Memoize keyed by values no row repeats."
+			file: "packages/engine/src/lower/conservative/match-region/index.ts",
+			original: '\t\treturn held.size === others.length ? "distinct" : "repeating"\n',
+			replacement: '\t\treturn "repeating"\n',
+			why: "A region's read at the rows before it is read once a value though those rows hold each value it reads once: the reverse probe's read of W, binding s, held and prior at the distinct rows a write removes and filtering n > 0, is joined through a Memoize keyed by values no row repeats."
+		},
+		{
+			file: "packages/engine/src/lower/conservative/match-region/index.ts",
+			original: "\t\tif (evaluating.size > 0) {\n",
+			replacement: '\t\tif (rows.kind === "chain" || evaluating.size > 0) {\n',
+			why: "A read a chain orders is judged at rows that repeat its value: the reverse probe's read of W, binding s, held and prior at the distinct rows a write removes and filtering n > 0, read along its chain, is joined through a Memoize keyed by values no row repeats."
 		}
 	]
 })
