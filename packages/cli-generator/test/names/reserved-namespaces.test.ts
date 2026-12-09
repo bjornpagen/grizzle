@@ -8,9 +8,11 @@
  * exactly when it is a reserved command name, a parameter or body flag (`PRM-02/flag-collision`,
  * `RQB-03/flag-collision`) exactly when it is a reserved flag name, and a positional (`PRM-02/flag-collision`) exactly
  * when a body field of its own name stands beside it unrenamed, each once at its own pointer with no command for the
- * operation; otherwise the operation is a command, at the path its site gives. An operation that folds to a runtime
- * flag's name, such as `follow`, is a command, and so is a group named like one; a positional and a field sharing only
- * a leading word do not collide.
+ * operation; otherwise the operation is a command, at the path its site gives. Whether the operation answers with an
+ * event stream its command may follow (`--follow`) changes none of it. An operation that folds to a runtime flag's name,
+ * such as `follow`, is a command, and so is a group named like one; a positional named `follow` on a stream its command
+ * may follow is one too, its config key apart from `--follow`'s; a positional and a field sharing only a leading word
+ * do not collide.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -47,7 +49,8 @@ export const reservedNamespaces = property.explore(nameSpace, {
 		"a runtime flag's name as a command",
 		"a runtime flag's name as a group",
 		"a positional renamed past a body field",
-		"a positional and a field sharing a leading word"
+		"a positional and a field sharing a leading word",
+		"a positional named follow on a stream it may follow"
 	],
 	check:
 		({ dir, digest }, k: Case<NamespaceFeature>) =>
@@ -75,6 +78,13 @@ export const reservedNamespaces = property.explore(nameSpace, {
 			original: "if (Arr.some(diagnoses, (each) => each.refusals.length > 0)) {",
 			replacement: "if (Arr.some(diagnoses, (each) => each.refusals.length <= 0)) {",
 			why: "generate reads a diagnosis with refusals as clean and a clean one as refused, so the report holds the wrong refusals and commands; the property fails (CATCH's evidence, mutant cadc46d05f)."
+		},
+		{
+			file: "packages/cli-generator/src/names/index.ts",
+			original:
+				'const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType", "follow"] as const',
+			replacement: 'const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType"] as const',
+			why: "A path parameter named follow keeps the identifier follow, the config key of --follow, so a command that may follow its stream holds the key twice and the printer refuses the package (duplicate-key), as before cligen.2 #8; the property fails."
 		}
 	]
 })

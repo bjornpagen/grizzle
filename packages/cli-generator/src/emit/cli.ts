@@ -94,7 +94,8 @@ import type {
 	PlannedCommand,
 	PlannedFlag,
 	PlannedGroup,
-	PlannedPositional
+	PlannedPositional,
+	RuntimeFlagKey
 } from "#names/index.ts"
 import { inputRepeats } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
@@ -203,6 +204,12 @@ const pipe = (head: Expr, args: readonly Expr[]): Expr =>
 	args.length === 0 ? head : call(member(head, fixedMemberName("pipe")), args)
 
 const flags = path("flags")
+
+/** A runtime flag's config entry, under the key the names plan holds for it (`runtimeFlagKeys`). */
+const runtimeEntry = (key: RuntimeFlagKey, flag: Expr): Entry => [key, flag]
+
+/** A runtime flag's value in the handler, read under its config key. */
+const runtimeFlag = (key: RuntimeFlagKey): Expr => member(flags, fixedMemberName(key))
 
 /**
  * Segments of the modules every package has (`api/servers.ts`, `api/security.ts`, `api/root.ts`
@@ -1618,7 +1625,7 @@ const selectPlan = (
 		const selected = path("selected")
 		const options: Entry[] = [
 			["alternatives", obj(table)],
-			["chosen", path("flags.contentType")],
+			["chosen", runtimeFlag("contentType")],
 			["media", member(meta, fixedMemberName("media"))]
 		]
 		if (foreign.length > 0) {
@@ -1968,15 +1975,15 @@ const configOf = (
 		const entries: Entry[] = [...positionals, ...named]
 
 		if (selection._tag === "Select") {
-			entries.push(["contentType", path("Negotiate.contentTypeFlag")])
+			entries.push(runtimeEntry("contentType", path("Negotiate.contentTypeFlag")))
 		}
 
 		if (choices.accepts) {
-			entries.push(["accept", path("Negotiate.acceptFlag")])
+			entries.push(runtimeEntry("accept", path("Negotiate.acceptFlag")))
 		}
 
 		if (choices.follows) {
-			entries.push(["follow", path("Sse.followFlag")])
+			entries.push(runtimeEntry("follow", path("Sse.followFlag")))
 		}
 
 		return entries
@@ -2116,10 +2123,10 @@ const commandStatement = (
 		const built = inputs.length === 0 ? builder : call(builder, [obj(inputs)])
 		const send = fn(
 			"Effect.flatMap",
-			fn("Output.send", meta, choices.accepts ? path("flags.accept") : fn("Option.none"))
+			fn("Output.send", meta, choices.accepts ? runtimeFlag("accept") : fn("Option.none"))
 		)
 		const stopPoint = choices.follows
-			? [fn("Effect.provideService", path("Sse.StopPoint"), path("flags.follow"))]
+			? [fn("Effect.provideService", path("Sse.StopPoint"), runtimeFlag("follow"))]
 			: []
 		const handled = Option.match(body, {
 			onNone: () => pipe(built, [send, ...stopPoint]),

@@ -153,12 +153,20 @@ const withHint = (hint: string | undefined, options: ReportOptions): ReportOptio
  */
 const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
 
-const fixedFlagIdentifiers: ReadonlySet<string> = new Set([
-	"accept",
-	"body",
-	"bodyFile",
-	"contentType"
-])
+/**
+ * The keys a command's config gives the runtime's own flags beside its planned flags and
+ * positionals: `--body` and `--body-file`, planned under these identifiers when the command takes
+ * a body, and the negotiation flags the emitter adds by the operation, `--content-type` when the
+ * operator chooses the body's media type, `--accept` when the responses offer several and
+ * `--follow` when a stream may be followed past its ready event. The emitter writes each under its
+ * key here, and no other flag or positional of a command takes one.
+ */
+const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType", "follow"] as const
+
+/** A config key the runtime's own flags hold (`runtimeFlagKeys`). */
+export type RuntimeFlagKey = (typeof runtimeFlagKeys)[number]
+
+const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)
 
 /** Every input here is a non-empty kebab name, so the fold cannot be empty. */
 const identifierOf = (name: string, casing: "camel" | "pascal") =>

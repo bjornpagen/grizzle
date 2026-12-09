@@ -1,6 +1,7 @@
 /**
- * What the property of reserved-namespaces.test.ts reads: one operation holding a drawn name at a drawn site, the
- * document and author config it is generated from, and the outcome its namespace alone decides.
+ * What the property of reserved-namespaces.test.ts reads: one operation holding a drawn name at a drawn site, answering
+ * with a plain response or an event stream its command may follow, the document and author config it is generated
+ * from, and the outcome its namespace alone decides.
  */
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
@@ -31,13 +32,17 @@ type Site = "command" | "group" | "parameter" | "body" | "positional"
 /** The body field beside a positional: one of its name, one sharing its leading word, or none. */
 type Beside = "same name" | "leading word" | "none"
 
-/** One case: the drawn name, the site holding it, the operation's method, and for a positional its neighbour and rename. */
+/**
+ * One case: the drawn name, the site holding it, the operation's method, for a positional its neighbour and rename, and
+ * whether the operation answers with an event stream whose ready event its command may follow past (`--follow`).
+ */
 type NameCase = Readonly<{
 	name: string
 	site: Site
 	method: "post" | "put"
 	beside: Beside
 	renamed: boolean
+	stream: boolean
 }>
 
 const ordinary = element(["limit", "owner", "page-size"])
@@ -57,11 +62,49 @@ const caseGen =
 				drawnSite === "positional"
 					? s.draw(element<Beside>(["same name", "leading word", "none"]))
 					: "none",
-			renamed: drawnSite === "positional" && s.draw(boolean)
+			renamed: drawnSite === "positional" && s.draw(boolean),
+			stream: s.draw(boolean)
 		}
 	}
 
 const ok = { "200": { description: "ok" } } as const
+
+/** An event of a stream, named by `event` and taking `role`: data its stream sends as JSON. */
+const event = (name: string, role: "end" | "ready"): Schema.JsonObject => ({
+	type: "object",
+	additionalProperties: false,
+	required: ["event", "data"],
+	properties: {
+		event: { const: name },
+		data: {
+			type: "string",
+			contentMediaType: "application/json",
+			contentSchema: { type: "object" }
+		}
+	},
+	"x-stream": { role }
+})
+
+/** A stream's events: a ready event, past which `--follow` reads on, and an end. */
+const events: Schema.JsonObject = { Ready: event("ready", "ready"), End: event("end", "end") }
+
+/** An event stream of the ready and end events, which a command may follow past its ready event. */
+const streamed: Schema.JsonObject = {
+	"200": {
+		description: "Events.",
+		content: {
+			"text/event-stream": {
+				itemSchema: {
+					oneOf: [{ $ref: "#/components/schemas/Ready" }, { $ref: "#/components/schemas/End" }],
+					discriminator: {
+						propertyName: "event",
+						mapping: { ready: "#/components/schemas/Ready", end: "#/components/schemas/End" }
+					}
+				}
+			}
+		}
+	}
+}
 
 const jsonBody = (field: string): Schema.JsonObject => ({
 	required: true,
@@ -72,19 +115,20 @@ const jsonBody = (field: string): Schema.JsonObject => ({
 
 /** The one operation, holding the name at its site. */
 const operationOf = (c: NameCase): Schema.JsonObject => {
+	const responses = c.stream ? streamed : ok
 	switch (c.site) {
 		case "command":
-			return { operationId: c.name, responses: ok }
+			return { operationId: c.name, responses }
 		case "group":
-			return { operationId: "planted", tags: [c.name], responses: ok }
+			return { operationId: "planted", tags: [c.name], responses }
 		case "parameter":
 			return {
 				operationId: "planted",
 				parameters: [{ name: c.name, in: "query", schema: { type: "string" } }],
-				responses: ok
+				responses
 			}
 		case "body":
-			return { operationId: "planted", requestBody: jsonBody(c.name), responses: ok }
+			return { operationId: "planted", requestBody: jsonBody(c.name), responses }
 		case "positional":
 			return {
 				operationId: "planted",
@@ -92,7 +136,7 @@ const operationOf = (c: NameCase): Schema.JsonObject => {
 				...(c.beside === "none"
 					? {}
 					: { requestBody: jsonBody(c.beside === "same name" ? c.name : `${c.name}-prefix`) }),
-				responses: ok
+				responses
 			}
 	}
 }
@@ -157,12 +201,16 @@ export type NamespaceFeature =
 	| "a runtime flag's name as a group"
 	| "a positional renamed past a body field"
 	| "a positional and a field sharing a leading word"
+	| "a positional named follow on a stream it may follow"
 
 /** A feature when it holds, none otherwise. */
 const when = (holds: boolean, feature: NamespaceFeature): ReadonlyArray<NamespaceFeature> =>
 	holds ? [feature] : []
 
-/** The features a case reaches: its site's outcome, a runtime flag's name as a command or group, a positional's neighbour. */
+/**
+ * The features a case reaches: its site's outcome, a runtime flag's name as a command or group, a positional's
+ * neighbour, and a positional named as the flag its command's stream takes.
+ */
 export const featuresOf = (c: NameCase): ReadonlyArray<NamespaceFeature> => {
 	const expected = expectedOf(c)
 	const outcome: NamespaceFeature = Option.isSome(expected.command)
@@ -180,6 +228,10 @@ export const featuresOf = (c: NameCase): ReadonlyArray<NamespaceFeature> => {
 		...when(
 			c.site === "positional" && c.beside === "leading word",
 			"a positional and a field sharing a leading word"
+		),
+		...when(
+			c.site === "positional" && c.name === "follow" && c.stream,
+			"a positional named follow on a stream it may follow"
 		)
 	]
 }
@@ -207,9 +259,10 @@ export const outcomeOf = (c: NameCase, dir: string) =>
 		const configPath = path.join(dir, "author-config.json")
 		yield* fs.writeFileString(configPath, jsonText(configOf(c)))
 		const document = {
-			openapi: "3.1.0",
+			openapi: c.stream ? "3.2.0" : "3.1.0",
 			info: { title: "Reserved namespaces", version: "1.0.0" },
-			paths: { [pathOf(c)]: { [c.method]: operationOf(c) } }
+			paths: { [pathOf(c)]: { [c.method]: operationOf(c) } },
+			...(c.stream ? { components: { schemas: events } } : {})
 		}
 		const result = yield* generate(
 			{
@@ -264,5 +317,10 @@ export const nameSpace: Steered<NameCase, NamespaceFeature> = steeredAt(caseGen(
 	"a runtime flag's name as a command": at("command", constant("follow")),
 	"a runtime flag's name as a group": at("group", constant("follow")),
 	"a positional renamed past a body field": positional("same name", true),
-	"a positional and a field sharing a leading word": positional("leading word", false)
+	"a positional and a field sharing a leading word": positional("leading word", false),
+	"a positional named follow on a stream it may follow": (s) => ({
+		...s.draw(positional("none", false)),
+		name: "follow",
+		stream: true
+	})
 })
