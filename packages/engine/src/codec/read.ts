@@ -137,8 +137,14 @@ const bitsCellText = (cell: string): string => bitInputText(hexOfBitText(cell))
 /** boolout's t and f, or bool::text's true and false: one letter tells them apart. */
 const boolCellText = (cell: string): string => (cell.startsWith("t") ? "true" : "false")
 
-/** The one text of the value an output cell spells, per text carrier, chosen once per column. */
-const cellTextByCarrier: { readonly [C in TextCarrier]: (cell: string) => string } = {
+/**
+ * The one text of the value an output cell spells, per text carrier whose cell spells it (every text carrier but a
+ * variant's, whose one text is its value's canonical text, read off the value its cell converts to), chosen once per
+ * column.
+ */
+const cellTextByCarrier: {
+	readonly [C in Exclude<TextCarrier, "variant">]: (cell: string) => string
+} = {
 	int2: itself,
 	int4: itself,
 	int8: itself,
@@ -161,9 +167,14 @@ const cellTextByCarrier: { readonly [C in TextCarrier]: (cell: string) => string
 	vector: vectorCellText,
 	tsvector: itself,
 	exactInteger: itself,
-	exactMoney: numericCellText,
-	variant: itself
+	exactMoney: numericCellText
 }
+
+/** The one text of a text carrier's cell: `variant`'s for a variant, its carrier's (cellTextByCarrier) for any other. */
+const cellTextAt = (
+	carrier: TextCarrier,
+	variant: (cell: OutputText) => string
+): ((cell: OutputText) => string) => (carrier === "variant" ? variant : cellTextByCarrier[carrier])
 
 /** The reader of one text carrier's spec: its conversion read through the spec's own carrier, of a text cell. */
 const textReaderOf = <C extends TextCarrier>(
@@ -173,10 +184,7 @@ const textReaderOf = <C extends TextCarrier>(
 	const own: SpecOf<C> = spec
 	const convertOf: (spec: SpecOf<C>) => Converter<C> = convertByCarrier[own.carrier]
 	const convert = convertOf(own)
-	const text: (text: OutputText) => string =
-		own.carrier === "variant"
-			? (cell) => canonicalText(spec, convert(cell))
-			: cellTextByCarrier[own.carrier]
+	const text = cellTextAt(own.carrier, (cell) => canonicalText(spec, convert(cell)))
 	return Object.freeze({
 		type,
 		spec,

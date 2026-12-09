@@ -25,7 +25,7 @@ import type {
 	LiteralBound,
 	NormalFacts
 } from "#compiler/ir/products.ts"
-import type { Carrier, ScalarType } from "#compiler/ir/scalar.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { AdmittedBytes, DigestBook } from "#compiler/scalar/values/bytes.ts"
 import {
 	type AdmittedFact,
@@ -162,8 +162,6 @@ export type ParameterNormalizer = (
 interface BuiltColumn {
 	readonly field: string
 	readonly codec: ScalarCodec
-	/** How the column travels as one placeholder's array, in its carrier's form (arrayForms). */
-	readonly form: ArrayForm
 }
 
 /**
@@ -177,69 +175,46 @@ type ColumnArray = (
 ) => Result.Result<Param, LiteralBound>
 
 /**
- * How a column travels: as the array its placeholder writes (`written`), a text array literal of its values' canonical
- * texts or, a text column, a binary text[] of their UTF-8 bytes; or, a bytes column, as the binary array its member
- * wrote once for the whole write (ir/products.ts KeyedFacts), which its placeholder carries.
+ * How a member's column travels: as the array its placeholder writes from its facts (`written`, columnArray); or, a
+ * bytes column, as the binary array its member wrote once for the whole write (ir/products.ts KeyedFacts), which its
+ * placeholder carries.
  */
-type ArrayForm =
+type MemberForm =
 	| { readonly kind: "written"; readonly array: ColumnArray }
 	| { readonly kind: "binary" }
 
 /** A text array literal of the values' canonical texts (columnLiteral), within the longest string. */
-const literalArray = (codec: ScalarCodec): ArrayForm => ({
-	kind: "written",
-	array: (input, column, facts) =>
+const literalArray =
+	(codec: ScalarCodec): ColumnArray =>
+	(input, column, facts) =>
 		columnLiteral(input, column, facts, (fact) => codec.text(fact[column]), maxStringLength)
-})
 
 /** A text column's binary text[] of its values' canonical texts (codec/bytea.ts textArray), which no literal of the
  * whole array carries, so a column of any length within a message travels. */
-const textBinaryArray = (codec: ScalarCodec): ArrayForm => ({
-	kind: "written",
-	array: (input, column, facts) =>
+const textBinaryArray =
+	(codec: ScalarCodec): ColumnArray =>
+	(input, column, facts) =>
 		binaryTextArray(
 			input,
 			column,
 			facts.map((fact) => codec.text(fact[column]))
 		)
-})
-
-/** A bytes column's form: its member's binary array, whose values no text carries at their own size. */
-const binaryArray: ArrayForm = { kind: "binary" }
 
 /**
- * How each carrier's column travels as one placeholder's array, chosen by its type and never by its size: a text
- * column's binary text[], a bytes column's its member's binary bytea[], and any other's text array literal of its
- * canonical texts, a search document's among them, whose array PostgreSQL reads as tsvector[], each element by
- * tsvectorin. Chosen once per column, when its relation's spec is built, so no fact meets the choice.
+ * The array a placeholder writes of a column's facts, chosen by its type and never by its size: a text column's binary
+ * text[], and any other's text array literal of its canonical texts, a search document's among them, whose array
+ * PostgreSQL reads as tsvector[], each element by tsvectorin. A relation parameter's every column travels so: no
+ * parameter is of bytes, whose values no parameter text carries (codec/scalar.ts paramOfText, the one site of that
+ * fact). Chosen once per column, when its placeholder is built, so no fact meets the choice.
  */
-const arrayForms: { readonly [C in Carrier]: (codec: ScalarCodec) => ArrayForm } = {
-	int2: literalArray,
-	int4: literalArray,
-	int8: literalArray,
-	numeric: literalArray,
-	float4: literalArray,
-	float8: literalArray,
-	money: literalArray,
-	bool: literalArray,
-	uuid: literalArray,
-	date: literalArray,
-	inet: literalArray,
-	cidr: literalArray,
-	text: textBinaryArray,
-	bytes: () => binaryArray,
-	sha256: literalArray,
-	code: literalArray,
-	bits: literalArray,
-	range4: literalArray,
-	range8: literalArray,
-	rangeDate: literalArray,
-	vector: literalArray,
-	tsvector: literalArray,
-	exactInteger: literalArray,
-	exactMoney: literalArray,
-	variant: literalArray
-}
+const columnArray = (codec: ScalarCodec): ColumnArray =>
+	codec.spec.carrier === "text" ? textBinaryArray(codec) : literalArray(codec)
+
+/** A member's column's form: a bytes column's its member's binary array, any other's the array its facts write. */
+const memberForm = (codec: ScalarCodec): MemberForm =>
+	codec.spec.carrier === "bytes"
+		? { kind: "binary" }
+		: { kind: "written", array: columnArray(codec) }
 
 interface BuiltSpec {
 	readonly relation: string
@@ -253,7 +228,7 @@ interface BuiltSpec {
 const buildSpec = (spec: RelationSpec): BuiltSpec => {
 	const columns = spec.columns.map((column): BuiltColumn => {
 		const codec = scalarCodec(column.type, spec.codes)
-		return { field: column.field, codec, form: arrayForms[codec.spec.carrier](codec) }
+		return { field: column.field, codec }
 	})
 	const heading = columns.map((c): HeadingField => ({ name: c.field, spec: c.codec.spec }))
 	return {
@@ -637,33 +612,32 @@ export const textArrayParam = (values: ReadonlyArray<string>): ParamText =>
  * input's whole heading in the statement's order, which every statement over an input declares, so the facts it writes
  * are normal under the spec's heading.
  */
-const placeholderOf = (spec: RelationSpec) => {
-	const built = buildSpec(spec)
-	return (part: number): BuiltColumn | undefined =>
-		built.columns.length === 0
+const placeholderOf = <F>(spec: RelationSpec, formOf: (codec: ScalarCodec) => F) => {
+	const columns = buildSpec(spec).columns.map((column) => ({
+		field: column.field,
+		form: formOf(column.codec)
+	}))
+	return (part: number): { readonly field: string; readonly form: F } | undefined =>
+		columns.length === 0
 			? undefined
-			: defined(built.columns[part], "a placeholder's column among its input's columns")
+			: defined(columns[part], "a placeholder's column among its input's columns")
 }
 
 /**
  * The writer of a relation parameter's placeholder's array of normal facts under `spec` (ir/products.ts
- * RelationEncoder): of the facts written in the spec's column order, the array at a part, its column's array as its
- * form writes it (`ArrayForm`), or, of no column, their count. Each placeholder writes its own array and no other, and never admits
- * a fact again. No parameter is of bytes, so a binary column here is the compiler's defect.
+ * RelationEncoder): of the facts written in the spec's column order, the array at a part, its column's array
+ * (`columnArray`), or, of no column, their count. Each placeholder writes its own array and no other, and never admits
+ * a fact again.
  */
 export const normalArray = (
 	spec: RelationSpec
 ): ((normal: NormalFacts, part: number) => Result.Result<Param, LiteralBound>) => {
-	const placeholder = placeholderOf(spec)
+	const placeholder = placeholderOf(spec, columnArray)
 	return (normal, part) => {
 		const column = placeholder(part)
-		if (column === undefined) {
-			return Result.ok(countParam(normal.facts.length))
-		}
-		if (column.form.kind === "binary") {
-			defect(`a relation parameter's column ${column.field} of bytes`)
-		}
-		return column.form.array(spec.relation, column.field, normal.facts)
+		return column === undefined
+			? Result.ok(countParam(normal.facts.length))
+			: column.form(spec.relation, column.field, normal.facts)
 	}
 }
 
@@ -675,7 +649,7 @@ export const normalArray = (
 export const memberArray = (
 	spec: RelationSpec
 ): ((normal: KeyedFacts, part: number) => Result.Result<Param, LiteralBound>) => {
-	const placeholder = placeholderOf(spec)
+	const placeholder = placeholderOf(spec, memberForm)
 	return (normal, part) => {
 		const column = placeholder(part)
 		if (column === undefined) {
