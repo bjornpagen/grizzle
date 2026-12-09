@@ -97,6 +97,12 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 		],
 		kills: [
 			{
+				file: "packages/engine/src/physical/indexes/engine.ts",
+				original: "\t\t\t...b.keyedTables().map((keyed) => ({\n",
+				replacement: "\t\t\t...b.keyedTables().slice(0, 0).map((keyed) => ({\n",
+				why: "Index planning holds no keyed table's primary key: the claims entry's and reader's probe of the sealed sessions lands on no index the installation holds, and planning drafts one on a table no relation's installed names place, which every case's installation meets: it fails to install."
+			},
+			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
 					"\t\t\tprobeIndexes(probes.filter((probe) => !installed.some((u) => servesProbe(u, probe)))) +",

@@ -532,7 +532,10 @@ export const checkIndexes = (installation: Installation, what: string): void => 
 			`${what}: a foreign key into ${target} over (${set}) references exactly one unique index`
 		)
 	}
-	const held = [...keySets(installation), ...referenced]
+	/** Each keyed table's primary key, a head's or the sealed sessions' (physical/ddl/context.ts KeyedTable), which no law
+	 * states and every installation holds the sessions' of. */
+	const keyed = Arr.map(installation.keyedTables, (k) => [k.relation, setText(k.key)] as const)
+	const held = [...keySets(installation), ...referenced, ...keyed]
 	for (const u of uniques) {
 		assert.ok(
 			Arr.some(held, ([relation, set]) => relation === u.relation && set === indexSet(u)),

@@ -72,9 +72,15 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 				const asked = new Set(
 					Arr.flatMap(kept, ([name]) => [...defined(alone.get(name), name).asked])
 				)
-				const askedAccess = new Set(
-					Arr.flatMap(kept, ([name]) => [...defined(alone.get(name), name).access])
-				)
+				/**
+				 * Each object a kept program asks for, and the sealed sessions' table (physical/ddl/session.ts), whose key
+				 * every login's Db reads at each transaction's prologue, programs or none, so it stands on the access in
+				 * every installation.
+				 */
+				const askedAccess = new Set([
+					...Arr.flatMap(kept, ([name]) => [...defined(alone.get(name), name).access]),
+					...Arr.flatMap(all.manifest.objects, (o) => (o.kind === "sessions" ? [o.ident] : []))
+				])
 				/**
 				 * The whole workload's objects the laws alone install or a kept program asks for, each standing on the
 				 * access only where a kept program asks for it: one only the access stands on goes with the programs that
