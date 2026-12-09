@@ -65,7 +65,7 @@ export const aVariantCellsWriteSendsTheStatementOfItsScalarTwin = property.exhau
 		kills: [
 			{
 				file: "test/unit/write/variant-cells.fixtures.ts",
-				original: '\tcell: writeBytes("Cell", [cellTable(cardinality)], [BaseType]),\n',
+				original: '\tcell: writeBytes("Cell", [cellTable(cardinality)], [BaseType, QtiValue]),\n',
 				replacement:
 					'\tcell: writeBytes("Cell", Arr.map(Rec.keys(typedLeaf), (base) => typedTable(cardinality, base)), [BaseType]),\n',
 				why: "The cell's write is the representation it replaces, the per-type fan-out: one table of each base type, eleven statements' frames and fields, past its scalar twin's bound elevenfold."

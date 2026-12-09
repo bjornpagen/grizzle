@@ -54,7 +54,7 @@ import {
 import { type ColumnDef, type ObjectName, tableConstraints } from "#compiler/sql/ast.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { IdentifiedLaw, Law, OwnLaw } from "#compiler/types/changeset/changeset.ts"
-import type { FieldBase } from "#compiler/types/fields/field.ts"
+import type { AnyVariant, FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyClosed, Relation } from "#compiler/types/schema/relation.ts"
 import { Id } from "#test/support/ids.ts"
 import { identityText, ownedStatementText } from "#test/support/kernel/naming.ts"
@@ -462,6 +462,17 @@ const Arm = closed.unordered("Arm", ["word", "count"])
 /** The name of the variant a table's field holds, its own: the table's and the field's. */
 export const variantName = (t: TableCase, name: string): string => `${t.name}_${name}`
 
+/** The variant a table's field of a variant case holds, its own (variantName). */
+const variantOf = (
+	t: TableCase,
+	name: string,
+	f: Extract<FieldCase, { readonly kind: "variant" }>
+): AnyVariant =>
+	variant(variantName(t, name), Arm, {
+		word: { word: textOf(f.pattern) },
+		count: { count: counts[f.domain] }
+	})
+
 const fieldOf = (t: TableCase, name: string, f: FieldCase): FieldBase => {
 	switch (f.kind) {
 		case "text":
@@ -475,10 +486,7 @@ const fieldOf = (t: TableCase, name: string, f: FieldCase): FieldBase => {
 		case "brand":
 			return Brand
 		case "variant":
-			return variant(variantName(t, name), Arm, {
-				word: { word: textOf(f.pattern) },
-				count: { count: counts[f.domain] }
-			})
+			return variantOf(t, name, f)
 	}
 }
 
@@ -553,7 +561,7 @@ const victorUnit = sealedBuilder(unitBuilder("Victor", { victor: Id }, []), [])
 
 /** A level's relations by name and its statements, in the order the case declares them. */
 interface Level {
-	readonly relations: ReadonlyArray<readonly [string, AnyRelation | AnyClosed]>
+	readonly relations: ReadonlyArray<readonly [string, AnyRelation | AnyClosed | AnyVariant]>
 	readonly statements: ReadonlyArray<Statement>
 }
 
@@ -624,7 +632,12 @@ export const levelsOf = (
 			...(c.sealed ? [["Victor", Victor] as const, ["Whiskey", Whiskey] as const] : []),
 			...(Arr.some(c.tables, (t) => Arr.some(t.fields, ([, f]) => f.kind === "variant"))
 				? [["Arm", Arm] as const]
-				: [])
+				: []),
+			...Arr.flatMap(c.tables, (t) =>
+				Arr.flatMap(t.fields, ([name, f]) =>
+					f.kind === "variant" ? [[variantName(t, name), variantOf(t, name, f)] as const] : []
+				)
+			)
 		],
 		statements: [...statements, ...(c.arms ? kiloArms : []), ...(c.sealed ? [victorUnit] : [])]
 	}

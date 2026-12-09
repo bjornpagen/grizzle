@@ -49,7 +49,7 @@ const picksOf = (Color: AnyRoster) => {
 	const PickKind = closed.unordered("PickKind", ["pick"])
 	const Picked = variant("Picked", PickKind, { pick: { color: closedId(Color) } })
 	const Picks = relation("Picks", { id: int4, picked: Picked }, ["id"])
-	return { PickKind, Picks }
+	return { PickKind, Picked, Picks }
 }
 
 /**
@@ -68,8 +68,8 @@ const firstAt = (name: string) => {
 	})
 	const Cell = relation("Cell", { id: int4, value: Value }, ["id"])
 	const Seen = relation("Seen", { value: Value }, ["value"])
-	const { PickKind, Picks } = picksOf(Color)
-	const base = schema(name, [Color, Kind, PickKind, Cell, Seen, Picks], [])
+	const { PickKind, Picked, Picks } = picksOf(Color)
+	const base = schema(name, [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
 	const writer = role(base, "writer", { Cell, Seen, Picks }, { insert: ["Cell", "Seen", "Picks"] })
 	const programs = {
 		cells: ChangeSet.empty(writer).insert(Cell, []),
@@ -97,8 +97,8 @@ const secondAt = (name: string) => {
 	})
 	const Cell = relation("Cell", { id: int4, value: Value }, ["id"])
 	const Seen = relation("Seen", { value: Value }, ["value"])
-	const { PickKind, Picks } = picksOf(Color)
-	const base = schema(name, [Color, Kind, PickKind, Cell, Seen, Picks], [])
+	const { PickKind, Picked, Picks } = picksOf(Color)
+	const base = schema(name, [Color, Kind, Value, PickKind, Picked, Cell, Seen, Picks], [])
 	const writer = role(base, "writer", { Cell, Seen, Picks }, { insert: ["Cell", "Seen", "Picks"] })
 	const programs = {
 		cells: ChangeSet.empty(writer).insert(Cell, []),
@@ -439,7 +439,7 @@ const subsetFirstAt = (name: string) => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, beta: {} })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Held], [])
+	const base = schema(name, [Mode, Sub, Held], [])
 	const writer = role(base, "writer", { Held }, { insert: ["Held"] })
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	const desk = login(base, "desk", [writer], { workload: [workload(writer, programs)] })
@@ -455,7 +455,7 @@ const subsetSecondAt = (name: string) => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, delta: {}, gamma: { text: Name } })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Held], [])
+	const base = schema(name, [Mode, Sub, Held], [])
 	const writer = role(base, "writer", { Held }, { insert: ["Held"] })
 	const programs = {
 		held: ChangeSet.empty(writer).insert(Held, []),
@@ -479,7 +479,7 @@ const subsetTakenInBelowAt = (name: string): Version => {
 		gamma: { text: Name }
 	})
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Held], [])
+	const base = schema(name, [Mode, Sub, Held], [])
 	const writer = role(base, "writer", { Held }, { insert: ["Held"] })
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	return {
@@ -493,7 +493,7 @@ const subsetLeftOutAt = (name: string): Version => {
 	const Mode = closed.unordered("Mode", modes)
 	const Sub = variant("Sub", Mode, { alpha: { n: int4 }, delta: {} })
 	const Held = relation("Held", { id: int4, value: Sub }, ["id"])
-	const base = schema(name, [Mode, Held], [])
+	const base = schema(name, [Mode, Sub, Held], [])
 	const writer = role(base, "writer", { Held }, { insert: ["Held"] })
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	return {

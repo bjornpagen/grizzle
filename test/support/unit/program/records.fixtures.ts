@@ -71,7 +71,7 @@ const Cents = domain(centsKey, "Cents", int8)
  * declaration, its check with it, where a variant rebuilt from the column's type, of no check, was declared differently
  * from Item's and refused (DuplicateIdentity).
  */
-const Cell = variant(
+export const Cell = variant(
 	"Cell",
 	Tier,
 	{
@@ -125,7 +125,7 @@ export const Item = relation.generated(
 )
 
 /** The schema the box's queries are over. */
-export const Rec = schema("Rec", [Tier, Item], [])
+export const Rec = schema("Rec", [Tier, Cell, Item], [])
 
 /**
  * Item's columns a query's records store: every one, `num`, a numeric of no typmod at numeric's own limits, stored as

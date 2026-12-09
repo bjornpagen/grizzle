@@ -55,7 +55,7 @@ const variantSubsetHeader = (): ReadonlyArray<string> => [
 	'export const Held = relation.generated("Held", { id: int4, value: Some }, ["id"], (r) => ({',
 	`\tkind: generated(closedId(Mark, { only: [${Arr.join(Arr.map(held, jsonText), ", ")}] }), Some.tag(r.value))`,
 	"}))",
-	'export const Marks = schema("Marks", [Mark, Held], [])',
+	'export const Marks = schema("Marks", [Mark, Some, Held], [])',
 	"export const readHeld = query(Marks).rule((r) => {",
 	'\tconst { id, value, kind } = v(Held, "held")',
 	"\treturn r.match(Held, { id, value, kind }).find({ id, value, kind, tag: Some.tag(value) })",

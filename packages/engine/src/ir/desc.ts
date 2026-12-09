@@ -2046,6 +2046,13 @@ export type SchemaDesc<L = Located> = L & {
 	 */
 	readonly functions?: NonEmptyReadonlyArray<FunctionDesc<L>>
 	/**
+	 * The variants the level lists, by name, at least one; absent from a level that lists none, as `functions` is, so a
+	 * schema that lists no variant has the text and fingerprint it had before a level could list one. A variant is the
+	 * schema's where a level lists it (schema/own.ts OwnedVariant), and a field, a query or a function names only a
+	 * variant a level at or below its own lists.
+	 */
+	readonly variants?: NonEmptyReadonlyArray<VariantFieldDesc>
+	/**
 	 * schema.extend: the levels this one builds on, under its own name, none for a root. A list, a level over several
 	 * bases its one representation, of at most one base until such a level is built (SchemaBases): schema.extend refuses
 	 * a second, as the decoder does.
@@ -2094,6 +2101,7 @@ export type UnadmittedSchemaDesc = Located & {
 	readonly relations: ReadonlyArray<RelationDesc>
 	readonly statements: ReadonlyArray<StatementDesc>
 	readonly functions?: NonEmptyReadonlyArray<FunctionDesc>
+	readonly variants?: NonEmptyReadonlyArray<VariantFieldDesc>
 	readonly bases: SchemaBases<UnadmittedSchemaDesc>
 }
 
@@ -3453,6 +3461,31 @@ const bindTermDescShape: S.Shape<BindTermDesc> = S.normalized<ReadBound, BindTer
 	(b) => (b.kind === "relationParam" || b.kind === "rows" ? b : exprOfRead(b))
 )
 
+/** A variant's Description's members, its kind aside: what a variant field declares and what a level lists. */
+const variantDescBody = S.refine(
+	S.struct({
+		name,
+		roster: name,
+		arms: S.array(
+			S.structStated(
+				{
+					handle: S.nonEmptyString,
+					fields: S.array(S.struct({ name: S.nonEmptyString, desc: fieldDescShape }))
+				},
+				{ check: exprDescShape },
+				{}
+			)
+		)
+	}),
+	(v) =>
+		v.arms.every(
+			(arm) =>
+				new Set(arm.fields.map((f) => f.name)).size === arm.fields.length &&
+				arm.fields.every((f) => f.name !== "tag")
+		),
+	"a variant's arms, each field named once and never tag"
+)
+
 /** The decoder fieldDescShape refers to (S.ref). */
 const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 	pg: S.struct({ type: S.literalsShape(pgScalarNames) }),
@@ -3512,30 +3545,15 @@ const fieldDescBody: S.Shape<FieldDesc> = S.tagged<FieldDesc>()("kind", {
 		)
 	}),
 	search: S.struct({ configuration: S.literalsShape(textSearchConfigurations) }),
-	variant: S.refine(
-		S.struct({
-			name,
-			roster: name,
-			arms: S.array(
-				S.structStated(
-					{
-						handle: S.nonEmptyString,
-						fields: S.array(S.struct({ name: S.nonEmptyString, desc: fieldDescShape }))
-					},
-					{ check: exprDescShape },
-					{}
-				)
-			)
-		}),
-		(v) =>
-			v.arms.every(
-				(arm) =>
-					new Set(arm.fields.map((f) => f.name)).size === arm.fields.length &&
-					arm.fields.every((f) => f.name !== "tag")
-			),
-		"a variant's arms, each field named once and never tag"
-	)
+	variant: variantDescBody
 })
+
+/** The variants a level lists, at least one, each by its name once (SchemaDesc variants). */
+const variantsShape = S.nonEmptyUniqueArray(
+	S.tagged<VariantFieldDesc>()("kind", { variant: variantDescBody }),
+	(v) => v.name,
+	"variant names"
+)
 
 /** The decoder bindingsDescShape refers to (S.ref). */
 const bindingsDescBody: S.Shape<BindingsDesc> = S.recordShape(exprDescShape, S.nonEmptyString)
@@ -4379,7 +4397,7 @@ const schemaDescBody: S.Shape<SchemaDesc> = S.located(
 				statements: S.array(statementDescShape),
 				bases: S.atMostOne(schemaDescShape)
 			},
-			{ ...loc, functions: functionsShape }
+			{ ...loc, functions: functionsShape, variants: variantsShape }
 		),
 		levelsApart,
 		levelsApartRule
@@ -4401,7 +4419,7 @@ const unadmittedSchemaBody: S.Shape<UnadmittedSchemaDesc> = S.located(
 				statements: S.array(statementDescShape),
 				bases: S.atMostOne(unadmittedSchemaShape)
 			},
-			{ ...loc, functions: functionsShape }
+			{ ...loc, functions: functionsShape, variants: variantsShape }
 		),
 		levelsApart,
 		levelsApartRule
@@ -4788,6 +4806,7 @@ export const schemaLevelDesc = (level: {
 	readonly relations: ReadonlyArray<SchemaRelationDesc>
 	readonly statements: ReadonlyArray<StatementDesc>
 	readonly functions: ReadonlyArray<FunctionDesc>
+	readonly variants: ReadonlyArray<VariantFieldDesc>
 	readonly bases: SchemaBases<SchemaDesc>
 	readonly loc: SourceLoc
 }): SchemaDesc =>
@@ -4796,6 +4815,7 @@ export const schemaLevelDesc = (level: {
 		relations: Object.freeze(level.relations),
 		statements: Object.freeze(level.statements),
 		...(isNonEmpty(level.functions) ? { functions: Object.freeze(level.functions) } : {}),
+		...(isNonEmpty(level.variants) ? { variants: Object.freeze(level.variants) } : {}),
 		bases: Object.freeze(level.bases),
 		loc: level.loc
 	})

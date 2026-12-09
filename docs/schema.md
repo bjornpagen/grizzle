@@ -433,8 +433,43 @@ const Multiple = g.relation.generated(
 	["variable", "image"],
 	(r) => ({ image: g.generated(g.sha256, QtiValue.digest(r.value)) })
 )
+export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
 ```
 
+- **A level lists it.** A variant is a declaration a level lists, as a roster is: `schema`, `schema.extend` and
+  `fragment` take it in their lists, and the level that lists it is its level. A field, an arm's field, a declared
+  function's signature, a derived relation and a query name only a variant a level at or below their own lists, and
+  any other is refused where it is compiled, naming the variant. The installation holds the composite and the domain
+  of every variant its levels list, whether or not a stored field holds one, so a query's head may make a value of a
+  variant no relation stores: an attempt pending or processed, each arm made by its own rule of a union,
+
+  ```ts
+  const Processing = g.variant("Processing", ProcessingKind, {
+  	pending: {},
+  	processed: { completionStatus: g.closedId(Completion) }
+  })
+  const Delivery = g.schema("Delivery", [Completion, ProcessingKind, Processing, Attempt, Processed], [])
+  const processing = g
+  	.query(Delivery)
+  	.rule((r) => {
+  		const { attempt } = g.v(Attempt, "a")
+  		return r
+  			.match(Attempt, { attempt })
+  			.where(r.not(Processed, { attempt }))
+  			.find({ attempt, state: Processing.make("pending", {}) })
+  	})
+  	.rule((r) => {
+  		const { attempt, completionStatus } = g.v(Processed, "p")
+  		return r
+  			.match(Attempt, { attempt })
+  			.match(Processed, { attempt, completionStatus })
+  			.find({ attempt, state: Processing.make("processed", { completionStatus }) })
+  	})
+  ```
+
+  served, decoded and read live as a stored variant field is, each row's `state` the arm its rule made. Its arms are
+  the schema's, so a query carries none of their fields: an arm's `instant` is a stored instant the query read, as
+  `Save.make("submitted", { at, values })` makes one of the `at` its rule matched.
 - **The arms name the subset it holds.** A variant holds the handles its arms name, every handle of its roster or
   some, as `closedId(roster, { only })` holds its subset: `QtiValue` names no arm `file`, a handle the roster keeps for
   the relations that declare one, so no value of it is a file. A handle no arm names is no value of the variant: its

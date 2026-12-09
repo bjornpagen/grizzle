@@ -433,7 +433,7 @@ export const Invoice = g.relation.generated(
 )
 export const Invoices = g.schema(
 	"Invoices",
-	[InvoiceStatus, Invoice],
+	[InvoiceStatus, InvoiceState, Invoice],
 	[g.unit("Invoice", { id: InvoiceId }), g.mutable(Invoice)]
 )
 

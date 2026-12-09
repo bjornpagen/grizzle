@@ -48,6 +48,7 @@ import type {
 } from "#compiler/types/core/phantom.ts"
 import type { AnyDerived, RuleReadDerived } from "#compiler/types/derived/derived.ts"
 import type {
+	AnyVariant,
 	FieldBase,
 	GeneratedField,
 	NamedIds,
@@ -446,7 +447,9 @@ export const derivedName = (
  */
 const rootSchema = <
 	const Name extends string,
-	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyFragment | AnyFunction>,
+	const Relations extends ReadonlyArray<
+		AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
+	>,
 	const Statements extends ReadonlyArray<Statement>
 >(
 	name: Name,
@@ -493,7 +496,12 @@ const extend = <
 	Base extends AnySchema,
 	const Name extends string,
 	const Relations extends ReadonlyArray<
-		AnyRelation | AnyClosed | DerivedAt<LevelsOf<LeastOf<Base, Least>>> | AnyFragment | AnyFunction
+		| AnyRelation
+		| AnyClosed
+		| AnyVariant
+		| DerivedAt<LevelsOf<LeastOf<Base, Least>>>
+		| AnyFragment
+		| AnyFunction
 	>,
 	const Statements extends ReadonlyArray<Statement>,
 	Least extends AnySchema = never
@@ -623,7 +631,7 @@ export const fn: typeof declaredFunction & { readonly body: typeof body } = Obje
  * otherwise (FragmentRefused) when it is built. A relation or statement typed `any` is refused.
  */
 export const fragment = <
-	const Relations extends ReadonlyArray<AnyRelation | AnyClosed>,
+	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,
 	const Statements extends ReadonlyArray<Statement>
 >(
 	relations: Relations & DeclaredOnce<Relations>,

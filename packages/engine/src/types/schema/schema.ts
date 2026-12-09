@@ -147,7 +147,9 @@ type Listed<X> = X extends unknown
 		? Stated<X, "relations">[keyof Stated<X, "relations">]
 		: KindStated<X> extends "function"
 			? never
-			: X
+			: X extends { readonly sql: "variant" }
+				? never
+				: X
 	: never
 
 /** The statements of the levels below a schema: its base's, none below a root schema. */

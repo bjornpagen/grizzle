@@ -21,7 +21,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
-import type { FieldBase } from "#compiler/types/fields/field.ts"
+import type { AnyVariant, FieldBase } from "#compiler/types/fields/field.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -153,7 +153,7 @@ const cellTable = (cardinality: Cardinality) => {
 const writeBytes = (
 	name: string,
 	relations: ReadonlyArray<AnyRelation>,
-	rosters: ReadonlyArray<AnyClosed>
+	rosters: ReadonlyArray<AnyClosed | AnyVariant>
 ): number => {
 	const values = schema(name, [...rosters, ...relations], [])
 	const write = Arr.reduce(relations, ChangeSet.empty(values), (cs, r) => cs.insert(r, []))
@@ -216,7 +216,7 @@ const twinTable = (cardinality: Cardinality) => {
 export const bytesOf = (
 	cardinality: Cardinality
 ): { readonly cell: number; readonly twin: number; readonly typed: number } => ({
-	cell: writeBytes("Cell", [cellTable(cardinality)], [BaseType]),
+	cell: writeBytes("Cell", [cellTable(cardinality)], [BaseType, QtiValue]),
 	twin: writeBytes("Twin", [twinTable(cardinality)], [BaseType]),
 	typed: writeBytes(
 		"Typed",

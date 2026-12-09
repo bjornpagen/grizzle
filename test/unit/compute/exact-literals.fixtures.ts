@@ -34,8 +34,8 @@ const sumDigits = 11
 /** The integer digits of every exact field, its type's at numeric's own limit. */
 export const fieldDigits = numericMaxIntegerDigits
 
-/** The schema of one relation, T of `written` and its generated field `g`, beside the cell's roster. */
-const level = (t: AnyRelation) => schema("ExactLiterals", [BaseType, t], [])
+/** The schema of one relation, T of `written` and its generated field `g`, beside the cell's roster and the cell. */
+const level = (t: AnyRelation) => schema("ExactLiterals", [BaseType, QtiValue, t], [])
 
 /**
  * The positions an exact integer literal takes its type at, each the digits of the type it takes there and the schema

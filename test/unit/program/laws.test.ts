@@ -231,7 +231,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				const relations = Arr.flatMap([base, ...Option.toArray(above)], (level) =>
 					Arr.sort(
 						Arr.flatMap(level.relations, ([, r]): ReadonlyArray<AnyRelation> =>
-							r.kind === "relation" ? [r] : []
+							"kind" in r && r.kind === "relation" ? [r] : []
 						),
 						Order.mapInput(Order.String, (r: AnyRelation) => r.name)
 					)

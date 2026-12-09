@@ -547,6 +547,12 @@ export type VariantValueOf<Arms> = {
 }[keyof Arms & string]
 
 /**
+ * Any variant (VariantField), as a schema level's list holds one: its host values and domain whatever they are, its SQL
+ * a variant's. A level lists the variants its fields, arms' fields and queries name, as it lists its rosters.
+ */
+export type AnyVariant = Field<unknown, "variant", unknown, Facts, unknown>
+
+/**
  * A variant (ir/scalar.ts VariantType): a typed sum of `Arms`, one per handle of a subset of the roster C's handles,
  * every handle or some (ArmHandles), named Name. Its host type and language are its tagged union over those arms alone
  * (VariantValueOf); its domain is the union under its name's identity (Varianted), so a field of it meets only another

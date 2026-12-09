@@ -15,10 +15,12 @@ import {
 	type SchemaBases,
 	type SchemaDesc,
 	type StatementDesc,
+	type VariantFieldDesc,
 	levelChain,
 	levelRelations,
 	schemaLevelDesc
 } from "#compiler/ir/desc.ts"
+import { registeredField } from "#compiler/scalar/registry.ts"
 import { type DeclaredEntries, mergedDeclared } from "#compiler/schema/declared-entries.ts"
 import { fragmentName, fragmentReach } from "#compiler/schema/fragment.ts"
 import { functionDescOf } from "#compiler/schema/function.ts"
@@ -54,6 +56,7 @@ import {
 	slotOwnerOf
 } from "#compiler/schema/relation.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
+import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnyFunction } from "#compiler/types/schema/function.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type {
@@ -90,8 +93,8 @@ interface RelationItem {
 /**
  * One item of a level's or a fragment's list, read once, where the list is admitted (listItem): a relation, roster or
  * closed relation; a derived relation, its value, its draft, and the level its definition was written over, none for a
- * JavaScript look-alike of a query (protocol.ts queryDescOf); a fragment, its value and content; or a function, its
- * Description.
+ * JavaScript look-alike of a query (protocol.ts queryDescOf); a fragment, its value and content; a function, its
+ * Description; or a variant, its Description (variant(...)).
  */
 type ListItem =
 	| RelationItem
@@ -103,6 +106,7 @@ type ListItem =
 	  }
 	| ({ readonly kind: "fragment" } & ListedFragment)
 	| { readonly kind: "function"; readonly desc: FunctionDesc }
+	| { readonly kind: "variant"; readonly desc: VariantFieldDesc }
 
 /**
  * A name's declaration in a level or a fragment, the first its list makes: a relation, roster or closed relation
@@ -236,6 +240,53 @@ const levelFunctions = (desc: SchemaDesc): Map<string, FunctionDesc> => {
 		}
 	}
 	return out
+}
+
+/**
+ * Every variant `desc` and the levels below it list, by name, the lowest level's listing of a name, as levelFunctions
+ * holds a function's: a level records no variant a level below lists (declaresVariant).
+ */
+const levelVariants = (desc: SchemaDesc): Map<string, VariantFieldDesc> => {
+	const out = new Map<string, VariantFieldDesc>()
+	for (const level of levelChain(desc)) {
+		for (const v of level.variants ?? []) {
+			out.getOrInsert(v.name, v)
+		}
+	}
+	return out
+}
+
+/**
+ * Records `v` in its level where it is the first listing of its name, `listed` the level's variants so far and `below`
+ * every level's below it: a later listing whose Description is the first one's (sameContent) is that one, recorded
+ * once, at the lowest level, and one that differs is refused (DuplicateIdentity), as a function's is.
+ */
+const declaresVariant = (
+	listed: Map<string, VariantFieldDesc>,
+	below: ReadonlyMap<string, VariantFieldDesc>,
+	v: VariantFieldDesc,
+	loc: SourceLoc
+): void => {
+	const prior = below.get(v.name) ?? listed.get(v.name)
+	if (prior === undefined) {
+		listed.set(v.name, v)
+		return
+	}
+	if (!sameContent(prior, v)) {
+		throw CompileError.make({
+			_tag: "DuplicateIdentity",
+			at: loc,
+			duplicate: { kind: "variant", name: v.name, earlier: loc }
+		})
+	}
+}
+
+/** The variant a list item is, its Description, or undefined for any other value (variant(...)'s descriptor). */
+const variantDescOf = (value: unknown): VariantFieldDesc | undefined => {
+	const described = registeredField(value)
+	return described?.ok === true && described.value.desc.kind === "variant"
+		? described.value.desc
+		: undefined
 }
 
 /** A closed id's roster, through any depth of domains; none for any other field. */
@@ -420,6 +471,8 @@ export interface FragmentDesc {
 export interface FragmentContent {
 	readonly level: SchemaContent
 	readonly declarations: ReadonlyArray<RelationItem>
+	/** The variants the fragment lists, in list order, each name once: a level that lists the fragment lists them. */
+	readonly variants: ReadonlyArray<VariantFieldDesc>
 	readonly statements: ReadonlyArray<LevelStatement>
 }
 
@@ -456,6 +509,10 @@ const listItem = (value: unknown, label: string): ListItem => {
 	const fn = functionDescOf(value)
 	if (fn !== undefined) {
 		return { kind: "function", desc: fn }
+	}
+	const variant = variantDescOf(value)
+	if (variant !== undefined) {
+		return { kind: "variant", desc: variant }
 	}
 	const derived = ownedEntry(value, "derived")
 	if (derived !== undefined) {
@@ -525,18 +582,20 @@ const namesOf = (
 const noRelations: ReadonlyMap<string, RelationDesc> = new Map()
 
 const noFunctions: ReadonlyMap<string, FunctionDesc> = new Map()
+const noVariants: ReadonlyMap<string, VariantFieldDesc> = new Map()
 
 /** A root schema's bases, none, frozen as every list a built schema holds. */
 const noBases: readonly [] = Object.freeze([] as const)
 
 /**
- * The base an extension's list is admitted over: the base's level, and every relation and function of it and the
- * levels below it, by name, the lowest level's declaration of each (levelRelations, levelFunctions).
+ * The base an extension's list is admitted over: the base's level, and every relation, function and variant of it and
+ * the levels below it, by name, the lowest level's declaration of each (levelRelations, levelFunctions, levelVariants).
  */
 interface ExtensionBase {
 	readonly level: Extract<Level, { readonly kind: "schema" }>
 	readonly relations: ReadonlyMap<string, RelationDesc>
 	readonly functions: ReadonlyMap<string, FunctionDesc>
+	readonly variants: ReadonlyMap<string, VariantFieldDesc>
 }
 
 /**
@@ -550,13 +609,15 @@ type ListOver =
 
 /** What a fragment's list holds, and nothing else. */
 const fragmentItems =
-	"a relation or closed relation: a fragment declares no derived relation, which reads a level below its own, and no function, and lists no fragment"
+	"a relation, closed relation or variant: a fragment declares no derived relation, which reads a level below its own, and no function, and lists no fragment"
 
 /** What a list declares (admitList). */
 interface ListDeclarations {
 	/** Each name's first declaration, in list order. */
 	readonly declared: ReadonlyMap<string, LevelDeclaration>
 	readonly functions: ReadonlyArray<FunctionDesc>
+	/** Each variant the list or a fragment it lists lists first (declaresVariant), in list order. */
+	readonly variants: ReadonlyArray<VariantFieldDesc>
 	/** The fragments the list lists first (listsFirst), in list order. */
 	readonly fragments: ReadonlyArray<ListedFragment>
 }
@@ -628,6 +689,8 @@ const admitList = (
 	const below = over.kind === "extend" ? over.relations : noRelations
 	const declared = new Map<string, LevelDeclaration>()
 	const functions = new Map<string, FunctionDesc>()
+	const variants = new Map<string, VariantFieldDesc>()
+	const belowVariants = over.kind === "extend" ? over.variants : noVariants
 	const fragments: Array<ListedFragment> = []
 	for (const [i, value] of values.entries()) {
 		const at = `${label} relation ${i}`
@@ -642,6 +705,9 @@ const admitList = (
 				}
 				for (const d of item.content.declarations) {
 					declaresRelation(declared, below, d)
+				}
+				for (const v of item.content.variants) {
+					declaresVariant(variants, belowVariants, v, builderLoc(at, [v.name]))
 				}
 				if (
 					listsFirst(
@@ -663,6 +729,9 @@ const admitList = (
 					item.desc
 				)
 				break
+			case "variant":
+				declaresVariant(variants, belowVariants, item.desc, builderLoc(at, [item.desc.name]))
+				break
 			case "derived":
 				switch (over.kind) {
 					case "root":
@@ -679,7 +748,12 @@ const admitList = (
 				break
 		}
 	}
-	return { declared, functions: [...functions.values()], fragments }
+	return {
+		declared,
+		functions: [...functions.values()],
+		variants: [...variants.values()],
+		fragments
+	}
 }
 
 /**
@@ -715,6 +789,7 @@ const admitLevel = (
 		relations,
 		statements: stmts.map((s) => s.desc),
 		functions: list.functions,
+		variants: list.variants,
 		bases,
 		loc: builderLoc(label, [name])
 	})
@@ -722,6 +797,7 @@ const admitLevel = (
 		desc,
 		content: levelContent(
 			desc.relations.map((r) => ({ name: r.name, desc: r })),
+			list.variants,
 			stmts.map((s) => s.canonical),
 			belowContent,
 			listedContent.map((f) => f.level),
@@ -750,7 +826,7 @@ export const admitSchema = (
 	const values = relationValues(
 		relations,
 		label,
-		"a list of relations, closed relations, functions and fragments"
+		"a list of relations, closed relations, variants, functions and fragments"
 	)
 	return admitLevel({ kind: "root" }, schemaName, values, statements, label)
 }
@@ -774,7 +850,9 @@ const builtContent = (admitted: AdmittedLevel, called: BuiltArguments): BuiltSch
  */
 const rootSchema = <
 	const Name extends string,
-	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyFragment | AnyFunction>,
+	const Relations extends ReadonlyArray<
+		AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
+	>,
 	const Statements extends ReadonlyArray<Statement>
 >(
 	name: Name,
@@ -855,14 +933,15 @@ const admitExtend = (
 	const values = relationValues(
 		relations,
 		label,
-		"a list of relations, closed and derived relations, functions and fragments"
+		"a list of relations, closed and derived relations, variants, functions and fragments"
 	)
 	return admitLevel(
 		{
 			kind: "extend",
 			level: { kind: "schema", value: baseEntry.value, desc: baseDesc, content: baseEntry.content },
 			relations: levelRelations(baseDesc),
-			functions: levelFunctions(baseDesc)
+			functions: levelFunctions(baseDesc),
+			variants: levelVariants(baseDesc)
 		},
 		levelName,
 		values,
@@ -881,7 +960,7 @@ const extend = <
 	Base extends AnySchema,
 	const Name extends string,
 	const Relations extends ReadonlyArray<
-		AnyRelation | AnyClosed | AnyDerived | AnyFragment | AnyFunction
+		AnyRelation | AnyClosed | AnyVariant | AnyDerived | AnyFragment | AnyFunction
 	>,
 	const Statements extends ReadonlyArray<Statement>,
 	SpelledOver
@@ -943,7 +1022,11 @@ const admitFragment = (
 	if (extra.length > 0) {
 		throw malformed(label, "fragment(relations, statements): two arguments")
 	}
-	const values = relationValues(relations, label, "a list of relations and closed relations")
+	const values = relationValues(
+		relations,
+		label,
+		"a list of relations, closed relations and variants"
+	)
 	const list = admitList(values, { kind: "fragment" }, label)
 	const declarations = [...list.declared.values()].flatMap((d) =>
 		d.kind === "relation" ? [d] : []
@@ -958,6 +1041,7 @@ const admitFragment = (
 	const stmts = written.flatMap((s) => s.stated)
 	const level = levelContent(
 		declarations.map((d) => ({ name: d.desc.name, desc: d.desc })),
+		list.variants,
 		stmts.map((s) => s.canonical),
 		undefined,
 		[],
@@ -971,6 +1055,7 @@ const admitFragment = (
 		content: Object.freeze({
 			level,
 			declarations: Object.freeze(declarations),
+			variants: Object.freeze(list.variants),
 			statements: Object.freeze(stmts)
 		}),
 		names: namesOf(list.declared)
@@ -989,7 +1074,7 @@ const admitFragment = (
  * is the fragment's own (fragment.ts fragmentReach).
  */
 export const fragmentBuilder = <
-	const Relations extends ReadonlyArray<AnyRelation | AnyClosed>,
+	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,
 	const Statements extends ReadonlyArray<Statement>
 >(
 	relations: Relations,

@@ -8,6 +8,7 @@ import { Array as Arr, Option } from "effect"
 import { domain, int4, int8, range, variant } from "#compiler/public/fields.ts"
 import { closed, law, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import { levelOf } from "#compiler/schema/level.ts"
+import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 
@@ -48,9 +49,16 @@ type Placed =
 export const placedOf = (place: LawPlace): Placed => {
 	const Tick = law(placedEntry, domain(tickKey, "Tick", int8, undefined, undefined))
 	const Side = closed.unordered("Side", ["least", "most"])
-	const held = (fields: Parameters<typeof relation>[1]): Placed => ({
+	const held = (
+		fields: Parameters<typeof relation>[1],
+		variants: ReadonlyArray<AnyVariant>
+	): Placed => ({
 		kind: "domain",
-		schema: schema("LawPlaces", [Side, relation("Held", { id: int4, ...fields }, ["id"])], [])
+		schema: schema(
+			"LawPlaces",
+			[Side, ...variants, relation("Held", { id: int4, ...fields }, ["id"])],
+			[]
+		)
 	})
 	const learner = unit("Learner", { child: int4 })
 	const units = (statement: Statement): Placed => ({
@@ -63,13 +71,15 @@ export const placedOf = (place: LawPlace): Placed => {
 	})
 	switch (place) {
 		case "a field's domain":
-			return held({ tick: Tick })
+			return held({ tick: Tick }, [])
 		case "another domain's base":
-			return held({ tick: domain(outerKey, "Outer", Tick, undefined, undefined) })
+			return held({ tick: domain(outerKey, "Outer", Tick, undefined, undefined) }, [])
 		case "a range's endpoint":
-			return held({ period: range(Tick, undefined) })
-		case "a variant's arm's field":
-			return held({ mark: variant("Mark", Side, { least: { tick: Tick }, most: {} }) })
+			return held({ period: range(Tick, undefined) }, [])
+		case "a variant's arm's field": {
+			const Mark = variant("Mark", Side, { least: { tick: Tick }, most: {} })
+			return held({ mark: Mark }, [Mark])
+		}
 		case "an open unit":
 			return units(law(placedEntry, learner))
 		case "a unit sealed after its entry":

@@ -56,7 +56,7 @@ import {
 import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal, refuse, refuseWith, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, refuse, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
@@ -89,7 +89,7 @@ import {
 	type FieldDesc,
 	type KeySlotDesc,
 	type LiteralDesc,
-	nestedFields,
+	type VariantFieldDesc,
 	type Writing,
 	type WriteMode
 } from "#compiler/ir/desc.ts"
@@ -2399,9 +2399,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * A descriptor a query carries. Its closedIds name the schema's rosters, and a domain it names is the schema's
+	 * A descriptor a query carries. Its closedIds name the schema's rosters, a domain it names is the schema's
 	 * domain of that name, or one the same query declares once (`declarations`, check/declarations.ts), with one
-	 * descriptor; typed by `patterns`, the admitted patterns of the caller's compile.
+	 * descriptor, and a variant it names is one a level of the schema lists (#listedVariant), whose arms it carries
+	 * none of; typed by `patterns`, the admitted patterns of the caller's compile.
 	 */
 	queryFieldType(
 		desc: FieldDesc,
@@ -2409,9 +2410,15 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		declarations: DeclarationTable,
 		patterns: PatternAutomata
 	): ScalarType {
-		nestedFields(desc, (d) => {
+		const carried = (d: FieldDesc): void => {
 			if (isInstantDesc(d)) {
 				refuse("MalformedDescription", loc, instantInputText("value a query carries"))
+			}
+			if (d.kind === "variant") {
+				this.#listedVariant(d, loc)
+			}
+			if (d.kind === "range") {
+				carried(d.endpoint)
 			}
 			if (d.kind !== "domain") {
 				return
@@ -2425,8 +2432,35 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				)
 			}
 			declarations.declare("domain", d.name, { text: text.value, loc })
-		})
+			carried(d.base)
+		}
+		carried(desc)
 		return this.#typeOf(desc, loc, patterns)
+	}
+
+	/**
+	 * The variant `d` a query names, where a level of the schema lists it with this descriptor (schema/own.ts
+	 * OwnedVariant): the installation holds the variant's composite and domain (physical/ddl/variants.ts addVariants),
+	 * so a query's value of it, a head's made value among them, is one every statement may name. Its arms are the
+	 * schema's, owned where the level lists it, so a query carries none of their fields: an arm of a stored instant is
+	 * a value the query reads, never one it states.
+	 */
+	#listedVariant(d: VariantFieldDesc, loc: SourceLoc): void {
+		const listed = this.owned.variants[d.name]
+		if (listed === undefined) {
+			return refuse(
+				"MalformedDescription",
+				loc,
+				`variant ${d.name} listed in a level of the query's schema, as a roster is; no level lists it`
+			)
+		}
+		if (!sameContent(listed.desc, d)) {
+			refuseWith({
+				_tag: "DuplicateIdentity",
+				at: loc,
+				duplicate: { kind: "variant", name: d.name, earlier: listed.loc }
+			})
+		}
 	}
 }
 

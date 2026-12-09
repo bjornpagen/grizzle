@@ -75,7 +75,7 @@ const parted = fn("parted", {
 	language: "sql",
 	body: fn.body`SELECT NULL`
 })
-export const CallKeys = schema("CallKeys", [Kind, Row, pieces, parted], [])
+export const CallKeys = schema("CallKeys", [Kind, Value, Row, pieces, parted], [])
 
 /** The row's variables, each a term of its field, which a call's arguments read. */
 const rowVars = () => v(Row, "row")

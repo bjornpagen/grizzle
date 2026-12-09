@@ -22,8 +22,8 @@ const positiveKey: unique symbol = Symbol("Positive")
 /**
  * The schema under `name`: the roster One of the one handle it, which codes 0; Positive, an integer above 0; and a
  * variant of One per checked type, its one arm `it` holding `value`: Day a date, Count numeric(5, 0), Part
- * numeric.within(2, 1), Range a range of integers, Pair one of width 2, and Held one of Positive's; and Holds, one of
- * each per id, so each variant is installed.
+ * numeric.within(2, 1), Range a range of integers, Pair one of width 2, and Held one of Positive's, each of which the
+ * level lists; and Holds, one of each per id, so each variant is installed.
  */
 const armChecksOf = (name: string) => {
 	const One = closed.unordered("One", ["it"])
@@ -39,7 +39,7 @@ const armChecksOf = (name: string) => {
 		{ id: int4, day: Day, count: Count, part: Part, ranged: Range, pair: Pair, held: Held },
 		["id"]
 	)
-	return { schema: schema(name, [One, Holds], []), logins: [] }
+	return { schema: schema(name, [One, Day, Count, Part, Range, Pair, Held, Holds], []), logins: [] }
 }
 
 /**

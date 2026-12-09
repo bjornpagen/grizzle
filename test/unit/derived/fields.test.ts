@@ -287,7 +287,7 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 					...(mostChecked ? { most: orders.most } : {})
 				})
 				const Unit = relation("Unit", { id: Id, mark: Mark }, ["id"])
-				const L = schema("L", [Side, Unit], [])
+				const L = schema("L", [Side, Mark, Unit], [])
 				/** Each unit with its mark. */
 				const marks = queryOver(L).rule((r: RuleValue) => {
 					const vars = varsOver(Unit, "unit")

@@ -78,7 +78,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	)
 	const Attempt = relation("Attempt", { child: int8, at: int8 }, ["child", "at"])
 	const Kid = unit("Kid", { child: int8 })
-	const base = schema("Base", [Kind, Snap, Attempt], [Kid])
+	const base = schema("Base", [Kind, cell, Snap, Attempt], [Kid])
 	const flagged = queryOver(base).rule((r: RuleValue) => {
 		const { child, at, variable } = varsOver(Snap, "s")
 		const read = r.match(Snap, { child, at, variable, value: flag })

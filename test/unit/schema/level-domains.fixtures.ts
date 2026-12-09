@@ -60,14 +60,14 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 			return [
 				schema(
 					"DomainRoot",
-					[Side, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
+					[Side, Mark, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
 					[]
 				)
 			]
 		case "a base's relation's field, under an extension": {
 			const Base = schema(
 				"DomainBase",
-				[Side, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
+				[Side, Mark, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
 				[]
 			)
 			return [
@@ -82,7 +82,7 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 				schema.extend(
 					[Base],
 					"DomainTop",
-					[relation("Extra", { id: int4, score: Score, mark: Mark }, ["id"])],
+					[Mark, relation("Extra", { id: int4, score: Score, mark: Mark }, ["id"])],
 					[]
 				)
 			]
@@ -90,7 +90,7 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 		case "both levels' fields alike": {
 			const Base = schema(
 				"DomainBase",
-				[Side, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
+				[Side, Mark, relation("Unit", { id: int4, score: Score, mark: Mark }, ["id"])],
 				[]
 			)
 			return [
@@ -115,7 +115,11 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 			]
 		case "a variant's arm's field":
 			return [
-				schema("DomainVariant", [Side, relation("Unit", { id: int4, scored: Scored }, ["id"])], [])
+				schema(
+					"DomainVariant",
+					[Side, Scored, relation("Unit", { id: int4, scored: Scored }, ["id"])],
+					[]
+				)
 			]
 	}
 }

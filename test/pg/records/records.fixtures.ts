@@ -11,6 +11,7 @@ import { natural } from "#compiler/public/fields.ts"
 import { recordsQuery, schema } from "#compiler/public/schema.ts"
 import type { QueryValue } from "#compiler/query/build/query.ts"
 import {
+	Cell,
 	cellQueryOver,
 	heldPairs,
 	Item,
@@ -80,7 +81,7 @@ export const recordsCaseGen: Gen<Arr.NonEmptyReadonlyArray<RecordsCell>> = (sour
  * its full world, a role writing every relation, in its login.
  */
 export const levelsOf = (name: string, cells: Arr.NonEmptyReadonlyArray<RecordsCell>) => {
-	const Base = schema(name, [Tier, Item], [])
+	const Base = schema(name, [Tier, Cell, Item], [])
 	const queries: ReadonlyArray<QueryValue> = Arr.map(cells, (cell) => cellQueryOver(Base, cell))
 	const found = Arr.map(queries, (q, i) =>
 		recordsBuilder(`F${i}`, q, { at: natural }, ["at"] as const, [])

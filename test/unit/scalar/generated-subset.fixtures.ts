@@ -209,6 +209,8 @@ export const installedCase = (c: GeneratedCase): Installed => {
 				"Generated",
 				[
 					Mark,
+					V,
+					W,
 					relation.generated("T", written, ["k"], (r) => ({
 						g: generated(
 							W,
@@ -229,6 +231,8 @@ export const installedCase = (c: GeneratedCase): Installed => {
 			"Generated",
 			[
 				Mark,
+				V,
+				W,
 				relation.generated("T", written, keyed ? ["k", "g"] : ["k"], (r) => {
 					switch (g.kind) {
 						case "tag":

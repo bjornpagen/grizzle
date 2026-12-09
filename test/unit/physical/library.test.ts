@@ -97,7 +97,11 @@ const built = (use: Use) => {
 		use === "a row check"
 			? [check("Resolved", Links, (r) => Logic.ne(Text.resolveReference(r.base, r.href), r.base))]
 			: []
-	const s = schema("Library", use === "a variant's arm check" ? [Kind, Links] : [Links], statements)
+	const s = schema(
+		"Library",
+		use === "a variant's arm check" ? [Kind, Target, Links] : [Links],
+		statements
+	)
 	return login(s, "desk", [
 		role(s, "writer", { Links }, { insert: ["Links"] }),
 		role(s, "reader", { Links }, { write: [] })

@@ -65,7 +65,7 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 	const T = relation("T", { id: int4, k: closedId(Kind), s: bit(Kind), v: V, u: int4 }, ["id"])
 	const base = schema(
 		"Renamed",
-		[Kind, T, U],
+		[Kind, V, T, U],
 		[
 			contained(
 				on(

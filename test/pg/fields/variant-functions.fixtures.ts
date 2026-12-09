@@ -53,7 +53,7 @@ const beforeLibrary = (name: string): Version => {
 	const Kind = closed.unordered("Kind", ["c"])
 	const Value = variant("Value", Kind, { c: { flag: bool } })
 	const Held = relation("Held", { id: int4, value: Value }, ["id"])
-	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Held], [])
+	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Value, Held], [])
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
 	const writer = role(app, "writer", { Held }, { insert: ["Held"] })
 	return { schema: app, logins: [login(app, "desk", [writer])] }
@@ -112,7 +112,7 @@ END
 `
 		})
 	]
-	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Held, ...functions], [])
+	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Value, Held, ...functions], [])
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
 	const writer = role(app, "writer", { Held }, { insert: ["Held"] })
 	const programs = {
@@ -253,7 +253,12 @@ const exactArmOf = (name: string) => {
 		language: "sql",
 		body: fn.body`SELECT ${Amount.of("whole", { value: "pg_catalog.trim_scale(x)" })}`
 	})
-	const library = schema.extend([rootOf(name)], `${name}_1`, [WholeKind, Amounts, amountOf], [])
+	const library = schema.extend(
+		[rootOf(name)],
+		`${name}_1`,
+		[WholeKind, Amount, Amounts, amountOf],
+		[]
+	)
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
 	const writer = role(app, "writer", { Amounts }, { insert: ["Amounts"] })
 	const programs = {

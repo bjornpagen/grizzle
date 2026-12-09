@@ -1,11 +1,13 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type {
-	DomainFieldDesc,
-	RelationDesc,
-	SchemaDesc,
-	VariantFieldDesc
+import {
+	type DomainFieldDesc,
+	type FieldDesc,
+	nestedFields,
+	type RelationDesc,
+	type SchemaDesc,
+	type VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import { type DeclaredEntries, noDeclaredEntries } from "#compiler/schema/declared-entries.ts"
 import {
@@ -17,6 +19,7 @@ import {
 } from "#compiler/schema/own.ts"
 import type { RoleLevel } from "#compiler/schema/world.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
+import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnyFunction } from "#compiler/types/schema/function.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { AnyFragment, AnySchema } from "#compiler/types/schema/schema.ts"
@@ -70,10 +73,10 @@ export interface SchemaContent {
 	 */
 	readonly domains: ReadonlyMap<string, DomainFieldDesc>
 	/**
-	 * Every variant a relation of the level or of a level below declares a field by, by name: its descriptor, its arms'
-	 * checks with it, the one ownership holds for it (own.ts OwnedVariant), read as `domains` is, by the same walk: what
-	 * records(...) types a variant column by (program/records.ts), so a record's field of a variant is the variant's one
-	 * declaration. No part of the level's identity (sameLevel): it is its relations'.
+	 * Every variant the level or a level below lists, by name: its descriptor, its arms' checks with it, the one
+	 * ownership holds for it (own.ts OwnedVariant): what records(...) types a variant column by (program/records.ts), so
+	 * a record's field of a variant is the variant's one declaration. Part of the level's identity (sameLevel), as its
+	 * relations are.
 	 */
 	readonly variants: ReadonlyMap<string, VariantFieldDesc>
 }
@@ -101,14 +104,16 @@ export interface BuiltSchemaContent extends SchemaContent {
 export type BuiltArguments =
 	| {
 			readonly kind: "root"
-			readonly relations: ReadonlyArray<AnyRelation | AnyClosed | AnyFragment | AnyFunction>
+			readonly relations: ReadonlyArray<
+				AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
+			>
 			readonly statements: ReadonlyArray<Statement>
 	  }
 	| {
 			readonly kind: "extend"
 			readonly base: AnySchema
 			readonly relations: ReadonlyArray<
-				AnyRelation | AnyClosed | AnyDerived | AnyFragment | AnyFunction
+				AnyRelation | AnyClosed | AnyVariant | AnyDerived | AnyFragment | AnyFunction
 			>
 			readonly statements: ReadonlyArray<Statement>
 	  }
@@ -150,42 +155,47 @@ const heldWith = <D>(
 ): ReadonlyMap<string, D> => (added.size === 0 ? held : new Map([...held, ...added]))
 
 /**
- * The domains and the variants of a level that declares `relations` over the level `below` (SchemaContent domains
- * and variants): the level below's, natural alone and no variant at a root, and each the level's relations declare that
- * none below does, each relation's in name order, its fields' in heading order, the first declaration's descriptor. The
- * level below's own map where the level declares no new one.
+ * The domains and the variants of a level that declares `relations` and lists `variants` over the level `below`
+ * (SchemaContent domains and variants): the level below's, natural alone and no variant at a root; each variant the
+ * level lists; and each domain the level's relations' fields or its variants' arms declare that none below does, each
+ * relation's in name order, its fields' in heading order, then each variant's arms' in list order, the first
+ * declaration's descriptor. The level below's own map where the level declares no new one.
  */
 const declarationsOver = (
 	relations: ReadonlyArray<LevelRelation>,
+	variants: ReadonlyArray<VariantFieldDesc>,
 	below: SchemaContent | undefined
 ): LevelDeclarations => {
 	const domains = below?.domains ?? new Map([[naturalDomain.name, naturalDomain]])
-	const variants = below?.variants ?? new Map<string, VariantFieldDesc>()
 	const addedDomains = new Map<string, DomainFieldDesc>()
-	const addedVariants = new Map<string, VariantFieldDesc>()
+	const addDomain = (nested: FieldDesc): void => {
+		if (nested.kind === "domain") {
+			addFirst(domains, addedDomains, nested)
+		}
+	}
 	for (const r of relations.toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
-		visitDeclaredFields(r.desc, (_field, nested) => {
-			if (nested.kind === "domain") {
-				addFirst(domains, addedDomains, nested)
-			}
-			if (nested.kind === "variant") {
-				addFirst(variants, addedVariants, nested)
-			}
-		})
+		visitDeclaredFields(r.desc, (_field, nested) => addDomain(nested))
+	}
+	for (const v of variants) {
+		nestedFields(v, addDomain)
 	}
 	return {
 		domains: heldWith(domains, addedDomains),
-		variants: heldWith(variants, addedVariants)
+		variants: heldWith(
+			below?.variants ?? new Map<string, VariantFieldDesc>(),
+			new Map(variants.map((v) => [v.name, v] as const))
+		)
 	}
 }
 
 /**
- * The content of a level that declares `relations` and writes `statements`, each in canonical form with its text
+ * The content of a level that declares `relations`, lists `variants` and writes `statements`, each in canonical form with its text
  * (own.ts CanonicalStatement), over the level `below`, its list holding the fragments of content `fragments`; a
  * fragment's own content is a root level's that lists none.
  */
 export const levelContent = (
 	relations: ReadonlyArray<LevelRelation>,
+	variants: ReadonlyArray<VariantFieldDesc>,
 	statements: ReadonlyArray<CanonicalStatement>,
 	below: SchemaContent | undefined,
 	fragments: ReadonlyArray<SchemaContent>,
@@ -200,7 +210,7 @@ export const levelContent = (
 		below,
 		fragments: Object.freeze([...fragments]),
 		entries,
-		...declarationsOver(relations, below)
+		...declarationsOver(relations, variants, below)
 	})
 }
 
@@ -218,6 +228,7 @@ const contentBelow = (desc: SchemaDesc): SchemaContent | undefined => {
 export const contentOfDesc = (desc: SchemaDesc): SchemaContent =>
 	levelContent(
 		desc.relations.map((r) => ({ name: r.name, desc: r })),
+		desc.variants ?? [],
 		desc.statements.map(canonicalStatementOf),
 		contentBelow(desc),
 		[],
@@ -236,6 +247,11 @@ export const sameLevel = (a: SchemaContent | undefined, b: SchemaContent | undef
 			y === undefined ||
 			x.relations.size !== y.relations.size ||
 			x.statements.size !== y.statements.size ||
+			x.variants.size !== y.variants.size ||
+			![...x.variants].every(([name, desc]) => {
+				const listed = y.variants.get(name)
+				return listed !== undefined && sameContent(desc, listed)
+			}) ||
 			![...x.statements].every((text) => y.statements.has(text)) ||
 			![...x.relations].every(([name, desc]) => {
 				const other = y.relations.get(name)
@@ -264,7 +280,7 @@ export const sameRoleLevel = (a: RoleLevel, b: RoleLevel): boolean =>
  * RoleLevel whole), vacuously, so a program over it, a read of no relation, runs on every role and reads nothing the
  * role does not hold. Every level of its content is it, whatever name a schema of no relation places it under.
  */
-export const emptyLevel: SchemaContent = levelContent([], [], undefined, [], noDeclaredEntries)
+export const emptyLevel: SchemaContent = levelContent([], [], [], undefined, [], noDeclaredEntries)
 
 /**
  * Whether `lower` is one of the levels of `higher`, higher itself, a level its extends chain reaches, a fragment one of

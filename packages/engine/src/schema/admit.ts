@@ -79,6 +79,7 @@ const admittedLevels = (desc: UnadmittedSchemaDesc, env: ScalarEnv): SchemaDesc 
 		relations: desc.relations.map((r) => (r.kind === "closedRelation" ? admitted(r, env) : r)),
 		statements: desc.statements,
 		functions: desc.functions ?? [],
+		variants: desc.variants ?? [],
 		bases: admittedBases(desc.bases, env),
 		loc: desc.loc
 	})

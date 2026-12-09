@@ -35,8 +35,8 @@ export const aLevelsContentHoldsItsOwnedSchemasDomainsAndVariants = property.exh
 	kills: [
 		{
 			file: "packages/engine/src/schema/levels.ts",
-			original: "visitDeclaredFields(r.desc, (_field, nested) => {",
-			replacement: "visitDeclaredFields(r.desc, (_field, _nested, nested) => {",
+			original: "visitDeclaredFields(r.desc, (_field, nested) => addDomain(nested))",
+			replacement: "visitDeclaredFields(r.desc, (_field, _nested, nested) => addDomain(nested))",
 			why: "A level collects its fields' own descriptors alone, not the domains inside them: a domain that is another's base, a range's endpoint or a variant's arm's field is missing from its content."
 		},
 		{
@@ -47,15 +47,15 @@ export const aLevelsContentHoldsItsOwnedSchemasDomainsAndVariants = property.exh
 		},
 		{
 			file: "packages/engine/src/schema/levels.ts",
-			original: "const variants = below?.variants ?? new Map<string, VariantFieldDesc>()",
-			replacement: "const variants = new Map<string, VariantFieldDesc>()",
+			original: "\t\t\tbelow?.variants ?? new Map<string, VariantFieldDesc>(),",
+			replacement: "\t\t\tnew Map<string, VariantFieldDesc>(),",
 			why: "A level holds its own relations' variants and none of the levels below it: an extension's content is missing its base's Mark, which records of a read over it then refuse as a variant the schema does not declare."
 		},
 		{
 			file: "packages/engine/src/schema/levels.ts",
-			original: "\t\t\t\taddFirst(variants, addedVariants, nested)",
-			replacement: "\t\t\t\taddFirst(variants, new Map(), nested)",
-			why: "A level's content holds no variant at all: every place's Mark and Scored are missing from it, and records of a read of a variant column are refused."
+			original: "\t\t\tnew Map(variants.map((v) => [v.name, v] as const))",
+			replacement: "\t\t\tnew Map<string, VariantFieldDesc>()",
+			why: "A level's content holds none of the variants it lists: every place's Mark and Scored are missing from it, and records of a read of a variant column are refused."
 		}
 	]
 })

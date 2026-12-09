@@ -106,7 +106,7 @@ const Picked = variant("Picked", Kind, {
 	flag: { mark: closedId(Kind, { only: ["count", "name"] }) }
 })
 
-/** A relation holding Picked, so the installation holds its composite and its domain. */
+/** A relation holding Picked, which the level lists, so the installation holds its composite and its domain. */
 const Picks = relation("Picks", { id: int4, picked: Picked }, ["id"])
 
 /** One handle, an exact integer's arm, which two variants over integers of two precisions share. */
@@ -116,7 +116,7 @@ const Exact = closed.unordered("Exact", ["n"])
 const Wide = variant("Wide", Exact, { n: { value: numeric(825, 0) } })
 const Narrow = variant("Narrow", Exact, { n: { value: numeric(30, 0) } })
 
-/** A relation holding both, so the installation holds their composites and domains. */
+/** A relation holding both, which the level lists, so the installation holds their composites and domains. */
 const Exacts = relation("Exacts", { id: int4, wide: Wide, narrow: Narrow }, ["id"])
 
 /** A reply's arms: a score, a range, a word and its tally, and silence. */
@@ -177,7 +177,24 @@ const Imaged = relation.generated(
 
 export const Variants = schema(
 	"Variants",
-	[Kind, Cell, Somes, Picks, Bag, Imaged, Exact, Exacts, ReplyKind, Replies],
+	[
+		Kind,
+		Value,
+		Some,
+		Picked,
+		Cell,
+		Somes,
+		Picks,
+		Bag,
+		Imaged,
+		Exact,
+		Wide,
+		Narrow,
+		Exacts,
+		ReplyKind,
+		Reply,
+		Replies
+	],
 	[]
 )
 

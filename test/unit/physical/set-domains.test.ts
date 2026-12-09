@@ -52,7 +52,11 @@ const built = (place: Place) => {
 		case "a stored field":
 			return schema("Sets", [Tag, relation("Cells", { id: int4, tags: bit(Tag) }, ["id"])], [])
 		case "a variant's arm's field":
-			return schema("Sets", [Tag, Kind, relation("Cells", { id: int4, mark: Marked }, ["id"])], [])
+			return schema(
+				"Sets",
+				[Tag, Kind, Marked, relation("Cells", { id: int4, mark: Marked }, ["id"])],
+				[]
+			)
 		case "nowhere":
 			return schema("Sets", [Tag, relation("Cells", { id: int4 }, ["id"])], [])
 	}

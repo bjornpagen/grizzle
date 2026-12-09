@@ -72,6 +72,8 @@ import {
 	type ExprDesc,
 	type FieldDesc,
 	fieldTermsOf,
+	type FunctionDesc,
+	type FunctionTypeDesc,
 	fieldTypes,
 	heldRelation,
 	leadsWithHeading,
@@ -252,8 +254,8 @@ export interface OwnedDeclaredDomain {
 }
 
 /**
- * An owned variant (ir/scalar.ts VariantType): its declared name, its descriptor, where it was first used, and its level,
- * the lowest level of a stored relation whose fields hold its values. Its name is one of the schema's one namespace of
+ * An owned variant (ir/scalar.ts VariantType): its declared name, its descriptor, where it is listed, and its level, the
+ * level whose list lists it (SchemaDesc variants), as a roster's is the level that declares it. Its name is one of the schema's one namespace of
  * relations, rosters, domains and variants, since the installation names its domain by it (core/identity.ts
  * identity.variantDomain), and one name is one declaration.
  */
@@ -346,7 +348,7 @@ export interface Owned extends OwnedSchema {
 	 * name a field, a query or a served parameter reads it by is a domain's or none, never a member every object inherits.
 	 */
 	readonly domains: NameRecord<OwnedDeclaredDomain>
-	/** Every variant a stored relation's field holds, by its declared name (OwnedVariant), a record of no prototype. */
+	/** Every variant a level lists, by its declared name (OwnedVariant), a record of no prototype. */
 	readonly variants: NameRecord<OwnedVariant>
 	/** Every function a level declares, by its declared name (schema/function-own.ts). */
 	readonly functions: Readonly<Record<string, OwnedFunction>>
@@ -907,6 +909,20 @@ export const visitDeclaredFields = (
 	}
 }
 
+/** Every field descriptor a declared function's signature and body name: its arguments', its result's and its rows'
+ * fields', each heading's and each variant spelling's variant. */
+const functionFields = (fn: FunctionDesc): ReadonlyArray<FieldDesc> => {
+	const typed = (t: FunctionTypeDesc): ReadonlyArray<FieldDesc> =>
+		t.kind === "value" ? [t.type] : t.heading.flatMap((h) => typed(h.type))
+	return [
+		...fn.args.flatMap((a) => typed(a.type)),
+		...typed(fn.returns),
+		...fn.body.named.flatMap((p) =>
+			"rowType" in p ? p.rowType.flatMap((h) => typed(h.type)) : [p.spelling.variant]
+		)
+	]
+}
+
 /** An ordinary relation's Description. */
 type OrdinaryRelationOf = Extract<RelationDesc, { readonly kind: "relation" }>
 
@@ -1441,8 +1457,8 @@ class Owner {
 		}
 	>()
 	/**
-	 * Each variant by its name: its first descriptor, that descriptor's canonical text, where it was first used, and the
-	 * lowest level of a relation that uses it (OwnedVariant `level`).
+	 * Each variant by its name: its descriptor, that descriptor's canonical text, where it is listed, and the level that
+	 * lists it (OwnedVariant `level`).
 	 */
 	readonly #variants = new Map<
 		string,
@@ -1483,6 +1499,7 @@ class Owner {
 
 	run(fingerprinted: LevelFingerprints): Owned {
 		this.#collectRelations()
+		this.#collectVariants()
 		this.#checkDerived()
 		this.#collectFields()
 		this.#collectStatements()
@@ -1553,6 +1570,90 @@ class Owner {
 				}
 				this.#relations.set(r.name, { desc: r, level })
 			}
+		}
+	}
+
+	/**
+	 * Each variant a level lists (SchemaDesc variants), at that level: its roster and every roster its arms' fields name
+	 * of its level or below, its arms' domains owned at its level, a nested variant one a level at or below its own lists,
+	 * and no arm's field a pattern. A level lists no variant a level below lists (schema/schema.ts declaresVariant), so
+	 * each name is one level's, one declaration.
+	 */
+	#collectVariants(): void {
+		for (const [level, schema] of this.#levels.entries()) {
+			for (const v of schema.variants ?? []) {
+				const loc = labeledChildLoc(schema.loc, v.name, `variant ${v.name}`)
+				const prior = this.#variants.get(v.name)
+				if (prior !== undefined) {
+					refuseWith({
+						_tag: "DuplicateIdentity",
+						at: loc,
+						duplicate: { kind: "variant", name: v.name, earlier: prior.loc }
+					})
+				}
+				this.#variants.set(v.name, { desc: v, text: textOf(v), loc, level })
+			}
+		}
+		for (const v of this.#variants.values()) {
+			nestedFields(v.desc, (d) => {
+				if (d.kind === "closedId" || d.kind === "bit") {
+					this.#rosterAt(d.roster, v.level, v.loc, d.kind === "closedId" ? "closedId" : "bits")
+				}
+				if (d.kind === "pattern") {
+					refuse(
+						"MalformedDescription",
+						v.loc,
+						"str.pattern as a closed relation's own field: its values are patterns admitted where the schema compiles, which only a closed relation's rows state"
+					)
+				}
+				if (d.kind === "variant") {
+					this.#variantAt(d, v.level, v.loc)
+				}
+				if (d.kind === "domain") {
+					this.#ownDomain(d, v.loc, v.level)
+				}
+			})
+		}
+		for (const [level, schema] of this.#levels.entries()) {
+			for (const fn of schema.functions ?? []) {
+				for (const d of functionFields(fn)) {
+					nestedFields(d, (nested) => {
+						if (nested.kind === "variant") {
+							this.#variantAt(nested, level, fn.loc)
+						}
+					})
+				}
+			}
+		}
+	}
+
+	/**
+	 * The variant `d` names, where a level at or below `level` lists it under its name with this descriptor (OwnedVariant):
+	 * a field, an arm's field or a query holds only a variant the schema lists, so every variant a statement names is
+	 * installed (physical/ddl/variants.ts addVariants), and one name is one declaration.
+	 */
+	#variantAt(d: VariantFieldDesc, level: number, loc: SourceLoc): void {
+		const declared = this.#variants.get(d.name)
+		if (declared === undefined) {
+			return refuse(
+				"MalformedDescription",
+				loc,
+				`variant ${d.name} listed in a level of the schema, as a roster is; no level lists it`
+			)
+		}
+		if (declared.text !== textOf(d)) {
+			return refuseWith({
+				_tag: "DuplicateIdentity",
+				at: loc,
+				duplicate: { kind: "variant", name: d.name, earlier: declared.loc }
+			})
+		}
+		if (declared.level > level) {
+			refuse(
+				"MalformedDescription",
+				loc,
+				`variant ${d.name} listed at this level or below; it is listed above`
+			)
 		}
 	}
 
@@ -1681,7 +1782,12 @@ class Owner {
 				labeledChildLoc(entry.desc.loc, field, `field ${entry.desc.name}.${field}`)
 			visitDeclaredFields(entry.desc, (field, d, desc) => {
 				if (d.kind === "closedId" || d.kind === "bit") {
-					this.#rosterAt(d.roster, entry, locOf(field), d.kind === "closedId" ? "closedId" : "bits")
+					this.#rosterAt(
+						d.roster,
+						entry.level,
+						locOf(field),
+						d.kind === "closedId" ? "closedId" : "bits"
+					)
 				}
 				if (d.kind === "pattern" && (entry.desc.kind !== "closedRelation" || d !== desc)) {
 					refuse(
@@ -1691,24 +1797,7 @@ class Owner {
 					)
 				}
 				if (d.kind === "variant") {
-					this.#rosterAt(d.roster, entry, locOf(field), "closedId")
-					const prior = this.#variants.get(d.name)
-					if (prior === undefined) {
-						this.#variants.set(d.name, {
-							desc: d,
-							text: textOf(d),
-							loc: locOf(field),
-							level: entry.level
-						})
-					} else if (prior.text !== textOf(d)) {
-						refuseWith({
-							_tag: "DuplicateIdentity",
-							at: locOf(field),
-							duplicate: { kind: "variant", name: d.name, earlier: prior.loc }
-						})
-					} else if (entry.level < prior.level) {
-						this.#variants.set(d.name, { ...prior, level: entry.level })
-					}
+					this.#variantAt(d, entry.level, locOf(field))
 				}
 				if (d.kind === "domain") {
 					this.#ownDomain(d, locOf(field), entry.level)
@@ -1786,7 +1875,7 @@ class Owner {
 	}
 
 	/** The roster `roster` a field of `entry` reads, declared at the field's level or below. */
-	#rosterAt(roster: string, entry: RelationEntry, loc: SourceLoc, former: string): RosterDesc {
+	#rosterAt(roster: string, level: number, loc: SourceLoc, former: string): RosterDesc {
 		const declared = this.#relations.get(roster)
 		if (declared?.desc.kind !== "closed") {
 			return refuse(
@@ -1795,7 +1884,7 @@ class Owner {
 				`${former}(${roster}) over a roster the schema declares; ${roster} is not one`
 			)
 		}
-		if (declared.level > entry.level) {
+		if (declared.level > level) {
 			refuse(
 				"MalformedDescription",
 				loc,
@@ -2755,6 +2844,10 @@ class Owner {
 				relations,
 				statements,
 				functions: canonicalFunctions(schema),
+				variants: [...this.#variants.values()]
+					.filter((v) => v.level === level)
+					.toSorted((a, b) => compareStrings(a.desc.name, b.desc.name))
+					.map((v) => v.desc),
 				bases: below === undefined ? [] : [below],
 				loc: schema.loc
 			})

@@ -225,19 +225,27 @@ const artifactObjects = (model: LawModel): ArtifactObjects => {
 	const returnTypes = Object.values(owned.functions).flatMap((fn) =>
 		returned(fn.desc.returns, fn.desc.loc).map((type) => ({ type, loc: fn.desc.loc }))
 	)
+	/** Each listed variant's type, whose domain's CHECK casts each arm's field to its own type
+	 * (physical/ddl/variants.ts addVariants), whether or not a stored field holds the variant. */
+	const variantTypes = Object.values(owned.variants).map((v) => ({
+		type: checked.fieldType(v.desc, v.loc),
+		loc: v.loc
+	}))
 	const typed: ReadonlyArray<{ readonly type: ScalarType; readonly loc: SourceLoc }> = [
 		...fieldTypes,
+		...variantTypes,
 		...persistentTerms.map((e) => ({ type: e.type, loc: persistent })),
 		...returnTypes
 	]
 	/**
-	 * The types whose text refinements the installation's own statements name: its stored fields', its declared
-	 * functions' results', and each persistent expression's cast target, the one term whose SQL names a type's domain
+	 * The types whose text refinements the installation's own statements name: its stored fields', its listed
+	 * variants', its declared functions' results', and each persistent expression's cast target, the one term whose SQL names a type's domain
 	 * (lower/conservative/expr cast and domainCast, physical/ddl/expr.ts castType); a persistent term of a refined type
 	 * that is no cast, a domain CHECK's VALUE among them, is read at its own type's base and names no domain.
 	 */
 	const textTyped = [
 		...fieldTypes,
+		...variantTypes,
 		...persistentTerms.flatMap((e) =>
 			e.kind === "cast" || e.kind === "domainCast" ? [{ type: e.type, loc: persistent }] : []
 		),
