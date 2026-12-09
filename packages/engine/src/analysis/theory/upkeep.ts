@@ -51,6 +51,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { varsOf } from "#compiler/analysis/theory/leaves.ts"
 import {
+	type CoverFacts,
 	gainedFacts,
 	isClosedRelation,
 	type LiveArm,
@@ -174,13 +175,13 @@ export interface DeltaInput {
 	readonly known: ReadonlyMap<string, TheoryRelation>
 	readonly env: LiveEnv
 	/**
-	 * What its delta rules prove a cover by (analysis/theory/query.ts Proofs), so a rule reads no occurrence a sibling of
-	 * its arm covers (a closed parent's rows beside the children that pin it), every fact through it one the sibling's
-	 * rule reads: the schema's containments and keys at its upkeep (analysis/theory/theory.ts); none at its admission
-	 * (analysis/schema.ts), which reads no region facts, so a definition only a cover keeps checked is admitted by its
-	 * unit, never by its delta form.
+	 * What its delta rules prove a cover by (analysis/theory/query.ts Proofs), given the relations a probe of its reads
+	 * (CoverFacts `probed`), its holders (`proofsIn`), so a rule reads no occurrence a sibling of its arm covers (a closed
+	 * parent's rows beside the children that pin it), every fact through it one the sibling's rule reads: the schema's
+	 * containments and keys at its upkeep (analysis/theory/theory.ts); none at its admission (analysis/schema.ts), which
+	 * reads no region facts, so a definition only a cover keeps checked is admitted by its unit, never by its delta form.
 	 */
-	readonly proofs: Proofs
+	readonly proofs: (probed: CoverFacts["probed"]) => Proofs
 	readonly loc: SourceLoc
 }
 
@@ -281,6 +282,13 @@ const holderIn = (u: DeltaInput, relation: string): boolean => {
 			}
 	}
 }
+
+/**
+ * What the upkeep's delta rules prove a cover by (DeltaInput `proofs`): a sibling covers only where a rule of the upkeep
+ * reads its writes, a holder (`holderIn`), so a relation it reads by reference covers no holder, whose gains then no
+ * rule would read (metis's blueprint level: a compile's picked rows read by reference covering the compile).
+ */
+const proofsIn = (u: DeltaInput): Proofs => u.proofs((relation) => holderIn(u, relation))
 
 /** The field `field` of `relation` is, one of `known`, which types each computed equality a delta rule states solved. */
 const fieldIn =
@@ -602,11 +610,12 @@ const outermostRules = (stage: InferredStage): ReadonlyArray<InferredRule> => {
  */
 const lostRules = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): DeltaRules | undefined => {
 	const heading = u.heading
+	const proofs = proofsIn(u)
 	const rules: Array<InferredRule> = []
 	const touched: Array<RegionSide> = []
 	for (const r of heldBy(u, arms)) {
 		for (const side of sidesOf(u, r, bothSides)) {
-			const lost = lostFacts(arms, r, side, heading, u.table, u.loc, u.proofs)
+			const lost = lostFacts(arms, r, side, heading, u.table, u.loc, proofs)
 			if (lost === undefined) {
 				return undefined
 			}
@@ -634,9 +643,10 @@ const gainedQuery = (
 	sides: NonEmptyReadonlyArray<ProbeSide>
 ): GainedRules => {
 	const touched: Array<RegionSide> = []
+	const proofs = proofsIn(u)
 	const rules = heldBy(u, arms).flatMap((r) =>
 		sidesOf(u, r, sides).flatMap((side) => {
-			const gained = gainedFacts(arms, r, side, u.loc, u.proofs)
+			const gained = gainedFacts(arms, r, side, u.loc, proofs)
 			if (isNonEmpty(gained)) {
 				touched.push({ relation: r, side, columns: u.heading })
 			}

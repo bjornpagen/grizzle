@@ -24,8 +24,7 @@ import {
 	type ProbeSide,
 	probe,
 	probeGuard,
-	clockOrders,
-	proofsOf,
+	lawProofs,
 	type RuleLaw,
 	touchedOn,
 	type WholeRule
@@ -1182,11 +1181,7 @@ export const addRules = (
 		t.sides.find((s) => s.side === side)?.delta
 	const requesters = new Map<NameKey, Requester>()
 	/** What the probes prove a sibling's cover by (analysis/theory/query.ts Proofs): the theory's containments and keys. */
-	const proofs = proofsOf(
-		b.model.theory.regionFacts,
-		(relation) => b.model.theory.relations[relation],
-		clockOrders(b.model.theory.instants)
-	)
+	const proofs = lawProofs(b.model.theory)
 	const tableOf = (relation: string): JudgedTable | undefined =>
 		tables.find((t) => t.relation.name === relation)
 	/** The selections of the deltas the judged statements read, each an array of the rows it admits (`headed`). */

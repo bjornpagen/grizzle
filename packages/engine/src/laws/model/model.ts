@@ -21,12 +21,11 @@ import { ViolationBuilder } from "#compiler/analysis/theory/build.ts"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import type { ResolvedConjunct, ResolvedTerm, TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import {
-	clockOrders,
 	coversOf,
 	type ProbeSide,
 	type Proofs,
 	type Proved,
-	proofsOf,
+	lawProofs,
 	type QueryRule,
 	type Touches,
 	touchedOn,
@@ -1185,11 +1184,7 @@ class Specializer {
 			...theory.laws.map((l) => [l.id, l] as const),
 			...theory.primaryKeys.map((pk) => [pk.law.id, pk.law] as const)
 		])
-		this.#proofs = proofsOf(
-			theory.regionFacts,
-			(relation) => theory.relations[relation],
-			clockOrders(theory.instants)
-		)
+		this.#proofs = lawProofs(theory)
 	}
 
 	/** The identifier of a law column, its identity kept to name its native. */

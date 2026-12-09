@@ -3,13 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import {
-	clockOrders,
-	probe,
-	probeKey,
-	probeRows,
-	proofsOf
-} from "#compiler/analysis/theory/query.ts"
+import { probe, probeKey, probeRows, lawProofs } from "#compiler/analysis/theory/query.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -110,11 +104,7 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(built)
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
 	const laws = succeeded(testArtifacts(built, testCompile)).laws
-	const proofs = proofsOf(
-		laws.theory.regionFacts,
-		(relation) => laws.theory.relations[relation],
-		clockOrders(laws.theory.instants)
-	)
+	const proofs = lawProofs(laws.theory)
 	for (const rule of laws.rules) {
 		for (const table of rule.tables) {
 			if (table.touches.kind === "added") {

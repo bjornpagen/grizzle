@@ -1256,7 +1256,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 							stored: unit,
 							known,
 							env: { definition: liveDefinition, columnType, live, loc: subject.loc },
-							proofs: { kind: "none" },
+							proofs: () => ({ kind: "none" }),
 							loc: subject.loc
 						}),
 					extended: (fields, vars) => {

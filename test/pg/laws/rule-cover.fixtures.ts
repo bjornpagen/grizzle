@@ -4,7 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
-import { clockOrders, probeRows, proofsOf } from "#compiler/analysis/theory/query.ts"
+import { probeRows, lawProofs } from "#compiler/analysis/theory/query.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
@@ -1041,17 +1041,8 @@ export const coverage = (installed: Installed) => {
 		return assert.fail("Mixed_within is probed: it reads two units' rows")
 	}
 	assert.equal(
-		probeRows(
-			mixed.rule,
-			"Kin",
-			"added",
-			proofsOf(
-				installation.laws.theory.regionFacts,
-				(relation) => installation.laws.theory.relations[relation],
-				clockOrders(installation.laws.theory.instants)
-			),
-			mixed.law.loc
-		).length,
+		probeRows(mixed.rule, "Kin", "added", lawProofs(installation.laws.theory), mixed.law.loc)
+			.length,
 		coveredRows,
 		"Mixed_within's probe of Kin's added rows holds the row of its rule beside X alone"
 	)

@@ -41,10 +41,12 @@ import {
 } from "#compiler/analysis/theory/laws.ts"
 import { typedHeads } from "#compiler/analysis/theory/leaves.ts"
 import {
+	type CoverFacts,
 	lawOfRule,
 	type LawSide,
 	liveReading,
 	noClocks,
+	type Proofs,
 	proofsOf,
 	type RuleLaw
 } from "#compiler/analysis/theory/query.ts"
@@ -655,8 +657,9 @@ class Builder {
 			this.checked.stored.map((r) => [r.name, r] as const)
 		)
 		/** What every upkeep's delta rules prove a cover by (upkeep.ts DeltaInput `proofs`): the schema's containments and
-		 * keys, over the relations known as each level is admitted. */
-		const proofs = proofsOf(this.regionFacts, (relation) => known.get(relation), noClocks)
+		 * keys, over the relations known as each level is admitted, a cover by the relations the upkeep's own probes read. */
+		const proofs = (probed: CoverFacts["probed"]): Proofs =>
+			proofsOf(this.regionFacts, (relation) => known.get(relation), noClocks, probed)
 		for (const c of this.checked.canonical.values()) {
 			if (c.holding.kind !== "stored") {
 				continue

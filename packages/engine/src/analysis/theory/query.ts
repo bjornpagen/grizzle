@@ -3003,6 +3003,13 @@ export interface CoverFacts {
 	 */
 	readonly closed: (relation: string) => boolean
 	/**
+	 * Whether a probe reads the rows a write adds to `relation`, so a fact gained through a row of it a write added is
+	 * that probe's: a sibling covers an occurrence only where it is so probed (`coveredBy`). Every relation a law reads,
+	 * each written relation's triggers probing its writes (`lawProofs`); an upkeep's holders alone (analysis/theory/
+	 * upkeep.ts holderIn), never a relation it reads by reference, whose writes no rule of it reads.
+	 */
+	readonly probed: (relation: string) => boolean
+	/**
 	 * The scope's order of the clock `field` of `relation` (ir/instant.ts scopeOrder): its head and the fields of the
 	 * relation that hold the head's key; none for a field that is no clock.
 	 */
@@ -3016,7 +3023,7 @@ export interface ClockOrder {
 }
 
 /** The scope orders of the clocks of `instants` (CoverFacts `clock`), by relation and field (ir/instant.ts scopeOrder). */
-export const clockOrders = (instants: Instants): CoverFacts["clock"] => {
+const clockOrders = (instants: Instants): CoverFacts["clock"] => {
 	const named = new Map<string, StoredRelationName>(
 		[...instants.roles.keys()].map((r) => [r, r] as const)
 	)
@@ -3028,6 +3035,22 @@ export const clockOrders = (instants: Instants): CoverFacts["clock"] => {
 
 /** No clock's scope order: a walk that proves nothing by a clock, an upkeep's (analysis/theory/upkeep.ts). */
 export const noClocks: CoverFacts["clock"] = () => undefined
+
+/**
+ * What a law's walk proves a cover by (Proofs `facts`): the theory's region facts over its relations, its clocks' scope
+ * orders, and every relation probed (CoverFacts `probed`), each written relation's triggers probing its writes.
+ */
+export const lawProofs = (theory: {
+	readonly regionFacts: RegionFacts
+	readonly relations: Readonly<Record<string, TheoryRelation>>
+	readonly instants: Instants
+}): Proofs =>
+	proofsOf(
+		theory.regionFacts,
+		(relation) => theory.relations[relation],
+		clockOrders(theory.instants),
+		() => true
+	)
 
 /**
  * Whether `relation` is closed: an ordinary relation no `mutable` opens, whose rows no served write updates or deletes,
@@ -3044,7 +3067,8 @@ export const isClosedRelation = (relation: TheoryRelation | undefined): boolean 
 export const proofsOf = (
 	region: RegionFacts,
 	relations: (relation: string) => TheoryRelation | undefined,
-	clock: CoverFacts["clock"]
+	clock: CoverFacts["clock"],
+	probed: CoverFacts["probed"]
 ): Proofs => {
 	const bySource = new Map<string, Map<string, Array<FieldContainment>>>()
 	for (const c of region.containments) {
@@ -3063,6 +3087,7 @@ export const proofsOf = (
 			between: (from, to) => bySource.get(from)?.get(to) ?? [],
 			keys: region.keys,
 			closed: (relation) => isClosedRelation(relations(relation)),
+			probed,
 			clock
 		}
 	}
@@ -3170,7 +3195,8 @@ const pinnedIn = (
  * How the stored match `s` covers `m`'s reads of `relation` (Cover), through a containment of `s`'s relation into R over
  * every row of it, s[F] ⊆ R[G], one the schema states or composes (`laws`, no selection among them): every field `m`
  * reads of R a field of G at the variable `s` binds at its pair (`read`), else, R closed, a key of R among G so
- * (`fresh`); none where neither holds.
+ * (`fresh`); none where neither holds, or where no probe reads the rows a write adds to `s`'s relation (CoverFacts
+ * `probed`), whose gains then no probe reads in the occurrence's place.
  */
 const coveredBy = (
 	s: StoredMatch,
@@ -3178,6 +3204,9 @@ const coveredBy = (
 	relation: string,
 	laws: CoverFacts
 ): Cover | undefined => {
+	if (!laws.probed(s.relation)) {
+		return undefined
+	}
 	let keyed: Cover | undefined
 	for (const c of laws.between(s.relation, relation)) {
 		/** The variable `s` binds at the field of F that the field `field` of R is paired with, none where G lacks it. */
