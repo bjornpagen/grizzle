@@ -441,6 +441,7 @@ const seedPredicate = (cx: RewriteCx, site: Site): ScalarExpr => {
 	if (form.kind === "constant") {
 		return ed.expr({
 			kind: "op",
+			form: "fixed",
 			op: form.op,
 			args: [ed.column(base, form.column), site.expr],
 			type: plainType("bool"),

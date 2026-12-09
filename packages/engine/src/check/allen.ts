@@ -391,7 +391,15 @@ export const allenExpr = (
 ): ScalarExpr =>
 	spelled(mask, a, b, carrier, bool, {
 		node: (op, args, type) =>
-			emit({ kind: "op", op, args, type, nonNull: "strict", volatility: "immutable" }),
+			emit({
+				kind: "op",
+				form: "fixed",
+				op,
+				args,
+				type,
+				nonNull: "strict",
+				volatility: "immutable"
+			}),
 		truth: (value) =>
 			emit({
 				kind: "literal",

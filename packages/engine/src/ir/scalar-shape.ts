@@ -2,7 +2,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import { floatSpecialNames } from "#compiler/core/canonical.ts"
+import { floatSpecialNames, presentationTag } from "#compiler/core/canonical.ts"
 import { isSha256Text } from "#compiler/core/digest.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { decodedFieldName } from "#compiler/core/field-name.ts"
@@ -26,6 +26,7 @@ import {
 	definedOp,
 	type ExprDeps,
 	type ExprTable,
+	exprPresentation,
 	type TypedLiteral,
 	OpId,
 	partialOp,
@@ -35,7 +36,6 @@ import {
 	rangeOp,
 	rangeOpCodes,
 	type TableExpr,
-	type TableExprOf,
 	type VariantOp
 } from "#compiler/ir/expr.ts"
 import {
@@ -840,8 +840,24 @@ const strict = S.literalsShape(["strict"])
 /** A case of a tagged union as its case decodes it: each variant without the discriminator, which the union adds. */
 type CaseFields<E> = E extends unknown ? Omit<E, "kind"> : never
 
-/** The shape of an expression's outside form, its arguments by identifier: a table entry (ExprTable, dag.ts toTable). */
-export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", {
+/** An operator defined everywhere and carrying no proof, of a fixed result or of its operands' common type. */
+const definedOpShape = S.normalized(
+	S.struct({ ...common(S.array(exprIdShape), strict), op: opIdShape }),
+	(e) => ({ ...e, op: definedOp(e.op) })
+)
+
+/** An outside form as its text holds it: every member but what presents it, which the decoder states (Presented). */
+type StatedExpr = TableExpr extends infer E
+	? E extends unknown
+		? Omit<E, typeof presentationTag>
+		: never
+	: never
+
+/** An arm of StatedExpr, of kind K. */
+type StatedExprOf<K extends TableExpr["kind"]> = Extract<StatedExpr, { readonly kind: K }>
+
+/** The shape of an outside form's text (StatedExpr). */
+const statedExprShape: S.Shape<StatedExpr> = S.tagged<StatedExpr>()("kind", {
 	column: S.struct({
 		...common(leaf, S.literalsShape(["storage", "codec"])),
 		column: columnRefShape
@@ -853,46 +869,40 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 		role: S.literalsShape(["compare", "write", "emit", "held"])
 	}),
 	literal: S.struct({ ...common(leaf, S.literalsShape(["literal"])), value: literalShape }),
-	op: S.unionShape(
-		S.normalized(
-			S.structStated(
-				{ ...common(S.array(exprIdShape), strict), op: opIdShape },
-				{ proof: proofShape },
-				{}
-			),
-			({ proof, ...e }): CaseFields<TableExprOf<"op">> =>
-				proof === undefined ? { ...e, op: definedOp(e.op) } : { ...e, op: partialOp(e.op), proof }
-		),
-		S.normalized(
+	op: S.tagged<CaseFields<StatedExprOf<"op">>>()("form", {
+		fixed: definedOpShape,
+		common: definedOpShape,
+		native: S.normalized(
 			S.struct({ ...common(S.array(exprIdShape), strict), op: opIdShape, native: nativeShape }),
-			(e): CaseFields<TableExprOf<"op">> => ({ ...e, op: definedOp(e.op) })
+			(e) => ({ ...e, op: definedOp(e.op) })
 		),
-		S.normalized(
+		proved: S.normalized(
+			S.struct({ ...common(S.array(exprIdShape), strict), op: opIdShape, proof: proofShape }),
+			(e) => ({ ...e, op: partialOp(e.op) })
+		),
+		match: S.normalized(
 			S.struct({
 				...common(S.array(exprIdShape), strict),
 				op: opIdShape,
 				patterns: S.nonEmptyArray(patternValueShape)
 			}),
-			(e): CaseFields<TableExprOf<"op">> => ({
-				...e,
-				op: definedOp(e.op),
-				patterns: patternTableOf(e.patterns)
-			})
+			(e) => ({ ...e, op: definedOp(e.op), patterns: patternTableOf(e.patterns) })
 		)
-	),
-	cast: S.unionShape(
-		S.normalized(
-			S.structStated({ ...common(operand, strict), cast: opIdShape }, { proof: proofShape }, {}),
-			({ proof, ...e }): CaseFields<TableExprOf<"cast">> =>
-				proof === undefined
-					? { ...e, cast: definedOp(e.cast) }
-					: { ...e, cast: partialOp(e.cast), proof }
-		),
-		S.normalized(
+	}),
+	cast: S.tagged<CaseFields<StatedExprOf<"cast">>>()("form", {
+		defined: S.normalized(S.struct({ ...common(operand, strict), cast: opIdShape }), (e) => ({
+			...e,
+			cast: definedOp(e.cast)
+		})),
+		native: S.normalized(
 			S.struct({ ...common(operand, strict), cast: opIdShape, native: nativeShape }),
-			(e): CaseFields<TableExprOf<"cast">> => ({ ...e, cast: definedOp(e.cast) })
+			(e) => ({ ...e, cast: definedOp(e.cast) })
+		),
+		proved: S.normalized(
+			S.struct({ ...common(operand, strict), cast: opIdShape, proof: proofShape }),
+			(e) => ({ ...e, cast: partialOp(e.cast) })
 		)
-	),
+	}),
 	domainCast: S.struct({ ...common(operand, strict), proof: proofShape }),
 	cond: S.struct(common(S.tripleShape(exprIdShape), S.literalsShape(["cond"]))),
 	cases: S.struct({
@@ -927,6 +937,14 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 		})
 	})
 })
+
+/**
+ * The shape of an expression's outside form, its arguments by identifier: a table entry (ExprTable, dag.ts toTable),
+ * its form presenting it (ir/expr.ts Presented).
+ */
+export const tableExprShape: S.Shape<TableExpr> = S.normalized(statedExprShape, (e): TableExpr =>
+	Object.freeze({ ...e, [presentationTag]: exprPresentation })
+)
 
 const exprTableShape: S.Shape<ExprTable> = S.struct({
 	root: exprIdShape,

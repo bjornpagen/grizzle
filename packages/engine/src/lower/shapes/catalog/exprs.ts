@@ -24,6 +24,7 @@ import {
 	booleanAnd,
 	canonicalSpec,
 	castOf,
+	definedForm,
 	type NativeFn,
 	type NativeOp,
 	nativeOp,
@@ -218,6 +219,7 @@ const opExpr = (
 	}
 	return ed.expr({
 		kind: "op",
+		form: definedForm(op),
 		op: op.id,
 		args,
 		type,
@@ -294,6 +296,7 @@ export const castExpr = (
 	if (from === to || (from === "numeric" && to === "exactInteger")) {
 		return ed.expr({
 			kind: "cast",
+			form: "defined",
 			cast: binaryCoercion,
 			args: [arg],
 			type,
@@ -313,6 +316,7 @@ export const castExpr = (
 	if (!native.partial) {
 		return ed.expr({
 			kind: "cast",
+			form: "defined",
 			cast: native.id,
 			args: [arg],
 			type,
@@ -322,6 +326,7 @@ export const castExpr = (
 	}
 	return ed.expr({
 		kind: "cast",
+		form: "proved",
 		cast: native.id,
 		args: [arg],
 		type,

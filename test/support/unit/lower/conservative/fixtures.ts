@@ -313,6 +313,7 @@ export class Q {
 	op(op: string | RangeOpId, args: ReadonlyArray<ScalarExpr>, type: ScalarType): ScalarExpr {
 		return this.b.expr({
 			kind: "op",
+			form: "fixed",
 			op: typeof op === "string" ? definedOf(OpId(op)) : definedRangeOp(op.code, op.carrier),
 			args,
 			type,

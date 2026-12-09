@@ -15,10 +15,11 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
+import { presentationTag } from "#compiler/core/canonical.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, ScopeId, VarId } from "#compiler/core/ids.ts"
 import type { OuterRefs } from "#compiler/ir/dag.ts"
-import type { TableExpr } from "#compiler/ir/expr.ts"
+import { exprPresentation, type TableExpr } from "#compiler/ir/expr.ts"
 import {
 	conservativeMeta,
 	type DagTable,
@@ -286,7 +287,8 @@ const freshReference = (
 	const common = {
 		type,
 		volatility: "immutable",
-		deps: { params: [], nodes: [target.id] }
+		deps: { params: [], nodes: [target.id] },
+		[presentationTag]: exprPresentation
 	} as const
 	const column: TableExpr = {
 		...common,
@@ -307,7 +309,8 @@ const freshReference = (
 		type: scalarTypes.bool,
 		volatility: "immutable",
 		id: fresh(1),
-		deps: { params: [], nodes: [] }
+		deps: { params: [], nodes: [] },
+		[presentationTag]: exprPresentation
 	}
 	const nested: TableExpr = {
 		...common,
@@ -681,7 +684,8 @@ const sketchedDag = (sketches: ReadonlyArray<NodeSketch>): DagTable => {
 		type: scalarTypes.bool,
 		volatility: "immutable",
 		id: truthId,
-		deps: { params: [], nodes: [] }
+		deps: { params: [], nodes: [] },
+		[presentationTag]: exprPresentation
 	}
 	const nodes: Record<NodeId, TableNode> = {}
 	for (const [i, s] of sketches.entries()) {

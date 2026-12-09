@@ -2162,6 +2162,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					? term.expr
 					: emit({
 							kind: "cast",
+							form: "defined",
 							cast: binaryCoercion,
 							args: [term.expr],
 							type: term.nominal,

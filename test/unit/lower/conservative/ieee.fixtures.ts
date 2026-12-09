@@ -95,6 +95,7 @@ const operation = (
 	const node = builtExpr(
 		{
 			kind: "op",
+			form: "fixed",
 			op: definedOpOf(overload),
 			args: Arr.map(args, (a) => a.ir),
 			type: plainType(carrier),

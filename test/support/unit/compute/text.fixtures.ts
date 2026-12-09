@@ -113,7 +113,7 @@ export const computeDesc = (
 
 /** The node a lowered matches is: the op its lowering emits, its patterns beside its operands. */
 export const matchNode = (root: ScalarExpr) => {
-	if (root.kind !== "op" || !("patterns" in root)) {
+	if (root.kind !== "op" || root.form !== "match") {
 		return assert.fail(`a matches node, not ${root.kind}`)
 	}
 	return root

@@ -232,6 +232,7 @@ export class ViolationBuilder {
 					: plainType(plain)
 		return this.expr({
 			kind: "op",
+			form: "fixed",
 			op: native.id,
 			args,
 			type: result,
@@ -252,6 +253,7 @@ export class ViolationBuilder {
 	): ScalarExpr {
 		return this.expr({
 			kind: "op",
+			form: "fixed",
 			op: definedRangeOp(code, carrier),
 			args: [left, right],
 			type: boolType,
@@ -289,6 +291,7 @@ export class ViolationBuilder {
 		}
 		return this.expr({
 			kind: "cast",
+			form: "defined",
 			cast: binaryCoercion,
 			args: [e],
 			type,
@@ -358,6 +361,7 @@ export class ViolationBuilder {
 		}
 		return this.expr({
 			kind: "cast",
+			form: "defined",
 			cast: native.id,
 			args: [this.as(e, baseOf(e.type))],
 			type,

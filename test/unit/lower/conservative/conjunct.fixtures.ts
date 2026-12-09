@@ -134,6 +134,7 @@ const bool = plainType("bool")
 const eqOver = (out: Sink, left: ScalarExpr, right: ScalarExpr): ScalarExpr =>
 	out.emit({
 		kind: "op",
+		form: "fixed",
 		op: defined(
 			definedIdOf(defined(overloadOf("eq", ["int2", "int2"]), "smallint's =")),
 			"a defined ="
@@ -152,6 +153,7 @@ const connective = (
 ): ScalarExpr =>
 	out.emit({
 		kind: "op",
+		form: "fixed",
 		op: connectiveOps[c],
 		args,
 		type: bool,

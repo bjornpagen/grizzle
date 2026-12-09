@@ -88,7 +88,15 @@ const filteredRegion = (
 		meta: conservativeMeta
 	})
 	const op = (fn: DefinedOp, args: ReadonlyArray<ScalarExpr>): ScalarExpr =>
-		b.expr({ kind: "op", op: fn, args, type: boolType, nonNull: "strict", volatility: "immutable" })
+		b.expr({
+			kind: "op",
+			form: "fixed",
+			op: fn,
+			args,
+			type: boolType,
+			nonNull: "strict",
+			volatility: "immutable"
+		})
 	const terms: Terms = {
 		column: (name) => b.expr(storedColumn(region.id, statedFieldName(name), int8Type)),
 		literal: (value) =>

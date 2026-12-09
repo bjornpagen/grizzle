@@ -143,6 +143,7 @@ export class Exprs {
 	op(op: string, args: ReadonlyArray<ScalarExpr>, type: ScalarType) {
 		return this.b.expr({
 			kind: "op",
+			form: "fixed",
 			op: definedOpOf(op),
 			args,
 			type,
@@ -836,6 +837,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				name: statedFieldName("asNumeric"),
 				expr: x.spec({
 					kind: "cast",
+					form: "defined",
 					cast: castOpOf("int8", "numeric"),
 					args: [amount],
 					type: scalarTypes.numeric,
@@ -847,6 +849,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				name: statedFieldName("narrowed"),
 				expr: x.spec({
 					kind: "cast",
+					form: "proved",
 					cast: narrowing.id,
 					args: [amount],
 					type: scalarTypes.int4,

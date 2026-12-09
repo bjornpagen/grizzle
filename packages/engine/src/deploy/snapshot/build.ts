@@ -13,6 +13,7 @@ import {
 	type EncodeOptions,
 	encode,
 	everyProperty,
+	omitSourceLocs,
 	toJson,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
@@ -245,8 +246,13 @@ export const fieldWriting = (
 	spell: FillSpelling
 ): SnapshotWriting => recordedWriting(field, fillers.get(relation)?.get(field.name), spell)
 
-/** Every property of a value but its rosters. */
-const withoutRosters: EncodeOptions = { omit: (_key, value) => value instanceof Roster }
+/**
+ * Every property of a value but its rosters and what no semantic identity holds (core/canonical.ts omitSourceLocs): a
+ * source location, and what presents a value, an expression's form among them (ir/expr.ts Presented).
+ */
+const withoutRosters: EncodeOptions = {
+	omit: (key, value, holder) => value instanceof Roster || omitSourceLocs(key, value, holder)
+}
 
 /**
  * A field's type as the snapshot records it: every property of the type but its rosters, beside the name of the roster

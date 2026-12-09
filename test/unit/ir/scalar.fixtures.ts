@@ -24,12 +24,13 @@ import type { Source } from "@bjornpagen/testing/source"
 import { bigint, double, float } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
 import { Array as Arr, pipe, Record as Rec, String as Str } from "effect"
-import { canonicalTag } from "#compiler/core/canonical.ts"
+import { canonicalTag, presentationTag } from "#compiler/core/canonical.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, ParamId } from "#compiler/core/ids.ts"
 import { vectorMaxDimensions, MoneyText, VectorText, floatLiteral } from "#compiler/ir/carriers.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
 import {
+	exprPresentation,
 	type ExprTable,
 	literalProblem,
 	type TableExpr,
@@ -660,7 +661,7 @@ export type TypmodFeature =
  * The fields every predicate expression shares, each defaulted; a kind's own fields, its arguments and its
  * non-null proof among them, are given.
  */
-type Shared = "id" | "volatility" | "deps"
+type Shared = "id" | "volatility" | "deps" | typeof presentationTag
 
 /** A predicate expression's own fields, the shared ones defaulted but its id. */
 type PredicateFields = TableExpr extends infer E
@@ -674,6 +675,7 @@ const predicateExpr = (id: ExprId, fields: PredicateFields): TableExpr => ({
 	id,
 	volatility: "immutable",
 	deps: { params: [], nodes: [] },
+	[presentationTag]: exprPresentation,
 	...fields
 })
 
@@ -685,6 +687,7 @@ export const allocated = (ids: readonly [string, string, string]): ExprTable => 
 		exprs: {
 			[root]: predicateExpr(root, {
 				kind: "op",
+				form: "fixed",
 				op: definedOpOf("int8ge"),
 				args: [value, zero],
 				type: scalarTypes.bool,
@@ -777,6 +780,7 @@ export const broken: Arr.NonEmptyReadonlyArray<readonly [PredicateRule, ExprTabl
 		edited("e#2", (e) => ({
 			...e,
 			kind: "op",
+			form: "fixed",
 			op: definedOpOf("int8pl"),
 			args: [ExprId("e#0")],
 			nonNull: "strict"

@@ -2539,6 +2539,7 @@ export const canonicalSpec = (expr: ScalarExpr): ExprSpec | undefined => {
 		? undefined
 		: {
 				kind: "op",
+				form: "fixed",
 				op,
 				args: [expr],
 				type: expr.type,
@@ -2634,6 +2635,13 @@ export const inMembers = <E>(operands: ReadonlyArray<E>): NonEmptyReadonlyArray<
 }
 
 const isCommonType = (op: NativeOp): op is CommonTypeOp => commonTypeFns.has(op.fn)
+
+/**
+ * The form an operator node of `op`, defined everywhere and carrying no proof, takes (ir/expr.ts ExprSpecOver): of its
+ * operands' common type where it is a CommonTypeOp, of a fixed result type otherwise, which PostgreSQL types apart.
+ */
+export const definedForm = (op: NativeOp): "fixed" | "common" =>
+	isCommonType(op) ? "common" : "fixed"
 
 /**
  * Each function's overloads of a fixed result type, which their operand carriers tell apart: one per function and

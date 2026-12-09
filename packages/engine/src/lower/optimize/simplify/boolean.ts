@@ -294,6 +294,7 @@ export const conjunction = (
 	}
 	return editor.expr({
 		kind: "op",
+		form: "fixed",
 		op: connectiveOps.and,
 		args: parts,
 		type: like.type,

@@ -879,6 +879,7 @@ class GraphQueryBuilder {
 	op(op: DefinedOp, args: ReadonlyArray<ScalarExpr>, type: ScalarType): ScalarExpr {
 		return this.b.expr({
 			kind: "op",
+			form: "fixed",
 			op,
 			args,
 			type,
@@ -908,6 +909,7 @@ class GraphQueryBuilder {
 		}
 		return this.b.expr({
 			kind: "cast",
+			form: "proved",
 			cast: narrowing.id,
 			args: [sum],
 			type,

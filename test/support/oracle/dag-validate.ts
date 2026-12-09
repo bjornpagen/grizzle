@@ -1193,22 +1193,22 @@ class Checker {
 			case "cast":
 				return [
 					...signatureProblems(expr.cast, expr.type, args),
-					...("native" in expr
+					...(expr.form === "native"
 						? nativeProblems(expr.cast, expr.native, proofSite(expr.type, args, this.castOperand))
 						: proofProblems(
 								expr.cast,
-								"proof" in expr ? expr.proof : undefined,
+								expr.form === "proved" ? expr.proof : undefined,
 								proofSite(expr.type, args, this.castOperand)
 							))
 				]
 			case "op":
 				return [
 					...signatureProblems(expr.op, expr.type, args),
-					...("native" in expr
+					...(expr.form === "native"
 						? nativeProblems(expr.op, expr.native, proofSite(expr.type, args, this.castOperand))
 						: proofProblems(
 								expr.op,
-								"proof" in expr ? expr.proof : undefined,
+								expr.form === "proved" ? expr.proof : undefined,
 								proofSite(expr.type, args, this.castOperand)
 							))
 				]

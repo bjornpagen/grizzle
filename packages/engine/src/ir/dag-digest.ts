@@ -29,6 +29,7 @@ import {
 	type CanonicalTemplate,
 	catchRefusal,
 	omitSourceLocs,
+	presentationTag,
 	Refusal,
 	writeCanonicalString,
 	writeTemplate
@@ -41,6 +42,7 @@ import { Lazy } from "#compiler/core/lazy.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import {
+	exprPresentation,
 	type ExprSpecOver,
 	type LiveArgs,
 	outsideSpec,
@@ -419,14 +421,21 @@ const templateForm = (node: RelNode, entry: TableNode, form: NodeForm): object =
 
 /**
  * An expression of a normal form: its spec with its arguments named, its volatility, its own name, and its
- * dependencies, its parameters and the names of the nodes it reads (ReachNumbering.deps).
+ * dependencies, its parameters and the names of the nodes it reads (ReachNumbering.deps), its form presenting it
+ * (ir/expr.ts Presented), so no digest of it reads its form.
  */
 export const tableExprOf = <Id, Nodes>(
 	expr: ScalarExpr,
 	spec: ExprSpecOver<TableArgs>,
 	id: Id,
 	nodes: Nodes
-) => ({ ...spec, volatility: expr.volatility, id, deps: { params: expr.deps.params, nodes } })
+) => ({
+	...spec,
+	volatility: expr.volatility,
+	id,
+	deps: { params: expr.deps.params, nodes },
+	[presentationTag]: exprPresentation
+})
 
 /** The namespaces a name of a normal form is in, each written "<ns>#<i>" (Names). */
 type Namespace = "n" | "e" | "v" | "o" | "s"

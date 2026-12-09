@@ -208,6 +208,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 	if (s.filter !== undefined) {
 		const pred = b.expr({
 			kind: "op",
+			form: "fixed",
 			op: definedOpOf("int4ge"),
 			args: [
 				column(stage.id, "score", int4Type),

@@ -233,6 +233,7 @@ export const anUpCastIsADefectWhereItIsBuilt = property.exhaust(
 						builtExpr(
 							{
 								kind: "cast",
+								form: "defined",
 								cast: binaryCoercion,
 								args: [column],
 								type: upCast === "to its base" ? baseOf(naturalType) : naturalType,

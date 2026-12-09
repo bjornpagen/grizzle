@@ -2,9 +2,10 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Broken, Corruption } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { presentationTag } from "#compiler/core/canonical.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
-import { sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
+import { exprPresentation, sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
 import { heldKey } from "#compiler/ir/keys.ts"
 import type { Exact, OperandPremise, OperationProof } from "#compiler/ir/proof.ts"
 import {
@@ -607,7 +608,8 @@ const identities: ReadonlyArray<DagCorruption> = [
 					nonNull: "storage",
 					volatility: "immutable",
 					id: ExprId("e-twin"),
-					deps: { params: [], nodes: [first.source] }
+					deps: { params: [], nodes: [first.source] },
+					[presentationTag]: exprPresentation
 				}
 				const twin = {
 					...first,
@@ -1158,7 +1160,8 @@ const kinds: ReadonlyArray<DagCorruption> = [
 					nonNull: "storage",
 					volatility: "immutable",
 					id: ExprId("e-foreign"),
-					deps: { params: [], nodes: [foreign.id] }
+					deps: { params: [], nodes: [foreign.id] },
+					[presentationTag]: exprPresentation
 				}
 				const conjuncts = Arr.flatMap(n.on, (_, i) => {
 					const on = (conjunct: ExprId) => Arr.map(n.on, (c, j) => (j === i ? conjunct : c))
@@ -1332,7 +1335,8 @@ const scope: ReadonlyArray<DagCorruption> = [
 					nonNull: "storage",
 					volatility: "immutable",
 					id: ExprId("e-foreign"),
-					deps: { params: [], nodes: [foreign.id] }
+					deps: { params: [], nodes: [foreign.id] },
+					[presentationTag]: exprPresentation
 				}
 				const correlated: TableNode = {
 					...t,
@@ -1381,7 +1385,8 @@ const scope: ReadonlyArray<DagCorruption> = [
 					nonNull: "storage",
 					volatility: "immutable",
 					id: ExprId("e-left"),
-					deps: { params: [], nodes: [j.left] }
+					deps: { params: [], nodes: [j.left] },
+					[presentationTag]: exprPresentation
 				}
 				const correlated: TableNode = {
 					id: NodeId("n-right"),
@@ -2132,7 +2137,7 @@ const expressions: ReadonlyArray<DagCorruption> = [
 		weight: 1,
 		sites: (dag) =>
 			Arr.flatMap(ofExprKind(dag, "cast"), (e) =>
-				"proof" in e
+				e.form === "proved"
 					? [
 							site(
 								withExpr(dag, e.id, {
@@ -2167,7 +2172,7 @@ const expressions: ReadonlyArray<DagCorruption> = [
 		weight: 1,
 		sites: (dag) =>
 			Arr.flatMap(ofExprKind(dag, "cast"), (e) => {
-				if (!("proof" in e)) {
+				if (e.form !== "proved") {
 					return []
 				}
 				const [first, ...rest] = e.proof
@@ -2328,7 +2333,11 @@ const expressions: ReadonlyArray<DagCorruption> = [
 const provedExprs = (
 	dag: DagTable
 ): ReadonlyArray<Extract<TableExpr, { readonly proof: OperationProof }>> =>
-	Arr.flatMap(exprsOf(dag), (e) => ("proof" in e ? [e] : []))
+	Arr.flatMap(exprsOf(dag), (e) =>
+		e.kind === "domainCast" || ((e.kind === "op" || e.kind === "cast") && e.form === "proved")
+			? [e]
+			: []
+	)
 
 /**
  * Each premise of `e`'s proof restated so its operand does not ground it: a checked premise checked by a kind of value

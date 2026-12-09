@@ -554,6 +554,7 @@ export class Ir {
 						: (first ?? fixtureError(`fixture IR: ${fn} has no operand to take its type from`))
 		return this.#record({
 			kind: "op",
+			form: "fixed",
 			op: id,
 			args,
 			type: result,
@@ -577,6 +578,7 @@ export class Ir {
 		}
 		return this.#record({
 			kind: "cast",
+			form: "defined",
 			cast: castOpOf(baseOf(arg.type).carrier, baseOf(type).carrier),
 			args: [arg],
 			type,

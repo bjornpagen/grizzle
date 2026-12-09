@@ -43,6 +43,7 @@ export const pairConjunct = (
 	const b = columnOf(right, r)
 	return expr({
 		kind: "op",
+		form: "fixed",
 		op: carrierEquality(baseOf(a.type).carrier),
 		args: [
 			expr(storedColumn(left.id, a.name, a.type)),

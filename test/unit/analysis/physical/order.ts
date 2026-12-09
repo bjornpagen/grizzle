@@ -94,6 +94,7 @@ export const twiceFixed = <R extends Roots>(dag: ValidDag<R>): ValidDag<R> =>
 		const pred = builtExpr(
 			{
 				kind: "op",
+				form: "fixed",
 				op: andOp,
 				args: [inputs.pred, ...twins],
 				type: inputs.pred.type,

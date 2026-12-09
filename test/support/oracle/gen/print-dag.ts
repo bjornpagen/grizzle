@@ -157,7 +157,7 @@ class ExprPrinter {
 				)})`
 			case "cast":
 				return `(${
-					"proof" in expr
+					expr.form === "proved"
 						? `${Arr.join(
 								Arr.map(expr.proof, (p) => p.precondition.kind),
 								" "

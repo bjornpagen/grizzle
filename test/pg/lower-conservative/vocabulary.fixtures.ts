@@ -1,9 +1,10 @@
 /** What the properties of vocabulary.test.ts read: its spaces, models and helpers. */
 
 import { Array as Arr, Option, String as Str } from "effect"
+import { presentationTag } from "#compiler/core/canonical.ts"
 import { ExprId } from "#compiler/core/ids.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { NativeOp } from "#compiler/scalar/compute/registry.ts"
+import { exprPresentation, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { definedForm, type NativeOp } from "#compiler/scalar/compute/registry.ts"
 import { T } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /** The namespaces of the exact carriers' own overloads, whose OpIds prefix the numeric signature that implements them. */
@@ -31,11 +32,13 @@ export const opExpr = (native: NativeOp): ScalarExpr & { readonly kind: "op" } =
 		nonNull: "strict",
 		volatility: "immutable",
 		deps: { params: [], nodes: [] },
-		pgType: T.bool
+		pgType: T.bool,
+		[presentationTag]: exprPresentation
 	} as const
 	return native.partial
 		? {
 				...common,
+				form: "proved",
 				op: native.id,
 				proof: [
 					{
@@ -44,7 +47,7 @@ export const opExpr = (native: NativeOp): ScalarExpr & { readonly kind: "op" } =
 					}
 				]
 			}
-		: { ...common, op: native.id }
+		: { ...common, form: definedForm(native), op: native.id }
 }
 
 /** What an operator form reached: a binary operator or the unary negation. */

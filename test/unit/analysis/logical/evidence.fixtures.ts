@@ -270,6 +270,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 				})
 		const eq = b.expr({
 			kind: "op",
+			form: "fixed",
 			op: compareOpId(id.type, "eq"),
 			args: [column(facts, id), other],
 			type: boolType,
@@ -279,6 +280,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 		const pred = pickFrom(both, pick(offset + 3 * i + 2))
 			? b.expr({
 					kind: "op",
+					form: "fixed",
 					op: notOp,
 					args: [eq],
 					type: boolType,

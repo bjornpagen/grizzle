@@ -201,6 +201,7 @@ const pairExpr = (
 	return builtExpr(
 		{
 			kind: "op",
+			form: "fixed",
 			op: defined(definedIdOf(native), `${fn} defined on ${type}`),
 			args: leaf.swapped ? [a, b] : [b, a],
 			type: bool,
@@ -220,6 +221,7 @@ const connectiveExpr = (
 	builtExpr(
 		{
 			kind: "op",
+			form: "fixed",
 			op: connectiveOps[kind],
 			args,
 			type: bool,

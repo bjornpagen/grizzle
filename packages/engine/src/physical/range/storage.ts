@@ -166,6 +166,7 @@ const substituteEndpoint = (
 			return builtExpr(
 				{
 					kind: "op",
+					form: "fixed",
 					op: definedRangeOp(endpointFunctions[bound], carrier),
 					args: [column],
 					type: e.type,

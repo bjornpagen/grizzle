@@ -13,6 +13,7 @@ import { datePartSlices } from "#compiler/ir/date.ts"
 import {
 	describeOp,
 	type ExprOf,
+	type MatchExpr,
 	type ScalarExpr,
 	rangeLiteralText,
 	type TypedLiteral
@@ -246,7 +247,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 				return memberTest(site, member, lower)
 			}
 			const args =
-				"patterns" in expr
+				expr.form === "match"
 					? matchOperands(expr, {
 							lower,
 							whole: site.whole,
@@ -459,7 +460,7 @@ export interface PatternLowering {
  * A Text.matches node's operands as `~` reads them: its subject's SQL, and its pattern in the ARE PostgreSQL reads
  * (patternAre).
  */
-export const matchOperands = (expr: ScalarExpr, lowering: PatternLowering): ReadonlyArray<Expr> => {
+export const matchOperands = (expr: MatchExpr, lowering: PatternLowering): ReadonlyArray<Expr> => {
 	const [subject, pattern] = expr.args
 	if (subject === undefined || pattern === undefined || expr.args.length !== 2) {
 		defect("a Text.matches node reads its subject and its pattern")

@@ -8,6 +8,10 @@
  *   label (test/unit/lower/shapes/share-statements pins that).
  * - Work: digesting every node of a DAG writes at most one template for each node and expression it holds, however
  *   many digests reach it, where each digest encoded its whole reach.
+ * - Meaning: a digest reads what each expression computes, never how its arms are told apart (ir/expr.ts Presented): a
+ *   DAG whose operators defined everywhere are formed as their operands' common type where their overload's is fixed,
+ *   and the other way, is of every digest the DAG's own, a share or evaluation key's, a canonical relation's identity's
+ *   (a derived relation's name) and the DAG's digest. Oracle: universal.
  *
  * Features: names followed and labelled; a DAG of every kind of node and generated DAGs.
  */
@@ -17,11 +21,33 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
-import { DagDigests, DagTemplates } from "#compiler/ir/dag-digest.ts"
-import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
-import { exprClosure } from "#compiler/ir/expr.ts"
+import {
+	DagDigests,
+	DagTemplates,
+	type NodeForm,
+	type TableOuterNames
+} from "#compiler/ir/dag-digest.ts"
+import { assembledDag, dagDigest, nodesByLabel, relNode, topoOrder } from "#compiler/ir/dag.ts"
+import {
+	builtExpr,
+	type ExprSpec,
+	exprClosure,
+	type LiveArgs,
+	mapArgs,
+	type ScalarExpr
+} from "#compiler/ir/expr.ts"
+import { Fold } from "#compiler/ir/fold.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { exprsOf } from "#compiler/ir/rel.ts"
+import {
+	exprsOf,
+	type LiveRefs,
+	mapNode,
+	mapRoots,
+	metaSpecOf,
+	type RelDag,
+	type RelNode,
+	type SpecRefs
+} from "#compiler/ir/rel.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	boundCaseGen,
@@ -100,6 +126,95 @@ export const everySubQuerysDigestFromItsDAGsTemplatesIsItsNormalFormsTablesDiges
 					"\t\t\t\tnodeText: (id) => (numbering.outside(id) ? numbering.outsideName(id) : undefined),\n",
 				replacement: "\t\t\t\tnodeText: () => undefined,\n",
 				why: "A name of a node outside the reach is written as a number where the labelled form writes its label: an evaluation key that reads an enclosing node differs."
+			}
+		]
+	})
+
+/** What the meaning property reaches: a DAG of an operator it reforms, and each way enclosing nodes are read. */
+type MeaningFeature = "an operator reformed" | TableOuterNames
+
+/** A spec formed apart from its overload where it can be: an operator's fixed and common forms swapped. */
+const reformedSpec = (spec: ExprSpec): ExprSpec =>
+	spec.kind === "op" && spec.form === "fixed"
+		? { ...spec, form: "common" }
+		: spec.kind === "op" && spec.form === "common"
+			? { ...spec, form: "fixed" }
+			: spec
+
+/** The DAG `dag` with each operator defined everywhere formed apart from its overload, its labels kept, and how many. */
+const reformed = (dag: RelDag): { readonly dag: RelDag; readonly count: number } => {
+	let count = 0
+	const exprs = new Fold<ScalarExpr, ScalarExpr>(function* (e) {
+		const spec = yield* mapArgs<LiveArgs, LiveArgs>(e)
+		const other = reformedSpec(spec)
+		count += other === spec ? 0 : 1
+		return builtExpr(other, e.id)
+	})
+	const nodes = new Fold<RelNode, RelNode>(function* (node) {
+		const spec = yield* mapNode<LiveRefs, SpecRefs>(node, {
+			expr: (e) => exprs.of(e),
+			var: (d) => d,
+			decl: (d) => d,
+			occurrence: (id) => id,
+			scope: (id) => id,
+			name: (id) => id,
+			meta: metaSpecOf
+		})
+		return relNode(node.id, spec)
+	})
+	const rebuilt = assembledDag(mapRoots(dag.roots, (root) => nodes.of(root)))
+	return { dag: rebuilt, count }
+}
+
+/** Every digest of a DAG is of what its expressions compute: its operators formed apart from their overloads move none of them. */
+export const everyDigestOfADagIsOfWhatItsExpressionsComputeItsOperatorsFormedApartFromTheirOverloadsMoveNone =
+	property.explore(digestCaseGen, {
+		needs: {},
+		situations: ["an operator reformed", "followed", "labelled"] satisfies ReadonlyArray<
+			Reached<MeaningFeature>
+		>,
+		check: (_, c: Case<MeaningFeature>) => (k) =>
+			Effect.sync(() => {
+				const other = reformed(k.dag)
+				const digestsOf = (dag: RelDag, form: NodeForm) =>
+					new DagDigests(
+						() => nodesByLabel(dag),
+						unnarrowed,
+						maxStringLength,
+						new DagTemplates(form)
+					)
+				for (const form of ["derivation", "rows"] as const) {
+					const own = digestsOf(k.dag, form)
+					const apart = digestsOf(other.dag, form)
+					for (const [node, twin] of Arr.zip(topoOrder(k.dag), topoOrder(other.dag))) {
+						assert.equal(
+							succeeded(apart.digest([twin], k.domain, k.outer)),
+							succeeded(own.digest([node], k.domain, k.outer)),
+							`the ${form} digest of ${node.id}, ${k.outer}`
+						)
+					}
+				}
+				assert.equal(
+					succeeded(dagDigest(other.dag, k.domain, new DagTemplates("derivation"))),
+					succeeded(dagDigest(k.dag, k.domain, new DagTemplates("derivation"))),
+					"the DAG's digest"
+				)
+				if (other.count > 0) {
+					c.note("an operator reformed")
+				}
+				c.note(k.outer)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "a digest is a function of what the DAG's expressions compute, its operators' forms excluded"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/expr.ts",
+				original: 'export const exprPresentation: ReadonlyArray<"form"> = Object.freeze(["form"])',
+				replacement: 'export const exprPresentation: ReadonlyArray<"form"> = Object.freeze([])',
+				why: "An expression's form is part of its semantic identity: a DAG whose operators are formed apart from their overloads is of other digests, every derived relation's name moved by a form that means nothing."
 			}
 		]
 	})

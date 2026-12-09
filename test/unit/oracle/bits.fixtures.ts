@@ -8,7 +8,7 @@ import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { builtExpr, OpId, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { Roster, type ScalarType } from "#compiler/ir/scalar.ts"
-import { nativeOp } from "#compiler/scalar/compute/registry.ts"
+import { definedForm, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { constantEnv, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
@@ -84,7 +84,15 @@ const opNode = (id: string, args: ReadonlyArray<ScalarExpr>, type: ScalarType, l
 		return assert.fail(`${id} is total`)
 	}
 	return builtExpr(
-		{ kind: "op", op: op.id, args, type, nonNull: "strict", volatility: "immutable" },
+		{
+			kind: "op",
+			form: definedForm(op),
+			op: op.id,
+			args,
+			type,
+			nonNull: "strict",
+			volatility: "immutable"
+		},
 		ExprId(label)
 	)
 }

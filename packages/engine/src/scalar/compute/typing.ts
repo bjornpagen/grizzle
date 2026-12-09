@@ -56,7 +56,6 @@ import {
 	type ExprTable,
 	type LiveArgs,
 	type PartialOp,
-	type PatternTable,
 	type ScalarExpr,
 	type TableExpr,
 	type TypedLiteral,
@@ -65,14 +64,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import { matchFlags, type PatternValue } from "#compiler/ir/pattern.ts"
-import type {
-	Exact,
-	Fact,
-	FactSource,
-	NativeProof,
-	OperationProof,
-	Precondition
-} from "#compiler/ir/proof.ts"
+import type { Exact, Fact, FactSource, Precondition } from "#compiler/ir/proof.ts"
 import {
 	type Carrier,
 	type DomainInfo,
@@ -164,6 +156,7 @@ import {
 	type CommonTypeFn,
 	type CommonTypeOp,
 	commonTypeOf,
+	definedForm,
 	computeSpecs,
 	type FixedFn,
 	type FixedOp,
@@ -667,9 +660,7 @@ export type TypedSpec = ExprSpecOver<TypedArgs>
 /** A spec whose emission holds no proof, native proof or pattern table: what the typing states of a node it judges. */
 type PlainSpec = Exclude<
 	TypedSpec,
-	| { readonly proof: OperationProof }
-	| { readonly native: NativeProof }
-	| { readonly patterns: PatternTable }
+	{ readonly kind: "domainCast" } | { readonly form: "native" | "proved" | "match" }
 >
 
 type LiteralSpec = Extract<PlainSpec, { readonly kind: "literal" }>
@@ -677,8 +668,8 @@ type LiteralSpec = Extract<PlainSpec, { readonly kind: "literal" }>
 /** An overload or registered cast defined everywhere, which an IEEE 754 one's native proof may complete. */
 type NativeSpec = Extract<PlainSpec, { readonly kind: "op" | "cast" }>
 
-/** textregexeq's node, which the pattern table of the values its pattern can take completes. */
-type MatchSpec = Extract<PlainSpec, { readonly kind: "op" }>
+/** textregexeq's node, which the pattern table of the values its pattern can take completes, and its form. */
+type MatchSpec = Omit<Extract<TypedSpec, { readonly form: "match" }>, "form" | "patterns">
 
 /** A partial overload or registered cast, which the proof of its preconditions completes. */
 export type UnprovedSpec =
@@ -1755,7 +1746,9 @@ export const nodeText = (node: TypedNode): string => {
  * A node's computation as its emission states it: its spec's kind, what names it, and its arguments, a built
  * expression's its own over its arguments' nodes; none for an extension's, whose node another package builds.
  */
-const shapeOf = (node: TypedNode): TypedSpec | UnprovedSpec | DomainCastSpec | undefined => {
+const shapeOf = (
+	node: TypedNode
+): TypedSpec | UnprovedSpec | DomainCastSpec | MatchSpec | undefined => {
 	switch (node.kind) {
 		case "built":
 			return leafSpec(node.expr)
@@ -2152,6 +2145,7 @@ class Typing<R extends Refs> {
 	): RecordedNode {
 		const spec: NativeSpec = {
 			kind: "op",
+			form: definedForm(op),
 			op: op.id,
 			args: args.map((a) => a.node),
 			type,
@@ -2183,6 +2177,7 @@ class Typing<R extends Refs> {
 				kind: "stated",
 				spec: {
 					kind: "cast",
+					form: "defined",
 					cast: binaryCoercion,
 					args: [arg.node],
 					type: entered,
@@ -2203,6 +2198,7 @@ class Typing<R extends Refs> {
 					op,
 					{
 						kind: "cast",
+						form: "defined",
 						cast: op.id,
 						args: [arg.node],
 						type,

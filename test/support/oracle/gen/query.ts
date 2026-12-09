@@ -1380,6 +1380,7 @@ class QueryResolver {
 	op(op: DefinedOp, args: ReadonlyArray<ScalarExpr>, type: ScalarType): ScalarExpr {
 		return this.b.expr({
 			kind: "op",
+			form: "fixed",
 			op,
 			args,
 			type,

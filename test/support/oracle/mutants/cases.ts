@@ -387,6 +387,7 @@ export const noninjectiveKeyCaseGen: Gen<QueryCase> = map(
 			fn === "abs"
 				? b.expr({
 						kind: "op",
+						form: "fixed",
 						op: definedOpOf("abs(integer)"),
 						args: [k],
 						type: exactType("exactInteger", 10),
@@ -395,6 +396,7 @@ export const noninjectiveKeyCaseGen: Gen<QueryCase> = map(
 					})
 				: b.expr({
 						kind: "op",
+						form: "proved",
 						op: partialOpOf("int4mod"),
 						args: [k, literalExpr(b, fn === "mod 2" ? 2n : 3n)],
 						type: int4Type,

@@ -125,6 +125,7 @@ export const evaluated = (c: PowerCase): CatalogResult => {
 		})
 	const root = s.emit({
 		kind: "op",
+		form: "proved",
 		op: numericPowerId,
 		args: [operand(baseParam), operand(exponentParam)],
 		type: codecTypes.numeric,

@@ -177,6 +177,7 @@ const counterNarrowing = (
 	}
 	return cx.builder.expr({
 		kind: "cast",
+		form: "proved",
 		cast: op.id,
 		args: [read],
 		type: target.type,
@@ -249,6 +250,7 @@ export const conform = (
 				name: target.name,
 				expr: cx.builder.expr({
 					kind: "cast",
+					form: "defined",
 					cast: binaryCoercion,
 					args: [read],
 					type: target.type,

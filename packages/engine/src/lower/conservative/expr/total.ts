@@ -717,7 +717,7 @@ export const ieeeForm = (
 	) {
 		return undefined
 	}
-	if ("native" in expr) {
+	if (expr.form === "native") {
 		return { kind: "native" }
 	}
 	const op = totality.op

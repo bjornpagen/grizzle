@@ -177,12 +177,13 @@ const castNode = (arg: ScalarExpr, type: ScalarType, id: ExprId): ScalarExpr => 
 		volatility: "immutable"
 	} as const
 	if (native === undefined) {
-		return builtExpr({ ...common, cast: binaryCoercion }, id)
+		return builtExpr({ ...common, form: "defined", cast: binaryCoercion }, id)
 	}
 	return native.partial
 		? builtExpr(
 				{
 					...common,
+					form: "proved",
 					cast: native.id,
 					proof: mapNonEmpty(native.totality.preconditions, (precondition) => ({
 						precondition,
@@ -191,7 +192,7 @@ const castNode = (arg: ScalarExpr, type: ScalarType, id: ExprId): ScalarExpr => 
 				},
 				id
 			)
-		: builtExpr({ ...common, cast: native.id }, id)
+		: builtExpr({ ...common, form: "defined", cast: native.id }, id)
 }
 
 /** The value a literal casts to in `source`, then in `target`, by the oracle's evaluator: each a value or a refusal. */

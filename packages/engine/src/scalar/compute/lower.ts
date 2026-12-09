@@ -654,7 +654,9 @@ class Lowering<R extends Refs> {
 			}
 			case "native": {
 				const native = nativeProof(node.ieee, node.carrier, node.from, node.operands)
-				return this.emit(native === undefined ? node.spec : { ...node.spec, native })
+				return this.emit(
+					native === undefined ? node.spec : { ...node.spec, form: "native", native }
+				)
 			}
 			case "proved": {
 				const obligation = node.proof
@@ -668,14 +670,14 @@ class Lowering<R extends Refs> {
 								obligation.at,
 								obligation.operation
 							)
-				return this.emit({ ...node.spec, proof })
+				return this.emit({ ...node.spec, form: "proved", proof })
 			}
 			case "domainCast":
 				return this.emit({ ...node.spec, proof: this.domainProof(node) })
 			case "matches": {
 				const patterns = this.patternTable(node.pattern, node.patternAt)
 				this.regexReadable(spelling.matches, node.subject, node.at)
-				return this.emit({ ...node.spec, patterns })
+				return this.emit({ ...node.spec, form: "match", patterns })
 			}
 		}
 	}

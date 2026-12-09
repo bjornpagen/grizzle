@@ -667,6 +667,7 @@ const roundingCase = (e: Extract<Expression, { readonly kind: "rounding" }>, c: 
 		const node = builtExpr(
 			{
 				kind: "op",
+				form: "fixed",
 				op: rounding.id,
 				args: scaled[e.op] ? [column, scale] : [column],
 				type: numericType,

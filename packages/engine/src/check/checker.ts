@@ -2148,6 +2148,7 @@ export class Checker {
 				name: c.name,
 				expr: this.emit({
 					kind: "cast",
+					form: "defined",
 					cast: widened(c.type, t, loc),
 					args: [col],
 					type: t,
@@ -3758,6 +3759,7 @@ export class Checker {
 	#opNode(op: DefinedOp, args: ReadonlyArray<ScalarExpr>, type: ScalarType): ScalarExpr {
 		return this.emit({
 			kind: "op",
+			form: "fixed",
 			op,
 			args,
 			type,
@@ -3840,6 +3842,7 @@ export class Checker {
 							? a
 							: this.emit({
 									kind: "cast",
+									form: "defined",
 									cast: widened(a.type, at, loc),
 									args: [a],
 									type: at,
@@ -6024,6 +6027,7 @@ class RuleCheck {
 			? term.expr
 			: this.cx.emit({
 					kind: "cast",
+					form: "defined",
 					cast: binaryCoercion,
 					args: [term.expr],
 					type: term.nominal,

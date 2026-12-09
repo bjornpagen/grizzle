@@ -345,6 +345,7 @@ class Translation {
 	predicate(op: DefinedOp, args: ReadonlyArray<ScalarExpr>): ScalarExpr {
 		return this.b.expr({
 			kind: "op",
+			form: "fixed",
 			op,
 			args,
 			type: boolType,
@@ -413,6 +414,7 @@ class Translation {
 		}
 		const expr = this.b.expr({
 			kind: "cast",
+			form: "defined",
 			cast: defined(
 				widening(term.expr.type, term.nominal),
 				"a computed head key's widening into its nominal type"

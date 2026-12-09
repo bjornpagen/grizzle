@@ -1,5 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
+import { canonicalEquals, canonicalTextOf, type presentationTag } from "#compiler/core/canonical.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import {
 	builtExpr,
@@ -157,11 +157,14 @@ const constantArms = {
 type ExprField = ScalarExpr extends infer E ? (E extends unknown ? keyof E : never) : never
 
 /**
- * An expression's own fields: every field but its arguments, its label, the derived ones (its dependencies and the
- * type PostgreSQL gives it) and its volatility, which builtExpr joins from its own and its arguments' and which
+ * An expression's own fields: every field but its arguments, its label, the derived ones (its dependencies, the
+ * type PostgreSQL gives it and what presents it, ir/expr.ts Presented) and its volatility, which builtExpr joins from its own and its arguments' and which
  * stands beside them in its structure (Interned).
  */
-type OwnField = Exclude<ExprField, "args" | "id" | "deps" | "pgType" | "volatility">
+type OwnField = Exclude<
+	ExprField,
+	"args" | "id" | "deps" | "pgType" | "volatility" | typeof presentationTag
+>
 
 /**
  * Each own field by its name, every one of every kind: the roster an expression's own fields are read in, one order
@@ -176,6 +179,7 @@ const ownFieldRoster: { readonly [F in OwnField]: F } = {
 	role: "role",
 	value: "value",
 	op: "op",
+	form: "form",
 	native: "native",
 	proof: "proof",
 	patterns: "patterns",
@@ -737,6 +741,7 @@ class Sharing {
 			: this.#built(
 					{
 						kind: "op",
+						form: "fixed",
 						op,
 						args: [s, value],
 						type: plainType("bool"),
@@ -759,6 +764,7 @@ class Sharing {
 			: this.#built(
 					{
 						kind: "op",
+						form: "fixed",
 						op: connectiveOps.not,
 						args: [c],
 						type: c.type,
@@ -787,6 +793,7 @@ class Sharing {
 		return this.#built(
 			{
 				kind: "op",
+				form: "fixed",
 				op: connectiveOps[connective],
 				args: [a, b],
 				type: like.type,

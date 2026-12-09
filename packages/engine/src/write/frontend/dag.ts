@@ -189,6 +189,7 @@ export class GlueBuilder {
 						}
 					: {
 							kind: "cast",
+							form: "defined",
 							cast: binaryCoercion,
 							args: [column],
 							type: c.type,

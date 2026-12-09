@@ -575,7 +575,7 @@ const builtinNames: Readonly<Partial<Record<Carrier, TypeRef>>> = {
 	code: builtinType("smallint")
 }
 
-interface RenderOptions {
+export interface RenderOptions {
 	/** The domain a domain lowers to, by domain name, or undefined where no domain is rendered. */
 	readonly domain:
 		| ((testDomain: string) => { readonly schema: string; readonly name: string })
@@ -772,7 +772,7 @@ export const sqlOf = (root: ScalarExpr, options: RenderOptions): Expr => {
 			case "op": {
 				const rendered = defaultOps(
 					e,
-					"patterns" in e
+					e.form === "match"
 						? matchOperands(e, {
 								lower: go,
 								whole: () => undefined,

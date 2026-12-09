@@ -360,7 +360,7 @@ export const typePatterns = (t: ScalarType): ReadonlyArray<PatternSource> => {
 export const tablePatterns = (table: ExprTable): ReadonlyArray<PatternSource> =>
 	Object.values(table.exprs).flatMap((e) => [
 		...typePatterns(e.type),
-		...(e.kind === "op" && "patterns" in e
+		...(e.kind === "op" && e.form === "match"
 			? e.patterns.map((p) => ({ source: p.spelling, flags: matchFlags }))
 			: [])
 	])

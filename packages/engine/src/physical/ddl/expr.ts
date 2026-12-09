@@ -405,6 +405,7 @@ const composedBetween = (
 			builtExpr(
 				{
 					kind: "op",
+					form: "fixed",
 					op: op.id,
 					args: [subject, limit],
 					type: plainType("bool"),

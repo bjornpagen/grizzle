@@ -5,6 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { constant, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { presentationTag } from "#compiler/core/canonical.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	ExprId,
@@ -22,6 +23,7 @@ import { dagDigest, relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.
 import {
 	builtExpr,
 	exprClosure,
+	exprPresentation,
 	type ExprSpec,
 	type ExprTable,
 	type LiveArgs,
@@ -363,12 +365,14 @@ export const predicate = (
 			[root]: {
 				id: root,
 				kind: "op",
+				form: "fixed",
 				op: definedOpOf("int8ge"),
 				args: [value, zero],
 				type: scalarTypes.bool,
 				nonNull: "strict",
 				volatility: "immutable",
-				deps: { params: [], nodes: [] }
+				deps: { params: [], nodes: [] },
+				[presentationTag]: exprPresentation
 			},
 			[value]: {
 				id: value,
@@ -377,7 +381,8 @@ export const predicate = (
 				type: scalarTypes.int8,
 				nonNull: "storage",
 				volatility: "immutable",
-				deps: { params: [], nodes: [] }
+				deps: { params: [], nodes: [] },
+				[presentationTag]: exprPresentation
 			},
 			[zero]: {
 				id: zero,
@@ -387,7 +392,8 @@ export const predicate = (
 				type: scalarTypes.int8,
 				nonNull: "literal",
 				volatility: "immutable",
-				deps: { params: [], nodes: [] }
+				deps: { params: [], nodes: [] },
+				[presentationTag]: exprPresentation
 			}
 		}
 	}

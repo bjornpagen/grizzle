@@ -19,7 +19,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { type NativeFn, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import { definedForm, type NativeFn, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
@@ -104,7 +104,15 @@ const opNode = (id: string, args: ReadonlyArray<ScalarExpr>, type: ScalarType, l
 		return assert.fail(`${id} is total`)
 	}
 	return builtExpr(
-		{ kind: "op", op: op.id, args, type, nonNull: "strict", volatility: "immutable" },
+		{
+			kind: "op",
+			form: definedForm(op),
+			op: op.id,
+			args,
+			type,
+			nonNull: "strict",
+			volatility: "immutable"
+		},
 		ExprId(label)
 	)
 }

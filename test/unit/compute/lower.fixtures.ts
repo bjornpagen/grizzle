@@ -169,7 +169,7 @@ const castOperand = (cast: ScalarExpr): ScalarExpr | undefined => cast.args[0]
 
 export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature>): void => {
 	for (const e of exprs) {
-		if (e.kind === "cast" && "proof" in e) {
+		if (e.kind === "cast" && e.form === "proved") {
 			const defined = definedness(e.cast)
 			assert.ok(
 				defined.kind === "partial" &&

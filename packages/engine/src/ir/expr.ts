@@ -12,6 +12,8 @@ import {
 	canonicalTextOf,
 	catchRefusal,
 	type FloatSpecialName,
+	type Presenting,
+	presentationTag,
 	Refusal
 } from "#compiler/core/canonical.ts"
 import type { DecimalParts } from "#compiler/core/decimal.ts"
@@ -439,6 +441,11 @@ export interface TableArgs {
  * each a DefinedOp or a PartialOp: a partial one stands only with the proof of its precondition, and a domain cast,
  * which PostgreSQL validates, always does. An IEEE 754 operation or rounding (a DefinedOp whose Totality is ieee) may
  * stand with the proof that PostgreSQL's own overload computes its value there (NativeProof), and then renders as it.
+ * An operator's and a cast's `form` names which it is, each arm holding exactly its own fields: an operator defined
+ * everywhere of a fixed result type (`fixed`), or of its operands' common type (`common`: LEAST, GREATEST and a set's
+ * operations, scalar/compute/registry.ts CommonTypeOverload), which PostgreSQL types apart (pgTypeOf); one with its
+ * native proof (`native`); a partial one with the proof of its preconditions (`proved`); and Text.matches with its
+ * pattern table (`match`). A cast is `defined`, `native` or `proved` alike.
  */
 export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	| {
@@ -463,6 +470,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "op"
+			readonly form: "fixed" | "common"
 			readonly op: DefinedOp
 			readonly args: ReadonlyArray<R["expr"]>
 			readonly nonNull: "strict"
@@ -470,6 +478,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "op"
+			readonly form: "native"
 			readonly op: DefinedOp
 			readonly args: ReadonlyArray<R["expr"]>
 			readonly nonNull: "strict"
@@ -478,6 +487,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "op"
+			readonly form: "proved"
 			readonly op: PartialOp
 			readonly args: ReadonlyArray<R["expr"]>
 			readonly nonNull: "strict"
@@ -490,6 +500,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			 * PostgreSQL reads in its place (PatternTable), which the lowering spells for `~`.
 			 */
 			readonly kind: "op"
+			readonly form: "match"
 			readonly op: DefinedOp
 			readonly args: ReadonlyArray<R["expr"]>
 			readonly nonNull: "strict"
@@ -498,6 +509,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "cast"
+			readonly form: "defined"
 			readonly cast: DefinedOp
 			readonly args: readonly [R["expr"]]
 			readonly nonNull: "strict"
@@ -505,6 +517,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "cast"
+			readonly form: "native"
 			readonly cast: DefinedOp
 			readonly args: readonly [R["expr"]]
 			readonly nonNull: "strict"
@@ -513,6 +526,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	  }
 	| {
 			readonly kind: "cast"
+			readonly form: "proved"
 			readonly cast: PartialOp
 			readonly args: readonly [R["expr"]]
 			readonly nonNull: "strict"
@@ -649,17 +663,33 @@ export const storedColumn = (node: NodeId, name: FieldName, type: ScalarType): E
  * An expression is its spec with what builtExpr derives from its arguments: its dependencies, its effects
  * (exprEffects) and the type PostgreSQL gives its lowered SQL (pgTypeOf). Its spec's effects, read again as a spec, are
  * claims no weaker than its own, so rebuilding it derives the same effects. Its PostgreSQL type is the lowering's alone:
- * the outside form (TableExpr) never carries it.
+ * the outside form (TableExpr) never carries it. Its form presents it (Presented).
  */
 export type ScalarExpr = ExprSpec &
-	Effects & { readonly id: ExprId; readonly deps: ExprDeps; readonly pgType: ScalarType }
+	Effects & {
+		readonly id: ExprId
+		readonly deps: ExprDeps
+		readonly pgType: ScalarType
+	} & Presented
 
 /**
  * The outside form of an expression, its arguments by identifier: an entry of a domain predicate's table (ExprTable),
- * and of a DAG's table (dag.ts toTable).
+ * and of a DAG's table (dag.ts toTable). Its form presents it (Presented).
  */
 export type TableExpr = ExprSpecOver<TableArgs> &
-	Effects & { readonly id: ExprId; readonly deps: ExprDeps }
+	Effects & { readonly id: ExprId; readonly deps: ExprDeps } & Presented
+
+/**
+ * What presents an expression and is no part of what it computes (core/canonical.ts presentationTag): an operator's and
+ * a cast's form, which its overload and the members its arm holds already state (scalar/compute/registry.ts
+ * definedForm; its native proof, its proof, its pattern table), so every semantic digest of an expression, a derived
+ * relation's name, a share key and a law's check among them, reads it without its form, and an outside form serves it.
+ * Every expression and every outside form holds it, so none is digested with its form.
+ */
+export type Presented = Presenting<"form">
+
+/** The members that present an expression (Presented): its form. */
+export const exprPresentation: ReadonlyArray<"form"> = Object.freeze(["form"])
 
 /**
  * Whether an expression reads no relation: no column of any node, so its value is the statement's alone, a constant or
@@ -668,6 +698,9 @@ export type TableExpr = ExprSpecOver<TableArgs> &
 export const readsNoRelation = (e: Pick<ScalarExpr, "deps">): boolean => e.deps.nodes.length === 0
 
 export type ExprOf<K extends ExprKind> = Extract<ScalarExpr, { readonly kind: K }>
+
+/** A Text.matches node: its subject and its pattern, and the table of the pattern's values. */
+export type MatchExpr = Extract<ScalarExpr, { readonly form: "match" }>
 export type TableExprOf<K extends ExprKind> = Extract<TableExpr, { readonly kind: K }>
 
 const pure: Effects = Object.freeze({ volatility: "immutable" })
@@ -784,18 +817,20 @@ export const builtExpr = (spec: ExprSpec, id: ExprId): ScalarExpr => {
 		...exprEffects(spec, spec.args),
 		id,
 		deps: Object.freeze({ params, nodes }),
-		pgType: pgTypeOf(spec)
+		pgType: pgTypeOf(spec),
+		[presentationTag]: exprPresentation
 	})
 }
 
 /**
  * The type PostgreSQL gives the lowered SQL of an expression of `spec`, where the IR may record another for the host.
- * A leaf, a cast and a domain cast are typed as the IR types them. A conditional, and an operation, keep the IR's type
- * only when every operand PostgreSQL resolves it from (a conditional's two branches, an operation's operands) has that
- * type in PostgreSQL, and are typed by its base otherwise: PostgreSQL's common type of CASE, GREATEST and LEAST keeps a
- * domain only when every input has it, and a native function or operator with a fixed result type, such as lower or
- * upper of a range over a domain (whose IR type keeps the endpoint's domain for the host), is typed by that result,
- * never a domain. Every other operation the IR holds is typed by its plain registered result, its own base.
+ * A leaf, a cast and a domain cast are typed as the IR types them. A conditional, and an operation of its operands'
+ * common type (form `common`), keep the IR's type only when every operand PostgreSQL resolves it from (a conditional's
+ * two branches, the operation's operands) has that type in PostgreSQL, and are typed by its base otherwise:
+ * PostgreSQL's common type of CASE, GREATEST and LEAST keeps a domain only when every input has it. Every other
+ * operation is a native function or operator with a fixed result type, which PostgreSQL types by that result, never a
+ * domain, so it is typed by its base: lower or upper of a range over a domain, and a canonical form `x + 0::real` of
+ * a float domain's value, whose IR types keep the domain for the host.
  */
 const pgTypeOf = (spec: ExprSpec): ScalarType => {
 	switch (spec.kind) {
@@ -816,7 +851,7 @@ const pgTypeOf = (spec: ExprSpec): ScalarType => {
 		case "cases":
 			return commonPgType(spec.args.slice(1), spec.type)
 		case "op":
-			return commonPgType(spec.args, spec.type)
+			return spec.form === "common" ? commonPgType(spec.args, spec.type) : baseOf(spec.type)
 	}
 }
 
@@ -1349,7 +1384,8 @@ export const predicateTable = (root: ScalarExpr): ExprTable => {
 			...spec,
 			volatility: e.volatility,
 			id,
-			deps: e.deps
+			deps: e.deps,
+			[presentationTag]: exprPresentation
 		})
 	}
 	return Object.freeze({ root: rootName, exprs: Object.freeze(exprs) })
@@ -1447,7 +1483,8 @@ export const rankedTable = (table: ExprTable, rank: CasesRank): ExprTable => {
 			...withArgs<TableArgs, TableArgs>(ordered, nameOf),
 			volatility: e.volatility,
 			id,
-			deps: e.deps
+			deps: e.deps,
+			[presentationTag]: exprPresentation
 		})
 	}
 	return Object.freeze({ root, exprs: Object.freeze(exprs) })
