@@ -75,6 +75,8 @@ Call `lower-exist.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ADAPTED** (S-LOWER, small, P3). cteRef items (lower/shapes/share/keyed.ts:609) and semi-join items (semi-join/exists.ts:391) are placed with `columns: []` (region/index.ts:1265, 1426, 1648), so a keyset step after them cannot rebind their columns and the chain ICEs on an unbound name. Carry the column names on PlacedOccurrence/FromSource once, from the map each item is built with, instead of re-deriving them. At `packages/engine/src/lower/shapes/region/index.ts:1426`.
 
+> **Status:** fixed 1802469d — PlacedOccurrence carries its item's column names (match-region regionParts, from InputSource columns), so chainedSelect and chainSelect re-derive none and a fenced step reads in place only a derived item, fencing any other at its columns; no region reaches a non-derived item today (every occurrence's item is cx.sourceAs's derived table; the cteRef items named stand in their own lowerings), so no witness is red at main and the fix is the representation.
+
 4. **Flat `HeldChain` plus parallel `keySets`, `holding`, and split `KeySet` arrays admit illegal chains, silently drop missing keysets, and force `chainSelect` to pass a throwaway `freshCtes<RelNode>()` (`packages/engine/src/lower/shapes/region/index.ts`, `chainedSelect` lines 1213–1244 & 1355–1422, `chainSelect` lines 1653–1674)**
    - **Why it matters:** Violates SKILL.md #1 (make illegal states unrepresentable) and #3 (no fallbacks):
      - `HeldChain.steps` puts `"lead"`, `"free"`, `"fenced"`, and `"keyset"` in one flat array, admitting empty chains, `"fenced"`/`"keyset"` at step 0 (crashing at line 1365), and `"lead"` after step 0.
@@ -110,6 +112,8 @@ Call `lower-exist.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ADAPTED** (S-LOWER, small, P3). chainKeySets (lower/shapes/region/index.ts:949-1015) builds one KeySet per keyset step in a separate map, total by construction but not by type, which forces the defects near 1365 and 1403, noKeySets, and freshCtes in chainSelect. Fold the KeySet into a StepRead `keyset` variant with NonEmpty bindings (atKeySet already returns fenced when there are none). Neon's ChainPlan direct/keyed split is more than this needs. At `packages/engine/src/lower/shapes/region/index.ts:949`.
 
+> **Status:** fixed 1802469d — HeldChain is { lead, rest }, a rest step's StepRead fenced, free or keyset carrying its KeySet (NonEmpty keys, each binding with its CTE column, its row site and its CTE table), built by keySetOf; chainKeySets, noKeySets, StepKey, the "lead" read, readOf and both key set defects are gone, and chainSelect passes no throwaway CTE table.
+
 5. **Stringly-typed `Map<string, Expr>` `renames`, dummy-query `renameItem` hack, and unvalidated two-pass `keySet.from` resolution (`packages/engine/src/lower/shapes/region/index.ts`, `chainedSelect`, lines 1327–1347 & 1384–1419)**
    - **Why it matters:**
      - `renames` is typed `Map<string, Expr>` keyed by `` `${table}.${column}` ``. Widening values from column refs to `Expr` forces a runtime `at.kind === "column"` check at line 1388; string-concatenating keys allocates a template string for every `column` expression traversed and breaks if a column name contains `.`.
@@ -122,6 +126,8 @@ Call `lower-exist.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **What it deletes & prevents:** Deletes `` `${x.table}.${x.column}` `` key construction, `at.kind === "column"` check, the dummy `operandSelect(core([target(lit.bool(true))], ...))` + `defined(...)` hack, and the second `transformExpr` pass on keyset targets. Makes `.`-collision, silent out-of-scope keyset CTE aliases, and wasted dummy-query allocations impossible.
 
 > **Verdict: ADAPTED** (S-LOWER, small, P4). The rename map (lower/shapes/region/index.ts:1327-1347) is keyed by a joined `${table}.${column}` string, which the Code rules replace with a TupleMap, and renameItem wraps the item in a dummy SELECT to reach the transform. Use `new Transform(hooks).fromItem` (sql/transform.ts:488) directly. Neon's out-of-order claim is harmless: keySet.from occurrences always precede the step (keyBindings reads `before`). At `packages/engine/src/lower/shapes/region/index.ts:1327`.
+
+> **Status:** fixed 1802469d — renames is a TupleMap of [table, column] to [table, column] walked by one Transform (expressions and items through Transform.fromItem, no SELECT true wrapper), and each key column is read at the step before its key set that binds it, a defect where none does (none today, as the verdict says).
 
 6. **`O((T + M) * P^2)` term and membership bucketing with duplicate `stepOf(t)` and impossible `placed[stepOf(t)]?.read` (`packages/engine/src/lower/shapes/region/index.ts`, `chainedSelect`, lines 1246–1259 & 1429–1435)**
    - **Why it matters:** `stepOf` linearly scans all `P` steps of `placed`, `inside(i)` and `amongAt(i)` linearly scan all `T` terms and `M` memberships on every step, and line 1431 re-implements `inside(i)` inside the step loop while calling `stepOf(t)` **twice** per `(step, term)` pair (`stepOf(t) === i && placed[stepOf(t)]?.read !== "fenced"`), using optional chaining `?.` to look up `placed[i]` even though `p` is the loop variable in scope. Total cost is `O((T + M) * P^2)` instead of linear `O(P + sum(|reads|))`.
