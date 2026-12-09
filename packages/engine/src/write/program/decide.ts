@@ -65,14 +65,15 @@ import type {
 } from "#compiler/runtime/write/fill.ts"
 import type { LaidColumn, LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import type { GroupData, InputData, SlotData } from "#compiler/runtime/write/normalize.ts"
-import type {
-	CheckTest,
-	LawCheckData,
-	WitnessAction,
-	WitnessData,
-	WitnessField,
-	WitnessTable,
-	WitnessUnique
+import {
+	type CheckTest,
+	judgedGeneration,
+	type LawCheckData,
+	type WitnessAction,
+	type WitnessData,
+	type WitnessField,
+	type WitnessTable,
+	type WitnessUnique
 } from "#compiler/runtime/write/witness.ts"
 import { tablePatterns, typePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { derivedStatement } from "#compiler/schema/declared-entries.ts"
@@ -1125,23 +1126,44 @@ const witnessTable = (frontend: WriteFrontend, relation: WrittenRelation): Witne
 	}
 }
 
-/** What the witness's judge evaluates over: every closed relation its expressions read, and every pattern its
- * expressions and its fields' types are checked against. */
+/** The expressions a CHECK's test evaluates: a row CHECK's predicate, a containment's guard's conjuncts; none of an
+ * endpoint's, which its level's patterns judge (`checkPatterns`). */
+const checkExprs = (test: CheckTest): ReadonlyArray<ExprTable> => {
+	switch (test.kind) {
+		case "row":
+			return [test.predicate]
+		case "closed":
+			return test.guard
+		case "endpoint":
+			return []
+	}
+}
+
+/** The patterns a CHECK's test checks a value against beside its expressions': an endpoint's, its level's. */
+const checkPatterns = (test: CheckTest): ReadonlyArray<PatternSource> => {
+	switch (test.kind) {
+		case "endpoint":
+			return typePatterns(test.level)
+		case "row":
+		case "closed":
+			return []
+	}
+}
+
+/** What the witness's judge evaluates over: every closed relation its expressions read, each generation it computes
+ * (witness.ts judgedGeneration) and each CHECK's, and every pattern its expressions, its fields' types and its CHECKs
+ * are checked against. */
 const witnessEvaluation = (
 	frontend: WriteFrontend,
 	tables: ReadonlyArray<WitnessTable>
 ): Evaluation => {
 	const exprs = tables.flatMap((t) => [
-		...t.fields.flatMap((f) => (f.writing.kind === "generated" ? [f.writing.expr] : [])),
-		...t.checks.flatMap(({ test }) =>
-			test.kind === "row" ? [test.predicate] : test.kind === "closed" ? test.guard : []
-		)
+		...t.fields.flatMap((f) => judgedGeneration(f) ?? []),
+		...t.checks.flatMap(({ test }) => checkExprs(test))
 	])
 	return evaluationOver(frontend, exprs, [
 		...tables.flatMap((t) => t.fields.flatMap((f) => typePatterns(f.type))),
-		...tables.flatMap((t) =>
-			t.checks.flatMap(({ test }) => (test.kind === "endpoint" ? typePatterns(test.level) : []))
-		)
+		...tables.flatMap((t) => t.checks.flatMap(({ test }) => checkPatterns(test)))
 	])
 }
 
