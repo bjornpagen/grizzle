@@ -15,6 +15,7 @@ import {
 } from "#compiler/core/canonical.ts"
 import { ownedDigest, type RosterDigest, rosterDigest } from "#compiler/core/fingerprint.ts"
 import type { DeclaredName, HeldName } from "#compiler/core/identity.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
@@ -512,6 +513,10 @@ export const handlesInOrder = (
 	}
 }
 
+/** A roster's handles by their positions among them, its declared order's rank (Roster `rank`), once per roster. */
+const handlePositions = (handles: ReadonlyArray<string>): ReadonlyMap<string, number> =>
+	new Map(handles.map((handle, at) => [handle, at] as const))
+
 /**
  * A closed roster: the closed relation's name (a declared one, or one a library derives), its order, and its distinct live handles in that order
  * (handlesInOrder): an ordered roster's in declared order, which is their codes' order and so comparison order, and an
@@ -532,6 +537,12 @@ export class Roster implements Canonicalizable {
 	readonly order: RosterOrder
 	readonly handles: ReadonlyArray<string>
 	readonly digest: RosterDigest
+	/**
+	 * Each live handle's position among `handles`, the roster's declared order (ir/codes.ts HandleOrder), which a closed
+	 * id's and a set's comparison under no installation reads (scalar/compute/evaluate.ts, codec/scalar.ts) and every
+	 * judgment of a handle's membership (`has`): indexed where first read, once (handlePositions).
+	 */
+	readonly #rank = once(() => handlePositions(this.handles))
 
 	/** The roster of `closed` of `order` over `handles`, its digest taken here (core/fingerprint.ts rosterDigest). */
 	static of(closed: HeldName, order: RosterOrder, handles: ReadonlyArray<string>): Roster {
@@ -556,6 +567,21 @@ export class Roster implements Canonicalizable {
 		this.handles = Object.isFrozen(held) ? held : Object.freeze(held)
 		this.digest = digest
 		Object.freeze(this)
+	}
+
+	/**
+	 * Each live handle's position among the roster's handles, its declared order's rank (ir/codes.ts HandleOrder): an
+	 * ordered roster's is its codes' order in every installation, since a declaration out of it is refused (ir/cells.ts
+	 * rosterCodes); an unordered roster's is its handles' canonical order (handlesInOrder), which no code follows and
+	 * which only equality reads.
+	 */
+	get rank(): ReadonlyMap<string, number> {
+		return this.#rank()
+	}
+
+	/** Whether `handle` is one of the roster's live handles. */
+	has(handle: unknown): handle is string {
+		return typeof handle === "string" && this.#rank().has(handle)
 	}
 
 	[canonicalTag](): TaggedValue {

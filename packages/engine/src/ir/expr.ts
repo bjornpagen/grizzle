@@ -48,6 +48,7 @@ import {
 	type NumericTypmod,
 	type ScalarType,
 	type RangeCarrier,
+	type Roster,
 	sameScalarType,
 	rangeCarriers,
 	subsumes,
@@ -949,22 +950,18 @@ const inRange = (value: bigint, [lo, hi]: readonly [bigint, bigint]): boolean =>
 	value >= lo && value <= hi
 
 /**
- * Why `handles` is not a set over the roster `closed` of `roster`'s handles, or undefined when it is: each a handle of
- * the roster, in the roster's declared order, each once, so one set has one literal.
+ * Why `handles` is not a set over `roster`'s handles, or undefined when it is: each a handle of the roster, in the
+ * roster's declared order, each once, so one set has one literal.
  */
-const handlesProblem = (
-	handles: ReadonlyArray<string>,
-	roster: ReadonlyArray<string>,
-	closed: string
-): string | undefined => {
+const handlesProblem = (handles: ReadonlyArray<string>, roster: Roster): string | undefined => {
 	let before = -1
 	for (const handle of handles) {
-		const position = roster.indexOf(handle)
-		if (position < 0) {
-			return `${JSON.stringify(handle)} is not a handle of ${closed}`
+		const position = roster.rank.get(handle)
+		if (position === undefined) {
+			return `${JSON.stringify(handle)} is not a handle of ${roster.closed}`
 		}
 		if (position <= before) {
-			return `a set's handles are distinct and in ${closed}'s declared order`
+			return `a set's handles are distinct and in ${roster.closed}'s declared order`
 		}
 		before = position
 	}
@@ -1173,7 +1170,7 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			if (carrier !== "code") {
 				return `a handle literal is not a ${carrier} value`
 			}
-			return !type.roster.handles.includes(literal.handle)
+			return !type.roster.has(literal.handle)
 				? `${JSON.stringify(literal.handle)} is not a handle of ${type.roster.closed}`
 				: type.only !== undefined && !type.only.includes(literal.handle)
 					? `${JSON.stringify(literal.handle)} is not a handle of the subset of ${type.roster.closed} its type holds (${type.only.join(", ")})`
@@ -1182,7 +1179,7 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			if (carrier !== "bits") {
 				return `a set literal is not a ${carrier} value`
 			}
-			return handlesProblem(literal.handles, type.roster.handles, type.roster.closed)
+			return handlesProblem(literal.handles, type.roster)
 		case "range": {
 			const range =
 				carrier === "range4"

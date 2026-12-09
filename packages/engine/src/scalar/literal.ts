@@ -135,9 +135,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 		case "variant":
 			return Result.err("variantType")
 		case "code":
-			return typeof value === "string" && base.roster.handles.includes(value)
-				? Result.ok(value)
-				: Result.err("codeHandle")
+			return base.roster.has(value) ? Result.ok(value) : Result.err("codeHandle")
 		case "bits":
 			return bitsLiteral(value, base.roster)
 		case "range4":
@@ -189,10 +187,10 @@ const bitsLiteral = (value: unknown, roster: Roster): Result.Result<LiteralDesc,
 	if (!members.every((member) => typeof member === "string")) {
 		return Result.err("bitType")
 	}
-	if (!members.every((member) => roster.handles.includes(member))) {
+	if (!members.every((member) => roster.has(member))) {
 		return Result.err("bitMember")
 	}
 	return Result.ok({
-		handles: Object.freeze(roster.handles.filter((handle) => members.includes(handle)))
+		handles: Object.freeze(roster.handles.filter((handle) => value.has(handle)))
 	})
 }

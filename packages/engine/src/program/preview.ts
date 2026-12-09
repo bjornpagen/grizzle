@@ -18,10 +18,10 @@
  *
  * A code is a storage detail of one installation: a preview's rows hold host values, a closed id its handle, so the
  * codes it binds under name nothing it gives, and a roster's declared order is its codes' order for every comparison
- * the fill makes (codes.ts declaredOrder). In an installation holding no row, a group a fresh fill draws holds no stored
- * member, so every family value the host draws is the one the write stores; what PostgreSQL alone would give a row is
- * none of a preview's: a generated field is the row's evaluation's (rowEvaluator), and a counted member whose owner the
- * call does not insert is refused (OwnerAbsent),
+ * the fill makes (ir/scalar.ts Roster `rank`). In an installation holding no row, a group a fresh fill draws holds no
+ * stored member, so every family value the host draws is the one the write stores; what PostgreSQL alone would give a
+ * row is none of a preview's: a generated field is the row's evaluation's (rowEvaluator), and a counted member whose
+ * owner the call does not insert is refused (OwnerAbsent),
  * since its family's statement would draw it past a stored owner no such installation holds.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"

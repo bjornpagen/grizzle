@@ -8,7 +8,6 @@ import type { ParamText } from "#compiler/core/wire.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import {
 	type Codebook,
-	declaredOrder,
 	emptyCodebook,
 	firstCodebook,
 	codecOf as rosterCodecOf,
@@ -288,12 +287,12 @@ export const scalarCodec = (type: ScalarType, codes: Codebook): ScalarCodec =>
 	codecOf(type, carrierSpecOf(type, codes))
 
 /**
- * A roster's live handles under no installation: its declared order's (ir/codes.ts declaredOrder), against which a
+ * A roster's live handles under no installation: its declared order's (ir/scalar.ts Roster `rank`), against which a
  * closed id's and a set's one text admits a handle as the codec admits it (scalar/values/identity.ts LiveHandles).
  */
 const declaredHandles = (roster: Roster): LiveHandles => ({
 	roster: roster.closed,
-	rank: declaredOrder(roster).rank
+	rank: roster.rank
 })
 
 /**

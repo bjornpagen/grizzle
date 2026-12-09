@@ -351,7 +351,7 @@ const subsetBranchHandle = <R extends Refs>(
 		return undefined
 	}
 	const value = d.value
-	return t.roster.handles.includes(value)
+	return t.roster.has(value)
 		? { value, type: Object.freeze({ ...t, only: [value] as const }) }
 		: undefined
 }

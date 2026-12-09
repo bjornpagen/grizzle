@@ -12,7 +12,7 @@ import type { CodecFault } from "#compiler/core/errors.ts"
 import { int8Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { type Codebook, declaredOrder, firstCodebook } from "#compiler/ir/codes.ts"
+import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { baseOf, type Carrier, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { TextedField } from "#compiler/program/text.ts"
 import {
@@ -418,7 +418,7 @@ export const postgresSpelled = (
 	values: ReadonlyArray<unknown>
 ) => {
 	const codec = codecOf(type, names.codes)
-	const rank = declaredOrder(defined(rosterOf(type), "a closed id's or a set's roster")).rank
+	const rank = defined(rosterOf(type), "a closed id's or a set's roster").rank
 	return Effect.map(
 		db.values(
 			`SELECT ${textOut(type, "r.v")} FROM jsonb_to_recordset($1::text::jsonb) AS r(ord int4, v ${wireSql(type, names)}) ORDER BY r.ord`,

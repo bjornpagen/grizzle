@@ -36,11 +36,12 @@ const noHandleRenames: HandleRenames = new Map()
  * - an installation's codes (RosterCodec), PostgreSQL's own order of the stored ids, every roster's. A host order of
  *   stored values, which must meet SQL's ORDER BY over the code column, reads it: a reader's merge and a page's fetch
  *   order, whose ties a closed id of any roster breaks by its code (scalar/registry.ts breaksTies), and a fold's max.
- * - a roster's declaration (declaredOrder), which a schema states before any installation holds its codes, and which
- *   the evaluator reads (scalar/compute/evaluate.ts), a domain literal's check and the optimizer's folding among its
- *   callers. An ordered roster's declared order is its codes' order, since a declaration out of it is refused
- *   (ir/cells.ts rosterCodes); an unordered roster's closed ids have no order of the language (scalar/native.ts
- *   unorderedCodeCapabilities), so the evaluator reads only equality of them, which every rank gives alike.
+ * - a roster's declaration (ir/scalar.ts Roster `rank`), which a schema states before any installation holds its
+ *   codes, and which the evaluator reads (scalar/compute/evaluate.ts), a domain literal's check and the optimizer's
+ *   folding among its callers. An ordered roster's declared order is its codes' order, since a declaration out of it
+ *   is refused (ir/cells.ts rosterCodes); an unordered roster's closed ids have no order of the language
+ *   (scalar/native.ts unorderedCodeCapabilities), so the evaluator reads only equality of them, which every rank gives
+ *   alike.
  */
 export interface HandleOrder {
 	readonly rank: ReadonlyMap<string, number>
@@ -61,26 +62,6 @@ export interface RosterCodec extends HandleOrder {
 	readonly size: number
 	readonly width: number
 	readonly names: ReadonlyArray<string>
-}
-
-/** Each declared roster's order (HandleOrder), made once per roster. */
-const declaredOrders = new WeakMap<Roster, HandleOrder>()
-
-/**
- * A roster's declared order (HandleOrder): each live handle's position among its handles. An ordered roster's is its
- * codes' order in every installation, since a declaration out of it is refused (rosterCodes); an unordered roster's is
- * its handles' canonical order (ir/scalar.ts handlesInOrder), which no code follows and which only equality reads.
- */
-export const declaredOrder = (roster: Roster): HandleOrder => {
-	const known = declaredOrders.get(roster)
-	if (known !== undefined) {
-		return known
-	}
-	const order: HandleOrder = Object.freeze({
-		rank: new Map(roster.handles.map((handle, position) => [handle, position] as const))
-	})
-	declaredOrders.set(roster, order)
-	return order
 }
 
 /**

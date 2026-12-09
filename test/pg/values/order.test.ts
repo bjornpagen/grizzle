@@ -147,11 +147,9 @@ export const theHostsComparisonOfValuesOrdersEveryCarriersValuesAsPostgreSQLsOrd
 				why: "The host orders closed ids by their handles' text, not their codes; the order property fails over a closed id."
 			},
 			{
-				file: "packages/engine/src/ir/codes.ts",
-				original:
-					"\t\trank: new Map(roster.handles.map((handle, position) => [handle, position] as const))",
-				replacement:
-					"\t\trank: new Map(roster.handles.map((handle, position) => [handle, -position] as const))",
+				file: "packages/engine/src/ir/scalar.ts",
+				original: "\tnew Map(handles.map((handle, at) => [handle, at] as const))",
+				replacement: "\tnew Map(handles.map((handle, at) => [handle, -at] as const))",
 				why: "The evaluator ranks an ordered roster's closed ids against their declaration, so not by their codes; the order property fails over a closed id at the evaluator's order."
 			}
 		]

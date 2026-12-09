@@ -19,7 +19,6 @@ import type { ExprId, ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sha256Digest } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
-import { declaredOrder } from "#compiler/ir/codes.ts"
 import { dateOfEpochDay, dayNumber, epochDayOf, epochDayRange } from "#compiler/ir/date.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import {
@@ -174,7 +173,7 @@ const lift = <A extends HostValue>(r: Result.Result<A, Undefined>): EvalResult =
 
 /**
  * The order the evaluator compares values of `type` by (scalar/values/identity.ts compareValues), its base's: a closed
- * id's and a set's ranked by their roster's declaration (ir/codes.ts declaredOrder). An ordered roster's is its codes'
+ * id's and a set's ranked by their roster's declaration (ir/scalar.ts Roster `rank`). An ordered roster's is its codes'
  * order, the one a codec's spec ranks them by (HandleOrder), so the evaluator needs no installation's codes and agrees
  * with PostgreSQL's order of the stored ids; an unordered roster's closed ids admit no ordering comparison, so only
  * their equality reads it. A variant's tag is ranked so too, and its arm's fields by their own types' orders: a
@@ -185,11 +184,11 @@ export const evaluatorOrder = (type: ScalarType): OrderSpec => {
 	switch (base.carrier) {
 		case "code":
 		case "bits":
-			return { carrier: base.carrier, roster: declaredOrder(base.roster) }
+			return { carrier: base.carrier, roster: base.roster }
 		case "variant":
 			return {
 				carrier: "variant",
-				roster: declaredOrder(base.variant.roster),
+				roster: base.variant.roster,
 				arms: new Map(
 					base.variant.arms.map(
 						(arm) =>

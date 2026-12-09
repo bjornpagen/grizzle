@@ -174,9 +174,9 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 			{
 				file: "packages/engine/src/scalar/literal.ts",
 				original:
-					'\t\tcase "code":\n\t\t\treturn typeof value === "string" && base.roster.handles.includes(value)\n',
+					'\t\tcase "code":\n\t\t\treturn base.roster.has(value) ? Result.ok(value) : Result.err("codeHandle")\n',
 				replacement:
-					'\t\tcase "code":\n\t\t\treturn typeof value === "string" && (base.only ?? base.roster.handles).includes(value)\n',
+					'\t\tcase "code":\n\t\t\treturn typeof value === "string" && (base.only ?? base.roster.handles).includes(value) ? Result.ok(value) : Result.err("codeHandle")\n',
 				why: "A literal compared with a closed id of a subset is held to the subset, so a query equating it to a handle of its roster outside the subset is refused."
 			},
 			{
