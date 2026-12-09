@@ -15,7 +15,6 @@ import {
 	String as Str
 } from "effect"
 import { trustedJson } from "#compiler/core/trusted.ts"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { hardenedNode, run, runOptions } from "#test/support/process.ts"
 import {
@@ -128,6 +127,27 @@ const probe = (root: string, modules: ReadonlyArray<string>) =>
 	})
 
 /**
+ * The CPU probedEntries's open may spend: it costs more than an ordinary fixture's open (test/support/budgets.ts
+ * fixtureNeedBudget), so it is held here, where cutting it is this module's work, never a share of the tier's.
+ *
+ * @limitKind measured
+ * @owner test/unit/deps/deps.fixtures.ts (`probedEntries`)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's, its descendants' and
+ *   its backends'
+ * @scope the one open of `probedEntries` on one worker
+ * @evidence its properties' readyings in three whole-run reports (~/.cache/toolchain-test/runs/1292640409-698583.json,
+ *   1603519895-1219167.json, 2056032358-2130748.json) and one run (481045844-2158175.json): rows' readyingCpu less their
+ *   imports and the whole property's childrenCpu, the child its open starts, an upper bound of the open
+ * @observed 2026-12-07 to 2026-12-09
+ * @environment metis-box, Ubuntu 26.04 on arm64 in AWS, 64 logical CPUs, shared by many lanes at once
+ * @workload the property's readying, once a run
+ * @result 2.25 s at most in the reports, 2.30 s in the run, the need starting a child
+ * @decision 4.60 s: twice the largest (2.30 s). An open past it has regressed
+ * @revalidate a larger box, another machine, a Node upgrade, a change of the runner's meter
+ */
+const probedBudget = 4_600
+
+/**
  * The runtime probe's one run, in the directory the worker runs from (Checkout.dir's: a mutant's worker tree under the
  * mutator, so the mutant on disk is what it loads): one child Node under the RegExp trap loads every entry point the
  * packages name and the planted module, and drives every text parser, as the search's one probe did before the
@@ -137,7 +157,7 @@ const probe = (root: string, modules: ReadonlyArray<string>) =>
  */
 export const probedEntries: Need<Readonly<{ root: string; out: ProbeOutput }>> = {
 	key: "test/unit/deps/deps.fixtures.ts probedEntries",
-	budget: fixtureNeedBudget,
+	budget: probedBudget,
 	runNeeds: [],
 	open: Effect.orDie(
 		Effect.map(

@@ -641,10 +641,31 @@ export const tampered = (x: Case, committed: Committed) =>
 		})
 	)
 
+/**
+ * The CPU committedNeed's open may spend: it costs more than an ordinary fixture's open (test/support/budgets.ts
+ * fixtureNeedBudget), so it is held here, where cutting it is this module's work, never a share of the tier's.
+ *
+ * @limitKind measured
+ * @owner test/unit/cli/tamper.fixtures.ts (`committedNeed`)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's, its descendants' and
+ *   its backends'
+ * @scope the one open of `committedNeed` on one worker
+ * @evidence its properties' readyings in three whole-run reports (~/.cache/toolchain-test/runs/1292640409-698583.json,
+ *   1603519895-1219167.json, 2056032358-2130748.json) and one run (481045844-2158175.json): rows' readyingCpu less their
+ *   imports, an upper bound of the open
+ * @observed 2026-12-07 to 2026-12-09
+ * @environment metis-box, Ubuntu 26.04 on arm64 in AWS, 64 logical CPUs, shared by many lanes at once
+ * @workload the property's readying, once a run
+ * @result 1.63 s at most in the reports; 7.10 s in the run, under a load of about 200
+ * @decision 14.20 s: twice the largest (7.10 s). An open past it has regressed
+ * @revalidate a larger box, another machine, a Node upgrade, a change of the runner's meter
+ */
+const committedBudget = 14_200
+
 /** What the search built once before its cases (committed), now once per worker: every case on it reads it. */
 export const committedNeed = {
 	key: "test/unit/cli/tamper.fixtures.ts committedNeed",
-	budget: fixtureNeedBudget,
+	budget: committedBudget,
 	runNeeds: [],
 	open: Effect.gen(function* () {
 		const base = yield* workspace("tamper")
