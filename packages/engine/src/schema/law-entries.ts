@@ -141,12 +141,38 @@ const membersOf = (value: unknown): Readonly<Record<string, unknown>> | undefine
 		: undefined
 
 /**
+ * `type` and every descriptor nested in it, as ir/desc.ts nestedFields walks its Description: a domain's base, a
+ * range's endpoint and each field of each of a variant's arms, at any depth, each read off the member of the value its
+ * kind holds it in. A value no builder registered holds none.
+ */
+const visitNested = (type: unknown, visit: (descriptor: unknown) => void): void => {
+	visit(type)
+	if (!isOwnedDescriptor(type)) {
+		return
+	}
+	const members = membersOf(type) ?? {}
+	const kind = type.desc.kind
+	if (kind === "domain") {
+		visitNested(members["base"], visit)
+	} else if (kind === "range") {
+		visitNested(members["endpoint"], visit)
+	} else if (kind === "variant") {
+		for (const arm of Object.values(membersOf(members["arms"]) ?? {})) {
+			for (const field of Object.values(membersOf(arm) ?? {})) {
+				visitNested(field, visit)
+			}
+		}
+	}
+}
+
+/**
  * The entries the declarations `values` of one level declare (schema/declared-entries.ts DeclaredEntries): each ordinary
  * relation's, for its primary key; each of its fields' a generated law's, where law(...) named the field; the entry of
  * the type of each of its stored fields, where law(...) named a str.regex, str.and or str.bytes type, for the field's
  * pattern law, the type's one entry at every field it types, a field of a writing of its own (a drawn, accumulated or
  * generated one) typed by the descriptor its values are of (registry.ts writtenTypeOf), as every reader types it; and
- * each domain's down every field's chain, grizzle's own natural as any other, by the domain's name. Two domains
+ * each domain's at any depth of every field's type (`visitNested`), a domain's base, a range's endpoint or a variant's
+ * arm, grizzle's own natural as any other, by the domain's name. Two domains
  * of one name that declare two entries are refused where the level is owned.
  */
 export const declaredEntriesOf = (
@@ -187,22 +213,18 @@ export const declaredEntriesOf = (
 			if (typeEntry !== undefined && isTextDescriptor(type)) {
 				atField(patterns, name, field, typeEntry)
 			}
-			for (
-				let at: unknown = type;
-				isOwnedDescriptor(at) && at.desc.kind === "domain";
-				at = membersOf(at)?.["base"]
-			) {
+			visitNested(type, (at) => {
 				const entry = declaredAt(declaredTypes, at)
-				const domain = at.desc.name
-				if (entry === undefined) {
-					continue
+				if (entry === undefined || !isOwnedDescriptor(at) || at.desc.kind !== "domain") {
+					return
 				}
+				const domain = at.desc.name
 				const known = domains.get(domain)
 				if (known !== undefined && mergedEntry(known, entry) === undefined) {
 					conflict(`the domain ${domain}`)
 				}
 				domains.set(domain, entry)
-			}
+			})
 		}
 	}
 	return primaryKeys.size + generated.size + patterns.size + domains.size === 0

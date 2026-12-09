@@ -39,7 +39,7 @@ import {
 	requireNames
 } from "#compiler/schema/protocol.ts"
 
-import { canonicalStatementOf } from "#compiler/schema/own.ts"
+import { type CanonicalStatement, canonicalStatementOf } from "#compiler/schema/own.ts"
 import {
 	type DeclaredMeaning,
 	declaredMeaningOf,
@@ -125,15 +125,19 @@ export const statementTextsOf = (value: unknown): ReadonlyArray<string> | undefi
 const ownedStatement = <V extends Exclude<Statement, MirrorsBase>>(
 	value: V,
 	desc: StatementDesc
+): V => ownedCanonical(value, desc, canonicalStatementOf(desc))
+
+/** A statement value owned with its Description and the canonical form `canonical` its build read (`ownedStatement`). */
+const ownedCanonical = <V extends Exclude<Statement, MirrorsBase>>(
+	value: V,
+	desc: StatementDesc,
+	canonical: CanonicalStatement
 ): V =>
 	ownValue({
 		kind: "statement",
 		value: value,
 		desc: desc,
-		content: {
-			canonical: canonicalStatementOf(desc),
-			over: relationsOver(value)
-		}
+		content: { canonical, over: relationsOver(value) }
 	})
 
 /** Whether a value a statement holds is a relation, closed relation, roster or derived relation: a declaration. */
@@ -336,9 +340,13 @@ export const unitBuilder = <const Name extends string, const Heading extends obj
  * The admission core of sealed(...): a unit statement unit(...) made, unsealed, its Description the unit's sealed. That
  * its relations are closed is ownership's, which sees every relation under it (schema/own.ts ownUnits).
  */
-const admitSealed = (target: unknown, extra: ReadonlyArray<unknown>): StatementDesc => {
-	const desc = statementDescOf(target)
-	if (desc?.kind !== "unit") {
+const admitSealed = (
+	target: unknown,
+	extra: ReadonlyArray<unknown>
+): { readonly desc: StatementDesc; readonly entry: CanonicalStatement["entry"] } => {
+	const stated = ownedEntry(target, "statement")
+	const desc = stated?.desc
+	if (stated === undefined || desc?.kind !== "unit") {
 		throw malformed("sealed", "sealed(unit): a unit, unit(name, heading)'s value")
 	}
 	const label = `sealed unit ${desc.name}`
@@ -348,18 +356,25 @@ const admitSealed = (target: unknown, extra: ReadonlyArray<unknown>): StatementD
 	if (desc.sealed) {
 		throw malformed(label, "a unit sealed once: sealed(unit(name, heading))")
 	}
-	return admitted({ ...desc, sealed: true, loc: builderLoc(label, [desc.name, "unit"]) })
+	return {
+		desc: admitted({ ...desc, sealed: true, loc: builderLoc(label, [desc.name, "unit"]) }),
+		entry: stated.content.canonical.entry
+	}
 }
 
-/** sealed(unit): the unit, sealed at founding; the value holds the unit's name and heading. */
+/**
+ * sealed(unit): the unit, sealed at founding; the value holds the unit's name and heading, and the catalog entry the
+ * unit carries (law(...)), so a law's entry and the seal are given in either order.
+ */
 export const sealedBuilder = <const Name extends string, const Heading>(
 	target: Unit<Name, Heading, false>,
 	extra: ReadonlyArray<unknown>
 ): Unit<Name, Heading, true> => {
-	const desc = admitSealed(target, extra)
-	return ownedStatement(
+	const { desc, entry } = admitSealed(target, extra)
+	return ownedCanonical(
 		{ kind: "unit", name: target.name, heading: target.heading, sealed: true },
-		desc
+		desc,
+		{ ...canonicalStatementOf(desc), entry }
 	)
 }
 
