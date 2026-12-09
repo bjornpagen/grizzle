@@ -159,7 +159,7 @@ export const runRule = <S, F>(
 	}
 	const ctx = newRuleContext(schema, selfToken)
 	const loc = captureLoc(label, [])
-	const r = ruleValue<S, unknown, "no match", NoFacts, never>(ctx, [], [], loc)
+	const r = ruleValue<S, unknown, "no match", NoFacts, never, never>(ctx, [], [], loc)
 	const finished = withRule(ctx, () => callback(r))
 	const state = finishedState(finished)
 	if (state === undefined || state.ctx !== ctx) {
@@ -362,17 +362,17 @@ export interface FinishedValue extends Built, Decoders<unknown, unknown> {
 }
 
 /**
- * A Finished over a state and its decoders, implementing Finished<Head, Ev, P, S, IHead, Hc, Cx, At>: its heading of
- * carriers is its head, or its arm's after an attachment, and the empty heading for a described arm (state.ts
- * headingOf). The contexts it reads, Cx, and its attachments, At, are phantoms; the state holds the attachments'
- * runtime twin.
+ * A Finished over a state and its decoders, implementing Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl>: its heading
+ * of carriers is its head, or its arm's after an attachment, and the empty heading for a described arm (state.ts
+ * headingOf). The contexts it reads, Cx, its attachments, At, and the relations it reads, Rl, are phantoms; the state
+ * holds the attachments' runtime twin.
  */
-const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carriers, Cx, At>(
+const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carriers, Cx, At, Rl>(
 	state: FinishedState<Hc>,
 	decoders: Decoders<Head, IHead>
-): Finished<Head, Ev, P, S, IHead, Hc, Cx, At> => {
+): Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl> => {
 	const carriers = headingOf(state.carriers)
-	const value: Finished<Head, Ev, P, S, IHead, Hc, Cx, At> = {
+	const value: Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl> = {
 		...builtMark,
 		heading: carriers,
 		rows: decoders.rows,
@@ -472,16 +472,16 @@ const guarded = <A>(label: string, args: ReadonlyArray<unknown>, member: () => A
 }
 
 /**
- * A rule over a state, implementing Rule<S, Params, Sole, Facts, Cx>: each method under its contextual
+ * A rule over a state, implementing Rule<S, Params, Sole, Facts, Cx, Rl>: each method under its contextual
  * signature, so the terms, aggregates and producers it builds carry the columns and SQL types their types give them.
  */
-const ruleValue = <S, Params, Sole, Facts, Cx>(
+const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 	ctx: RuleContext,
 	matches: ReadonlyArray<OpenMatch>,
 	where: ReadonlyArray<OpenExpr>,
 	loc: SourceLoc
-): Rule<S, Params, Sole, Facts, Cx> => {
-	const value: Rule<S, Params, Sole, Facts, Cx> = {
+): Rule<S, Params, Sole, Facts, Cx, Rl> => {
+	const value: Rule<S, Params, Sole, Facts, Cx, Rl> = {
 		match: (source, bindings) => {
 			hostArguments("r.match", [source, bindings])
 			requireActive(ctx, "r.match")

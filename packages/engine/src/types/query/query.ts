@@ -104,6 +104,16 @@ import type { ApproximateNearestSpec } from "#compiler/types/vector/vector.ts"
  *   heading of carriers and the child's own attachments (Attachment), which the relations holding the query's records
  *   are typed by (types/schema/records.ts). Head keeps only each child's decoded records, never their carriers. A query
  *   that attaches nothing holds NoAttachments, one alias, so it pays nothing for the member.
+ * - Rl is the union of the names of the relations the query reads, at any depth of its rules, negations, imports,
+ *   interiors and attachments, as a role reads a derived definition, over its own relations by name (analysis/schema.ts
+ *   CheckedSchema): an ordinary relation's, a roster's and a world relation's own name, a derived relation's the names
+ *   its definition reads, and none for a closed relation, which every role reads, or a context (rule.ts
+ *   ShownSourceRelations). It is carried covariantly (`readsRelations`), so a value of several such types, a rule a
+ *   branch chose or the finds a callback's branches return, reads every relation any of them reads, and a query whose
+ *   type names no Rl reads any (`string`), so every query is one; a derived relation holds its definition's
+ *   (types/derived DefinitionView), which a rule over a role reads through them (rule.ts ReadThrough). A channel of its
+ *   own, never names marked among Cx's, so no reader of contexts filters relations out of them, nor one of relations
+ *   contexts.
  *
  * query(S).
  */
@@ -142,8 +152,8 @@ export type ReadsChildren = Readonly<Record<string, Phantom<ChildReads>>>
  * A record of named queries R as one query over S, query(S).reads(R): its one row holds each query's records under its
  * name, an array in that query's own order (its orderBy or take, else its key), as attach delivers an array child under
  * the unit parent, the one row of no columns. Its evidence is that row's: the empty key, exactly one row. Its
- * parameters are each query's own under its name, `${name}.${parameter}` (ReadsParams); it reads every context any of
- * them reads. It is one statement, so its queries read one snapshot.
+ * parameters are each query's own under its name, `${name}.${parameter}` (ReadsParams); it reads every context and
+ * every relation any of them reads. It is one statement, so its queries read one snapshot.
  */
 export type ReadsQuery<S, R extends ReadsChildren> = Query<
 	S,
@@ -154,7 +164,8 @@ export type ReadsQuery<S, R extends ReadsChildren> = Query<
 	ReadsCarriers<R>,
 	{ [K in keyof R]-?: ChildContexts<R[K]> }[keyof R],
 	readonly [UnionArm<ReadsCarriers<R>, keyof R & string, "attach", false>],
-	{ readonly [K in keyof R]: Attachment<"array", ChildCarriers<R[K]>, ChildAttached<R[K]>> }
+	{ readonly [K in keyof R]: Attachment<"array", ChildCarriers<R[K]>, ChildAttached<R[K]>> },
+	{ [K in keyof R]-?: ChildRelations<R[K]> }[keyof R]
 >
 
 /** The unit row's evidence: the empty key, one row. */
@@ -173,10 +184,20 @@ type ReadsParams<R extends ReadsChildren> = UnionToIntersection<
 type Namespaced<N extends string, P> = { readonly [Q in keyof P & string as `${N}.${Q}`]: P[Q] }
 
 /** QueryBuilder.rule over the builder it is called on. */
-type BuilderRule = <S, Head, Ev extends InferredEvidence, P, IHead, Hc extends Carriers, Cx, At>(
+type BuilderRule = <
+	S,
+	Head,
+	Ev extends InferredEvidence,
+	P,
+	IHead,
+	Hc extends Carriers,
+	Cx,
+	At,
+	Rl
+>(
 	this: QueryBuilder<S>,
-	rule: (r: Rule<S>) => Finished<Head, Ev, P, S, IHead, Hc, Cx, At>
-) => Query<S, Head, Ev, Simplify<P>, IHead, Hc, Cx, readonly [ArmOf<Head, Hc>], At>
+	rule: (r: Rule<S>) => Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl>
+) => Query<S, Head, Ev, Simplify<P>, IHead, Hc, Cx, readonly [ArmOf<Head, Hc>], At, Rl>
 
 /**
  * QueryBuilder.recursive over the builder it is called on. The definition's facts are records of its row, decoded by
@@ -211,7 +232,9 @@ type BuilderRecursive = <
 	FactOfFields<Row>,
 	Row,
 	ContextsOf<Base[number]> | ContextsOf<Rec[number]>,
-	readonly [UnionArm<Row, never, "recursive", false>]
+	readonly [UnionArm<Row, never, "recursive", false>],
+	NoAttachments,
+	ReadRelationsOf<Base[number]> | ReadRelationsOf<Rec[number]>
 >
 
 /**
@@ -255,15 +278,17 @@ interface ChildBundle<S> extends ChildReads {
 }
 
 /**
- * What attach reads of its child, its evidence, parameters, contexts and attachments, each a member of the child's
- * phantom, which every query and ordered query carries. Each is read by key (ChildEvidence, ChildParams, ChildContexts,
- * ChildAttached), never by a test of the child: the child holds its schema, and a conditional the checker resolves
- * instantiates its operands whole, every relation of the schema and each relation's field record with them.
+ * What attach reads of its child, its evidence, parameters, contexts, relations and attachments, each a member of the
+ * child's phantom, which every query and ordered query carries. Each is read by key (ChildEvidence, ChildParams,
+ * ChildContexts, ChildRelations, ChildAttached), never by a test of the child: the child holds its schema, and a
+ * conditional the checker resolves instantiates its operands whole, every relation of the schema and each relation's
+ * field record with them.
  */
 interface ChildReads {
 	readonly evidence: Evidence
 	readonly params: unknown
 	readonly readsContexts: (read: never) => void
+	readonly readsRelations: () => unknown
 	readonly attached: unknown
 }
 type ChildPhantom<C extends Phantom<ChildReads>> = NonNullable<C[typeof phantom]>
@@ -288,6 +313,12 @@ type ChildContexts<C extends Phantom<ChildReads>> = C extends unknown
 		? never
 		: ContextsRead<ChildPhantom<C>["readsContexts"]>
 	: never
+/** The relations a child reads, each child of a union its own (ReadRelationsOf); a child typed `any` reads none. */
+type ChildRelations<C extends Phantom<ChildReads>> = C extends unknown
+	? string extends keyof C
+		? never
+		: RelationsRead<ChildPhantom<C>["readsRelations"]>
+	: never
 /** The attachments a child's records carry, each child of a union its own; a child typed `any` carries none. */
 type ChildAttached<C extends Phantom<ChildReads>> = C extends unknown
 	? string extends keyof C
@@ -309,6 +340,8 @@ type ChildCarriers<C> = C extends unknown
  * and instantiate it whole.
  */
 type ContextsRead<F> = F extends (read: infer X) => void ? (unknown extends X ? never : X) : never
+/** The relations a phantom's `readsRelations` member reads, as ContextsRead reads its contexts. */
+export type RelationsRead<F> = F extends () => infer X ? (unknown extends X ? never : X) : never
 
 /**
  * What a query, ordered query or finished arm delivers: the records its rows decode to under the snapshot reading
@@ -510,6 +543,9 @@ type BindReads<B> = { [K in keyof B]-?: OperandOrigin<B[K]> }[keyof B]
 /** The contexts a binding object's queries read, which the import that reads their rows reads (ContextsOf). */
 export type BindContexts<B> = { [K in keyof B]-?: ContextsOf<B[K]> }[keyof B]
 
+/** The relations a binding object's queries read, which the import that reads their rows reads (ReadRelationsOf). */
+type BindRelations<B> = { [K in keyof B]-?: ReadRelationsOf<B[K]> }[keyof B]
+
 /**
  * Any query, any ordered query and any finished arm: the members every runtime value of each has, its decoders among
  * them. Query and Ordered are invariant in their schema and parameters, so no instance of them is universal;
@@ -574,9 +610,10 @@ type StandsAt<X, F> =
 
 /**
  * The phantoms of a query: its heading as a source, its schema invariantly, its evidence, its parameters, read and
- * carried invariantly, the contexts it reads, contravariantly, its arms' carriers (Query's Arms) and its attachments.
+ * carried invariantly, the contexts it reads, contravariantly, the relations it reads, covariantly, its arms' carriers
+ * (Query's Arms) and its attachments.
  */
-interface QueryPhantom<S, Head, Ev, P, Cx, Arms, At> {
+interface QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl> {
 	readonly heading: Head
 	readonly sourceParams: unknown
 	readonly schema: Invariant<S>
@@ -584,6 +621,7 @@ interface QueryPhantom<S, Head, Ev, P, Cx, Arms, At> {
 	readonly params: P
 	readonly paramsInvariant: Invariant<P>
 	readonly readsContexts: (read: Cx) => void
+	readonly readsRelations: () => Rl
 	readonly arms: Arms
 	readonly attached: At
 }
@@ -604,10 +642,11 @@ export interface Query<
 	Hc extends Carriers = HeadingCarriers<Head>,
 	Cx = never,
 	Arms extends UnionArms = readonly [ArmOf<Head, Hc>],
-	At = NoAttachments
+	At = NoAttachments,
+	Rl = string
 >
 	extends SchemaSource<S, Head>, Headed<Hc>, Decoders<Head, IHead>, Delivering<Head> {
-	readonly [phantom]?: QueryPhantom<S, Head, Ev, P, Cx, Arms, At> | undefined
+	readonly [phantom]?: QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl> | undefined
 
 	/**
 	 * An additional arm. Its heading may differ from Head. The arms join as the checker unions them (ArmsMeet): arms of
@@ -623,11 +662,11 @@ export interface Query<
 	 * query that attaches, is of another heading than every other arm (ArmsMeet), and the records of a union of several
 	 * headings are stored nowhere (program/records.ts), so no reader of a union's attachments meets an arm's.
 	 */
-	rule<Over, Head2, Ev2 extends InferredEvidence, P2, IHead2, Hc2 extends Carriers, Cx2>(
+	rule<Over, Head2, Ev2 extends InferredEvidence, P2, IHead2, Hc2 extends Carriers, Cx2, Rl2>(
 		this: OverSchema<Over>,
 		rule: (
 			r: Rule<Over>
-		) => Finished<Head2, Ev2, P2, Over, IHead2, Hc2, Cx2> &
+		) => Finished<Head2, Ev2, P2, Over, IHead2, Hc2, Cx2, NoAttachments, Rl2> &
 			NoInfer<ArmsMeet<Arms, Head, ArmOf<Head2, Hc2>>>
 	): Query<
 		Over,
@@ -638,7 +677,8 @@ export interface Query<
 		UnionHeading<UnionArmsOf<Hc> | UnionArmsOf<Hc2>>,
 		Cx | Cx2,
 		readonly [...Arms, ArmOf<Head2, Hc2>],
-		At
+		At,
+		Rl | Rl2
 	>
 	/**
 	 * A nested sub-result per parent fact, delivered as its author states: every child, an Option or the one child
@@ -671,9 +711,10 @@ export interface Query<
 				AsOneArm<Arms, Head, Hc>["bounded"]
 			>
 		],
-		AttachedWith<At, Name, C, K>
+		AttachedWith<At, Name, C, K>,
+		Rl | ChildRelations<C>
 	>
-	named(name: string): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At>
+	named(name: string): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl>
 	/**
 	 * The bound import is over the highest of the query's schema and the schemas of the queries its relation parameters
 	 * are bound to (BoundOver), so matching it is checked against the importing rule's levels; it reads the contexts the
@@ -690,7 +731,8 @@ export interface Query<
 		Hc,
 		Cx | BindContexts<B>,
 		Ev,
-		BindReads<B>
+		BindReads<B>,
+		Rl | BindRelations<B>
 	>
 	/**
 	 * An order over the columns the query delivers (DeliveredKeys): never a field only some arms have, or an attachment,
@@ -702,7 +744,7 @@ export interface Query<
 	>(
 		this: OverSchema<Over>,
 		...order: O & OrderedKeys<O, Hc>
-	): Ordered<Over, Head, Ev, P, IHead, Hc, Cx, Arms, At>
+	): Ordered<Over, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl>
 	/**
 	 * A search over one rule's projection, its source as the checker reads it (SearchSource), ranked by a distance of its
 	 * carriers. The search keeps a subset of its source's facts, at most `take` of them, so its evidence is a take's of
@@ -733,7 +775,8 @@ export interface Query<
 				AsOneArm<Arms, Head, Hc>["bounded"]
 			>
 		],
-		At
+		At,
+		Rl
 	>
 }
 
@@ -968,17 +1011,18 @@ export type PageOf<Q> = Q extends Phantom<infer B> & Headed<infer Hc extends Car
 	: unknown
 
 /**
- * A source over S that holds its heading of carriers: a bound import or an interior stage, reading the contexts Cx. Ev
- * is the evidence of the query it imports or the arm it stages, whose keys a match of it reads (evidence/evidence.ts
- * SourceKeys), and Rd the origins its bindings read, on which the facts it holds depend.
+ * A source over S that holds its heading of carriers: a bound import or an interior stage, reading the contexts Cx and
+ * the relations Rl. Ev is the evidence of the query it imports or the arm it stages, whose keys a match of it reads
+ * (evidence/evidence.ts SourceKeys), and Rd the origins its bindings read, on which the facts it holds depend.
  */
-export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd> extends Built, Headed<Hc> {
+export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl = string> extends Built, Headed<Hc> {
 	readonly [phantom]?:
 		| {
 				readonly heading: Head
 				readonly sourceParams: SP
 				readonly schema: Invariant<S>
 				readonly readsContexts: (read: Cx) => void
+				readonly readsRelations: () => Rl
 				readonly evidence: Ev
 				readonly reads: Rd
 		  }
@@ -989,13 +1033,14 @@ export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd> extends Built, Headed<
  * An interior stage of a rule over S (Rule.interior): a source matched in that rule alone, as a bound import is, its
  * phantom marked `interior`, so no import's relation parameter is bound to it (RelationTerm), its rows being its rule's.
  */
-export interface InteriorSource<S, Head, SP, Hc, Cx, Ev> extends Built, Headed<Hc> {
+export interface InteriorSource<S, Head, SP, Hc, Cx, Ev, Rl = string> extends Built, Headed<Hc> {
 	readonly [phantom]?:
 		| {
 				readonly heading: Head
 				readonly sourceParams: SP
 				readonly schema: Invariant<S>
 				readonly readsContexts: (read: Cx) => void
+				readonly readsRelations: () => Rl
 				readonly evidence: Ev
 				readonly reads: never
 				readonly interior: true
@@ -1203,7 +1248,8 @@ type HeadingCarriers<Head> = {
  * its own heading. A Finished written without a
  * schema has none, so it attaches nothing until it is read as the Finished of a rule over a schema. Whether it attaches
  * is its records' (AttachedNames): an attachment adds a key to Head that its carriers lack, which a union of arms of
- * one heading refuses (ArmsMeet).
+ * one heading refuses (ArmsMeet). Cx and Rl are the contexts and relations its rule and attachments read, as a query's
+ * are (Query).
  *
  * Hc, the arm's carriers, is declared invariant, `in out`, the variance the checker measures of it, so that variance
  * is reliable. attach mints the arm's parent variables over Hc, a mapped type of it (ParentVars), which leaves the
@@ -1220,7 +1266,8 @@ export interface Finished<
 	IHead = Head,
 	in out Hc extends Carriers = HeadingCarriers<Head>,
 	Cx = never,
-	At = NoAttachments
+	At = NoAttachments,
+	Rl = string
 >
 	extends
 		Phantom<{
@@ -1229,6 +1276,7 @@ export interface Finished<
 			readonly evidence: Ev
 			readonly params: P
 			readonly readsContexts: (read: Cx) => void
+			readonly readsRelations: () => Rl
 			readonly attached: At
 		}>,
 		Headed<Hc>,
@@ -1249,7 +1297,8 @@ export interface Finished<
 		WithChild<IHead, Name, CI, ReadBack[K]>,
 		Hc,
 		Cx | ChildContexts<C>,
-		AttachedWith<At, Name, C, K>
+		AttachedWith<At, Name, C, K>,
+		Rl | ChildRelations<C>
 	>
 }
 
@@ -1263,7 +1312,8 @@ export interface Ordered<
 	Hc extends Carriers = HeadingCarriers<Head>,
 	Cx = never,
 	Arms extends UnionArms = readonly [ArmOf<Head, Hc>],
-	At = NoAttachments
+	At = NoAttachments,
+	Rl = string
 >
 	extends
 		Headed<Hc>,
@@ -1275,6 +1325,7 @@ export interface Ordered<
 			readonly paramsInvariant: Invariant<P>
 			readonly schema: Invariant<S>
 			readonly readsContexts: (read: Cx) => void
+			readonly readsRelations: () => Rl
 			readonly arms: Arms
 			readonly attached: At
 		}> {
@@ -1297,7 +1348,8 @@ export interface Ordered<
 		readonly [
 			UnionArm<AsOneArm<Arms, Head, Hc>["carriers"], AttachedNames<Head, Hc>, "take", true>
 		],
-		At
+		At,
+		Rl
 	>
 }
 
@@ -1316,7 +1368,7 @@ export type VConstructor = <R extends VSource, const N extends string, F extends
  * The query of every fact of the relation R, its whole heading, over S (rowsOf): the rule `r.match(R, row).find(row)`
  * over `v(R, "row")`, typed by R's own heading, which a rule generic over relations of different headings is not (a
  * generic source is read by the heading its relations share). Its records are R's facts, its carriers R's fields, and
- * its evidence R's primary key over many facts; it takes no parameter and reads no context.
+ * its evidence R's primary key over many facts; it takes no parameter, reads no context, and reads the relation R.
  */
 export type RowsOf<S, R extends AnyRelation> = Query<
 	S,
@@ -1326,7 +1378,9 @@ export type RowsOf<S, R extends AnyRelation> = Query<
 	FactOfFields<R["fields"]>,
 	RelationCarriers<R>,
 	never,
-	readonly [ArmOf<FactOfFields<R["fields"]>, RelationCarriers<R>>]
+	readonly [ArmOf<FactOfFields<R["fields"]>, RelationCarriers<R>>],
+	NoAttachments,
+	R["name"]
 >
 /** A relation's fields as a heading's record of carriers. */
 type RelationCarriers<R extends AnyRelation> = R["heading"] extends infer C extends Carriers
@@ -1385,6 +1439,21 @@ export type ContextsOf<Q> = Q extends unknown
 	: never
 /** The contexts a phantom reads, each of its shapes its own: none for a shape that reads none. */
 type PhantomContexts<B> = B extends unknown ? ContextsRead<B["readsContexts" & keyof B]> : never
+/**
+ * The relations a program reads, by name, at any depth of its rules, imports and attachments, as ContextsOf reads its
+ * contexts: a phantom its rules collect from the relations they match, carried covariantly (`readsRelations`), a
+ * derived relation matched read as the relations its definition reads, read by key, none for a value with no phantom
+ * or one typed `any`. A
+ * derived relation's definition carries them (types/derived/derived.ts DefinitionView), so a rule over a role reads the
+ * derived relation where the role holds each of them (rule.ts ReadThrough).
+ */
+export type ReadRelationsOf<Q> = Q extends unknown
+	? typeof phantom extends keyof Q
+		? PhantomRelations<NonNullable<Q[typeof phantom & keyof Q]>>
+		: never
+	: never
+/** The relations a phantom reads, each of its shapes its own: none for a shape that reads none. */
+type PhantomRelations<B> = B extends unknown ? RelationsRead<B["readsRelations" & keyof B]> : never
 /** The records a query delivers to a read inside a write transaction, a read-back: its immediate decoder's. */
 export type ImmediateHeadOf<Q> = Q extends { readonly immediate: RowDecoder<infer I> } ? I : never
 /**

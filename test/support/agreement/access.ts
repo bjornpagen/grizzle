@@ -33,6 +33,8 @@ import type {
 } from "#compiler/types/schema/world.ts"
 import {
 	Account,
+	AccountNames,
+	AccountTasks,
 	accountIds,
 	accountOrg,
 	accountSeats,
@@ -82,6 +84,9 @@ import {
  *   read-back, typechecks exactly when the engine compiles it for the role;
  * - a program over a role matching the closed relation beside the role's Account, whose rows every role reads though no
  *   role holds it as an entry, typechecks exactly when the engine compiles it for the role;
+ * - a program over a role of Reports outside the login, holding Account whole or not and Task whole, as a query entry or
+ *   not, matching a derived relation of Reports, which no role holds, typechecks exactly when the engine compiles it for
+ *   the role: the role reads the derived relation through the relations its definition reads, each of which it holds;
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
  *   Session, which may leave out a context its entry reads, typechecks exactly when role(...) builds it, refused
  *   exactly where the entry matches a context it does not declare (RoleRefused entryContext);
@@ -132,6 +137,24 @@ const taskEntry: { readonly [P in Place]: readonly [string, EntryValue] } = {
 }
 
 const derivedNames = ["AccountNames"] as const
+
+/**
+ * The derived relations of Reports a role reads through their definitions, each by the name the program imports it
+ * under, with the fields its program matches and finds: AccountNames reads Account, and AccountTasks reads Task.
+ */
+const derivedReads = {
+	AccountNames: { value: AccountNames, fields: ["id", "name"] },
+	AccountTasks: { value: AccountTasks, fields: ["id", "account"] }
+} as const
+type DerivedRead = keyof typeof derivedReads
+const derivedReadNames = [
+	"AccountNames",
+	"AccountTasks"
+] as const satisfies ReadonlyArray<DerivedRead>
+
+/** How the derived probe's role holds Task: whole, as the query entry that reads no context, or not at all. */
+const derivedTasks = ["whole", "plain", "none"] as const
+type DerivedTask = (typeof derivedTasks)[number]
 
 const contextNames = ["Org", "Session"] as const
 type ContextName = (typeof contextNames)[number]
@@ -307,6 +330,16 @@ interface StraySpec {
 	readonly contexts: ReadonlyArray<ContextName>
 }
 
+/**
+ * A role over Reports outside the login, reading a derived relation of Reports through its definition: Tier whole,
+ * Account whole or left out, Task as drawn, and the derived relation its program matches.
+ */
+interface DerivedSpec {
+	readonly account: boolean
+	readonly task: DerivedTask
+	readonly reads: DerivedRead
+}
+
 interface AccessSpec {
 	readonly level: "Work" | "Reports"
 	readonly roles: Arr.NonEmptyReadonlyArray<RoleSpec>
@@ -322,6 +355,8 @@ interface AccessSpec {
 	readonly full: FullSpec
 	/** A role outside the login whose declaration may leave out a context its Task entry reads. */
 	readonly stray: StraySpec
+	/** A role over Reports outside the login and the derived relation a program over it matches. */
+	readonly derived: DerivedSpec
 	/** Each builder that takes a schema, given the level or the first role's value. */
 	readonly over: { readonly [B in SchemaTaker]: BaseKind }
 	/** The transport the login's layer connects over. */
@@ -345,6 +380,7 @@ type AccessNote =
 	| "full write closed"
 	| `full matches a context ${"admitted" | "refused"}`
 	| `stray ${"admitted" | "refused"}`
+	| `derived ${DerivedRead} ${"admitted" | "refused"}`
 	| "declared beyond its relations"
 	| `${SchemaTaker} over a ${BaseKind} ${"admitted" | "refused"}`
 	| `law ${"kept" | "dropped"}`
@@ -441,7 +477,12 @@ const specOf =
 				writableNamesOf: source.draw(element(baseKinds)),
 				lawsOf: source.draw(element(baseKinds))
 			},
-			transport: source.draw(element(transports))
+			transport: source.draw(element(transports)),
+			derived: {
+				account: coin(source, 2),
+				task: source.draw(element(derivedTasks)),
+				reads: source.draw(element(derivedReadNames))
+			}
 		}
 	}
 
@@ -544,6 +585,40 @@ const builtClosedProgram = (value: AnyRole): QueryValue => {
 	})
 }
 
+/** The derived probe's role, built by role(...) as the program builds it: Tier, then Account and Task as drawn. */
+const derivedRole = (d: DerivedSpec): AnyRole =>
+	role(Reports, "derived", {
+		Tier,
+		...(d.account ? { Account } : {}),
+		...(d.task === "whole" ? { Task } : d.task === "plain" ? { Task: taskPlain } : {})
+	})
+
+/**
+ * Whether the engine compiles, for the derived probe's role, the program over it matching the drawn derived relation,
+ * built through the query builder's JavaScript view: the relation is its base's, no entry of the role. A definition
+ * reading a relation the role holds none of is refused where the program is compiled, thrown or returned
+ * (OutsideRole).
+ */
+const derivedVerdictOf = (d: DerivedSpec): boolean => {
+	const value = derivedRole(d)
+	const relation = derivedReads[d.reads].value
+	const fields: ReadonlyArray<string> = derivedReads[d.reads].fields
+	return Result.flatMap(
+		catchCompileError(() =>
+			queryOver(value).rule((r: RuleValue) => {
+				const vars = varsOver(relation, "derived")
+				const head = Rec.fromEntries(Arr.map(fields, (f) => [f, vars[f]]))
+				return r.match(relation, head).find(head)
+			})
+		),
+		(q) =>
+			Result.flatMap(
+				catchCompileError(() => compileTemplate(q, value, testCompile)),
+				(compiled) => compiled
+			)
+	).ok
+}
+
 /** The program over a role matching a context, built through the query builder's JavaScript view. */
 const builtProgram = (value: AnyRole, context: ContextName): QueryValue => {
 	const account = value.relations["Account"]
@@ -578,6 +653,8 @@ interface AccessVerdict {
 	readonly full: FullVerdict
 	/** Whether role(...) builds the stray role. */
 	readonly stray: boolean
+	/** Whether the engine compiles the derived probe's program for its role (derivedVerdictOf). */
+	readonly derived: boolean
 	/** Whether each schema-taking builder admits the base it is given. */
 	readonly over: { readonly [B in SchemaTaker]: boolean }
 }
@@ -780,6 +857,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		).ok,
 		full: fullVerdictOf(spec),
 		stray: strayVerdictOf(spec.stray),
+		derived: derivedVerdictOf(spec.derived),
 		over: {
 			role: overVerdictOf(spec, values[0], "role"),
 			login: overVerdictOf(spec, values[0], "login"),
@@ -813,6 +891,7 @@ const casesOf =
 			}
 		}
 		notes.add(`stray ${verdict.stray ? "admitted" : "refused"}`)
+		notes.add(`derived ${spec.derived.reads} ${verdict.derived ? "admitted" : "refused"}`)
 		for (const [r, kept] of Arr.zip(spec.roles, verdict.kept)) {
 			if (Arr.isReadonlyArrayNonEmpty(kept)) {
 				notes.add("law kept")
@@ -879,6 +958,13 @@ const contextRefusal: Refused =
 const entryContextRefusal: Refused =
 	"a role's query entry matches only the contexts the role declares"
 
+/**
+ * The refusal a rule over a role takes when it matches a derived relation whose definition reads a relation the role
+ * holds none of.
+ */
+const derivedRefusal: Refused =
+	"a rule over a role reads a derived relation through the relations its definition reads: the role holds each of them"
+
 /** The directive of a workload member over no level of the workload's schema, as workload(...) refuses it. */
 const levelDirective =
 	"// @ts-expect-error -- refused: a program over a level of the workload's schema, or a key of a relation of one"
@@ -910,6 +996,24 @@ const closedLines = (roleId: string, admitted: boolean, i: number): ReadonlyArra
 	}
 	return [
 		`export const c${i} = query(${roleId}).rule((r) => { const { id, tier } = v(${roleId}.relations.Account, "account"); const { seats } = v(TierInfo, "info"); return r.match(${roleId}.relations.Account, { id, tier }).match(TierInfo, { tier, seats }).find({ id, seats }) })`
+	]
+}
+
+/**
+ * The derived probe's role and the program over it matching the drawn derived relation, in the program: under its
+ * directive where the engine refuses it.
+ */
+const derivedLines = (d: DerivedSpec, admitted: boolean, i: number): ReadonlyArray<string> => {
+	const entries = [
+		"Tier",
+		...(d.account ? ["Account"] : []),
+		...(d.task === "whole" ? ["Task"] : d.task === "plain" ? ["Task: taskPlain"] : [])
+	]
+	const fields = Arr.join(derivedReads[d.reads].fields, ", ")
+	return [
+		`export const G${i} = role(Reports, "g${i}", { ${Arr.join(entries, ", ")} })`,
+		...(admitted ? [] : [`// @ts-expect-error -- refusal: ${derivedRefusal}`]),
+		`export const g${i} = query(G${i}).rule((r) => { const { ${fields} } = v(${d.reads}, "derived"); return r.match(${d.reads}, { ${fields} }).find({ ${fields} }) })`
 	]
 }
 
@@ -1084,6 +1188,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 		...closedLines(programRole, verdict.closed, i),
 		...fullBlock(spec, verdict.full, i),
 		...strayLines(spec.stray, verdict.stray, i),
+		...derivedLines(spec.derived, verdict.derived, i),
 		...Arr.flatMap(schemaTakers, (builder) => overLines(spec, builder, verdict.over[builder], i)),
 		""
 	]
@@ -1121,6 +1226,10 @@ export const accessRequired: Situations<AccessNote> = [
 	"full matches a context refused",
 	"stray admitted",
 	"stray refused",
+	...Arr.flatMap(derivedReadNames, (name): ReadonlyArray<AccessNote> => [
+		`derived ${name} admitted`,
+		`derived ${name} refused`
+	]),
 	"declared beyond its relations",
 	...Arr.map(fullWriteKinds, (kind): AccessNote => `full write ${kind}`),
 	"full write repeated",

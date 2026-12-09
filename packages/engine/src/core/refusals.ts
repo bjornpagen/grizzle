@@ -94,6 +94,7 @@ export const refusals = [
 	"a role's write list names open relations, each declared mutable inside a unit: its insert list names a closed one, whose facts are inserted, never changed or deleted",
 	"a roster lists each handle once",
 	"a served module serves a login its configuration lists, by its declared name",
+	"a rule over a role reads a derived relation through the relations its definition reads: the role holds each of them",
 	"a rule reads a derived relation whose definition joins, selects and projects: this one approximates a search",
 	"a rule reads a derived relation whose definition joins, selects and projects: this one attaches a nested query",
 	"a rule reads a derived relation whose definition joins, selects and projects: this one orders and takes",

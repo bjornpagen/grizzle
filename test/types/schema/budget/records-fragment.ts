@@ -224,25 +224,28 @@ const step = 10
  *   records of an array of options 22,894, 22,986 and 22,986, records of a document scan 99,949, 100,058 and 100,058,
  *   BRAND-P3's 80, 92 and 109 more the cost of a consumer's mark (core/brand.ts Marked), a type-level intersection on
  *   every domain-typed field of the units' rows; flat records 4,817, records of an array of options 22,980, records of
- *   a document scan 100,047 at TC17's tree, each measured again by this test.
- * @decision a budget, not the count: the slope this gate measured at TC17's tree (grizzle c56ffafd, 2026-12-01, each
- *   program's count logged) plus 50 a unit, half the least a kill of this gate adds a unit at the shape it slows
- *   (a key's head read where it needs nothing, 101), so a change that adds fewer than 50 a unit, an unrelated
- *   instantiation among them, passes, and every
- *   kill exceeds the budget by construction (flat records 4,918 under the evidence key against 4,867; records of a
- *   document scan past the checker under boxed unions (TS2589)); a change that adds 50 or more a unit fails here and
- *   moves the
- *   budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law of its
- *   own,
- *   no budget's (records-fragment.test.ts growth: units in one fragment grow no faster than linearly)
+ *   a document scan 100,047 at TC17's tree, each measured again by this test; at main dbe5c3d2 (2026-12-09) 4,824,
+ *   22,987 and 100,055, and over it, at lane S-TYPECLI's derived reads through a role, every query and the records it
+ *   attaches carrying the relations they read as a type argument of their own beside their contexts
+ *   (types/query/rule.ts ShownSourceRelations, types/schema/records.ts RecordsRelations), flat records 4,893, 69 more,
+ *   records of an array of options 23,136, 149 more, and records of a document scan 100,556, 501 more, each measured by
+ *   this test with each program's count logged, load 200.
+ * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
+ *   dbe5c3d2, 2026-12-09, each program's count logged) plus 50 a unit, half the least a kill of this gate adds a unit
+ *   at the shape it slows (a key's head read where it needs nothing, 101), so a change that adds fewer than 50 a unit,
+ *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
+ *   4,994 under the evidence key against 4,943; records of a document scan 114,324 under boxed unions against 100,606,
+ *   each kill measured by this test at lane S-TYPECLI's tree); a change that adds 50 or more a unit fails here and
+ *   moves the budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law
+ *   of its own, no budget's (records-fragment.test.ts growth: units in one fragment grow no faster than linearly)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to records' types (types/schema/records.ts),
  *   or to a fragment's or a schema's statements (types/schema/schema.ts) that moves a unit's cost, which states its
  *   cost here
  */
 const addedAtMost: { readonly [S in FragmentShape]: number } = {
-	"flat records": 4867,
-	"records of an array of options": 23030,
-	"records of a document scan": 100097
+	"flat records": 4943,
+	"records of an array of options": 23186,
+	"records of a document scan": 100606
 }
 
 /** How a shape prints. */

@@ -113,6 +113,7 @@ import type {
 	DefinitionKeys,
 	DefinitionLevel,
 	DefinitionQuery,
+	DefinitionRelations,
 	DefinitionView,
 	Derived,
 	RuleReadOf
@@ -1337,7 +1338,13 @@ export const derivedBuilder = <const Name extends string, Q extends DefinitionQu
 	extra: ReadonlyArray<unknown>
 ): Derived<
 	Name,
-	DefinitionView<Q["heading"], DefinitionKeys<Q>, RuleReadOf<Q>, DefinitionLevel<Q>>
+	DefinitionView<
+		Q["heading"],
+		DefinitionKeys<Q>,
+		RuleReadOf<Q>,
+		DefinitionLevel<Q>,
+		DefinitionRelations<Q>
+	>
 > => {
 	const draft = admitDerived(name, definition, extra)
 	const heading: Q["heading"] = definition.heading

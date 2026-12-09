@@ -195,24 +195,27 @@ const step = 10
  *   a
  *   type-level intersection on every domain-typed field of the units' rows, 9 of each fewer at the merge than at
  *   BRAND-P3's own tree, so 71 and 83 more than the base; flat records 10,179, records of an array of options 31,984
- *   at TC17's tree, each measured again by this test.
- * @decision a budget, not the count: the slope this gate measured at TC17's tree (grizzle c56ffafd, 2026-12-01, each
- *   program's count logged) plus 27 a unit, half the least a kill of this gate adds a unit at the shape it slows
- *   (the empty level tested beside every level, 54), so a change that adds fewer than 27 a unit, an unrelated
- *   instantiation among them, passes, and every
- *   kill exceeds the budget by construction (flat records 12,017 under the roles mapped again, 10,280 under the
- *   evidence key, 10,233 under the empty level, against 10,206; records of an array of options past the checker under
- *   the roles mapped again (TS2589)); a change that adds 27 or more a unit fails here and moves the
- *   budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law of its
- *   own,
- *   no budget's (served-records.test.ts growth: units in one level, role and login grow no faster than linearly)
+ *   at TC17's tree, each measured again by this test; at main dbe5c3d2 (2026-12-09) 10,186 and 31,991, and over it, at
+ *   lane S-TYPECLI's derived reads through a role, every query and the records it attaches carrying the relations they
+ *   read as a type argument of their own beside their contexts (types/query/rule.ts ShownSourceRelations,
+ *   types/schema/records.ts RecordsRelations), flat records 10,267, 81 more, and records of an array of options 32,162,
+ *   171 more, each measured by this test with each program's count logged, load 200.
+ * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
+ *   dbe5c3d2, 2026-12-09, each program's count logged) plus 27 a unit, half the least a kill of this gate adds a unit
+ *   at the shape it slows (the empty level tested beside every level, 54), so a change that adds fewer than 27 a unit,
+ *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
+ *   12,105 under the roles mapped again, 10,368 under the evidence key, 10,321 under the empty level, against 10,294;
+ *   records of an array of options 35,296 under the roles mapped again against 32,189, each kill measured by this test
+ *   at lane S-TYPECLI's tree); a change that adds 27 or more a unit fails here and moves the budget in its own commit,
+ *   its cost stated. The growth of a unit's cost with the units before it is a law of its own, no budget's
+ *   (served-records.test.ts growth: units in one level, role and login grow no faster than linearly)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to the login's checks
  *   (types/schema/world.ts), to records' types (types/schema/records.ts) or to the query facade's that moves a unit's
  *   cost, which states its cost here
  */
 const addedAtMost: { readonly [S in ServedShape]: number } = {
-	"flat records": 10206,
-	"records of an array of options": 32011
+	"flat records": 10294,
+	"records of an array of options": 32189
 }
 
 /** How a shape prints. */

@@ -50,6 +50,7 @@ import type {
 	ParamsOfEach,
 	ParamsOfTerm,
 	ParamsOfValues,
+	PhantomOf,
 	Predicate,
 	Refusal,
 	RequireBound,
@@ -106,7 +107,13 @@ import type {
 	StoredOnlySql,
 	TextField
 } from "#compiler/types/fields/field.ts"
-import type { ContextsOf, Finished, InteriorSource } from "#compiler/types/query/query.ts"
+import type {
+	ContextsOf,
+	Finished,
+	InteriorSource,
+	NoAttachments,
+	ReadRelationsOf
+} from "#compiler/types/query/query.ts"
 import type {
 	Aggregate,
 	Bindings,
@@ -149,7 +156,8 @@ type P<A> = ParamsOfTerm<A>
 /**
  * What find returns over a head of terms H, a head whose JavaScript values are its literal terms (HeadTerms), from the
  * rule's facts read by their parts (RuleFacts): its matches O, what its filters state St, its filters Fl and its splits
- * Sp. An arm that attaches nothing yet, its records each field's host value as the rule's filters keep it (FoundOf).
+ * Sp. An arm that attaches nothing yet, its records each field's host value as the rule's filters keep it (FoundOf),
+ * reading the contexts Cx and the relations Rl its rule reads.
  */
 type FinishedHead<
 	S,
@@ -160,6 +168,7 @@ type FinishedHead<
 	Fl,
 	Sp,
 	Cx,
+	Rl,
 	H extends Carriers
 > = Finished<
 	FoundOf<H, St>,
@@ -175,7 +184,9 @@ type FinishedHead<
 	S,
 	FoundOf<H, St>,
 	H,
-	Cx
+	Cx,
+	NoAttachments,
+	Rl
 >
 /** A predicate's origin: a computation over its operands, terms or predicates. */
 type Reads<Os extends ReadonlyArray<unknown>> = ComputedOrigin<OperandOrigin<Os[number]>>
@@ -257,8 +268,9 @@ type BindsAKey<Keys, Bound> = 0 extends 1 & Keys
 type Matchable = AnyRelation | AnyClosed | AnyDerived | AnyWorld | AnyContext | Source<unknown>
 
 /**
- * A relation must belong to the rule's schema, and a query, bound import or interior stage must be written over one
- * of the rule's levels, so a derived definition cannot read its own level directly or through an imported query.
+ * A relation must belong to the rule's schema, or be a derived relation a rule over a role reads through its
+ * definition (ReadThrough), and a query, bound import or interior stage must be written over one of the rule's levels,
+ * so a derived definition cannot read its own level directly or through an imported query.
  * A parameterized query is imported through Q.bind, never matched directly.
  * Relation parameters, deltas and contexts carry no schema: a context is matched by a rule over any schema.
  */
@@ -267,10 +279,39 @@ type MatchCheck<S, R> = R extends AnyContext
 	: R extends AnyRelation | AnyClosed | AnyDerived | AnyWorld
 		? IsRelationOf<S, R> extends true
 			? unknown
-			: Refusal<"the relation is not in this query's schema">
+			: ReadThrough<S, R>
 		: R extends Source<unknown>
 			? RequireBound<R> & RequireLevel<S, R>
 			: Refusal<"the relation is not in this query's schema">
+
+/**
+ * A relation S holds none of, refused unless S is a role and the relation a derived relation of its base: no role holds
+ * a derived relation as an entry (world.ts EntryCheck), and a role reads one through its definition, which the schema
+ * reads over the role's own relations, each by its name (analysis/schema.ts, a role's derived definitions), a
+ * definition reading a relation the role holds none of refused as a read of that relation is (OutsideRole). So the
+ * role reads it where it holds, under its name, each relation the definition reads (DerivedRelations), a query entry
+ * among them (world.ts Role). The role is told by its kind and its base read by key, never bound by `infer`.
+ */
+type ReadThrough<S, R> = R extends AnyDerived
+	? S extends { readonly kind: "role"; readonly base: unknown }
+		? IsRelationOf<S["base"], R> extends true
+			? [DerivedRelations<R>] extends [keyof RelationsOf<S>]
+				? unknown
+				: Refusal<"a rule over a role reads a derived relation through the relations its definition reads: the role holds each of them">
+			: Refusal<"the relation is not in this query's schema">
+		: Refusal<"the relation is not in this query's schema">
+	: Refusal<"the relation is not in this query's schema">
+
+/**
+ * The relations a derived relation's definition reads, by name, read off its phantom by key (Derived): every relation
+ * where its type holds none of them, as a derived relation known only as AnyDerived does.
+ */
+type DerivedRelations<R> = RelationsInPhantom<PhantomOf<R>>
+type RelationsInPhantom<B> = [B] extends [never]
+	? string
+	: "relations" extends keyof B
+		? B["relations" & keyof B]
+		: string
 
 /**
  * A source written over a schema, a query, a bound import or an interior stage, is over a level of S or over the empty
@@ -330,6 +371,28 @@ type ShownSourceContexts<R, K> = [K] extends ["relation" | "closedRelation"]
 	? never
 	: SourceContexts<R>
 
+/**
+ * The relations a source of kind K reads, by name, which a role must hold to read a derived relation whose definition
+ * matches it (ReadThrough): an ordinary relation, a roster and a role's query entry their name N, a generic one's the
+ * union of its relations' names, and every relation (`string`) where the type knows no name; a closed relation, which
+ * every role reads (ClosedHolder), and a context none; a derived relation the relations its definition reads
+ * (DerivedRelations); a source of no kind, a query, bound import, interior stage, relation parameter or call, the
+ * relations it reads (query.ts ReadRelationsOf); a source of several kinds every relation.
+ */
+type ShownSourceRelations<R, K, N> = [K] extends ["relation" | "closed" | "world"]
+	? [N] extends [never]
+		? string
+		: [N] extends [string]
+			? N
+			: string
+	: [K] extends ["closedRelation" | "context"]
+		? never
+		: [K] extends ["derived"]
+			? DerivedRelations<R>
+			: unknown extends K
+				? ReadRelationsOf<R>
+				: string
+
 /** The parameters a source contributes to the rule that matches it. */
 type SourceParamsOf<R> = R extends Phantom<{ readonly sourceParams: infer SP }> ? SP : unknown
 /**
@@ -344,6 +407,15 @@ type PredicateContexts<Ps> = Ps extends ReadonlyArray<infer X> ? ContextsOf<X> :
  */
 interface ReadsContexts<in Cx> extends Built {
 	readonly [phantom]?: { readonly readsContexts: (read: Cx) => void } | undefined
+}
+/** The relations a list of predicates reads: the negated relations in any of them. */
+type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsOf<X> : never
+/**
+ * A predicate's relations, the relations a relational negation in it reads (ShownSourceRelations), a phantom carried
+ * covariantly as a query's are (query.ts ReadRelationsOf).
+ */
+interface ReadsRelations<out Rl> extends Built {
+	readonly [phantom]?: { readonly readsRelations: () => Rl } | undefined
 }
 
 type Compare<A, B> = Predicate<P<A> & P<B>, Reads<readonly [A, B]>>
@@ -498,14 +570,17 @@ type MinMaxSql = NumericSql | "bool" | "text" | "code"
 
 /**
  * How one rule's type relates to another's, its members being functions over the rule they are called on (Rule): its
- * schema invariantly, its parameters covariantly and the contexts it reads contravariantly, as a query's. Its sole-match
- * state and facts are what find reads, never a reason one rule is not another, so a rule a filter narrowed is still the
- * rule it was (a fold over filters keeps one accumulator): they stand where every pair of them is never (`reads`).
+ * schema invariantly, its parameters and the relations it reads covariantly and the contexts it reads contravariantly,
+ * as a query's, so a rule of several types, one a branch chose, reads every relation any of them reads, and a fold over
+ * matches keeps one accumulator typed as reading every relation they read. Its sole-match state and facts are what
+ * find reads, never a reason one rule is not another, so a rule a filter narrowed is still the rule it was (a fold over
+ * filters keeps one accumulator): they stand where every pair of them is never (`reads`).
  */
-interface RulePhantom<S, Params, Sole, Facts, Cx> {
+interface RulePhantom<S, Params, Sole, Facts, Cx, Rl> {
 	readonly schema: Invariant<S>
 	readonly params: Params
 	readonly readsContexts: (read: Cx) => void
+	readonly readsRelations: () => Rl
 	readonly reads?: Extract<readonly [Sole, Facts], never>
 }
 
@@ -516,6 +591,7 @@ type RuleMatch = <
 	Sole,
 	Facts,
 	Cx,
+	Rl,
 	R extends Matchable,
 	K,
 	RN,
@@ -529,7 +605,7 @@ type RuleMatch = <
 		>
 	>
 >(
-	this: Rule<S, Params, Sole, Facts, Cx>,
+	this: Rule<S, Params, Sole, Facts, Cx, Rl>,
 	source: R & SourceShows<K, RN, C, PK, BT> & ShownMatch<S, R, OrdinaryKind<K, BT>, RN>,
 	bindings: B &
 		NoExcess<
@@ -569,7 +645,8 @@ type RuleMatch = <
 			B
 		>
 	>,
-	Cx | ShownSourceContexts<R, OrdinaryKind<K, BT>>
+	Cx | ShownSourceContexts<R, OrdinaryKind<K, BT>>,
+	Rl | ShownSourceRelations<R, OrdinaryKind<K, BT>, RN>
 >
 
 /** Rule.where: filters of the rule it is called on (Rule). */
@@ -579,16 +656,18 @@ type RuleWhere = <
 	Sole,
 	Facts,
 	Cx,
+	Rl,
 	const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>
 >(
-	this: Rule<S, Params, Sole, Facts, Cx>,
+	this: Rule<S, Params, Sole, Facts, Cx, Rl>,
 	...predicates: Ps
 ) => Rule<
 	S,
 	Params & ParamsOfEach<Ps>,
 	Ps extends readonly [] ? Sole : "joined",
 	AfterWhere<Facts, Ps>,
-	Cx | PredicateContexts<Ps>
+	Cx | PredicateContexts<Ps>,
+	Rl | PredicateRelations<Ps>
 >
 
 /** Rule.find: the head of the rule it is called on (Rule), whose facts it reads by their parts (RuleFacts). */
@@ -601,13 +680,14 @@ type RuleFind = <
 	Fl,
 	Sp,
 	Cx,
+	Rl,
 	const H extends Readonly<Record<string, unknown>>
 >(
-	this: Rule<S, Params, Sole, RuleFacts<O, St, Fl, Sp>, Cx>,
+	this: Rule<S, Params, Sole, RuleFacts<O, St, Fl, Sp>, Cx, Rl>,
 	head: H & {
 		readonly [K in keyof H]: HeadTerm & FoldKeyed<S, O, H[K]> & ProducerAlone<H, H[K]>
 	}
-) => FinishedHead<S, Params, Sole, O, St, Fl, Sp, Cx, HeadTerms<H>>
+) => FinishedHead<S, Params, Sole, O, St, Fl, Sp, Cx, Rl, HeadTerms<H>>
 
 /** Rule.interior: a stage over the schema of the rule it is called on (Rule). */
 type RuleInterior = <
@@ -621,11 +701,12 @@ type RuleInterior = <
 	P2,
 	IHead,
 	Hc extends Carriers,
-	Cx2
+	Cx2,
+	Rl2
 >(
-	this: Rule<S, Params, Sole, Facts, Cx>,
-	rule: (r: Rule<S>) => Finished<Head, Ev, P2, S, IHead, Hc, Cx2>
-) => InteriorSource<S, Head, P2, Hc, Cx2, Ev>
+	this: Rule<S, Params, Sole, Facts, Cx, string>,
+	rule: (r: Rule<S>) => Finished<Head, Ev, P2, S, IHead, Hc, Cx2, NoAttachments, Rl2>
+) => InteriorSource<S, Head, P2, Hc, Cx2, Ev, Rl2>
 
 /** Rule.relation: a relation parameter of the rule it is called on (Rule), over a relation of its schema or a heading. */
 type RuleRelation = <
@@ -638,7 +719,7 @@ type RuleRelation = <
 	C extends Record<string, FieldBase>,
 	N extends string
 >(
-	this: Rule<S, Params, Sole, Facts, Cx>,
+	this: Rule<S, Params, Sole, Facts, Cx, string>,
 	name: Name,
 	heading: ParamHeading<C, N> & ParamFields<C> & ParamRelationOf<S, N, C>
 ) => ParamSource<Name, C>
@@ -864,7 +945,7 @@ type RuleNot = <
 		>
 	>
 >(
-	this: Rule<S, Params, Sole, Facts, Cx>,
+	this: Rule<S, Params, Sole, Facts, Cx, string>,
 	relation: R & SourceShows<K, RN, C, PK, BT> & ShownMatch<S, R, OrdinaryKind<K, BT>, RN>,
 	bindings: B &
 		NoExcess<
@@ -883,6 +964,7 @@ type RuleNot = <
 ) => Predicate<ShownSourceParams<R, OrdinaryKind<K, BT>> & ParamsOfValues<B>> &
 	Shaped<Negation> &
 	ReadsContexts<ShownSourceContexts<R, OrdinaryKind<K, BT>>> &
+	ReadsRelations<ShownSourceRelations<R, OrdinaryKind<K, BT>, RN>> &
 	Negating<true>
 
 /**
@@ -892,10 +974,12 @@ type RuleNot = <
  * of query/build/rule.ts, which the public barrel public/query.ts types through QueryBuilder.rule.
  *
  * Sole is the rule's only match while it has no other clause (SoleMatch), NoMatch before any, Joined after more; Facts
- * is what find reads of every match and filter (RuleFacts), from which the head's keys follow (HeadKeys).
+ * is what find reads of every match and filter (RuleFacts), from which the head's keys follow (HeadKeys). Cx and Rl are
+ * the contexts and the relations it reads (ShownSourceContexts, ShownSourceRelations), each its own type argument,
+ * none for the rule a callback is given; a member that reads no relation of its rule takes a rule of any (`string`).
  *
  * Each member that reads the rule's own type arguments is a function over the rule it is called on, `this: Rule<S,
- * Params, Sole, Facts, Cx>`, declared once at the top level (RuleMatch, RuleWhere, RuleFind, RuleInterior,
+ * Params, Sole, Facts, Cx, Rl>`, declared once at the top level (RuleMatch, RuleWhere, RuleFind, RuleInterior,
  * RuleRelation, RuleNot), and the rule's phantom says how one rule's type relates to another's (RulePhantom). The
  * checker instantiates a method of a generic interface in two steps, the interface's type arguments, then the call's
  * own, and the second walks every type the first put in: the schema, every relation of it and each relation's field
@@ -904,8 +988,15 @@ type RuleNot = <
  * `this` holds only its own type parameters, so a call maps S to the schema without walking it, and the member is one
  * type in every rule. A member is called on its rule, as a method is.
  */
-export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, Cx = never> {
-	readonly [phantom]?: RulePhantom<S, Params, Sole, Facts, Cx> | undefined
+export interface Rule<
+	S,
+	Params = unknown,
+	Sole = "no match",
+	Facts = NoFacts,
+	Cx = never,
+	Rl = never
+> {
+	readonly [phantom]?: RulePhantom<S, Params, Sole, Facts, Cx, Rl> | undefined
 	readonly match: RuleMatch
 	readonly where: RuleWhere
 	/**
@@ -1042,13 +1133,15 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 		Stating<StatesOf<Ps>> &
 		Shaped<Conjunction<Ps>> &
 		ReadsContexts<PredicateContexts<Ps>> &
+		ReadsRelations<PredicateRelations<Ps>> &
 		NegatesIn<Ps>
 	/** A disjunction holds no relational negation: r.not is a rule-level filter (Negating). */
 	or<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
 		predicates: NegationFreeEach<Ps>
 	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
 		Shaped<Disjunction<Ps>> &
-		ReadsContexts<PredicateContexts<Ps>>
+		ReadsContexts<PredicateContexts<Ps>> &
+		ReadsRelations<PredicateRelations<Ps>>
 	/**
 	 * Relational negation only. It reads a relation, no computation over its operands, so its origin is unknown, and it
 	 * stands only as a rule's filter, alone or in a conjunction that does (Negating).

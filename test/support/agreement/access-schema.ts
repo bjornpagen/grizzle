@@ -19,8 +19,9 @@ import { Id } from "#test/support/ids.ts"
  * The values the access agreement (test/support/agreement/access.ts) draws its worlds from, which its generated
  * program imports by name: Work, an account's tasks and its tier, whose seats a closed relation states, each in the
  * unit Entity of its id; Reports, an extension of it holding two derived relations, each stored and read in full by a
- * role that holds Account and Task whole, which no role holds; two contexts, Org, a claimed organisation's id, and Session, a token's subject; Task as a query entry
- * reading a context at every place a definition can, or none; a program over Work matching each context; and two
+ * role that holds Account and Task whole, which no role holds, and each read through a role that holds the relation its
+ * definition reads; two contexts, Org, a claimed organisation's id, and Session, a token's subject; Task as a query
+ * entry reading a context at every place a definition can, or none; a program over Work matching each context; and two
  * logins the DbConfig agreement (test/support/agreement/dbconfig.ts) configures, one whose role declares no context and
  * one whose role declares Session, which its Task entry reads.
  */
@@ -67,8 +68,11 @@ export const AccountNames = derived(
 		return r.match(Account, { id, name }).find({ id, name })
 	})
 )
-/** An account's tasks, stored as AccountNames is: no role holds it, and a role reads it through Task. */
-const AccountTasks = derived(
+/**
+ * An account's tasks, stored as AccountNames is: no role holds it, and a role reads it through Task, whole or as a
+ * query entry, as a role reads AccountNames through Account.
+ */
+export const AccountTasks = derived(
 	"AccountTasks",
 	query(Work).rule((r) => {
 		const { id, account } = v(Task, "task")

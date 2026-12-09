@@ -26,6 +26,7 @@ export type { OpenError } from "#adapter/public/errors.ts"
 export {
 	Account,
 	AccountNames,
+	AccountTasks,
 	accountIds,
 	accountOrg,
 	accountSeats,

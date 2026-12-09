@@ -92,7 +92,12 @@ const step = 10
  *   query beside a composite key 3,306, as the bounds stood; at the merged tree of every lane (52df3631e,
  *   2026-11-26), measured as this test measures it with each count logged, a composite key 2,220 and a bound query
  *   beside it 3,293, the arm proof every rule's evidence read gone with alternatives (271ffecf2, ArmProofOf): 2,240 and
- *   3,306 again with slice B's types restored.
+ *   3,306 again with slice B's types restored; 2,220 and 3,293 at main dbe5c3d2 (2026-12-09), and over it, at lane
+ *   S-TYPECLI's derived reads through a role, every rule carrying the relations it reads as a type argument of its own
+ *   beside its contexts (types/query/rule.ts ShownSourceRelations), a composite key 2,232, 12 more, and a bound query
+ *   beside it 3,341, 48 more, each mention of the relations in a signature one instantiation more where the signature
+ *   is instantiated, the bound query's bind and match among them (query/budget/plain.ts), each measured by this test
+ *   with each program's count logged, load 200.
  * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
  *   tree: a change that makes a keyed rule cost more fails here and moves the bound in its own commit, its cost stated,
  *   and a change that lowers it lowers the bound
@@ -101,8 +106,8 @@ const step = 10
  *   cost here
  */
 const addedAtMost: { readonly [S in KeyedShape]: number } = {
-	"a composite key": 2220,
-	"a bound query beside a composite key": 3293
+	"a composite key": 2232,
+	"a bound query beside a composite key": 3341
 }
 
 /** How a shape prints. */

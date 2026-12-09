@@ -36,14 +36,14 @@ export const cost = costGate(recordsFragments, {
 			file: "packages/engine/src/types/schema/records.ts",
 			original: "type Boxed<X> = readonly [X]",
 			replacement: "type Boxed<X> = X",
-			why: "Records hold their relations and laws as the unions the recursions over the attachment tree built, each carrying its alias and arguments, the query's attachment phantom among them, which holds each attached query whole; reading the fragment's statements back relates them through the alias's variance, the recursion instantiated over markers, and into the queries: TS2589 at the fragment of records of a document scan."
+			why: "Records hold their relations and laws as the unions the recursions over the attachment tree built, each carrying its alias and arguments, the query's attachment phantom among them, which holds each attached query whole; reading the fragment's statements back relates them through the alias's variance, the recursion instantiated over markers, and into the queries: a unit of records of a document scan costs 114,324 instantiations against its budget of 100,606."
 		},
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
 			original:
 				"\t: [Need] extends [never]\n\t\t? never\n\t\t: HeldFields<Need, EntriesIn<HeadEntries<H>, Need>>",
 			replacement: "\t: HeldFields<Need, EntriesIn<HeadEntries<H>, Need>>",
-			why: "A key whose fields are inputs or fixed, which needs nothing, reads the head's entries anyway: each query's rule over P at a parameter reads its head's terms for a key it holds by the parameter, so a unit of flat records in a fragment costs 4,918 instantiations against its budget of 4,867."
+			why: "A key whose fields are inputs or fixed, which needs nothing, reads the head's entries anyway: each query's rule over P at a parameter reads its head's terms for a key it holds by the parameter, so a unit of flat records in a fragment costs 4,994 instantiations against its budget of 4,943."
 		}
 	]
 })

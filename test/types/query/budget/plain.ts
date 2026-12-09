@@ -124,25 +124,30 @@ const step = 20
  *   3,643, a union of sixteen rules 50,774, each measured again by this test, every program clean; at PIN 3's merge of
  *   both with every other line of work (2026-11-26), each measured again by this test, one rule 1,389, a union of two
  *   rules 3,643 and a union of sixteen rules 50,774: BRAND-P3's mark adds nothing to any of them once Hc is in out;
- *   1,389, 3,643 and 50,774 at TC17's tree, each measured again by this test.
- * @decision a budget, not the count: the slope this gate measured at TC17's tree (grizzle c56ffafd, 2026-12-01, each
- *   program's count logged) plus 8 a query, half the least a kill of this gate adds a query at the shape it slows
- *   (a union of two rules holding both arms' attachments, 16), so a change that adds fewer than 8 a query, an
- *   unrelated instantiation among them, passes, and every
- *   kill exceeds the budget by construction (one rule 2,254 against 1,397; a union of two rules 3,659 and 3,832
- *   against 3,651; a union of sixteen rules met pairwise past 50,782); a change that adds 8 or more a query fails here
- *   and moves the
- *   budget in its own commit, its cost stated. The growth of a query's cost with the querys before it is a law of its
- *   own,
- *   no budget's (query/budget/unions.test.ts: a union's arms grow no faster than quadratically)
+ *   1,389, 3,643 and 50,774 at TC17's tree, each measured again by this test; the same at main dbe5c3d2 (2026-12-09);
+ *   over it, at lane S-TYPECLI's derived reads through a role, every query, rule and arm carrying the relations it
+ *   reads as a type argument of its own beside its contexts (types/query/query.ts Rl, types/query/rule.ts
+ *   ShownSourceRelations), one rule 1,401, 12 more, a union of two rules 3,681, 38 more, and a union of sixteen rules
+ *   51,176, 402 more, each further arm 26 more: each mention of the relations in a signature is one instantiation more
+ *   where the signature is instantiated, a rule's match and find, the builder's rule and a union's further rule, each
+ *   measured by this test with each program's count logged, load 200.
+ * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
+ *   dbe5c3d2, 2026-12-09, each program's count logged) plus 8 a query, half the least a kill of this gate adds a query
+ *   at the shape it slows (a union of two rules holding both arms' attachments, 16), so a change that adds fewer than 8
+ *   a query, an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (one rule
+ *   2,266 against 1,409; a union of two rules 3,697 and 3,870 against 3,689; a union of sixteen rules met pairwise
+ *   56,141 against 51,184, each kill measured by this test at lane S-TYPECLI's tree); a change that adds 8 or more a
+ *   query fails here and moves the budget in its own commit, its cost stated. The growth of a query's cost with the
+ *   querys before it is a law of its own, no budget's (query/budget/unions.test.ts: a union's arms grow no faster than
+ *   quadratically)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to the query facade's types
  *   (types/query/query.ts, types/query/rule.ts, the evidence) that moves a plain query's cost, which states its cost
  *   here
  */
 const addedAtMost: { readonly [S in PlainShape]: number } = {
-	"one rule": 1397,
-	"union of two rules": 3651,
-	"union of sixteen rules": 50782
+	"one rule": 1409,
+	"union of two rules": 3689,
+	"union of sixteen rules": 51184
 }
 
 /** How a shape prints. */

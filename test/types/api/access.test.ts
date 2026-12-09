@@ -2,10 +2,11 @@ import { property } from "@bjornpagen/testing/property"
 /**
  * The access agreement (test/support/agreement/access.ts): over drawn logins, Db.open needs a token, DbLayer.make a
  * verify, a workload over a role its declared contexts, and a role's query entries its declared contexts, exactly
- * where the engine's reading of the role needs them, and a rule over a role reads its base's closed relations. Each
- * login is a block of one program a batch checks disarmed. Oracle: the engine's reading of each drawn role. The
- * witnesses reach every place a role reads a context, every probe under both verdicts and each transport a login's
- * layer connects over.
+ * where the engine's reading of the role needs them, and a rule over a role reads its base's closed relations and,
+ * through the relations their definitions read, its base's derived relations. Each login is a block of one program a
+ * batch checks disarmed. Oracle: the engine's reading of each drawn role. The witnesses reach every place a role reads
+ * a context, every probe under both verdicts, each derived read under both, and each transport a login's layer
+ * connects over.
  */
 import { accessCases, accessProgram, accessRequired } from "#test/support/agreement/access.ts"
 import { agreement } from "#test/support/types/batch/agreement.ts"
@@ -71,6 +72,30 @@ export const access = agreement(
 					'type ClosedHolder<S> = S extends { readonly kind: "role"; readonly base: unknown } ? S["base"] : S\n',
 				replacement: "type ClosedHolder<S> = S\n",
 				why: "a rule over a role holds a closed relation against the role's own entries, none of which is one: a program over a role matching the closed relation, whose rows every role reads, which the engine compiles, is refused."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\t\t\t? [DerivedRelations<R>] extends [keyof RelationsOf<S>]\n",
+				replacement: "\t\t\t? [DerivedRelations<R>] extends [DerivedRelations<R>]\n",
+				why: "a rule over a role reads a derived relation of its base whatever relations the role holds: a program over a role lacking the relation a definition reads, matching the derived relation, which the engine refuses (OutsideRole), typechecks."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\t\t\t: ReadThrough<S, R>\n",
+				replacement: '\t\t\t: Refusal<"the relation is not in this query\'s schema">\n',
+				why: "a rule over a role reads no derived relation of its base, as no role holds one as an entry: a program over a role holding the relation a definition reads, matching the derived relation, which the engine compiles, is refused."
+			},
+			{
+				file: "packages/engine/src/types/derived/derived.ts",
+				original: "\t\tDefinitionLevel<Q>,\n\t\tDefinitionRelations<Q>\n",
+				replacement: "\t\tDefinitionLevel<Q>,\n\t\tnever\n",
+				why: "a derived relation's type records none of the relations its definition reads, so every role reads it: a program over a role lacking the relation the definition reads, which the engine refuses (OutsideRole), typechecks."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\t\t: [N] extends [string]\n\t\t\t? N\n",
+				replacement: "\t\t: [N] extends [string]\n\t\t\t? never\n",
+				why: "a rule records no relation it matches by name among those it reads, so a definition reading only relations is read through every role: a program over a role lacking the relation the definition matches, which the engine refuses (OutsideRole), typechecks."
 			},
 			{
 				file: "packages/grizzle/src/adapter/types/layer.ts",

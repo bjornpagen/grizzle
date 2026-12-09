@@ -10,6 +10,7 @@ import type {
 	DefinitionQuery,
 	DefinitionKeys,
 	DefinitionLevel,
+	DefinitionRelations,
 	DefinitionView,
 	Derived,
 	RuleReadOf,
@@ -229,7 +230,13 @@ export const derived: DerivedConstructor = <const Name extends string, Q extends
 	...extra: ReadonlyArray<unknown>
 ): Derived<
 	Name,
-	DefinitionView<Q["heading"], DefinitionKeys<Q>, RuleReadOf<Q>, DefinitionLevel<Q>>
+	DefinitionView<
+		Q["heading"],
+		DefinitionKeys<Q>,
+		RuleReadOf<Q>,
+		DefinitionLevel<Q>,
+		DefinitionRelations<Q>
+	>
 > => derivedBuilder<Name, Q>(name, definition, extra)
 
 /**

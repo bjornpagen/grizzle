@@ -48,6 +48,7 @@ import type {
 	Decoders,
 	HeadOf,
 	ImmediateHeadOf,
+	NoAttachments,
 	Query
 } from "#compiler/types/query/query.ts"
 import type { Fact, Relation } from "#compiler/types/schema/relation.ts"
@@ -284,7 +285,8 @@ export type OwnerParams<R extends AnyRecords> = Simplify<{
 /**
  * The read of records R over the level L that lists them (schema/records.ts recordsQuery): the rows stored at one
  * value of the owner's key, its parameters, each delivered through R's decoders, the query's own, so its rows are the
- * query's, HeadOf<Q>, under either reading. It reads no context, and its evidence is unknown.
+ * query's, HeadOf<Q>, under either reading. It reads no context, it reads each relation of R (RecordsRelations), and
+ * its evidence is unknown.
  */
 export type RecordsQuery<L, R extends AnyRecords> = Query<
 	L,
@@ -294,8 +296,17 @@ export type RecordsQuery<L, R extends AnyRecords> = Query<
 	ImmediateHeadOf<R>,
 	Carriers,
 	never,
-	readonly [ArmOf<HeadOf<R>, Carriers>]
+	readonly [ArmOf<HeadOf<R>, Carriers>],
+	NoAttachments,
+	RecordsRelations<R>
 >
+
+/**
+ * The relations the read of records R reads, by name: its root's and each attachment's, as R lists them, and every
+ * relation (`string`) where its type names none of them, as any records' children are.
+ */
+export type RecordsRelations<R extends AnyRecords> = RowNames<R["relations"][number]>
+type RowNames<X> = X extends { readonly name: infer N extends string } ? N : string
 
 /** The owner's values as the caller states them for records R: a value of each owner field. */
 export type OwnerFacts<R extends AnyRecords> = Fact<{ readonly fields: R["owner"] }>

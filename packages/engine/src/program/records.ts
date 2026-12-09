@@ -101,7 +101,7 @@ import type { ServedRecords } from "#compiler/served/forms.ts"
 import type { Carrier, Carriers } from "#compiler/types/core/phantom.ts"
 import type { Evidence } from "#compiler/types/evidence/evidence.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
-import type { ArmOf, HeadOf, ImmediateHeadOf } from "#compiler/types/query/query.ts"
+import type { ArmOf, HeadOf, ImmediateHeadOf, NoAttachments } from "#compiler/types/query/query.ts"
 import type {
 	AnyRecords,
 	OwnerFacts,
@@ -115,7 +115,8 @@ import type {
 	Records,
 	RecordsInsert,
 	RecordsQuery,
-	RecordsRelation
+	RecordsRelation,
+	RecordsRelations
 } from "#compiler/types/schema/records.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 
@@ -808,7 +809,9 @@ export const recordsQueryOver = <L, R extends AnyRecords>(
 		OwnerParams<R>,
 		ImmediateHeadOf<R>,
 		never,
-		readonly [ArmOf<HeadOf<R>, Carriers>]
+		readonly [ArmOf<HeadOf<R>, Carriers>],
+		NoAttachments,
+		RecordsRelations<R>
 	>(attachedReads(built, root, level), {
 		rows: decoderOf<HeadOf<R>>(records.rows.form),
 		immediate: decoderOf<ImmediateHeadOf<R>>(records.immediate.form)

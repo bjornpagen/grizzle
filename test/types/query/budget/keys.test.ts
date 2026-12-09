@@ -28,7 +28,7 @@ export const cost = costGate(keyedQueries, {
 			original: "\t\t: HeldFields<Need, EntriesIn<HeadEntries<H>, Need>>",
 			replacement:
 				"\t\t: Need extends string\n\t\t\t? HeldFields<Need, EntriesIn<HeadEntries<H>, Need>>\n\t\t\t: never",
-			why: "The head's entries are walked once per variable a key needs, not once per key: a key of four fields walks them four times, so a query over a composite key costs 2,591 instantiations against its bound of 2,287."
+			why: "The head's entries are walked once per variable a key needs, not once per key: a key of four fields walks them four times, so a query over a composite key costs 2,536 instantiations against its bound of 2,232."
 		},
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
@@ -36,7 +36,7 @@ export const cost = costGate(keyedQueries, {
 				"\t\t\t: KeyNeeds<\n\t\t\t\t\t| BoundNeeds<B, FixedFields>[F & keyof B]\n\t\t\t\t\t| UnboundNeeds<Exclude<F, keyof B>, B, FixedFields, Gen>\n\t\t\t\t>",
 			replacement:
 				"\t\t\t: KeyNeeds<\n\t\t\t\t\t{\n\t\t\t\t\t\t[K in F]-?: K extends keyof B\n\t\t\t\t\t\t\t? BoundNeeds<B, FixedFields>[K]\n\t\t\t\t\t\t\t: UnboundNeeds<K, B, FixedFields, Gen>\n\t\t\t\t\t}[F]\n\t\t\t\t>",
-			why: "Each key's fields' needs are read one field at a time, a mapped type over the key, where the match's needs by field are read at the key's fields at once: a query over a composite key costs 2,337 instantiations against its bound of 2,287."
+			why: "Each key's fields' needs are read one field at a time, a mapped type over the key, where the match's needs by field are read at the key's fields at once: a query over a composite key costs 2,282 instantiations against its bound of 2,232."
 		},
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
@@ -44,7 +44,7 @@ export const cost = costGate(keyedQueries, {
 				"type Covers<H, C, Known extends string, FixedFields extends string> = DeterminedBy<\n\tNeedsOf<H, FixedFields>[Exclude<TargetFields<H>, C> & keyof NeedsOf<H, FixedFields>],\n\tKnown\n>",
 			replacement:
 				"type Covers<H, C, Known extends string, FixedFields extends string> = false extends {\n\t[N in TargetFields<H>]-?: N extends C\n\t\t? true\n\t\t: DeterminedBy<NeedsOf<H, FixedFields>[N & keyof NeedsOf<H, FixedFields>], Known>\n}[TargetFields<H>]\n\t? false\n\t: true",
-			why: "Each candidate judges every head field apart, a mapped type over the head per candidate, where the needs of the fields outside it are read at once: a query over a composite key costs 2,475 instantiations against its bound of 2,287."
+			why: "Each candidate judges every head field apart, a mapped type over the head per candidate, where the needs of the fields outside it are read at once: a query over a composite key costs 2,420 instantiations against its bound of 2,232."
 		}
 	]
 })

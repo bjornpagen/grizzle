@@ -12,6 +12,7 @@ import type {
 	HeadOf,
 	ParamsOf,
 	QueryBase,
+	RelationsRead,
 	UnionArm,
 	UnionArms
 } from "#compiler/types/query/query.ts"
@@ -113,6 +114,7 @@ export interface Derived<Name extends string, V extends AnyDefinitionView>
 			readonly fields: V["heading"]
 			readonly evidence: V["evidence"]
 			readonly level: V["level"]
+			readonly relations: V["relations"]
 		}>,
 		RuleRead<V["ruleRead"]> {
 	readonly kind: "derived"
@@ -124,9 +126,11 @@ export interface Derived<Name extends string, V extends AnyDefinitionView>
 
 /**
  * What a derived relation's type holds of its definition (Derived): its heading of carriers H, its keys K, a union of
- * each key's fields (schema.ts OwnKeysOf reads them), whether a rule may read it RR (RuleReadOf), and the level it is
+ * each key's fields (schema.ts OwnKeysOf reads them), whether a rule may read it RR (RuleReadOf), the level it is
  * over Lv, told by its kind and name (LevelKeyOf), against which schema.extend reads it as a relation of a level of its
- * base (schema.ts DerivedAt). Each is read off the definition where the relation is made (DerivedConstructor).
+ * base (schema.ts DerivedAt), and the relations it reads Rl, by name (DefinitionRelations), each of which a role that
+ * reads it through its definition holds (types/query/rule.ts ReadThrough). Each is read off the definition where the
+ * relation is made (DerivedConstructor).
  *
  * Every part is a type of its own, evaluated where the relation is made and holding nothing of the query: never a type
  * an alias makes over the query (ViewOf<Q> = DefinitionView<…>, a reference the checker defers with Q in its mapper, or
@@ -135,19 +139,28 @@ export interface Derived<Name extends string, V extends AnyDefinitionView>
  * (PhantomOf) and passed here as its own argument, DerivedConstructor naming the view inline. A part that keeps the
  * query keeps the whole level below, and every instantiation of a level of n such relations walks that level n times.
  */
-export interface DefinitionView<out H extends Carriers, out K, out RR, out Lv> {
+export interface DefinitionView<out H extends Carriers, out K, out RR, out Lv, out Rl> {
 	readonly heading: H
 	readonly evidence: { readonly keys: ReadonlyArray<K> }
 	readonly ruleRead: RR
 	readonly level: Lv
+	readonly relations: Rl
 }
 
 /** Any definition's view. */
-export type AnyDefinitionView = DefinitionView<Carriers, unknown, unknown, unknown>
+export type AnyDefinitionView = DefinitionView<Carriers, unknown, unknown, unknown, unknown>
 
 /** The keys a definition Q's evidence proves, each one key's fields, read off its phantom by key. */
 export type DefinitionKeys<Q> = EvidenceKeys<PhantomOf<Q>["evidence" & keyof PhantomOf<Q>]>
 type EvidenceKeys<Ev> = Ev["keys" & keyof Ev] extends ReadonlyArray<infer K> ? K : never
+
+/**
+ * The relations a definition Q reads, by name (query.ts ReadRelationsOf), read off its phantom by key, as its keys
+ * are.
+ */
+export type DefinitionRelations<Q> = RelationsRead<
+	PhantomOf<Q>["readsRelations" & keyof PhantomOf<Q>]
+>
 
 /** The level a definition Q is over (LevelKeyOf), its schema S read off its phantom's Invariant<S>. */
 export type DefinitionLevel<Q> = SchemaLevel<PhantomOf<Q>["schema" & keyof PhantomOf<Q>]>
@@ -207,5 +220,11 @@ export type DerivedConstructor = <const Name extends string, Q extends Definitio
 	definition: CheckedDefinition<Q>
 ) => Derived<
 	Name,
-	DefinitionView<Q["heading"], DefinitionKeys<Q>, RuleReadOf<Q>, DefinitionLevel<Q>>
+	DefinitionView<
+		Q["heading"],
+		DefinitionKeys<Q>,
+		RuleReadOf<Q>,
+		DefinitionLevel<Q>,
+		DefinitionRelations<Q>
+	>
 >

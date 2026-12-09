@@ -13,6 +13,7 @@ import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
+import type { NoFacts, Rule } from "#compiler/types/query/rule.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking } from "#test/support/policy.ts"
 
@@ -69,6 +70,12 @@ const columns = queryColumns(checking(Linear), loc)
 /** The keys Linear's theory holds of each relation, its primary key and each key it states (RegionFacts `keys`). */
 const facts = succeeded(buildTheory(checking(Linear))).regionFacts
 
+/**
+ * The rule the fold over a case's matches carries: one over Linear reading both relations its matches read, as a
+ * rule's relations are carried covariantly, so each match's rule is one (types/query/rule.ts RulePhantom).
+ */
+type Stepped = Rule<typeof Linear, unknown, "no match", NoFacts, never, "Presented" | "Place">
+
 /** The case's rule: the four matches in the case's order, the after member's prior the base of the member's place. */
 const queryOf = (order: Order): InferredQuery =>
 	succeeded(
@@ -81,7 +88,7 @@ const queryOf = (order: Order): InferredQuery =>
 				const { prior } = v(Place, "afterPlace")
 				const { path: memberPath, place } = v(Place, "memberPlace")
 				const { at: memberAt } = v(Presented, "member")
-				const step = (m: Match, rule: typeof r): typeof r => {
+				const step = (m: Match, rule: Stepped): Stepped => {
 					switch (m) {
 						case "after presented":
 							return rule.match(Presented, { child, stage, path, at: afterAt })
@@ -93,7 +100,8 @@ const queryOf = (order: Order): InferredQuery =>
 							return rule.match(Presented, { child, stage, path: memberPath, at: memberAt })
 					}
 				}
-				return Arr.reduce(order, r, (rule, m) => step(m, rule))
+				const start: Stepped = r
+				return Arr.reduce(order, start, (rule, m) => step(m, rule))
 					.where(r.eq(prior, Type.base(place)))
 					.find({ after: afterAt, member: memberAt })
 			})

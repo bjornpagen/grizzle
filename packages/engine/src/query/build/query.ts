@@ -291,10 +291,10 @@ const defineDesc = <T extends object>(value: T, state: QueryState, label: string
 }
 
 /**
- * A query value over a state and its records, implementing Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At>; each
+ * A query value over a state and its records, implementing Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl>; each
  * combinator's result type is the one its signature names, its heading of carriers the state's (headingOf), and its
- * records the ones it builds. The contexts it reads, Cx, its arms, Arms, and its attachments, At, are phantoms; the
- * state holds the attachments' runtime twin.
+ * records the ones it builds. The contexts it reads, Cx, its arms, Arms, its attachments, At, and the relations it
+ * reads, Rl, are phantoms; the state holds the attachments' runtime twin.
  */
 export const queryOf = <
 	S,
@@ -305,11 +305,12 @@ export const queryOf = <
 	Hc extends Carriers,
 	Cx,
 	Arms extends UnionArms,
-	At
+	At,
+	Rl
 >(
 	state: QueryState<Hc>,
 	records: QueryRecords<Head, IHead>
-): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At> => {
+): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> => {
 	const { schema, heading, pending, attached } = state
 	const carriers = headingOf(state.carriers)
 	const decoders = decodersOf(records)
@@ -323,7 +324,8 @@ export const queryOf = <
 		C2 extends Carriers,
 		X2,
 		A2 extends UnionArms,
-		At2
+		At2,
+		Rl2
 	>(
 		s: QueryStageDesc,
 		p: ReadonlySet<BuilderScope>,
@@ -331,8 +333,8 @@ export const queryOf = <
 		c: QueryCarriers<C2>,
 		r: QueryRecords<H2, I2>,
 		a: ReadonlyArray<AttachedChild>
-	): Query<S2, H2, E2, P2, I2, C2, X2, A2, At2> => queryOf(makeState(schema, s, p, h, c, a), r)
-	const value: Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At> & SchemaMember = {
+	): Query<S2, H2, E2, P2, I2, C2, X2, A2, At2, Rl2> => queryOf(makeState(schema, s, p, h, c, a), r)
+	const value: Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> & SchemaMember = {
 		...builtMark,
 		schema: schema.over.value,
 		heading: carriers,
@@ -530,17 +532,20 @@ export const decodedBy = <
 	IHead,
 	Cx,
 	Arms extends UnionArms,
-	At = NoAttachments
+	At = NoAttachments,
+	Rl = never
 >(
 	built: unknown,
 	decoders: Decoders<Head, IHead>
-): Query<S, Head, Ev, P, IHead, Carriers, Cx, Arms, At> =>
+): Query<S, Head, Ev, P, IHead, Carriers, Cx, Arms, At, Rl> =>
 	queryOf(
 		defined(queryState(built), "a query the builder made"),
 		grouped([{ kind: "decoded", decoders }])
 	)
 
-/** An ordered value over a state and its records, implementing Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At>. */
+/**
+ * An ordered value over a state and its records, implementing Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl>.
+ */
 export const orderedOf = <
 	S,
 	Head,
@@ -550,14 +555,15 @@ export const orderedOf = <
 	Hc extends Carriers,
 	Cx,
 	Arms extends UnionArms,
-	At
+	At,
+	Rl
 >(
 	state: QueryState<Hc>,
 	records: QueryRecords<Head, IHead>
-): Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At> => {
+): Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> => {
 	const stage = state.desc.stage
 	const decoders = decodersOf(records)
-	const value: Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At> & SchemaMember = {
+	const value: Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> & SchemaMember = {
 		...builtMark,
 		schema: state.schema.over.value,
 		heading: headingOf(state.carriers),
@@ -596,10 +602,10 @@ const takeOf = (k: unknown): TakeDesc => {
  * of a query or a bound query. The bound import is written over the highest of the query's level and the levels of the
  * queries whose rows it binds (schema/level.ts highestLevel), so a rule matches it where it may match each of them.
  */
-const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd>(
+const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd, Rl>(
 	state: QueryState<Hc>,
 	bindings: unknown
-): BoundSource<S, Head, SP, Hc, Cx, Ev, Rd> => {
+): BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl> => {
 	const label = "Query.bind"
 	if (!isPlainRecord(bindings)) {
 		throw malformed(
