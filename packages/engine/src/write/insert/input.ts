@@ -207,7 +207,7 @@ export const relationInput = (
 		heading.filter((c) => c.name === f.name).map((c) => ({ field: f, column: c }))
 	)
 	const states = (f: LawField): boolean =>
-		relation.primaryFields.includes(f) || isCarried(f) || walked.has(fieldColumnKey(f))
+		relation.primary.fields.includes(f) || isCarried(f) || walked.has(fieldColumnKey(f))
 	return Object.freeze({
 		kind: "relation",
 		slot,
@@ -492,7 +492,7 @@ export const uncarriedKeyGenerations = (
 	relation: RelationInfo,
 	carried: ReadonlyArray<LawField>
 ): ReadonlyArray<LawField> =>
-	relation.primaryFields.filter((f) => f.writing.kind === "keyGenerated" && !carried.includes(f))
+	relation.primary.fields.filter((f) => f.writing.kind === "keyGenerated" && !carried.includes(f))
 
 /**
  * An input's read `read` with the key generations it leaves out, `generations`, as two CTEs: the read under a name of

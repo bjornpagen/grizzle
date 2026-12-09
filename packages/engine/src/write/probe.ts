@@ -280,13 +280,13 @@ const checkedColumns = (
  */
 export const atRow = (
 	w: WriteContext,
-	relation: Pick<RelationInfo, "name" | "primaryFields">,
+	relation: Pick<RelationInfo, "name" | "primary">,
 	fields: ReadonlyArray<LawField>,
 	value: (f: LawField) => Expr
 ): { readonly access: ProbeAccess; readonly equal: ReadonlyArray<Equal> } => ({
-	access: atFields(w, relation.name, relation.primaryFields, value),
+	access: atFields(w, relation.name, relation.primary.fields, value),
 	equal: fields
-		.filter((f) => !relation.primaryFields.some((k) => k.name === f.name))
+		.filter((f) => !relation.primary.fields.some((k) => k.name === f.name))
 		.map((f) => ({
 			column: w.names.column(relation.name, f.name),
 			value: value(f),

@@ -229,7 +229,7 @@ export const recountFields = (
 	owner: RelationInfo,
 	families: ReadonlyArray<Family>
 ): NonEmptyReadonlyArray<LawField> => {
-	const out: [LawField, ...Array<LawField>] = [...owner.primaryFields]
+	const out: [LawField, ...Array<LawField>] = [...owner.primary.fields]
 	for (const family of families) {
 		for (const f of [family.count, ...endColumns(family)]) {
 			if (!out.some((g) => g.name === f.name)) {
@@ -529,7 +529,7 @@ export const seamRows = (
 	const name = relation.name
 	const key = columnKey({ kind: "law", column: p.f.next })
 	const shaped = shapedCte(supply, "seam row", [
-		...relation.primaryFields.map((f) => fieldColumnKey(f)),
+		...relation.primary.fields.map((f) => fieldColumnKey(f)),
 		key
 	])
 	const m = supply.relation(internal("seam member"))
@@ -541,7 +541,7 @@ export const seamRows = (
 				provedCore(
 					"keyed",
 					[
-						...relation.primaryFields.map((f) =>
+						...relation.primary.fields.map((f) =>
 							targetAs(col(m, w.names.column(name, f.name)), columnAt(shaped, fieldColumnKey(f)))
 						),
 						targetAs(p.successor(m, g), columnAt(shaped, key))
@@ -665,7 +665,7 @@ export const seamUpdate = (
 				)
 				return {
 					name: keyset.name,
-					keys: mapNonEmpty(member.primaryFields, (f, i) => ({
+					keys: mapNonEmpty(member.primary.fields, (f, i) => ({
 						field: f,
 						column: defined(keyset.columns[i], "a merged sources key")
 					})),
@@ -675,7 +675,7 @@ export const seamUpdate = (
 			})()
 		: {
 				name: only.shaped.name,
-				keys: mapNonEmpty(member.primaryFields, (f) => ({
+				keys: mapNonEmpty(member.primary.fields, (f) => ({
 					field: f,
 					column: columnAt(only.shaped, fieldColumnKey(f))
 				})),

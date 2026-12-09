@@ -73,7 +73,7 @@ const judgedAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 		)
 		assert.deepEqual(
 			judged.primary,
-			Arr.map(relation.primaryFields, (f) => f.name),
+			Arr.map(relation.primary.fields, (f) => f.name),
 			`${name}'s primary key`
 		)
 		const layout = rowLayout(relation, families)

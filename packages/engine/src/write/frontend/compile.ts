@@ -170,7 +170,7 @@ import {
 	type Schedule,
 	scheduleStratum
 } from "#compiler/write/frontend/schedule.ts"
-import { inPlaceOf, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
 import { isCarried, keyFirst, factHeading, readHeading } from "#compiler/write/insert/statement.ts"
 import {
@@ -891,7 +891,7 @@ const refuseUnmet = (
 			)
 		)
 	}
-	if (primaryKeyShape(relation).kind === "range") {
+	if (relation.primary.kind === "range") {
 		refuse(
 			"UnsupportedOperation",
 			loc,
@@ -3013,7 +3013,7 @@ const compile = (
 			const owners = rowsOf(stratum, f.owner.name).sent
 			const memberStamps = stamps.getOrInsertComputed(f.member.name, () => [])
 			const fields = [
-				...new Set([...f.member.primaryFields, ...f.group.map((g) => g.member)].map((x) => x.name))
+				...new Set([...f.member.primary.fields, ...f.group.map((g) => g.member)].map((x) => x.name))
 			]
 			for (const field of fields) {
 				const st = agreed(members, f.member.name, field)

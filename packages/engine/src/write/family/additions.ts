@@ -352,8 +352,8 @@ export const memberKeyOf = (
 		(f) =>
 			f.member.name === relation.name &&
 			f.shape.kind === "ordered" &&
-			relation.primaryFields.length === f.group.length + 1 &&
-			relation.primaryFields.every(
+			relation.primary.fields.length === f.group.length + 1 &&
+			relation.primary.fields.every(
 				(k) =>
 					(f.shape.kind === "ordered" && k.name === f.shape.index.field.name) ||
 					f.group.some((g) => g.member.name === k.name)
@@ -845,7 +845,7 @@ const withDrawn = (
 							cteRefAs(scan.name, s),
 							fieldsEq(
 								w,
-								member.relation.primaryFields,
+								member.relation.primary.fields,
 								(f) => col(s, columnAt(scan, fieldColumnKey(f))),
 								(f) => col(a, columnAt(rows, fieldColumnKey(f)))
 							)
@@ -894,7 +894,7 @@ const appendedOf = (
 		value: (a: string, key: ColumnKey) => Expr
 	): SetArm => {
 		const a = supply.relation(internal("appended fact"))
-		const pkKeys = new Set(member.relation.primaryFields.map((f) => fieldColumnKey(f)))
+		const pkKeys = new Set(member.relation.primary.fields.map((f) => fieldColumnKey(f)))
 		/** The stored row at the fact's primary key, which reaches one row, equal to the fact at every other compared column,
 		 * checked over that row (probe.ts Equal). */
 		const repeated = (): Expr =>
@@ -902,7 +902,7 @@ const appendedOf = (
 				w,
 				supply,
 				name,
-				atFields(w, name, member.relation.primaryFields, (f) =>
+				atFields(w, name, member.relation.primary.fields, (f) =>
 					col(a, columnAt(facts, fieldColumnKey(f)))
 				),
 				compared
@@ -950,7 +950,7 @@ const appendedOf = (
 								...slot.input.stated.map(fieldOf),
 								...stamps.flatMap((st) => (st.stamp.kind === "call" ? [fieldOf(st.field)] : []))
 							]
-						: member.relation.primaryFields.map(fieldOf)
+						: member.relation.primary.fields.map(fieldOf)
 				const [first, ...rest] = compared
 				if (first === undefined) {
 					defect(`the fields of ${name}'s slot, which holds its key`)
@@ -1902,7 +1902,7 @@ const appendScan = (
 						const a = supply.relation(internal("appended row"))
 						const g2 = supply.relation(internal("row group"))
 						const aGroup = memberGroup(a, appended)
-						const aKey = member.relation.primaryFields.map((f) =>
+						const aKey = member.relation.primary.fields.map((f) =>
 							col(a, columnAt(appended, fieldColumnKey(f)))
 						)
 						const kept = col(g2, groups.kept)
@@ -2212,7 +2212,7 @@ const wholeRows = (
 	const a = supply.relation(internal("whole appended row"))
 	const g2 = supply.relation(internal("whole appended group"))
 	const aGroup = family.group.map((g) => col(a, columnAt(appended, fieldColumnKey(g.member))))
-	const aKey = member.relation.primaryFields.map((f) =>
+	const aKey = member.relation.primary.fields.map((f) =>
 		col(a, columnAt(appended, fieldColumnKey(f)))
 	)
 	const appendedArm = core(
@@ -2343,7 +2343,7 @@ const redrawnUpdate = (
 			return {
 				from: [cteRefAs(scan.name, s)],
 				where: and([
-					...mapNonEmpty(relation.primaryFields, (f) =>
+					...mapNonEmpty(relation.primary.fields, (f) =>
 						typedEq(
 							f.type,
 							col(t, w.names.column(name, f.name)),
@@ -2357,7 +2357,7 @@ const redrawnUpdate = (
 						name,
 						t,
 						scan.name,
-						mapNonEmpty(relation.primaryFields, (field) => ({
+						mapNonEmpty(relation.primary.fields, (field) => ({
 							field,
 							column: columnAt(scan, fieldColumnKey(field))
 						}))
@@ -2603,14 +2603,14 @@ const candidatesOf = (
 	const name = relation.name
 	const a = supply.relation(internal("inserted fact"))
 	const scans = d.scans.map((s) => ({ ...s, alias: supply.relation(internal("inserted scan")) }))
-	const appendedKey = relation.primaryFields.map((f) =>
+	const appendedKey = relation.primary.fields.map((f) =>
 		col(a, columnAt(d.appended, fieldColumnKey(f)))
 	)
 	const steps = scans.map((s): JoinStep => ({
 		kind: "on",
 		source: cteRefAs(s.scan.name, s.alias),
 		on: and(
-			mapNonEmpty(relation.primaryFields, (f, i) =>
+			mapNonEmpty(relation.primary.fields, (f, i) =>
 				typedEq(
 					f.type,
 					col(s.alias, columnAt(s.scan, fieldColumnKey(f))),
@@ -2773,7 +2773,7 @@ const joinedArms = (
 		gt(col(alias, scan.first), lit.int(0, types.bigint))
 	/** The member's key in the scan's row read as `alias`. */
 	const keyAt = (alias: string, scan: Scanned) =>
-		mapNonEmpty(relation.primaryFields, (field) => ({
+		mapNonEmpty(relation.primary.fields, (field) => ({
 			field,
 			expr: col(alias, columnAt(scan, fieldColumnKey(field)))
 		}))
@@ -3107,7 +3107,7 @@ const recountOf = (
 			].map((c) => ({ ...c, side: supply.column(internal("recount side column")) }))
 		}))
 		const sides = supply.relation(internal("recount sides"))
-		const sideKeys = mapNonEmpty(owner.primaryFields, () =>
+		const sideKeys = mapNonEmpty(owner.primary.fields, () =>
 			supply.column(internal("recount side key"))
 		)
 		const sideTag = supply.column(internal("recount side tag"))
@@ -3131,7 +3131,7 @@ const recountOf = (
 		})
 		ctes.push(cte(sides, select(unionAll("disjoint", arms))))
 		const recounts = supply.relation(internal("recounts"))
-		const keys = mapNonEmpty(owner.primaryFields, () => supply.column(internal("recounted key")))
+		const keys = mapNonEmpty(owner.primary.fields, () => supply.column(internal("recounted key")))
 		const s = supply.relation(internal("recount side"))
 		const partition = sideKeys.map((c) => col(s, c))
 		const joined = sourced.map((x, j) => {
@@ -3176,13 +3176,13 @@ const recountOf = (
 		)
 		return {
 			source: recounts,
-			keys: mapNonEmpty(owner.primaryFields, (field, i) => ({
+			keys: mapNonEmpty(owner.primary.fields, (field, i) => ({
 				field,
 				column: defined(keys[i], "a recounted key")
 			})),
 			at: (o, row) =>
 				and(
-					mapNonEmpty(owner.primaryFields, (f, i) =>
+					mapNonEmpty(owner.primary.fields, (f, i) =>
 						typedEq(
 							f.type,
 							col(o, w.names.column(name, f.name)),

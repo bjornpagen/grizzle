@@ -452,7 +452,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 					([name, c]) =>
 						[
 							name,
-							{ heading: c.heading, key: c.relation.primaryFields.length, rows: c.rows }
+							{ heading: c.heading, key: c.relation.primary.fields.length, rows: c.rows }
 						] as const
 				)
 			)

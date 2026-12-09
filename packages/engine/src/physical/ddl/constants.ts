@@ -808,7 +808,7 @@ export const planClosed = (
 		if (entry?.kind !== "closedRelation") {
 			continue
 		}
-		const key = r.primaryFields
+		const key = r.primary.fields
 		const payload = r.fields.filter((f) => !key.includes(f))
 		const rows = r.rows.map((row): Split<TypedLiteral> => ({
 			key: key.map((f) => closedCell(row, f.position)),

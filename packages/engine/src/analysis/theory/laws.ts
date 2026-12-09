@@ -111,7 +111,8 @@ import {
 	type FamilyKey,
 	familyKey,
 	isRangeField,
-	type KeyName,
+	relationKeys,
+	type OrdinaryKey,
 	type LawField,
 	type LawShape,
 	type LawSource,
@@ -259,8 +260,8 @@ export type LawDetail =
 			readonly kind: "key"
 			readonly relation: string
 			readonly rel: TheoryRelation
-			/** The key as the checked schema minted it: its fields' handles, its range, its constraint identifier. */
-			readonly key: KeyName
+			/** The key as the checked schema minted it (ir/law.ts KeyShape), named by its constraint. */
+			readonly key: OrdinaryKey
 	  }
 	| StatedCheck
 	| {
@@ -543,13 +544,13 @@ const lawDraft = (draft: StatedDraft): LawDraft => ({
  * statement's. */
 const keyDraft = (
 	r: TheoryRelation,
-	key: KeyName,
+	key: OrdinaryKey,
 	source: { readonly kind: "relation" | "key"; readonly statement: number },
 	sources: ReadonlyArray<StatementSource>
 ): StatedDraft => {
 	const relation = r.name
 	const shape: LawShape =
-		key.range !== undefined ? "rangeKey" : source.kind === "relation" ? "pk" : "key"
+		key.kind === "range" ? "rangeKey" : source.kind === "relation" ? "pk" : "key"
 	return {
 		identity: {
 			shape,
@@ -1221,11 +1222,10 @@ export class Normalizer {
 		return kept
 	}
 
-	/** The law of the primary key of the ordinary relation `r`, the `index`-th stored relation, kept with `r`: its key is
-	 * the first ownership declared on it (`keyNames`). */
+	/** The law of the primary key of the ordinary relation `r`, the `index`-th stored relation, kept with `r`. */
 	primaryKey(r: RelationInfo, index: number): void {
 		this.#keep(
-			lawDraft(keyDraft(r, r.keyNames[0], { statement: index, kind: "relation" }, [])),
+			lawDraft(keyDraft(r, r.primary, { statement: index, kind: "relation" }, [])),
 			r.loc,
 			(kept) => this.#primaryKeys.push({ relation: r, kept })
 		)
@@ -1248,11 +1248,11 @@ export class Normalizer {
 	 * The key a key statement states over `r`, as the checked schema minted it: a candidate key, which ownership owns over
 	 * an authored or closed relation alone, a key over a derived relation being projected.
 	 */
-	#statedKey(r: TheoryRelation, key: OwnedKey, loc: SourceLoc): KeyName {
+	#statedKey(r: TheoryRelation, key: OwnedKey, loc: SourceLoc): OrdinaryKey {
 		const named =
-			r.kind === "stored"
-				? undefined
-				: r.keyNames.find((k) => identifierOf(k.named) === key.constraint)
+			r.kind === "relation"
+				? relationKeys(r).find((k) => identifierOf(k.named) === key.constraint)
+				: undefined
 		return named ?? refuse("MalformedDescription", loc, `a key ownership owned over ${r.name}`)
 	}
 
@@ -2373,7 +2373,7 @@ const keyedWithin = (
 	const atFields = fieldsOf(at)
 	const fixedFields = fieldsOf(fixed).toSorted((a, b) => a.position - b.position)
 	const fields = [...atFields, ...fixedFields]
-	const keys = [target.primaryFields, ...target.keyFields].filter((k) => !k.some(isRangeField))
+	const keys = relationKeys(target).flatMap((k) => (k.kind === "scalar" ? [k.fields] : []))
 	return (
 		fields.length === at.length + fixed.length &&
 		keys.some((k) => k.every((f) => fields.includes(f))) &&
@@ -2411,10 +2411,10 @@ export const mentions = (e: ExprDesc, field: string): boolean =>
  * Two facts of R agreeing on the key and differing elsewhere; for a key with range fields, two different
  * facts agreeing on its scalar fields whose ranges share a point. The witness is the key, in key order.
  */
-const keyViolation = (b: ViolationBuilder, r: TheoryRelation, key: KeyName): RelNode => {
-	const { fields, range } = key
-	const ranges = range === undefined ? [] : [range]
-	const shared = new Set<LawField>(fields.filter((f) => f !== range))
+const keyViolation = (b: ViolationBuilder, r: TheoryRelation, key: OrdinaryKey): RelNode => {
+	const { fields } = key
+	const ranges = key.kind === "range" ? [key.range] : []
+	const shared = new Set<LawField>(key.kind === "range" ? key.scalars : fields)
 	const join = b.selfJoin(r, shared)
 	const overlaps = ranges.map((s) => {
 		const pair = join.pair(s)
@@ -2475,7 +2475,7 @@ const checkViolation = (
 	const filtered = b.filter(lowered.region, b.not(lowered.predicate))
 	return b.project(
 		filtered,
-		mapNonEmpty(r.primaryFields, (f) => [f.name, b.col(filtered, f)] as const)
+		mapNonEmpty(r.primary.fields, (f) => [f.name, b.col(filtered, f)] as const)
 	)
 }
 
@@ -3145,7 +3145,7 @@ const treeArms = (
 ): ReadonlyArray<RelNode> => {
 	const w = (node: RelNode): RelNode => witnessed(b, node, witness)
 	const key = mapNonEmpty(witness, (_, j) =>
-		defined(t.primaryFields[j], "a tree's witness is its primary key")
+		defined(t.primary.fields[j], "a tree's witness is its primary key")
 	)
 	return [
 		...s.checks.map((c) => rowViolation(b, env, t, c, key, witness, loc)),

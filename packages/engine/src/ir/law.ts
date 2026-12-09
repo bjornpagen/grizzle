@@ -181,16 +181,9 @@ export const noDigests: ReadonlyMap<string, string> = new Map()
  * order. A law that names the relation carries this handle. A closed relation installs nothing by its name, so only a
  * installed table's handle has an installed identifier (TheoryTable `ident`).
  */
-export interface LawRelation<
-	Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"
-> {
+export interface LawRelation {
 	readonly name: string
 	readonly fields: NonEmptyReadonlyArray<LawField>
-	/**
-	 * The keys ownership declared on it, the primary key first, each with its constraint identifier; a stored derived
-	 * relation's proven keys, each with its index's.
-	 */
-	readonly keyNames: ReadonlyArray<KeyName<Named>>
 }
 
 /**
@@ -224,26 +217,81 @@ export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<strin
 	fields.map((f) => f.name)
 
 /**
- * A key ownership declared: the primary key, named by its relation's primary key identity, or a candidate key, named by
- * its own key identity; a stored derived relation's proven key either way, named by its index's (identity.derivedKey).
+ * A key of a relation, the one representation of it every reader takes: the handles of its fields in key order, and
+ * how it holds rows apart. A scalar key holds apart two rows equal at every field of it. A range key, a WITHOUT OVERLAPS
+ * one, holds apart two rows equal at its scalars whose ranges overlap: its range is its one range field (ownership
+ * refuses a key of two, KeyFault `ranges`), placed last by its constraint, and its scalars its other fields in key order.
  */
-export type KeyName<Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"> =
-	| KeyNameOf<true, Exclude<Named, "key">>
-	| KeyNameOf<false, Exclude<Named, "primaryKey">>
+export type KeyShape = ScalarKey | RangeKey<ReadonlyArray<LawField>>
+
+/** A scalar key (KeyShape). */
+export interface ScalarKey {
+	readonly kind: "scalar"
+	readonly fields: NonEmptyReadonlyArray<LawField>
+}
+
+/** A range key (KeyShape), its scalars `S`. */
+export interface RangeKey<S extends ReadonlyArray<LawField>> {
+	readonly kind: "range"
+	readonly fields: NonEmptyReadonlyArray<LawField>
+	readonly scalars: S
+	readonly range: RangeField
+}
 
 /**
- * A key ownership declared (KeyName): the handles of its fields in key order, its range field if it has one (ownership
- * refuses a key of two), whether it is the primary key, and the identity its constraint or index is named by.
+ * A primary key's shape (KeyShape): a range key of one scalar at least, since PostgreSQL's PRIMARY KEY needs a column
+ * before WITHOUT OVERLAPS (42601). A range key's constraint is an exclusion constraint, PRIMARY KEY (<scalars>, <range>
+ * WITHOUT OVERLAPS), which no inferred ON CONFLICT arbiter and no ON CONFLICT DO UPDATE accepts: its relation's insert
+ * is the named-arbiter insert, and its put is never ON CONFLICT DO UPDATE or MERGE.
  */
-export interface KeyNameOf<
-	Primary extends boolean,
+export type PrimaryKeyShape = ScalarKey | RangeKey<NonEmptyReadonlyArray<LawField>>
+
+/** A key of an installed table with the identity its constraint or index is named by. */
+export type NamedKey<
+	Shape extends KeyShape,
 	Named extends "primaryKey" | "key" | "derivedKey"
-> {
-	readonly fields: NonEmptyReadonlyArray<LawField>
-	readonly range: RangeField | undefined
-	readonly primary: Primary
+> = Shape & {
 	readonly named: Identity<Named>
 }
+
+/** The shape of a candidate key over `fields`, in key order (KeyShape): a range key where one of them is a range. */
+export const keyShapeOf = (fields: NonEmptyReadonlyArray<LawField>): KeyShape => {
+	const [range] = fields.filter(isRangeField)
+	return range === undefined
+		? { kind: "scalar", fields }
+		: { kind: "range", fields, scalars: fields.filter((f) => f !== range), range }
+}
+
+/**
+ * The shape of a primary key over `fields`, in key order (PrimaryKeyShape). A range alone ownership refuses as a primary
+ * key (KeyFault `rangeAlone`) stands as a scalar key, so the compile goes on to meet every other unrepresentable key
+ * before it is refused.
+ */
+export const primaryShapeOf = (fields: NonEmptyReadonlyArray<LawField>): PrimaryKeyShape => {
+	const shape = keyShapeOf(fields)
+	if (shape.kind === "scalar") {
+		return shape
+	}
+	const { scalars } = shape
+	return isNonEmpty(scalars) ? { ...shape, scalars } : { kind: "scalar", fields }
+}
+
+/** A relation's keys, its primary key first, then its candidate keys in statement order. */
+export const relationKeys = <
+	R extends { readonly primary: PrimaryKeyShape; readonly candidates: ReadonlyArray<KeyShape> }
+>(
+	relation: R
+): NonEmptyReadonlyArray<R["primary"] | R["candidates"][number]> => [
+	relation.primary,
+	...relation.candidates
+]
+
+/** A key an ordinary relation's ownership declared: its primary key or a candidate key, named by its constraint. */
+export type OrdinaryKey = NamedKey<PrimaryKeyShape, "primaryKey"> | NamedKey<KeyShape, "key">
+
+/** Whether a declared key is its relation's primary key: the one ownership names by the primary key's identity. */
+export const isPrimaryKey = (key: OrdinaryKey): key is NamedKey<PrimaryKeyShape, "primaryKey"> =>
+	key.named.kind === "primaryKey"
 
 /**
  * A stored relation of the owned schema, resolved once where the checked schema types it (analysis/schema.ts): its
@@ -253,8 +301,9 @@ export interface KeyNameOf<
  */
 interface StoredRelationOf<
 	Kind extends "relation" | "closed" | "stored",
-	Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"
-> extends LawRelation<Named> {
+	Primary extends PrimaryKeyShape,
+	Candidate extends KeyShape
+> extends LawRelation {
 	readonly kind: Kind
 	/** Its fields in canonical order (analysis/schema.ts CheckedSchema): the heading a query reads it as and a write
 	 * writes it as. */
@@ -262,10 +311,10 @@ interface StoredRelationOf<
 	readonly primaryKey: DeclaredKey
 	/** The additional candidate keys declared with key(), in statement order. */
 	readonly keys: ReadonlyArray<DeclaredKey>
-	/** The handles of the primary key's fields, in key order. */
-	readonly primaryFields: NonEmptyReadonlyArray<LawField>
-	/** The handles of each additional candidate key's fields, as `keys` lists them. */
-	readonly keyFields: ReadonlyArray<NonEmptyReadonlyArray<LawField>>
+	/** Its primary key (KeyShape), as `primaryKey` names it. */
+	readonly primary: Primary
+	/** Its additional candidate keys, as `keys` names them. */
+	readonly candidates: ReadonlyArray<Candidate>
 	/**
 	 * Each text field of its heading with the field that holds its SHA-256, one per text: an ordinary relation's
 	 * generated digests (`textDigestsOf`), a stored derived relation's carried by lineage (ir/digest-lineage.ts
@@ -289,15 +338,14 @@ interface StoredRelationOf<
 export type Inserts = "repeatable" | "race"
 
 /** An ordinary relation, the only kind a ChangeSet writes, with its installed table's identifier. */
-export interface RelationInfo extends StoredRelationOf<"relation"> {
+export interface RelationInfo extends StoredRelationOf<
+	"relation",
+	NamedKey<PrimaryKeyShape, "primaryKey">,
+	NamedKey<KeyShape, "key">
+> {
 	/** Its installed table's identifier, which a native object and a law column are installed on. */
 	readonly ident: RelationIdent
 	readonly name: StoredRelationName
-	/** The keys ownership declared on it, its primary key first, then its candidate keys. */
-	readonly keyNames: readonly [
-		KeyNameOf<true, "primaryKey">,
-		...ReadonlyArray<KeyNameOf<false, "key">>
-	]
 	readonly inserts: Inserts
 	/**
 	 * Whether a write changes its rows in place, as ownership declared it (schema/own.ts): a mutable relation's put
@@ -397,9 +445,9 @@ export interface ClosedSlot {
 /**
  * A closed relation with its facts: a roster, whose one field `id` is a closed id of itself, or a relation keyed by
  * closed ids. Its heading is its key fields in key order, then its payload fields; its primary key (`primaryKey`,
- * `primaryFields`) is its declared key, in key order.
+ * `primary`) is its declared key, in key order, and it has no other key. It installs no table, so no key of it is named.
  */
-export interface ClosedTheoryRelation extends StoredRelationOf<"closed"> {
+export interface ClosedTheoryRelation extends StoredRelationOf<"closed", PrimaryKeyShape, never> {
 	/** The facts as typed rows in declared field order (`fields`): none for a relation that holds no fact. */
 	readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>>
 	/**
@@ -420,7 +468,11 @@ export interface ClosedTheoryRelation extends StoredRelationOf<"closed"> {
  * every other proven key, each named by its index (identity.derivedKey); and the unit its rows sit under. Rules,
  * queries and programs read its rows; only its own upkeep reads its definition (analysis/theory/theory.ts).
  */
-export interface StoredDerivedRelation extends StoredRelationOf<"stored", "derivedKey"> {
+export interface StoredDerivedRelation extends StoredRelationOf<
+	"stored",
+	NamedKey<PrimaryKeyShape, "derivedKey">,
+	NamedKey<KeyShape, "derivedKey">
+> {
 	/** Its installed table's identifier. */
 	readonly ident: RelationIdent
 	readonly name: StoredRelationName
@@ -633,20 +685,10 @@ export const rangeKeySet = (
 })
 
 /** The KeyColumnSet of a key ownership declared on `relation`: a range key's over its other fields and its range. */
-const declaredKeySet = (
-	relation: StoredRelationName,
-	key: KeyName<"primaryKey" | "key" | "derivedKey">
-): KeyColumnSet => {
-	const range = key.range
-	const columns = mapNonEmpty(key.fields, (field) => fieldColumn(field))
-	return range === undefined
-		? scalarKeySet(relation, columns)
-		: rangeKeySet(
-				relation,
-				columns.filter((c) => c.field !== range),
-				fieldColumn(range)
-			)
-}
+const declaredKeySet = (relation: StoredRelationName, key: KeyShape): KeyColumnSet =>
+	key.kind === "scalar"
+		? scalarKeySet(relation, mapNonEmpty(key.fields, fieldColumn))
+		: rangeKeySet(relation, key.scalars.map(fieldColumn), fieldColumn(key.range))
 
 /** A KeyColumnSet as a TupleMap key: its kind and relation, a range key's range, then its columns in canonical order.
  * Two KeyColumnSets are one key exactly when their tuples hold equal elements in order. */
@@ -664,13 +706,11 @@ const sameKey = (a: KeyColumnSet, b: KeyColumnSet): boolean => sameOrder(keyTupl
  * The key ownership declared on `relation` whose KeyColumnSet is `key`: one at most, as ownership refuses a second key
  * over one set of fields (schema/own.ts distinctKeys).
  */
-export const declaredKeyOf = (
-	relation: LawRelation<"primaryKey" | "key" | "derivedKey"> & {
-		readonly name: StoredRelationName
-	},
+export const declaredKeyOf = <R extends TheoryTable>(
+	relation: R,
 	key: KeyColumnSet
-): KeyName<"primaryKey" | "key" | "derivedKey"> | undefined =>
-	relation.keyNames.find((k) => sameKey(declaredKeySet(relation.name, k), key))
+): R["primary"] | R["candidates"][number] | undefined =>
+	relationKeys(relation).find((k) => sameKey(declaredKeySet(relation.name, k), key))
 
 /**
  * The suffix key of a text field (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through

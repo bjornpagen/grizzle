@@ -14,7 +14,7 @@ const factsOf = (
 	rows: number,
 	cell: (row: number, payload: number) => TypedLiteral
 ): ClosedFacts => ({
-	relation: { primaryFields: [{ name: "k" }] },
+	relation: { primary: { fields: [{ name: "k" }] } },
 	heading: [
 		{ name: "k", type: scalarTypes.int4 },
 		...Arr.map(payloads, (name): HeadingColumn => ({ name, type: scalarTypes.text }))

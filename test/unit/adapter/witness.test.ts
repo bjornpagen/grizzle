@@ -49,7 +49,7 @@ const resolvedWitness =
 		const artifacts = artifactsOf(drawnSchema(source.draw(resolveCase(caseSketch)), level))
 		const refusable = nonEmpty(
 			Arr.filter([...artifacts.derived.schema.relations.values()], (r) =>
-				Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
+				Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 			),
 			"the relations a refusal names"
 		)
@@ -60,7 +60,7 @@ const resolvedWitness =
 		const key =
 			refused === undefined
 				? []
-				: Arr.map(refused.primaryFields, (field) => ({
+				: Arr.map(refused.primary.fields, (field) => ({
 						field: field.name,
 						value: source.draw(
 							defined(keyValueGen(artifacts, field), "a key carrier the suite draws")

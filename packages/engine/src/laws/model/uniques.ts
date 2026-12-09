@@ -16,6 +16,7 @@ import {
 	lawColumnGuard,
 	declaredKeyOf,
 	isRangeField,
+	relationKeys,
 	type LawField,
 	type LawRelation,
 	type NativeColumn,
@@ -357,7 +358,7 @@ const uniqueOf = (
 			/** A UNIQUE over a declared candidate key's set is that key's (model.ts nativeIdentity); any other is
 			 * generated. */
 			const declared = declaredKeyOf(o.relation, scalarKeySet(o.relation.name, o.columns))
-			return declared === undefined || declared.primary
+			return declared === undefined || declared === o.relation.primary
 				? [
 						{
 							relation: o.relation,
@@ -382,7 +383,7 @@ const uniqueOf = (
 				return []
 			}
 			/** A declared range key is a key of its relation; one over a projected side holds apart only its side's rows. */
-			const declared = o.relation.keyNames.some((k) => k.named === o.key.named)
+			const declared = relationKeys(o.relation).some((k) => k.named === o.key.named)
 			return declared && overEveryFact(object)
 				? [{ relation: o.relation, role: "key", object }]
 				: [{ relation: o.relation, role: "other", object }]

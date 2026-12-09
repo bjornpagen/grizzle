@@ -294,7 +294,7 @@ const columnsOf = (relation: TheoryTable, fields: ReadonlyArray<string>): Readon
 const primaryKeysOf =
 	(model: LawModel): KeysOf =>
 	(name) =>
-		model.relations.get(name)?.relation.primaryFields.map((f) => f.name)
+		model.relations.get(name)?.relation.primary.fields.map((f) => f.name)
 
 /** Each stored relation's field the model holds, by its relation's name and its own (analysis/theory/query.ts FieldsOf). */
 const modelFieldsOf =
@@ -2356,7 +2356,7 @@ export const addRules = (
 		})
 		/** A row's image on `side`: its primary key's columns, then every other column a probe reads there. */
 		const imageOf = (side: ProbeSide): NonEmptyReadonlyArray<string> => {
-			const [first, ...rest] = mapNonEmpty(relation.primaryFields, (f): string => f.column)
+			const [first, ...rest] = mapNonEmpty(relation.primary.fields, (f): string => f.column)
 			const read = [
 				...new Set(held.flatMap((h) => columnsOf(relation, touchedOn(h.rt.touches, side) ?? [])))
 			].toSorted(compareStrings)

@@ -40,7 +40,6 @@ import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import type { DeleteAnchor } from "#compiler/write/delete/anchor.ts"
 import { statedKey } from "#compiler/write/family/keyset.ts"
-import { primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import {
 	inputNeeds,
 	inputSharing,
@@ -173,7 +172,7 @@ const buildDelete = <T extends StatementText>(
 	const { relation, input } = spec
 	const at = `${mode.kind === "exact" ? "delete" : "put deletion"} ${relation.name}`
 	const all = keyFirst(relation)
-	const pk = relation.primaryFields
+	const pk = relation.primary.fields
 	/** The fields a deletion matches facts at, which its input and every addition it excepts are read at: the ones a fact
 	 * carries (insert/statement.ts isCarried), one heading per relation (rule 0), and each instant of the primary key,
 	 * which the deletion's target is reached by and every deletion's and put's facts state (write/frontend/instants.ts
@@ -303,7 +302,7 @@ const collidingAtKey = (
 	held: string,
 	keys: NonEmptyReadonlyArray<HeldKey>
 ): NonEmptyReadonlyArray<Expr> => {
-	const shape = primaryKeyShape(relation)
+	const shape = relation.primary
 	const heldAt = { name: held, at: held }
 	if (shape.kind === "scalar") {
 		return joinedAtKey(w, supply, relation.name, storedAt, heldAt, keys)

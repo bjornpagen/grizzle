@@ -207,7 +207,7 @@ const groupOf = (
 	loc: SourceLoc,
 	side: Refused
 ): FamilyShape["group"] =>
-	mapNonEmpty(owner.primaryFields, (key, j) => {
+	mapNonEmpty(owner.primary.fields, (key, j) => {
 		const t = terms[j]
 		if (t === undefined) {
 			return refuseNamed(loc, side)
@@ -274,7 +274,7 @@ export const familyShape = (
 	const owner = ordinary(relations, s.slots.owner, "owner", loc)
 	const member = ordinary(relations, s.member.relation, "member", loc)
 	const count = drawnField(owner, relationField(owner, s.slots.count, loc), "count", loc)
-	const width = owner.primaryFields.length + (s.order === "ordered" ? 1 : 0)
+	const width = owner.primary.fields.length + (s.order === "ordered" ? 1 : 0)
 	const side = familySides[s.order]
 	if (s.member.terms.length !== width) {
 		return refuseNamed(loc, side)
@@ -357,8 +357,8 @@ export const treeShape = (
 	})
 	const key = [...root, start]
 	if (
-		t.primaryFields.length !== key.length ||
-		!t.primaryFields.every((k, j) => k.name === key[j]?.name)
+		t.primary.fields.length !== key.length ||
+		!t.primary.fields.every((k, j) => k.name === key[j]?.name)
 	) {
 		return refuseNamed(loc, familySides.tree)
 	}

@@ -131,8 +131,8 @@ export const anInstantIsAClockOrAReferenceByTheContainmentsThatCarryItAClockOuts
 			},
 			{
 				file: "packages/engine/src/analysis/theory/instants.ts",
-				original: "\t\t\tconst child = r.primaryFields.slice(0, at)\n",
-				replacement: "\t\t\tconst child = r.primaryFields.slice(0, at + 1)\n",
+				original: "\t\t\tconst child = r.primary.fields.slice(0, at)\n",
+				replacement: "\t\t\tconst child = r.primary.fields.slice(0, at + 1)\n",
 				why: "A clock's child holds the clock itself, so P's clock keyed (c, at) holds the child (c, at), not (c), and the property fails."
 			},
 			{

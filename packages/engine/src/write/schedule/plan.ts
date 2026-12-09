@@ -736,7 +736,7 @@ const exceptsOf = (
 	if (action.op !== "delete") {
 		return []
 	}
-	const key = action.info.relation.primaryFields
+	const key = action.info.relation.primary.fields
 	const additions = actions.flatMap((b, index) =>
 		b.relation === action.relation &&
 		b.op !== "delete" &&

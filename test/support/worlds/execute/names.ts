@@ -10,6 +10,7 @@ import {
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
+import { relationKeys } from "#compiler/ir/law.ts"
 import { type ConstraintOwner, lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { TextDomain } from "#compiler/physical/ddl/domains.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -245,7 +246,8 @@ export const namesOfBuiltAt = (
 			keys: Rec.fromEntries(
 				Arr.map(
 					[...installation.checked.relations.values()],
-					(r) => [r.name, Arr.map(r.keyNames, (k) => Arr.map(k.fields, (f) => f.name))] as const
+					(r) =>
+						[r.name, Arr.map(relationKeys(r), (k) => Arr.map(k.fields, (f) => f.name))] as const
 				)
 			),
 			roles: Rec.fromEntries(Arr.map(spec.roles, (r) => [r.name, roleOf(r.name)] as const)),

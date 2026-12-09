@@ -329,7 +329,7 @@ export const unitSql = (
 		n: string,
 		m: string
 	): ReadonlyArray<Expr> => {
-		const key = new Set(relation.primaryFields.map((f) => fieldColumnKey(f)))
+		const key = new Set(relation.primary.fields.map((f) => fieldColumnKey(f)))
 		return read.columns
 			.filter((c) => !key.has(c.key))
 			.map((c) =>
@@ -361,7 +361,7 @@ export const unitSql = (
 		).member
 	/** The owner key each row of `family`'s member under alias `alias` names, its group fields read through `at`. */
 	const ownerKeyOf = (family: Family, at: (field: LawField) => Expr): NonEmptyReadonlyArray<Expr> =>
-		mapNonEmpty(family.owner.primaryFields, (f) => at(memberOf(family, f)))
+		mapNonEmpty(family.owner.primary.fields, (f) => at(memberOf(family, f)))
 	/**
 	 * The arm of the groups of `family` the rows of `keys`, rows of its member `relation`, are in, at the owner's key: read
 	 * from the keyset's own columns where every member field of the group is a key field the keyset holds (keysetHolds),
@@ -489,7 +489,7 @@ export const unitSql = (
 		const f = supply.relation(internal(`flagged row of ${relation.name}`))
 		const s = supply.relation(internal(`judged row of ${relation.name}`))
 		const o = supply.relation(internal(`broken row of ${relation.name}`))
-		const keys = mapNonEmpty(relation.primaryFields, () => supply.column(internal("kept key")))
+		const keys = mapNonEmpty(relation.primary.fields, () => supply.column(internal("kept key")))
 		const tid = supply.column(internal("kept row"))
 		const at = supply.column(internal("broken"))
 		const inner = select(
@@ -571,7 +571,7 @@ export const unitSql = (
 		const x = supply.relation(internal(`judged node of ${relation.name}`))
 		const n = supply.relation(internal(`locally broken node of ${relation.name}`))
 		const o = supply.relation(internal(`broken node of ${relation.name}`))
-		const keys = mapNonEmpty(relation.primaryFields, () => supply.column(internal("kept key")))
+		const keys = mapNonEmpty(relation.primary.fields, () => supply.column(internal("kept key")))
 		const roots = mapNonEmpty(shape.root, () => supply.column(internal("kept root")))
 		const start = supply.column(internal("kept start"))
 		const end = supply.column(internal("kept end"))

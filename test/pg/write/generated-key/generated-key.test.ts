@@ -115,7 +115,7 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 				file: "packages/engine/src/write/put/choose.ts",
 				original: "\treturn payload.filter((f) => decided.has(f.name))\n",
 				replacement:
-					"\treturn relation.heading.filter((f) => !relation.primaryFields.includes(f) && relation.uniques.others.some((u) => readFields(u).includes(f)))\n",
+					"\treturn relation.heading.filter((f) => !relation.primary.fields.includes(f) && relation.uniques.others.some((u) => readFields(u).includes(f)))\n",
 				why: "A put's split compares the fields its unique objects read outside the key as they stand, a generated one among them, as bf6aefcc split it: Tag's put hands its displacing deletion Tag's generated value, which no fact carries, and the served compile is an internal compiler error."
 			}
 		]

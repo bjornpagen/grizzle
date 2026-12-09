@@ -108,7 +108,12 @@ import {
 	type VarDesc
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import type { RelationInfo, TheoryRelation } from "#compiler/ir/law.ts"
+import {
+	relationKeys,
+	type PrimaryKeyShape,
+	type RelationInfo,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
 import { rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
@@ -1491,16 +1496,16 @@ const statedOf = (
 			}
 			const group =
 				s.kind === "family"
-					? s.member.terms.slice(0, owner.primaryFields.length)
+					? s.member.terms.slice(0, owner.primary.fields.length)
 					: [
 							...s.root.map((field): TermDesc => ({ kind: "field", field })),
 							...s.member.terms.slice(0, 1)
 						]
-			const pairs = owner.primaryFields.flatMap((key, j) => {
+			const pairs = owner.primary.fields.flatMap((key, j) => {
 				const term = group[j]
 				return term?.kind === "field" ? [{ from: term.field, to: key.name }] : []
 			})
-			return isNonEmpty(pairs) && pairs.length === owner.primaryFields.length
+			return isNonEmpty(pairs) && pairs.length === owner.primary.fields.length
 				? [{ from: member.name, to: owner.name, pairs, selection: [] }]
 				: []
 		}
@@ -1618,7 +1623,7 @@ export const regionFactsOf = (
 				return []
 			}
 			const held: [NonEmptyReadonlyArray<string>, ...Array<NonEmptyReadonlyArray<string>>] = [
-				mapNonEmpty(r.primaryFields, (f) => f.name)
+				mapNonEmpty(r.primary.fields, (f) => f.name)
 			]
 			for (const [, key] of candidates.get(r.name) ?? []) {
 				if (!held.some((k) => k.length === key.length && key.every((f) => k.includes(f)))) {
@@ -1803,7 +1808,7 @@ const witnessesOf = (
 	/** The fields among `alike` at which a row of N standing fixes N's rows: themselves where a key of N is among them,
 	 * N's tree's root fields where they are among them. */
 	const fixedAt = (alike: NonEmptyReadonlyArray<string>): FixedAt | undefined =>
-		[n.primaryFields, ...n.keyFields].some((key) => key.every((f) => alike.includes(f.name)))
+		relationKeys(n).some((key) => key.fields.every((f) => alike.includes(f.name)))
 			? { by: "key", fields: alike }
 			: root?.every((f) => alike.includes(f)) === true
 				? { by: "roots", fields: root }
@@ -2195,13 +2200,13 @@ const unitAt = (
 	relations: ReadonlyMap<string, TheoryRelation>
 ): UnitFound | NotLocal => {
 	const [first] = stored
-	const key = first.primaryFields.slice(0, k).map((f) => f.type)
+	const key = first.primary.fields.slice(0, k).map((f) => f.type)
 	if (!isNonEmpty(key) || key.length !== k) {
 		return lacking("unitKey", `${first.name}'s primary key holds fewer than ${k} fields`)
 	}
 	const holders: Array<Unit["holders"][number]> = []
 	for (const r of stored) {
-		const fields = r.primaryFields.slice(0, k)
+		const fields = r.primary.fields.slice(0, k)
 		const names = fields.map((f) => f.name)
 		if (
 			!isNonEmpty(names) ||
@@ -2331,8 +2336,8 @@ export const ruleDeclaredUnit = (
 /** The widest unit a query over `stored` may have: the shortest primary key among them. */
 const widestOf = (stored: NonEmptyReadonlyArray<HolderRelation>): number =>
 	stored.reduce(
-		(k, r) => Math.min(k, r.primaryFields.length),
-		headNonEmpty(stored).primaryFields.length
+		(k, r) => Math.min(k, r.primary.fields.length),
+		headNonEmpty(stored).primary.fields.length
 	)
 
 /** A stored relation's membership in a declared unit (schema/own.ts UnitMember): the unit, and its fields holding the
@@ -3911,7 +3916,7 @@ const storedReads = (
 						{
 							kind: "relation",
 							name: r.name,
-							primaryFields: r.primaryFields,
+							primary: r.primary,
 							mutable: false
 						}
 					]
@@ -3924,4 +3929,6 @@ const storedReads = (
  * stored derived relation, immutable, whose rows only the judge's phase A deletes and inserts, so none changes in place
  * and its primary key leads with its unit's fields (analysis/theory/theory.ts storedRelationOf).
  */
-type HolderRelation = Pick<RelationInfo, "kind" | "name" | "primaryFields" | "mutable">
+type HolderRelation = Pick<RelationInfo, "kind" | "name" | "mutable"> & {
+	readonly primary: PrimaryKeyShape
+}

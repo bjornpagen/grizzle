@@ -1120,7 +1120,9 @@ export const dagDigest = (
  * (check/schema.ts ClosedRelation), by its declared name.
  */
 export interface ClosedFacts {
-	readonly relation: { readonly primaryFields: NonEmptyReadonlyArray<{ readonly name: string }> }
+	readonly relation: {
+		readonly primary: { readonly fields: NonEmptyReadonlyArray<{ readonly name: string }> }
+	}
 	readonly heading: Heading
 	readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>>
 }
@@ -1139,7 +1141,7 @@ const closedReadFacts = (
 	if (facts === undefined) {
 		defect(`the installation holds the closed relation ${relation} a closed read names`)
 	}
-	const key = new Set(facts.relation.primaryFields.map((f) => f.name))
+	const key = new Set(facts.relation.primary.fields.map((f) => f.name))
 	const read = facts.heading.flatMap((column, position) =>
 		key.has(column.name) || payload.includes(column.name) ? [{ column, position }] : []
 	)

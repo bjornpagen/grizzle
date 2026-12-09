@@ -165,7 +165,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 			{
 				file: "packages/engine/src/write/insert/input.ts",
 				original:
-					'\trelation.primaryFields.filter((f) => f.writing.kind === "keyGenerated" && !carried.includes(f))',
+					'\trelation.primary.fields.filter((f) => f.writing.kind === "keyGenerated" && !carried.includes(f))',
 				replacement: "\t[]",
 				why: "An insert computed from a query writes h at a start it has none of."
 			},

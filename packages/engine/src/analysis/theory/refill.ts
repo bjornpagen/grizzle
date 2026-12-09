@@ -182,7 +182,7 @@ const madeBy = (
 	}
 	const relation = change.relation
 	const writes = (l: Family): boolean => l.member.name === relation.name
-	const key = new Set(relation.primaryFields.map((f) => f.name))
+	const key = new Set(relation.primary.fields.map((f) => f.name))
 	const put =
 		change.op === "put"
 			? relation.fields.flatMap((field) =>

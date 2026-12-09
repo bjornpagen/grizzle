@@ -50,7 +50,12 @@ import {
 	type PlaceOrder,
 	sameClockStamp
 } from "#compiler/ir/instant.ts"
-import type { LawField, RelationInfo, TheoryRelation } from "#compiler/ir/law.ts"
+import {
+	relationKeys,
+	type LawField,
+	type RelationInfo,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
 import type { UnitMember } from "#compiler/schema/own.ts"
 
 /**
@@ -173,8 +178,8 @@ export const instantRoles = (
 			if (!isInstant(field) || carriers.has(instantKey(r.name, field.name))) {
 				continue
 			}
-			const at = r.primaryFields.findIndex((k) => k.name === field.name)
-			const child = r.primaryFields.slice(0, at)
+			const at = r.primary.fields.findIndex((k) => k.name === field.name)
+			const child = r.primary.fields.slice(0, at)
 			if (at < 0 || !isNonEmpty(child)) {
 				return Result.err(
 					CompileError.make({
@@ -304,15 +309,15 @@ const placeOf = (
 				rule
 			})
 		)
-	const at = r.primaryFields.findIndex((k) => k.name === field.name)
-	const child = r.primaryFields.slice(0, at)
+	const at = r.primary.fields.findIndex((k) => k.name === field.name)
+	const child = r.primary.fields.slice(0, at)
 	if (at < 0) {
 		return refused({ kind: "outsideKey" })
 	}
 	if (!isNonEmpty(child)) {
 		return refused({ kind: "groupless" })
 	}
-	if (at !== r.primaryFields.length - 1) {
+	if (at !== r.primary.fields.length - 1) {
 		return refused({ kind: "notLast" })
 	}
 	const placed = (order: PlaceOrder): Result.Result<PlaceHead, CompileError> =>
@@ -330,9 +335,7 @@ const placeOf = (
 				return refused({ kind: "byItself" })
 			}
 			const within = new Set([...child.map((f) => f.name), by.name])
-			const keyed = [r.primaryFields, ...r.keyFields].some((k) =>
-				k.every((f) => within.has(f.name))
-			)
+			const keyed = relationKeys(r).some(({ fields: k }) => k.every((f) => within.has(f.name)))
 			if (!keyed) {
 				return refused({
 					kind: "byUnkeyed",

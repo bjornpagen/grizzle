@@ -104,6 +104,7 @@ import type { Instants } from "#compiler/ir/instant.ts"
 import {
 	type EvidenceSide,
 	fieldNames,
+	isPrimaryKey,
 	type LawField,
 	type RelationInfo,
 	type StoredDerivedRelation,
@@ -1019,8 +1020,8 @@ export const theoryEvidence = (
 				keys.push({
 					relation: d.relation,
 					fields: fieldNames(d.key.fields),
-					ranges: d.key.range === undefined ? [] : [d.key.range.name],
-					kind: d.key.primary ? "primaryKey" : "unique",
+					ranges: d.key.kind === "range" ? [d.key.range.name] : [],
+					kind: isPrimaryKey(d.key) ? "primaryKey" : "unique",
 					constraint: identifierOf(d.key.named),
 					law: law.id,
 					context: "immediate"

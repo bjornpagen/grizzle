@@ -94,7 +94,7 @@ export type Access =
 
 /** The primary fields of `relation` a fact states: every one but a place. */
 export const statedKey = (relation: RelationInfo): NonEmptyReadonlyArray<LawField> => {
-	const stated = relation.primaryFields.filter((f) => f.writing.kind !== "place")
+	const stated = relation.primary.fields.filter((f) => f.writing.kind !== "place")
 	if (!isNonEmpty(stated)) {
 		defect(`the primary key of ${relation.name}, a place alone`)
 	}
@@ -105,7 +105,7 @@ export const statedKey = (relation: RelationInfo): NonEmptyReadonlyArray<LawFiel
 const accessFields = (access: Access): NonEmptyReadonlyArray<LawField> => {
 	switch (access.kind) {
 		case "key":
-			return access.relation.primaryFields
+			return access.relation.primary.fields
 		case "stated":
 			return statedKey(access.relation)
 		case "root":
@@ -728,11 +728,11 @@ export const mergedSources = (
 	replaced: MergedReplaced | undefined
 ): Keyset => {
 	const name = supply.relation(internal("merged sources"))
-	const columns = mapNonEmpty(relation.primaryFields, () =>
+	const columns = mapNonEmpty(relation.primary.fields, () =>
 		supply.column(internal("merged sources key"))
 	)
 	const d = supply.relation(internal("merged source rows"))
-	const key = mapNonEmpty(relation.primaryFields, () =>
+	const key = mapNonEmpty(relation.primary.fields, () =>
 		supply.column(internal("merged source key"))
 	)
 	const tag = supply.column(internal("tag"))

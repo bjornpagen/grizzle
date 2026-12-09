@@ -650,7 +650,7 @@ export const buildProbe = (
 	const fields: ReadonlyArray<LawField> =
 		requested.kind === "none" ? requested.fields : inputs.pairs.map((p) => p.field)
 	const apart: ReadonlyArray<LawField> =
-		requested.kind === "complete" ? relation.primaryFields : requested.fields
+		requested.kind === "complete" ? relation.primary.fields : requested.fields
 	if (!isNonEmpty(checks) || !isNonEmpty(fields)) {
 		return undefined
 	}

@@ -302,12 +302,12 @@ const shapedKey = (
 	shaped: Shaped,
 	r: string
 ): NonEmptyReadonlyArray<Expr> =>
-	mapNonEmpty(relation.primaryFields, (f) => col(r, columnAt(shaped, fieldColumnKey(f))))
+	mapNonEmpty(relation.primary.fields, (f) => col(r, columnAt(shaped, fieldColumnKey(f))))
 
 /** The primary key of `relation` as the CTE `shaped` holds it, a field and its column each, which a stored row's
  * restriction to the CTE's keys reads (write/probe.ts keyedAmong). */
 const shapedHeld = (relation: RelationInfo, shaped: Shaped): NonEmptyReadonlyArray<HeldKey> =>
-	mapNonEmpty(relation.primaryFields, (field) => ({
+	mapNonEmpty(relation.primary.fields, (field) => ({
 		field,
 		column: columnAt(shaped, fieldColumnKey(field))
 	}))
@@ -901,7 +901,7 @@ export interface RefillWay {
  * source's equal one read past it.
  */
 const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
-	relation.primaryFields.some((f) => fieldColumnKey(f) === key)
+	relation.primary.fields.some((f) => fieldColumnKey(f) === key)
 
 /**
  * A member relation's rows its refills reach (`RefillWay`), and its puts update in place, as the stratum leaves them:
@@ -1109,7 +1109,7 @@ const readEdit = (
 					stated: new Set(member.puts.input.stated.map((c) => fieldColumnKey(c)))
 				}
 	const deletes = member.deletes === undefined ? undefined : slots(name, member.deletes)
-	const keyFields = relation.primaryFields
+	const keyFields = relation.primary.fields
 	const at = (alias: string, facts: Shaped, s: string): Expr =>
 		and(
 			mapNonEmpty(keyFields, (f) =>
@@ -1273,7 +1273,7 @@ const deferringFacts = (
 		const y = supply.relation(internal("deferring stored"))
 		const keyAt = fieldsEq(
 			w,
-			member.relation.primaryFields,
+			member.relation.primary.fields,
 			(f) => col(y, w.names.column(memberName, f.name)),
 			(f) => col(x, columnAt(d.facts, fieldColumnKey(f)))
 		)
@@ -1366,12 +1366,12 @@ const redraw = (
 		removed: supply.column(internal("touched removed"))
 	}
 	const memberKeyOf = (alias: string, shape: Shaped): NonEmptyReadonlyArray<Expr> =>
-		mapNonEmpty(member.relation.primaryFields, (f) =>
+		mapNonEmpty(member.relation.primary.fields, (f) =>
 			col(alias, columnAt(shape, fieldColumnKey(f)))
 		)
 	const storedAtKey = (stored: string, keyExprs: NonEmptyReadonlyArray<Expr>): Expr =>
 		and(
-			mapNonEmpty(member.relation.primaryFields, (f, i) =>
+			mapNonEmpty(member.relation.primary.fields, (f, i) =>
 				typedEq(
 					f.type,
 					col(stored, w.names.column(name, f.name)),
@@ -1678,7 +1678,7 @@ const redraw = (
 						sameGroupExprs(w.names, family, groupOf(x, removed), g, groups.group),
 						fieldsEq(
 							w,
-							member.relation.primaryFields,
+							member.relation.primary.fields,
 							(f) => col(x, columnAt(removed, fieldColumnKey(f))),
 							(f) => col(m, w.names.column(name, f.name))
 						)
@@ -1759,7 +1759,7 @@ const redraw = (
 					group: mapNonEmpty(family.group, () => supply.column(internal("mover group key"))),
 					slot: supply.column(internal("mover slot")),
 					rank: supply.column(internal("mover rank")),
-					key: mapNonEmpty(member.relation.primaryFields, () =>
+					key: mapNonEmpty(member.relation.primary.fields, () =>
 						supply.column(internal("mover key"))
 					)
 				}
@@ -1787,7 +1787,7 @@ const redraw = (
 												m2,
 												w.names.column(
 													name,
-													defined(member.relation.primaryFields[i], "a key field").name
+													defined(member.relation.primary.fields[i], "a key field").name
 												)
 											),
 											c
@@ -1876,7 +1876,7 @@ const redraw = (
 										kind: "on",
 										source: tableAs(w, name, m3),
 										on: and([
-											...mapNonEmpty(member.relation.primaryFields, (f, i) =>
+											...mapNonEmpty(member.relation.primary.fields, (f, i) =>
 												typedEq(
 													f.type,
 													col(m3, w.names.column(name, f.name)),
@@ -1890,7 +1890,7 @@ const redraw = (
 												name,
 												m3,
 												movers.name,
-												mapNonEmpty(member.relation.primaryFields, (field, i) => ({
+												mapNonEmpty(member.relation.primary.fields, (field, i) => ({
 													field,
 													column: defined(movers.key[i], "a mover key")
 												}))
@@ -1950,7 +1950,7 @@ const redraw = (
 							at: (u: UpdatedRow) => u.at(columnKey(o.from))
 						}))
 					],
-					key: mapNonEmpty(member.relation.primaryFields, (f) => columnAt(rows, fieldColumnKey(f)))
+					key: mapNonEmpty(member.relation.primary.fields, (f) => columnAt(rows, fieldColumnKey(f)))
 				},
 				read.updated.map((u): Overlay<UpdatedRow> => {
 					const x = supply.relation(internal("updated member row"))
@@ -2307,7 +2307,7 @@ const writesOf = (
 						}
 					],
 					where: and([
-						...mapNonEmpty(relation.primaryFields, (f) =>
+						...mapNonEmpty(relation.primary.fields, (f) =>
 							typedEq(
 								f.type,
 								col(t, w.names.column(name, f.name)),
@@ -3010,7 +3010,7 @@ const mergedRows = (
 ): MergedRows | undefined => {
 	const { relation, settable, own, reinserted, seams, lasts, put } = prep
 	const name = relation.name
-	const pkKeys = mapNonEmpty(relation.primaryFields, (f) => fieldColumnKey(f))
+	const pkKeys = mapNonEmpty(relation.primary.fields, (f) => fieldColumnKey(f))
 	const ownSources =
 		own === undefined ? [] : [keyedSource(w, supply, relation, own.written, own.written.columns)]
 	const seamSources = seams.map((s) => seamSource(w, supply, relation, s))
@@ -3165,7 +3165,7 @@ const mergedRows = (
 	 * written row's.
 	 */
 	const valueAt = (key: ColumnKey): Expr => {
-		const keyField = relation.primaryFields.find((f) => fieldColumnKey(f) === key)
+		const keyField = relation.primary.fields.find((f) => fieldColumnKey(f) === key)
 		if (keyField !== undefined) {
 			return storedAt(keyField)
 		}
@@ -3485,7 +3485,7 @@ const mergedWrite = (
 							[target(one)],
 							[cteRefAs(update, u)],
 							and(
-								mapNonEmpty(relation.primaryFields, (f) =>
+								mapNonEmpty(relation.primary.fields, (f) =>
 									typedEq(f.type, col(u, updatedKey(f)), factKey(f), w.names)
 								)
 							)
@@ -3496,7 +3496,7 @@ const mergedWrite = (
 							[target(one)],
 							[cteRefAs(rows.name, r)],
 							and([
-								...mapNonEmpty(relation.primaryFields, (f) =>
+								...mapNonEmpty(relation.primary.fields, (f) =>
 									typedEq(f.type, col(r, columnAt(rows, fieldColumnKey(f))), factKey(f), w.names)
 								),
 								not(col(r, updated))
@@ -3508,7 +3508,7 @@ const mergedWrite = (
 					kind: "putTargetConflict",
 					relation: name,
 					constraint: w.names.primaryKey(name),
-					key: relation.primaryFields.map((f) => ({
+					key: relation.primary.fields.map((f) => ({
 						field: f.name,
 						expr: factKey(f),
 						type: f.type
@@ -3539,7 +3539,7 @@ const mergedWrite = (
 				}
 			],
 			where: and([
-				...mapNonEmpty(relation.primaryFields, (f) =>
+				...mapNonEmpty(relation.primary.fields, (f) =>
 					typedEq(
 						f.type,
 						col(t2, w.names.column(name, f.name)),

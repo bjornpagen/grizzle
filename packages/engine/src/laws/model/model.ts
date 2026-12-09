@@ -85,6 +85,7 @@ import {
 import type { Family } from "#compiler/ir/family.ts"
 import {
 	type NativePair,
+	isPrimaryKey,
 	columnKey,
 	lawColumnGuard,
 	declaredKeyOf,
@@ -1682,10 +1683,10 @@ class Specializer {
 			terms: mapNonEmpty(fields, (f): ResolvedTerm => ({ kind: "field", field: f.name, column: f }))
 		})
 		for (const pk of this.theory.primaryKeys) {
-			add(pk.relation.name, declared(pk.relation.primaryFields), pk.law)
+			add(pk.relation.name, declared(pk.relation.primary.fields), pk.law)
 		}
 		for (const law of this.theory.laws) {
-			if (law.detail.kind === "key" && !law.detail.key.primary) {
+			if (law.detail.kind === "key" && !isPrimaryKey(law.detail.key)) {
 				add(law.detail.relation, declared(law.detail.key.fields), law)
 			}
 		}
@@ -1709,7 +1710,7 @@ class Specializer {
 	/** Seeds `byKey` with the primary key of `pk`'s relation, planned from its key and discharging its law. */
 	#seed(byKey: TupleMap<NativeIdentity, Merged>, pk: PrimaryKeyLaw): void {
 		const laws: [LawId, ...Array<LawId>] = [pk.law.id]
-		const object = primaryNative(primaryKeyPlan(pk.relation, pk.relation.keyNames[0]), laws)
+		const object = primaryNative(primaryKeyPlan(pk.relation, pk.relation.primary), laws)
 		byKey.set(
 			nativeIdentity(object, (side) => this.recognizer.closedSideOrdinal(side)),
 			{
@@ -1998,7 +1999,7 @@ class Specializer {
 				 * of the relation's keys, each of which its table holds already (physical/derived/objects.ts). */
 				const relation = object.relation
 				const k = declaredKeyOf(relation, scalarKeySet(relation.name, object.columns))
-				const held = k !== undefined && !k.primary
+				const held = k !== undefined && k !== relation.primary
 				return constraint(
 					object,
 					held

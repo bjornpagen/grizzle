@@ -311,7 +311,7 @@ export const existingKeysProofOver = (
  */
 const keyedBy = (node: RelNode, relation: RelationInfo): ReadonlyArray<string> => [
 	...new Set(
-		relation.primaryFields.flatMap((f) =>
+		relation.primary.fields.flatMap((f) =>
 			f.writing.kind === "keyGenerated" && !node.heading.some((c) => c.name === f.name)
 				? f.writing.reads.map((read) => read.name)
 				: [f.name]

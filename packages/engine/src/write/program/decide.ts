@@ -32,6 +32,7 @@ import {
 	fieldColumnKey,
 	type FamilyKey,
 	familyKey,
+	relationKeys,
 	type RelationInfo,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
@@ -362,7 +363,7 @@ const judgedRelations = (
 				stated: relation.fields.flatMap((f) =>
 					f.writing.kind === "caller" || f.writing.kind === "keyGenerated" ? [f.name] : []
 				),
-				primary: mapNonEmpty(relation.primaryFields, (f) => f.name),
+				primary: mapNonEmpty(relation.primary.fields, (f) => f.name),
 				layout: laidLayout(rowLayout(relation, families)),
 				owned: ownedColumns(frontend.laws.theory.fill, relation, families)
 			})
@@ -413,13 +414,13 @@ export const freshLayoutOf = (
 			) ?? []
 		).map((st) => st.field.name)
 	)
-	const keyNames = new Set(member.primaryFields.map((f) => f.name))
+	const keyNames = new Set(member.primary.fields.map((f) => f.name))
 	const fieldColumn = (name: string, type: LaidColumn["type"]): LaidColumn => ({
 		key: fieldColumnKey({ name }),
 		type,
 		column: { kind: "field", field: { name } }
 	})
-	const [first, ...rest] = member.primaryFields.filter((f) => !stamped.has(f.name))
+	const [first, ...rest] = member.primary.fields.filter((f) => !stamped.has(f.name))
 	if (first === undefined) {
 		defect(`the key of ${member.name} beyond its stamps, which its fresh members are sent by`)
 	}
@@ -449,7 +450,7 @@ export const freshLayoutOf = (
 const fillRelation = (relation: TheoryTable): FillRelation => ({
 	name: relation.name,
 	fields: factHeading(relation.fields),
-	keys: relation.keyNames.map((k) => mapNonEmpty(k.fields, (f) => f.name))
+	keys: relationKeys(relation).map((k) => mapNonEmpty(k.fields, (f) => f.name))
 })
 
 /** A family as a fill's data holds it (runtime/write/fill.ts FillFamily). */
@@ -1111,7 +1112,7 @@ const witnessTable = (frontend: WriteFrontend, relation: WrittenRelation): Witne
 		name: relation.name,
 		ident: relation.ident,
 		fields: relation.fields.map(witnessField),
-		keys: relation.keyNames.map((k) => mapNonEmpty(k.fields, (f) => f.name)),
+		keys: relationKeys(relation).map((k) => mapNonEmpty(k.fields, (f) => f.name)),
 		uniques: witnessUniques(relation),
 		lawColumns: new Map(
 			families.some((f) => f.member.name === relation.name)

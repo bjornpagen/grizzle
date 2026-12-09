@@ -234,7 +234,7 @@ const refusalsGen =
 				return []
 			}
 			const relation = source.draw(element([first, ...rest]))
-			const key = Arr.map(relation.primaryFields, (field) => ({
+			const key = Arr.map(relation.primary.fields, (field) => ({
 				field: field.name,
 				text: source.draw(keyTextGen(names.codes, field.type))
 			}))

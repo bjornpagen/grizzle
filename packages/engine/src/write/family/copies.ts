@@ -655,7 +655,7 @@ const sourcesHeld = (
 	)
 	return {
 		name: keyset.name,
-		keys: mapNonEmpty(relation.primaryFields, (f, i) => ({
+		keys: mapNonEmpty(relation.primary.fields, (f, i) => ({
 			field: f,
 			column: defined(keyset.columns[i], "a merged sources key")
 		})),

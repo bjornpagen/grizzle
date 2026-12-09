@@ -18,7 +18,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
-import { fieldNames, type StoredDerivedRelation } from "#compiler/ir/law.ts"
+import { fieldNames, isPrimaryKey, type StoredDerivedRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -72,7 +72,7 @@ const proofLaws = (theory: Theory, analysis: DerivedAnalysis): ProofLaws => {
 		const premise = storedKeyPremise(
 			law.detail.relation,
 			fieldNames(law.detail.key.fields),
-			law.detail.key.primary
+			isPrimaryKey(law.detail.key)
 		)
 		if (premise.kind !== "constraint") {
 			continue

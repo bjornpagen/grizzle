@@ -73,7 +73,8 @@ import {
 	type FamilyKey,
 	familyKey,
 	isRangeField,
-	type KeyNameOf,
+	isPrimaryKey,
+	relationKeys,
 	type LawField,
 	type NativeColumn,
 	type RelationInfo,
@@ -719,9 +720,9 @@ const guardTerm = (
 	relation: RelationInfo,
 	terms: NonEmptyReadonlyArray<ResolvedTerm>
 ): ResolvedTerm => {
-	const keyed = relation.primaryFields.length
+	const keyed = relation.primary.fields.length
 	const rank = (t: ResolvedTerm): number => {
-		const inKey = relation.primaryFields.findIndex((f) => f.name === t.column.name)
+		const inKey = relation.primary.fields.findIndex((f) => f.name === t.column.name)
 		return (inKey === -1 ? keyed + t.column.position : inKey) * 2 + (t.kind === "pred" ? 1 : 0)
 	}
 	return terms.reduce((held, t) => (rank(t) < rank(held) ? t : held))
@@ -799,29 +800,23 @@ export type PrimaryKeyPlan =
  * The native object of the primary key `key` of `r`: a PRIMARY KEY over a scalar key, or its range field last WITHOUT
  * OVERLAPS. Ownership judged its entry (schema/own.ts ownKey): a primary key whose only field is a range, which has no
  * native lowering, PostgreSQL's PRIMARY KEY needing a column before WITHOUT OVERLAPS (42601) and an exclusion
- * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it is planned a PRIMARY KEY over the range all
- * the same, so the compile goes on to meet every other unrepresentable key.
+ * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it stands as a scalar key (ir/law.ts
+ * primaryShapeOf), planned a PRIMARY KEY over the range all the same, so the compile goes on to meet every other
+ * unrepresentable key.
  */
-export const primaryKeyPlan = (
-	r: RelationInfo,
-	key: KeyNameOf<true, "primaryKey">
-): PrimaryKeyPlan => {
-	const { fields, range, named } = key
-	const scalars = fields.filter((f) => f !== range)
-	if (range === undefined || !isNonEmpty(scalars)) {
-		return { kind: "PrimaryKey", relation: r, columns: fields, named }
-	}
-	return {
-		kind: "WithoutOverlaps",
-		relation: r,
-		key: {
-			kind: "primary",
-			scalars: mapNonEmpty(scalars, (f) => fieldColumn(f)),
-			range: fieldColumn(range),
-			named
-		}
-	}
-}
+export const primaryKeyPlan = (r: RelationInfo, key: RelationInfo["primary"]): PrimaryKeyPlan =>
+	key.kind === "scalar"
+		? { kind: "PrimaryKey", relation: r, columns: key.fields, named: key.named }
+		: {
+				kind: "WithoutOverlaps",
+				relation: r,
+				key: {
+					kind: "primary",
+					scalars: mapNonEmpty(key.scalars, (f) => fieldColumn(f)),
+					range: fieldColumn(key.range),
+					named: key.named
+				}
+			}
 
 /**
  * A law's plan, by where it is discharged: for a law that reads closed relations alone, once by PostgreSQL in the
@@ -1170,10 +1165,8 @@ const changingTargetDischarge = (
 		: undefined
 
 /** The handles of each declared key's fields, the primary key's first. */
-const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> => [
-	r.primaryFields,
-	...r.keyFields
-]
+const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> =>
+	relationKeys(r).map((k) => k.fields)
 
 /** The declared keys of `r` with no range field. */
 const scalarKeys = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> =>
@@ -1889,7 +1882,7 @@ const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId
 				},
 				columns: d.key.fields.map(fieldColumn)
 			}
-			if (d.key.primary) {
+			if (isPrimaryKey(d.key)) {
 				keys.unshift(keyed)
 			} else {
 				keys.push(keyed)
@@ -2102,7 +2095,7 @@ const and = (args: NonEmptyReadonlyArray<ExprDesc>): ExprDesc =>
  */
 const keyGenerationCheck = (rel: RelationInfo): NativePlan | undefined => {
 	const conditions = new RowConditions(rel)
-	for (const f of rel.primaryFields) {
+	for (const f of rel.primary.fields) {
 		if (f.writing.kind === "keyGenerated") {
 			conditions.add(cmp("eq", conditions.column(fieldColumn(f)), f.writing.desc))
 		}
@@ -2605,13 +2598,12 @@ export class Recognizer {
 		rel: RelationInfo
 	): ReadonlyArray<NativePlan> {
 		const key = d.key
-		if (key.primary) {
+		if (isPrimaryKey(key)) {
 			const generations = keyGenerationCheck(rel)
 			return [primaryKeyPlan(rel, key), ...(generations === undefined ? [] : [generations])]
 		}
-		const { fields, range, named } = key
-		if (range === undefined) {
-			return [ownedUnique(rel, fields)]
+		if (key.kind === "scalar") {
+			return [ownedUnique(rel, key.fields)]
 		}
 		return [
 			{
@@ -2619,9 +2611,9 @@ export class Recognizer {
 				relation: rel,
 				key: {
 					kind: "unique",
-					scalars: fields.filter((f) => f !== range).map(fieldColumn),
-					range: fieldColumn(range),
-					named
+					scalars: key.scalars.map(fieldColumn),
+					range: fieldColumn(key.range),
+					named: key.named
 				}
 			}
 		]

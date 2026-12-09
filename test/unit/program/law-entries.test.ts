@@ -110,7 +110,7 @@ const entriesSpace = followed(entriesCaseGen, (c) => (source) => {
 	}
 	const artifacts = compiled.value
 	const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
-		Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
+		Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 	)
 	return {
 		compiled,
@@ -119,7 +119,7 @@ const entriesSpace = followed(entriesCaseGen, (c) => (source) => {
 			onSome: (relation) =>
 				Arr.map(artifacts.theoryLaws, () =>
 					Arr.map(
-						relation.primaryFields,
+						relation.primary.fields,
 						(f) => source.draw(defined(keyValueGen(artifacts, f), "a key value")).text
 					)
 				)
@@ -344,7 +344,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						k.note(table ? "a table constraint's refusal" : "a domain's refusal")
 					}
 					const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
-						Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
+						Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 					)
 					if (Option.isSome(refusable)) {
 						const relation = refusable.value
@@ -352,7 +352,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 							const texts = defined(keys[at], "the key the space draws for the theory's law")
 							const detail = encodeRefusalDetail(
 								{ kind: "law", relation: relation.name },
-								Arr.map(relation.primaryFields, (f, i) => ({
+								Arr.map(relation.primary.fields, (f, i) => ({
 									field: f.name,
 									text: defined(texts[i], "the key text the space draws at the field")
 								}))

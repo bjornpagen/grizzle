@@ -5,6 +5,7 @@ import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/te
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
+import { isPrimaryKey } from "#compiler/ir/law.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -253,7 +254,7 @@ const lawsOf = (installation: Installation): ReadonlyMap<LawId, Containment | "G
 	const named = Arr.flatMap(installation.laws.theory.laws, (law) => {
 		const d = law.detail
 		if (d.kind === "key") {
-			return d.rel.name === "G" && !d.key.primary
+			return d.rel.name === "G" && !isPrimaryKey(d.key)
 				? [[law.id, "G's key"] as const]
 				: ([] satisfies ReadonlyArray<readonly [LawId, Containment | "G's key"]>)
 		}

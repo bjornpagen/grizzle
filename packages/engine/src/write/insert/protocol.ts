@@ -48,7 +48,6 @@ import {
 } from "#compiler/sql/build.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
-import { primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import {
 	inputGuarantees,
 	inputFamily,
@@ -149,19 +148,19 @@ type InsertShape =
  * counts and ends, which its facts state with the members they nest; a pure set where they state none. */
 const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
 	const states = (f: LawField): boolean => stated.some((c) => c.name === f.name)
-	const key = primaryKeyShape(relation)
+	const key = relation.primary
 	if (key.kind === "range") {
-		const [first, ...rest] = relation.primaryFields
+		const [first, ...rest] = relation.primary.fields
 		return {
 			variant: "rangeKey",
 			payload: [
 				first,
 				...rest,
-				...relation.heading.filter((f) => !relation.primaryFields.includes(f) && states(f))
+				...relation.heading.filter((f) => !relation.primary.fields.includes(f) && states(f))
 			]
 		}
 	}
-	const payload = relation.heading.filter((f) => !relation.primaryFields.includes(f) && states(f))
+	const payload = relation.heading.filter((f) => !relation.primary.fields.includes(f) && states(f))
 	return isNonEmpty(payload) ? { variant: "protocol", payload } : { variant: "pureSet" }
 }
 
@@ -198,7 +197,7 @@ const arbiterAccess = (
 ): ProbeAccess =>
 	relation.uniques.arbiter.kind === "range"
 		? atObject(w, relation.name, relation.uniques.arbiter, requested)
-		: atFields(w, relation.name, relation.primaryFields, requested)
+		: atFields(w, relation.name, relation.primary.fields, requested)
 
 /** No stored row of `relation` meets the requested fact at its arbiter (`arbiterAccess`): NOT EXISTS over the probe of
  * `relation` there (probe.ts storedAt). */
@@ -411,7 +410,7 @@ export const buildInsert = <T extends StatementText>(
 		}))
 	const all = keyFirst(relation)
 	/** The key the insert meets stored facts at and the law a conflict there raises, its arbiter's: the primary key's. */
-	const pk = relation.primaryFields
+	const pk = relation.primary.fields
 	const pkLaw = arbiterLaw(relation)
 	/** Every comparison is at its field's type: a vector, in the payload or in a small key, compares through the
 	 * extension's qualified operator, which a bare or row comparison would resolve through the search_path. */
@@ -857,7 +856,7 @@ export const buildInsert = <T extends StatementText>(
 			proposes,
 			columns,
 			fields: fieldNames(outFields),
-			key: fieldNames(relation.primaryFields),
+			key: fieldNames(relation.primary.fields),
 			unseen: unseenAt(relation.uniques)
 		}
 		const inserted = [eq(verdict(cV), integer(verdictClass.inserted))]

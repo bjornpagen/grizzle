@@ -85,7 +85,7 @@ const payloadPatterns = (
  * with what a Text.matches pattern reading it can be.
  */
 const closedHeading = (closed: ClosedRelation, patterns: CompilePatterns): ClosedHeading => {
-	const key = closed.relation.primaryFields
+	const key = closed.relation.primary.fields
 	const payload = closed.heading.flatMap((c, position) =>
 		key.some((k) => k.name === c.name)
 			? []

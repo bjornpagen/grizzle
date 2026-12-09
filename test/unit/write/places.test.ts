@@ -105,14 +105,14 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/instants.ts",
-				original: "\tif (at !== r.primaryFields.length - 1) {\n",
+				original: "\tif (at !== r.primary.fields.length - 1) {\n",
 				replacement: "\tif (false) {\n",
 				why: "A place may stand before another field of its key, so (child, n, item) compiles where the rule refuses it, and the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/instants.ts",
-				original: "\t\t\tconst keyed = [r.primaryFields, ...r.keyFields].some((k) =>\n",
-				replacement: "\t\t\tconst keyed = true || [r.primaryFields, ...r.keyFields].some((k) =>\n",
+				original: "\t\t\tconst keyed = relationKeys(r).some(",
+				replacement: "\t\t\tconst keyed = true || relationKeys(r).some(",
 				why: "A place's group and by need hold no key, so a migration would number a group's stored rows in no total order, and the case ordered by no key compiles where the rule refuses it."
 			},
 			{

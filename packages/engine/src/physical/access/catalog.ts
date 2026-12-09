@@ -24,6 +24,7 @@ import { guarantees } from "#compiler/check/refinement/index.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { identifierOf, identity, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
+import { relationKeys } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
 	fieldColumnType,
@@ -313,8 +314,8 @@ const lawCatalogOf = (
 			}
 			viewed.set(identifierOf(identity.decodedColumn(field.value)), installed)
 		}
-		const keys = r.keyNames.flatMap((k) =>
-			k.range === undefined ? [k.fields.map((f) => names.column(relation, f.name))] : []
+		const keys = relationKeys(r).flatMap((k) =>
+			k.kind === "scalar" ? [k.fields.map((f) => names.column(relation, f.name))] : []
 		)
 		/** A stored derived relation's byte strings, bound together by equality, are read through the hash index the
 		 * installation makes of their row, cast to its type (physical/indexes/engine.ts hashedRow), named here as there. */

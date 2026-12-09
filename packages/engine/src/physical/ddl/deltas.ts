@@ -266,7 +266,7 @@ const attributesAt = (delta: RuleDelta, alias: string): NonEmptyReadonlyArray<Ex
 
 /** A row's image on a side (`JudgedSide`): its primary key's columns, then every other column the side reads. */
 const imageOf = (relation: TheoryTable, side: JudgedSide): NonEmptyReadonlyArray<string> => {
-	const [first, ...rest] = mapNonEmpty(relation.primaryFields, (f): string => f.column)
+	const [first, ...rest] = mapNonEmpty(relation.primary.fields, (f): string => f.column)
 	return [first, ...rest, ...side.read.filter((c) => c !== first && !rest.includes(c))]
 }
 

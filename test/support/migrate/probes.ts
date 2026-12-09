@@ -231,7 +231,7 @@ export const owedKeyChecks = (
 						{
 							law: pk.law.id,
 							table: tableOf(relation),
-							columns: Arr.map(pk.relation.primaryFields, (f) => f.column)
+							columns: Arr.map(pk.relation.primary.fields, (f) => f.column)
 						}
 					]
 				: []

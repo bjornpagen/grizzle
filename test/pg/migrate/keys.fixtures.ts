@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { isPrimaryKey } from "#compiler/ir/law.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -88,7 +89,7 @@ const keyLawOf = (plan: RealInstallPlan): Option.Option<string> =>
 	Option.map(
 		Arr.findFirst(
 			plan.installation.laws.theory.laws,
-			(law) => law.detail.kind === "key" && law.detail.key.primary
+			(law) => law.detail.kind === "key" && isPrimaryKey(law.detail.key)
 		),
 		(law) => law.id
 	)

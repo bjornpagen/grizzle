@@ -18,7 +18,7 @@ import {
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
 import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
-import { inPlaceOf, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
 /** Why a put is the DELETE-then-insert pair (see `choosePutTargets`). */
@@ -97,7 +97,7 @@ export type OwnerPayload =
 export const differingOf = (
 	relation: RelationInfo
 ): NonEmptyReadonlyArray<LawField> | undefined => {
-	const key = primaryKeyShape(relation)
+	const key = relation.primary
 	const payload = payloadOf(relation)
 	const fields = [
 		...(key.kind === "range" ? [key.range] : []),

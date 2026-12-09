@@ -196,7 +196,7 @@ export const aWholeRuleOverAParentAndItsChildReadsEveryDocumentATransitionBreaks
 				original:
 					'\t\t\t: root?.every((f) => alike.includes(f)) === true\n\t\t\t\t? { by: "roots", fields: root }\n\t\t\t\t: undefined',
 				replacement:
-					'\t\t\t: alike.includes(n.primaryFields[0].name)\n\t\t\t\t? { by: "roots", fields: [n.primaryFields[0].name] }\n\t\t\t\t: undefined',
+					'\t\t\t: alike.includes(n.primary.fields[0].name)\n\t\t\t\t? { by: "roots", fields: [n.primary.fields[0].name] }\n\t\t\t\t: undefined',
 				why: "A relation's rows are taken as fixed at its key's leading field by any one of them standing, a tree's or not, so a plain T's parent is proved by its child in their document, and a parent gained under a child that stood before, which no tree law forbids a plain T, is never judged."
 			},
 			{

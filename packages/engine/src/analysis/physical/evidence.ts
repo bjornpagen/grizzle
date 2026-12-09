@@ -96,7 +96,7 @@ const closedEvidence = (
 		if (r.kind !== "closed") {
 			continue
 		}
-		const key = mapNonEmpty(r.primaryFields, (f) => f.name)
+		const key = mapNonEmpty(r.primary.fields, (f) => f.name)
 		const roster = r.heading.length === 1 && rosterOf(baseOf(r.heading[0].type))?.closed === r.name
 		out.set(r.name, {
 			kind: roster ? "roster" : "relation",

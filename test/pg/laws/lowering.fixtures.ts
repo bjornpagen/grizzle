@@ -9,7 +9,7 @@ import { Array as Arr, Data, Effect, Formatter, Layer, Option, Record as Rec } f
 import { Db } from "#adapter/public/db.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { NativeColumn } from "#compiler/ir/law.ts"
+import { isPrimaryKey, type NativeColumn } from "#compiler/ir/law.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -699,7 +699,7 @@ const declaredKeysOf = (
 				? [
 						{
 							relation,
-							fields: Arr.map(p.relation.primaryFields, (f) => f.name),
+							fields: Arr.map(p.relation.primary.fields, (f) => f.name),
 							law: p.law.id,
 							primary: true
 						}
@@ -707,7 +707,7 @@ const declaredKeysOf = (
 				: []
 		),
 		...Arr.flatMap(theory.laws, (l) =>
-			l.detail.kind === "key" && !l.detail.key.primary && l.detail.relation === relation
+			l.detail.kind === "key" && !isPrimaryKey(l.detail.key) && l.detail.relation === relation
 				? [
 						{
 							relation,

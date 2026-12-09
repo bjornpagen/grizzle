@@ -509,8 +509,6 @@ const storedRelationOf = (
 	const primary = storedPrimaryKey(a.keys, unit.kind === "unit" ? unit.fields : [])
 	const secondary = storedSecondaryKeys(a.keys, primary)
 	const primaryKey = primary.fields
-	const primaryFields = mapNonEmpty(primaryKey, field)
-	const keyFields = secondary.map((k) => mapNonEmpty(k.fields, field))
 	const heading = new Set(fields.map((f) => f.name))
 	const digests = new Map(
 		[
@@ -530,22 +528,16 @@ const storedRelationOf = (
 		digests,
 		primaryKey,
 		keys: secondary.map((k) => k.fields),
-		primaryFields,
-		keyFields,
-		keyNames: [
-			{
-				fields: primaryFields,
-				range: undefined,
-				primary: true,
-				named: identity.derivedKey(a.name, a.ident, primary.named)
-			},
-			...secondary.map((k, i) => ({
-				fields: defined(keyFields[i], "a proven key's fields"),
-				range: undefined,
-				primary: false,
-				named: identity.derivedKey(a.name, a.ident, k.fields)
-			}))
-		],
+		primary: {
+			kind: "scalar" as const,
+			fields: mapNonEmpty(primaryKey, field),
+			named: identity.derivedKey(a.name, a.ident, primary.named)
+		},
+		candidates: secondary.map((k) => ({
+			kind: "scalar" as const,
+			fields: mapNonEmpty(k.fields, field),
+			named: identity.derivedKey(a.name, a.ident, k.fields)
+		})),
 		level,
 		loc: a.loc,
 		unit,

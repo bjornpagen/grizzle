@@ -227,7 +227,7 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	if (!isNonEmpty(carried) || !isNonEmpty(written)) {
 		defect(`a put of ${relation.name} whose input carries none of its key`)
 	}
-	const pk = relation.primaryFields
+	const pk = relation.primary.fields
 	const scan = supply.relation(internal("input scan"))
 	const r1 = supply.relation(internal("input"))
 	const r2 = supply.relation(internal("put"))
@@ -348,7 +348,7 @@ const sameKeyRefusal = (
 		kind: "law",
 		law: arbiterLaw(spec.relation),
 		relation: spec.relation.name,
-		key: spec.relation.primaryFields.map((f) => ({
+		key: spec.relation.primary.fields.map((f) => ({
 			field: f.name,
 			expr: col(rv, keyCol(f)),
 			type: f.type

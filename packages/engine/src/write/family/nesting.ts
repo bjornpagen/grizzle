@@ -179,7 +179,7 @@ const keyedOf = (
 	relation: RelationInfo,
 	stamped: ReadonlyArray<Stamped>
 ): NonEmptyReadonlyArray<LawField> => {
-	const [first, ...rest] = relation.primaryFields.filter(
+	const [first, ...rest] = relation.primary.fields.filter(
 		(f) => !stamped.some((s) => s.field.name === f.name)
 	)
 	if (first === undefined) {
@@ -274,7 +274,7 @@ const walkedAt = (
 		defect(`the layout of ${relation.name} where a nesting writes its rows`)
 	}
 	return new Set([
-		...relation.primaryFields.map((f) => fieldColumnKey(f)),
+		...relation.primary.fields.map((f) => fieldColumnKey(f)),
 		...layout.columns.flatMap((c) => (c.writer.kind === "walk" ? [columnKey(c.column)] : []))
 	])
 }

@@ -14,6 +14,7 @@ import {
 	fieldNames,
 	generatedLaw,
 	generationOf,
+	isPrimaryKey,
 	type LawField,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
@@ -45,7 +46,7 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
 	switch (d.kind) {
 		case "key": {
 			const fields = fieldNames(d.key.fields)
-			return d.key.primary
+			return isPrimaryKey(d.key)
 				? Object.freeze({ kind: "primaryKey", relation: d.relation, fields: Object.freeze(fields) })
 				: Object.freeze({
 						kind: "key",

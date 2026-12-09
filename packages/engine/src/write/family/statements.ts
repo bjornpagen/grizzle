@@ -117,7 +117,7 @@ export const rowLayout = (relation: RelationInfo, families: ReadonlyArray<Family
 		const key = columnKey(column)
 		return { column, key, type, settable: !groups.has(key) }
 	}
-	const keyNames = new Set(relation.primaryFields.map((f) => f.name))
+	const keyNames = new Set(relation.primary.fields.map((f) => f.name))
 	const fields = relation.fields.flatMap((f) =>
 		f.writing.kind === "generated" || keyNames.has(f.name)
 			? []
@@ -134,7 +134,7 @@ export const rowLayout = (relation: RelationInfo, families: ReadonlyArray<Family
 			)
 		)
 	])
-	const keyColumns = mapNonEmpty(relation.primaryFields, (f) => ({
+	const keyColumns = mapNonEmpty(relation.primary.fields, (f) => ({
 		column: { kind: "field", field: f } as const,
 		key: columnKey({ kind: "field", field: f }),
 		type: f.type,

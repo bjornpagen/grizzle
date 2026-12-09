@@ -147,11 +147,11 @@ const heldSchema = (shape: Shape) => {
 		`the ${shape} family's schema`
 	).derived.schema.relations
 	for (const [relation, field] of rewrittenInPlace(shape)) {
-		const { mutable, primaryFields } = defined(
+		const { mutable, primary } = defined(
 			relations.get(relation),
 			`the ${shape} family's ${relation}`
 		)
-		if (!mutable || Arr.some(primaryFields, (f) => f.name === field)) {
+		if (!mutable || Arr.some(primary.fields, (f) => f.name === field)) {
 			throw new Error(
 				`the ${shape} family's ${relation}.${field} is rewritten in place, which its schema holds fixed`
 			)

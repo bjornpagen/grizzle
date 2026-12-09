@@ -29,13 +29,7 @@
  */
 import { appendNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
-import type {
-	NativePair,
-	LawField,
-	NativeColumn,
-	NativeRangeColumn,
-	RelationInfo
-} from "#compiler/ir/law.ts"
+import type { NativePair, NativeColumn, NativeRangeColumn, RelationInfo } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { EmittedText, Expr, Select } from "#compiler/sql/ast.ts"
 import {
@@ -94,10 +88,6 @@ const matched = "p"
 const columnOf = (names: PhysicalNames, relation: string, c: NativeColumn): string =>
 	c.kind === "field" ? names.column(relation, c.field.name) : c.column
 
-/** The primary key's fields of `relation`, in key order, which every relation grizzle stores holds. */
-const primaryFields = (relation: RelationInfo): readonly [LawField, ...Array<LawField>] =>
-	relation.keyNames[0].fields
-
 /** The witness query of the deferred foreign key `key`, named `constraint` on its table (see the module's header). */
 export const unmatchedQueryOf = (
 	names: PhysicalNames,
@@ -149,7 +139,7 @@ export const unmatchedQueryOf = (
 						lit.bool(false)
 					])
 				)
-	const primary = mapNonEmpty(primaryFields(key.relation), (f) => ({
+	const primary = mapNonEmpty(key.relation.primary.fields, (f) => ({
 		field: f.name,
 		expr: col(row, names.column(from, f.name)),
 		type: f.type

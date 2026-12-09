@@ -1,5 +1,5 @@
 import { type NonEmptyReadonlyArray, isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { LawField, RelationInfo, RangeField } from "#compiler/ir/law.ts"
+import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import type { Via } from "#compiler/write/frontend/compile.ts"
 import { isCarried } from "#compiler/write/insert/statement.ts"
 
@@ -14,7 +14,7 @@ export type Payload =
 	| { readonly kind: "keyed"; readonly fields: NonEmptyReadonlyArray<LawField> }
 
 /** The handles of a relation's primary key, as a list of its fields. */
-const primaryOf = (relation: RelationInfo): ReadonlyArray<LawField> => relation.primaryFields
+const primaryOf = (relation: RelationInfo): ReadonlyArray<LawField> => relation.primary.fields
 
 export const payloadOf = (relation: RelationInfo): Payload => {
 	const fields = relation.heading.filter((f) => !primaryOf(relation).includes(f) && isCarried(f))
@@ -34,16 +34,4 @@ export const inPlaceOf = (entry: Via, payload: Payload): ReadonlyArray<LawField>
 	}
 	const free = [...entry.entry.head.values()].flatMap((h) => (h.kind === "free" ? [h.field] : []))
 	return payload.fields.filter((f) => free.includes(f))
-}
-
-/** A relation's primary key: scalar, or holding a range field, which makes the key an exclusion constraint, PRIMARY KEY
- * (<scalars>, <range> WITHOUT OVERLAPS), which no inferred ON CONFLICT arbiter and no ON CONFLICT DO UPDATE accepts: its
- * insert is the named-arbiter insert, and its put is never ON CONFLICT DO UPDATE or MERGE. */
-export type PrimaryKeyShape =
-	| { readonly kind: "scalar" }
-	| { readonly kind: "range"; readonly range: RangeField }
-
-export const primaryKeyShape = (relation: RelationInfo): PrimaryKeyShape => {
-	const { range } = relation.keyNames[0]
-	return range === undefined ? { kind: "scalar" } : { kind: "range", range }
 }

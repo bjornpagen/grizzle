@@ -154,7 +154,7 @@ const fieldHandled = (field: LawField | undefined): Handled | undefined =>
 
 /** The roster of the `at`th key field of a closed relation, which the `at`th term of a read of it meets. */
 const keyRoster = (relation: TheoryRelation, at: number): string | undefined =>
-	handledRoster(fieldHandled(relation.primaryFields[at]))
+	handledRoster(fieldHandled(relation.primary.fields[at]))
 
 /** The fields of the arm `handle` of a variant, by its descriptor; none where no arm of it has that handle. */
 const armFields = (

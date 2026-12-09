@@ -184,7 +184,7 @@ export interface RefinedConstant {
  */
 export const refinedConstants = (schema: SchemaReading): ReadonlyArray<RefinedConstant> =>
 	[...schema.closed.values()].flatMap((info) => {
-		const keyed = info.relation.primaryFields.length
+		const keyed = info.relation.primary.fields.length
 		return info.rows.flatMap((row) => {
 			const key = row.slice(0, keyed)
 			return info.heading.flatMap((column, i): ReadonlyArray<RefinedConstant> => {

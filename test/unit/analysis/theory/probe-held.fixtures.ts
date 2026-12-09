@@ -197,7 +197,7 @@ export const judged = (shape: Shape, note: (f: Feature) => void): void => {
 	const rule = defined(artifacts.laws.rules[0], "the containment held by its triggers")
 	for (const table of rule.tables) {
 		const rel = table.relation
-		const key = Arr.map(rel.primaryFields, (f) => f.name)
+		const key = Arr.map(rel.primary.fields, (f) => f.name)
 		const read =
 			table.touches.kind === "removed"
 				? []

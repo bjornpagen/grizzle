@@ -167,7 +167,7 @@ export type Proposal = "every" | "unstored"
  * one into any other relation, whose proposed row is its requested fact. */
 export const proposalOf = (relation: RelationInfo): Proposal =>
 	relation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated") ||
-	relation.keyNames[0].range !== undefined
+	relation.primary.kind === "range"
 		? "unstored"
 		: "every"
 
@@ -505,7 +505,7 @@ export const buildStatement = <B extends Built<WriteResult>, T extends Statement
 /** A relation's fields' handles key first: the primary key in its declared order, then the other fields in heading
  * order. */
 export const keyFirst = (relation: RelationInfo): NonEmptyReadonlyArray<LawField> => {
-	const key: NonEmptyReadonlyArray<LawField> = relation.primaryFields
+	const key: NonEmptyReadonlyArray<LawField> = relation.primary.fields
 	return [...key, ...relation.heading.filter((f) => !key.includes(f))]
 }
 
@@ -519,7 +519,7 @@ const isWritten = (field: LawField): boolean => field.writing.kind !== "generate
  * the primary key whole.
  */
 export const writtenFields = (relation: RelationInfo): NonEmptyReadonlyArray<LawField> => {
-	const key: NonEmptyReadonlyArray<LawField> = relation.primaryFields
+	const key: NonEmptyReadonlyArray<LawField> = relation.primary.fields
 	return [...key, ...relation.heading.filter((f) => !key.includes(f) && isWritten(f))]
 }
 

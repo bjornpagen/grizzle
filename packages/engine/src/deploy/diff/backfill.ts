@@ -509,7 +509,7 @@ const memberKey = (
 	member: RelationInfo,
 	added: ReadonlySet<string>
 ): NonEmptyReadonlyArray<string> => {
-	const own = mapNonEmpty(member.primaryFields, (f) => f.column)
+	const own = mapNonEmpty(member.primary.fields, (f) => f.column)
 	if (!own.some((c) => added.has(c))) {
 		return own
 	}
@@ -2392,7 +2392,7 @@ const primaryKeyOf = (installation: Installation, name: string): Key => {
 	return {
 		law: pk.law.id,
 		table: tableOf(installation, name),
-		columns: mapNonEmpty(relation.primaryFields, (f) => f.column)
+		columns: mapNonEmpty(relation.primary.fields, (f) => f.column)
 	}
 }
 

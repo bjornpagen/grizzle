@@ -96,8 +96,8 @@ import {
 	type FieldWriting,
 	type GenerationWriting,
 	headingColumns,
-	isRangeField,
-	type KeyNameOf,
+	keyShapeOf,
+	primaryShapeOf,
 	type LawField,
 	noDigests,
 	type RelationInfo,
@@ -137,7 +137,6 @@ import {
 	isOwnedLevelOf,
 	type Owned,
 	type OwnedEntry,
-	type OwnedKeyOf,
 	type OwnedRelation,
 	type OwnedRole,
 	type OwnedWorldEntry,
@@ -1708,32 +1707,23 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		)
 		const keyedFields = keyedBy(name, loc, declared)
 		/**
-		 * A declared key's handles and its range field. A key of two range fields ownership refused (Owned
-		 * `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the compile goes on to meet every
-		 * other unrepresentable key.
+		 * The declared keys' handles and shapes (ir/law.ts KeyShape), each named by its constraint. A key of two range
+		 * fields ownership refused (Owned `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the
+		 * compile goes on to meet every other unrepresentable key.
 		 */
-		const keyName = <Primary extends boolean, Named extends "primaryKey" | "key">(
-			k: OwnedKeyOf<Primary, Named>
-		): KeyNameOf<Primary, Named> => {
-			const fields = keyedFields(k.fields)
-			const [range] = fields.filter(isRangeField)
-			return { fields, range, primary: k.primary, named: k.named }
-		}
 		const heading = sortNonEmpty(declared, byFieldName)
 		const [primary, ...candidates] = r.keys
 		const keys = candidates.map((k) => k.fields)
-		const primaryFields = keyedFields(r.desc.primaryKey)
 		return {
 			kind: "relation",
 			name,
 			ident: r.ident,
 			fields: declared,
-			keyNames: [keyName(primary), ...candidates.map(keyName)],
 			heading,
 			primaryKey: r.desc.primaryKey,
 			keys,
-			primaryFields,
-			keyFields: candidates.map((k) => keyedFields(k.fields)),
+			primary: { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named },
+			candidates: candidates.map((k) => ({ ...keyShapeOf(keyedFields(k.fields)), named: k.named })),
 			mutable: r.mutable,
 			digests: textDigestsOf(declared),
 			inserts: r.inserts,
@@ -1955,12 +1945,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			kind: "closed",
 			name,
 			fields: declared,
-			keyNames: [],
 			heading,
 			primaryKey: mapNonEmpty(primaryFields, (f) => f.name),
 			keys: [],
-			primaryFields,
-			keyFields: [],
+			primary: primaryShapeOf(primaryFields),
+			candidates: [],
 			digests: noDigests,
 			level: r.level,
 			loc,
