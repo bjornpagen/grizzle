@@ -1,12 +1,11 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Order, Predicate, Record } from "effect"
+import { Array as Arr, Order } from "effect"
 import { printJson } from "#emit/printer.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { isRefusal, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
 import type { Api, Operation, SecurityScheme } from "#model/entities.ts"
-import { isArray, isObject } from "#model/json-tree.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -203,29 +202,54 @@ export const makeGenerationReport = (input: GenerationReportInput): GenerationRe
 	return added.length === 0 ? report : { ...report, authorSuppliedSchemes: added }
 }
 
-/**
- * A report's JSON with every document it names (each `document` member: an input, a command, a
- * non-standard element, a skipped operation, a diagnostic and its related origins) written as its
- * label against the entry (model/uri.ts documentLabel), so the file names no host path and two runs
- * over the same inputs from different directories write the same bytes.
- */
-const labelled = (value: Json, entry: string): Json =>
-	isArray(value)
-		? Arr.map(value, (item) => labelled(item, entry))
-		: isObject(value)
-			? Record.map(value, (member, key) =>
-					key === "document" && Predicate.isString(member)
-						? documentLabel(entry, member)
-						: labelled(member, entry)
-				)
-			: value
+/** A value naming a document, the document written as its label: what the report file holds in its place. */
+type Labelled<A extends Readonly<{ document: DocumentUri }>> = Omit<A, "document"> &
+	Readonly<{ document: string }>
+
+/** Writes a value's document as its label against the entry (model/uri.ts documentLabel). */
+const labelledBy =
+	(entry: DocumentUri) =>
+	<A extends Readonly<{ document: DocumentUri }>>(value: A): Labelled<A> => ({
+		...value,
+		document: documentLabel(entry, value.document)
+	})
+
+/** A diagnostic as the report file holds it: its document and each related origin's labelled. */
+const labelledDiagnostic =
+	(entry: DocumentUri) =>
+	(diagnostic: Diagnostic): Json => {
+		const label = labelledBy(entry)
+		const { related, ...rest } = label(diagnostic)
+
+		return related === undefined ? rest : { ...rest, related: Arr.map(related, label) }
+	}
 
 /**
- * Prints the report file, its documents labelled against the run's entry document (`labelled`), in
+ * The report as its file holds it: every document it names (an input, a command, a non-standard element, a skipped
+ * operation, a diagnostic and its related origins) written as its label against the entry, so the file names no host
+ * path and two runs over the same inputs from different directories write the same bytes. Each field that names a
+ * document is labelled by its type; no member is rewritten by its name.
+ */
+const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
+	const label = labelledBy(entry)
+
+	return {
+		...report,
+		commandNames: Arr.map(report.commandNames, label),
+		inputs: Arr.map(report.inputs, label),
+		nonStandard: Arr.map(report.nonStandard, label),
+		notices: Arr.map(report.notices, labelledDiagnostic(entry)),
+		refusals: Arr.map(report.refusals, labelledDiagnostic(entry)),
+		skipped: Arr.map(report.skipped, label)
+	}
+}
+
+/**
+ * Prints the report file, its documents labelled against the run's entry document (`reportFile`), in
  * the `docs/printer.md` JSON layout, with sorted keys and a final newline.
  */
 export const printGenerationReport = (report: GenerationReport, entry: DocumentUri): string =>
-	printJson(labelled(report, entry))
+	printJson(reportFile(report, entry))
 
 /**
  * Design 8.1: 0 when output was written, 1 on a document refusal, on any refusal under `--strict`,

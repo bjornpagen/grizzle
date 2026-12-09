@@ -33,36 +33,76 @@ export const retrievalBase = (retrieval: string): string =>
 	stripFragment(Option.getOrElse(resolveUri(retrieval, retrieval), () => retrieval))
 
 /**
- * The text that stands for a document URI that does not parse, so the raw text never reaches generated output.
+ * A document's resource as its label reads it, parsed once from its URI by scheme: a `file:` URL by its path's
+ * segments; `stdin:`, the standard input `generate -` reads; a URL of a real origin (`https:`, `http:`) by its origin
+ * and path's segments; any other URI (`urn:` and the like) by its scheme and opaque path; or a text no URL parser reads.
  */
-const unparsedDocumentLabel = "<unparsed-document>"
+type Resource =
+	| Readonly<{ kind: "file"; segments: Arr.NonEmptyReadonlyArray<string> }>
+	| Readonly<{ kind: "stdin" }>
+	| Readonly<{ kind: "remote"; origin: string; segments: readonly string[] }>
+	| Readonly<{ kind: "opaque"; text: string }>
+	| Readonly<{ kind: "unparsed" }>
+
+const resourceOf = (uri: string): Resource =>
+	Result.match(Url.fromString(uri), {
+		onFailure: (): Resource => ({ kind: "unparsed" }),
+		onSuccess: (url): Resource => {
+			const segments = Str.split("/")(url.pathname)
+
+			switch (url.protocol) {
+				case "file:":
+					return { kind: "file", segments }
+				case "stdin:":
+					return { kind: "stdin" }
+				default:
+					return url.origin === "null"
+						? { kind: "opaque", text: `${url.protocol}${url.pathname}` }
+						: { kind: "remote", origin: url.origin, segments }
+			}
+		}
+	})
+
+/** The path from the directory of `from`'s last segment to `to`, by `..` and segments. */
+const relativePath = (from: readonly string[], to: readonly string[]): string => {
+	const directory = Arr.dropRight(from, 1)
+	const common = Arr.takeWhile(
+		Arr.zip(directory, Arr.dropRight(to, 1)),
+		([left, right]) => left === right
+	).length
+
+	return Arr.join(
+		[...Arr.map(Arr.drop(directory, common), () => ".."), ...Arr.drop(to, common)],
+		"/"
+	)
+}
 
 /**
- * A document's label in generated output (C8), with no credentials, query or fragment: a document on the entry's
- * origin is labelled by its path relative to the entry's directory, so no host path is written and a generation reads
- * alike from any directory its inputs sit in; any other parsed document keeps its origin and path; one that does not
- * parse is unparsedDocumentLabel.
+ * A document's label in generated output (C8), with no credentials, query or fragment, and never a host path: a file
+ * is labelled by its path relative to a file entry's directory, else (the entry read from standard input or fetched)
+ * by its file name alone; a fetched document by its path relative to an entry of its own origin, else by its origin
+ * and path; standard input as `stdin:`; any other URI by its scheme and path; and a text no URL parser reads as
+ * `<unparsed-document>`, so the raw text never reaches generated output. A generation so reads alike from any
+ * directory its inputs sit in.
  */
-export const documentLabel = (entry: string, document: string): string =>
-	Result.match(Url.fromString(document), {
-		onFailure: () => unparsedDocumentLabel,
-		onSuccess: (target) =>
-			Result.match(Url.fromString(entry), {
-				onFailure: () => `${target.origin}${target.pathname}`,
-				onSuccess: (base) => {
-					if (base.origin !== target.origin || base.protocol !== target.protocol) {
-						return `${target.origin}${target.pathname}`
-					}
-					const from = Arr.dropRight(Str.split("/")(base.pathname), 1)
-					const to = Str.split("/")(target.pathname)
-					const common = Arr.takeWhile(
-						Arr.zip(from, Arr.dropRight(to, 1)),
-						([left, right]) => left === right
-					).length
-					return Arr.join(
-						[...Arr.map(Arr.drop(from, common), () => ".."), ...Arr.drop(to, common)],
-						"/"
-					)
-				}
-			})
-	})
+export const documentLabel = (entry: string, document: string): string => {
+	const base = resourceOf(entry)
+	const target = resourceOf(document)
+
+	switch (target.kind) {
+		case "file":
+			return base.kind === "file"
+				? relativePath(base.segments, target.segments)
+				: Arr.lastNonEmpty(target.segments)
+		case "remote":
+			return base.kind === "remote" && base.origin === target.origin
+				? relativePath(base.segments, target.segments)
+				: `${target.origin}${Arr.join(target.segments, "/")}`
+		case "stdin":
+			return "stdin:"
+		case "opaque":
+			return target.text
+		case "unparsed":
+			return "<unparsed-document>"
+	}
+}

@@ -6,24 +6,43 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, Order, Path, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Path, Stream, String as Str } from "effect"
 import { checkGeneration, generate } from "#generate.ts"
-import { isDocumentUri } from "#model/brands.ts"
+import { fixedDocumentUri, isDocumentUri } from "#model/brands.ts"
 import { writeFiles } from "#write/index.ts"
 import type { CheckDifference, WriteRefused } from "#write/index.ts"
 import { manifestFileName } from "#write/manifest.ts"
 
 /**
  * Where a caller keeps the spec, the author config and the output directory, each relative to one root: the config
- * beside the spec or in a directory of its own, the output beside them or nested deeper.
+ * beside the spec or in a directory of its own, the output beside them or nested deeper; and how the spec is read, from
+ * its file or from standard input (`generate -`, whose entry is `stdin:`), the config a file either way.
  */
-type Layout = Readonly<{ spec: string; config: string; out: string }>
+type Layout = Readonly<{ spec: string; config: string; out: string; read: "file" | "stdin" }>
 
 const LAYOUTS: Arr.NonEmptyReadonlyArray<Layout> = [
-	{ spec: "openapi.json", config: "author-config.json", out: "out" },
-	{ spec: "spec/openapi.json", config: "config/author-config.json", out: "generated/cli" },
-	{ spec: "api/v1/openapi.json", config: "author-config.json", out: "packages/cli" }
+	{ spec: "openapi.json", config: "author-config.json", out: "out", read: "file" },
+	{
+		spec: "spec/openapi.json",
+		config: "config/author-config.json",
+		out: "generated/cli",
+		read: "file"
+	},
+	{ spec: "api/v1/openapi.json", config: "author-config.json", out: "packages/cli", read: "file" },
+	{ spec: "openapi.json", config: "config/author-config.json", out: "out", read: "stdin" }
 ]
+
+/** The entry and source of a spec as a layout reads it: its file by its file URL, or standard input as `stdin:`. */
+const specInput = (layout: Layout, spec: string, text: string) =>
+	layout.read === "file"
+		? Effect.map(documentOf(spec), (document) => ({
+				document,
+				source: { _tag: "File" as const, path: spec }
+			}))
+		: Effect.succeed({
+				document: fixedDocumentUri("stdin:"),
+				source: { _tag: "Stream" as const, stream: Stream.make(new TextEncoder().encode(text)) }
+			})
 
 /** Every layout once. */
 export const layouts: FiniteSpace<Layout> = finite((source) => source.draw(element(LAYOUTS)))
@@ -60,9 +79,8 @@ const inputsUnder = (root: string, layout: Layout) =>
 		yield* fs.writeFileString(spec, texts.spec)
 		yield* fs.writeFileString(config, texts.config)
 		const input = {
-			document: yield* documentOf(spec),
+			...(yield* specInput(layout, spec, texts.spec)),
 			outDir: path.join(root, layout.out),
-			source: { _tag: "File" as const, path: spec },
 			strict: false
 		}
 		return { input, config: { document: yield* documentOf(config), path: config } }

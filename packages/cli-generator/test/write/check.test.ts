@@ -5,8 +5,9 @@
  * - relocatedAlike: the golden package's spec and author config, laid out under two roots at different absolute
  *   paths, each layout once, generate the same bytes in every file, generation-report.json and the manifest among
  *   them, and no file names either root: a report names each document by its label against the entry
- *   (model/uri.ts documentLabel), as the emitted code already did, where it wrote each document's file URL, so a
- *   generation read differently on every machine (metis deleted both reports for it).
+ *   (model/uri.ts documentLabel), an entry read from standard input among them, as the emitted code already did,
+ *   where it wrote each document's file URL, so a generation read differently on every machine (metis deleted both
+ *   reports for it).
  * - checkVerdicts: a fresh generation checks clean; one with a file edited or missing, the manifest among them, or
  *   with an extra file its manifest lists that the run no longer writes, checks with exactly that file named, in path
  *   order, and nothing is written by the check; a manifest that lists a path outside the output directory checks as
@@ -34,7 +35,7 @@ import {
  * bytes, and none of them names a root. One case per layout.
  */
 export const relocatedAlike = property.exhaust(layouts, {
-	box: "the golden package's spec and author config in three layouts, each generated under two roots",
+	box: "the golden package's spec and author config in four layouts, one reading the spec from standard input, each generated under two roots",
 	needs: { dir: Scratch.dir, digest: digestService },
 	situations: ["a layout generated under two roots"],
 	check:
@@ -72,15 +73,23 @@ export const relocatedAlike = property.exhaust(layouts, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/report/index.ts",
-			original: "? documentLabel(entry, member)",
-			replacement: "? member",
+			original: "document: documentLabel(entry, value.document)",
+			replacement: "document: value.document",
 			why: "The report names each document by its file URL again, so a generation under another directory writes another generation-report.json and manifest; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/model/uri.ts",
-			original: "if (base.origin !== target.origin || base.protocol !== target.protocol) {",
-			replacement: "if (true) {",
-			why: "Every document is labelled by its origin and full path, a host path for a file, so the report names the directory it ran in; the property fails."
+			original:
+				"\t\t\t\t? relativePath(base.segments, target.segments)\n\t\t\t\t: Arr.lastNonEmpty(target.segments)",
+			replacement:
+				'\t\t\t\t? relativePath(base.segments, target.segments)\n\t\t\t\t: Arr.join(target.segments, "/")',
+			why: "A file under an entry read from standard input is labelled by its whole path, a host path, so the report of `generate -` names the directory its config sits in; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/report/index.ts",
+			original: "inputs: Arr.map(report.inputs, label),",
+			replacement: "inputs: report.inputs,",
+			why: "The report names its inputs by their file URLs, so a generation under another directory writes another generation-report.json and manifest; the property fails."
 		}
 	]
 })
