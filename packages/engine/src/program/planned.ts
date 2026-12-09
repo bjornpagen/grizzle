@@ -594,6 +594,12 @@ export const plannedQueries = (
  * The entries of one call as it ran (`realization`), its `of` of a session, by its outcome (PlannedOutcomes): what
  * `plannedQueries` counts of the call, under the writes and the texts it made alone, so the count is exact where the
  * graph decides every branch the call met. `plannedQueries` is its greatest over every realization, the budget.
+ *
+ * Two data-path decisions the realization does not carry, each counted at its greatest: a refused call's, which ends at
+ * the RAISE that refuses it, whatever its statements would have reached past it, the refused path no hot path takes,
+ * its budget `plannedQueries`'s; and a body's test of a query's own answer, a row probe's `IF FOUND` past its violation
+ * query, which re-checks a candidate violation only where that query found one, the statement's own answer that a
+ * realization would only restate.
  */
 export const realizedQueries = (
 	graph: PlannedGraph,
