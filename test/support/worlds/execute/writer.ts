@@ -74,22 +74,40 @@ const toldOf = (fields: PgErrorFields): ReadonlyArray<string> => [
 	...Arr.map(fieldTexts(fields), (f) => f.text)
 ]
 
-/** The field of a relation an installed column holds, read back through InstalledNames. */
-const fieldOfColumn = (
-	reading: LawReading,
-	table: string,
-	column: string
-): Option.Option<readonly [string, string]> =>
-	Option.flatMap(
-		Arr.findFirst(Rec.toEntries(reading.names.tables), ([, t]) => t.name === table),
-		([relation]) =>
-			Option.flatMap(Rec.get(reading.names.columns, relation), (columns) =>
-				Option.map(
-					Arr.findFirst(Rec.toEntries(columns), ([, c]) => c === column),
-					([field]) => [relation, field] as const
-				)
-			)
+/**
+ * The field an installed column of a relation holds, in the schema's own words: a field's own column, or a law column
+ * holding a field's values under a side's selection (a `term` over a field, laws/model/plan.ts LawColumnPlan), which a
+ * foreign key over a selected side names in its DETAIL. A column holding no field's values (a drawn count or index, a
+ * predecessor, a selection's constant) is in no field's words, so a DETAIL naming it is a defect of the run.
+ */
+interface ColumnField {
+	readonly relation: string
+	readonly field: string
+}
+
+/** The field each installed column of the relation installed as `table` holds (ColumnField), by its identifier. */
+const columnsOf = (reading: LawReading, table: string): ReadonlyMap<string, ColumnField> => {
+	const relation = Arr.findFirst(Rec.toEntries(reading.names.tables), ([, t]) => t.name === table)
+	if (Option.isNone(relation)) {
+		return new Map()
+	}
+	const [name] = relation.value
+	const fields = Arr.map(
+		Rec.toEntries(reading.names.columns[name] ?? {}),
+		([field, column]): readonly [string, ColumnField] => [column, { relation: name, field }]
 	)
+	const lawColumns = Arr.flatMap(
+		reading.installation.laws.natives,
+		(n): ReadonlyArray<readonly [string, ColumnField]> =>
+			n.namespace === "column" &&
+			n.object.relation.name === name &&
+			n.plan.kind === "term" &&
+			n.plan.term.kind === "field"
+				? [[n.object.column, { relation: name, field: n.plan.term.field }]]
+				: []
+	)
+	return new Map([...fields, ...lawColumns])
+}
 
 const domainOf = (base: BaseSpec, relation: string, field: string): Option.Option<FieldDomain> =>
 	Option.fromUndefinedOr(fieldDomain(base, { kind: "ordinary", name: relation }, field))
@@ -165,7 +183,7 @@ const detailTable = (
  * its columns are of (detailTable), or withheld when it sent none (it omits key detail from a role that cannot read
  * the row). A DETAIL that does not read back strictly is a defect of the run.
  */
-const nativeWitness = (reading: LawReading, fields: PgErrorFields): Effect.Effect<Witness> =>
+export const nativeWitness = (reading: LawReading, fields: PgErrorFields): Effect.Effect<Witness> =>
 	Option.match(fields.detail, {
 		onNone: () => Effect.succeed({ kind: "withheld" }),
 		onSome: (detail) =>
@@ -182,16 +200,17 @@ const nativeWitness = (reading: LawReading, fields: PgErrorFields): Effect.Effec
 				if (columns.length !== values.length) {
 					return yield* Effect.die(new Error(`a DETAIL whose keys do not read back: ${detail}`))
 				}
+				const held = columnsOf(reading, table)
 				const entries = yield* Effect.forEach(columns, (column, i) =>
 					Effect.gen(function* () {
-						const named = fieldOfColumn(reading, table, column)
+						const holds = held.get(column)
 						const text = values[i]
-						if (Option.isNone(named) || text === undefined) {
+						if (holds === undefined || text === undefined) {
 							return yield* Effect.die(
 								new Error(`a DETAIL naming ${table}.${column}, which no field holds`)
 							)
 						}
-						const [relation, field] = named.value
+						const { relation, field } = holds
 						const domain = domainOf(reading.base, relation, field)
 						if (Option.isNone(domain)) {
 							return yield* Effect.die(new Error(`no domain for ${relation}.${field}`))
