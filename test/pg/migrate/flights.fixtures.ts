@@ -65,9 +65,9 @@ const driftPhases = [
 const driftSteps = driftPhases.length
 
 /** The steps an apply ran, as its report says: the survey step, its ledger's rows where the ledger stood before it,
- * each applied folder's files (a transactional file one flight; a no-transaction file one for its folder row, recorded
- * unfinished under the ledger's lock before its first statement so that no Db runs while its statements run alone, one
- * per statement and one for its rows) or its row alone, the schema's drift check, the record of its proofs once a
+ * each applied folder's files (a transactional file one flight; a no-transaction file one per statement and one for its
+ * rows, and before them one for its folder row, recorded unfinished under the ledger's lock so that no Db runs while its
+ * statements run alone, where the ledger does not hold the folder yet: the first file of a folder the apply starts) or its row alone, the schema's drift check, the record of its proofs once a
  * folder applied changed what they prove, and the release of its apply lock. */
 const stepsOf = (
 	target: MigrationTarget,
@@ -85,7 +85,7 @@ const stepsOf = (
 		if (folder.files.length === 0) {
 			steps += 1
 		}
-		for (const name of applied.files) {
+		for (const [at, name] of applied.files.entries()) {
 			const file = defined(
 				Option.getOrUndefined(Arr.findFirst(folder.files, (f) => f.name === name)),
 				`the applied file ${name}`
@@ -93,7 +93,9 @@ const stepsOf = (
 			if (file.noTransaction) {
 				c.note("a no-transaction file")
 			}
-			steps += file.noTransaction ? 1 + file.statements.length + 1 : 1
+			/** The ledger holds the folder's row once a file of it committed, in this apply or in one before it. */
+			const open = applied.resumed || at > 0
+			steps += file.noTransaction ? (open ? 0 : 1) + file.statements.length + 1 : 1
 		}
 	}
 	if (report.applied.length === 0) {

@@ -187,11 +187,11 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  * Then every planned file runs, folder by folder:
  *
  * - a transactional file: one flight, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
- *   ledger's ACCESS EXCLUSIVE lock, each statement in order, then the folder's row if absent and the file's row, then
- *   COMMIT; any failure rolls the whole file back, its row with it. The first file a resume under a redraft runs re-records its folder first among its
+ *   ledger's ACCESS EXCLUSIVE lock, each statement in order, then the folder's row where the ledger does not hold it yet
+ *   (FolderLedger) and the file's row, then COMMIT; any failure rolls the whole file back, its row with it. The first file a resume under a redraft runs re-records its folder first among its
  *   rows (ledger/ledger.ts redraftFolder), so the ledger takes the redraft exactly when that file commits;
- * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row if absent, under the ledger's lock, in
- *   a transaction of its own; then each statement alone, in autocommit, in a step of its own; then the rows, a
+ * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row, where the ledger does not hold it
+ *   yet, under the ledger's lock, in a transaction of its own; then each statement alone, in autocommit, in a step of its own; then the rows, a
  *   redraft's re-record among them, under the lock, in a transaction of their own. Each statement is a step because
  *   whether it runs depends on the answer of the one before it: a failure stops at the failing statement, so a failed
  *   CREATE INDEX CONCURRENTLY never lets a later statement run, and a rerun runs the file again from its first
@@ -917,7 +917,7 @@ const runFile = (
 	statements: LedgerStatements,
 	folder: ParsedFolder,
 	file: ParsedFile,
-	ledger: LedgerTable,
+	ledger: FolderLedger,
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
 	redraft: ReadonlyArray<FileStatement>
 ): Effect.Effect<void, MigrateError> => {
@@ -929,7 +929,6 @@ const runFile = (
 	 */
 	const levels = folder.meta.laws.schemas
 	const advise = (advice: string) => oneShotStatement(statements.advise.text, adviceParams(advice))
-	const fence = fenceOf(statements, ledger)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
 		stopped(
 			new StatementFailed({
@@ -961,9 +960,12 @@ const runFile = (
 		failure._tag === "CommitRefused"
 			? lawsFailed(failure.failure)
 			: stopped(new FileCommitLost({ schema, at }))
-	const record = [
+	/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet. */
+	const record = (held: FolderLedger): ReadonlyArray<FileStatement> => [
 		...redraft,
-		recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder))),
+		...(held === "open"
+			? []
+			: [recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder)))]),
 		recordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),
 		recordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal)))
 	]
@@ -991,10 +993,14 @@ const runFile = (
 	 * with each guard created again (`lawsChecked`), then its rows. A refusal is read off the stage of the statement that refused it (`refusedAt`), as the migration states
 	 * the server's refusal (refusalOf).
 	 */
-	const transaction = (count: number, bracket: ReturnType<typeof dataStepBracket>) => {
+	const transaction = (
+		count: number,
+		bracket: ReturnType<typeof dataStepBracket>,
+		held: FolderLedger
+	) => {
 		const staged: ReadonlyArray<FileStatement> = [
 			{ stage: adviceStage, statement: advise(file.advice.advice) },
-			...fence,
+			...fenceOf(statements, held),
 			...Arr.map(bracket.before, (sql) => ({
 				stage: unguardStage,
 				statement: oneShotStatement(sql, [])
@@ -1014,7 +1020,7 @@ const runFile = (
 				stage: lawsChecked,
 				statement: oneShotStatement(sql, [])
 			})),
-			...record
+			...record(held)
 		]
 		return Effect.catch(session.transaction(staged), (failure: BatchFailure | InputTooLarge) => {
 			switch (failure._tag) {
@@ -1044,7 +1050,7 @@ const runFile = (
 			folder.meta.kind === "custom"
 				? guardBracket(session, levels, at, schema)
 				: Effect.succeed(unbracketed),
-			(bracket) => transaction(file.statements.length, bracket)
+			(bracket) => transaction(file.statements.length, bracket, ledger)
 		)
 	}
 	return Effect.flatMap(
@@ -1074,8 +1080,16 @@ const runFile = (
 						)
 					: statementFailed(index)(failure)
 			}
+			/**
+			 * The folder's row alone, under the ledger's lock, before the first statement runs alone, where the ledger
+			 * does not hold it yet (FolderLedger); the file's rows after its statements find it held.
+			 */
+			const folderRow =
+				ledger === "open"
+					? Effect.void
+					: recordFolderRow(session, schema, statements, folder, ledger)
 			return Effect.andThen(
-				recordFolderRow(session, schema, statements, folder, ledger),
+				folderRow,
 				Effect.andThen(
 					Effect.forEach(
 						file.statements,
@@ -1087,7 +1101,7 @@ const runFile = (
 							),
 						{ discard: true }
 					),
-					transaction(0, unbracketed)
+					transaction(0, unbracketed, "open")
 				)
 			)
 		}
@@ -1182,6 +1196,15 @@ const guardBracket = (
 type LedgerTable = LedgerRead["kind"]
 
 /**
+ * Where the schema's ledger stands before a transaction of the apply, as to the folder that transaction runs a file
+ * of: `absent` before the schema's first file committed; `installed`, the folder's row not in it yet; `open`, the
+ * folder's row in it, written by a transaction of this apply, or, for a folder resumed or redrafted, by an apply before
+ * it. A transaction at `open` writes no folder row, and a no-transaction file there records none alone before its
+ * statements: the ledger holds the folder unfinished already.
+ */
+type FolderLedger = LedgerTable | "open"
+
+/**
  * The lock every transaction of the apply that writes the ledger takes first, before any statement of its file: the
  * ledger's ACCESS EXCLUSIVE, which waits for the Db transactions holding its fence and refuses every new one at once
  * (physical/ddl/ledger.ts snapshotGuardDdl). None before the ledger exists: the schema's first file creates it, and no
@@ -1189,12 +1212,13 @@ type LedgerTable = LedgerRead["kind"]
  */
 const fenceOf = (
 	statements: LedgerStatements,
-	ledger: LedgerTable
+	ledger: FolderLedger
 ): ReadonlyArray<FileStatement> => {
 	switch (ledger) {
 		case "absent":
 			return []
 		case "installed":
+		case "open":
 			return [{ stage: lockStage, statement: oneShotStatement(statements.exclusive.text, []) }]
 	}
 }
@@ -1270,6 +1294,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 			yield* recordFolderRow(session, plan.schema, statements, r.folder, ledger)
 			ledger = "installed"
 		}
+		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
+		let held: FolderLedger = r.kind === "start" ? ledger : "open"
 		const broken = brokenLaws(r.folder.meta.laws)
 		/** A redraft's re-record, which the transaction of the first file it runs carries, and no other. */
 		let redraft: ReadonlyArray<FileStatement> =
@@ -1282,7 +1308,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 					]
 				: []
 		for (const f of runFiles(r)) {
-			yield* runFile(session, plan.schema, statements, r.folder, f, ledger, broken, redraft)
+			yield* runFile(session, plan.schema, statements, r.folder, f, held, broken, redraft)
+			held = "open"
 			ledger = "installed"
 			redraft = []
 		}
