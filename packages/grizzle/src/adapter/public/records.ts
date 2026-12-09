@@ -9,13 +9,7 @@ import type {
 	OwnerFacts,
 	RecordsInsert
 } from "#compiler/plan/common.ts"
-import {
-	defect,
-	parseDeclaredName,
-	Roster,
-	recordsFacts,
-	rowTextOf
-} from "#compiler/plan/runtime.ts"
+import { defect, type HeldName, Roster, recordsFacts, rowTextOf } from "#compiler/plan/runtime.ts"
 
 /**
  * Public barrel: a served login's records, read off its served file alone (served/forms.ts ServedFile records), so a
@@ -50,21 +44,15 @@ export const recordedOf = <L, R extends AnyRecords>(
 	if (entry === undefined) {
 		throw new RecordsUnserved({ login: served.name, stem })
 	}
-	const rosters = new Map<string, Roster>()
-	const rosterOf = (name: string): Roster => {
-		const known = rosters.get(name)
-		if (known !== undefined) {
-			return known
-		}
-		const handles = entry.rosters.get(name)
-		const declared = parseDeclaredName(name)
-		if (handles === undefined || !declared.ok) {
-			defect(`a column's roster ${name} is one its records' served form carries`)
-		}
-		const roster = Roster.of(declared.value, handles.order, handles.handles)
-		rosters.set(name, roster)
-		return roster
-	}
+	const rosters = new Map<HeldName, Roster>()
+	const rosterOf = (name: HeldName): Roster =>
+		rosters.getOrInsertComputed(name, () => {
+			const handles = entry.rosters.get(name)
+			if (handles === undefined) {
+				defect(`a column's roster ${name} is one its records' served form carries`)
+			}
+			return Roster.of(name, handles.order, handles.handles)
+		})
 	const text = rowTextOf(entry.form, rosterOf)
 	return {
 		text: (row) => toResult(text(row)),

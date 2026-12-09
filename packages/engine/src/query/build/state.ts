@@ -373,7 +373,10 @@ const relationCarriers = (value: unknown, label: string): Carriers => {
 			return descriptorCarriers(named.descriptors, label)
 		case "closed":
 			return Object.freeze({
-				id: Object.freeze({ column: codeColumn(named.name, named.roster.handles), sql: "code" })
+				id: Object.freeze({
+					column: codeColumn(named.roster.closed, named.roster.handles),
+					sql: "code"
+				})
 			})
 	}
 }
@@ -415,11 +418,11 @@ const derivedCarriers = (value: Readonly<Record<string, unknown>>): Carriers => 
 export const relationHeading = (value: unknown, env: ScalarEnv, label: string): Heading => {
 	const named = namedRelation(value, label)
 	if (named.kind === "closed") {
-		const handles = named.roster
+		const roster = named.roster
 		const rosterEnv: ScalarEnv = {
 			...env,
 			roster: (name) =>
-				name === named.name ? Roster.of(name, handles.order, handles.handles) : env.roster(name)
+				name === roster.closed ? Roster.of(name, roster.order, roster.handles) : env.roster(name)
 		}
 		return fieldsHeading(named.fields, named.descriptors, rosterEnv)
 	}

@@ -1,6 +1,7 @@
 import { Defect, defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { builtMark, type Phantom } from "#compiler/core/phantom.ts"
 import type { Cell, OutputText } from "#compiler/core/wire.ts"
 
@@ -51,7 +52,7 @@ interface ConvertColumn<out A> extends Phantom<{ readonly host: A }> {
  */
 interface CodeColumn<out A> {
 	readonly kind: "code"
-	readonly roster: string
+	readonly roster: HeldName
 	readonly handles: ReadonlyArray<A>
 }
 
@@ -62,7 +63,7 @@ interface CodeColumn<out A> {
  */
 interface BitsColumn<out A> extends Phantom<{ readonly host: A }> {
 	readonly kind: "bits"
-	readonly roster: string
+	readonly roster: HeldName
 }
 
 /**
@@ -115,7 +116,7 @@ export interface VariantArmColumn {
  */
 interface VariantColumn<out A> extends Phantom<{ readonly host: A }> {
 	readonly kind: "variant"
-	readonly roster: string
+	readonly roster: HeldName
 	readonly arms: ReadonlyArray<VariantArmColumn>
 }
 
@@ -142,7 +143,7 @@ export const convertColumn = <A>(conversion: CellConversion): Column<A> =>
 	Object.freeze({ ...builtMark, kind: "convert", conversion })
 
 /** A closed id's column over roster `roster`, which may deliver `handles`. */
-export const codeColumn = <A>(roster: string, handles: ReadonlyArray<A>): Column<A> =>
+export const codeColumn = <A>(roster: HeldName, handles: ReadonlyArray<A>): Column<A> =>
 	Object.freeze({ kind: "code", roster, handles })
 
 /**
@@ -150,11 +151,11 @@ export const codeColumn = <A>(roster: string, handles: ReadonlyArray<A>): Column
  * the handles H its builder's type names (scalar/closed-id.ts closedIdField, schema/variant.ts variantField): the one
  * claim of a closed id's handles, unchecked, which the admission that read them backs.
  */
-export const heldCodeColumn = <H>(roster: string, handles: ReadonlyArray<string>): Column<H> =>
+export const heldCodeColumn = <H>(roster: HeldName, handles: ReadonlyArray<string>): Column<H> =>
 	codeColumn(roster, nominal<ReadonlyArray<unknown>, ReadonlyArray<H>>()(handles))
 
 /** A set's column over roster `roster`, whose values are A. */
-export const bitsColumn = <A>(roster: string): Column<A> =>
+export const bitsColumn = <A>(roster: HeldName): Column<A> =>
 	Object.freeze({ ...builtMark, kind: "bits", roster })
 
 /** The bytes descriptor's column (scalar/bytes.ts), whose cell is its assembled value. */
@@ -165,7 +166,7 @@ export const bytesColumn: Column<Uint8Array<ArrayBuffer>> = Object.freeze({
 
 /** A variant's column over its tag's roster `roster` and its arms' columns, whose values are A. */
 export const variantColumn = <A>(
-	roster: string,
+	roster: HeldName,
 	arms: ReadonlyArray<VariantArmColumn>
 ): Column<A> => Object.freeze({ ...builtMark, kind: "variant", roster, arms: Object.freeze(arms) })
 
@@ -385,8 +386,8 @@ export interface AttachmentLayout {
  */
 export type ColumnForm =
 	| { readonly kind: "convert"; readonly conversion: CellConversion }
-	| { readonly kind: "code"; readonly roster: string }
-	| { readonly kind: "bits"; readonly roster: string }
+	| { readonly kind: "code"; readonly roster: HeldName }
+	| { readonly kind: "bits"; readonly roster: HeldName }
 	| { readonly kind: "text" }
 	| {
 			readonly kind: "constant"
@@ -396,7 +397,7 @@ export type ColumnForm =
 	| { readonly kind: "bytes" }
 	| {
 			readonly kind: "variant"
-			readonly roster: string
+			readonly roster: HeldName
 			readonly arms: ReadonlyArray<{
 				readonly handle: string
 				readonly fields: ReadonlyArray<readonly [string, ColumnForm]>
@@ -515,6 +516,64 @@ export const formFields = (
 		case "refused":
 			return []
 	}
+}
+
+/** Each roster `column` reads into `out`: a closed id's and a set's, and a variant's tag's and its arms' columns'. */
+const columnRosters = (column: ColumnForm, out: Set<HeldName>): void => {
+	switch (column.kind) {
+		case "code":
+		case "bits":
+			out.add(column.roster)
+			return
+		case "variant":
+			out.add(column.roster)
+			for (const arm of column.arms) {
+				for (const [, field] of arm.fields) {
+					columnRosters(field, out)
+				}
+			}
+			return
+		case "convert":
+		case "text":
+		case "constant":
+		case "bytes":
+			return
+	}
+}
+
+/** Each roster `form` reads into `out`, at any depth of its attachments (formRosters). */
+const formRostersInto = (form: DecoderForm, out: Set<HeldName>): void => {
+	switch (form.kind) {
+		case "record":
+			for (const [, field] of form.fields) {
+				switch (field.kind) {
+					case "column":
+						columnRosters(field.column, out)
+						break
+					case "attachment":
+						formRostersInto(field.child, out)
+						break
+				}
+			}
+			return
+		case "merge":
+		case "oneOf":
+			formRostersInto(form.first, out)
+			formRostersInto(form.second, out)
+			return
+		case "refused":
+			return
+	}
+}
+
+/**
+ * Every roster a decoder form's columns read, by its declared name, at any depth of its attachments and of its
+ * variants' arms: a closed id's and a set's, whose cells are codes read by the roster's names, and a variant's tag's.
+ */
+export const formRosters = (form: DecoderForm): ReadonlySet<HeldName> => {
+	const out = new Set<HeldName>()
+	formRostersInto(form, out)
+	return out
 }
 
 /** The key sets of the records a decoder form may decode, one per heading it delivers (formFields). */

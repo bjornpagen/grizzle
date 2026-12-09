@@ -115,7 +115,7 @@ export type ServedFile = {
  */
 export interface ServedRecords {
 	readonly form: DecoderForm
-	readonly rosters: ReadonlyMap<string, RosterHandles>
+	readonly rosters: ReadonlyMap<HeldName, RosterHandles>
 	readonly layout: RecordsLayout
 }
 

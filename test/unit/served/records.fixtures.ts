@@ -12,6 +12,7 @@ import { Array as Arr, Option } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import { type Recorded, recordedOf } from "#adapter/public/records.ts"
 import { type DecoderForm, type FieldForm, formFields } from "#compiler/core/decoder.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
 import { rowTextOver } from "#compiler/program/text.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -108,7 +109,7 @@ const leastOf: ReadonlyMap<string, unknown> = new Map<string, unknown>([
 /** A value of a column of `form`'s first heading: the least of its carrier, the first handle of its roster. */
 const columnValue = (
 	field: Extract<FieldForm, { readonly kind: "column" }>,
-	handles: (roster: string) => ReadonlyArray<string>
+	handles: (roster: HeldName) => ReadonlyArray<string>
 ): unknown => {
 	const column = field.column
 	switch (column.kind) {
@@ -135,7 +136,10 @@ const columnValue = (
 }
 
 /** A row of `form`'s first heading: each column its least value, each attachment one child. */
-const rowOf = (form: DecoderForm, handles: (roster: string) => ReadonlyArray<string>): unknown => {
+const rowOf = (
+	form: DecoderForm,
+	handles: (roster: HeldName) => ReadonlyArray<string>
+): unknown => {
 	const [heading] = formFields(form)
 	return frozenRecordOf(
 		Arr.map(defined(heading, "a heading the query delivers"), ([key, field]) => {
@@ -161,7 +165,7 @@ export const recordsCase = (shape: RecordsShape) => {
 	const file: ServedFile = keeping.file
 	const kept = file.records.get("Kept")
 	const recorded: Recorded<typeof built.level, AnyRecords> = recordedOf(keeping, "Kept")
-	const handles = (roster: string): ReadonlyArray<string> =>
+	const handles = (roster: HeldName): ReadonlyArray<string> =>
 		defined(kept?.rosters.get(roster), `the served roster ${roster}`).handles
 	const row = rowOf(built.kept.rows.form, handles)
 	const run = toId("00000000-0000-4000-8000-0000000000aa")

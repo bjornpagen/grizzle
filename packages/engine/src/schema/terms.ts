@@ -18,7 +18,7 @@ import {
 	type SourceDesc
 } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
-import { Roster, type RosterHandles } from "#compiler/ir/scalar.ts"
+import { baseOf, Roster, type RosterHandles } from "#compiler/ir/scalar.ts"
 import { booleanLiteralRefusal } from "#compiler/scalar/compute/builders.ts"
 import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import {
@@ -90,11 +90,15 @@ const typingOf = (
 		{ kind: "builder", roster: (name) => Roster.of(name, roster.order, roster.handles) },
 		SourceLoc("check field", [])
 	)
-	return scalar.ok
+	if (!scalar.ok) {
+		return { kind: "untyped" }
+	}
+	const id = baseOf(scalar.value)
+	return id.carrier === "code"
 		? {
 				kind: "typed",
 				scalar: scalar.value,
-				carrier: { column: codeColumn(desc.roster, roster.handles), sql: "code" }
+				carrier: { column: codeColumn(id.roster.closed, roster.handles), sql: "code" }
 			}
 		: { kind: "untyped" }
 }

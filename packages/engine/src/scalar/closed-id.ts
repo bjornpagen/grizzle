@@ -4,6 +4,7 @@ import { orThrow } from "#compiler/core/canonical.ts"
 import { heldCodeColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
+import { type HeldName, parseDerivedName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { isList } from "#compiler/core/record.ts"
 import { isValidText } from "#compiler/core/text.ts"
@@ -24,8 +25,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * The name, order and handles of a roster as the caller's value holds them, the handles in its order (ir/scalar.ts
  * handlesInOrder), none for an empty roster.
  */
-interface ClosedRoster extends RosterHandles {
-	readonly closed: string
+export interface ClosedRoster extends RosterHandles {
+	readonly closed: HeldName
 }
 
 /**
@@ -51,9 +52,14 @@ const readRoster = (closed: unknown, label: string): Result.Result<ClosedRoster,
 			)
 		)
 	}
-	if (typeof name !== "string" || name.length === 0 || !isValidText(name)) {
+	const closedName =
+		typeof name === "string" && isValidText(name) ? parseDerivedName(name) : undefined
+	if (closedName === undefined || !closedName.ok) {
 		return Result.err(
-			malformedDescription(captureLoc(label, []), "a closed relation with a nonempty name")
+			malformedDescription(
+				captureLoc(label, []),
+				"a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
+			)
 		)
 	}
 	if (!isList(handles)) {
@@ -93,7 +99,7 @@ const readRoster = (closed: unknown, label: string): Result.Result<ClosedRoster,
 	const admitted: ReadonlyArray<string> = [...seen]
 	return Result.ok(
 		Object.freeze({
-			closed: name,
+			closed: closedName.value,
 			order: stated,
 			handles: Object.freeze(handlesInOrder(stated, admitted))
 		})
@@ -230,8 +236,8 @@ export const lookAlikeRoster = (closed: unknown, label: string): RosterParts => 
  * admission read, and the roster it typed once, under the declared name its build admitted (schema/relation.ts
  * admitRoster), which its environment resolves.
  */
-export const builtRoster = (closed: string, roster: RosterHandles, typed: Roster): RosterParts => ({
-	roster: { closed, order: roster.order, handles: roster.handles },
+export const builtRoster = (roster: RosterHandles, typed: Roster): RosterParts => ({
+	roster: { closed: typed.closed, order: roster.order, handles: roster.handles },
 	env: { kind: "builder", roster: (name) => (typed.closed === name ? typed : undefined) }
 })
 

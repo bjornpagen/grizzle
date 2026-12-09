@@ -55,6 +55,7 @@ import { firstRepeatAt } from "#compiler/ir/shape.ts"
 import {
 	builtRoster,
 	type ClosedIdParts,
+	type ClosedRoster,
 	closedIdField,
 	closedIdParts,
 	lookAlikeRoster,
@@ -979,10 +980,13 @@ export const namedClosedBuilder = <
 	const { desc, declared } = admitRoster(name, handles, order, naming, extra)
 	const roster = frozenTuple<Handles>(handles)
 	const id: ClosedId<Handles[number], Name, Order> = Object.freeze({
-		id: Object.freeze({ column: codeColumn<Handles[number]>(name, handles), sql: carrierSql.code })
+		id: Object.freeze({
+			column: codeColumn<Handles[number]>(declared, handles),
+			sql: carrierSql.code
+		})
 	})
 	const typed = IrRoster.of(declared, order, desc.handles)
-	const parts = closedIdParts(builtRoster(desc.name, { order, handles: desc.handles }, typed), [])
+	const parts = closedIdParts(builtRoster({ order, handles: desc.handles }, typed), [])
 	const value: Roster<Name, readonly [...Handles], Order> = ownValue({
 		kind: "closed",
 		value: {
@@ -1011,11 +1015,7 @@ export const closedRosterOf = (value: unknown, label: string): RosterParts => {
 	const built = ownedEntry(value, "closed")
 	return built === undefined
 		? lookAlikeRoster(value, label)
-		: builtRoster(
-				built.desc.name,
-				{ order: built.desc.order, handles: built.desc.handles },
-				built.content
-			)
+		: builtRoster({ order: built.desc.order, handles: built.desc.handles }, built.content)
 }
 
 /**
@@ -1188,9 +1188,10 @@ const closedReadTyping = (
 		return defect("an admitted closed relation's key fields are closed ids (closedRelationOver)")
 	}
 	const roster = lastDesc.roster
+	const held = defined(rosterOf(lastType), "an admitted closed relation's last key field's roster")
 	const env: ScalarEnv = {
 		kind: "builder",
-		roster: (n) => (n === roster ? rosterOf(lastType) : undefined)
+		roster: (n) => (n === roster ? held : undefined)
 	}
 	const set = orThrow(scalarTypeOf({ kind: "bit", roster }, env, SourceLoc(label, [])))
 	return {
@@ -1198,7 +1199,10 @@ const closedReadTyping = (
 		key: mapNonEmpty(desc.key, (field) => ({ field, type: typeOf(field).scalar })),
 		types,
 		payload,
-		row: { type: set, carrier: { column: bitsColumn(roster), sql: carrierSql.bits } }
+		row: {
+			type: set,
+			carrier: { column: bitsColumn(held.closed), sql: carrierSql.bits }
+		}
 	}
 }
 
@@ -1535,7 +1539,8 @@ export type NamedRelation =
 			readonly name: string
 			readonly fields: Readonly<Record<string, FieldDesc>>
 			readonly primaryKey: NonEmptyReadonlyArray<string>
-			readonly roster: RosterHandles
+			/** Its roster as its admission read it, under its declared name (scalar/closed-id.ts ClosedRoster). */
+			readonly roster: ClosedRoster
 			readonly descriptors: Readonly<Record<string, unknown>>
 	  }
 	| {
@@ -1642,7 +1647,7 @@ export const namedRelation = (value: unknown, label: string): NamedRelation => {
 				kind: "closed",
 				fields: { id: { kind: "closedId", roster: desc.name, only: undefined } },
 				primaryKey: ["id"],
-				roster: { order: desc.order, handles: desc.handles },
+				roster: closedRosterOf(value, label).roster,
 				descriptors: { id: admittedClosedId(value) }
 			}
 		case "closedRelation":

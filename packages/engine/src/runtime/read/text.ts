@@ -14,6 +14,7 @@ import {
 	type FieldForm
 } from "#compiler/core/decoder.ts"
 import type { CodecFault } from "#compiler/core/errors.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import type { Roster } from "#compiler/ir/scalar.ts"
 import { conversionSpec } from "#compiler/scalar/values/convert.ts"
@@ -51,7 +52,7 @@ const listText =
  * a list. Each is the column's type's one text of the value, so two values have one text exactly where the type's
  * equality holds them equal.
  */
-const columnText = (column: ColumnForm, rosterOf: (name: string) => Roster): ValueText => {
+const columnText = (column: ColumnForm, rosterOf: (name: HeldName) => Roster): ValueText => {
 	switch (column.kind) {
 		case "convert":
 		case "constant": {
@@ -110,7 +111,7 @@ const columnText = (column: ColumnForm, rosterOf: (name: string) => Roster): Val
  * A field's value's text: a column's (columnText); an attachment's children's texts as a list, an array's in their
  * order, the one child's alone.
  */
-const fieldText = (field: FieldForm, rosterOf: (name: string) => Roster): ValueText => {
+const fieldText = (field: FieldForm, rosterOf: (name: HeldName) => Roster): ValueText => {
 	switch (field.kind) {
 		case "column":
 			return columnText(field.column, rosterOf)
@@ -139,7 +140,7 @@ const fieldText = (field: FieldForm, rosterOf: (name: string) => Roster): ValueT
  * and a served records' (packages/grizzle adapter/public/records.ts recordedOf, over the form and the declared rosters
  * its served file carries) alike.
  */
-export const rowTextOf = (form: DecoderForm, rosterOf: (name: string) => Roster): ValueText => {
+export const rowTextOf = (form: DecoderForm, rosterOf: (name: HeldName) => Roster): ValueText => {
 	const headings = formFields(form).map((fields, place) => ({
 		place,
 		keys: fields

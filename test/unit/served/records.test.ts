@@ -64,8 +64,9 @@ export const aServedLoginsRecordsReadEveryRowAsTheirQueryAndValueDo = property.e
 			},
 			{
 				file: "packages/engine/src/program/records.ts",
-				original: "[...names].toSorted(compareStrings).map((name) => {",
-				replacement: "[...names].toSorted(compareStrings).slice(0, 0).map((name) => {",
+				original: "[...formRosters(recorded.form)].toSorted(compareStrings).map((name) => {",
+				replacement:
+					"[...formRosters(recorded.form)].toSorted(compareStrings).slice(0, 0).map((name) => {",
 				why: "A served records carries none of the rosters its code columns name: a book's kind, read against its roster, finds none."
 			},
 			{

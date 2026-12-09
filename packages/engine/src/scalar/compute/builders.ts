@@ -14,6 +14,7 @@ import {
 	unsupported
 } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList } from "#compiler/core/record.ts"
@@ -687,7 +688,7 @@ const setOperation =
 
 /** A checked scalar expression whose value is a set over a roster, with the roster's declared name. */
 interface SetChecked extends Checked {
-	readonly roster: string
+	readonly roster: HeldName
 }
 
 /**

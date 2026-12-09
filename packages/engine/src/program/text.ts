@@ -10,7 +10,7 @@ import type { Result as Public } from "effect"
 import { hostText } from "#compiler/codec/scalar.ts"
 import { formFields } from "#compiler/core/decoder.ts"
 import { type CodecFault, type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { parseDerivedName } from "#compiler/core/identity.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
 import type { Roster } from "#compiler/ir/scalar.ts"
@@ -55,6 +55,13 @@ export const codecTextOver = <V>(
 	return (value) => answer(text(value))
 }
 
+/** The refusal of a value whose rows no builder can decode (rowTextOver). */
+const undecodable = (): CompileError =>
+	malformedDescription(
+		SourceLoc("rowText", []),
+		"a query whose rows the builder can decode: one built with query(S) over sources whose fields it types"
+	)
+
 /**
  * rowText(query), the shell's, over `answer`, its spelling of a caller's Result: the one text of each row the query delivers, its query's decoder form read once, as a Result whose error is the
  * CompileError of a query no builder can decode (one rebuilt from its Description). The text is the row's heading's
@@ -70,29 +77,22 @@ export const rowTextOver = <Q extends Decoders<unknown, unknown>>(
 	answer: PublicResult
 ): Result.Result<(row: HeadOf<Q>) => Public.Result<string, CodecFault>, CompileError> => {
 	const state = queryState(query)
+	if (state === undefined) {
+		return Result.err(undecodable())
+	}
 	const form = query.rows.form
-	if (state === undefined || !isNonEmpty(formFields(form))) {
-		return Result.err(
-			malformedDescription(
-				SourceLoc("rowText", []),
-				"a query whose rows the builder can decode: one built with query(S) over sources whose fields it types"
-			)
-		)
+	if (!isNonEmpty(formFields(form))) {
+		return Result.err(undecodable())
 	}
-	const rosters = new Map<string, Roster>()
-	const rosterOf = (name: string): Roster => {
-		const known = rosters.get(name)
-		if (known !== undefined) {
-			return known
-		}
-		const parsed = parseDerivedName(name)
-		const roster = parsed.ok ? state.schema.env.roster(parsed.value) : undefined
-		if (roster === undefined) {
-			defect(`a column's roster ${name} is one its query's schema declares`)
-		}
-		rosters.set(name, roster)
-		return roster
-	}
+	const rosters = new Map<HeldName, Roster>()
+	const rosterOf = (name: HeldName): Roster =>
+		rosters.getOrInsertComputed(name, () => {
+			const roster = state.schema.env.roster(name)
+			if (roster === undefined) {
+				defect(`a column's roster ${name} is one its query's schema declares`)
+			}
+			return roster
+		})
 	const text = rowTextOf(form, rosterOf)
 	return Result.ok((row) => answer(text(row)))
 }

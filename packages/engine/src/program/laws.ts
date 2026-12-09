@@ -1,10 +1,13 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { type ReadonlyTupleMap, TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import { encode, omitSourceLocs, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { hostRead } from "#compiler/core/host.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
+import { isRecord } from "#compiler/core/record.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import {
 	fieldPatternLaws,
@@ -28,24 +31,19 @@ interface PlacedLaw {
 	readonly identified: IdentifiedLaw<OwnLaw>
 }
 
-/** A check law of a schema and a name it is installed under: a row check's CHECK, or a derived check's triggers'. */
-interface CheckName {
-	readonly law: Extract<OwnLaw, { readonly kind: "check" }>
-	readonly name: string
-}
-
 /**
  * A schema's laws, derived once from its law model: every law in the schema's canonical order of laws with its
  * identity, each owned statement's laws, by the statement's canonical text (Owned.statementAt), each at its position in
- * that order, none for a statement that states no law, and each check law with the name of every constraint or trigger
- * that discharges it, and each law's identity by the canonical text of what it states (statedText). The one derivation
- * lawsOf, lawsByStatement, lawIdOf and constraintNamesOf read.
+ * that order, none for a statement that states no law, each check law, by its relation and name, with the name of
+ * every constraint or trigger that discharges it: a row check's CHECK, or a derived check's triggers', and each law's
+ * identity by the canonical text of what it states (statedText). The one derivation lawsOf, lawsByStatement, lawIdOf
+ * and constraintNamesOf read.
  */
 export interface SchemaLaws {
 	readonly laws: ReadonlyArray<IdentifiedLaw<OwnLaw>>
 	readonly ids: ReadonlyMap<string, LawId>
 	readonly byStatement: ReadonlyMap<string, ReadonlyArray<PlacedLaw>>
-	readonly checks: ReadonlyArray<CheckName>
+	readonly checks: ReadonlyTupleMap<readonly [string, string], ReadonlySet<string>>
 }
 
 /**
@@ -155,13 +153,45 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 				Object.freeze((stated.get(statement) ?? []).map((s) => s.placed))
 			])
 		),
-		checks: model.constraints.flatMap((c) =>
-			c.laws.flatMap((l): ReadonlyArray<CheckName> => {
-				const law = namedLaw(l.described)
-				return law.kind === "check" ? [{ law, name: c.name }] : []
-			})
-		)
+		checks: checksOf(model)
 	}
+}
+
+/** Each check law of a schema's law model, by its relation and name, with every name a constraint discharges it under. */
+const checksOf = (
+	model: LawModel
+): ReadonlyTupleMap<readonly [string, string], ReadonlySet<string>> => {
+	const checks = new TupleMap<readonly [string, string], Set<string>>()
+	for (const c of model.constraints) {
+		for (const l of c.laws) {
+			const law = namedLaw(l.described)
+			if (law.kind === "check") {
+				checks.getOrInsertComputed([law.relation, law.name], () => new Set()).add(c.name)
+			}
+		}
+	}
+	return checks
+}
+
+/**
+ * The relation and name of the check a caller's value states, read once at the boundary (core/host.ts hostRead): a
+ * record of kind `check` whose relation and name are texts; undefined for any other value, one whose reading
+ * throws among them.
+ */
+const checkKey = (law: unknown): readonly [string, string] | undefined => {
+	const read = hostRead(
+		() => undefined,
+		() => {
+			if (!isRecord(law)) {
+				return Result.err(undefined)
+			}
+			const { kind, relation, name } = law
+			return kind === "check" && typeof relation === "string" && typeof name === "string"
+				? Result.ok([relation, name] as const)
+				: Result.err(undefined)
+		}
+	)
+	return read.ok ? read.value : undefined
 }
 
 /**
@@ -279,11 +309,8 @@ export const constraintNamesOf = (
 ): ((law: Extract<StatedLaw, { readonly kind: "check" }>) => string) => {
 	const { checks } = schemaLaws(schema, "constraintNamesOf")
 	return (law) => {
-		const [name, ...others] = new Set(
-			checks.flatMap((c) =>
-				c.law.relation === law.relation && c.law.name === law.name ? [c.name] : []
-			)
-		)
+		const key = checkKey(law)
+		const [name, ...others] = key === undefined ? [] : (checks.get(key) ?? [])
 		if (name === undefined || others.length > 0) {
 			throw malformed("constraintNamesOf", "a check the schema states, discharged under one name")
 		}

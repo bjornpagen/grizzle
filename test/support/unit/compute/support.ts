@@ -161,14 +161,11 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 		case "pattern":
 			return plainColumns.text
 		case "closedId": {
-			const declared = rosters.get(desc.roster)
-			if (declared === undefined) {
-				throw new Error(`no roster ${desc.roster}`)
-			}
-			return codeColumn(desc.roster, declared.handles)
+			const roster = defined(rosterOf(scalarOfDesc(desc)), `the roster ${desc.roster}`)
+			return codeColumn(roster.closed, roster.handles)
 		}
 		case "bit":
-			return bitsColumn(desc.roster)
+			return bitsColumn(defined(rosterOf(scalarOfDesc(desc)), `the roster ${desc.roster}`).closed)
 		case "bytea":
 			return bytesColumn
 		case "vector":

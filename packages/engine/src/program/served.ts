@@ -1,8 +1,9 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
-import type { DecoderForm, RowDecoder } from "#compiler/core/decoder.ts"
+import { type DecoderForm, formRosters, type RowDecoder } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { isList } from "#compiler/core/record.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
@@ -206,37 +207,13 @@ export const servedPage = (
 	}
 }
 
-/** The rosters a decoder form's columns read: a closed id's and a set's. */
-const decoderRosters = (form: DecoderForm, out: Set<string>): void => {
-	switch (form.kind) {
-		case "record":
-			for (const [, field] of form.fields) {
-				if (field.kind === "column") {
-					if (field.column.kind === "code" || field.column.kind === "bits") {
-						out.add(field.column.roster)
-					}
-				} else {
-					decoderRosters(field.child, out)
-				}
-			}
-			return
-		case "merge":
-		case "oneOf":
-			decoderRosters(form.first, out)
-			decoderRosters(form.second, out)
-			return
-		case "refused":
-			return
-	}
-}
-
 /**
  * Every Roster a served value holds, a type's among them, each container read once however many hold it. The walk is
  * the file writer's own (served/json.ts ServedWriter), which writes each Roster it meets wherever a form holds it as a
  * reference to the file's rosters, and a load revives each from them: so the rosters a load needs are exactly the ones
  * this reaches, whichever form holds a type, and no form added later can hold one the file lacks.
  */
-const heldRosters = (value: unknown, out: Set<string>, seen: Set<object>): void => {
+const heldRosters = (value: unknown, out: Set<HeldName>, seen: Set<object>): void => {
 	if (typeof value !== "object" || value === null || seen.has(value)) {
 		return
 	}
@@ -265,13 +242,18 @@ const heldRosters = (value: unknown, out: Set<string>, seen: Set<object>): void 
 
 /**
  * The rosters a login's served roles read, by declared name: every Roster their forms hold (a closed id's or a set's
- * type), every closed id's and set's column their decoders read, and every roster a classifier names a domain of, one
- * typing a column its role's writes write (program/schema.ts raisableOf): the rosters whose codes the file carries
- * (served/forms.ts ServedFile rosters).
+ * type), every roster their decoders' columns read (core/decoder.ts formRosters), and every roster a classifier names
+ * a domain of, one typing a column its role's writes write (program/schema.ts raisableOf): the rosters whose codes the
+ * file carries (served/forms.ts ServedFile rosters).
  */
-export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet<string> => {
-	const out = new Set<string>()
+export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet<HeldName> => {
+	const out = new Set<HeldName>()
 	const seen = new Set<object>()
+	const read = (form: DecoderForm): void => {
+		for (const roster of formRosters(form)) {
+			out.add(roster)
+		}
+	}
 	for (const role of roles) {
 		heldRosters(role, out, seen)
 		for (const domain of role.refusals.laws.rosterDomains) {
@@ -280,12 +262,14 @@ export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet
 		for (const member of role.members) {
 			switch (member.kind) {
 				case "change":
-					variantRosters(member.variants, out)
+					for (const change of servedChanges(member.variants)) {
+						read(change.decoder)
+					}
 					break
 				case "read":
 				case "paged":
 				case "key":
-					decoderRosters(member.read.decoder, out)
+					read(member.read.decoder)
 					break
 			}
 		}
@@ -293,12 +277,10 @@ export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet
 	return out
 }
 
-/** The rosters each change of a ChangeSet's variants reads in its reads decoder. */
-const variantRosters = (variants: ServedVariants, out: Set<string>): void => {
-	if (variants.kind === "change") {
-		decoderRosters(variants.change.decoder, out)
-		return
-	}
-	variantRosters(variants.holding, out)
-	variantRosters(variants.lacking, out)
-}
+/** Each change of a ChangeSet's variants, every form it may be served in, holding side first. */
+const servedChanges = (
+	variants: ServedVariants
+): ReadonlyArray<Extract<ServedVariants, { readonly kind: "change" }>["change"]> =>
+	variants.kind === "change"
+		? [variants.change]
+		: [...servedChanges(variants.holding), ...servedChanges(variants.lacking)]

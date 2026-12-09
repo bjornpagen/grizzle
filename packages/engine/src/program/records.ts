@@ -43,9 +43,16 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { orThrow } from "#compiler/core/canonical.ts"
-import { type DecoderForm, type Delivery, decoderOf, formFields } from "#compiler/core/decoder.ts"
+import {
+	type DecoderForm,
+	type Delivery,
+	decoderOf,
+	formFields,
+	formRosters
+} from "#compiler/core/decoder.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
-import { conversionOf, type HeldName, parseDerivedName } from "#compiler/core/identity.ts"
+import { hostRead } from "#compiler/core/host.ts"
+import { conversionOf, type HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
@@ -509,25 +516,38 @@ const admitRecords = (
 	}
 	requireOneHeading(query.rows.form, label)
 	distinctNames(name, state.attached, label)
-	if (!isRecord(owner) || isList(owner)) {
+	const read = orThrow(
+		hostRead(
+			() => malformed(label, "an owner and an owner key whose reading throws nothing"),
+			() =>
+				Result.ok({
+					owner: isRecord(owner) && !isList(owner) ? Object.entries(owner) : undefined,
+					key: isList(ownerKey) ? [...ownerKey] : undefined
+				})
+		)
+	)
+	if (read.owner === undefined) {
 		throw malformed(label, "an owner: a record of field descriptors")
 	}
-	if (!isList(ownerKey) || ownerKey.length === 0) {
+	if (read.key === undefined || read.key.length === 0) {
 		throw malformed(label, "an owner key: a nonempty list of the owner's field names")
 	}
-	const key = ownerKey.map((k) => {
-		if (typeof k !== "string" || !Object.hasOwn(owner, k)) {
-			throw malformed(
-				label,
-				`an owner key of the owner's field names; ${JSON.stringify(k)} is not one`
-			)
-		}
-		return k
-	})
+	const ownerFields = recordFields<RecordOwner>(read.owner)
+	const key = Object.freeze(
+		read.key.map((k) => {
+			if (typeof k !== "string" || !Object.hasOwn(ownerFields, k)) {
+				throw malformed(
+					label,
+					`an owner key of the owner's field names; ${JSON.stringify(k)} is not one`
+				)
+			}
+			return k
+		})
+	)
 	const declared = orThrow(declarationsOf(state.schema.over, label))
 	const columns = columnsOf(state, declared, label)
 	for (const n of [...columns.map((c) => c.name), ...state.attached.map((a) => a.name)]) {
-		if (Object.hasOwn(owner, n)) {
+		if (Object.hasOwn(ownerFields, n)) {
 			throw malformed(
 				label,
 				`owner fields named apart from the query's columns and attachments; ${n} is both`
@@ -538,7 +558,7 @@ const admitRecords = (
 		stem: name,
 		state,
 		columns,
-		owner: recordFields<RecordOwner>(Object.entries(owner)),
+		owner: ownerFields,
 		key,
 		declared,
 		label
@@ -581,7 +601,7 @@ export const recordsBuilder = <
 			...storedOf(admitted.columns),
 			...countsOf(state.attached)
 		]),
-		ownerKey,
+		admitted.key,
 		[]
 	)
 	const rootKey: ReadonlyArray<KeyField> = admitted.key.map((k) => ({
@@ -618,8 +638,8 @@ export const recordsBuilder = <
 		["relations", Object.freeze([row, ...built.relations])],
 		["rules", Object.freeze([...built.laws])],
 		["apart", Object.freeze([...built.apart])],
-		["owner", owner],
-		["ownerKey", ownerKey],
+		["owner", admitted.owner],
+		["ownerKey", admitted.key],
 		["rows", decoderOf<HeadOf<Q>>(query.rows.form)],
 		["immediate", decoderOf<ImmediateHeadOf<Q>>(query.immediate.form)]
 	])
@@ -794,43 +814,20 @@ export const recordsFactsOver = <L, R extends AnyRecords>(
 	})
 }
 
-/** Each roster a code or set column of `form` names, at any depth of its attachments, into `names`. */
-const formRosters = (form: DecoderForm, names: Set<string>): void => {
-	for (const fields of formFields(form)) {
-		for (const [, field] of fields) {
-			switch (field.kind) {
-				case "column":
-					if (field.column.kind === "code" || field.column.kind === "bits") {
-						names.add(field.column.roster)
-					}
-					break
-				case "attachment":
-					formRosters(field.child, names)
-					break
-			}
-		}
-	}
-}
-
 /** A records as a served file carries it (served/forms.ts ServedRecords): its form, the rosters it names, its layout. */
-const servedRecords = (recorded: RecordsState): ServedRecords => {
-	const names = new Set<string>()
-	formRosters(recorded.form, names)
-	return {
-		form: recorded.form,
-		rosters: new Map(
-			[...names].toSorted(compareStrings).map((name) => {
-				const parsed = parseDerivedName(name)
-				const roster = parsed.ok ? recorded.roster(parsed.value) : undefined
-				if (roster === undefined) {
-					defect(`a column's roster ${name} is one its records' schema declares`)
-				}
-				return [name, { order: roster.order, handles: roster.handles }] as const
-			})
-		),
-		layout: layoutOf(recorded)
-	}
-}
+const servedRecords = (recorded: RecordsState): ServedRecords => ({
+	form: recorded.form,
+	rosters: new Map(
+		[...formRosters(recorded.form)].toSorted(compareStrings).map((name) => {
+			const roster = recorded.roster(name)
+			if (roster === undefined) {
+				defect(`a column's roster ${name} is one its records' schema declares`)
+			}
+			return [name, { order: roster.order, handles: roster.handles }] as const
+		})
+	),
+	layout: layoutOf(recorded)
+})
 
 /**
  * The records a served file carries (served/forms.ts ServedFile records): each records whose root relation is among
