@@ -235,13 +235,15 @@ const step = 10
  *   under each mapper, each time walking the matches' bindings; over it, the matches and statements passed to the
  *   evidence as arguments of its own, read only where the head is pinned (EvidenceOf's Os and St, PinnedEvidence), the
  *   proofs two booleans, 4,897, 23,140 and 100,552, 107, 140 and 247 fewer, each measured by this test with each
- *   program's count logged, load 200.
- * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
- *   dbe5c3d2, 2026-12-09, each program's count logged) plus 50 a unit, half the least a kill of this gate adds a unit
- *   at the shape it slows (a key's head read where it needs nothing, 101), so a change that adds fewer than 50 a unit,
- *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
- *   4,998 under the evidence key against 4,943; records of a document scan 114,320 under boxed unions against 100,606,
- *   each kill measured by this test at lane S-TYPECLI's tree); a change that adds 50 or more a unit fails here and
+ *   program's count logged, load 200; over it, MemberOf reading an array's members by index, not by inference
+ *   (types/core/phantom.ts), 4,863, 22,994 and 100,094, 34, 146 and 458 fewer, each measured by this test with each
+ *   program's count logged, load 100.
+ * @decision a budget, not the count: the slope this gate measured over main 121dc3fb1ad2 with MemberOf reading an
+ *   array's members by index (2026-12-09, each program's count logged) plus 50 a unit, half the least a kill of this
+ *   gate adds a unit at the shape it slows (a key's head read where it needs nothing, 101), so a change that adds fewer
+ *   than 50 a unit, an unrelated instantiation among them, passes, and every kill exceeds the budget by construction
+ *   (flat records 4,964 under the evidence key against 4,913; records of a document scan 113,217 under boxed unions
+ *   against 100,144, each kill measured by this test at that tree); a change that adds 50 or more a unit fails here and
  *   moves the budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law
  *   of its own, no budget's (records-fragment.test.ts growth: units in one fragment grow no faster than linearly)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to records' types (types/schema/records.ts),
@@ -249,9 +251,9 @@ const step = 10
  *   cost here
  */
 const addedAtMost: { readonly [S in FragmentShape]: number } = {
-	"flat records": 4943,
-	"records of an array of options": 23186,
-	"records of a document scan": 100606
+	"flat records": 4913,
+	"records of an array of options": 23044,
+	"records of a document scan": 100144
 }
 
 /** How a shape prints. */

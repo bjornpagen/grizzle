@@ -204,23 +204,24 @@ const step = 10
  *   665782f4, 10,378 and 32,306, each over its budget; over it, the matches and statements passed to the evidence as
  *   arguments of its own, read only where the head is pinned (EvidenceOf's Os and St, PinnedEvidence), the proofs two
  *   booleans, 10,271 and 32,166, 107 and 140 fewer, each measured by this test with each program's count logged, load
- *   200.
- * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
- *   dbe5c3d2, 2026-12-09, each program's count logged) plus 27 a unit, half the least a kill of this gate adds a unit
- *   at the shape it slows (the empty level tested beside every level, 54), so a change that adds fewer than 27 a unit,
- *   an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (flat records
- *   12,109 under the roles mapped again, 10,372 under the evidence key, 10,325 under the empty level, against 10,294;
- *   records of an array of options 35,300 under the roles mapped again against 32,189, each kill measured by this test
- *   at lane S-TYPECLI's tree); a change that adds 27 or more a unit fails here and moves the budget in its own commit,
- *   its cost stated. The growth of a unit's cost with the units before it is a law of its own, no budget's
- *   (served-records.test.ts growth: units in one level, role and login grow no faster than linearly)
+ *   200; over it, MemberOf reading an array's members by index, not by inference (types/core/phantom.ts), 10,019 and
+ *   31,514, 252 and 652 fewer, each measured by this test with each program's count logged, load 100.
+ * @decision a budget, not the count: the slope this gate measured over main 121dc3fb1ad2 with MemberOf reading an
+ *   array's members by index (2026-12-09, each program's count logged) plus 27 a unit, half the least a kill of this
+ *   gate adds a unit at the shape it slows (the empty level tested beside every level, 54), so a change that adds fewer
+ *   than 27 a unit, an unrelated instantiation among them, passes, and every kill exceeds the budget by construction
+ *   (flat records 11,858 under the roles mapped again, 10,120 under the evidence key, 10,073 under the empty level,
+ *   against 10,046, each kill measured by this test at that tree); a change that adds 27 or more a unit fails here and
+ *   moves the budget in its own commit, its cost stated. The growth of a unit's cost with the units before it is a law
+ *   of its own, no budget's (served-records.test.ts growth: units in one level, role and login grow no faster than
+ *   linearly)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to the login's checks
  *   (types/schema/world.ts), to records' types (types/schema/records.ts) or to the query facade's that moves a unit's
  *   cost, which states its cost here
  */
 const addedAtMost: { readonly [S in ServedShape]: number } = {
-	"flat records": 10294,
-	"records of an array of options": 32189
+	"flat records": 10046,
+	"records of an array of options": 31541
 }
 
 /** How a shape prints. */

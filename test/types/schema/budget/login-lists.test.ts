@@ -27,13 +27,13 @@ export const loginList = costGate(loginLists, {
 			original: '\treadonly [R in Roles[number] as R["name"]]: LoginRole<R, Ws>\n',
 			replacement:
 				'\treadonly [R in Roles[number] as R["name"]]: LoginRole<R, ProgramsOf<R, Ws>>\n',
-			why: "Each role of a login carries its programs, a walk of the login's every workload against its levels, in the login's own type, read at each relation of the login: AnyLogin's, the list's and every parameter's it is passed to, metis's TS2589 and TS5114 over its 23 logins at c8cf6d6fb; a login costs 2,237 instantiations against its bound of 1,709."
+			why: "Each role of a login carries its programs, a walk of the login's every workload against its levels, in the login's own type, read at each relation of the login: AnyLogin's, the list's and every parameter's it is passed to, metis's TS2589 and TS5114 over its 23 logins at c8cf6d6fb; a login costs 2,098 instantiations against its bound of 1,570."
 		},
 		{
 			file: "packages/engine/src/types/schema/schema.ts",
 			original: "type LevelsBelow<B> = [B] extends [never] ? never : LevelsOf<B>\n",
 			replacement: "type LevelsBelow<B> = [B] extends [never] ? EmptyLevel : LevelsOf<B>\n",
-			why: "The empty level is a member of every level's levels (LevelsOf), where the reader of queries alone admitted it (types/query/query.ts QueryOver), so each reader distributing over a role's levels, a workload's programs and a login's workloads, reads one level more for every role and login: a login costs 1,737 instantiations against its bound of 1,710, as rlxvqonm's EmptyLevel below the root did at 40efdaff with the rest of its cost (REPLAYFIX)."
+			why: "The empty level is a member of every level's levels (LevelsOf), where the reader of queries alone admitted it (types/query/query.ts QueryOver), so each reader distributing over a role's levels, a workload's programs and a login's workloads, reads one level more for every role and login: a login costs 1,597 instantiations against its bound of 1,570, as rlxvqonm's EmptyLevel below the root did at 40efdaff with the rest of its cost (REPLAYFIX)."
 		}
 	]
 })

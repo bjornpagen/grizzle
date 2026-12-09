@@ -1175,8 +1175,10 @@ export type MembersTyped<C> = symbol extends keyof MemberOf<C>
 	: unknown
 
 /**
- * The members of a list or record: an array's elements, a record's values. MembersTyped reads a member's keys before it
- * tests the member: `any`'s keys are every symbol, and a member whose keys are not, a query among them, is no `any`,
- * so a query is never an operand of the test, which would instantiate it whole, its schema with it.
+ * The members of a list or record: an array's elements, a record's values. An array's are read by index, not inferred:
+ * inferring the element walks every member into it, each role and workload of a login's lists among them, 150
+ * instantiations a login (test/types/schema/budget/login-lists.ts). MembersTyped reads a member's keys before it tests
+ * the member: `any`'s keys are every symbol, and a member whose keys are not, a query among them, is no `any`, so a
+ * query is never an operand of the test, which would instantiate it whole, its schema with it.
  */
-type MemberOf<C> = C extends ReadonlyArray<infer E> ? E : C[keyof C]
+type MemberOf<C> = C extends ReadonlyArray<unknown> ? C[number] : C[keyof C]

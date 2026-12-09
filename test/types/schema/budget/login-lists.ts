@@ -108,7 +108,11 @@ export const loginListName = (dimension: (typeof loginListsItems)[number]): stri
  *   empty-level car measured; with a login's check that its roles are named apart from it (types/schema/world.ts
  *   RolesNamedApart over its roles' names, lane APIPOLISH, 2026-11-28), measured as this test measures it: 1,716 a
  *   login, 6 more, the conditional over its roles' names, read off them as one indexed access (11 more read by a
- *   conditional over each role, 17 more over each role with a literal test of each name).
+ *   conditional over each role, 17 more over each role with a literal test of each name); at main 1428c7aa7d28
+ *   (2026-12-09, tsgo at 665782f4) and at main 121dc3fb1ad2, 1,720 a login, 4 over the bound; over main 121dc3fb1ad2
+ *   (2026-12-09), MemberOf reading an array's members by index, not by inference (types/core/phantom.ts), 1,570, 150
+ *   fewer: inferring a list's element walked every role and workload of the login into it, measured by this test with
+ *   each program's count logged, load 100.
  * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
  *   tree: a change that makes a login cost more fails here and moves the bound in its own commit, its cost stated, and
  *   a change that lowers it lowers the bound. 1,710 is 1,709 and one: a login's workload over a role reads the role's
@@ -121,7 +125,7 @@ export const loginListName = (dimension: (typeof loginListsItems)[number]): stri
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to a login's, a role's or a workload's type
  *   (types/schema/world.ts, types/db/workload.ts) that moves a login's cost, which states its cost here
  */
-const addedAtMost = 1716
+const addedAtMost = 1570
 
 /**
  * The cost of the list, measured: its programs typecheck with no diagnostic, their instantiations grow no faster than

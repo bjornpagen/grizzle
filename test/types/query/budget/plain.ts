@@ -130,24 +130,28 @@ const step = 20
  *   ShownSourceRelations), one rule 1,401, 12 more, a union of two rules 3,681, 38 more, and a union of sixteen rules
  *   51,176, 402 more, each further arm 26 more: each mention of the relations in a signature is one instantiation more
  *   where the signature is instantiated, a rule's match and find, the builder's rule and a union's further rule, each
- *   measured by this test with each program's count logged, load 200.
- * @decision a budget, not the count: the slope this gate measured at lane S-TYPECLI's derived reads (over grizzle
- *   dbe5c3d2, 2026-12-09, each program's count logged) plus 8 a query, half the least a kill of this gate adds a query
- *   at the shape it slows (a union of two rules holding both arms' attachments, 16), so a change that adds fewer than 8
- *   a query, an unrelated instantiation among them, passes, and every kill exceeds the budget by construction (one rule
- *   2,266 against 1,409; a union of two rules 3,697 and 3,870 against 3,689; a union of sixteen rules met pairwise
- *   56,141 against 51,184, each kill measured by this test at lane S-TYPECLI's tree); a change that adds 8 or more a
- *   query fails here and moves the budget in its own commit, its cost stated. The growth of a query's cost with the
- *   querys before it is a law of its own, no budget's (query/budget/unions.test.ts: a union's arms grow no faster than
- *   quadratically)
+ *   measured by this test with each program's count logged, load 200; at main 1428c7aa7d28 (2026-12-09, tsgo at
+ *   665782f4) 1,401, 3,653 and 51,086, and at main 121dc3fb1ad2, a plain head's evidence tested for its pin where it is
+ *   written (types/evidence/evidence.ts EvidenceOf, PinnedEvidence), 1,388, 3,636 and 51,013, the same over it,
+ *   MemberOf reading an array's members by index, not by inference (types/core/phantom.ts), each measured by this test
+ *   with each program's count logged, load 100.
+ * @decision a budget, not the count: the slope this gate measured over main 121dc3fb1ad2 with MemberOf reading an
+ *   array's members by index (2026-12-09, each program's count logged) plus 8 a query, half the least a kill of this
+ *   gate adds a query at the shape it slows (a union of two rules holding both arms' attachments, 16), so a change that
+ *   adds fewer than 8 a query, an unrelated instantiation among them, passes, and every kill exceeds the budget by
+ *   construction (one rule 2,253 against 1,396; a union of two rules 3,652 and 3,813 against 3,644; a union of sixteen
+ *   rules met pairwise 55,978 against 51,021, each kill measured by this test at that tree); a change that adds 8 or
+ *   more a query fails here and moves the budget in its own commit, its cost stated. The growth of a query's cost with
+ *   the querys before it is a law of its own, no budget's (query/budget/unions.test.ts: a union's arms grow no faster
+ *   than quadratically)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to the query facade's types
  *   (types/query/query.ts, types/query/rule.ts, the evidence) that moves a plain query's cost, which states its cost
  *   here
  */
 const addedAtMost: { readonly [S in PlainShape]: number } = {
-	"one rule": 1409,
-	"union of two rules": 3689,
-	"union of sixteen rules": 51184
+	"one rule": 1396,
+	"union of two rules": 3644,
+	"union of sixteen rules": 51021
 }
 
 /** How a shape prints. */
