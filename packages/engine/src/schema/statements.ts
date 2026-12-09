@@ -391,7 +391,7 @@ const admitSeries = (relation: unknown): StatementDesc => {
 		throw builderRefusal(label, "a series is a stored relation, whose rows its writes append")
 	}
 	const [field, ...rest] = rel.primaryKey
-	if (field === undefined || rest.length > 0 || !isDrawnType(fieldOf(rel, field, label))) {
+	if (rest.length > 0 || !isDrawnType(fieldOf(rel, field, label))) {
 		throw builderRefusal(
 			label,
 			"a series' relation is keyed by one field alone, the series' numbers, of a type grizzle draws: natural or a domain over an integer"

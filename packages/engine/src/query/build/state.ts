@@ -373,8 +373,7 @@ const relationCarriers = (value: unknown, label: string): Carriers => {
 			return descriptorCarriers(named.descriptors, label)
 		case "closed":
 			return Object.freeze({
-				id: Object.freeze({ column: codeColumn(named.name, named.roster.handles), sql: "code" }),
-				...descriptorCarriers(named.descriptors, label)
+				id: Object.freeze({ column: codeColumn(named.name, named.roster.handles), sql: "code" })
 			})
 	}
 }

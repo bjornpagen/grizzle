@@ -6,7 +6,7 @@ import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { predicateValue, termExpr } from "#compiler/scalar/compute/term.ts"
 import { ownedEntryOf } from "#compiler/schema/protocol.ts"
-import { admittedClosedId, type NamedRelation, namedRelation } from "#compiler/schema/relation.ts"
+import { type NamedRelation, namedRelation } from "#compiler/schema/relation.ts"
 import { candidateKeyOf, statementDescOf } from "#compiler/schema/statements.ts"
 
 /** A relation or closed relation a builder made, as namedRelation reads it, with its fact decoder. */
@@ -113,8 +113,7 @@ export const isKeyPosition = (value: unknown): boolean => keyTarget(value) !== u
  */
 const keyQuery = (schema: unknown, target: KeyPosition): unknown => {
 	const { value, named } = target.relation
-	const descriptor = (field: string): unknown =>
-		named.kind === "closed" && field === "id" ? admittedClosedId(value) : named.descriptors[field]
+	const descriptor = (field: string): unknown => named.descriptors[field]
 	return queryOver(schema).rule((r: RuleValue) => {
 		/**
 		 * The rule builder's methods are closures over its state, so they are read off it and called directly (the

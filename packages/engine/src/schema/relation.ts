@@ -1492,14 +1492,14 @@ export type NamedRelation =
 			readonly kind: "relation"
 			readonly name: string
 			readonly fields: Readonly<Record<string, FieldDesc>>
-			readonly primaryKey: ReadonlyArray<string>
+			readonly primaryKey: NonEmptyReadonlyArray<string>
 			readonly descriptors: Readonly<Record<string, unknown>>
 	  }
 	| {
 			readonly kind: "closed"
 			readonly name: string
 			readonly fields: Readonly<Record<string, FieldDesc>>
-			readonly primaryKey: ReadonlyArray<string>
+			readonly primaryKey: NonEmptyReadonlyArray<string>
 			readonly roster: RosterHandles
 			readonly descriptors: Readonly<Record<string, unknown>>
 	  }
@@ -1519,8 +1519,7 @@ export type NamedRelation =
 export const fieldRoster = (
 	rel: Exclude<NamedRelation, { readonly kind: "derived" }>,
 	field: string
-): RosterHandles | undefined =>
-	rel.kind === "closed" && field === "id" ? rel.roster : rosterOfField(rel.descriptors[field])
+): RosterHandles | undefined => rosterOfField(rel.descriptors[field])
 
 /**
  * The descriptor a field value was built from: its own, or a slot's or the clock instant's declared type's, or the one a
@@ -1585,7 +1584,7 @@ export const namedRelation = (value: unknown, label: string): NamedRelation => {
 	const member = (key: string): Readonly<Record<string, unknown>> => {
 		const descriptors = hasProperties(value) ? value[key] : undefined
 		if (!hasProperties(descriptors)) {
-			return {}
+			return defect("an admitted relation's fields are a record of descriptors")
 		}
 		const out: Record<string, unknown> = {}
 		for (const [field, d] of Object.entries(descriptors)) {
@@ -1609,7 +1608,7 @@ export const namedRelation = (value: unknown, label: string): NamedRelation => {
 				fields: { id: { kind: "closedId", roster: desc.name, only: undefined } },
 				primaryKey: ["id"],
 				roster: { order: desc.order, handles: desc.handles },
-				descriptors: {}
+				descriptors: { id: admittedClosedId(value) }
 			}
 		case "closedRelation":
 			return {

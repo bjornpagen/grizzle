@@ -211,10 +211,8 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			},
 			{
 				file: "packages/engine/src/schema/statements.ts",
-				original:
-					"if (field === undefined || rest.length > 0 || !isDrawnType(fieldOf(rel, field, label))) {",
-				replacement:
-					"if (field === undefined || rest.length > 0 || !isNaturalDesc(fieldOf(rel, field, label))) {",
+				original: "if (rest.length > 0 || !isDrawnType(fieldOf(rel, field, label))) {",
+				replacement: "if (rest.length > 0 || !isNaturalDesc(fieldOf(rel, field, label))) {",
 				why: "A series keyed by natural alone (schema/statements.ts admitSeries), so a domain over an integer, an int4 test number, is refused where drawn(c) takes it."
 			},
 			{
