@@ -192,8 +192,9 @@ export const overAUnixSocketAConnectionSendsItsStartupFirstNoSslRequestAndNoPass
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/session.ts",
-					original: "\t\t\treturn () => Promise.reject(new PasswordAsked())",
-					replacement: '\t\t\treturn () => Promise.resolve("")',
+					original: '\t\tcase "unixSocket":\n\t\tcase "webSocket":\n\t\t\treturn passwordAsked',
+					replacement:
+						'\t\tcase "unixSocket":\n\t\t\treturn () => Promise.resolve("")\n\t\tcase "webSocket":\n\t\t\treturn passwordAsked',
 					why: "An empty password is sent when the server asks for one over a Unix socket: a password message reaches the server, and the attempt fails with no PasswordAsked."
 				},
 				{

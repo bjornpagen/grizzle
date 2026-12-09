@@ -38,14 +38,15 @@
  * - Bearer. A network connection whose credential is a bearer token signs in by SASL OAUTHBEARER alone (bearerClient):
  *   its token, from its function as a password's is, is fetched as its client is constructed, before the socket
  *   opens (fetchedNow), so the exchange never waits on a token fetch begun at sign-in; it is sent only in that exchange,
- *   only over verified TLS, and a server that asks for anything else is refused.
+ *   only over verified TLS, and a server that asks for anything else is refused. The token's function is the bearer
+ *   client's alone: pg's password function on such a connection fails with PasswordAsked, as one over a Unix socket.
  * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
  *   client holds those services only until its connection is set up, so one the server never asked for a password
  *   keeps no lease's context. Its CredentialError fails the attempt at the stage credential, as the failure's reason; a
  *   defect or an interruption of the Effect is the operation's defect. Over a Unix socket a connection carries no
- *   password, nor over a WebSocket: pg is given a function all the same, which fails the attempt with PasswordAsked
+ *   password, nor over a WebSocket, nor by a bearer token: pg is given a function all the same, which fails the attempt with PasswordAsked
  *   whenever the server asks for one, by any method, so no password is ever sent, and pg reads no PGPASSWORD and no
  *   password file.
  * - Failure. A connection attempt that fails is classified once, here, from what pg reports (failures.ts
@@ -594,35 +595,43 @@ export interface AttemptServices {
 }
 
 /**
- * The password of one connection attempt: a function pg calls when the server asks for one. pg is never given a text,
- * which it would read as unset when empty, falling back to PGPASSWORD and then to a password file; a function it calls,
- * whatever it yields. Over the network it runs the password the configured function gives for the session's role,
- * under the services `current` holds then (networkPassword); over a Unix socket or a WebSocket, where a connection
- * carries no password, it rejects with PasswordAsked, which fails the attempt with nothing sent.
+ * The password of one connection attempt: a function pg calls when the server asks for one, by any method. pg is
+ * never given a text, which it would read as unset when empty, falling back to PGPASSWORD and then to a password file;
+ * a function it calls, whatever it yields. A network connection whose credential is a password runs the password the
+ * configured function gives for the session's role, under the services `current` holds then (networkPassword); every
+ * other connection carries no password, a bearer's among them, whose token pg never holds (bearerClient), so it
+ * rejects with PasswordAsked, which fails the attempt with nothing sent.
  */
 const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promise<string>) => {
 	const transport = spec.transport
 	switch (transport.kind) {
 		case "directTls":
-			return networkPassword(credentialSecret(transport.credential), spec.role, services)
+			return credentialPassword(transport.credential, spec.role, services)
 		case "unixSocket":
 		case "webSocket":
-			return () => Promise.reject(new PasswordAsked())
+			return passwordAsked
 	}
 }
 
-/** The function a network connection's credential calls: its password's, or its bearer token's. */
-const credentialSecret = (credential: ParsedDirectTls["credential"]): ConnectionPassword => {
+/** The password function of a connection that carries no password: PasswordAsked, nothing sent. */
+const passwordAsked = (): Promise<string> => Promise.reject(new PasswordAsked())
+
+/** pg's password function for a network connection's credential: its password's, or none for a bearer token's. */
+const credentialPassword = (
+	credential: ParsedDirectTls["credential"],
+	role: string,
+	services: AttemptServices
+): (() => Promise<string>) => {
 	switch (credential.kind) {
 		case "password":
-			return credential.password
+			return networkPassword(credential.password, role, services)
 		case "bearer":
-			return credential.token
+			return passwordAsked
 	}
 }
 
 /**
- * A network connection's password function (passwordOf): the configured function called with `role`, the role the
+ * A network connection's credential function (passwordOf, bearerClient): the configured function called with `role`, the role the
  * session signs in as, and the Effect it returns run under the services `current` holds when pg calls it. A typed
  * failure rejects with the CredentialError, which fails the attempt at the credential stage; a throw of the function, a
  * defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
@@ -1243,16 +1252,10 @@ export const sessionClient = (
 	hooks: ClientHooks
 ): new () => PgClient => {
 	class SessionClient extends spec.driver.Client {
-		/** The attempt's credential function (passwordOf), which a bearer client calls itself (bearerClient). */
-		readonly credential: () => Promise<string>
 		constructor() {
 			const services: AttemptServices = { current: attempt.current, own: attempt.own }
-			const credential = bearerSigned(spec.transport)
-				? fetchedNow(passwordOf(spec, services))
-				: passwordOf(spec, services)
 			const socket = openSocket(spec.transport)
-			super(clientConfig(spec, socket, credential))
-			this.credential = credential
+			super(clientConfig(spec, socket, passwordOf(spec, services)))
 			hooks.opened(this, socket)
 			this.connection.once("sslconnect", () => {
 				const secure = this.connection.stream
@@ -1282,18 +1285,31 @@ export const sessionClient = (
 	}
 	switch (spec.transport.kind) {
 		case "directTls":
-			return spec.transport.credential.kind === "bearer"
-				? bearerClient(SessionClient)
-				: SessionClient
+			return credentialClient(SessionClient, spec.transport.credential, spec.role, attempt)
 		case "unixSocket":
 		case "webSocket":
 			return SessionClient
 	}
 }
 
-/** Whether a connection over `transport` signs in by a bearer token (bearerClient). */
-const bearerSigned = (transport: SessionSpec["transport"]): boolean =>
-	transport.kind === "directTls" && transport.credential.kind === "bearer"
+/**
+ * The client class of a network connection's credential over `Base`: a password's, `Base` itself, whose password
+ * function pg holds (passwordOf); a bearer token's, a bearer client (bearerClient) holding the token's function, which
+ * pg never holds.
+ */
+const credentialClient = (
+	Base: new () => PgClient,
+	credential: ParsedDirectTls["credential"],
+	role: string,
+	attempt: AttemptServices
+): new () => PgClient => {
+	switch (credential.kind) {
+		case "password":
+			return Base
+		case "bearer":
+			return bearerClient(Base, networkPassword(credential.token, role, attempt))
+	}
+}
 
 /**
  * `credential` called now, as its client is constructed and before its socket opens, its one answer handed to the
@@ -1302,10 +1318,10 @@ const bearerSigned = (transport: SessionSpec["transport"]): boolean =>
  * token exchange slower than the handshake is waited for from where it stands, not begun). A rejection the exchange
  * never asks for, its connection failed first, is dropped here and nowhere surfaces: the attempt fails with its own.
  */
-const fetchedNow = (credential: () => Promise<string>): (() => Promise<string>) => {
+const fetchedNow = (credential: () => Promise<string>): Promise<string> => {
 	const token = credential()
 	token.catch(() => undefined)
-	return () => token
+	return token
 }
 
 /** The SASL mechanism a bearer connection signs in by (RFC 7628), the one it accepts. */
@@ -1419,10 +1435,11 @@ type BearerState = "waiting" | "sent" | "ended"
  * bearer token. pg 8.23 speaks only SCRAM, so the class answers the server's authentication requests itself, in place
  * of pg's own handlers, which pg binds by these names when it connects (lib/client.js _attachListeners):
  * - AuthenticationSASL: refused unless it offers OAUTHBEARER (BearerUnoffered) and the connection is TLS whose
- *   certificate verified (BearerChannelUnverified); then the token, fetched for this attempt from the credential function
- *   as the client was constructed, before its socket opened (fetchedNow), is awaited, refused unless it is a b64token
- *   (BearerMalformed), and sent as the initial response (bearerResponse).
- *   The token is sent nowhere else and kept by nothing.
+ *   certificate verified (BearerChannelUnverified); then the token, fetched for this attempt from `credential`, the
+ *   token's function, as the client was constructed, before its socket opened (fetchedNow), is awaited, refused
+ *   unless it is a b64token (BearerMalformed), and sent as the initial response (bearerResponse).
+ *   The token is sent nowhere else and kept by nothing but the client: pg's password function, which any password
+ *   request of pg's reads, is the client's own PasswordAsked (passwordOf), never the token.
  * - AuthenticationSASLContinue after the initial response: the server's error (RFC 7628 section 3.2.2). The client
  *   answers it with the dummy byte the exchange requires, and the server's FATAL that follows, or the connection's end,
  *   whichever comes first, ends the attempt with the error as the server sent it (BearerRefused).
@@ -1431,10 +1448,18 @@ type BearerState = "waiting" | "sent" | "ended"
  * Success is the server's AuthenticationOk, which pg handles.
  */
 const bearerClient = (
-	Base: new () => PgClient & { readonly credential: () => Promise<string> }
+	Base: new () => PgClient,
+	credential: () => Promise<string>
 ): new () => PgClient =>
 	class BearerClient extends Base {
 		#state: BearerState = "waiting"
+		readonly #token: Promise<string>
+
+		constructor() {
+			const fetched = fetchedNow(credential)
+			super()
+			this.#token = fetched
+		}
 
 		/** Ends the attempt with `error`, once: pg fails the startup with it, and the connection is destroyed. */
 		#fail(error: unknown): void {
@@ -1458,7 +1483,7 @@ const bearerClient = (
 				this.#fail(new BearerChannelUnverified())
 				return
 			}
-			this.credential().then(
+			this.#token.then(
 				(token) => {
 					if (this.#state !== "waiting") {
 						return

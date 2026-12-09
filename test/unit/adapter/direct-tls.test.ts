@@ -9,7 +9,9 @@
  * - Policy: a server that meets the policy connects; one that offers TLS 1.2 alone, the key exchange X25519 alone, a
  *   ciphersuite outside the policy alone, no ALPN protocol or another one is refused with TlsRefused, its fault the
  *   policy's, naming exactly what it lacks, and no startup reaches it but where TLS came up.
- * - Bearer: a token from the bearer function is sent as the OAUTHBEARER initial response exactly as RFC 7628 and the
+ * - Bearer: the password function pg holds on a bearer connection, the one any password request of pg's reads, refuses
+ *   with PasswordAsked and never yields the token; a token from the bearer function is sent as the OAUTHBEARER initial
+ *   response exactly as RFC 7628 and the
  *   protocol spell it, built apart by the fixture; a refusal is answered with the one dummy byte and surfaces the
  *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
  *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere;
@@ -26,19 +28,30 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, int, string, characterOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Cause, Effect, Exit, Option, Redacted, Result, type Scope, String as Str } from "effect"
+import {
+	Cause,
+	Data,
+	Effect,
+	Exit,
+	Option,
+	Redacted,
+	Result,
+	type Scope,
+	String as Str
+} from "effect"
 import pgDriver from "pg"
 import {
 	type AcquireRefusal,
 	BearerMalformed,
 	BearerRefused,
 	BearerUnoffered,
+	PasswordAsked,
 	TlsRefused
 } from "#adapter/errors/failures.ts"
-import type { AttachedPool } from "#adapter/types/driver.ts"
+import type { AttachedPool, PgSocket } from "#adapter/types/driver.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import { makePool } from "#adapter/wire/pool.ts"
-import { connectSession, type Session } from "#adapter/wire/session.ts"
+import { connectSession, destroyWire, type Session, sessionClient } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { policyServer } from "#test/support/memory-tls.ts"
@@ -356,13 +369,106 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/session.ts",
-				original: "\t\t\t\t? fetchedNow(passwordOf(spec, services))\n",
-				replacement: "\t\t\t\t? passwordOf(spec, services)\n",
-				why: "The token is asked for only at the SASL exchange, after the server accepted the connection."
+				original: "\t\t\tconst fetched = fetchedNow(credential)\n",
+				replacement:
+					"\t\t\tconst fetched = new Promise<void>((resolve) => setImmediate(resolve)).then(credential)\n",
+				why: "The token is asked for a turn after its client, once the server accepted the connection."
 			}
 		]
 	}
 )
+
+/** The rejection a client's password function answered with, as it rejected. */
+class AskRefused extends Data.TaggedError("AskRefused")<{ readonly rejection: unknown }> {}
+
+/** What a client's password function answers when called as pg calls it, the value read off the client as pg holds it. */
+const askedOf = (client: object): Effect.Effect<unknown, AskRefused> =>
+	Effect.tryPromise({
+		try: () =>
+			Promise.resolve().then(() => {
+				const ask: unknown = Reflect.get(client, "password")
+				if (typeof ask !== "function") {
+					return Promise.reject(new Error("pg holds no password function"))
+				}
+				const answer: unknown = Reflect.apply(ask, client, [])
+				return answer
+			}),
+		catch: (rejection) => new AskRefused({ rejection })
+	})
+
+/**
+ * A bearer connection's token is its bearer client's alone: the password function pg holds, which pg reads for any
+ * password request by any method its handlers bind, refuses with PasswordAsked and never yields the token.
+ */
+export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsItsToken =
+	property.exhaust(
+		finite((source) => source.draw(element(["oauth accepts"] as const))),
+		{
+			needs: {},
+			situations: ["the password pg holds refused"] satisfies ReadonlyArray<
+				Reached<"the password pg holds refused">
+			>,
+			check: (_, c: Case<"the password pg holds refused">) => (authentication) =>
+				Effect.gen(function* () {
+					const server = new DirectServer(policyServer, authentication, reapWindowAnswer)
+					const token = `${tokenMark}held`
+					const connection: DbConnection = {
+						driver: pgDriver,
+						transport: server.transport,
+						database,
+						bearer: () => Effect.succeed(Redacted.make(token))
+					}
+					const services = yield* Effect.context()
+					const sockets: Array<PgSocket> = []
+					const Client = sessionClient(
+						{
+							...parsedConnection(connection, role),
+							controls: servedSession,
+							startup: { kind: "owner" }
+						},
+						{ current: services, own: services },
+						new WeakSet(),
+						{
+							opened: (_client, socket) => {
+								sockets.push(socket)
+							},
+							ready: () => undefined
+						}
+					)
+					const client = new Client()
+					const asked = yield* Effect.exit(askedOf(client))
+					for (const socket of sockets) {
+						destroyWire(client, socket)
+					}
+					yield* server.allClosed
+					assert.ok(
+						Exit.isFailure(asked) || asked.value !== token,
+						"the password function pg holds never yields the bearer token"
+					)
+					const failure = failureOf(asked)
+					assert.ok(
+						Option.isSome(failure) && failure.value.rejection instanceof PasswordAsked,
+						"the password function pg holds refuses with PasswordAsked"
+					)
+					c.note("the password pg holds refused")
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a bearer token sent only in its OAUTHBEARER exchange, never held as pg's password"
+			},
+			box: "a bearer connection's client, as its connection attempt constructs it",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/session.ts",
+					original: '\t\tcase "bearer":\n\t\t\treturn passwordAsked\n',
+					replacement:
+						'\t\tcase "bearer":\n\t\t\treturn networkPassword(credential.token, role, services)\n',
+					why: "pg's password function is the bearer token's, so any password request pg's handlers answer sends the token as a password."
+				}
+			]
+		}
+	)
 
 type IdleFeature = "closed when idle" | "kept when idle"
 

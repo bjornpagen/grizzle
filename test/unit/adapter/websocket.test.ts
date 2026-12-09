@@ -213,10 +213,9 @@ export const overAWebSocketAConnectionCarriesNoPasswordAndCancelsOverAWebSocketO
 				},
 				{
 					file: "packages/grizzle/src/adapter/wire/session.ts",
-					original:
-						'\t\tcase "unixSocket":\n\t\tcase "webSocket":\n\t\t\treturn () => Promise.reject(new PasswordAsked())',
+					original: '\t\tcase "unixSocket":\n\t\tcase "webSocket":\n\t\t\treturn passwordAsked',
 					replacement:
-						'\t\tcase "webSocket":\n\t\t\treturn () => Promise.resolve("a password")\n\t\tcase "unixSocket":\n\t\t\treturn () => Promise.reject(new PasswordAsked())',
+						'\t\tcase "webSocket":\n\t\t\treturn () => Promise.resolve("a password")\n\t\tcase "unixSocket":\n\t\t\treturn passwordAsked',
 					why: "A WebSocket's connection answers a password request: a PasswordMessage reaches the server."
 				},
 				{
