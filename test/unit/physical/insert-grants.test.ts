@@ -9,8 +9,9 @@
  *   `RoleRefused` (`writeClosed`) naming the relation, by the closedness the owned base states; otherwise its
  *   Description holds each entry under its list.
  * - **The grants are the declaration's, relation by relation:** each role's table privileges on each table, a column
- *   privilege counting as its table's, are the rule restated: on a table it writes SELECT and INSERT, UPDATE and
- *   DELETE exactly where its write list names it, and UPDATE on a member of a mutable owner's family it writes in full,
+ *   privilege counting as its table's, are the rule restated: on a table it writes SELECT and INSERT, UPDATE exactly
+ *   where its write list names it, DELETE there too but on an owner its write list names through a query entry, which
+ *   is put-only (schema/entry.ts EntryDeletes), and UPDATE on a member of a mutable owner's family it writes in full,
  *   whose successor ‹s› its appends set; on the owner of a family whose member it writes, and which it does
  *   not write whole, SELECT, and UPDATE on a mutable owner whose member its write list names. No UPDATE or DELETE stands
  *   on a relation under the insert list but a recount's of an owner and a successor's of a member. grantedPrivileges, what the borrow rules read, is exactly the installed set.
@@ -379,6 +380,12 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 				original: '\t\t\treturn ["SELECT", "INSERT"]',
 				replacement: '\t\t\treturn ["SELECT", "INSERT", "UPDATE", "DELETE"]',
 				why: "An entry of the insert list holds the write list's privileges: its role's UPDATE and DELETE on the table differ from the rule's."
+			},
+			{
+				file: "packages/engine/src/schema/entry.ts",
+				original: '\t\t? "none"\n\t\t: "rows"\n',
+				replacement: '\t\t? "rows"\n\t\t: "rows"\n',
+				why: "A query entry over a family's owner deletes rows: its role holds DELETE on the owner's table, which no delete through the entry uses, against the rule's."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",

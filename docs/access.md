@@ -241,9 +241,9 @@ reason.
   is. The entry's filter may read no field its family draws (a count, an end, an index, a tree's start), and no key of
   the table may hold one, else the role is `RoleRefused` (`writeUnwritable`) with `why` `filterReadsFamily` or
   `keyHoldsFamily`, naming the field. A tree's table is keyed by its root fields and its drawn start, so no query entry
-  writes it. A delete through it is `UnsupportedOperation` when the ChangeSet compiles: a delete of an owner that is no
-  family's member removes its rows whole with every row nested under them ([Families](schema.md#families)), which a
-  role does only through a whole entry of the owner.
+  writes it. Such an entry is put-only: a delete of an owner removes its rows whole with every row nested under them
+  ([Families](schema.md#families)), which a role does only through a whole entry of the owner, so the role holds no
+  DELETE on the owner's table, and a delete through the entry is `UnsupportedOperation` when the ChangeSet compiles.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.
@@ -442,9 +442,10 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
 - On a table it writes through a whole entry by `"insert"`: SELECT and INSERT. By `"write"`, which writes only a
   mutable table: SELECT, INSERT, UPDATE and DELETE.
 - On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a
-  generated one, with the hidden columns grizzle fills for it; by `"write"`, DELETE and column UPDATE on each of the
-  entry's columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL does
-  not generate; by `"insert"`, neither. Never table-level SELECT, INSERT or UPDATE.
+  generated one, with the hidden columns grizzle fills for it; by `"write"`, column UPDATE on each of the entry's
+  columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL does not
+  generate, and DELETE but on a family's owner, which an entry writes put-only; by `"insert"`, neither. Never
+  table-level SELECT, INSERT or UPDATE.
 - On the owner of a family whose member it writes, where it writes the owner through no entry: column SELECT on what
   grizzle reads of the owner to fill the family (its key, its count and ends, and the fields its members copy). Where
   the owner is mutable and the role writes the member in full (a closed member by `"insert"`, an open one by

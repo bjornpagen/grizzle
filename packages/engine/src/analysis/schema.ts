@@ -564,6 +564,7 @@ const checkedEntryOf = (
 	const entry = {
 		entry: owned.entry,
 		target,
+		deletes: owned.deletes,
 		head: new Map(
 			[...owned.head].map(([head, h]) => [head, { field: field(h.field), kind: h.kind }] as const)
 		)

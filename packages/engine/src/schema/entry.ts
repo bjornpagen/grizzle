@@ -19,6 +19,7 @@ import {
 	type RuleDesc,
 	type SchemaDesc,
 	type SourceDesc,
+	type StatementDesc,
 	type Writing
 } from "#compiler/ir/desc.ts"
 import { queryUses, unnamed } from "#compiler/schema/walk.ts"
@@ -132,6 +133,8 @@ export type WritableEntry<Target, F, Literal> = {
 	readonly target: Target
 	/** Each head field of the entry, the field of T it writes and its standing, in the entry's canonical field order. */
 	readonly head: ReadonlyMap<string, HeadField<F>>
+	/** What a delete through the entry does (EntryDeletes). */
+	readonly deletes: EntryDeletes
 } & (
 	| { readonly kind: "unfiltered" }
 	| {
@@ -141,6 +144,14 @@ export type WritableEntry<Target, F, Literal> = {
 			readonly filter: EntryFilter<F>
 	  }
 )
+
+/**
+ * What a delete through a writable entry does to T's rows: `rows`, it deletes the entry's rows of T; `none`, T owns a
+ * family, and a delete of an owner removes every row nested under it, of relations its role holds whole, which only a
+ * whole entry of T does, so the entry is put-only: its role holds no DELETE on T (physical/ddl/roles.ts
+ * entryPrivileges), and a delete through it is refused when its ChangeSet compiles.
+ */
+export type EntryDeletes = "rows" | "none"
 
 /** The fixed fields of a writable entry: a filtered entry's, and none of an unfiltered one, whose filter reads none. */
 export const fixedFields = <Target, F, Literal>(
@@ -169,20 +180,25 @@ const refused = (
  * a key over its whole relation's fields (ir/desc.ts candidateKeyFields).
  */
 const keysOfRelation = (
-	schema: SchemaDesc,
+	statements: ReadonlyArray<StatementDesc>,
 	relation: OrdinaryDesc
 ): ReadonlyArray<ReadonlyArray<string>> => [
 	relation.primaryKey,
-	...levelOrder(schema).flatMap((level) =>
-		level.statements.flatMap((s) => {
-			const fields =
-				s.kind === "key" && s.side.relation === relation.name
-					? candidateKeyFields(s.side)
-					: undefined
-			return fields === undefined ? [] : [fields]
-		})
-	)
+	...statements.flatMap((s) => {
+		const fields =
+			s.kind === "key" && s.side.relation === relation.name ? candidateKeyFields(s.side) : undefined
+		return fields === undefined ? [] : [fields]
+	})
 ]
+
+/** What a delete through an entry over T does (EntryDeletes): none where a family or a tree of `statements` is owned by
+ * T, its rows else. */
+const deletesOf = (statements: ReadonlyArray<StatementDesc>, target: OrdinaryDesc): EntryDeletes =>
+	statements.some(
+		(s) => (s.kind === "family" || s.kind === "tree") && s.slots.owner === target.name
+	)
+		? "none"
+		: "rows"
 
 /** The variables an expression reads in its own scope (ir/desc.ts exprChildren). */
 const exprVars = (e: ExprDesc, into: Set<string>): void => {
@@ -392,7 +408,8 @@ export const writableEntry = (
 	 * A key's fields are the identity a write through the entry names and its precheck probes, so none is a field T's
 	 * family draws, which no fact states.
 	 */
-	const declaredKeys = keysOfRelation(base, target)
+	const statements = levelOrder(base).flatMap((level) => level.statements)
+	const declaredKeys = keysOfRelation(statements, target)
 	const keyed = new Set(declaredKeys.flat())
 	const drawnKey = [...new Set(declaredKeys.flat())]
 		.toSorted(compareStrings)
@@ -491,9 +508,10 @@ export const writableEntry = (
 		heading[field] = decl.type
 		filterFields.push(field)
 	}
+	const deletes = deletesOf(statements, target)
 	const filtersNothing = others.length === 0 && arm.where.length === 0 && arm.interiors.length === 0
 	if (filterFields.length === 0 && filtersNothing) {
-		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head })
+		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head, deletes })
 	}
 	const row: ReadonlyArray<MatchDesc> =
 		filterFields.length === 0
@@ -523,6 +541,7 @@ export const writableEntry = (
 		entry: name,
 		target: target.name,
 		head,
+		deletes,
 		fixed,
 		filter: { query, fields: filterFields, readsOther }
 	})

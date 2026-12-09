@@ -100,7 +100,7 @@ import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import type { RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
-import type { HeadStanding } from "#compiler/schema/entry.ts"
+import type { EntryDeletes, HeadStanding } from "#compiler/schema/entry.ts"
 import {
 	levelPlacesIn,
 	type OwnedEntry,
@@ -765,18 +765,30 @@ type EntryPrivileges = readonly [
  * The privileges a role's write of one entry holds on the table it writes, by the entry's mode, the one source its
  * grants are built from (`writePlan`) and the borrow rules read (`grantedPrivileges`). By the insert list, SELECT and
  * INSERT alone. By the write list, which names an open relation alone (schema/own.ts writeClosed), mutable inside a
- * unit, DELETE as well, and UPDATE where it may update a field: a whole entry, or a query entry with an updatable field
- * (`updatableFields`).
+ * unit, UPDATE where it may update a field, a whole entry or a query entry with an updatable field
+ * (`updatableFields`), and DELETE where a delete through it deletes rows: a whole entry, or a query entry that is not
+ * put-only (schema/entry.ts EntryDeletes).
  */
 const entryPrivileges = (w: RoleWrite): EntryPrivileges => {
 	switch (w.mode) {
 		case "insert":
 			return ["SELECT", "INSERT"]
-		case "write":
-			return w.kind !== "rows" || isNonEmpty(updatableFields(w.writable))
-				? ["SELECT", "INSERT", "UPDATE", "DELETE"]
-				: ["SELECT", "INSERT", "DELETE"]
+		case "write": {
+			if (w.kind === "whole") {
+				return ["SELECT", "INSERT", "UPDATE", "DELETE"]
+			}
+			const updates: ReadonlyArray<"UPDATE"> = isNonEmpty(updatableFields(w.writable))
+				? ["UPDATE"]
+				: []
+			return ["SELECT", "INSERT", ...updates, ...entryDeletes[w.writable.deletes]]
+		}
 	}
+}
+
+/** The DELETE a write list's query entry holds on its table, by what a delete through it does (EntryDeletes). */
+const entryDeletes: Readonly<Record<EntryDeletes, ReadonlyArray<"DELETE">>> = {
+	rows: ["DELETE"],
+	none: []
 }
 
 /**
@@ -2116,7 +2128,8 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   DELETE as well by the write list, which names an open relation alone, so a closed relation is never updated or
  *   deleted by privilege (immutable by default is pinned); a query entry's column SELECT on T's fields, column INSERT on
  *   every field but a generated one and on the law columns T's family draws, column UPDATE on its updatable head fields
- *   where its write list holds UPDATE, and DELETE by its write list;
+ *   where its write list holds UPDATE, and DELETE by its write list where T owns no family (schema/entry.ts
+ *   EntryDeletes);
  *   EXECUTE on its filter functions and key and unique probes. For each family whose member it writes, on the family's owner O, unless it
  *   writes O whole (`ownerHolds`): column SELECT on O's key, count, ends and the fields its owner axis copies into
  *   members, and, when O is mutable, column UPDATE on what its recount sets, O's count and ends, none on an immutable O, whose family is fixed at insert;

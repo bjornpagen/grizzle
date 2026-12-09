@@ -1998,14 +1998,14 @@ const compile = (
 					`a delete of ${relation.name}, a tree whose nodes are members of ${memberOf.id.owner}.${memberOf.id.count}: a tree whose nodes are another family's members is deleted with that family's owner, ${memberOf.owner.name}`
 				)
 			}
-			const unitDelete = member.op === "delete" && unitRoot(relation.name)
-			if (unitDelete && entry.kind !== "whole") {
+			if (member.op === "delete" && entry.kind === "entry" && entry.entry.deletes === "none") {
 				refuse(
 					"UnsupportedOperation",
 					loc,
-					`a delete of ${relation.name} through the query entry ${entry.entry.entry}: a delete of a tree or a family's owner removes every row nested under it, of relations its role holds whole, so delete ${relation.name} whole`
+					`a delete of ${relation.name} through the query entry ${entry.entry.entry}, which is put-only: a delete of a family's owner removes every row nested under it, of relations its role holds whole, so delete ${relation.name} whole`
 				)
 			}
+			const unitDelete = member.op === "delete" && unitRoot(relation.name)
 			if (tree === undefined || member.op !== "delete") {
 				refuseUnstatedKey(member, relation)
 			}

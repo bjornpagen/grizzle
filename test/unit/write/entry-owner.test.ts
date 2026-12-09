@@ -138,9 +138,9 @@ export const aFamilysOwnerWrittenThroughAQueryEntryDeclaresExactlyTheRolesWhoseE
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: `\t\t\tif (unitDelete && entry.kind !== "whole") {\n\t\t\t\trefuse(\n\t\t\t\t\t"UnsupportedOperation",\n\t\t\t\t\tloc,\n\t\t\t\t\t\`a delete of \${relation.name} through the query entry \${entry.entry.entry}: a delete of a tree or a family's owner removes every row nested under it, of relations its role holds whole, so delete \${relation.name} whole\`\n\t\t\t\t)\n\t\t\t}\n`,
-				replacement: "",
-				why: "The refusal of a whole delete through a query entry is removed (write/frontend/compile.ts `unitDelete`), so a delete of a fact compiles."
+				original: `\t\t\tif (member.op === "delete" && entry.kind === "entry" && entry.entry.deletes === "none") {\n`,
+				replacement: "\t\t\tif (false) {\n",
+				why: "The refusal of a delete through a put-only query entry is removed (write/frontend/compile.ts), so a delete of a fact compiles."
 			},
 			{
 				file: "packages/engine/src/ir/copies.ts",

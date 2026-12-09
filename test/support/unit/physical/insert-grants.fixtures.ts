@@ -560,7 +560,9 @@ export const rulePrivileges = (
 		out.add("INSERT")
 		if (modes[t] === "write") {
 			out.add("UPDATE")
-			out.add("DELETE")
+			if (writes[t] === "whole" || !isOwner(t)) {
+				out.add("DELETE")
+			}
 		}
 		if (setsSuccessors(d, mutability, t)) {
 			out.add("UPDATE")
