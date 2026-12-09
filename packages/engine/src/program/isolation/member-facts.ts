@@ -176,7 +176,7 @@ const inputFill = (
  * - each whole view the role is named (physical/ddl/names.ts NamedRole `views`, the one value its statements' view
  *   names are read off, worldNames) is the relation it names: a whole entry's, and each stored derived relation's the
  *   role reads in full though it holds no entry of it (schema/own.ts OwnedRole `wholeDerived`), in its level's schema
- *   of whole views, `__<level>`; and the whole view of each canonical relation its base names nowhere that it reads
+ *   of whole views, `__<level>_<digest>`; and the whole view of each canonical relation its base names nowhere that it reads
  *   (physical/ddl/roles.ts anonymousTables) is that relation; a view of a query entry is its definition (roleWorld);
  * - a place's head table is the relation the place numbers: each of its rows is one group's head, its columns the
  *   group's columns of that relation (write/insert/stamp.ts), so a statement's write of it, a delete's place release,

@@ -164,7 +164,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 								const b = defined(built[i], `version ${i}`)
 								const found: Array<string> = []
 								for (const world of worldsOf(b)) {
-									const rows = yield* owner.values(oidQuery, [roleNameOf(world, {})])
+									const rows = yield* owner.values(oidQuery, [roleNameOf(world, { kind: "stems" })])
 									for (const row of rows) {
 										found.push(String(row[0]))
 									}

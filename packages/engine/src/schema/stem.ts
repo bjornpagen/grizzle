@@ -4,7 +4,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	admitDeclaredName,
 	type DeclaredName,
-	type Identity,
+	type Fitted,
 	identifierOf,
 	loginIdentity,
 	roleIdentity
@@ -42,7 +42,7 @@ export const loginStem = (login: LoginDesc): Result.Result<string, CompileError>
 	)
 
 /** A role's theory role, minted as loginStem mints a login's (core/identity.ts roleIdentity), or its refusal. */
-export const theoryRole = (role: RoleDesc): Result.Result<Identity<"role">, CompileError> =>
+export const theoryRole = (role: RoleDesc): Result.Result<Fitted<"role">, CompileError> =>
 	Result.flatMap(schemaInstallation(role.base.name, role.base.loc), (installation) =>
 		Result.flatMap(worldName(role.name, "role", role.loc), (name) =>
 			catchCompileError(() => roleIdentity(installation, name, role.loc))

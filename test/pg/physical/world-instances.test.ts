@@ -216,9 +216,9 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: "\t\t\thashed\n\t\t),\n\t/** A level's schema of the whole views",
+				original: "\t\t\thashed\n\t\t),\n\t/**\n\t * A level's schema of the whole views",
 				replacement:
-					"\t\t\treadable(view.identifier + String.fromCharCode(95, 95) + String(k))\n\t\t),\n\t/** A level's schema of the whole views",
+					"\t\t\treadable(view.identifier + String.fromCharCode(95, 95) + String(k))\n\t\t),\n\t/**\n\t * A level's schema of the whole views",
 				why: "An instance named readable past its view's name, `<view>__<k>`: the long-named entry's view takes PostgreSQL's 63 bytes, its instance 66, which PostgreSQL cuts short and the structural audit refuses (REDS9's isolation-claims, segment_…_charlie__2)."
 			},
 			{

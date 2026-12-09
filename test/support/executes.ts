@@ -464,7 +464,7 @@ export const reachableConstants = (
 	follow: Follow
 ): ReadonlySet<string> => {
 	const installed = installedRole(i, r.name)
-	const schema = i.names.schema
+	const schema: string = i.names.schema
 	const constants = new Map(
 		Arr.flatMap(i.statements, (s) =>
 			s.kind === "createConstant" ? [[s.name.name, s] as const] : []

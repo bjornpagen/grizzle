@@ -18,6 +18,7 @@ import {
 } from "#compiler/core/canonical.ts"
 import { CompileError, unsupported } from "#compiler/core/errors.ts"
 import {
+	admittedIdentifier,
 	type Identity,
 	identifierOf,
 	identity,
@@ -4011,7 +4012,7 @@ class Differ {
 			case "publication":
 				this.sql("structure.drop", [
 					{ kind: "dropPublication", name: v.create.name },
-					dropLiveSlot(v.create.name)
+					dropLiveSlot(admittedIdentifier<"liveSource">(v.create.name))
 				])
 				return
 		}

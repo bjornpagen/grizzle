@@ -22,7 +22,13 @@ import { array, element } from "@bjornpagen/testing/gen"
 import { allOf, assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Option, Order } from "effect"
-import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
+import {
+	compareIdentities,
+	type Identity,
+	identity,
+	roleIdentity
+} from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { identText, ObligationGraph, phaseOrder } from "#compiler/physical/obligations/graph.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { pickIndex } from "#test/support/pick.ts"
@@ -95,7 +101,7 @@ export const theObligationGraphOrdersByPhaseThenByDependencyThenByKindAndIdentit
 				const under = (installation: Identity<"schema">) => {
 					const specs = Arr.map(shapes, (shape): Spec => {
 						const named = identity.filter(
-							identity.role(installation, parsedName("writer")),
+							roleIdentity(installation, parsedName("writer"), SourceLoc("writer", [])),
 							shape.name
 						)
 						return {

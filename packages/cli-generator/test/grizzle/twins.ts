@@ -321,8 +321,8 @@ const twinOf = (
 			EOCG_GRIZZLE_DATABASE: database.name,
 			EOCG_GRIZZLE_ROLE_PREFIX: rolePrefix
 		}
-		const server = gRuntime.roleNameOf(login, { rolePrefix })
-		const decoder = gRuntime.roleNameOf(login.decoder, { rolePrefix })
+		const server = gRuntime.roleNameOf(login, gRuntime.roleSpace(rolePrefix))
+		const decoder = gRuntime.roleNameOf(login.decoder, gRuntime.roleSpace(rolePrefix))
 		yield* Effect.acquireRelease(
 			Effect.gen(function* () {
 				yield* grizzle(bin, "migrate", env)

@@ -191,12 +191,16 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 					const bytes = utf8Length(allocated) + 2 + utf8Length(converted(w.name))
 					if (bytes > maxIdentifierBytes) {
 						throwsRefused(
-							() => roleNameOf(w.world, {}),
+							() => roleNameOf(w.world, { kind: "stems" }),
 							"IdentifierTooLong",
 							`${w.name} past the limit`
 						)
 					} else {
-						assert.equal(utf8Length(roleNameOf(w.world, {})), bytes, `roleNameOf names ${w.name}`)
+						assert.equal(
+							utf8Length(roleNameOf(w.world, { kind: "stems" })),
+							bytes,
+							`roleNameOf names ${w.name}`
+						)
 					}
 				}
 				return
@@ -207,8 +211,8 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 			}
 			const catalog = yield* readCatalog(substrate.admin, [allocated])
 			assert.equal(catalog.kind, "present", `the schema is installed as ${allocated}`)
-			const loginRole = roleNameOf(world.login, {})
-			const roles = Arr.map(world.roles, (role) => roleNameOf(role, {}))
+			const loginRole = roleNameOf(world.login, { kind: "stems" })
+			const roles = Arr.map(world.roles, (role) => roleNameOf(role, { kind: "stems" }))
 			assert.ok(
 				Arr.some([loginRole, ...roles], (r) => utf8Length(r) === maxIdentifierBytes),
 				"a role fills the identifier"

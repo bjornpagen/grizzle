@@ -26,6 +26,7 @@ import { canonicalEquals, catchRefusal, refuse, unwrap } from "#compiler/core/ca
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	conversionOf,
+	type Fitted,
 	type Identity,
 	identifierOf,
 	identity,
@@ -241,7 +242,7 @@ export const contextFieldsOf = (
  * the view each of its relations is named by (names.ts NamedRole views), and its checked schema over the installed base,
  * built once for every reader of the role. */
 export interface CheckedRole {
-	readonly theory: Identity<"role">
+	readonly theory: Fitted<"role">
 	readonly views: NamedRole["views"]
 	readonly checked: CheckedSchema<RoleWorld>
 }
@@ -676,7 +677,7 @@ export interface MembershipContext {
 export const entryMembership = (
 	names: InstallNames,
 	cx: MembershipContext,
-	theory: Identity<"role">,
+	theory: Fitted<"role">,
 	w: RoleWrite
 ): Membership => {
 	const rows = roleWriteRows(w)
@@ -867,7 +868,7 @@ const writePlan = (
 	b: InstallBuilder,
 	cx: WorldsContext,
 	role: OwnedRole,
-	theory: Identity<"role">,
+	theory: Fitted<"role">,
 	w: RoleWrite
 ): WritePlan => {
 	const written = w.target
@@ -971,7 +972,7 @@ const writePlan = (
  * family's owner T's reads them (`translated`): T, the role and its object, what the policy is for, and the membership. */
 interface Writer {
 	readonly relation: string
-	readonly role: Identity<"role">
+	readonly role: Fitted<"role">
 	readonly roleObject: Node<"publish">
 	readonly entry: string
 	readonly membership: Membership
@@ -2063,7 +2064,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   first of the group's defaults it stores or resets.
  *
  * Once for the installation (`addWholeViews`): for each stored relation or stored derived relation some role holds whole,
- * its whole view, `__<level>.<relation>`, in its level's schema of whole views, `CREATE SCHEMA __<level>`, each owned
+ * its whole view, `<wholeSchema>.<relation>`, in its level's schema of whole views, `CREATE SCHEMA <wholeSchema>` (`__<level>_<digest>`), each owned
  * by the owner, so it reads reality as the owner: every row and column of its table, which
  * hides nothing, so it is a plain view, which PostgreSQL flattens into the reader's query, pushing its quals to the
  * table's indexes, so a read through it reads the rows its quals reach. A whole view is its relation's alone, the same view

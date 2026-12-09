@@ -66,7 +66,7 @@ export const config = defineConfig({
 	rolePrefixBytes: 0,
 	connection
 })
-export const names = Arr.map(LOGINS, (login: AnyLogin) => roleNameOf(login, {}))
+export const names = Arr.map(LOGINS, (login: AnyLogin) => roleNameOf(login, { kind: "stems" }))
 `
 	)
 

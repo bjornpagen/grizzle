@@ -34,7 +34,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { transactionReader } from "#adapter/live/changes.ts"
 import { decodeMessage } from "#adapter/live/pgoutput.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { admittedIdentifier, identifierOf, identity } from "#compiler/core/identity.ts"
 import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import { notificationText } from "#compiler/plan/runtime.ts"
 import { commitLive, worldSurfaces } from "#test/support/live/calls.ts"
@@ -82,7 +82,9 @@ export const theLiveSourceDecodesEachCommitsTransactionToExactlyItsRowsRouteKeys
 						const substrate = yield* Substrate
 						const live = yield* installLive(c, "live_source", clusterPool)
 						const { installed } = live
-						const publication = identifierOf(identity.liveSource(installed.schema))
+						const publication = identifierOf(
+							identity.liveSource(admittedIdentifier<"schema">(installed.schema))
+						)
 						const slot = `${installed.schema}_decoded`
 						const decoder = yield* substrate.session(roleSession(installed.decoder()))
 						const walLevel = yield* decoder.values(

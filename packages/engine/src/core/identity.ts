@@ -68,8 +68,7 @@ export const maxIdentifierBytes = namedatalen - 1
  * - Readable: a declared name's conversion (its segments, lowercased, joined by single underscores: the schema, tables,
  *   derived relations, rosters' domains, columns, row checks, a relation's whole view and a role's query views), a
  *   closed id's decoded column `<field>_name` beside it in a view, a login's or role's
- *   `<schema>__<name>` (a role's schema and policies take its role's), a level's schema of its relations' whole views,
- *   `__<schema>`, or a name grizzle fixes (`check` for a domain's
+ *   `<schema>__<name>` (a role's schema and policies take its role's), or a name grizzle fixes (`check` for a domain's
  *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
  *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
  *   `__refuse`, `__borrow` and
@@ -77,18 +76,17 @@ export const maxIdentifierBytes = namedatalen - 1
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
  *   names: the schema's relations, rosters and domains, each relation's or view's columns, each table's row checks,
  *   each role's views), none starts with `_`, and one whose conversion is over maxIdentifierBytes is refused; a schema's
- *   conversion does not start with `pg_`. A name a library derives (DerivedName) is compared in the same namespace by
- *   its conversion, at any length, and names no readable object. So no `__<schema>` meets a level's schema, a declared
- *   conversion, or a role's,
- *   `<schema>__<name>`, which starts as its level's does. A readable constructor takes the name parsed (`DeclaredName`,
- *   minted by `parseDeclaredName`; `SchemaName`, by `parseSchemaName`), so no readable identity has a name the rule
- *   refuses; a login's or role's name is refused when it does not fit with its schema's, and a level's schema of whole
- *   views when it does not fit with its lead (physical/ddl/names.ts).
+ *   conversion is not `pg` and does not start with `pg_`. A name a library derives (DerivedName) is compared in the same
+ *   namespace by its conversion, at any length, and names no readable object. A readable constructor takes the name
+ *   parsed (`DeclaredName`, minted by `parseDeclaredName`; `SchemaName`, by `parseSchemaName`), so no readable identity
+ *   has a name the rule refuses; a login's or role's name is refused when it does not fit with its schema's
+ *   (physical/ddl/names.ts).
  * - Hashed: `__`, a readable stem cut to `stemBudget` bytes at a segment boundary, `_` and a digest of the identity's
  *   canonical encoding, the first `5 * digestChars` bits of its SHA-256 as `digestChars` characters of lowercase RFC
  *   4648 base32: keys, foreign keys, range, norm and law checks, indexes, declared dependencies, domain and
  *   text-pattern domains, named by their definitions, constants, sets' domains, law and arm tag columns, laws and their functions and triggers, filter functions, key and unique probes,
- *   a migration's temporaries, a query view's instances past its first, and the table and whole view of a relation, and
+ *   a migration's temporaries, a query view's instances past its first, a level's schema of its relations' whole views,
+ *   by the level's schema, and the table and whole view of a relation, and
  *   the domain and whole view of a roster,
  *   whose name a library derives, each named by that name, which its schema's namespace keeps unique (derivedTable,
  *   derivedWholeView, derivedRosterDomain).
@@ -181,6 +179,13 @@ export const maxRolePrefixBytes: number =
 		digestSeparator.length +
 		digestChars)
 
+/**
+ * The word that leads a canonical relation's whole view's parts (identity.canonicalWholeView), so its two texts are
+ * never one declared relation's whole view's one text (identity.wholeView) nor a derived one's text and list
+ * (identity.derivedWholeView): the three constructors of one kind hold parts of three shapes.
+ */
+const storedWord = "stored"
+
 /** One part of an identity: a text, a list of parts, or a nested identity. */
 export type Part = string | ReadonlyArray<Part> | Identity<IdentityKind>
 
@@ -198,7 +203,11 @@ export type JudgeRegion =
 	| { readonly kind: "probe"; readonly relation: string; readonly side: "added" | "removed" }
 	| { readonly kind: "units" }
 
-/** The parts a rule's part adds to its names: none for the whole law, the axis for an axis. */
+/**
+ * A rule's part as one part of its names' identities, a list: empty for the whole law, the axis for an axis. One list,
+ * never spread among its identity's other parts, so the parts after it cannot be read as an axis, nor an axis as one of
+ * them: the canonical encoding stays injective.
+ */
 const rulePartParts = (part: RulePart): ReadonlyArray<string> =>
 	part.kind === "law" ? [] : [part.axis]
 
@@ -588,7 +597,7 @@ export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RoleP
 
 /**
  * Where an installation's roles live in the cluster, whose roles every database shares: at their stems, the names a
- * login's or role's identity spells (`identity.login`, `identity.role`), which `grizzle generate` commits; or each under
+ * login's or role's identity spells (`loginIdentity`, `roleIdentity`), which `grizzle generate` commits; or each under
  * the installation's role prefix, verbatim, `<prefix>__<stem>`. A stem is two conversions joined by its one `__`, a
  * letter first, and a prefix holds no `__`, so two prefixes part before the first `__` of either name and no prefixed
  * name is a stem: the roles of two installations of distinct role spaces are disjoint.
@@ -596,16 +605,6 @@ export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RoleP
 export type RoleSpace =
 	| { readonly kind: "stems" }
 	| { readonly kind: "prefixed"; readonly prefix: RolePrefix }
-
-/**
- * An installation as a caller names it outside a connection: a connection block (DbConnection) or any part of one,
- * the database and the role prefix that identify it, of which roleNameOf reads the prefix; one without a prefix installs
- * its roles at their stems.
- */
-export interface RoleInstallation {
-	readonly database?: string
-	readonly rolePrefix?: string
-}
 
 /** A role space of the installation's role prefix, or of its stems with none: the one reading of an installation's
  * `rolePrefix`, refused as parseRolePrefix refuses it. */
@@ -625,29 +624,54 @@ export interface InstalledRoleTooLong {
 }
 
 /** The bytes of the PostgreSQL role `<prefix>__<name>` for a prefix of `prefixBytes` bytes: the one count of a prefixed
- * role's bytes, which roleInSpace and longestRoleBytes read. */
+ * role's bytes, which longestRoleBytes reads. */
 const prefixedBytes = (prefixBytes: number, name: string): number =>
 	prefixBytes + roleSeparator.length + utf8Length(name)
 
+declare const clusterRoleBrand: unique symbol
+
 /**
- * The PostgreSQL role the installation of role space `space` installs for the role the naming door names `name`, in
- * any of its forms (RoleNameForm), or its refusal past maxIdentifierBytes: the one place a cluster role's name is
- * made from a minted one. A minted name fits by its minting (fitted, the hashed form's budget), so only a prefix
- * lengthens it; a hashed role name never past it, since a prefix is within maxRolePrefixBytes.
+ * A role in the cluster an installation of one role space creates or logs in as: the name the naming door mints under
+ * the space, minted only by roleInSpace, which refuses one past maxIdentifierBytes, and hashedRoleInSpace, whose
+ * names fit by construction.
+ */
+export type ClusterRole = string & { readonly [clusterRoleBrand]: true }
+
+const clusterRoleOf = nominal<string, ClusterRole>()
+
+/** `name` under role space `space`: itself among the stems, `<prefix>__<name>` under a prefix. */
+const spaced = (space: RoleSpace, name: string): string =>
+	space.kind === "stems" ? name : `${space.prefix}${roleSeparator}${name}`
+
+/**
+ * The PostgreSQL role the installation of role space `space` installs for a login's or role's stem `name`, the name
+ * the naming door mints for it (loginIdentity, roleIdentity), or its refusal past maxIdentifierBytes, which a prefix
+ * that lengthens it past PostgreSQL's identifier makes: the one place a stem's cluster role is made.
  */
 export const roleInSpace = (
 	space: RoleSpace,
 	name: string
-): Result.Result<string, InstalledRoleTooLong> => {
-	if (space.kind === "stems") {
-		return Result.ok(name)
-	}
-	const role = `${space.prefix}${roleSeparator}${name}`
-	const bytes = prefixedBytes(utf8Length(space.prefix), name)
+): Result.Result<ClusterRole, InstalledRoleTooLong> => {
+	const role = spaced(space, name)
+	const bytes = utf8Length(role)
 	return bytes > maxIdentifierBytes
 		? Result.err({ role, bytes, limit: maxIdentifierBytes })
-		: Result.ok(role)
+		: Result.ok(clusterRoleOf(role))
 }
+
+/** The kinds of identity the naming door mints a cluster role of hashed, its stem its lead word alone. */
+export type HashedRoleKind = "liveSource" | "functionOwner" | "roleAside"
+
+/**
+ * The PostgreSQL role the installation of role space `space` installs for the hashed role `role`, its decoder login
+ * (identity.liveSource), its function owner (identity.functionOwner) or a role set aside (identity.roleAside): whose
+ * stem is its lead word alone, so its length is one whatever it names, and every prefix within maxRolePrefixBytes
+ * leads it within maxIdentifierBytes, so it has no refusal.
+ */
+export const hashedRoleInSpace = (
+	space: RoleSpace,
+	role: Identifier<HashedRoleKind>
+): ClusterRole => clusterRoleOf(spaced(space, role))
 
 declare const rolePrefixBoundBrand: unique symbol
 
@@ -692,7 +716,7 @@ const isConversion = (text: string): boolean => parsedName(text).ok && conversio
 
 /**
  * The forms a drafted statement names a role of the installation in, each the identifier the naming door mints: a
- * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (identity.login, identity.role);
+ * login's or role's stem, `<schema>__<name>`, two conversions joined by their one `__` (loginIdentity, roleIdentity);
  * the name a migration sets a role aside under while it renames logins (identity.roleAside), hashed, `__aside_<digest>`;
  * the installation's live source's, its decoder login's (identity.liveSource), hashed, `__live_<digest>`; or the
  * installation's function owner's (identity.functionOwner), hashed, `__owner_<digest>`. A hashed
@@ -774,8 +798,8 @@ const namespaceStem = (
  */
 export type InstallationRole =
 	| { readonly kind: "stem"; readonly stem: string }
-	| { readonly kind: "liveSource"; readonly level: string }
-	| { readonly kind: "functionOwner"; readonly level: string }
+	| { readonly kind: "liveSource"; readonly level: Identifier<"schema"> }
+	| { readonly kind: "functionOwner"; readonly level: Identifier<"schema"> }
 
 /**
  * The one reading of the roles an installation of role space `space` creates in the cluster, whose levels' PostgreSQL
@@ -788,7 +812,7 @@ export type InstallationRole =
  */
 export const installationRoleOf = (
 	space: RoleSpace,
-	levels: ReadonlySet<string>
+	levels: ReadonlySet<Identifier<"schema">>
 ): ((role: string) => InstallationRole | undefined) => {
 	const hashedRoles = new Map<string, InstallationRole>()
 	for (const level of levels) {
@@ -796,10 +820,7 @@ export const installationRoleOf = (
 			["liveSource", identity.liveSource(level)],
 			["functionOwner", identity.functionOwner(level)]
 		] as const) {
-			const role = roleInSpace(space, identifierOf(minted))
-			if (role.ok) {
-				hashedRoles.set(role.value, { kind, level })
-			}
+			hashedRoles.set(hashedRoleInSpace(space, identifierOf(minted)), { kind, level })
 		}
 	}
 	return (role) => {
@@ -1013,11 +1034,11 @@ export const identifierOf = <K extends IdentityKind>(identity: Identity<K>): Ide
  * slot of the source finds it by the stem and `_` in that database (physical/ddl/live.ts dropLiveSlot,
  * adapter/migrate/uninstall.ts), which no other source's slot begins with, its stem of a length of its own.
  */
-export const liveSlotOf = (stem: string, database: string): string =>
+export const liveSlotOf = (stem: Identifier<"liveSource">, database: string): string =>
 	`${liveSlotLead(stem)}${digestOf(`database(${encodePart(database)})`)}`
 
 /** What the slot of the live source `stem` begins with in every database (liveSlotOf): the stem and `_`. */
-export const liveSlotLead = (stem: string): string => `${stem}${digestSeparator}`
+export const liveSlotLead = (stem: Identifier<"liveSource">): string => `${stem}${digestSeparator}`
 
 /** What a hashed object's COMMENT holds: its identity spelled out. */
 export const displayOf = (identity: Identity<IdentityKind>): string => identity.display
@@ -1600,7 +1621,7 @@ export const identity = Object.freeze({
 	canonicalWholeView: (digest: string): Identity<"wholeView"> =>
 		mint(
 			"wholeView",
-			[digest],
+			[storedWord, digest],
 			["stored"],
 			`whole view of stored canonical relation ${digest}`,
 			hashed
@@ -2039,30 +2060,8 @@ export const identity = Object.freeze({
 			`generated law of ${relation}.${field}`,
 			hashed
 		),
-	/** A login's PostgreSQL role, `<schema>__<login>`: roles are cluster-wide, so its installation is part of it. */
-	login: (installation: Identity<"schema">, name: DeclaredName): Identity<"login"> => {
-		const segments = nameSegments(name)
-		return mint(
-			"login",
-			[installation, name],
-			[...installation.segments, ...segments],
-			`login ${name} of ${installation.display}`,
-			readable(`${installation.identifier}__${joined(segments)}`)
-		)
-	},
-	/** A role's PostgreSQL role, its theory role, `<schema>__<role>`. */
-	role: (installation: Identity<"schema">, name: DeclaredName): Identity<"role"> => {
-		const segments = nameSegments(name)
-		return mint(
-			"role",
-			[installation, name],
-			[...installation.segments, ...segments],
-			`role ${name} of ${installation.display}`,
-			readable(`${installation.identifier}__${joined(segments)}`)
-		)
-	},
-	/** A role's own schema of views, its role's name. */
-	roleSchema: (role: Identity<"role">): Identity<"roleSchema"> =>
+	/** A role's own schema of views, its role's name, which fits as its role does (roleIdentity). */
+	roleSchema: (role: Fitted<"role">): Identity<"roleSchema"> =>
 		mint(
 			"roleSchema",
 			[role],
@@ -2096,16 +2095,15 @@ export const identity = Object.freeze({
 			`instance ${k} of ${view.display}`,
 			hashed
 		),
-	/** A level's schema of the whole views of its relations, `__<schema>`, minted from the level's schema: what every
-	 * role holding one of them whole reads it through. */
-	wholeSchema: (level: string): Identity<"wholeSchema"> =>
-		mint(
-			"wholeSchema",
-			[level],
-			[level],
-			`whole views of schema ${level}`,
-			readable(`${hashedLead}${level}`)
-		),
+	/**
+	 * A level's schema of the whole views of its relations, minted from the level's PostgreSQL schema, `level`, its
+	 * identifier: what every role holding one of them whole reads it through. Hashed, `__<schema>_<digest>`, so it has
+	 * a hashed name's shape, as every name led by `__` but the per-schema singletons does, and fits PostgreSQL's
+	 * identifier whatever the schema's length, its stem cut to the budget: no schema's name is refused for its whole
+	 * views' schema.
+	 */
+	wholeSchema: (level: Identifier<"schema">): Identity<"wholeSchema"> =>
+		mint("wholeSchema", [level], nameSegments(level), `whole views of schema ${level}`, hashed),
 	/** A relation's whole view, in its level's schema of whole views (`wholeSchema`), by the relation's declared name,
 	 * its table's. */
 	wholeView: (relation: DeclaredName): Identity<"wholeView"> =>
@@ -2154,7 +2152,7 @@ export const identity = Object.freeze({
 		),
 	/** A role's row security policy on a table it writes, its role's name: a role writes a table through at most one
 	 * entry. */
-	policy: (role: Identity<"role">, relation: string): Identity<"policy"> =>
+	policy: (role: Fitted<"role">, relation: string): Identity<"policy"> =>
 		mint(
 			"policy",
 			[role, relation],
@@ -2388,7 +2386,7 @@ export const identity = Object.freeze({
 	 * Hashed by the root's identifier, `__live_<digest>`, its stem the lead word alone, so its length is one whatever the
 	 * root's (maxRolePrefixBytes) and every role prefix within maxRolePrefixBytes leads it within maxIdentifierBytes.
 	 */
-	liveSource: (root: string): Identity<"liveSource"> =>
+	liveSource: (root: Identifier<"schema">): Identity<"liveSource"> =>
 		mint("liveSource", [root], [liveSegment], `live source of ${root}`, hashed),
 	/** The table of a schema's live secret, which only the installation's decoder login reads. */
 	liveSecret: (): Identity<"liveSecret"> =>
@@ -2411,7 +2409,7 @@ export const identity = Object.freeze({
 	 * installation's roles are read off its levels' schemas alone (installationRoleOf): `__owner_<digest>`, its stem the
 	 * lead word alone, so its length is one whatever the root's (maxRolePrefixBytes).
 	 */
-	functionOwner: (root: string): Identity<"functionOwner"> =>
+	functionOwner: (root: Identifier<"schema">): Identity<"functionOwner"> =>
 		mint("functionOwner", [root], [ownerSegment], `function owner of ${root}`, hashed),
 	refusal: (): Identity<"refusal"> =>
 		mint("refusal", [], ["refuse"], "the refusal function", readable("__refuse")),
@@ -2457,7 +2455,7 @@ export const identity = Object.freeze({
 	lawTrigger: (law: Identity<"law">, part: RulePart): Identity<"lawTrigger"> =>
 		mint(
 			"lawTrigger",
-			[law, ...rulePartParts(part)],
+			[law, rulePartParts(part)],
 			["rule", ...law.segments, ...rulePartParts(part)],
 			`trigger of rule ${law.display}${rulePartDisplay(part)}`,
 			hashed
@@ -2475,7 +2473,7 @@ export const identity = Object.freeze({
 	): Identity<"lawFunction"> =>
 		mint(
 			"lawFunction",
-			[relation, law, ...rulePartParts(part), ...reads],
+			[relation, law, rulePartParts(part), reads],
 			["rule", ...nameSegments(relation), ...law.segments, ...rulePartParts(part)],
 			`function of rule ${law.display}${rulePartDisplay(part)} on ${relation}`,
 			hashed
@@ -2759,9 +2757,8 @@ export const identity = Object.freeze({
 declare const fittedBrand: unique symbol
 
 /** The kinds of identity whose readable name joins a schema's name to more, so one may not fit PostgreSQL's
- * maxIdentifierBytes: a login's or role's PostgreSQL role, `<schema>__<name>`, and a level's schema of whole views,
- * `__<schema>`. */
-type FittedKind = "login" | "role" | "wholeSchema"
+ * maxIdentifierBytes: a login's or role's PostgreSQL role, `<schema>__<name>`. */
+type FittedKind = "login" | "role"
 
 /** An identity of a FittedKind that fits PostgreSQL's maxIdentifierBytes: minted only by `fitted`, which refuses one that
  * does not. */
@@ -2794,6 +2791,36 @@ const fitted = <K extends FittedKind>(
 	return fittedOf(named)
 }
 
+/**
+ * A login's PostgreSQL role, `<schema>__<login>`: roles are cluster-wide, so its installation is part of it. Readable,
+ * so it may pass maxIdentifierBytes: its one door is loginIdentity, which refuses one that does.
+ */
+const loginOf = (installation: Identity<"schema">, name: DeclaredName): Identity<"login"> => {
+	const segments = nameSegments(name)
+	return mint(
+		"login",
+		[installation, name],
+		[...installation.segments, ...segments],
+		`login ${name} of ${installation.display}`,
+		readable(`${installation.identifier}__${joined(segments)}`)
+	)
+}
+
+/**
+ * A role's PostgreSQL role, its theory role, `<schema>__<role>`. Readable, so it may pass maxIdentifierBytes: its one
+ * door is roleIdentity, which refuses one that does.
+ */
+const roleOf = (installation: Identity<"schema">, name: DeclaredName): Identity<"role"> => {
+	const segments = nameSegments(name)
+	return mint(
+		"role",
+		[installation, name],
+		[...installation.segments, ...segments],
+		`role ${name} of ${installation.display}`,
+		readable(`${installation.identifier}__${joined(segments)}`)
+	)
+}
+
 /** A login's PostgreSQL role, its stem, under the installation (roles are cluster-wide), by the name its ownership
  * declared (schema/own.ts ownLogin), or its refusal at `loc` (fitted): what login(...) carries as its stem
  * (schema/stem.ts) and the installer creates (physical/ddl/roles.ts). */
@@ -2801,8 +2828,7 @@ export const loginIdentity = (
 	installation: Identity<"schema">,
 	name: DeclaredName,
 	loc: SourceLoc
-): Fitted<"login"> =>
-	fitted(identity.login(installation, name), `login name ${JSON.stringify(name)}`, loc)
+): Fitted<"login"> => fitted(loginOf(installation, name), `login name ${JSON.stringify(name)}`, loc)
 
 /** A role's PostgreSQL role, its theory role and its stem, under the installation, by the name its ownership declared
  * (schema/own.ts ownRole). */
@@ -2810,14 +2836,4 @@ export const roleIdentity = (
 	installation: Identity<"schema">,
 	name: DeclaredName,
 	loc: SourceLoc
-): Fitted<"role"> =>
-	fitted(identity.role(installation, name), `role name ${JSON.stringify(name)}`, loc)
-
-/** A level's schema of the whole views of its relations (identity.wholeSchema), refused at `loc`, where `declaration` is
- * read through it, as IdentifierTooLong when `__<schema>` does not fit (fitted): what a role holding one of the level's
- * relations whole reads it through (physical/ddl/names.ts nameRole). */
-export const wholeSchemaIdentity = (
-	level: Identity<"schema">,
-	declaration: string,
-	loc: SourceLoc
-): Fitted<"wholeSchema"> => fitted(identity.wholeSchema(level.identifier), declaration, loc)
+): Fitted<"role"> => fitted(roleOf(installation, name), `role name ${JSON.stringify(name)}`, loc)

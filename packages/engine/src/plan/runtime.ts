@@ -34,7 +34,6 @@ export {
 	type ParamPlace,
 	paramPlaceText,
 	roleInSpace,
-	type RoleInstallation,
 	type RolePrefixFault,
 	rolePrefixFaultText,
 	type RoleSpace,

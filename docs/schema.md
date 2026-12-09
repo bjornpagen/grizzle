@@ -1931,7 +1931,7 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor])
 
 - **Each level is a PostgreSQL schema.** `schemaNameOf(Qti)` is `qti` and `schemaNameOf(Ledger)` is `ledger`: a level's
   tables, stored derived tables and rosters' domains live in its own schema. A login or role is named
-  by the level it is over, `roleNameOf(LedgerApp, {})` is `ledger__app` and `roleNameOf(AuthorApp, {})` is `qti__author_app`.
+  by the level it is over, `roleNameOf(LedgerApp, { kind: "stems" })` is `ledger__app` and `roleNameOf(AuthorApp, { kind: "stems" })` is `qti__author_app`.
   The root's schema also holds what belongs to the whole installation: the migrations ledger, the domain and text
   domains, the constants and grizzle's functions. Every reference across schemas is qualified.
 - **One installation.** The config lists `Ledger`, its top level, and both levels install together: one migrations
@@ -1965,7 +1965,7 @@ of `Ledger` may change how a `Qti` write is compiled or drawn.
   adds the check to it, adds it and validates every stored row, refusing the migration over one that breaks it, and the
   one that removes it drops it; an installation of `Qti` without `Ledger` holds no trace of it.
 - **Read-only is the worlds model.** `Learner` holds `Qti`'s tables whole and writes only its own sittings: it reads `Qti`
-  through the whole views of its tables, one view of each table in `Qti`'s schema of whole views, `__qti`
+  through the whole views of its tables, one view of each table in `Qti`'s schema of whole views, `__qti_` and a digest
   (`wholeSchemaNameOf(Qti)`), owned by the migration role, which every role holding the table whole reads, and holds no
   privilege on a `Qti` table. Since it holds every `Qti` table whole, every query over `Qti` runs on it, through those
   views. Its query entry `MySitting` is a view of its own, in its own schema, `ledger__learner`.

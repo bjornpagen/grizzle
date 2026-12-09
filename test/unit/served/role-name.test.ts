@@ -82,8 +82,8 @@ export const theOneRoleNameOfNamesALoginsItsRolesItsServedFilesAndItsDecoderLogi
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: `\tconst role = \`\${space.prefix}\${roleSeparator}\${name}\``,
-				replacement: `\tconst role = \`\${conversionOf(space.prefix)}\${roleSeparator}\${name}\``,
+				original: `\tspace.kind === "stems" ? name : \`\${space.prefix}\${roleSeparator}\${name}\``,
+				replacement: `\tspace.kind === "stems" ? name : \`\${conversionOf(space.prefix)}\${roleSeparator}\${name}\``,
 				why: "roleInSpace converts the prefix as a declared name, `qti_pie_v2` installing as `qti_pie_v_2`; the default oracle fails."
 			},
 			{

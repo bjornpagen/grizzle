@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity, liveSlotLead } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import type { LivePlan, LiveTable } from "#compiler/live/notify.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
@@ -211,7 +212,7 @@ export const addLiveSource = (b: InstallBuilder, plan: LivePlan): void => {
  * lead only its own slot in the database begins with. PostgreSQL refuses it while a leader streams from the slot
  * (55006), so a migration that removes the live source fails closed until its leaders stop.
  */
-export const dropLiveSlot = (stem: string): Select => {
+export const dropLiveSlot = (stem: Identifier<"liveSource">): Select => {
 	const lead = liveSlotLead(stem)
 	return provedSelect(
 		"keyed",

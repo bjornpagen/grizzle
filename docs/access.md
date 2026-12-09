@@ -64,22 +64,23 @@ Roles:
   naming no entry of the role, a roster, a derived table or an unwritable query entry, or two entries over one table
   across both lists (`writeTwice`); or a `write` naming an entry over a closed table (`writeClosed`).
 
-**Installed names come from the values.** `roleNameOf(Web, connection)` is a login's PostgreSQL role in the
+**Installed names come from the values.** `roleNameOf(Web, roleSpace(connection.rolePrefix))` is a login's PostgreSQL role in the
 installation `connection` names: the one its pool logs in as, a password is set on and `rds_iam` is granted to.
-`roleNameOf(MemberBlog, connection)` is a role's, which a direct SQL writer's `SET ROLE` names. Each is the login's or
-role's stem, the name `grizzle generate` commits, under the connection's `rolePrefix`; pass the connection, or `{}` for
-an installation without one. `schemaNameOf(Blog)` is a schema's PostgreSQL schema, `wholeSchemaNameOf(Blog)` the schema
-of the whole views of its tables, `__blog`, and `schemaNameOf(MemberBlog)` a role's schema of its query entries' views,
+`roleNameOf(MemberBlog, roleSpace(connection.rolePrefix))` is a role's, which a direct SQL writer's `SET ROLE` names. Each is the login's or
+role's stem, the name `grizzle generate` commits, under the role space `roleSpace(connection.rolePrefix)` parses from
+the connection's `rolePrefix`, `{ kind: "stems" }` for an installation without one, which `roleSpace` refuses where it is
+not a role prefix. `schemaNameOf(Blog)` is a schema's PostgreSQL schema, `wholeSchemaNameOf(Blog)` the schema
+of the whole views of its tables, `__blog_` and a digest, and `schemaNameOf(MemberBlog)` a role's schema of its query entries' views,
 which the installation creates only for a role holding one; each is the same in every installation. Each is the name the installation creates, minted by the same
 function, so take it from there and never spell one. Each throws `CompileError` for a value no builder made and for a
 name the installation refuses, as `grizzle generate` does.
 
 `import WebServed from "./migrations/<root>/served/web.ts"` is a login's committed workload, the served module
 `served/<login>.ts` `grizzle generate` writes beside its served file `served/<login>.json` (with the file's loader
-`served/<login>.json.mjs` and its declaration `served/<login>.json.d.mts`), TypeScript Node runs by type stripping, typed as the configuration's login of its name and served as it; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
+`served/<login>.json.mjs` and its declaration `served/<login>.json.d.mts`), TypeScript Node runs by type stripping, typed as the configuration's login of its name and served as it; `roleNameOf(WebServed, roleSpace(connection.rolePrefix))` is its PostgreSQL role, its file's stem under the connection's
 prefix. `WebServed.decoder` is the installation's decoder login as the file names it, typed by the login: a
 `DecoderLogin` where its type proves it serves a read, `{ kind: "none" }` where it proves it serves none, either where it
-cannot tell; `roleNameOf(WebServed.decoder, connection)` is the role `LiveSource.layer` logs in as. Read the file
+cannot tell; `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` is the role `LiveSource.layer` logs in as. Read the file
 through `served`, never as JSON, whose encoding is grizzle's own. There is one `roleNameOf`, in `@bjornpagen/grizzle/runtime`: it reads
 the stem a login, a role, a served login or a decoder login carries and loads no schema module. `DbLayer.make({ login: WebServed, ... })` builds the login's pool and loads its workloads, compiling nothing, and
 refuses a file of another login than the name it was served as, at stage `config`. It requires `verify`
@@ -255,9 +256,9 @@ A login's CLI is `acme-app <role> <program>`: its input's members are flags, or 
 ## Direct SQL access
 
 psql, scripts and other services may write grizzle's tables directly, under the same rules and roles as the app. Log in
-as a login's role, `roleNameOf(login, connection)`, seal the session once, before anything else runs on it
+as a login's role, `roleNameOf(login, roleSpace(connection.rolePrefix))`, seal the session once, before anything else runs on it
 (`SELECT <schema>.__seal_session()`, which returns the session's secret, once), `SET ROLE` to one of its roles,
-`roleNameOf(role, connection)`, enter the claims in each transaction for a role that declares contexts
+`roleNameOf(role, roleSpace(connection.rolePrefix))`, enter the claims in each transaction for a role that declares contexts
 (`SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`, `<schema>` the installation's,
 `schemaNameOf` of its root level), and write, READ COMMITTED or at any level the session states
 ([Direct SQL](errors-and-concurrency.md#read-committed-writes)). Send the secret as a bound parameter, never inside a

@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { admittedIdentifier, identifierOf, identity } from "#compiler/core/identity.ts"
 import type {
 	ColumnIdent,
 	ConstraintName,
@@ -673,7 +673,7 @@ export const readCatalogWith = <E>(
 		const read = documentText(run, [schemas])
 		const readWithWholes = documentText(run, [
 			schemas,
-			Arr.map(schemas, (s) => identifierOf(identity.wholeSchema(s)))
+			Arr.map(schemas, (s) => identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(s))))
 		])
 		const headText = yield* read(queries.schema)
 		const head = trustedJson<SchemaHead>(headText)
@@ -692,7 +692,13 @@ export const readCatalogWith = <E>(
 			policies: read(queries.policies),
 			roles: documentText(run, [
 				schemas,
-				Arr.map([identity.functionOwner(schema), identity.liveSource(schema)], identifierOf)
+				Arr.map(
+					[
+						identity.functionOwner(admittedIdentifier<"schema">(schema)),
+						identity.liveSource(admittedIdentifier<"schema">(schema))
+					],
+					identifierOf
+				)
 			])(queries.roles),
 			worlds: read(queries.worlds),
 			wholes: readWithWholes(queries.wholes),

@@ -75,7 +75,11 @@ export const validCase = (v: Valid, c: Case<ValidFeature>) =>
 			return
 		}
 		assert.ok(installed.ok, `${expected} fits the identifier`)
-		assert.equal(installed.value, expected, "the installed role is the prefix, __ and the stem")
+		assert.equal<string>(
+			installed.value,
+			expected,
+			"the installed role is the prefix, __ and the stem"
+		)
 	})
 
 export type RefusedFeature =

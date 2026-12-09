@@ -4,7 +4,8 @@ import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/a
 import { aimed, boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str } from "effect"
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, loginIdentity } from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	alterationStatement,
 	type Declarations,
@@ -686,7 +687,13 @@ const tableOf = (n: Name): string => identifierOf(identity.table(parsedName(uppe
 
 /** The role of a login name, through the naming door. */
 const roleOf = (n: Name): string =>
-	identifierOf(identity.login(identity.schema(parsedSchemaName("Renames")), parsedName(n)))
+	identifierOf(
+		loginIdentity(
+			identity.schema(parsedSchemaName("Renames")),
+			parsedName(n),
+			SourceLoc(`login ${n}`, [])
+		)
+	)
 
 /** A track's accepted draft against the model. */
 const judgeTrack = (

@@ -29,6 +29,7 @@ import {
 	emit,
 	emitCatalog,
 	emptyNameMap,
+	type Identifier,
 	identifierOf,
 	identity,
 	installationRoleOf,
@@ -44,7 +45,7 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * An installation is its database and its role space (MigrationConnection: `database`, `rolePrefix`). What it holds is
  * read from its levels' schemas, every configured schema's snapshot's, and the catalogs:
  *
- * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views, `__<level>`
+ * - in its database, each of its levels' PostgreSQL schemas, each level's schema of whole views, `__<level>_<digest>`
  *   (core/identity.ts identity.wholeSchema), and its roles' schemas, each its role's stem's name, those the database
  *   holds;
  * - in the cluster, every role its migrations create under its role space, read from pg_roles by the one reading of an
@@ -75,7 +76,7 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
 
 /** An installation's namespace: its levels' PostgreSQL schemas, every configured schema's; and its connection. */
 interface Namespace {
-	readonly levels: ReadonlySet<string>
+	readonly levels: ReadonlySet<Identifier<"schema">>
 	readonly session: MigrationSession
 }
 

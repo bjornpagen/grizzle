@@ -42,7 +42,8 @@ import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { defineConfig } from "#index.ts"
 import {
 	aimedPlantsGen,
@@ -116,16 +117,18 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 					 * which every role reads the documents it holds whole through; the viewer, holding them whole alone, has
 					 * none of its own. */
 					const editorSchema = identifierOf(
-						identity.roleSchema(identity.role(installation, parsedName("editor")))
+						identity.roleSchema(
+							roleIdentity(installation, parsedName("editor"), SourceLoc("editor", []))
+						)
 					)
 					const names: DriftNames = {
 						database: substrate.database,
 						schema: identifierOf(installation),
 						tables: Arr.map(pickedTables, (t) => identifierOf(identity.table(parsedName(t)))),
-						editor: roleNameOf(w.editor, {}),
-						viewer: roleNameOf(w.viewer, {}),
-						keeper: roleNameOf(w.keeper, {}),
-						login: roleNameOf(w.desk, {}),
+						editor: roleNameOf(w.editor, { kind: "stems" }),
+						viewer: roleNameOf(w.viewer, { kind: "stems" }),
+						keeper: roleNameOf(w.keeper, { kind: "stems" }),
+						login: roleNameOf(w.desk, { kind: "stems" }),
 						viewSchemas: [
 							editorSchema,
 							identifierOf(identity.wholeSchema(identifierOf(installation)))

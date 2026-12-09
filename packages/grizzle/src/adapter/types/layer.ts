@@ -327,7 +327,7 @@ export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }
 	readonly roles: ServedRoles<L>
 	/**
 	 * The installation's decoder login as the file names it, none where the login serves no read, typed by what L's type
-	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, connection)` for a login that reads, no narrowing.
+	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` for a login that reads, no narrowing.
 	 */
 	readonly decoder: DecoderOf<L>
 	/** The file, read once by servedLogin (served/json.ts servedFile); DbLayer.make loads it. */
@@ -441,7 +441,7 @@ interface DecoderByReads extends Readonly<Record<Reads, ServedDecoder>> {
  * credential over the network (over a Unix socket, the account the kernel names is), the one login that reads the
  * installation's replication slot, and a served login of the installation,
  * whose file carries the installation's live source (texts, names and tables) where the login serves a read. The
- * decoder login is the served login's `decoder`, its PostgreSQL role `roleNameOf(login.decoder, connection)`.
+ * decoder login is the served login's `decoder`, its PostgreSQL role `roleNameOf(login.decoder, roleSpace(connection.rolePrefix))`.
  */
 export type LiveSourceConfigShape<L> = DbConnection & { readonly login: ServedLogin<L> }
 

@@ -68,11 +68,14 @@ const adoptionCase = (doing: Doing, c: Case<AdoptionFeature>) =>
 			observe: Option.none()
 		})
 		const b = defined(built[0], "the installed version")
-		const credentials = yield* substrate.login(roleNameOf(b.desk, {}))
+		const credentials = yield* substrate.login(roleNameOf(b.desk, { kind: "stems" }))
 		const session = yield* substrate.session({ ...roleSession(credentials), label: "desk" })
 		if (doing === "acting") {
 			yield* session.begin
-			yield* session.query(`SET LOCAL ROLE ${quoteIdent(roleNameOf(b.scribe, {}))}`, [])
+			yield* session.query(
+				`SET LOCAL ROLE ${quoteIdent(roleNameOf(b.scribe, { kind: "stems" }))}`,
+				[]
+			)
 		}
 		const identity = yield* substrate.session({
 			...roleSession(m.ambientOwner.credentials),

@@ -7,7 +7,7 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { C, decoderLoginOf, emitCatalog, roleInSpace } from "#compiler/plan/migrate.ts"
+import { C, decoderLoginOf, emitCatalog, hashedRoleInSpace } from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
@@ -27,15 +27,12 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**
  * The decoder login of `snapshot`'s live source, by the name the snapshot gives it (decoderLoginOf), under the role
- * space `roles`, or the name past the longest one; none where it installs no live source.
+ * space `roles` (hashedRoleInSpace, within PostgreSQL's identifier by construction); none where it installs no live
+ * source.
  */
 export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): string | undefined => {
 	const decoder = decoderLoginOf(snapshot.manifest.objects)
-	if (decoder === undefined) {
-		return undefined
-	}
-	const named = roleInSpace(roles, decoder)
-	return named.ok ? named.value : named.error.role
+	return decoder === undefined ? undefined : hashedRoleInSpace(roles, decoder)
 }
 
 /** The server's wal_level, as the survey reads it beside the session's role. */

@@ -301,7 +301,11 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 			],
 			set(exact)
 		)
-		assert.equal(roleNameOf(login, {}), file.role, `roleNameOf reads the file's role\n${printed()}`)
+		assert.equal(
+			roleNameOf(login, { kind: "stems" }),
+			file.role,
+			`roleNameOf reads the file's role\n${printed()}`
+		)
 		const built = yield* servedSourcedLayer(offlineDecoders, {
 			...offlineConnection,
 			pool: clusterPool,

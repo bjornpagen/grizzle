@@ -11,7 +11,14 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Result, String as Str } from "effect"
-import { maxIdentifierBytes, identifierOf, identity } from "#compiler/core/identity.ts"
+import {
+	maxIdentifierBytes,
+	identifierOf,
+	identity,
+	loginIdentity,
+	roleIdentity
+} from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 
 const lowercase = nonEmpty(Arr.fromIterable("abcdefghijklmnopqrstuvwxyz"), "lowercase letters")
@@ -90,14 +97,22 @@ export const drawnWord = (max: number): Gen<Word> =>
 /** Whether `make` throws. */
 export const refuses = (make: () => unknown): boolean => Result.isFailure(Result.try(make))
 
-/** Every role, login and role schema name the naming door mints under an allocated schema, and a test's role. */
+/** The name `make` mints, or none where the naming door refuses it as past PostgreSQL's identifier. */
+const fitting = (make: () => string): ReadonlyArray<string> => {
+	const made = Result.try(make)
+	return Result.isSuccess(made) ? [made.success] : []
+}
+
+/** Every role, login and role schema name the naming door mints under an allocated schema, and a test's role: each
+ * that fits PostgreSQL's identifier, which the door refuses past it (loginIdentity, roleIdentity). */
 export const mintedUnder = (schema: string): ReadonlyArray<string> => {
 	const installation = identity.schema(parsedSchemaName(schema))
-	const role = identity.role(installation, parsedName("Worker"))
+	const at = SourceLoc("a test's role", [])
+	const role = () => roleIdentity(installation, parsedName("Worker"), at)
 	return [
-		identifierOf(role),
-		identifierOf(identity.login(installation, parsedName("web"))),
-		identifierOf(identity.roleSchema(role))
+		...fitting(() => identifierOf(role())),
+		...fitting(() => identifierOf(loginIdentity(installation, parsedName("web"), at))),
+		...fitting(() => identifierOf(identity.roleSchema(role())))
 	]
 }
 

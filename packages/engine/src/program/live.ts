@@ -1,4 +1,5 @@
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
@@ -88,7 +89,7 @@ export const readGaps = (
  * (physical/ddl/ledger.ts ledgerPublishedTables), its published tables, and each text its leader and its listeners
  * send, emitted now.
  */
-export const servedLiveOf = (root: string, source: LiveSource): ServedLive => {
+export const servedLiveOf = (root: Identifier<"schema">, source: LiveSource): ServedLive => {
 	if (source.kind === "none") {
 		return { kind: "none" }
 	}

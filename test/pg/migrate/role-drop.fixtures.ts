@@ -163,8 +163,11 @@ interface Doomed {
  */
 const openAll = (substrate: SubstrateShape, b: Built, k: Box) =>
 	Effect.gen(function* () {
-		const pgRoles = { scribe: roleNameOf(b.scribe, {}), reader: roleNameOf(b.reader, {}) }
-		const desk = roleNameOf(b.desk, {})
+		const pgRoles = {
+			scribe: roleNameOf(b.scribe, { kind: "stems" }),
+			reader: roleNameOf(b.reader, { kind: "stems" })
+		}
+		const desk = roleNameOf(b.desk, { kind: "stems" })
 		const credentials = yield* substrate.login(desk)
 		const lives = yield* Effect.forEach(openedOf(k), (opened) =>
 			openOne(substrate, { _tag: "Login", credentials }, pgRoles, opened)

@@ -323,7 +323,7 @@ const decoderRoles = (files: ReadonlyMap<string, unknown>): ReadonlyArray<string
 	...new Set(
 		Arr.flatMap([...files], ([name, json]) => {
 			const { decoder } = servedLogin<AnyLogin>(json, name)
-			return decoder.kind === "none" ? [] : [roleNameOf(decoder, {})]
+			return decoder.kind === "none" ? [] : [roleNameOf(decoder, { kind: "stems" })]
 		})
 	)
 ]

@@ -4,6 +4,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, String as Str } from "effect"
 import { identifierOf, identity, type RoleSpace, roleSpaceOf } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -100,7 +101,7 @@ export const rolesInstallationOf = (c: RolesCase): Installation => {
 export const spaceOf = (c: RolesCase): RoleSpace => succeeded(roleSpaceOf(c.prefix))
 
 /** The PostgreSQL schemas of `installation`'s levels. */
-export const levelsOf = (installation: Installation): ReadonlySet<string> =>
+export const levelsOf = (installation: Installation): ReadonlySet<Identifier<"schema">> =>
 	new Set(Arr.map(installation.settings.levels, identifierOf))
 
 /** A CREATE ROLE statement's role, quoted as an identifier. */

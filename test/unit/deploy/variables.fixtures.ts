@@ -18,6 +18,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
 import {
+	admittedIdentifier,
 	conversionOf,
 	identifierOf,
 	identity,
@@ -78,8 +79,11 @@ const variableGen =
 				return identity.aside(Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "_"))
 					.identifier
 			case "live":
-				return identity.liveSource(Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "_"))
-					.identifier
+				return identity.liveSource(
+					admittedIdentifier<"schema">(
+						Arr.join(source.draw(array(wordGen, { min: 1, max: 14 })), "_")
+					)
+				).identifier
 			case "database":
 				return "DBNAME"
 			case "drawn":
@@ -305,9 +309,9 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 				[
 					...Arr.map(
 						[shop.server, shop.reader, shop.writer],
-						(w) => `:${quoteIdent(roleNameOf(w, {}))}`
+						(w) => `:${quoteIdent(roleNameOf(w, { kind: "stems" }))}`
 					),
-					`:${quoteIdent(identifierOf(identity.liveSource(conversionOf(d.schema))))}`
+					`:${quoteIdent(identifierOf(identity.liveSource(admittedIdentifier<"schema">(conversionOf(d.schema)))))}`
 				],
 				"every CREATE ROLE names a stem of the login or its roles, or the decoder login, by its variable"
 			)

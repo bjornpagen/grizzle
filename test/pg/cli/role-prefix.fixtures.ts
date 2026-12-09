@@ -7,8 +7,14 @@ import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { roleNameOf } from "#adapter/served/served.ts"
-import { identifierOf, identity, liveSlotOf, maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { roleNameOf, roleSpace } from "#adapter/served/served.ts"
+import {
+	admittedIdentifier,
+	identifierOf,
+	identity,
+	liveSlotOf,
+	maxIdentifierBytes
+} from "#compiler/core/identity.ts"
 import { defineConfig } from "#index.ts"
 import { writeAnswerOf, oneOf } from "#test/support/calls.ts"
 import { type IdValue, toId } from "#test/support/ids.ts"
@@ -66,6 +72,9 @@ const named = (i: Installation) =>
 		onSome: (rolePrefix) => ({ database: i.database, rolePrefix })
 	})
 
+/** The installation's role space, as roleNameOf names its roles in: its prefix parsed (roleSpace). */
+const spaceOf = (i: Installation) => roleSpace(i.rolePrefix.pipe(Option.getOrUndefined))
+
 /** The lines a command printed on stdout, sorted. */
 const lines = (ran: CliRun): ReadonlyArray<string> =>
 	Arr.filter(Str.split("\n")(ran.stdout), (line) => line.length > 0)
@@ -110,9 +119,9 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			}
 			const served = yield* servedAt(`${dir}/migrations/${schema}`, shop.server)
 			const expected = (i: Installation): ReadonlyArray<string> => [
-				roleNameOf(served, named(i)),
-				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, named(i))),
-				roleNameOf(served.decoder, named(i))
+				roleNameOf(served, spaceOf(i)),
+				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, spaceOf(i))),
+				roleNameOf(served.decoder, spaceOf(i))
 			]
 			for (const role of [...expected(first), ...expected(second)]) {
 				assert.ok(
@@ -146,7 +155,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const scope = yield* Effect.scope
 			const decoderOf = yield* decodersIn(substrate, scope)
 			const layerOver = (i: Installation, over: string) =>
-				Effect.map(substrate.login(roleNameOf(served, named(i))), (credentials) =>
+				Effect.map(substrate.login(roleNameOf(served, spaceOf(i))), (credentials) =>
 					servedSourcedLayer(decoderOf, {
 						...clusterConnection(substrate.cluster, over, credentials.password),
 						...Option.match(i.rolePrefix, {
@@ -201,7 +210,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(dropRole(substrate.cluster, substrate.admin, bystander))
 			)
-			const readerRole = roleNameOf(shop.reader, named(first))
+			const readerRole = roleNameOf(shop.reader, spaceOf(first))
 			/** The owner's session in the first's database. */
 			const firstOwner = connect(substrate.cluster, {
 				database: first.database,
@@ -219,7 +228,10 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			 * The slot the first's live source's leader makes on its first leadership (core/identity.ts liveSlotOf), made
 			 * here by the name it makes it under, persistent, as the leader's is: what uninstall drops last.
 			 */
-			const leaderSlot = liveSlotOf(identifierOf(identity.liveSource(schema)), first.database)
+			const leaderSlot = liveSlotOf(
+				identifierOf(identity.liveSource(admittedIdentifier<"schema">(schema))),
+				first.database
+			)
 			yield* Effect.flatMap(firstOwner, (owner) =>
 				owner.queryValues(
 					"SELECT pg_catalog.pg_create_logical_replication_slot($1::name, 'pgoutput', false)::text",
@@ -256,7 +268,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				lines(uninstalled),
 				setOf([
 					...Arr.map(
-						[schema, identifierOf(identity.wholeSchema(schema))],
+						[schema, identifierOf(identity.wholeSchema(admittedIdentifier<"schema">(schema)))],
 						(n) => `dropped schema ${n}`
 					),
 					...Arr.map(installedFirst, (r) => `dropped role ${r}`)

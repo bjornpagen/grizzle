@@ -1,5 +1,5 @@
-import { catchRefusal, orThrow } from "#compiler/core/canonical.ts"
-import { identifierOf, identity, wholeSchemaIdentity } from "#compiler/core/identity.ts"
+import { orThrow } from "#compiler/core/canonical.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { schemaInstallation } from "#compiler/schema/own.ts"
 import { malformed } from "#compiler/schema/protocol.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -43,8 +43,8 @@ export const schemaNameOf = (of: AnySchema | AnyRole): string => {
  * its schemaNameOf: each such relation a role holds whole, a stored relation or a stored derived one, has one view
  * there, under its table's name, every row and column of it, each closed id followed by its decoded `<field>_name`,
  * which every role holding it whole reads, and no other. Minted by the naming door as the installation mints it
- * (core/identity.ts identity.wholeSchema). It throws CompileError as schemaNameOf does, and IdentifierTooLong where
- * `__<schema>` passes PostgreSQL's 63 bytes.
+ * (core/identity.ts identity.wholeSchema), hashed over the schema's identifier, so it fits PostgreSQL's 63 bytes
+ * whatever the schema's. It throws CompileError as schemaNameOf does.
  */
 export const wholeSchemaNameOf = (of: AnySchema): string => {
 	const desc = schemaDescOf(of)
@@ -52,11 +52,5 @@ export const wholeSchemaNameOf = (of: AnySchema): string => {
 		throw malformed("wholeSchemaNameOf", "a schema built by schema(...) or schema.extend(...)")
 	}
 	const level = orThrow(schemaInstallation(desc.name, desc.loc))
-	return identifierOf(
-		orThrow(
-			catchRefusal(() =>
-				wholeSchemaIdentity(level, `the whole views' schema of schema ${desc.name}`, desc.loc)
-			)
-		)
-	)
+	return identifierOf(identity.wholeSchema(identifierOf(level)))
 }

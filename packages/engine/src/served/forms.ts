@@ -7,6 +7,7 @@ import type {
 	ColumnIdent,
 	DomainName,
 	GeneratedLawId,
+	Identifier,
 	LawId,
 	RelationIdent,
 	SchemaFingerprint,
@@ -250,7 +251,7 @@ export type ServedLive =
 			readonly kind: "source"
 			readonly publication: string
 			readonly ledger: NonEmptyReadonlyArray<string>
-			readonly stem: string
+			readonly stem: Identifier<"liveSource">
 			readonly tables: Readonly<Record<string, ReadonlyArray<string>>>
 			readonly listen: Prepared<EmittedText>
 			readonly lock: EmittedText

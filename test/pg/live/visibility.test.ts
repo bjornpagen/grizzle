@@ -26,6 +26,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { servedLiveOf } from "#compiler/plan/common.ts"
 import {
 	type Feature,
@@ -70,7 +71,10 @@ export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapsh
 							const schema = yield* substrate.schema(freshSchema)
 							const table = qualified(schema, "written")
 							yield* substrate.admin.query(`CREATE TABLE ${table} (writer int4 NOT NULL)`, [])
-							const served = servedLiveOf(schema, { kind: "source", tables: {} })
+							const served = servedLiveOf(admittedIdentifier<"schema">(schema), {
+								kind: "source",
+								tables: {}
+							})
 							if (served.kind === "none") {
 								return yield* Effect.die("a live source serves its texts")
 							}

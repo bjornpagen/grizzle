@@ -246,7 +246,7 @@ interface SnapshotMembers<M> {
 	readonly constraintToLaw: ConstraintLaws
 	/**
 	 * Each login the installation creates, by its declared name, as its PostgreSQL role, whose name the naming door
-	 * derives from the installation's and the login's (core/identity.ts identity.login). A declared rename of the login
+	 * derives from the installation's and the login's (core/identity.ts loginIdentity). A declared rename of the login
 	 * (deploy/diff/plan.ts Declarations) renames this role in place, so the record names one role across it.
 	 */
 	readonly logins: Readonly<Record<string, Identifier<"login">>>

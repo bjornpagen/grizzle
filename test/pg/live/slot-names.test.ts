@@ -19,7 +19,7 @@ import { boolean, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
+import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
 import { campusAt, campusTemplate } from "#test/support/pg/net/network.fixtures.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -59,7 +59,9 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 								context
 							)
 						}
-						const stem = identifierOf(identity.liveSource(clones[0].value.installed.schema))
+						const stem = identifierOf(
+							identity.liveSource(admittedIdentifier<"schema">(clones[0].value.installed.schema))
+						)
 						const slots = yield* Effect.forEach(clones, (taken) =>
 							taken.substrate.admin.queryValues(
 								"SELECT slot_name::text FROM pg_catalog.pg_replication_slots WHERE database = pg_catalog.current_database() ORDER BY 1",

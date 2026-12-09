@@ -32,6 +32,7 @@ import {
 import { ChildProcessSpawner } from "effect/process"
 import { nominal } from "#compiler/core/brand.ts"
 import {
+	admittedIdentifier,
 	identifierOf,
 	identity,
 	installationRoleOf,
@@ -678,8 +679,9 @@ const build = Effect.fnUntraced(function* (
 	const heldBy = (name: string): Effect.Effect<ReadonlyArray<HeldObject>, SqlError> =>
 		Effect.gen(function* () {
 			const prefix = rolePrefix(name)
-			const source = identifierOf(identity.liveSource(name))
-			const installed = installationRoleOf({ kind: "stems" }, new Set([name]))
+			const level = admittedIdentifier<"schema">(name)
+			const source = identifierOf(identity.liveSource(level))
+			const installed = installationRoleOf({ kind: "stems" }, new Set([level]))
 			const found = (kind: HeldObject["kind"], sql: string, parameters: ReadonlyArray<string>) =>
 				Effect.map(
 					admin.queryValues(sql, parameters),
@@ -688,11 +690,7 @@ const build = Effect.fnUntraced(function* (
 			const views = yield* found(
 				"schema",
 				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = $3::text ORDER BY nspname",
-				[
-					prefix,
-					identifierOf(identity.wholeSchema(prefix)),
-					identifierOf(identity.wholeSchema(name))
-				]
+				[prefix, `__${prefix}`, identifierOf(identity.wholeSchema(level))]
 			)
 			const slots = yield* found(
 				"slot",
@@ -1115,7 +1113,9 @@ const formerBuildDropped = (
 			...Arr.map(roles, (role) => Arr.headNonEmpty(Str.split("__")(role)))
 		])
 		for (const allocation of allocations) {
-			const lead = quoteString(liveSlotLead(identifierOf(identity.liveSource(allocation))))
+			const lead = quoteString(
+				liveSlotLead(identifierOf(identity.liveSource(admittedIdentifier<"schema">(allocation))))
+			)
 			yield* substrate.superuser(
 				`SELECT pg_catalog.pg_terminate_backend(active_pid) FROM pg_catalog.pg_replication_slots WHERE pg_catalog.starts_with(slot_name::text, ${lead}) AND active_pid IS NOT NULL`
 			)
@@ -1123,7 +1123,10 @@ const formerBuildDropped = (
 				`SELECT pg_catalog.pg_drop_replication_slot(slot_name) FROM pg_catalog.pg_replication_slots WHERE pg_catalog.starts_with(slot_name::text, ${lead})`
 			)
 		}
-		const installed = installationRoleOf({ kind: "stems" }, new Set(allocations))
+		const installed = installationRoleOf(
+			{ kind: "stems" },
+			new Set(Arr.map(allocations, (a) => admittedIdentifier<"schema">(a)))
+		)
 		const hashed = yield* substrate.admin.queryValues(
 			"SELECT r.rolname::text FROM pg_catalog.pg_roles AS r WHERE pg_catalog.starts_with(r.rolname::text, '__') ORDER BY 1",
 			[]

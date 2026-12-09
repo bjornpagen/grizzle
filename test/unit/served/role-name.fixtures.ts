@@ -14,23 +14,26 @@ import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { served } from "#adapter/served/served.ts"
-import { roleNameOf } from "#adapter/served/served.ts"
+import { roleNameOf, roleSpace } from "#adapter/served/served.ts"
 import type { DecoderLogin, ServedLogin } from "#adapter/types/layer.ts"
 import {
 	maxIdentifierBytes,
 	conversionOf,
 	identifierOf,
 	identity,
+	loginIdentity,
+	roleIdentity,
 	roleInSpace,
-	type RoleInstallation,
 	roleSpaceOf
 } from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
+	type AnyRole,
 	login,
 	relation,
 	role,
@@ -169,9 +172,17 @@ export type NameFeature =
  */
 const prefixBudget = 63 - "__".length - "__aside_".length - 10
 
+/** An installation as its connection gives its role prefix: none, or the prefix, verbatim. */
+type Installation = string | undefined
+
 /** The installation a drawn space names. */
-const installationOf = (space: Drawn): RoleInstallation =>
-	Option.match(space, { onNone: () => ({}), onSome: (rolePrefix) => ({ rolePrefix }) })
+const installationOf = (space: Drawn): Installation => Option.getOrUndefined(space)
+
+/** The role `named` installs as in `installation`, its role space parsed from its prefix (roleSpace). */
+const roleIn = <L>(
+	named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin,
+	installation: Installation
+): string => roleNameOf(named, roleSpace(installation))
 
 /** The specification of a role space: the naming door's stem, under `<conversion of the prefix>__` when there is one. */
 const specified = (space: Drawn, stem: string): string =>
@@ -183,8 +194,8 @@ const specified = (space: Drawn, stem: string): string =>
  */
 const connectionOf = <L>(
 	named: AnyLogin | ServedLogin<L> | DecoderLogin,
-	installation: RoleInstallation
-): { readonly user: string } => ({ user: roleNameOf(named, installation) })
+	installation: Installation
+): { readonly user: string } => ({ user: roleIn(named, installation) })
 
 /**
  * The bound of a role space for the roles of `stems`, each named by `name` under a prefix of `q`s: the longest the
@@ -193,7 +204,7 @@ const connectionOf = <L>(
  * or refused (IdentifierTooLong) past 63 bytes. None where no prefix leaves the longest room.
  */
 const boundOf = (
-	stems: ReadonlyArray<readonly [string, (installation: RoleInstallation) => string]>,
+	stems: ReadonlyArray<readonly [string, (installation: Installation) => string]>,
 	past: boolean
 ): Option.Option<"at" | "past" | "budget"> => {
 	const longest = Arr.reduce(stems, 0, (most, [s]) => Math.max(most, utf8Length(s)))
@@ -205,20 +216,16 @@ const boundOf = (
 	const prefix = Str.repeat(length)("q")
 	if (length > prefixBudget) {
 		for (const [stem, name] of stems) {
-			throwsRefused(() => name({ rolePrefix: prefix }), "MalformedDescription", `${stem}'s prefix`)
+			throwsRefused(() => name(prefix), "MalformedDescription", `${stem}'s prefix`)
 		}
 		return Option.some("budget")
 	}
 	for (const [stem, name] of stems) {
 		const bytes = length + 2 + utf8Length(stem)
 		if (bytes > maxIdentifierBytes) {
-			throwsRefused(
-				() => name({ rolePrefix: prefix }),
-				"IdentifierTooLong",
-				`${stem} past the limit`
-			)
+			throwsRefused(() => name(prefix), "IdentifierTooLong", `${stem} past the limit`)
 		} else {
-			assert.equal(utf8Length(name({ rolePrefix: prefix })), bytes, `${stem} under the prefix`)
+			assert.equal(utf8Length(name(prefix)), bytes, `${stem} under the prefix`)
 		}
 	}
 	return Option.some(past ? "past" : "at")
@@ -244,9 +251,11 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			? login(base, n.login, roles, { workload: [workload(reader, { items })] })
 			: login(base, n.login, roles)
 		const installation = identity.schema(parsedSchemaName(n.schema))
-		const loginStem = identifierOf(identity.login(installation, parsedName(n.login)))
+		const loginStem = identifierOf(
+			loginIdentity(installation, parsedName(n.login), SourceLoc("login", []))
+		)
 		const roleStems = Arr.map(n.roles, (name) =>
-			identifierOf(identity.role(installation, parsedName(name)))
+			identifierOf(roleIdentity(installation, parsedName(name), SourceLoc("role", [])))
 		)
 		const decoderStem = identifierOf(identity.liveSource(identifierOf(installation)))
 		const compiled = yield* Effect.result(
@@ -280,13 +289,13 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 				utf8Length(specified(space, stem)) <= maxIdentifierBytes
 			if (!Arr.every([loginStem, ...roleStems], fitting)) {
 				throwsRefused(
-					() => Arr.map([desk, ...roles], (w) => roleNameOf(w, at)),
+					() => Arr.map([desk, ...roles], (w) => roleIn(w, at)),
 					"IdentifierTooLong",
 					"a role past 63 bytes under the space"
 				)
-				return decoder.kind === "none" ? [] : [roleNameOf(decoder, at)]
+				return decoder.kind === "none" ? [] : [roleIn(decoder, at)]
 			}
-			const loginRole = roleNameOf(desk, at)
+			const loginRole = roleIn(desk, at)
 			assert.equal(
 				loginRole,
 				specified(space, loginStem),
@@ -303,7 +312,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 				"a connection of the served login names it"
 			)
 			const roleNames = Arr.zipWith(roles, roleStems, (value, stem) => {
-				const name = roleNameOf(value, at)
+				const name = roleIn(value, at)
 				assert.equal(name, specified(space, stem), "a role's role is the door's under the space")
 				return name
 			})
@@ -318,7 +327,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			if (decoder.kind === "none") {
 				return [loginRole, ...roleNames]
 			}
-			const decoderRole = roleNameOf(decoder, at)
+			const decoderRole = roleIn(decoder, at)
 			assert.equal(
 				decoderRole,
 				specified(space, decoderStem),
@@ -342,8 +351,8 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			Arr.map(
 				[desk, ...roles],
 				(w) =>
-					(at: RoleInstallation): string =>
-						roleNameOf(w, at)
+					(at: Installation): string =>
+						roleIn(w, at)
 			)
 		)
 		const bound = boundOf(worlds, n.bound)
@@ -372,7 +381,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			return
 		}
 		assert.equal(
-			utf8Length(roleNameOf(decoder, { rolePrefix: atBudget })),
+			utf8Length(roleIn(decoder, atBudget)),
 			prefixBudget + 2 + utf8Length(decoderStem),
 			"the decoder login's role fits under a prefix at the budget, whatever the schema's name"
 		)

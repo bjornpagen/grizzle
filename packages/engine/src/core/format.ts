@@ -14,9 +14,9 @@
  * init migration `grizzle migrate` installs; a served file and an OpenAPI document are written again by `grizzle
  * generate`.
  *
- * @formatConstant grizzle's artifact format: 12
+ * @formatConstant grizzle's artifact format: 13
  */
-export const artifactFormat = 12
+export const artifactFormat = 13
 
 /**
  * The member that records a file's format (artifactFormat): a snapshot.json's, a meta.json's, a served file's, and the
@@ -60,7 +60,7 @@ export type FormattedFile = (typeof formattedFiles)[number]
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "439492ef0dc07efb2f2de076e9c24aa45e2a9b9e4a058f34b0c0cb28a5ad0ab3",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "6bd8b66814783487e27c34f2c507e68a3ad69706691b2e20aeb690223ce3d0ac",
+	served: "db170b81c421be92fb14e83a381c3961716ffd730f4d8d76dad885c8361cd0a5",
 	openapi: "173f2f4d9f69d0e59023c19e7be49c9a44a5ec353b954ed68b05869a2ff8bb37"
 }
 

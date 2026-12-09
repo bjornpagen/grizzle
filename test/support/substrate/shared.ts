@@ -2,7 +2,7 @@ import { databaseDropped } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, type Scope, String as Str } from "effect"
 import { Client } from "pg"
-import { installationRoleOf } from "#compiler/core/identity.ts"
+import { admittedIdentifier, installationRoleOf } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { InitializedCluster, lentVariable, type TlsMember } from "#test/support/cluster.ts"
 import { adminUrl, pgCluster } from "#test/support/env.ts"
@@ -196,7 +196,7 @@ export const sweep = (
 			const dead = Arr.filter(roles, (role) => Option.exists(allocatingPid(role), ended))
 			const installedByDead = installationRoleOf(
 				{ kind: "stems" },
-				new Set(Arr.map(dead, allocationOf))
+				new Set(Arr.map(dead, (role) => admittedIdentifier<"schema">(allocationOf(role))))
 			)
 			for (const role of roles) {
 				if (installedByDead(role) !== undefined || Option.exists(allocatingPid(role), ended)) {

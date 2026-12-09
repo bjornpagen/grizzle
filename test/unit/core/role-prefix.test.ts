@@ -47,8 +47,8 @@ export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSing
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: `\tconst role = \`\${space.prefix}\${roleSeparator}\${name}\``,
-				replacement: `\tconst role = \`\${conversionOf(space.prefix)}\${roleSeparator}\${name}\``,
+				original: `\tspace.kind === "stems" ? name : \`\${space.prefix}\${roleSeparator}\${name}\``,
+				replacement: `\tspace.kind === "stems" ? name : \`\${conversionOf(space.prefix)}\${roleSeparator}\${name}\``,
 				why: "roleInSpace converts the prefix as a declared name, so `qti_pie_v2` installs as `qti_pie_v_2`; the verbatim property fails."
 			}
 		]
@@ -91,12 +91,6 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 				original: "\tif (!lowerUnit(prefix.charCodeAt(0))) {",
 				replacement: "\tif (isAsciiDigit(prefix.charCodeAt(0))) {",
 				why: "A prefix led by _ is admitted, whose roles _ and __ lead, the hashed names' lead; the refused property fails at a leading underscore."
-			},
-			{
-				file: "packages/text/src/regex/ir.ts",
-				original: 'return node.items\n\t\tcase "alt":\n\t\t\treturn node.arms',
-				replacement: 'return node.arms   case "alt":    return node.items',
-				why: 'Operator mutant ef922c6804 at packages/text/src/regex/ir.ts:271 in childrenOf: `return node.items   case "alt":    return node.arms` becomes `return node.arms   case "alt":    return node.items`; the property fails (the census, lane TESTPOLICY2).'
 			}
 		]
 	})

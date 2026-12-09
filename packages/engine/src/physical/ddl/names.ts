@@ -14,10 +14,9 @@ import {
 	type ParamPlace,
 	nameFaultText,
 	parseDeclaredName,
-	roleIdentity,
-	wholeSchemaIdentity
+	roleIdentity
 } from "#compiler/core/identity.ts"
-import type { ConstraintName, RelationIdent } from "#compiler/core/ids.ts"
+import type { ConstraintName, Identifier, RelationIdent } from "#compiler/core/ids.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -62,7 +61,7 @@ export interface InstallNames extends PhysicalNames {
 	 */
 	readonly installation: Identity<"schema">
 	/** The root's PostgreSQL schema, the installation's identifier. */
-	readonly schema: string
+	readonly schema: Identifier<"schema">
 	/** The root's schema as the schema of the types it holds, the domain and text domains. */
 	readonly types: TypeSchema
 	/**
@@ -233,7 +232,7 @@ interface NamesInput {
 export type RoleViewName =
 	| {
 			readonly kind: "whole"
-			readonly schema: Fitted<"wholeSchema">
+			readonly schema: Identity<"wholeSchema">
 			readonly name: Identity<"wholeView">
 			readonly relation: string
 	  }
@@ -261,23 +260,17 @@ export interface NamedLogin {
 
 /**
  * The whole view of the declared relation `relation` among the installation's `levels`, `<wholeSchema>.<relation>` in
- * its level's schema of whole views, which `reader` reads it through, declared at `at`: the one name of it every role
- * holding it whole reads and the installation creates (InstallNames `wholeView`).
+ * its level's schema of whole views: the one name of it every role holding it whole reads and the installation creates
+ * (InstallNames `wholeView`).
  */
 const wholeViewName = (
 	levels: NonEmptyReadonlyArray<Identity<"schema">>,
-	relation: OwnedRelation,
-	reader: string,
-	at: SourceLoc
+	relation: OwnedRelation
 ): Extract<RoleViewName, { readonly kind: "whole" }> => {
 	const level = installedAt(levels, relation.level)
 	return {
 		kind: "whole",
-		schema: wholeSchemaIdentity(
-			level,
-			`the whole views' schema of ${level.display}, which ${reader} reads ${relation.name} through`,
-			at
-		),
+		schema: identity.wholeSchema(identifierOf(level)),
 		name: wholeViewOf(relation),
 		relation: relation.name
 	}
@@ -291,29 +284,26 @@ const nameRole = (
 	const theory = roleIdentity(levelIn(levels, role.base), role.name, role.loc)
 	const schema = identity.roleSchema(theory)
 	const views = new Map<string, RoleViewName>()
-	/** The whole view of `relation`, declared at `at`, in its level's schema of whole views. */
-	const whole = (relation: OwnedRelation, at: SourceLoc): RoleViewName =>
-		wholeViewName(levels, relation, `role ${role.name}`, at)
+	/** The whole view of `relation`, in its level's schema of whole views. */
+	const whole = (relation: OwnedRelation): RoleViewName => wholeViewName(levels, relation)
 	for (const [relation, e] of Object.entries(role.relations)) {
 		views.set(
 			relation,
-			e.kind === "world"
-				? { kind: "query", schema, name: roleView(theory, e) }
-				: whole(e.relation, e.loc)
+			e.kind === "world" ? { kind: "query", schema, name: roleView(theory, e) } : whole(e.relation)
 		)
 	}
 	for (const relation of role.wholeDerived) {
 		const r =
 			role.base.relations[relation] ??
 			missing(`physical: the derived relation ${relation} of role ${role.name}'s base`)
-		views.set(relation, whole(r, r.loc))
+		views.set(relation, whole(r))
 	}
 	return { owned: role, theory, views }
 }
 
 /** `role` named under the installation's `levels`: its PostgreSQL role embeds its base's level, refused as
- * IdentifierTooLong when it does not fit with that level's name, and each relation it holds whole is read through its
- * whole view in its level's schema of whole views, `__<level>`, refused alike when that does not fit (fitted). */
+ * IdentifierTooLong when it does not fit with that level's name (fitted), and each relation it holds whole is read
+ * through its whole view in its level's schema of whole views (identity.wholeSchema), which fits whatever the level. */
 export const namedRole = (
 	role: OwnedRole,
 	levels: NonEmptyReadonlyArray<Identity<"schema">>
@@ -331,7 +321,7 @@ export const namedLogin = (
 	}))
 
 /** A role's query entry's view in its role's schema, by the name role ownership declared (schema/own.ts ownRole). */
-export const roleView = (role: Identity<"role">, e: OwnedWorldEntry): Identity<"roleView"> =>
+export const roleView = (role: Fitted<"role">, e: OwnedWorldEntry): Identity<"roleView"> =>
 	identity.roleView(role, e.name)
 
 /**
@@ -706,11 +696,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		const level = levelOf(relation)
 		return {
 			kind: "whole",
-			schema: wholeSchemaIdentity(
-				level,
-				`the whole views' schema of ${level.display}, which a role reads ${relation} through`,
-				SourceLoc(`stored canonical relation ${relation}`, [])
-			),
+			schema: identity.wholeSchema(identifierOf(level)),
 			name: identity.canonicalWholeView(input.canonical(relation).digest),
 			relation
 		}
@@ -816,9 +802,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		wholeView: (relation) => {
 			const declared = owned.relations[relation]
 			const view =
-				declared === undefined
-					? canonicalWholeView(relation)
-					: wholeViewName(levels, declared, "a role", declared.loc)
+				declared === undefined ? canonicalWholeView(relation) : wholeViewName(levels, declared)
 			return { schema: identifierOf(view.schema), name: identifierOf(view.name) }
 		}
 	}

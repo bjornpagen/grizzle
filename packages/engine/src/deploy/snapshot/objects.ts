@@ -1,5 +1,7 @@
 import { Refusal } from "#compiler/core/canonical.ts"
 import { malformedArtifact } from "#compiler/core/errors.ts"
+import { admittedIdentifier } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
 import {
 	type ConstantHeader,
 	constantHeader,
@@ -270,7 +272,9 @@ const addedConstraint = (
  * of an installed decoder login takes from its snapshot, never from what the naming door mints now; none where they
  * install no live source. Objects holding two are a malformed snapshot: an installation has one live source.
  */
-export const decoderLoginOf = (objects: ReadonlyArray<AnyObject>): string | undefined => {
+export const decoderLoginOf = (
+	objects: ReadonlyArray<AnyObject>
+): Identifier<"liveSource"> | undefined => {
 	const [decoder, second] = objects.filter((o) => o.kind === "decoder")
 	if (second !== undefined) {
 		return refuseObject(
@@ -279,7 +283,7 @@ export const decoderLoginOf = (objects: ReadonlyArray<AnyObject>): string | unde
 		)
 	}
 	const v = decoder === undefined ? undefined : installed(decoder)
-	return v?.kind === "decoder" ? v.create.name : undefined
+	return v?.kind === "decoder" ? admittedIdentifier<"liveSource">(v.create.name) : undefined
 }
 
 /** A constant's statement's header, the compile's CREATE FUNCTION or literal pack's or the record's own; none for any

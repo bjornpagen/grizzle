@@ -35,6 +35,7 @@ export {
 	nameFaultText,
 	paramPlaceText,
 	parseDeclaredName,
+	hashedRoleInSpace,
 	parseRolePrefixBound,
 	prefixPastBound,
 	roleInSpace,
@@ -42,7 +43,7 @@ export {
 	rolePrefixFaultText,
 	roleSpaceOf
 } from "#compiler/core/identity.ts"
-export { SchemaFingerprint } from "#compiler/core/ids.ts"
+export { type Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 export { SourceLoc, siteText } from "#compiler/core/loc.ts"
 export { silentPhases } from "#compiler/core/phase.ts"
 export { statementNameBytes } from "#compiler/core/prepared.ts"

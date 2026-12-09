@@ -789,7 +789,7 @@ and no fix line follows it.
   verify-full, `{ kind: "unixSocket", directory, port }` on the database's machine, or `{ kind: "webSocket", url,
   open }` from a runtime that opens no socket) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role
-  (`roleNameOf(WebServed, connection)`), none over a Unix socket or a WebSocket, so every login of the installation
+  (`roleNameOf(WebServed, roleSpace(connection.rolePrefix))`), none over a Unix socket or a WebSocket, so every login of the installation
   spreads the same value; `pool` is `{ max }`, each session kept open once opened, for the layer's life, never closed
   for being idle, or `{ max, attach }` in a process its platform freezes between requests (a serverless function's):
   each session closes once idle for its server's reap window (`idle_session_timeout` where set and shorter, else its
@@ -803,9 +803,9 @@ and no fix line follows it.
   `DbLayer.make` loads the served file once and compiles nothing; it refuses, at stage `config`, a file of another
   login than the name its served module was given. `grizzle check` refuses a served file that is not its login's compile under
   the committed snapshot: a program added, renamed, dropped or edited since the file was generated; run `grizzle
-  generate`. `roleNameOf(WebServed, connection)` is the login's PostgreSQL role, the file's stem under the connection's
+  generate`. `roleNameOf(WebServed, roleSpace(connection.rolePrefix))` is the login's PostgreSQL role, the file's stem under the connection's
   `rolePrefix`. `WebServed.decoder` is the installation's decoder login the file names, typed by the login: a
-  `DecoderLogin` where its type proves it serves a read, so `roleNameOf(WebServed.decoder, connection)` is the role
+  `DecoderLogin` where its type proves it serves a read, so `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` is the role
   `LiveSource.layer` logs in as, its password the connection's function called with that role, with no narrowing; `{ kind: "none" }` where it proves it
   serves none; either, narrowed by `kind`, where its type cannot tell (`AnyLogin`). Read the file through `served`,
   never as JSON, whose encoding is grizzle's own. `Db.open` contacts nothing and
@@ -1020,8 +1020,8 @@ and no fix line follows it.
   a rule over it then passes on a text that does not parse. State what the rule holds of such a text in the rule.
   Parse a padded value as XML Schema reads it, collapsed first:
   `Logic.when(Text.matches(Text.collapse(x), float8Text), (x) => Text.parseFloat8(x), otherwise)`.
-- Each login is a PostgreSQL role, `roleNameOf(login, connection)`, and each role a PostgreSQL role that cannot log
-  in, `roleNameOf(role, connection)`, with its schema of views, `schemaNameOf(role)`; the schema's own is
+- Each login is a PostgreSQL role, `roleNameOf(login, roleSpace(connection.rolePrefix))`, and each role a PostgreSQL role that cannot log
+  in, `roleNameOf(role, roleSpace(connection.rolePrefix))`, with its schema of views, `schemaNameOf(role)`; the schema's own is
   `schemaNameOf(schema)`. Take every one from there, never spell or rebuild one: each is the name the installation
   creates, and each throws CompileError for a name the installation refuses. A role is its stem, which `generate`
   commits, under the connection's `rolePrefix` (`{}` for none): two installations of one schema share a cluster, each
@@ -1029,10 +1029,10 @@ and no fix line follows it.
   login, `__live_<digest>`, and a role set aside while logins are renamed, `__aside_<digest>`, fit under it. Drafted SQL names each role as psql's variable
   `:"<stem>"` and the current database as `:"DBNAME"`, which `migrate` fills; write a role the same way in a data step. The migration that adds a login creates its role; the operator
   gives it a password, or, for an RDS IAM login, `GRANT rds_iam TO <role> WITH INHERIT TRUE, SET FALSE`, and the IAM
-  signer's user name is the role the password function is called with, `roleNameOf(login, connection)`. grizzle
+  signer's user name is the role the password function is called with, `roleNameOf(login, roleSpace(connection.rolePrefix))`. grizzle
   never sets either. The migration that gives the
   installation its live source, once a login serves a read, creates its decoder login, which a reading login's served
-  file names, `roleNameOf(served.decoder, connection)`; the operator gives it a password too, the one
+  file names, `roleNameOf(served.decoder, roleSpace(connection.rolePrefix))`; the operator gives it a password too, the one
   the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
   schema, SELECT on the ledger and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
   everything else it does as one of its roles, one per transaction. The drift check takes a membership beyond the
@@ -1109,7 +1109,7 @@ and no fix line follows it.
   its drawn start, so no query entry writes it. A family's members are written from an array or a `Stream`, never from
   a query or through a query entry.
 - A direct SQL writer logs in as a login's role, seals the session once, first (`SELECT <schema>.__seal_session()`,
-  which returns its secret), runs `SET ROLE` to `roleNameOf(role, connection)` for one of its roles, reads the role's
+  which returns its secret), runs `SET ROLE` to `roleNameOf(role, roleSpace(connection.rolePrefix))` for one of its roles, reads the role's
   views in `schemaNameOf(role)`, and, for a role that declares contexts, enters the claims in each transaction:
   `SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`. No SQL of a sealed session states
   its claims, so a tool that runs SQL it does not trust seals the session and enters its claims itself; a login holder

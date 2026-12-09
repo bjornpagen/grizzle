@@ -517,7 +517,7 @@ export class InstallBuilder {
 		)
 	}
 
-	get schema(): string {
+	get schema(): Identifier<"schema"> {
 		return this.names.schema
 	}
 

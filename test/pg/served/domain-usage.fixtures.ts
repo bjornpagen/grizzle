@@ -114,7 +114,7 @@ export const domainUsageCase = (call: Call, c: Case<DomainUsageFeature>) =>
 		assert.ok(at !== undefined, "the installation was built")
 		const [usage] = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_type AS t WHERE t.typtype = 'd' AND pg_catalog.has_type_privilege($1::text, t.oid, 'USAGE') AND t.typnamespace = ANY(SELECT n.oid FROM pg_catalog.pg_namespace AS n WHERE n.nspname = ANY($2::text[]))",
-			[roleNameOf(at.writer, {}), Arr.map(m.installation.names.levels, identifierOf)]
+			[roleNameOf(at.writer, { kind: "stems" }), Arr.map(m.installation.names.levels, identifierOf)]
 		)
 		assert.equal(Number(usage?.[0]), 0, "the writer holds USAGE on no domain of the installation")
 		const db = yield* openServedDb(m, at.desk.roles.writer, { tier: "Pro" })
