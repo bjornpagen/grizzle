@@ -147,23 +147,23 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 49457c6d: 186 fixed, 27 wrong, 173 open.
+the tables below read the last such line of each finding at main a3b6be7a: 234 fixed, 27 wrong, 125 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
 | [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 4 | 2 | 0 |
 | [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 7 | 1 | 0 |
-| [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 1 | 0 | 1 |
+| [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
 | [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 1 | 0 | 7 |
 | [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 1 | 0 | 7 |
-| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 5 | 0 | 1 |
-| [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 1 | 0 | 5 |
+| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 6 | 0 | 0 |
+| [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
-| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 4 | 0 | 4 |
-| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 5 | 0 | 4 |
+| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 6 | 0 | 2 |
+| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 7 | 0 | 2 |
 | [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 4 | 2 | 2 |
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
@@ -171,7 +171,7 @@ the tables below read the last such line of each finding at main 49457c6d: 186 f
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 2 | 1 | 1 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 0 | 1 | 4 |
 | [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
-| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 5 | 0 | 7 |
+| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 8 | 0 | 4 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 6 | 0 | 1 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
@@ -203,10 +203,10 @@ the tables below read the last such line of each finding at main 49457c6d: 186 f
 | [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
 | [tests-oracle.7](tests-oracle.7.md) | N-ORACLE-REF | 8 | 2 | 3 | 3 | 0 | 0 | 8 |
 | [tests-oracle.8](tests-oracle.8.md) | N-ORACLE-REF | 10 | 3 | 1 | 6 | 0 | 0 | 10 |
-| [tests-support.1-r2](tests-support.1-r2.md) | N-TEST-SUPPORT | 12 | 6 | 6 | 0 | 0 | 0 | 12 |
-| [tests-support.1-r3](tests-support.1-r3.md) | N-TEST-SUPPORT | 10 | 3 | 7 | 0 | 0 | 0 | 10 |
-| [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 0 | 0 | 7 |
-| [tests-support.4](tests-support.4.md) | N-TEST-SUPPORT | 5 | 4 | 1 | 0 | 0 | 0 | 5 |
+| [tests-support.1-r2](tests-support.1-r2.md) | N-TEST-SUPPORT | 12 | 6 | 6 | 0 | 12 | 0 | 0 |
+| [tests-support.1-r3](tests-support.1-r3.md) | N-TEST-SUPPORT | 10 | 3 | 7 | 0 | 10 | 0 | 0 |
+| [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 7 | 0 | 0 |
+| [tests-support.4](tests-support.4.md) | N-TEST-SUPPORT | 5 | 4 | 1 | 0 | 5 | 0 | 0 |
 | [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 7 | 1 | 0 |
 | [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 4 | 0 | 2 |
 | [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 4 | 0 | 4 |
@@ -222,27 +222,27 @@ the tables below read the last such line of each finding at main 49457c6d: 186 f
 | N-BORROWS | borrows.4, seals.2-r2 | 8 | 6 | 2 | 0 |
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 12 | 1 | 7 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
-| N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
+| N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
-| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 6 | 0 | 6 |
+| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 12 | 0 | 0 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 3 | 3 | 5 |
-| N-LAWS-REPR | laws.3 | 12 | 5 | 0 | 7 |
+| N-LAWS-REPR | laws.3 | 12 | 8 | 0 | 4 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 6 | 0 | 1 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 25 | 4 | 2 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
-| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 9 | 0 | 10 |
+| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 13 | 0 | 6 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 11 | 2 | 12 |
 | N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 18 | 0 | 0 |
-| N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
+| N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 34 | 0 | 0 |
 | N-THEORY | theory-rest.1 | 8 | 7 | 1 | 0 |
 | N-WRITE-PLAN | write-plan.4 | 7 | 7 | 0 | 0 |
 | N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 1 | 1 | 7 |
@@ -279,21 +279,21 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
 | [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
 | [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
-| [tests-support.4#1](tests-support.4.md) | fixtureNeedBudget sized by one 38 s outlier, summed into template groups | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | open |
-| [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | open |
+| [tests-support.4#1](tests-support.4.md) | fixtureNeedBudget sized by one 38 s outlier, summed into template groups | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | fixed 35e65566 |
+| [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | fixed 47758804 |
 | [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 2 | fixed bddd0860 |
 | [write-runtime.1#1](write-runtime.1.md) | Share draw misorders cross-family references among grouped slots | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 2 | fixed b8043b8d |
 | [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 2 | open |
 | [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | N-SQL | large | 2 | open |
-| [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | open |
-| [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | open |
+| [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
 | [checker.1#3](checker.1.md) | importedKey delimiter joins can collide two different bind maps | ACCEPTED | S-LOWER | N-CHECKER | small | 3 | fixed 8a611af3 |
 | [cli.4#1](cli.4.md) | checkDriftOf connects before checking it has targets | ACCEPTED | S-PLAN | N-MIGRATE | small | 3 | fixed e3c995eb |
 | [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
 | [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
 | [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
 | [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | fixed a37d2e6b |
-| [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | open |
+| [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | fixed 7be785c3 |
 | [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | N-DIFF | small | 3 | open |
 | [deploy-rest.2#3](deploy-rest.2.md) | draftedStatements omits the placeholder columns' DROP DEFAULT | ADAPTED | S-PLAN | N-DIFF | small | 3 | fixed 823e7e2d |
 | [laws.1#2](laws.1.md) | undischargedLaws counts LawColumn and ReverseIndex natives as discharging | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | fixed 5dde96d2 |
@@ -339,8 +339,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.3#2](tests-oracle.3.md) | underPerturbation catchCause rewraps defects and erases error tags | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed d7fe5107 |
 | [tests-oracle.4#5](tests-oracle.4.md) | layoutOf last-wins vs columnIndex first-wins; projectAll skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
 | [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
-| [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
-| [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
+| [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | fixed 1b5d730b |
+| [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | fixed 1b5d730b |
 | [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | fixed d8ee05e7 |
 | [theory-rest.4#6](theory-rest.4.md) | ClosedTable rebuilt per write compile; nested LawField scans | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed 298c320b |
 | [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
@@ -356,8 +356,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
 | [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | fixed 765df733 |
 | [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | N-ORACLE-RUNNER | large | 3 | open |
-| [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
-| [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
+| [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | fixed 1ae9e2d0 |
 | [borrows.4#4](borrows.4.md) | Synthetic read located by indexOf with a defect fallback | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed ec2c37ad |
 | [borrows.4#5](borrows.4.md) | Duplicate stored bindings and illegal (op, makes) pairs in writtenRow | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed ec2c37ad |
 | [checker.1#1](checker.1.md) | ClosedImport SourceLoc leakage, shared mutable maps, ParamUse dedup, NodeFacts duplication | ADAPTED | S-LOWER | N-CHECKER | small | 4 | fixed 78bb5834 |
@@ -365,7 +365,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | N-CHECKER | small | 4 | fixed b3f0d86c |
 | [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | N-CHECKER | small | 4 | fixed 8c003f0b |
 | [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | fixed f63e5008 |
-| [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
+| [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | fixed 7c48f96b |
 | [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | N-MIGRATE | small | 4 | fixed e3c995eb |
 | [cli.4#3](cli.4.md) | Planned duplicates Checked fields; checkDrift takes five positional args | ADAPTED | S-PLAN | N-MIGRATE | small | 4 | fixed e3c995eb |
 | [cligen.1#6](cligen.1.md) | FormPart Leaf/Nested union instead of optional key | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
@@ -375,13 +375,13 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
 | [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
 | [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 28878faf |
-| [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
 | [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
-| [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
-| [cligen.4#2](cligen.4.md) | PartInputs flat array sliced by offsets | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
-| [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
+| [cligen.4#2](cligen.4.md) | PartInputs flat array sliced by offsets | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
+| [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 951de0bc |
 | [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
-| [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
 | [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
 | [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
 | [deploy-diff.1#5](deploy-diff.1.md) | Fate unbound.by is an unbranded string back-reference | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
@@ -392,12 +392,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
 | [deploy-rest.2#8](deploy-rest.2.md) | Loss is a vestigial single-variant union inside LossDecision | ACCEPTED | S-PLAN | N-DIFF | small | 4 | fixed 823e7e2d |
 | [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
-| [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
-| [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 58ca3a77 |
+| [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed ef01f7ef |
 | [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 1377738e |
 | [deploy-rest.2-r2#6](deploy-rest.2-r2.md) | Installed schema/role identifiers unbranded; SnapshotLogin a one-field wrapper | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
-| [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
-| [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 58ca3a77 |
+| [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed ef01f7ef |
 | [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 1377738e |
 | [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
@@ -421,8 +421,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.3#3](laws.3.md) | textDigestsOf recomputed on every digestsOf call, first match only | ADAPTED | S-MODEL | N-LAWS-REPR | small | 4 | fixed c4297e85 |
 | [laws.3#8](laws.3.md) | FieldWriting lacks resolved reads; keyHeads relies on defined() | ACCEPTED | S-MODEL | N-LAWS-REPR | small | 4 | fixed c86f24c8 |
 | [laws.3#9](laws.3.md) | columnKeyOf is an exported minter; KeyColumnSet columns widen to string | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | fixed 030d9a14 |
-| [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
-| [laws.3#11](laws.3.md) | Doc contradictions: LawField.position, Domain native name, plainFields on empty | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
+| [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | fixed 99dde8b1 |
+| [laws.3#11](laws.3.md) | Doc contradictions: LawField.position, Domain native name, plainFields on empty | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | fixed 06fc0d06 |
 | [lower-exist.4#5](lower-exist.4.md) | Renames keyed by joined table.column strings and rebuilt via a dummy SELECT | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | fixed 1802469d |
 | [lower-exist.4#6](lower-exist.4.md) | Terms and memberships rescanned per step; stepOf computed twice | ACCEPTED | S-LOWER | N-LOWER-EXIST | small | 4 | fixed bb935056 |
 | [lower-exist.4#7](lower-exist.4.md) | chainSelect re-validates read targets with defined() per step | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
@@ -512,30 +512,30 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.8#5](tests-oracle.8.md) | recursive's unread seen indices and quadratic dedupeWith | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
 | [tests-oracle.8#6](tests-oracle.8.md) | decidedKeys' detached array forces index arithmetic in group and recursive | ACCEPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
 | [tests-oracle.8#9](tests-oracle.8.md) | recursive leaks #state on exceptions; cast skips checks when empty | ADAPTED | S-TEST | N-ORACLE-REF | small | 4 | open |
-| [tests-support.1#1](tests-support.1.md) | ExprContext is a flat 5-field product admitting contradictory states | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#2](tests-support.1.md) | AuditRule union and disciplineRules set split; unlisted rule misclassified | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#3](tests-support.1.md) | upperIdentifier accepts underscore/digit-only names, breaking its disjointness claim | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#4](tests-support.1.md) | integerBounds plain Record prototype lookup; untyped duplicated integer roster | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#5](tests-support.1.md) | bodyWidth and bodyAliases duplicate OperandBody descent; crash on empty arms | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#6](tests-support.1.md) | Hand-rolled isDecimalText and isGeneratedRelationName; Option allocation per character | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1#7](tests-support.1.md) | builtinCallRule is a vestigial wrapper returning AuditRule / undefined | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#2](tests-support.1-r2.md) | undoneRead NULL/'' corruption, unknown leaks, two-slot channel, dollar-quote breakout | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#3](tests-support.1-r2.md) | Three PlStatement walkers disagree on containers; judgeLogColumns excluded by hand | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#6](tests-support.1-r2.md) | Planned is a print closure; readVariables prints to discard; boundOver allocates per plVar | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#8](tests-support.1-r2.md) | judgeStatementName formats an Option, printing some(...) into reports | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#9](tests-support.1-r2.md) | arrayReadOf and tablesReadBy duplicate delta-unnest detection; tablesReadBy lacks row-type check | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#10](tests-support.1-r2.md) | Hand-spelled judge variable names, negative isUpkeepPart, raw SQL foundQueryOf, non-exhaustive upkeepReadsOf | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#11](tests-support.1-r2.md) | committedJudged rolls back per query only, leaving gaps for interruption and commit | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r2#12](tests-support.1-r2.md) | smallStackModules hand-lists rewrite files; JSDoc contradicts itself on running twice | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#2](tests-support.1-r3.md) | undoneRead NULL collapse, stale GUC on RETURN, unknown with '{}' fallback | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#5](tests-support.1-r3.md) | Duplicate statement/plan types; judgedPlans recovers routine by reference equality | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#6](tests-support.1-r3.md) | Three PlStatement walkers disagree on container variants | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#7](tests-support.1-r3.md) | Negative isUpkeepPart, hard-coded judgeLogColumns filter, ctes[0], silent Option.toArray drops | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#9](tests-support.1-r3.md) | Manual small-stack allowlist misses new suites; docblocks contradict on running twice | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.1-r3#10](tests-support.1-r3.md) | committedJudged leaks an open transaction on interruption | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.4#3](tests-support.4.md) | refused/throwsRefused/refusedAt validate then return unnarrowed types; helper re-checks | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.4#4](tests-support.4.md) | throwsDefect matches a copied message prefix instead of a typed defect | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [tests-support.4#5](tests-support.4.md) | TextAuditor threads an impossible (shape, pl) pair | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
+| [tests-support.1#1](tests-support.1.md) | ExprContext is a flat 5-field product admitting contradictory states | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#2](tests-support.1.md) | AuditRule union and disciplineRules set split; unlisted rule misclassified | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#3](tests-support.1.md) | upperIdentifier accepts underscore/digit-only names, breaking its disjointness claim | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#4](tests-support.1.md) | integerBounds plain Record prototype lookup; untyped duplicated integer roster | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#5](tests-support.1.md) | bodyWidth and bodyAliases duplicate OperandBody descent; crash on empty arms | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#6](tests-support.1.md) | Hand-rolled isDecimalText and isGeneratedRelationName; Option allocation per character | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1#7](tests-support.1.md) | builtinCallRule is a vestigial wrapper returning AuditRule / undefined | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 3b3d7477 |
+| [tests-support.1-r2#2](tests-support.1-r2.md) | undoneRead NULL/'' corruption, unknown leaks, two-slot channel, dollar-quote breakout | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#3](tests-support.1-r2.md) | Three PlStatement walkers disagree on containers; judgeLogColumns excluded by hand | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#6](tests-support.1-r2.md) | Planned is a print closure; readVariables prints to discard; boundOver allocates per plVar | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#8](tests-support.1-r2.md) | judgeStatementName formats an Option, printing some(...) into reports | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#9](tests-support.1-r2.md) | arrayReadOf and tablesReadBy duplicate delta-unnest detection; tablesReadBy lacks row-type check | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#10](tests-support.1-r2.md) | Hand-spelled judge variable names, negative isUpkeepPart, raw SQL foundQueryOf, non-exhaustive upkeepReadsOf | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#11](tests-support.1-r2.md) | committedJudged rolls back per query only, leaving gaps for interruption and commit | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r2#12](tests-support.1-r2.md) | smallStackModules hand-lists rewrite files; JSDoc contradicts itself on running twice | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 35e65566 |
+| [tests-support.1-r3#2](tests-support.1-r3.md) | undoneRead NULL collapse, stale GUC on RETURN, unknown with '{}' fallback | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#5](tests-support.1-r3.md) | Duplicate statement/plan types; judgedPlans recovers routine by reference equality | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#6](tests-support.1-r3.md) | Three PlStatement walkers disagree on container variants | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#7](tests-support.1-r3.md) | Negative isUpkeepPart, hard-coded judgeLogColumns filter, ctes[0], silent Option.toArray drops | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#9](tests-support.1-r3.md) | Manual small-stack allowlist misses new suites; docblocks contradict on running twice | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 35e65566 |
+| [tests-support.1-r3#10](tests-support.1-r3.md) | committedJudged leaks an open transaction on interruption | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 1ae9e2d0 |
+| [tests-support.4#3](tests-support.4.md) | refused/throwsRefused/refusedAt validate then return unnarrowed types; helper re-checks | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 84a6e1a9 |
+| [tests-support.4#4](tests-support.4.md) | throwsDefect matches a copied message prefix instead of a typed defect | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 84a6e1a9 |
+| [tests-support.4#5](tests-support.4.md) | TextAuditor threads an impossible (shape, pl) pair | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | fixed 47758804 |
 | [theory-rest.1#3](theory-rest.1.md) | storedViewKey emits range-key UNIQUE evidence without its documented check | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
 | [theory-rest.1#4](theory-rest.1.md) | readsStable misses volatile and uses a non-exhaustive Call exclusion | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
 | [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
@@ -577,12 +577,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
 | [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
 | [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
-| [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
+| [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed cc64c258 |
 | [laws.3#7](laws.3.md) | LawIndexRequest: loose block counts, string relation, SuffixColumn over non-text | ACCEPTED | S-PLAN | N-LAWS-REPR | large | 4 | fixed 1317b198 |
 | [laws.3#12](laws.3.md) | FamilyId duplicates FamilyName; familyKey NUL-joined string; TableCheckOrigin string name | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 5e053754 |
 | [tc-runner2.2#1](tc-runner2.2.md) | Delete translateToken and the legacy token migration path | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 4 | fixed 8285a104 |
-| [tests-support.1-r2#5](tests-support.1-r2.md) | Installation never parsed once; JudgeFunction drops PlFunction; judgedPlans pointer reverse-lookup | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
-| [tests-support.1-r3#4](tests-support.1-r3.md) | Unparsed Installation: rescans, prefix role guessing, hand-spelled names, nested Transforms | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
+| [tests-support.1-r2#5](tests-support.1-r2.md) | Installation never parsed once; JudgeFunction drops PlFunction; judgedPlans pointer reverse-lookup | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | fixed 1ae9e2d0 |
+| [tests-support.1-r3#4](tests-support.1-r3.md) | Unparsed Installation: rescans, prefix role guessing, hand-spelled names, nested Transforms | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | fixed 1ae9e2d0 |
 
 ## Rejected in triage
 
