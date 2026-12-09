@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main c3b60c87: 319 fixed, 40 wrong, 27 open.
+the tables below read the last such line of each finding at main c6fe3752: 320 fixed, 40 wrong, 26 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -156,7 +156,7 @@ the tables below read the last such line of each finding at main c3b60c87: 319 f
 | [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
-| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 4 | 0 | 4 |
+| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 5 | 0 | 3 |
 | [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 3 | 0 | 5 |
 | [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 6 | 0 | 0 |
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
@@ -223,7 +223,7 @@ the tables below read the last such line of each finding at main c3b60c87: 319 f
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 13 | 1 | 6 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
-| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 7 | 0 | 9 |
+| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 8 | 0 | 8 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 12 | 0 | 0 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 13 | 2 | 0 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
@@ -283,7 +283,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-support.4#2](tests-support.4.md) | TextAuditor refuses SET EXPRESSION partial generations, admits simple CASE; guardedTermsOf non-exhaustive | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 2 | fixed 47758804 |
 | [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 2 | fixed bddd0860 |
 | [write-runtime.1#1](write-runtime.1.md) | Share draw misorders cross-family references among grouped slots | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 2 | fixed b8043b8d |
-| [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 2 | open |
+| [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 2 | fixed 92a99849 |
 | [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | N-SQL | large | 2 | fixed e52340bb |
 | [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
 | [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
