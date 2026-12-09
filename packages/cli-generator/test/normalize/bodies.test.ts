@@ -102,8 +102,8 @@ export const bodyAlternatives = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: 'base === "multipart/form-data" && isArrayBody(flat, members)',
-			replacement: 'base === "multipart/form-data"',
+			original: 'kind === "formData" && isArrayBody(flat, members)',
+			replacement: 'kind === "formData"',
 			why: "Every multipart/form-data body is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
 		},
 		{

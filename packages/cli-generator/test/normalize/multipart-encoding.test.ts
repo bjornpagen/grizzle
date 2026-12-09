@@ -62,6 +62,7 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		"form pairs style",
 		"unsupported part style refused at field scope",
 		"unsupported part style drops the alternative",
+		"optional part style refusal dropped with its alternative",
 		"3.0 multipart style ignored",
 		"unknown encoding key",
 		"additionalProperties map refused",
@@ -90,8 +91,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: 'base === "multipart/form-data" && isArrayBody(flat, members)',
-			replacement: 'base === "multipart/form-data"',
+			original: 'kind === "formData" && isArrayBody(flat, members)',
+			replacement: 'kind === "formData"',
 			why: "Every multipart/form-data body is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
 		},
 		{
@@ -114,16 +115,16 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t\treturn Result.succeed({ findings, refusedFields: [] })",
-			replacement: "\t\treturn Result.fail(findings)",
-			why: "A multipart body whose parts refuse no style drops its alternative all the same; the property fails (CATCH's evidence, mutant a53dfceb8b)."
+			original: "\treturn drops\n\t\t? Result.fail(findings)",
+			replacement: "\treturn true\n\t\t? Result.fail(findings)",
+			why: "A multipart body whose parts refuse nothing drops its alternative all the same; the property fails (CATCH's evidence, mutant a53dfceb8b)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original:
 				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn headers\n\t}',
 			replacement:
-				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn Step.Refused({ cause: headers.cause, findings: [...headers.findings, ...ruleTyping(input, typing.value).refusals] })\n\t}',
+				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn Step.Refused({ cause: headers.cause, findings: [...headers.findings, ...Arr.map(Option.toArray(ruleTyping(input, typing.value).unsupported), Finding.ElementRefusal)] })\n\t}',
 			why: "A part refused by its header also reports the refusal of its unsupported style, as buildRule did when it fell through a header refusal; the property fails."
 		}
 	]

@@ -111,6 +111,7 @@ export type MultipartFeature =
 	| "form pairs style"
 	| "unsupported part style refused at field scope"
 	| "unsupported part style drops the alternative"
+	| "optional part style refusal dropped with its alternative"
 	| "3.0 multipart style ignored"
 	| "unknown encoding key"
 	| "additionalProperties map refused"
@@ -333,6 +334,29 @@ export const multipartSpace = steeredAt(drawnMultipart, {
 		},
 		{ line: "3.2" }
 	),
+	"optional part style refusal dropped with its alternative": (source) => ({
+		...drawnMultipart(source),
+		ghost: false,
+		extra: "none",
+		line: "3.1",
+		parts: [
+			{
+				name: "tags",
+				schema: "strings",
+				required: false,
+				entry: Option.some({
+					...plainEntry,
+					styled: Option.some({ style: Option.some("spaceDelimited"), explode: Option.none() })
+				})
+			},
+			{
+				name: "note",
+				schema: "string",
+				required: false,
+				entry: Option.some({ ...plainEntry, contentType: Option.some("image png") })
+			}
+		]
+	}),
 	"3.0 multipart style ignored": reaching(
 		{
 			name: "note",
@@ -826,13 +850,15 @@ export const expectedOf = (sketch: MultipartSketch): MultipartModel => {
 		: []
 	const built: Array<Raw> = [...extra, ...keys]
 	const rules: Array<RuleModel> = []
+	let refused = false
 	for (const part of sketch.parts) {
 		const result = ruleOf(sketch, part)
 		for (const finding of result.findings) {
 			built.push(finding)
 		}
 		if (Option.isNone(result.rule)) {
-			return dropped(built)
+			refused = true
+			continue
 		}
 		rules.push(result.rule.value)
 	}
@@ -844,7 +870,7 @@ export const expectedOf = (sketch: MultipartSketch): MultipartModel => {
 				each.at === `${media}/encoding/${part.name}`
 		)
 	)
-	if (Arr.some(unsupported, (part) => part.required)) {
+	if (refused || Arr.some(unsupported, (part) => part.required)) {
 		return dropped(
 			Arr.map(built, (each) =>
 				each.code === "ENC-40/unsupported-part-style" ? { ...each, drops: true } : each
@@ -852,7 +878,13 @@ export const expectedOf = (sketch: MultipartSketch): MultipartModel => {
 		)
 	}
 	return {
-		alternative: Option.some({ rules, refusedFields: Arr.map(unsupported, (part) => part.name) }),
+		alternative: Option.some({
+			rules: Arr.filter(
+				rules,
+				(rule) => !Arr.some(unsupported, (part) => part.name === rule.target)
+			),
+			refusedFields: Arr.map(unsupported, (part) => part.name)
+		}),
 		findings: Arr.map(built, (each) => {
 			const part = Arr.findFirst(
 				unsupported,
@@ -1017,6 +1049,21 @@ export const multipartFeatures = (
 		],
 		[has("ENC-40/unsupported-part-style field"), "unsupported part style refused at field scope"],
 		[has("ENC-40/unsupported-part-style element"), "unsupported part style drops the alternative"],
+		[
+			Arr.some(
+				sketch.parts,
+				(part) =>
+					!part.required &&
+					Arr.some(
+						model.findings,
+						([code, , scope, , related]) =>
+							code === "ENC-40/unsupported-part-style" &&
+							scope === "element" &&
+							related === `${media}/encoding/${part.name}`
+					)
+			),
+			"optional part style refusal dropped with its alternative"
+		],
 		[has("ENC-12/style-ignored"), "3.0 multipart style ignored"],
 		[has("MED-11/") || has("MED-12/"), "unknown encoding key"],
 		[has("SCH-13/"), "additionalProperties map refused"],

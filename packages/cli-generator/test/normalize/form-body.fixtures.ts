@@ -708,6 +708,7 @@ export const expectedOf = (sketch: FormSketch): FormModel => {
 	const refusedFields: Array<string> = []
 	const placed: Array<Located> = Arr.map(head, (each) => located(each, "element", each.at, [], ""))
 	const all: Array<Raw> = [...head]
+	let drops = false
 	for (const property of sketch.properties) {
 		const result = ruleOf(sketch, property, media)
 		for (const finding of result.findings) {
@@ -720,9 +721,7 @@ export const expectedOf = (sketch: FormSketch): FormModel => {
 			}
 			continue
 		}
-		if (property.required) {
-			return dropped(all)
-		}
+		drops = drops || property.required
 		refusedFields.push(property.name)
 		const entry = `${media}/encoding/${property.name}`
 		for (const each of result.findings) {
@@ -733,7 +732,9 @@ export const expectedOf = (sketch: FormSketch): FormModel => {
 			)
 		}
 	}
-	return { alternative: Option.some({ rules, refusedFields }), findings: placed }
+	return drops
+		? dropped(all)
+		: { alternative: Option.some({ rules, refusedFields }), findings: placed }
 }
 
 /** The form alternative as normalizeBody gives it. */
