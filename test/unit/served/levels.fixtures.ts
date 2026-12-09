@@ -21,7 +21,7 @@ import type { ProgramCase } from "#test/support/oracle/public/program.ts"
 import { drawnSchema } from "#test/support/served-login.ts"
 
 /** Where a login's level stands in its installation. */
-export type LoginLevel =
+type LoginLevel =
 	| "a login over the installation's first level"
 	| "a login over a level below a level that declares a roster"
 	| "a login over a level of derived relations alone, below a level that declares a roster"
@@ -31,14 +31,14 @@ export type LoginLevel =
 export type Feature = LoginLevel | "a login's compile served" | "a login's compile refused"
 
 /** The top level's own: its roster's order, beside the law level's and the case's. */
-export interface Top {
+interface Top {
 	readonly order: RosterOrder
 }
 
 export const topGen: Gen<Top> = (source) => ({ order: source.draw(element(rosterOrders)) })
 
 /** A login over a level of an installation, with where the level stands. */
-export interface LevelLogin {
+interface LevelLogin {
 	readonly at: LoginLevel
 	readonly login: unknown
 }
@@ -51,7 +51,7 @@ export interface LevelLogin {
  * own and a derived relation of the levels below it: so each level below the top is installed under codes that hold
  * rosters no relation of that level is typed by.
  */
-export interface Installation {
+interface Installation {
 	/**
 	 * A login over each level, its first, its law level, its level of derived relations and its top in that order: one
 	 * role, holding every relation of its levels whole and writing each it may write.
@@ -116,13 +116,13 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
  * servedEntryOf) under the snapshot of the installation, whose codes hold every level's rosters: served, refused with a
  * ServedRefusal, or died, a defect, with the cause's text.
  */
-export type Compiled =
+type Compiled =
 	| { readonly kind: "served" }
 	| { readonly kind: "refused" }
 	| { readonly kind: "died"; readonly cause: string }
 
 /** A login's compile (Compiled), with where its level stands. */
-export interface LevelCompiled {
+interface LevelCompiled {
 	readonly at: LoginLevel
 	readonly compiled: Compiled
 }

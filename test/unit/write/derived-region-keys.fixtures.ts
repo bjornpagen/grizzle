@@ -19,10 +19,10 @@ import { workload } from "#compiler/public/workload.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /** Where the call's sittings come from: its parameters, or the account at its user. */
-export type Sittings = "named by the call's parameters" | "learned through the call's account"
+type Sittings = "named by the call's parameters" | "learned through the call's account"
 
 /** How many rules read the negation of RunOut: one, or two, a node the statement reads twice and shares. */
-export type Negation = "read once" | "read by two rules"
+type Negation = "read once" | "read by two rules"
 
 export type Feature = `sittings ${Sittings}, the negation ${Negation}`
 

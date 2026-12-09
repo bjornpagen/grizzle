@@ -115,7 +115,7 @@ const shapes = [
 	"contain",
 	"predicate"
 ] as const
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** Each workload use's probe, as ir/products.ts accessUses defines the use. */
 const accessShape: Readonly<Record<AccessUse, Shape>> = {

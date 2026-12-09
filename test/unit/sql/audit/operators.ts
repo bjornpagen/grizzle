@@ -92,7 +92,7 @@ import { transformOperand } from "#test/support/sql.ts"
 export type AuditRule = ReturnType<typeof auditStatementViolations>[number]["rule"]
 
 /** An escape the printer's scope check refuses (sql/scope.ts), by its kind, as a statement break names the one it plants. */
-export type ScopeRule = `scope ${ScopeEscape["kind"]}`
+type ScopeRule = `scope ${ScopeEscape["kind"]}`
 
 /** What a statement break breaks: a rule of the kernel audit, or the printer's scope by the escape it plants. */
 export type BreakRule = AuditRule | ScopeRule

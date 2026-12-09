@@ -471,7 +471,7 @@ export const nameGen: Gen<string> = oneOf([
 ])
 
 /** A constant a query's clause may hold, one of each spelling the printer gives a literal. */
-export type ClauseConstant =
+type ClauseConstant =
 	| "boolean"
 	| "zero"
 	| "integer"
@@ -495,12 +495,7 @@ const clauseConstants: Arr.NonEmptyReadonlyArray<ClauseConstant> = [
 ]
 
 /** What a query's ORDER BY orders: a plain core, one under DISTINCT, under DISTINCT ON, or a set operation. */
-export type OrderedBody =
-	| "core"
-	| "distinct"
-	| "distinct on"
-	| "distinct on naming it"
-	| "set operation"
+type OrderedBody = "core" | "distinct" | "distinct on" | "distinct on naming it" | "set operation"
 
 const orderedBodies: Arr.NonEmptyReadonlyArray<OrderedBody> = [
 	"core",
@@ -514,7 +509,7 @@ const orderedBodies: Arr.NonEmptyReadonlyArray<OrderedBody> = [
  * A query whose ORDER BY, GROUP BY or DISTINCT ON holds a constant: alone, before a column or after one, the constant
  * negated where it is a number, and an ORDER BY over each body it may order.
  */
-export type ClauseCase = {
+type ClauseCase = {
 	readonly constant: ClauseConstant
 	readonly negated: boolean
 	readonly place: "alone" | "first" | "last"

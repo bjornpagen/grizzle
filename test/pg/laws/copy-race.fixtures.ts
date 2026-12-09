@@ -79,7 +79,7 @@ interface Call {
 }
 
 /** A race of two calls, each in a session of its own, from Owners 1 and 2 stored at v = 0 with no Item: the first at Owner 1. */
-export interface CopyRace {
+interface CopyRace {
 	readonly calls: readonly [Call, Call]
 }
 

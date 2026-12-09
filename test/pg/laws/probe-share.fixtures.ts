@@ -119,7 +119,7 @@ const growths = [2, 4, 8, 16] as const
 /** The documents a written seat's test delivers, each of the first share. */
 const written = [0, 1, 31, 63] as const
 
-export interface ProbeShareCase {
+interface ProbeShareCase {
 	readonly growth: (typeof growths)[number]
 	readonly doc: (typeof written)[number]
 }

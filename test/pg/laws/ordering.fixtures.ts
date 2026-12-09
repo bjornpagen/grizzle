@@ -108,7 +108,7 @@ interface State {
 const emptyState: State = { began: new Map(), ended: new Map(), visits: [] }
 
 /** One write of a transaction, as drawn: the visit an `unvisit` names is its sitting's visits' `pick`-th. */
-export type Op =
+type Op =
 	| { readonly kind: "begin" | "end"; readonly sitting: number; readonly at: number }
 	| { readonly kind: "unbegin" | "unend"; readonly sitting: number }
 	| {
@@ -120,7 +120,7 @@ export type Op =
 	| { readonly kind: "unvisit"; readonly sitting: number; readonly pick: number }
 
 /** A history: transactions of a few writes each. */
-export interface Case {
+interface Case {
 	readonly history: ReadonlyArray<ReadonlyArray<Op>>
 }
 

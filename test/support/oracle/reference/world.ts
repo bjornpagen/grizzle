@@ -1,7 +1,7 @@
 import { Array as Arr, Order } from "effect"
 
 /** One answer: its column names in order, and its rows' texts, sorted and distinct. */
-export interface TextAnswer {
+interface TextAnswer {
 	readonly columns: ReadonlyArray<string>
 	readonly rows: ReadonlyArray<ReadonlyArray<string>>
 }

@@ -90,7 +90,7 @@ export const foldProbeTemplate = fullWorldTemplate({
  * asks for, a state or a hub, the order the read matches its relations in, and whether the tables are analyzed before
  * the read, as autovacuum would.
  */
-export interface FoldProbe {
+interface FoldProbe {
 	readonly standards: number
 	readonly most: number
 	readonly states: number

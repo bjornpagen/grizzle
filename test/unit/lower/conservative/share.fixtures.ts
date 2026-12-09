@@ -71,7 +71,7 @@ import { ownedInput } from "#test/support/policy.ts"
  *   extremum is 0 at one and -0 at the other;
  * - "a drawn term": a term of the language, which reads a subterm twice only by chance.
  */
-export type ShareShape =
+type ShareShape =
 	| "a boolean twice"
 	| "a flag compared twice"
 	| "a flag in two conditionals"
@@ -95,7 +95,7 @@ export type ShareFeature =
 	| "several rows"
 
 /** A case's shared subterm: a predicate, a term of a flag, or a term of a double. */
-export type Shared =
+type Shared =
 	| { readonly kind: "pred"; readonly pred: Pred }
 	| { readonly kind: "flag"; readonly term: Term }
 	| { readonly kind: "float"; readonly term: Term }
@@ -656,7 +656,7 @@ export type ValueArm = "a decided conditional" | "a constant operation"
  * predicate of no connective, so no subterm of it is read twice and no split takes it, and the literal its ELSE arm is,
  * which the factored column prints once.
  */
-export interface ValueArmCase {
+interface ValueArmCase {
 	readonly world: World
 	readonly arm: ValueArm
 	readonly term: Term

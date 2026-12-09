@@ -686,7 +686,7 @@ export const deltaSchemaOf = (shape: Shape) =>
  * Where the installation keeps a case's derived relation: `stored`, its upkeep bound by its unit or by its checked
  * delta form; or `live` for its upkeep, with why its delta form is no checked one; or live for another reason.
  */
-export type Holding =
+type Holding =
 	| {
 			readonly kind: "stored"
 			readonly bound: UpkeepBound

@@ -198,9 +198,7 @@ export type LogicalFeature =
 	| "an approximate search"
 	| `delivered ${NodeOf<"Attach">["delivered"]}`
 
-export type Soundness =
-	| { readonly kind: "sound" }
-	| { readonly kind: "unsound"; readonly why: string }
+type Soundness = { readonly kind: "sound" } | { readonly kind: "unsound"; readonly why: string }
 
 const unsound = (why: string): Soundness => ({ kind: "unsound", why })
 

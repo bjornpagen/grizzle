@@ -207,7 +207,7 @@ type Renamed = Readonly<{
 }>
 
 /** A case that changes a root's content: its description with one change of content, at one site. */
-export type Changed = Readonly<{ built: Root; change: ContentChange; schema: unknown }>
+type Changed = Readonly<{ built: Root; change: ContentChange; schema: unknown }>
 
 export type ContentFeature = `renamed: ${IdentifierFeature}` | ContentChange
 
@@ -333,7 +333,7 @@ const renamedCase: Gen<Renamed> = (source) => {
 }
 
 /** What the space draws of a case: a rename whole, or a site of a change of a root's content that installs. */
-export type Content = Renamed | Readonly<{ kind: "changed"; site: Changed }>
+type Content = Renamed | Readonly<{ kind: "changed"; site: Changed }>
 
 /** A case: a rename or a change of content, each as often as the other. */
 export const contentGen: Gen<Content> = oneOf<Content>([

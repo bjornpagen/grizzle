@@ -49,7 +49,7 @@ const rosterOf = (k: number, scale: Scale) => {
 	return { roster: closedBuilder(`Ros${k}`, members, "ordered", []), first: members[0] }
 }
 
-export type GeneratedRoster = ReturnType<typeof rosterOf>
+type GeneratedRoster = ReturnType<typeof rosterOf>
 
 /** The member of `items` at position `i`, counting around: how the generated schema assigns its parts. */
 const around = <A>(items: Arr.NonEmptyReadonlyArray<A>, i: number): A =>

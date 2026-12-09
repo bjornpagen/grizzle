@@ -106,7 +106,7 @@ export const noHoles: Holes = {
 type HoleKind = keyof Holes
 
 /** One rewrite: the site's kind and number in the traversal's order, and the rewritten statement. */
-export interface Rewrite {
+interface Rewrite {
 	readonly kind: HoleKind
 	readonly site: number
 	readonly statement: SqlStatement
@@ -230,14 +230,14 @@ export interface WildOperator {
 export const breaks = (statement: SqlStatement, operator: WildOperator): ReadonlyArray<Rewrite> =>
 	oneHole(statement, operator.holes)
 
-export type SqlColumnType = "bigint" | "integer" | "text" | "boolean" | "numeric"
+type SqlColumnType = "bigint" | "integer" | "text" | "boolean" | "numeric"
 
-export interface SqlColumn {
+interface SqlColumn {
 	readonly name: string
 	readonly type: SqlColumnType
 }
 
-export interface SqlTable {
+interface SqlTable {
 	readonly schema: string
 	readonly name: string
 	readonly columns: Arr.NonEmptyReadonlyArray<SqlColumn>

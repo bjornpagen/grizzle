@@ -181,7 +181,7 @@ const marked: Placed = { from: 20000, to: 20500 }
 
 /** One call of a race: the member it calls, a beacon or a mark of the window `marked`, the child it writes at, stage 0,
  * and how its session ends once its write is through. */
-export interface PresenceCall {
+interface PresenceCall {
 	readonly member: "beacon" | "mark"
 	readonly child: number
 	readonly ends: "commit" | "rollback"
@@ -193,7 +193,7 @@ export interface PresenceCall {
  * open; then the sessions ended in `ends`' order, each as soon as its put is through, a session waiting on another
  * taking its turn once that one ended.
  */
-export interface PresenceRace {
+interface PresenceRace {
 	readonly stored: Readonly<Record<"0" | "1", ReadonlyArray<Placement>>>
 	readonly calls: Arr.NonEmptyReadonlyArray<PresenceCall>
 	readonly starts: ReadonlyArray<number>
@@ -329,7 +329,7 @@ interface Window {
 /** What a race shows: the race's instant, each call's reading and its outcomes, each mark's rows its INSERT inserted
  * (none for a beacon), the order its sessions committed in, the problems the run met on the way, and the windows it
  * left. */
-export interface RaceRun {
+interface RaceRun {
 	readonly at: bigint
 	readonly readings: ReadonlyArray<bigint>
 	readonly outcomes: ReadonlyArray<ReadonlyArray<ScheduleOutcome>>
@@ -673,7 +673,7 @@ export const featuresOf = (race: PresenceRace, run: RaceRun): ReadonlyArray<Pres
  * from 1 s before the reading to its window's end, overlapping its fact and differing from it; or a window 10 s after
  * the reading, apart from it.
  */
-export type Beside = "equal" | "overlapping" | "apart"
+type Beside = "equal" | "overlapping" | "apart"
 
 /** Every `Beside`, each one case. */
 export const besideGen: Gen<Beside> = element<Beside>(["equal", "overlapping", "apart"])
@@ -684,7 +684,7 @@ export type BesideFeature =
 	| "a window apart committed beside the put"
 
 /** What a beacon beside a committed window shows: its reading, its statements' outcomes, and the windows it left. */
-export interface BesideRun {
+interface BesideRun {
 	readonly reading: bigint
 	readonly outcomes: ReadonlyArray<ScheduleOutcome>
 	readonly windows: ReadonlyArray<Window>

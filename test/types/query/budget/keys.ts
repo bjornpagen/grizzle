@@ -13,7 +13,7 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * checked at two sizes. A rule's keys are the head fields that hold every field of a key of each match, or of none, and
  * what they determine: each key's fields read once, the head's terms once.
  */
-export type KeyedShape = "a composite key" | "a bound query beside a composite key"
+type KeyedShape = "a composite key" | "a bound query beside a composite key"
 
 /** The cells of keyedQueries, minted as a dictionary in its door (test/types/query/budget/keys.dictionary.ts). */
 export const keyedShapesItems: readonly [KeyedShape, ...ReadonlyArray<KeyedShape>] = [

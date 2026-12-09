@@ -402,7 +402,7 @@ interface Raising {
  * `grizzle generate` compiles it, or none where the compile refuses it, and each role that writes with every refusal
  * its writes can raise, at a statement writing some of its written relations.
  */
-export interface RefusalCase {
+interface RefusalCase {
 	readonly drawn: DrawnSchema
 	readonly level: LawLevel
 	readonly shapes: Arr.NonEmptyReadonlyArray<RoleShape>

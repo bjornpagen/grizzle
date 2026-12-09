@@ -30,10 +30,10 @@ import {
 import { reservedIdentifiers } from "#names/reserved.ts"
 
 /** Which fold a case runs. */
-export type Fold = "kebab" | "camel" | "pascal" | "segment"
+type Fold = "kebab" | "camel" | "pascal" | "segment"
 
 /** One case: the pieces of a name, and the fold it runs. */
-export type FoldCase = Readonly<{ pieces: ReadonlyArray<string>; fold: Fold }>
+type FoldCase = Readonly<{ pieces: ReadonlyArray<string>; fold: Fold }>
 
 /**
  * Pieces of names: words of each case, digits, separators, marks that NFKD splits off, compatibility characters it
@@ -142,7 +142,7 @@ const capitalized = (word: string): string =>
 	`${Str.toUpperCase(Str.slice(0, 1)(word))}${Str.toLowerCase(Str.slice(1)(word))}`
 
 /** A fold's answer: a name and its notes, or a refusal and why. */
-export type Answer =
+type Answer =
 	| Readonly<{ kind: "named"; name: string; notes: ReadonlyArray<string> }>
 	| Readonly<{ kind: "refused"; why: string }>
 
@@ -384,7 +384,7 @@ export const foldSpace: Steered<FoldCase, Feature> = steeredAt(caseGen(anyFold, 
 })
 
 /** A case's whole answer: its fold, the laws the fold's name breaks, and the brands' membership of the raw input. */
-export type Outcome = Readonly<{
+type Outcome = Readonly<{
 	folded: Answer
 	broken: ReadonlyArray<string>
 	brands: readonly [identifier: boolean, segment: boolean]
@@ -458,7 +458,7 @@ export type DomainFeature =
 	| "a suffixed name already taken"
 
 /** Schema keys in the order a document lists them. */
-export type DomainCase = ReadonlyArray<string>
+type DomainCase = ReadonlyArray<string>
 
 /** A key's Pascal fold, Definition when it folds to nothing. */
 const domainFoldOf = (key: string): string => Option.getOrElse(pascalOf(key), () => "Definition")

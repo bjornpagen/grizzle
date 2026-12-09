@@ -255,7 +255,7 @@ const undeclaredKeys = {
 	id: fresh
 } as const satisfies Readonly<Record<string, unknown>>
 
-export type UndeclaredKey = keyof typeof undeclaredKeys
+type UndeclaredKey = keyof typeof undeclaredKeys
 
 const undeclaredKeyNames: Arr.NonEmptyReadonlyArray<UndeclaredKey> = nonEmptyList(
 	Rec.keys(undeclaredKeys),
@@ -263,7 +263,7 @@ const undeclaredKeyNames: Arr.NonEmptyReadonlyArray<UndeclaredKey> = nonEmptyLis
 )
 
 /** A call of a member whose params hold one key more than the member declares, under a live value. */
-export interface UndeclaredCase {
+interface UndeclaredCase {
 	readonly form: Form
 	readonly key: UndeclaredKey
 }

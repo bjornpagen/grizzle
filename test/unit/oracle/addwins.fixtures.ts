@@ -23,9 +23,9 @@ import {
 import { kinds, schema, sequenceOf, task } from "#test/unit/oracle/fixtures.ts"
 
 type Op = "insert" | "delete" | "put"
-export type TaskFact = ReturnType<typeof task>
+type TaskFact = ReturnType<typeof task>
 /** A member of a layer: an operation and the facts it requests. */
-export interface Member {
+interface Member {
 	readonly op: Op
 	readonly facts: ReadonlyArray<TaskFact>
 }

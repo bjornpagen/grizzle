@@ -62,7 +62,7 @@ type OperationSketch = Readonly<{
 }>
 
 /** A drawn API and its author config's naming. */
-export type PlanCase = Readonly<{
+type PlanCase = Readonly<{
 	operations: ReadonlyArray<OperationSketch>
 	parents: ReadonlyArray<readonly [tag: string, parent: string]>
 	renames: ReadonlyArray<readonly [operationId: string, command: string]>

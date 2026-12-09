@@ -34,13 +34,13 @@ import {
 } from "#test/support/unit/sql/print-once.fixtures.ts"
 
 /** One probe of a drawn function: its query's shape, and whether the message it raises holds a tab. */
-export interface ProbeShape {
+interface ProbeShape {
 	readonly query: StatementShape
 	readonly tab: boolean
 }
 
 /** A drawn function: its probes, in its body's order. */
-export interface FunctionShape {
+interface FunctionShape {
 	readonly probes: ReadonlyArray<ProbeShape>
 }
 

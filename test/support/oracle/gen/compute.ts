@@ -886,7 +886,7 @@ const guardBound = (source: Carrier, to: FieldDesc, pick: number): number => {
 }
 
 /** A lowered term: its expression, which carries its own volatility, and its type. */
-export interface LoweredTerm {
+interface LoweredTerm {
 	readonly expr: ScalarExpr
 	readonly type: ScalarType
 }

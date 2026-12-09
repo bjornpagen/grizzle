@@ -85,7 +85,7 @@ import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
  * set of a servers level (design 6.4: that level's accepted servers' expansions plus the author's
  * `acceptedOrigins`). Each servers table binds the set of its own servers only.
  */
-export interface ApiEmitInput {
+interface ApiEmitInput {
 	readonly api: Api
 	readonly boundOrigins: (servers: readonly Server[]) => readonly string[]
 	readonly plan: NamePlan
@@ -111,7 +111,7 @@ export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
 /**
  * One parameter's key in its operation's `Input` type.
  */
-export interface InputKey {
+interface InputKey {
 	readonly key: string
 	readonly parameter: Parameter
 }
@@ -841,7 +841,7 @@ const parameterParts = (
  * choice among several (design 6.3, ENC-10), with the listed types and the `--<part>-content-type`
  * flag.
  */
-export type PartType =
+type PartType =
 	| { readonly _tag: "Declared"; readonly mediaType: string }
 	| {
 			readonly _tag: "Chosen"
@@ -871,7 +871,7 @@ export interface NestedFormPart {
  * The nested body of a part by name: its kind, from the part's Encoding `contentType`, and its
  * nested parts in nested property order.
  */
-export interface NestedParts {
+interface NestedParts {
 	readonly kind: "form-data" | "mixed"
 	readonly parts: readonly NestedFormPart[]
 }
@@ -881,7 +881,7 @@ export interface NestedParts {
  * `multipart/mixed` nested part from the part's repeated file flag, file `i` under
  * `positions[i]` and every later file under `item`.
  */
-export interface NestedPositions {
+interface NestedPositions {
 	readonly item?: string
 	readonly positions: readonly string[]
 }
@@ -1359,7 +1359,7 @@ export const formParts = (
  * One position rule of a positional body as the writer takes it: one concrete content type and,
  * when the part is sent base64 encoded, its transfer encoding.
  */
-export interface PositionRule {
+interface PositionRule {
 	readonly contentEncoding?: "base64"
 	readonly contentType: string
 }
@@ -1368,7 +1368,7 @@ export interface PositionRule {
  * A positional `multipart/mixed` body's rules (design 6.3, HT:B15): `prefix[i]` for part `i`,
  * `item` for every later part, and the schema's bounds on the part count.
  */
-export interface MixedPlan {
+interface MixedPlan {
 	readonly item?: PositionRule
 	readonly maxParts?: number
 	readonly minParts?: number

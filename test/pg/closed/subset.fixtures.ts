@@ -13,7 +13,7 @@ import { fullWorld } from "#test/support/worlds.ts"
 const handles = ["p", "q", "r", "s"] as const
 
 /** A handle of the roster. */
-export type Handle = (typeof handles)[number]
+type Handle = (typeof handles)[number]
 
 /** The roster every column is a closed id of. */
 export const Mark = closed.ordered("Mark", handles)
@@ -58,7 +58,7 @@ export const subsetsTemplate = fullWorldTemplate({
 })
 
 /** What a case writes: a handle of the roster, by its code, into the column of a subset. */
-export interface Write {
+interface Write {
 	readonly held: NonEmptyReadonlyArray<Handle>
 	readonly handle: Handle
 }

@@ -28,7 +28,7 @@ import { formatPointer } from "#model/pointer.ts"
 import type { GenerationReportInput, GeneratorOutcome } from "#report/index.ts"
 
 /** A diagnostic of a run: its severity and scope, and the row it is coded under. */
-export type DiagnosticSketch = Readonly<{
+type DiagnosticSketch = Readonly<{
 	severity: Diagnostic["severity"]
 	scope: Diagnostic["scope"]
 	code: string
@@ -63,7 +63,7 @@ const diagnosticOf = (sketch: DiagnosticSketch, place: number): Effect.Effect<Di
 }
 
 /** One run a report records. */
-export type RunSketch = Readonly<{
+type RunSketch = Readonly<{
 	servers: ReadonlyArray<string>
 	diagnostics: ReadonlyArray<DiagnosticSketch>
 	inputs: ReadonlyArray<Readonly<{ document: string; content: string }>>
@@ -206,7 +206,7 @@ export const topLevelKeys = (text: string): ReadonlyArray<string> =>
 	)
 
 /** How a run ended: another run holds the lock, or output was written with diagnostics of these scopes. */
-export type OutcomeSketch =
+type OutcomeSketch =
 	| Readonly<{ kind: "lockHeld" }>
 	| Readonly<{
 			kind: "written"

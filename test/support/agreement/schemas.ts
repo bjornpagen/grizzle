@@ -435,7 +435,7 @@ type DeclaredClass = (typeof declaredClasses)[number]
  * selection, by counted, ordered and tree.
  */
 const keptFaults = ["selectedCounted", "selectedOrdered", "selectedTree"] as const
-export type KeptFault = (typeof keptFaults)[number]
+type KeptFault = (typeof keptFaults)[number]
 
 /** What a probe plants: a fault the types refuse, a kept one, or a declared class they accept. */
 type Planted = SchemaFault | KeptFault | DeclaredClass
@@ -8235,7 +8235,7 @@ const insertableLines = (
 ]
 
 /** One case: its base's declarations and assertions, its probes' statements, and what it reached. */
-export interface SchemaCase {
+interface SchemaCase {
 	readonly lines: (prefix: string) => ReadonlyArray<string>
 	readonly notes: ReadonlySet<SchemaNote>
 }

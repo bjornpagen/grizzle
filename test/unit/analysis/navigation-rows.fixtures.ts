@@ -388,7 +388,7 @@ export const answerOf = (c: RowsCase, member: InferredQuery): ReadonlyArray<stri
  * The columns the call's rows bind the sittings attempted at, a binding pattern: a sitting's child and stage, the
  * call's sittings', or its child alone, the call's children's.
  */
-export type Pattern = "child and stage" | "child"
+type Pattern = "child and stage" | "child"
 
 /** One to three members of one write, each reading the sittings attempted beside the call's rows at a pattern. */
 export const patternsGen: Gen<ReadonlyArray<Pattern>> = array(
@@ -467,7 +467,7 @@ export const navigationsOf = (
  * navigation reads the member apart, navigatedRule): the child a parameter bound at the definition's child directly, or a
  * variable the member's rule equates with the parameter.
  */
-export type AtParameter = "bound to the parameter" | "equated with the parameter"
+type AtParameter = "bound to the parameter" | "equated with the parameter"
 
 export const atParameterGen: Gen<AtParameter> = element<AtParameter>([
 	"bound to the parameter",

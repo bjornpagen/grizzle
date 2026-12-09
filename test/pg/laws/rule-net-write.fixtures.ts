@@ -201,7 +201,7 @@ const newsOnce = (installed: Installed, session: RawSession, where: string) =>
 	})
 
 /** One write of a transaction, as drawn, over two packages of one document, at two starts and two names. */
-export type Op =
+type Op =
 	| {
 			readonly kind: "put"
 			readonly pkg: Pkg
@@ -255,7 +255,7 @@ const governors = [0, 1, 2] as const
 type Governor = (typeof governors)[number]
 
 /** A case of netWrite: its transactions, each its writes in order, every one judged as its whole check judges it. */
-export interface Schedule {
+interface Schedule {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
 
@@ -340,7 +340,7 @@ const scheduleGen: Gen<Schedule> = (s) => ({
 })
 
 /** The situations a netWrite search must reach, each a case of the net write a removal or an update makes. */
-export type NetFeature =
+type NetFeature =
 	| "committed"
 	| "refused by a rule"
 	| "an image put, removed and put again in one transaction"
@@ -772,7 +772,7 @@ export const runSchedule = (
 	})
 
 /** A case of indexTie: the touched row's governor, and the statistics each measurement is planned under. */
-export interface Tie {
+interface Tie {
 	readonly governor: 1 | 2
 	readonly statistics: "none" | "analyzed"
 }
@@ -782,7 +782,7 @@ export const tieGen: Gen<Tie> = (s) => ({
 	statistics: s.draw(element(["none", "analyzed"] as const))
 })
 
-export type TieFeature = "measured with no statistics" | "measured analyzed"
+type TieFeature = "measured with no statistics" | "measured analyzed"
 
 /**
  * The lawful stored rows of `count` attributes of each governor, all of one package and name, each beside what its

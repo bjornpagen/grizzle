@@ -34,7 +34,7 @@ import {
 	worldPsql
 } from "#test/support/substrate/substrate.ts"
 
-export interface Fixture {
+interface Fixture {
 	readonly installed: Installed
 	/**
 	 * A relation's table or view by its declared name, as the installation places it: in the schema of the level that
@@ -66,7 +66,7 @@ export interface Fixture {
 	readonly psql: (role: AnyRole) => Effect.Effect<PsqlWriter, PsqlProcessError, Scope.Scope>
 }
 
-export interface OpenOptions {
+interface OpenOptions {
 	/** The facts loaded after the install. */
 	readonly facts: FactSet
 	/** SQL run as the owner after the facts, in one transaction: none when empty. */

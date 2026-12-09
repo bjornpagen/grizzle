@@ -85,13 +85,13 @@ export type InstallCompile = (
 ) => Result.Result<Installation, CompileError>
 
 /** An installed role of a login: its theory role. */
-export interface OracleWorld {
+interface OracleWorld {
 	readonly name: string
 	readonly role: string
 }
 
 /** An installed login: its login role, and its roles by declared name. */
-export interface OracleLogin {
+interface OracleLogin {
 	readonly name: string
 	readonly role: string
 	readonly roles: Readonly<Record<string, OracleWorld>>

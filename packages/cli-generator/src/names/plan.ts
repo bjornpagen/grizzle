@@ -56,7 +56,7 @@ export type PartOptionKind =
  * A body flag's kind in the plan: a flattened kind, or `secret-file` for a `format: password`
  * string property whose value is read from a file or stdin and never echoed (design 13.1 R4).
  */
-export type BodyKind = BodyFlagKind | "secret-file"
+type BodyKind = BodyFlagKind | "secret-file"
 
 /**
  * Where a flag's value goes: a parameter by location and wire name, a body field by its RFC 6901
@@ -120,7 +120,7 @@ export type GroupNameSource = (typeof groupNameSources)[number]
 /**
  * The sources of one command's group and command name.
  */
-export interface NameSources {
+interface NameSources {
 	readonly command: CommandNameSource
 	readonly group: GroupNameSource
 }
@@ -250,7 +250,7 @@ export type Namer =
 	| { readonly _tag: "Alias"; readonly alias: NamingAlias }
 	| { readonly _tag: "ConfigAlias"; readonly alias: ConfigAlias }
 
-export interface SourcedName {
+interface SourcedName {
 	readonly folded: Folded<string>
 	readonly source: CommandNameSource
 }
@@ -590,14 +590,14 @@ export const suffixedIdentifier = (
 
 const byName = Order.mapInput(Order.String, (flag: { readonly name: string }) => flag.name)
 
-export type Scope = "document" | "element" | "operation"
+type Scope = "document" | "element" | "operation"
 
-export type Severity = "notice" | "refusal"
+type Severity = "notice" | "refusal"
 
 /**
  * A document and an RFC 6901 pointer, as a diagnostic's `related` entry.
  */
-export interface Site {
+interface Site {
 	readonly document: string
 	readonly pointer: string
 }
@@ -742,7 +742,7 @@ export interface DraftFlag {
 	readonly source: FlagSource
 }
 
-export interface DraftPositional {
+interface DraftPositional {
 	readonly name: string
 	readonly notes: readonly FoldNote[]
 	readonly pointer: string
@@ -767,7 +767,7 @@ export interface DraftContext {
 	readonly line: SpecLine
 }
 
-export interface Subject {
+interface Subject {
 	readonly operation: Operation
 	readonly site: OverrideSite
 }

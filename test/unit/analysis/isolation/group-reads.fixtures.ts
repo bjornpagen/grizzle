@@ -29,15 +29,15 @@ const Note = relation("Note", { doc: int4, k: int4 }, ["doc", "k"])
  * How `copy` reads: `a scan`, every Source row inserted into Written, call-numeric's `record`; or `a group by a
  * non-key`, every note of document :from inserted at document :to, world-instances' `copy`.
  */
-export type Shape = "a scan" | "a group by a non-key"
+type Shape = "a scan" | "a group by a non-key"
 
 /**
  * Whether the read is racy, the fixtures' shape before the READ COMMITTED cutover: a role inserts Source, or Note sits
  * in no unit; else held, Source written by no role, or Note under the unit Doc.
  */
-export type Held = "racy" | "held"
+type Held = "racy" | "held"
 
-export interface Drawn {
+interface Drawn {
 	readonly shape: Shape
 	readonly held: Held
 }

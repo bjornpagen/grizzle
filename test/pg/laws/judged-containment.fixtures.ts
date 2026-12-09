@@ -204,7 +204,7 @@ interface State {
 }
 
 /** A case: a lawful state written first, then one to five writes, the judge run after each. */
-export interface JudgedCase {
+interface JudgedCase {
 	readonly seed: State
 	readonly ops: ReadonlyArray<Op>
 }
@@ -627,7 +627,7 @@ export const referencedTemplate = migratedTemplate({
 const victim = 0
 
 /** The pages a commit read of one table: of its heap, and of its indexes together. */
-export interface Pages {
+interface Pages {
 	readonly heap: number
 	readonly index: number
 }
@@ -636,7 +636,7 @@ export interface Pages {
  * What a budget case measured: the pages its commit's checks read of Test and of each child, and the height of each
  * child's key, the index over (test, k) its probe of the victim descends.
  */
-export interface Measured {
+interface Measured {
 	readonly test: Pages
 	readonly children: ReadonlyArray<{
 		readonly child: string

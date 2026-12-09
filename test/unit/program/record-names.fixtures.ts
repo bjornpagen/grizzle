@@ -98,7 +98,7 @@ const fitted = (base: string, named: (word: string) => string, bytes: number): s
  * `${parent}${Name}` for a repeated one), whose identifier takes the cell's bytes. A repeated name's other relation, under
  * `tw`, takes a byte less than it under `one` and fits wherever the measured one does, or is one byte past.
  */
-export interface NamedCell {
+interface NamedCell {
 	readonly stem: string
 	readonly query: QueryValue
 	readonly names: Readonly<Record<string, string>>

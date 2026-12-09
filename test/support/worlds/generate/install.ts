@@ -611,7 +611,7 @@ export const installGen = (base: BaseSpec): Gen<InstallSpec> =>
  * The write-list kinds an installation grizzle refuses carries: at build, an unwritable entry or two over one relation;
  * at its compile, a write whose reads it cannot borrow (session/writes.ts unborrowedSites).
  */
-export type InstallKind =
+type InstallKind =
 	| "install:unwritable-write"
 	| "install:two-writes-one-relation"
 	| "install:unborrowable-write"

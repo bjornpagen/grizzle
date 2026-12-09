@@ -168,7 +168,7 @@ export const attachedOrTitledReordered = query(Attaching)
 	.take(2)
 	.orderBy(["level", "desc"])
 
-export interface CompiledPage {
+interface CompiledPage {
 	readonly query: QueryTemplate
 	readonly page: PageTemplate
 	/** The page oracle's conservative artifact of the same page (conservativePage). */

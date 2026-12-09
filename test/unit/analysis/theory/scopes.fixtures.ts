@@ -17,7 +17,7 @@ import { schemaOf } from "#test/support/unit/analysis/theory/support.ts"
  * clock of child (c), which no unit's heading leads; and R, keyed by r, whose `at` is a reference A's clock stamps at
  * the child R carries to A's.
  */
-export interface ScopesCase {
+interface ScopesCase {
 	readonly unit: "U" | "none"
 	readonly aChild: "k" | "k,j"
 }
@@ -48,7 +48,7 @@ export const scopesSchema = (c: ScopesCase): SchemaDesc => {
 }
 
 /** A scope as the model states it: a unit's, by name, or a clock's own child's, by its clock; and its key's fields. */
-export interface ModelScope {
+interface ModelScope {
 	readonly scope: string
 	readonly key: ReadonlyArray<string>
 }

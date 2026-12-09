@@ -7,7 +7,7 @@ import { probedRun } from "#test/support/process.ts"
  * The programs a case runs, each a module of fixtures/ importing a runtime entry as a served application does:
  * @bjornpagen/grizzle/runtime alone and @bjornpagen/grizzle/http alone.
  */
-export type RuntimeProgram = "the runtime entry alone" | "the http entry alone"
+type RuntimeProgram = "the runtime entry alone" | "the http entry alone"
 
 const programModules: Readonly<Record<RuntimeProgram, string>> = {
 	"the runtime entry alone": "test/unit/entry/fixtures/runtime-entry.ts",

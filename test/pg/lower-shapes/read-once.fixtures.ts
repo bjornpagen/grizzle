@@ -261,7 +261,7 @@ export const readOnceTemplate = fullWorldTemplate({
  * package a deletion version took away (none at 0), and the pg_class state each load stands the tables in
  * (test/support/advice.ts PgClassState).
  */
-export interface ReadOnce {
+interface ReadOnce {
 	readonly packages: number
 	readonly more: number
 	readonly items: number

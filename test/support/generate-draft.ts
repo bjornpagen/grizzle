@@ -132,7 +132,7 @@ const ownedBase = (owned: Owned): OwnedBase => ({
  * serves beside its workload's programs (adapter/served/login.ts LoginInput `stated`): none, but for the one test
  * addition left, an oracle case's query's parameter domains (oracle/install/drafted.ts oraclePlanUnder).
  */
-export interface DescribedLogin {
+interface DescribedLogin {
 	readonly desc: LoginDesc
 	readonly stated: ServedTypes
 }

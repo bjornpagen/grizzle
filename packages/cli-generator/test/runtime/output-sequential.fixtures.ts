@@ -97,7 +97,7 @@ const recordGen: Gen<Readonly<{ tokens: Tokens; spaced: boolean }>> = (s) => {
 }
 
 /** A drawn write: the media type, its records, `--raw`, `--max-record-bytes`, a terminal, `--output`, a stdout that breaks. */
-export type Written = Readonly<{
+type Written = Readonly<{
 	media: readonly [string | undefined, Kind]
 	records: ReadonlyArray<Readonly<{ tokens: Tokens; spaced: boolean }>>
 	raw: boolean
@@ -159,7 +159,7 @@ const bodyText = (written: Written): string =>
 			)
 
 /** What a write leaves: where its bytes went and how it ended. */
-export type Outcome = Readonly<{ stdout: string; file: Option.Option<string>; ended: string }>
+type Outcome = Readonly<{ stdout: string; file: Option.Option<string>; ended: string }>
 
 const encoder = new TextEncoder()
 

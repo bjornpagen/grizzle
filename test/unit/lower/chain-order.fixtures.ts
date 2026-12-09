@@ -23,7 +23,7 @@ type Column = "p0" | "k" | "p1"
  * closed K1 (p0, p1) correlated, at its p0, to R0's column `reads`, binding its p0 to R0's variable p0 and its p1 to
  * `taken` (R0's k, or a variable of its own); written lead first or take first; its chain started at `bound`.
  */
-export interface Case {
+interface Case {
 	readonly key: ReadonlyArray<Column>
 	readonly reads: Column
 	readonly taken: "k" | "taken"

@@ -21,7 +21,7 @@ import {
 import { sublinkViolations } from "#test/support/oracle/verify/sublinks.ts"
 
 /** What a lowering is checked against: the conservative artifact of the same template, or none for a read-back. */
-export type Alignment =
+type Alignment =
 	| { readonly kind: "aligned"; readonly conservative: ConservativeProgram }
 	| { readonly kind: "readBack" }
 
@@ -29,7 +29,7 @@ export type Alignment =
  * A lowering under check: the optimized program, what it aligns with, and the execution context and catalog it was
  * compiled for (lowerOptimized's options).
  */
-export interface LoweringUnderCheck {
+interface LoweringUnderCheck {
 	readonly optimized: OptimizedProgram
 	readonly alignment: Alignment
 	readonly context: TemplateContext

@@ -101,13 +101,13 @@ type WriteRule = Extract<PlaceRule, { readonly kind: "written" | "groupStamped" 
 
 /** What the rule says of a write case: it compiles; its rows state a place, which no member head holds, as no head
  * holds a field grizzle writes (check/member.ts); or it is refused at a place by a rule. */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "compiled" }
 	| { readonly kind: "stated" }
 	| { readonly kind: "refused"; readonly relation: string; readonly rule: WriteRule }
 
 /** One write case: its name, its ChangeSet, built anew as a caller builds it, and the rule's verdict. */
-export interface PlaceWriteCase {
+interface PlaceWriteCase {
 	readonly name: string
 	readonly changeSet: () => unknown
 	readonly verdict: Verdict
@@ -237,7 +237,7 @@ const orders: readonly [CaseOrder, ...ReadonlyArray<CaseOrder>] = [
 ]
 
 /** A schema's place, as a case declares it: its relation's key, its order, and the keys beside it. */
-export interface PlaceSchemaCase {
+interface PlaceSchemaCase {
 	readonly primaryKey: KeyOf
 	readonly order: CaseOrder
 	readonly keys: Keys
@@ -352,7 +352,7 @@ export const schemaFeatureOf = (c: PlaceSchemaCase): PlaceSchemaFeature => {
  * A relation whose place a twin pair declares two ways: its group of one field or two, its place, and an ordering
  * field `o`, keyed by the group and `o` or by the group alone.
  */
-export interface OrderedPlaceCase {
+interface OrderedPlaceCase {
 	readonly group: 1 | 2
 	readonly keyed: "group and order" | "group"
 }
@@ -435,7 +435,7 @@ export const installedAndWritten = (twin: ReturnType<typeof twinOf>) => {
  * group. A clock-keyed owner owns no family, its group being caller fields, which no instant is
  * (analysis/theory/fill.ts). Its ChangeSet inserts Owner's host rows, with its members nested in them.
  */
-export interface StampedNesting {
+interface StampedNesting {
 	readonly full: boolean
 }
 

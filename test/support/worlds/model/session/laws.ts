@@ -25,7 +25,7 @@ import type {
  * CHECK. A coverage is a PERIOD foreign key, from a selected source's range law column
  * where it has one, always deferred. Every law is native (fin.md §7): nothing raises 23000.
  */
-export interface LawMeeting {
+interface LawMeeting {
 	readonly sqlstate: SqlState
 	readonly at: "statement" | "commit"
 }

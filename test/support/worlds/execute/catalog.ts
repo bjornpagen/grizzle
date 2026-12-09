@@ -862,7 +862,7 @@ export const tamper = (
 	})
 
 /** What a migration installs: its plan, the folder it applies as `how` says, and the snapshot it reaches. */
-export interface Drafted {
+interface Drafted {
 	readonly plan: RealInstallPlan
 	readonly folder: FolderTexts
 	readonly snapshot: DeploySnapshot

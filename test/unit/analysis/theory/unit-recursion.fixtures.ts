@@ -59,7 +59,7 @@ const steps = [
 ] as const satisfies ReadonlyArray<Step>
 
 /** What the walk starts from: every root of a document, at its document, or at a document the base states. */
-export type Seed = "roots" | "a fixed document"
+type Seed = "roots" | "a fixed document"
 
 /**
  * The rule over the walk: a claim of a reached node (a containment into it); the parent of each claimed node reached (a
@@ -74,9 +74,9 @@ export type Law = "contained" | "parent contained" | "check" | "key"
  * key leading with it, so every write of their rows borrows the document the walk stays in; or in the unit of a node's
  * place, (doc, start), every relation's whole key, which no borrow of one place covers a walk of the document by.
  */
-export type Mutability = "immutable" | "Node mutable in its document" | "Node mutable in its place"
+type Mutability = "immutable" | "Node mutable in its document" | "Node mutable in its place"
 
-export interface WalkCase {
+interface WalkCase {
 	readonly seed: Seed
 	readonly step: Step
 	readonly law: Law
@@ -211,7 +211,7 @@ export const walkSchemaOf = (c: WalkCase) => {
 }
 
 /** How a case's compile ended: compiled, or refused for a reason named by its tag (and refusal). */
-export type Ended = "compiled" | `refused ${string}`
+type Ended = "compiled" | `refused ${string}`
 
 export const endedOf = (
 	r: { readonly ok: true } | { readonly ok: false; readonly error: CompileError }

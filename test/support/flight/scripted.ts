@@ -47,7 +47,7 @@ export const refusedAnswer = (sqlstate: string): StatementAnswer => ({
 export const sentSql = (query: BatchStatement): string =>
 	query._tag === "prepared" ? query.text.sql : query.sql
 
-export interface Script {
+interface Script {
 	/** The answer of a statement that runs. */
 	readonly statement: (query: BatchStatement) => StatementAnswer
 	/** A refusal of BEGIN, which the server gives only for an isolation it cannot give, or none. */
@@ -60,9 +60,9 @@ export interface Script {
 }
 
 /** How the session hands its answers to the client. */
-export type Delivery = "immediate" | "stepped"
+type Delivery = "immediate" | "stepped"
 
-export interface ScriptedOptions {
+interface ScriptedOptions {
 	readonly delivery: Delivery
 }
 

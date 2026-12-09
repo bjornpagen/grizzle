@@ -161,7 +161,7 @@ const clubKeyGen: Gen<ClubKey> = (source) => ({
  * past the refinement's twenty characters (the text refinement domain), and a member of the stored club whose code is
  * past them (the same domain, Member's code its own law).
  */
-export type NativeCase =
+type NativeCase =
 	| {
 			readonly kind: "a candidate key"
 			readonly id: IdValue

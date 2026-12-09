@@ -90,7 +90,7 @@ const worldSlots: ReadonlySet<Slot> = new Set([
 ])
 
 /** What the second draft does: how many steps it drafts in all, and how many in the world objects' slots. */
-export interface Drafted {
+interface Drafted {
 	readonly steps: number
 	readonly worldSteps: number
 }

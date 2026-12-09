@@ -326,7 +326,7 @@ interface AccessSpec {
 }
 
 /** What a case reached: each role's place and every verdict. */
-export type AccessNote =
+type AccessNote =
 	| `a context read: ${Place}`
 	| `open ${"admitted" | "refused"}`
 	| `verify ${"required" | "optional"}`
@@ -762,7 +762,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 	}
 }
 
-export interface AccessCase {
+interface AccessCase {
 	readonly spec: AccessSpec
 	readonly verdict: AccessVerdict
 	readonly notes: ReadonlySet<AccessNote>

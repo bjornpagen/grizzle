@@ -841,7 +841,7 @@ const builderRefused = (cause: unknown): Effect.Effect<Result.Result<never, Comp
  * A write as the executor serves it: its ChangeSet with its read-backs, the member of the role's workload a call
  * applies with `facts`, and how each read-back is read.
  */
-export interface PlannedWrite {
+interface PlannedWrite {
 	readonly changes: ChangeSetValue
 	readonly facts: CallFacts
 	readonly planned: ReadonlyArray<ReadBackPlan>
@@ -966,7 +966,7 @@ const deltaOf = (base: BaseSpec, role: RoleSpec, relation: string): ReadBackDelt
 		: "read"
 
 /** A read-back requested of a write: its role relation, its fields, the program reading it whole and how its delta is had. */
-export interface ReadBackPlan {
+interface ReadBackPlan {
 	readonly index: number
 	readonly relation: string
 	readonly fields: ReadonlyArray<{ readonly field: string; readonly domain: FieldDomain }>

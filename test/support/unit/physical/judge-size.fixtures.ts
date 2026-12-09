@@ -39,7 +39,7 @@ import { tableOfSource } from "#test/support/sql.ts"
  * unfolded is the level below's rule `uses` times over. Each level is its own value (once1 to thrice3), its heading
  * typed by the level it reads.
  */
-export interface Chain {
+interface Chain {
 	readonly depth: 1 | 2 | 3
 	readonly uses: 1 | 2 | 3
 }
@@ -691,7 +691,7 @@ export const judgedUnions = (u: Unions, note: (r: UnionReached) => void): void =
  * One case of the box of checks over every row: the chain box's case (`Chain`) or the union box's (`Unions`), its rule
  * the same whole rule over the same definitions.
  */
-export type EveryRowCase =
+type EveryRowCase =
 	| { readonly box: "chain"; readonly chain: Chain }
 	| { readonly box: "unions"; readonly unions: Unions }
 
@@ -778,7 +778,7 @@ export const checkedOverEveryRow = (c: EveryRowCase, note: (r: EveryRowReached) 
  * second read's `b`: the shape of the reset line's targeted_branch_rule_in_forward_branch_rule, ForwardBranchRule's
  * two rules each over TargetedBranchRule's definition, one of them negating fixedBackwardRows.
  */
-export interface Containment {
+interface Containment {
 	readonly depth: 0 | 1 | 2
 	readonly width: 1 | 2 | 3
 	readonly negated: boolean
@@ -974,7 +974,7 @@ export const judgedContainment = (c: Containment, note: (r: ContainmentReached) 
  * each matching the level below as one match, where distributed it was one arm for each path down the unions, the
  * width to the depth.
  */
-export interface Nested {
+interface Nested {
 	readonly law: "a containment in Servable" | "a check of Servable"
 	readonly reads: "negates the level below" | "matches the level below"
 	readonly width: 2 | 3
@@ -1185,7 +1185,7 @@ export const judgedNested = (c: Nested, note: (r: NestedReached) => void): void 
  * time is over its last presences, a fold of a union of seven rules over TestVisit, Presence, TestSuspension and
  * TestEnd.
  */
-export interface Folded {
+interface Folded {
 	readonly width: 2 | 3
 	readonly reader: "a check of the fold" | "a check beside a relation keyed apart"
 }

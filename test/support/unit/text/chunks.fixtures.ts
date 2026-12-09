@@ -110,7 +110,7 @@ const valueGen: Gen<string> = recursive(
 )
 
 /** How a drawn JSON text is made: as drawn, nested deeper than any call stack holds, or with one character changed. */
-export type JsonForm =
+type JsonForm =
 	| { readonly kind: "drawn" }
 	| { readonly kind: "deep"; readonly depth: number }
 	| {

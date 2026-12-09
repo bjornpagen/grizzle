@@ -36,12 +36,12 @@ const markAt = (code: number): "low" | "high" | "top" =>
 	defined((["low", "high", "top"] as const)[code])
 
 /** Which of the grid's two arrays an edit is made to. */
-export type GridArray = "cells" | "payloads"
+type GridArray = "cells" | "payloads"
 
 export type Feature = (typeof gridSituations)[number]
 
 /** A drawn grid's array as the installation packs it, the edit made to it, and the fault the oracle reads in that edit. */
-export interface Edited {
+interface Edited {
 	readonly pack: PackConstant
 	readonly edit: Edit
 	readonly fault: PackFault

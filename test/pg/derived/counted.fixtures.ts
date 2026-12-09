@@ -152,7 +152,7 @@ const Counted = schema.extend(
 
 /** One write of a transaction at pull (1, source): a test put at a kind, taken at every kind, or re-kinded in place
  * where it stands at no row of the new kind; or the pull itself put or taken. */
-export type Write =
+type Write =
 	| { readonly kind: "put"; readonly source: number; readonly test: number; readonly of: number }
 	| { readonly kind: "take"; readonly source: number; readonly test: number }
 	| { readonly kind: "rekind"; readonly source: number; readonly test: number; readonly of: number }
@@ -160,7 +160,7 @@ export type Write =
 	| { readonly kind: "unpull"; readonly source: number }
 
 /** The transactions of a case, each its writes in order, each committed before the next begins. */
-export interface EqualCase {
+interface EqualCase {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Write>>
 }
 
@@ -371,7 +371,7 @@ export const equalRun = (
  * left holding some; `empty`, the one test of each of k other pulls taken, each pull held at zero; `unpull`, k pulls
  * of no test taken, each one's zero deleted.
  */
-export interface BudgetCase {
+interface BudgetCase {
 	readonly few: 4 | 8
 	readonly more: 16 | 64
 	readonly write: "put" | "take" | "empty" | "unpull"

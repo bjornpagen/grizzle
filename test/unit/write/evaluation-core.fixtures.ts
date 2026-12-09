@@ -56,7 +56,7 @@ const bySession = (r: Rule<typeof Core>) => ({ sittings: r.relation("sittings", 
 
 /** What the arguments read: a fold or a join at the call's sessions, each argument's import a copy of its own, a
  * join of every session, one node every argument reads, or a closed relation, each argument's match a copy of it. */
-export type CoreKind =
+type CoreKind =
 	| "a fold at the call's sessions"
 	| "a join at the call's sessions"
 	| "a join of every session"
@@ -150,7 +150,7 @@ const argumentOfRanks = (j: number) =>
 	})
 
 /** How many of the call's four arguments read the core; the others are empty. */
-export type Reading = 1 | 2 | 4
+type Reading = 1 | 2 | 4
 
 /**
  * Whether the write is one member reading the call, or two members of one statement, one or both reading it, or one
@@ -163,7 +163,7 @@ export type Members =
 	| "two, one reads the call, one the core"
 	| "two, both read the call, one the core too"
 
-export interface Box {
+interface Box {
 	readonly core: CoreKind
 	readonly reading: Reading
 	readonly members: Members

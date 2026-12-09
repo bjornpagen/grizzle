@@ -70,7 +70,7 @@ export const shapes = ["candidatePair", "join"] as const
 export type Shape = (typeof shapes)[number]
 
 /** The fields of A a source row copies into S's `x` and `y`. */
-export interface Head {
+interface Head {
 	readonly x: "id" | "grp"
 	readonly y: "grp" | "v"
 }

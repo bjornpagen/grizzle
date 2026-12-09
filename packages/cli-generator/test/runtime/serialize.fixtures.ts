@@ -43,7 +43,7 @@ export type Read<A> = Result.Result<A, "refused">
 export const refused: Read<never> = Result.fail("refused")
 
 /** What a descriptor's expansion gives: its text, nothing at all, or a refusal. */
-export type Outcome =
+type Outcome =
 	| Readonly<{ kind: "sent"; text: string }>
 	| Readonly<{ kind: "none" }>
 	| Readonly<{ kind: "refused" }>
@@ -511,10 +511,10 @@ const expandBy = (operator: Operator, name: string, texts: Texts, explode: boole
 }
 
 /** A path parameter's style. */
-export type PathStyle = "simple" | "label" | "matrix"
+type PathStyle = "simple" | "label" | "matrix"
 
 /** A path parameter as drawn: its style, name, value and the two RFC 6570 switches. */
-export type PathParameterCase = Readonly<{
+type PathParameterCase = Readonly<{
 	style: PathStyle
 	name: string
 	value: Nested
@@ -574,12 +574,12 @@ export const pathParameterModel = (parameter: PathParameterCase): Read<string> =
 }
 
 /** One segment piece of a drawn path template: literal text, or the placeholder of the parameter at an index. */
-export type TemplatePiece =
+type TemplatePiece =
 	| Readonly<{ kind: "literal"; text: string }>
 	| Readonly<{ kind: "placeholder"; name: string }>
 
 /** A path as drawn: its template's segments and the parameters bound to it. */
-export type PathCase = Readonly<{
+type PathCase = Readonly<{
 	segments: ReadonlyArray<ReadonlyArray<TemplatePiece>>
 	parameters: ReadonlyArray<PathParameterCase>
 }>
@@ -655,7 +655,7 @@ export const pathModel = (
 export type QueryStyle = "form" | "spaceDelimited" | "pipeDelimited" | "deepObject"
 
 /** A query parameter as drawn: style, name, value and its options. */
-export type QueryCase = Readonly<{
+type QueryCase = Readonly<{
 	style: QueryStyle
 	name: string
 	value: Nested
@@ -692,7 +692,7 @@ export const pairsText = (pairs: ReadonlyArray<SentPair>): string =>
 	)
 
 /** A query style's settings, as the form body's Encoding Object and a query parameter share them. */
-export type StyleSettings = Readonly<{
+type StyleSettings = Readonly<{
 	style: QueryStyle
 	explode: boolean
 	allowReserved: boolean
@@ -961,7 +961,7 @@ export const headerModel = (parameter: HeaderCase): Read<Option.Option<string>> 
 }
 
 /** A cookie parameter as drawn: its OpenAPI line and style beside the usual switches. */
-export type CookieCase = Readonly<{
+type CookieCase = Readonly<{
 	name: string
 	value: Nested
 	line: "3.0" | "3.1" | "3.2"
@@ -1792,10 +1792,10 @@ export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeatu
 }
 
 /** Where a content-based parameter travels: the query, a header, a cookie, or the whole query string. */
-export type ContentLocation = "query" | "header" | "cookie" | "querystring"
+type ContentLocation = "query" | "header" | "cookie" | "querystring"
 
 /** A content-based parameter as drawn: its location, name, media type, value (none when absent) and presence rule. */
-export type ContentCase = Readonly<{
+type ContentCase = Readonly<{
 	location: ContentLocation
 	name: string
 	mediaType: string
@@ -1989,7 +1989,7 @@ const REQUEST_HEADERS: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** A request as drawn: its method, path, query parameters, headers and cookies. */
-export type RequestCase = Readonly<{
+type RequestCase = Readonly<{
 	method: string
 	path: PathCase
 	query: ReadonlyArray<QueryCase>
@@ -2086,7 +2086,7 @@ export const requestSpace: Gen<RequestCase> = (source) => ({
 })
 
 /** What a request sends: its URL and its headers by lower-case name. */
-export type Sent = Readonly<{ url: string; headers: Readonly<Record<string, string>> }>
+type Sent = Readonly<{ url: string; headers: Readonly<Record<string, string>> }>
 
 /**
  * A request's URL and headers (design 4.5), or its refusal: any descriptor's refusal, two headers of one name in any
@@ -2174,13 +2174,13 @@ export const requestFeatures = (request: RequestCase): ReadonlyArray<RequestFeat
 }
 
 /** A body's bytes as given: a JSON value or text, or bytes already an HttpBody of each kind. */
-export type Payload =
+type Payload =
 	| Readonly<{ kind: "json"; value: Json }>
 	| Readonly<{ kind: "bytes"; bytes: Uint8Array; as: "uint8Array" | "stream" }>
 	| Readonly<{ kind: "empty" }>
 
 /** A request body as drawn: its media type and payload. */
-export type BodyCase = Readonly<{ mediaType: string; payload: Payload }>
+type BodyCase = Readonly<{ mediaType: string; payload: Payload }>
 
 /** A request body as drawn: JSON values and text above all, bytes and the empty body now and then. */
 const bodyDrawn: Gen<BodyCase> = (source) => ({
@@ -2222,7 +2222,7 @@ export const bodySpace = steeredAt(bodyDrawn, {
 } satisfies { readonly [S in BodyFeature]?: Space<BodyCase> })
 
 /** What a body sends: its text, bytes passed through as given, or nothing at all, under its Content-Type or none. */
-export type BodySent =
+type BodySent =
 	| Readonly<{ kind: "text"; text: string; contentType: string }>
 	| Readonly<{ kind: "given"; contentType: string }>
 	| Readonly<{ kind: "empty" }>
@@ -2329,7 +2329,7 @@ export const bodyBytes = (body: HttpBody.HttpBody): Effect.Effect<Option.Option<
 export const latin1 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("latin1")
 
 /** A key of the body alternatives a chosen-codec case draws from. */
-export type AlternativeKey =
+type AlternativeKey =
 	| "application/json"
 	| "application/x-www-form-urlencoded"
 	| "image/*"

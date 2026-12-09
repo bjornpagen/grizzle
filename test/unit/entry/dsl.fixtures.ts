@@ -10,7 +10,7 @@ import { probedRun } from "#test/support/process.ts"
  * The programs a case runs, each a module of fixtures/ importing @bjornpagen/grizzle as an application does: the entry
  * alone, a one-relation grizzle.config.ts as the command line evaluates one, and a schema module over the builders.
  */
-export type Program = "the entry alone" | "a one-relation grizzle.config.ts" | "a schema module"
+type Program = "the entry alone" | "a one-relation grizzle.config.ts" | "a schema module"
 
 const programModules: Readonly<Record<Program, string>> = {
 	"the entry alone": "test/unit/entry/fixtures/entry.ts",

@@ -156,7 +156,7 @@ export interface NativeInstallation {
  * refuses to create: a key that names a column twice (42701); a foreign key whose referenced columns repeat one, differ
  * in number from its own, or are no PRIMARY KEY's or UNIQUE's column set (42830).
  */
-export type Unevaluable =
+type Unevaluable =
 	| { readonly kind: "native"; readonly native: NativeKind }
 	| { readonly kind: "refused"; readonly constraint: string; readonly why: string }
 
@@ -173,7 +173,7 @@ export interface NativeViolation {
 }
 
 /** Two rows of a relation a key holds equal, by their places among the state's rows of it, the first earlier. */
-export interface NativeDuplicate {
+interface NativeDuplicate {
 	readonly relation: string
 	readonly first: number
 	readonly second: number
@@ -782,7 +782,7 @@ const violationsOf = (
  * NULLs are distinct (equal at every column where both hold a value, and NULL together somewhere); `skippedReference`,
  * a row a FOREIGN KEY references nothing from because one of its referencing columns is NULL.
  */
-export interface NullUse {
+interface NullUse {
 	readonly distinctNulls: boolean
 	readonly skippedReference: boolean
 }
@@ -853,12 +853,12 @@ export type NativeStatement =
 	  }
 
 /** Where a transaction is refused: at the end of one of its statements, by its index, or at COMMIT. */
-export type RefusedAt =
+type RefusedAt =
 	| { readonly kind: "statement"; readonly index: number }
 	| { readonly kind: "commit" }
 
 /** What PostgreSQL does with a transaction: commits it to the state its statements leave, or refuses it. */
-export type TransactionVerdict =
+type TransactionVerdict =
 	| { readonly kind: "committed"; readonly state: NativeState }
 	| {
 			readonly kind: "refused"
@@ -945,7 +945,7 @@ export const transact = (
  * additions before the source's, and the source's removals before the target's. A self-reference orders nothing, since
  * one statement writes both of its ends; a deferred reference orders nothing until COMMIT.
  */
-export interface Precedence {
+interface Precedence {
 	readonly from: string
 	readonly to: string
 }

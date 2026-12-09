@@ -36,31 +36,31 @@ export const build = (name: string) =>
 		]
 	)
 
-export type Schema = ReturnType<typeof build>
+type Schema = ReturnType<typeof build>
 
 /** A budget as a member gives it, its at left out for the stratum's stamp. */
-export interface Given {
+interface Given {
 	readonly child: number
 	readonly k: number
 	readonly remaining: number
 }
 
 /** The sources of the stratum's inserts of Budget: two queries, three, or two queries beside host rows. */
-export type Members = "two queries" | "three queries" | "two queries and host rows"
+type Members = "two queries" | "three queries" | "two queries and host rows"
 
 /**
  * How the sources' budgets meet: at keys no other source gives and none stored; one fact two sources give; two
  * facts of one key from two sources; a source's fact equal to Budget's stored one at every field it states, an exact
  * repeat; or one at the stored key that differs there.
  */
-export type Overlap =
+type Overlap =
 	| "disjoint"
 	| "a shared fact"
 	| "two facts at one key"
 	| "a stored fact"
 	| "a stored key"
 
-export interface Merged {
+interface Merged {
 	readonly members: Members
 	readonly overlap: Overlap
 }
@@ -238,7 +238,7 @@ export const paramsOf = (c: Merged): Readonly<Record<string, ReadonlyArray<Given
  * insertion met"); and otherwise the facts they give, each once, at its child's one new instant, but an exact repeat of
  * the stored budget, which stays as stored, and the notes the deletes name gone.
  */
-export type Model =
+type Model =
 	| { readonly kind: "refused" }
 	| { readonly kind: "accepted"; readonly budgets: ReadonlyArray<Given> }
 

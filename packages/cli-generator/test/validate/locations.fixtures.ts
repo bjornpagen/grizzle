@@ -22,7 +22,7 @@ type Faulted = Readonly<{ kind: "faulted"; tokens: ReadonlyArray<string>; fault:
 type Location = Sound | Faulted
 
 /** The locations of one validator run's error units, in the order it reports them. */
-export type GroupCase = Readonly<{ locations: ReadonlyArray<Location> }>
+type GroupCase = Readonly<{ locations: ReadonlyArray<Location> }>
 
 /** A token's RFC 6901 escape: `~` as `~0`, then `/` as `~1`. */
 const escaped = (token: string): string =>
@@ -94,7 +94,7 @@ type GroupView = Readonly<{
 }>
 
 /** What grouping answers: the groups in order, or the location it refused. */
-export type Grouping =
+type Grouping =
 	| Readonly<{ kind: "grouped"; groups: ReadonlyArray<GroupView> }>
 	| Readonly<{ kind: "refused"; location: string }>
 

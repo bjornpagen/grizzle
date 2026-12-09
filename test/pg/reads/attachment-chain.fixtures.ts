@@ -16,7 +16,7 @@ const Seed = relation("Seed", { id: int4, seed: int4 }, ["id", "seed"])
 export const AttachmentChain = schema("AttachmentChain", [Item, Seed], [])
 
 /** A lookup's size: one match of Seed, or three, each its own copy of the item's seeds. */
-export type LookupSize = "small" | "large"
+type LookupSize = "small" | "large"
 
 const lookups = {
 	small: query(AttachmentChain).rule((r) => {
@@ -37,10 +37,10 @@ const lookups = {
  * The rows a chain attaches to: every item, or every item with its id and kind swapped, a projection below the chain
  * that renames its columns.
  */
-export type Rows = "all" | "swapped"
+type Rows = "all" | "swapped"
 
 /** How many links a chain holds, over which lookup, and the rows it attaches to. */
-export interface Chain {
+interface Chain {
 	readonly links: 1 | 2 | 3 | 4
 	readonly size: LookupSize
 	readonly rows: Rows
@@ -126,7 +126,7 @@ export const chainInstall = Object.freeze({
 /** AttachmentChain installed as `grizzle generate` drafts it, once per member: the template every case clones. */
 export const chainTemplate = fixtureTemplate(import.meta, AttachmentChain, chainInstall)
 
-export interface Facts {
+interface Facts {
 	readonly items: ReadonlyArray<{ readonly id: number; readonly kind: number }>
 	readonly seeds: ReadonlyArray<{ readonly id: number; readonly seed: number }>
 }

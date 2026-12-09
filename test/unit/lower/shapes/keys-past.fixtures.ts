@@ -15,20 +15,20 @@ import {
 import { Posting, Q, T, Task } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /** The node computed over the share that the region's key set reads: an anti-join of the tasks against it, or one over it. */
-export type Over =
+type Over =
 	| "an anti-join"
 	| "a filter of an anti-join"
 	| "a projection of an anti-join"
 	| "a region of an anti-join"
 
 /** The tasks the anti-join keeps: one account's, the account a parameter names, or every one. */
-export type Tasks = "one account's" | "every account's"
+type Tasks = "one account's" | "every account's"
 
 /**
  * What else the root reads of `over`: nothing, or a stage a projection of it sets to the call's parameter, at a variable
  * nothing else binds, as metis's start and showItem read their sessions' parts at the call's stage.
  */
-export type Stage = "no stage" | "the call's stage"
+type Stage = "no stage" | "the call's stage"
 
 export interface Box {
 	readonly over: Over
@@ -52,7 +52,7 @@ export const boxGen: Gen<Box> = element<Box>(
 )
 
 /** What a case's share is keyed at: its columns, whole where it is computed whole, and the nodes its key set reads. */
-export interface ShareKeys {
+interface ShareKeys {
 	readonly columns: ReadonlyArray<string> | "whole"
 	/** Each node the key set reads, the tasks or another by its kind, at the columns it binds to its source's keys. */
 	readonly reads: ReadonlyArray<string>

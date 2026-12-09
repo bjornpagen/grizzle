@@ -45,7 +45,7 @@ export const plants = [
 	"a stray constant",
 	"a constant's header"
 ] as const
-export type Plant = (typeof plants)[number]
+type Plant = (typeof plants)[number]
 
 /** The PL/pgSQL functions a source edit picks among, by their manifest kind: each kind the schema installs. */
 export const editedKinds = [
@@ -59,7 +59,7 @@ export const editedKinds = [
 type EditedKind = (typeof editedKinds)[number]
 
 /** A case: its plant, and for an edited source, the kind of function edited. */
-export type DriftCase =
+type DriftCase =
 	| { readonly plant: Exclude<Plant, "a source edited"> }
 	| { readonly plant: "a source edited"; readonly kind: EditedKind }
 
@@ -137,7 +137,7 @@ const noArgs = (fn: ObjectName): string => `${printObjectName(fn)}()`
  * The function a case edits, with the statements that plant it and the source it ends at: its definition as PostgreSQL
  * deparses it, created again with a comment line added to its source after its BEGIN, which leaves its header as it was.
  */
-export interface Edit {
+interface Edit {
 	readonly function: ObjectName
 	readonly create: PlFunction
 }

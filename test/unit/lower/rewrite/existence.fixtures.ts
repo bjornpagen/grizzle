@@ -164,7 +164,7 @@ export const matched = (account: Account, reader: Reader, posting: PostingSource
 }
 
 /** The databases a box's rewrites are held to, and the relations they read. */
-export interface Facts {
+interface Facts {
 	readonly databases: ReadonlyArray<HandFacts>
 	readonly relations: ReadonlyArray<RelationSpec>
 }
@@ -720,7 +720,7 @@ export const ownTests: Readonly<
  * matched at its name alone, binding nothing, an uncorrelated existence test that no key reads (existence/index.ts
  * unkeyedFirst), so it leaves the region before the posting does, its semi-join set over the region under the filter.
  */
-export type Ahead = "nothing" | "an existence test leaving first"
+type Ahead = "nothing" | "an existence test leaving first"
 
 /**
  * A posting matched beside a posting bound at its amount alone, `m`, which no other occurrence binds, under a filter

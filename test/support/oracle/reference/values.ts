@@ -461,7 +461,7 @@ export const statedValue = (v: Value): ModelValue | undefined =>
 	v instanceof Declined ? undefined : v
 
 /** How a reading reads a value: a stated value is itself, and a declined term's none, which declines the reading. */
-export type CarrierRead = (v: Value) => ModelValue | undefined
+type CarrierRead = (v: Value) => ModelValue | undefined
 
 /**
  * The outcome of a reading: its value; its decline, named (DeclineReason): a term the oracle declines, or a reading of

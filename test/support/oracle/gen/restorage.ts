@@ -48,7 +48,7 @@ export const CurrentRestorage = Context.Reference<Restorage>(
  * The storage order a second reading stores a harness's facts in: another one (the storage-order relation), or the
  * first reading's, where the harness observes what the order decides, so no other order is a relation of its specification.
  */
-export type StorageOrder =
+type StorageOrder =
 	| { readonly kind: "permuted" }
 	| {
 			readonly kind: "kept"
@@ -62,7 +62,7 @@ export type StorageOrder =
 export const permuted: StorageOrder = { kind: "permuted" }
 
 /** A stored value in its next spelling, an equal value stored otherwise; none for a value of one spelling. */
-export type Respelling<V> = (value: V) => Option.Option<V>
+type Respelling<V> = (value: V) => Option.Option<V>
 
 /** One relation's stored facts, each row its values in column order, and how each column respells a value. */
 export interface StoredRelation<V> {
@@ -72,7 +72,7 @@ export interface StoredRelation<V> {
 }
 
 /** Every relation's facts stored otherwise, in the order the relations were given, and what the restorage changed. */
-export interface Restored<V> {
+interface Restored<V> {
 	readonly relations: ReadonlyArray<StoredRelation<V>>
 	readonly reordered: boolean
 	readonly respelled: boolean

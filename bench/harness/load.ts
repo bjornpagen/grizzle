@@ -168,7 +168,7 @@ export const withRetries = <E, R>(
 		})
 	)
 
-export interface LockWaitSampler {
+interface LockWaitSampler {
 	readonly observer: BenchSession
 	/** The workers' backend pids. */
 	readonly pids: ReadonlyArray<number>
@@ -180,7 +180,7 @@ export interface LockWaitSampler {
 	readonly onSample: (waiting: number) => Effect.Effect<void>
 }
 
-export interface LockWaitSamples {
+interface LockWaitSamples {
 	readonly samples: number
 	readonly intervalMs: number
 	readonly waiting: Summary

@@ -51,7 +51,7 @@ export type IdentifierFeature =
  *
  * Every entry names its feature, so a suite can require that each kind was drawn.
  */
-export interface DeclaredName {
+interface DeclaredName {
 	readonly declared: string
 	readonly feature: IdentifierFeature
 }
@@ -167,7 +167,7 @@ export interface Admitted extends DeclaredName {
 	readonly converted: string
 }
 
-export interface RefusedName extends DeclaredName {
+interface RefusedName extends DeclaredName {
 	/** The production conversion's reason. */
 	readonly reason: string
 }

@@ -20,7 +20,7 @@ import { checking } from "#test/support/policy.ts"
  * import of one rule (a named attribute of a node, a join of two stored relations, as qti's declared names are) or of
  * two (a union of attributes of two names), navigated over the region `extent` holds.
  */
-export interface Extent {
+interface Extent {
 	readonly reads: 2 | 3
 	readonly import: "one rule" | "a union"
 	readonly extent: RegionExtent
@@ -159,7 +159,7 @@ export const navigatedOver = (c: Extent, note: (r: Reached) => void): void => {
 }
 
 /** The reads of the import of one rule, under the units first or every row first: a case of the shared navigation. */
-export interface Together {
+interface Together {
 	readonly reads: 2 | 3
 	readonly unitsFirst: boolean
 }

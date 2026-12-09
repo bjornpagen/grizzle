@@ -134,18 +134,18 @@ const unknownExpression: Conversion = { kind: "given", value: () => undefined }
  * What generates a column's values: nothing, its stored expression, or a partial projection's stored CASE, which is
  * NULL outside its selection.
  */
-export type Generation =
+type Generation =
 	| { readonly kind: "none" }
 	| { readonly kind: "stored"; readonly calls: ReadonlyArray<string> }
 	| { readonly kind: "partial"; readonly calls: ReadonlyArray<string> }
 
-export interface Column {
+interface Column {
 	readonly name: string
 	readonly type: TypeRef
 	readonly generation: Generation
 }
 
-export interface Table {
+interface Table {
 	readonly columns: ReadonlyArray<Column>
 	readonly rows: ReadonlyArray<ReadonlyMap<string, Cell>>
 }
@@ -187,12 +187,12 @@ const judgeLogColumnsOf = (s: CreateJudgeLog): ReadonlyArray<Column> => {
 }
 
 /** The tables of the schema by name. */
-export type Tables = ReadonlyMap<string, Table>
+type Tables = ReadonlyMap<string, Table>
 
 /** A constraint of a table, by its name: a key or an exclusion, implemented by the index of its name; a foreign key,
  * bound to the referenced table's index it was added over; or a CHECK over the columns it names. Each is valid, or
  * added NOT VALID and not yet validated. */
-export type Constraint =
+type Constraint =
 	| {
 			readonly kind: "primaryKey" | "unique" | "exclude"
 			readonly columns: ReadonlyArray<string>
@@ -217,14 +217,12 @@ export type Constraint =
 	  }
 
 /** What owns an index: nothing, or the key or exclusion constraint it implements. */
-export type IndexOwner =
-	| { readonly kind: "free" }
-	| { readonly kind: "constraint"; readonly name: string }
+type IndexOwner = { readonly kind: "free" } | { readonly kind: "constraint"; readonly name: string }
 
 /** An index of a table or a stored table: the columns its keys are (an expression key is none), every column it
  * reads (its keys, INCLUDE columns and the columns its expressions and predicate name), whether a foreign key may bind
  * it (unique, without a predicate, every key a column), what owns it, and its place in creation order. */
-export interface Index {
+interface Index {
 	readonly on: string
 	readonly method: string
 	readonly unique: boolean
@@ -237,7 +235,7 @@ export interface Index {
 
 /** A trigger of a table: its function, the columns its UPDATE OF names and its WHEN reads, and the types its WHEN casts
  * to, which it pins as a column of the type does. */
-export interface Trigger {
+interface Trigger {
 	readonly function: string
 	readonly columns: ReadonlyArray<string>
 	readonly types: ReadonlyArray<TypeRef>
@@ -245,7 +243,7 @@ export interface Trigger {
 
 /** A stored derived relation's table: its columns, the columns it names of each relation it reads, and the schema's functions it
  * calls, which it pins. */
-export interface View {
+interface View {
 	readonly columns: ReadonlyArray<string>
 	readonly reads: ReadonlyMap<string, ReadonlySet<string>>
 	readonly calls: ReadonlyArray<string>
@@ -253,14 +251,14 @@ export interface View {
 
 /** A domain's CHECK: its predicate over VALUE, the schema's functions it calls, and whether it is valid or not yet
  * validated. */
-export interface DomainCheck {
+interface DomainCheck {
 	readonly predicate: Expr
 	readonly calls: ReadonlyArray<string>
 	readonly valid: boolean
 }
 
 /** A domain: its base type, and its constraints by name. */
-export interface Domain {
+interface Domain {
 	readonly base: TypeRef
 	readonly constraints: ReadonlyMap<string, DomainCheck>
 }
@@ -270,7 +268,7 @@ export interface Domain {
  * constant the model computes: a constant's RETURN expression, or a pack's codes. A PL/pgSQL function (a refusal or
  * advance function) is opaque.
  */
-export interface Function {
+interface Function {
 	readonly body:
 		| { readonly kind: "opaque" }
 		| { readonly kind: "constant"; readonly expr: Expr }
@@ -320,7 +318,7 @@ export const emptyState: State = {
 const databasePrivilegeTypes = ["CREATE", "CONNECT", "TEMPORARY"] as const
 
 /** The SQLSTATEs the model refuses a statement with, each where PostgreSQL raises it. */
-export type ModelSqlstate =
+type ModelSqlstate =
 	| "0A000"
 	| "22003"
 	| "22026"
@@ -349,13 +347,13 @@ export type ModelSqlstate =
  * converts a column a second time in one run, which the draft's own rule forbids and PostgreSQL would allow; or it
  * converts a column holding rows by an expression the model does not evaluate, where a reviewer's value is needed.
  */
-export type Refusal =
+type Refusal =
 	| Readonly<{ kind: "sqlstate"; code: ModelSqlstate }>
 	| Readonly<{ kind: "converted twice" }>
 	| Readonly<{ kind: "unknown conversion" }>
 
 /** Where a reviewed migration fails, as PostgreSQL would, and why (`refusal`), with the reason in words. */
-export interface InterpretFailure {
+interface InterpretFailure {
 	readonly file: string
 	readonly action: number
 	readonly refusal: Refusal
@@ -363,7 +361,7 @@ export interface InterpretFailure {
 }
 
 /** The value a reviewer writes at a placeholder. */
-export type PlaceholderValue = (placeholder: Placeholder) => TypedLiteral
+type PlaceholderValue = (placeholder: Placeholder) => TypedLiteral
 
 /** A table while it changes. */
 interface Live {

@@ -27,10 +27,10 @@ import { boundedColumn, textColumn } from "#test/support/unit/compute/text.fixtu
 /** The two sides of a cut, each a library function of its own name. */
 export const cuts = ["cutBefore", "cutFrom"] as const
 
-export type Cut = (typeof cuts)[number]
+type Cut = (typeof cuts)[number]
 
 /** A text and the characters it is cut at. */
-export interface CutPair {
+interface CutPair {
 	readonly text: string
 	readonly chars: string
 }

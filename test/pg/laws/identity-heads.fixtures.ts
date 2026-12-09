@@ -25,7 +25,7 @@ type Form = (typeof forms)[number]
 const keyTypes = ["int4", "int8"] as const
 type KeyType = (typeof keyTypes)[number]
 
-export interface IdentityCase {
+interface IdentityCase {
 	readonly form: Form
 	readonly key: KeyType
 }

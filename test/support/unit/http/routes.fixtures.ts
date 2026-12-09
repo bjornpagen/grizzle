@@ -188,13 +188,13 @@ export const noJson: Feature = "a route whose body is no JSON"
  * its case's every read ordered (generate.ts orderedCaseSketchGen) and its login's first role reading each paged
  * (served-login.ts pagedLoginGen); or aimed at a call whose body is no JSON (see the header).
  */
-export type Probing = "drawn" | "no bearer" | "paged" | "no JSON"
+type Probing = "drawn" | "no bearer" | "paged" | "no JSON"
 
 /**
  * A case: its schema, extended by its law level, how it draws its login and its probes, its login's roles, its probes
  * as planned before its login is compiled, and its handler's heartbeat.
  */
-export type RouteCase = Readonly<{
+type RouteCase = Readonly<{
 	schema: DrawnSchema
 	level: LawLevel
 	probing: Probing
@@ -231,7 +231,7 @@ export const routeCaseGen =
  * A case's probes as its space draws them, before its login is compiled: its drawn ones, each route a pick, and for a
  * case aimed at a situation, the pick of the route its aimed call makes.
  */
-export type PlannedProbes = Readonly<{ drawn: ReadonlyArray<Probe>; aimed: Option.Option<number> }>
+type PlannedProbes = Readonly<{ drawn: ReadonlyArray<Probe>; aimed: Option.Option<number> }>
 
 /** The planned probes of a case under its probing: drawn, or drawn and then its aim's pick. */
 const probingProbesGen =

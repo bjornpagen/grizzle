@@ -27,7 +27,7 @@ import { type RoleDefault, Substrate } from "#test/support/substrate/substrate.t
  * first, ahead of pg_catalog, where a relation named like a builtin type shadows it for any name resolved through the
  * path.
  */
-export type AmbientPath = { readonly kind: "default" } | { readonly kind: "grizzleFirst" }
+type AmbientPath = { readonly kind: "default" } | { readonly kind: "grizzleFirst" }
 
 /** A setting that changes how PostgreSQL parses or prints text, at one of the values a draw gives it. */
 export type AmbientSetting =

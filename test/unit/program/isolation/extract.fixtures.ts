@@ -3737,7 +3737,7 @@ export interface Alternative {
 }
 
 /** Clauses each of which holds of every row a write makes, one of its alternatives finding a row for it (Joined). */
-export type Clauses = ReadonlyArray<ReadonlyArray<Alternative>>
+type Clauses = ReadonlyArray<ReadonlyArray<Alternative>>
 
 /** `clauses` as one conjunction states them: each clause's alternatives once each, each clause once, and none a
  * shorter clause implies, every alternative of that one an alternative of it. */

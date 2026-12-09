@@ -21,7 +21,7 @@ export const listedStatuses = ["complete", "quick-only", "not yet built"] as con
 
 type ListedStatus = (typeof listedStatuses)[number]
 
-export interface CoveringFile {
+interface CoveringFile {
 	readonly file: string
 	readonly gates: ReadonlyArray<GateId>
 }
@@ -36,7 +36,7 @@ interface Listed {
 	readonly scale: "full" | "quick" | "none"
 }
 
-export type ListedGate =
+type ListedGate =
 	| (Listed & { readonly status: "complete" })
 	| (Listed & { readonly status: "quick-only" | "not yet built"; readonly why: string })
 

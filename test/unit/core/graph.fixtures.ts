@@ -5,7 +5,7 @@ import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 
 /** A graph of a few vertices, `0` to `size - 1`, each with its successors in order, and the roots a walk starts from. */
-export interface DrawnGraph {
+interface DrawnGraph {
 	readonly size: number
 	readonly successors: ReadonlyArray<ReadonlyArray<number>>
 	readonly roots: ReadonlyArray<number>
@@ -44,7 +44,7 @@ export type GraphFeature =
  * through each vertex's successors in order, entering each vertex once, which numbers the vertices as it enters them
  * and as it finishes them; and each entered vertex's reach, every vertex a path of one edge or more from it meets.
  */
-export interface Walked {
+interface Walked {
 	readonly entered: ReadonlyMap<number, number>
 	readonly finished: ReadonlyMap<number, number>
 	readonly reach: ReadonlyMap<number, ReadonlySet<number>>
@@ -173,7 +173,7 @@ export const chainComponents = (chain: Chain): ReadonlyArray<Arr.NonEmptyReadonl
  * A directed acyclic graph of a few vertices, `0` to `size - 1`, each with its inputs, every one of a higher number, in
  * order, and the roots a path starts from, any of them, a root another vertex reads included.
  */
-export interface DrawnDag {
+interface DrawnDag {
 	readonly size: number
 	readonly inputs: ReadonlyArray<ReadonlyArray<number>>
 	readonly roots: ReadonlyArray<number>

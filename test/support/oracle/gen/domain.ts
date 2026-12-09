@@ -829,7 +829,7 @@ const admittedAt = (literal: TypedLiteral, type: ScalarType): boolean =>
  * function reads. The table is total over the IR's carriers, so a carrier added to ir/scalar.ts without its twins fails
  * the typecheck, and a carrier with one spelling says so.
  */
-export type TwinSpellings =
+type TwinSpellings =
 	| { readonly kind: "canonical" }
 	| { readonly kind: "twins"; readonly of: (literal: TypedLiteral) => ReadonlyArray<string> }
 
@@ -908,9 +908,7 @@ export const carrierTwins = (carrier: Carrier, literal: TypedLiteral): ReadonlyA
 }
 
 /** How a stored value is written: in its canonical form, or as one of its twin input spellings. */
-export type Spelled =
-	| { readonly kind: "canonical" }
-	| { readonly kind: "twin"; readonly text: string }
+type Spelled = { readonly kind: "canonical" } | { readonly kind: "twin"; readonly text: string }
 
 /** A stored value: its one value, and the spelling it is written in, which no answer may depend on. */
 export interface SpelledValue {

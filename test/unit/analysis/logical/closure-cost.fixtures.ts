@@ -26,7 +26,7 @@ import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { int4, type Table, tableGen } from "#test/unit/analysis/logical/keys.fixtures.ts"
 
 /** A drawn dependency table (keys.fixtures.ts tableGen) and a start, the mask of the columns its closure starts from. */
-export interface Started {
+interface Started {
 	readonly table: Table
 	readonly start: number
 }
@@ -83,13 +83,13 @@ export type ClosureFeature =
  * its targets to, by its targets in heading order. A value of its own; a copy of another column's value, named once that
  * column is, so a dependency asked before it names nothing and is asked again once it is named; or none.
  */
-export type DrawnSource =
+type DrawnSource =
 	| { readonly kind: "value"; readonly value: number }
 	| { readonly kind: "copy"; readonly column: number }
 	| { readonly kind: "none" }
 
 /** A drawn table, a start and each dependency's sources, one for each of its targets. */
-export interface NamedStart extends Started {
+interface NamedStart extends Started {
 	readonly sources: ReadonlyArray<ReadonlyArray<DrawnSource>>
 }
 
@@ -147,7 +147,7 @@ export const namingOf = (
 	)
 
 /** What a closure reaches and how, by the columns' indexes: as logical/closure.ts Closure reads them. */
-export interface PassClosure {
+interface PassClosure {
 	readonly sequence: ReadonlyArray<number>
 	/** Each column's row at its index in the sequence, by the row's index plus one: 0 by the start. */
 	readonly steps: ReadonlyArray<number>
@@ -287,7 +287,7 @@ export const closedTable = (n: number) => {
  * Closures over one table, one after another: a drawn table and its sources (namedStartGen), and two to four further
  * starts, each closed with the table's naming or with none.
  */
-export interface SharedStarts extends NamedStart {
+interface SharedStarts extends NamedStart {
 	readonly starts: ReadonlyArray<{ readonly start: number; readonly named: boolean }>
 }
 
@@ -305,7 +305,7 @@ const sharedStartsGen: Gen<SharedStarts> = (source) => {
  * A drawn table whose every dependency holds through an evidence stage of three, 0 the least demanding, a start, and
  * the stage a closure is asked through.
  */
-export interface StagedStart extends Started {
+interface StagedStart extends Started {
 	readonly stages: ReadonlyArray<number>
 	readonly through: number
 }
@@ -739,7 +739,7 @@ export type ReadingFeature = "one query of a reading" | "several queries of a re
  * by and the keys each Delta of it holds, one array each, as a schema's are its relation's (check/checker.ts
  * deltaKeys), each this reading's own, so no other case's reading shares them.
  */
-export interface TaskReading {
+interface TaskReading {
 	readonly model: SchemaModel
 	readonly primaryKey: DeclaredKey
 	readonly deltaKeys: ReadonlyArray<DeclaredKey>

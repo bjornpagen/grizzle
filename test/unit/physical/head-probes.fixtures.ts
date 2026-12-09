@@ -20,10 +20,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** Whose head a case's clocks stamp: the unit's every relation of it shares, or each clock its own child's. */
-export type Scope = "unit" | "child"
+type Scope = "unit" | "child"
 
 /** A clock's child, the key its head is keyed by: an integer, a text, or both. */
-export type Key = "int4" | "text" | "pair"
+type Key = "int4" | "text" | "pair"
 
 /** One case: `clocks` relations, each of one clock `at` keyed after its child `key`, stamped from `scope`'s head. */
 export interface Shape {
@@ -89,7 +89,7 @@ const schemaOf = (shape: Shape) =>
 
 /** A read of a head's table in a routine an installation creates: the routine, its read's alias, the head's primary
  * key as an advice names it (`<schema>.<name>`), and the advice the routine is planned under. */
-export interface HeadRead {
+interface HeadRead {
 	readonly routine: string
 	readonly alias: string
 	readonly key: string

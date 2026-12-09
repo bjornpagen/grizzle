@@ -186,7 +186,7 @@ const storedGen: Gen<Stored> = (source) => ({
  * A case: the cell the write inserts with its parts, `row`; the cells stored before it, each inserted again beside it;
  * and where its key falls among theirs, `at`: a stored cell's id is 2(i + 1), and the new cell's 2·at + 1.
  */
-export interface CellCase {
+interface CellCase {
 	readonly row: Row
 	readonly stored: ReadonlyArray<Stored>
 	readonly at: number

@@ -30,7 +30,7 @@ import { receiving } from "#test/support/stdio.ts"
 export const PREFIX = "EXAMPLE"
 
 /** What one request the CLI sent looked like on the wire: its method, URL, headers in order, and body. */
-export type Wire = Readonly<{
+type Wire = Readonly<{
 	method: string
 	url: string
 	headers: ReadonlyArray<readonly [string, string]>

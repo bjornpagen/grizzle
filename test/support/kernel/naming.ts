@@ -109,9 +109,9 @@ import { checking, ownedInput, ownInput } from "#test/support/policy.ts"
  * What a test names production identifiers of: a public schema value or a desc fixture, as the schema boundary
  * (parseSchemaInput) accepts either.
  */
-export type NamingSubject = AnySchema | SchemaDesc
+type NamingSubject = AnySchema | SchemaDesc
 /** A relation by its declared name: a public relation or derived relation value, or an authored relation desc. */
-export type NamedRelation = { readonly name: string }
+type NamedRelation = { readonly name: string }
 
 /** A name a test declares, parsed by the naming door's rule (core/identity.ts parseDeclaredName): one the rule refuses
  * is a defect of the test. */
@@ -346,7 +346,7 @@ export interface LawNames {
 	readonly domain: (domain: string) => DomainNames
 }
 
-export type DomainNames =
+type DomainNames =
 	| {
 			readonly kind: "checked"
 			readonly domain: DomainName
@@ -361,7 +361,7 @@ export interface ColumnTextDomain {
 	readonly constraint: ConstraintName
 }
 
-export type RangeCheck =
+type RangeCheck =
 	| { readonly kind: "shape" }
 	| { readonly kind: "width" }
 	| { readonly kind: "endpoint"; readonly domain: string }
@@ -470,7 +470,7 @@ const indexedName = (c: NativeColumn): string => (c.kind === "field" ? c.field.n
  * column named as its index names it (indexedName), a PERIOD one's ranges last; and whether
  * PostgreSQL checks it at COMMIT, as a PERIOD one's always is.
  */
-export interface ForeignKeyColumns {
+interface ForeignKeyColumns {
 	readonly relation: string
 	readonly columns: ReadonlyArray<string>
 	readonly target: string
@@ -1163,7 +1163,7 @@ export const namesOf = (installed: Installed): Names =>
  * schema, schema-qualified and quoted, and each view column, quoted (physical/ddl/names.ts roleReadNames). The role is
  * the value over the schema rebuilt under the installed name, so its schema is the installation's.
  */
-export interface RoleNames {
+interface RoleNames {
 	readonly view: (relation: string) => string
 	readonly column: (relation: string, field: string) => string
 	/**
@@ -1250,7 +1250,7 @@ export const standInNames = (declaredSchema: string, codes: Codebook): PhysicalN
 	}
 }
 
-export interface NameMint {
+interface NameMint {
 	readonly lawId: (text: string) => LawId
 	readonly constraint: (text: string) => ConstraintName
 	readonly relation: (text: string) => RelationIdent

@@ -162,7 +162,7 @@ const digestOf = (text: string): Effect.Effect<string, never, Digest.Digest> =>
 	Effect.flatMap(Digest.Digest, (d) => d.digestHex(Digest.sha256, new TextEncoder().encode(text)))
 
 /** A tree node as a case draws it: its piece, whether the fold steps it, and its children in slot order. */
-export interface TreeNode {
+interface TreeNode {
 	readonly piece: string
 	readonly stepped: boolean
 	readonly children: ReadonlyArray<TreeNode>
@@ -353,10 +353,10 @@ const nestedOf = (node: TreeNode): NestedNode => ({
 export const treeFact = (root: TreeNode, i: number) => ({ doc: treeId(i), ...nestedOf(root) })
 
 /** A document's fold as the model states it: its count and its end. */
-export type DocModel = { readonly id: string; readonly n: string; readonly text: string }
+type DocModel = { readonly id: string; readonly n: string; readonly text: string }
 
 /** A line as the model states it: its piece and its running texts. */
-export type LineModel = {
+type LineModel = {
 	readonly doc: string
 	readonly at: string
 	readonly piece: string
@@ -365,7 +365,7 @@ export type LineModel = {
 }
 
 /** A tree node as the model states it: its piece, its step flag, its running texts and its children's concatenation. */
-export type NodeModel = {
+type NodeModel = {
 	readonly doc: string
 	readonly start: string
 	readonly piece: string

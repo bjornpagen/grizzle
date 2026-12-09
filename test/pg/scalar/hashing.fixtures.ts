@@ -9,7 +9,7 @@ import { type FieldDesc, pgScalarNames } from "#compiler/ir/desc.ts"
 export const rosters = { R: ["a", "b", "c"], Tags: ["x", "y"] } as const
 
 /** A field's Description and the SQL type PostgreSQL stores its values as, the type its hash function is looked up by. */
-export interface StoredField {
+interface StoredField {
 	readonly desc: FieldDesc
 	readonly sql: string
 }
@@ -67,7 +67,7 @@ const armField: Gen<StoredField> = weighted([
 ])
 
 /** A drawn variant: its arms' fields, each arm one to three of them, one or two arms. */
-export type DrawnVariant = ReadonlyArray<ReadonlyArray<StoredField>>
+type DrawnVariant = ReadonlyArray<ReadonlyArray<StoredField>>
 
 export const variantGen: Gen<DrawnVariant> = (source) => {
 	const arm = (): ReadonlyArray<StoredField> =>

@@ -436,7 +436,7 @@ const textGen =
 		Arr.join(s.draw(array(element(characters), { min, max })), "")
 
 /** A reference split into its four parts, and the lexical form its attribute holds. */
-export interface DrawnReference {
+interface DrawnReference {
 	readonly lead: string
 	readonly target: string
 	readonly params: string
@@ -471,7 +471,7 @@ const referenceGen: Gen<DrawnReference> = (s) => {
 }
 
 /** What one transaction writes: a package's references, each beside its attribute, and its inline references. */
-export interface Written {
+interface Written {
 	readonly references: ReadonlyArray<DrawnReference>
 	readonly inline: ReadonlyArray<DrawnReference>
 }
@@ -519,7 +519,7 @@ export const writtenGen = aimed(drawnWritten, {
 	"an empty part": besideReference(splitReference(["a", "", "b", ""]))
 })
 
-export type SplitFeature =
+type SplitFeature =
 	| "accepted"
 	| "refused by a split over the join"
 	| "refused by Inline split"

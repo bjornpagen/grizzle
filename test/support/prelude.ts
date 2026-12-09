@@ -17,7 +17,7 @@ import { batchOwned, type Part, type ProgramModule } from "#test/support/types/b
  * or `name as alias`, the first form's names each perhaps `type`-marked, and comments; anything else, and a name
  * exported twice, is a defect of the prelude, refused when it is read.
  */
-export interface Prelude {
+interface Prelude {
 	/** The prelude's repository path, which a program's `entry` turns into the specifier it imports from. */
 	readonly path: string
 	readonly values: ReadonlyArray<string>

@@ -46,7 +46,7 @@ class ConnectionBudgetExhausted extends Data.TaggedError("ConnectionBudgetExhaus
  * never waits: it admits nothing, it states what the member admits of its holder (connections.ts workerConnections),
  * and a holder past it is a defect.
  */
-export interface ConnectionBudget {
+interface ConnectionBudget {
 	/** The permits the budget grants at once. */
 	readonly width: number
 	/**

@@ -51,7 +51,7 @@ const side: Gen<string> = weighted([
  * Two texts that differ: a shared prefix, then each its own rest, which begin with different runs where both have one;
  * one rest may be empty, so one text is a prefix of the other.
  */
-export interface Pair {
+interface Pair {
 	readonly first: string
 	readonly second: string
 }

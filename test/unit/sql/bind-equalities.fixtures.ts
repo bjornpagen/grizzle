@@ -64,7 +64,7 @@ export const equalityForms = [
 	"an equality of e cast to its domain's base with a sub-select of a value"
 ] as const
 
-export type EqualityForm = (typeof equalityForms)[number]
+type EqualityForm = (typeof equalityForms)[number]
 
 /**
  * What the binder makes of a conjunct over T: a read of T bound at its keys, each a column or a computed key (a
@@ -75,7 +75,7 @@ export type EqualityForm = (typeof equalityForms)[number]
  * sql/bind.ts rowConjuncts, docs/limits.md "Keys and indexes"); or T read whole, where the conjunct equates no key of T
  * with a value (`whole`).
  */
-export type EqualityOutcome =
+type EqualityOutcome =
 	| { readonly kind: "keyed"; readonly keys: Array<string> }
 	| { readonly kind: "refused" }
 	| { readonly kind: "predicate"; readonly keys: Array<string>; readonly predicate: string }
@@ -88,7 +88,7 @@ export const equalityPlaces = [
 	"a DELETE's target using S"
 ] as const
 
-export type EqualityPlace = (typeof equalityPlaces)[number]
+type EqualityPlace = (typeof equalityPlaces)[number]
 
 export interface EqualityCase {
 	readonly form: EqualityForm
@@ -562,7 +562,7 @@ const missedForms: Arr.NonEmptyReadonlyArray<EqualityForm> = (() => {
 })()
 
 /** Two reads of T in one level after S, as `t` and as `t2`, each at a form the binder cannot read. */
-export interface MissedPair {
+interface MissedPair {
 	readonly first: EqualityForm
 	readonly second: EqualityForm
 }

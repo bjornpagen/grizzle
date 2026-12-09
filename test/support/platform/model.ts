@@ -175,7 +175,7 @@ interface DebitM {
 	readonly amount: bigint
 }
 
-export interface Settlement {
+interface Settlement {
 	/** Each kind's charge and the part credits paid, in roster order, every kind charged. */
 	readonly kinds: ReadonlyArray<{
 		readonly kind: TokenKind

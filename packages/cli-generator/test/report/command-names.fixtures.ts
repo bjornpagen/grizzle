@@ -52,7 +52,7 @@ type OperationCase = Readonly<{
 }>
 
 /** The operations in slot order, and the scheme the author config adds. */
-export type NamesCase = Readonly<{
+type NamesCase = Readonly<{
 	operations: ReadonlyArray<OperationCase>
 	scheme: Option.Option<string>
 }>
@@ -275,7 +275,7 @@ type Listed = Readonly<{
 }>
 
 /** What the report holds of a run: its command names, its refusals by code and pointer, its author-supplied schemes. */
-export type Outcome = Readonly<{
+type Outcome = Readonly<{
 	commandNames: ReadonlyArray<Listed>
 	refusals: ReadonlyArray<readonly [code: string, pointer: string]>
 	authorSuppliedSchemes: Option.Option<ReadonlyArray<Readonly<{ key: string; name: string }>>>

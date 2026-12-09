@@ -92,7 +92,7 @@ import type { FieldEncoding, NumericKind } from "#runtime-src/runtime/input.ts"
  * recorded deriving the schemas' validation copy, from which help learns the defaults it refused
  * (S30-27). Required: a spec with no refused default passes an empty list, written explicitly.
  */
-export interface CliEmitInput {
+interface CliEmitInput {
 	readonly api: Api
 	readonly config: AuthorConfig
 	readonly plan: NamePlan
@@ -153,7 +153,7 @@ export interface CliRefusal {
 /**
  * The emitted `cli/` files, sorted by path, and the operations refused in operation order.
  */
-export interface CliEmitOutput {
+interface CliEmitOutput {
 	readonly files: readonly EmittedFile[]
 	readonly refusals: readonly CliRefusal[]
 }

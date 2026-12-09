@@ -389,7 +389,7 @@ export const shapes = [
 	"lifted",
 	"budget"
 ] as const
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** What a shape's rule is: a containment, or a key. */
 const ruleOf = {
@@ -730,7 +730,7 @@ const statementsOf = (seat: Seat, op: Op): ReadonlyArray<string> => {
  * check over every row, the judge's statements over the transaction that writes every row (deploy/snapshot/violation.ts
  * lawChecks), each a test of the state, printed.
  */
-export interface Installed {
+interface Installed {
 	readonly shape: Shape
 	readonly seat: Seat
 	readonly law: LawId

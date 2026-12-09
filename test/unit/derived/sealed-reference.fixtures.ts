@@ -85,10 +85,10 @@ const Note = relation("Note", { child: Child, package: PackageNo, item: int4 }, 
  * Whether the package unit is sealed at founding (`sealed`), so its rows at a key never change once founded, or only
  * declared (`unsealed`), its rows written under its borrow by any write.
  */
-export type Sealing = "sealed" | "unsealed"
+type Sealing = "sealed" | "unsealed"
 
 /** Whether the schema states that every attempt names an item of a package (`stated`), or states it nowhere. */
-export type AttemptContainment = "stated" | "unstated"
+type AttemptContainment = "stated" | "unstated"
 
 /**
  * A definition of the box, each over a learner's rows and a package's content:
@@ -141,7 +141,7 @@ const shapes = [
 ] as const satisfies ReadonlyArray<Shape>
 
 /** A case: a definition, whether the package unit is sealed, and whether the attempts' containment is stated. */
-export interface ReferenceCase {
+interface ReferenceCase {
 	readonly shape: Shape
 	readonly sealing: Sealing
 	readonly containment: AttemptContainment
@@ -393,7 +393,7 @@ export const referenceSchemaOf = (c: ReferenceCase) => {
  * Where the installation keeps a case's derived relation: `stored`, at its table's unit fields, in the learner's unit,
  * reading the relations of `references` by reference; or `live`, by the condition its definition lacks.
  */
-export type Holding =
+type Holding =
 	| {
 			readonly kind: "stored"
 			readonly fields: ReadonlyArray<string>

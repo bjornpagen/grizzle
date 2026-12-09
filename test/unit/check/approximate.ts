@@ -83,7 +83,7 @@ const dimensionsGen: Gen<number> = element([
  * is the ranked match's own row's, which ranks at most that row; or the least distance of each owner's vectors, an
  * aggregate.
  */
-export type Score =
+type Score =
 	| "query distance"
 	| "its own keyed vector"
 	| "a keyed vector"
@@ -153,7 +153,7 @@ export type SearchRule =
 	| "an indexed vector past HNSW's bound"
 	| "by naming another column"
 
-export type SearchVerdict =
+type SearchVerdict =
 	| { readonly kind: "admitted" }
 	| {
 			readonly kind: "refused"

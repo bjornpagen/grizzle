@@ -79,7 +79,7 @@ const reads = [
 
 export type Read = (typeof reads)[number]
 
-export interface TextDomainCase {
+interface TextDomainCase {
 	readonly refinement: Refinement
 	readonly place: Placement
 	readonly read: Read

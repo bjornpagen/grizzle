@@ -314,7 +314,7 @@ const guardedOperations: Arr.NonEmptyReadonlyArray<Guarded> = Arr.map(guardedNam
 }))
 
 /** What a guarded form's operands are: the row's columns, or parameters the call binds. */
-export type Subject = "columns" | "parameters"
+type Subject = "columns" | "parameters"
 
 export type GuardFeature = `${GuardedName}: the guard ${"holds" | "fails"}` | `over ${Subject}`
 

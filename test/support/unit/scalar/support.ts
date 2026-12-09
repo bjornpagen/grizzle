@@ -89,7 +89,7 @@ export const plainDescriptors = {
 } as const
 
 /** A name of one of PostgreSQL's plain types. */
-export type Spelling = keyof typeof plainDescriptors
+type Spelling = keyof typeof plainDescriptors
 
 /** The names of PostgreSQL's plain types whose value is a descriptor itself, not a constructor of one. */
 export const spellings: Arr.NonEmptyReadonlyArray<Spelling> = nonEmpty(

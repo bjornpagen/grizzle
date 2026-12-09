@@ -34,9 +34,6 @@ import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
 import type { PsqlProcessError, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** The writers of a law exploration: the grizzle writers `g`, `h` and `i`. */
-export type { GrizzleWriter }
-
 /**
  * One transaction of an exploration: a grizzle writer's apply of `ops`, served as an application serves its write.
  * `writer` names the writer whose transactions run in order on one connection, its session's actor; `after` is the

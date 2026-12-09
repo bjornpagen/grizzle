@@ -132,7 +132,7 @@ export const readArrayLiteral = (literal: string): ReadonlyArray<string | null> 
 }
 
 /** A one-dimensional array in the array binary format: its header's flags, element type and lower bound, and its elements. */
-export interface BinaryArray {
+interface BinaryArray {
 	readonly flags: number
 	readonly elementType: number
 	readonly lowerBound: number

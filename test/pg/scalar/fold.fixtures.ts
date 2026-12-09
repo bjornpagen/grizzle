@@ -251,7 +251,7 @@ const targetGen: Gen<FoldTarget> = weighted([
 ])
 
 /** One case: a constant cast to a target, and two constants compared. */
-export interface FoldCase {
+interface FoldCase {
 	readonly value: FoldedNumber
 	readonly target: FoldTarget
 	readonly left: FoldedNumber

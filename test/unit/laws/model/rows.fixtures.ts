@@ -114,7 +114,7 @@ export const columnsSpace: Aimed<ReadonlyArray<Column>, Feature> = aimed(
 )
 
 /** A relation's drawn stored fields before its bigints, and how far its bigints fall from the largest that fits. */
-export type BoundCase = readonly [ReadonlyArray<Kind>, number]
+type BoundCase = readonly [ReadonlyArray<Kind>, number]
 
 const prefixGen = array(element(storedKinds), { min: 0, max: 6 })
 

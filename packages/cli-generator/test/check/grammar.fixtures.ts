@@ -34,7 +34,7 @@ type Members = Rec.ReadonlyRecord<string, Json>
 type Concerned = Readonly<{ method: string; path: string }>
 
 /** A diagnostic as the properties compare it. */
-export type Seen = Readonly<{
+type Seen = Readonly<{
 	code: string
 	severity: Diagnostic["severity"]
 	scope: Diagnostic["scope"]
@@ -135,7 +135,7 @@ type ServersItem = Readonly<{
 }>
 
 /** A document's servers at every level: the root's, and two path items'. */
-export type ServersSketch = Readonly<{
+type ServersSketch = Readonly<{
 	line: SpecLine
 	root: Option.Option<ReadonlyArray<Server>>
 	items: Readonly<{ "/a": ServersItem; "/b": ServersItem }>
@@ -360,7 +360,7 @@ type SchemeName = (typeof schemeNames)[number]
 type Requirement = ReadonlyArray<readonly [SchemeName, "none" | "read"]>
 
 /** The root's security list and the operations of one path item, each with its own list or none. */
-export type SecuritySketch = Readonly<{
+type SecuritySketch = Readonly<{
 	line: SpecLine
 	root: Option.Option<ReadonlyArray<Requirement>>
 	operations: ReadonlyArray<readonly [Method, Option.Option<ReadonlyArray<Requirement>>]>
@@ -597,7 +597,7 @@ const contentSites = [
 type ContentSite = (typeof contentSites)[number]
 
 /** Each Content map a document holds, with its keys. */
-export type ContentSketch = Readonly<{
+type ContentSketch = Readonly<{
 	line: SpecLine
 	maps: ReadonlyArray<readonly [ContentSite, ReadonlyArray<ContentKey>]>
 }>
@@ -739,7 +739,7 @@ const nameSites = [
 type NameSite = (typeof nameSites)[number]
 
 /** The name each place uses. */
-export type NamesSketch = Readonly<{
+type NamesSketch = Readonly<{
 	line: SpecLine
 	names: Readonly<Record<NameSite, HeaderName>>
 }>
@@ -897,7 +897,7 @@ type Target = (typeof targets)[number]
  * A schema with a discriminator on `kind`: where it sits (a component, or a request body's schema), what it composes,
  * whether it requires `kind` itself, its mapping's targets and its defaultMapping.
  */
-export type DiscriminatorSketch = Readonly<{
+type DiscriminatorSketch = Readonly<{
 	line: SpecLine
 	site: "component" | "requestBody"
 	composition: Composition
@@ -1121,7 +1121,7 @@ type GraphNode = Readonly<{
 }>
 
 /** Component schemas S0 to Sn, each with a discriminator on `kind`, referencing one another, cycles among them. */
-export type GraphSketch = Readonly<{ line: SpecLine; nodes: Arr.NonEmptyReadonlyArray<GraphNode> }>
+type GraphSketch = Readonly<{ line: SpecLine; nodes: Arr.NonEmptyReadonlyArray<GraphNode> }>
 
 /** What a case reaches. */
 export type GraphFeature =
@@ -1354,7 +1354,7 @@ export const graphFeatures = (sketch: GraphSketch): ReadonlyArray<GraphFeature> 
  * Component schemas S0 to S`depth`: each level but the last a discriminator whose keyword lists the next level twice,
  * so the paths from S0 double at each level; the last requires `kind` or not.
  */
-export type DiamondSketch = Readonly<{
+type DiamondSketch = Readonly<{
 	line: SpecLine
 	depth: number
 	keyword: Keyword
@@ -1425,7 +1425,7 @@ const isStatus = (key: StatusKey): boolean =>
 	key === "200" || key === "404" || key === "2XX" || key === "5XX" || key === "default"
 
 /** An operation's Responses Object, by its keys. */
-export type ResponsesSketch = Readonly<{
+type ResponsesSketch = Readonly<{
 	line: SpecLine
 	keys: Arr.NonEmptyReadonlyArray<StatusKey>
 }>
@@ -1527,7 +1527,7 @@ const fieldSites = [
 type FieldSite = (typeof fieldSites)[number]
 
 /** The parameter-only fields each place writes, each true or false. */
-export type FieldsSketch = Readonly<{
+type FieldsSketch = Readonly<{
 	line: SpecLine
 	fields: Readonly<Record<FieldSite, ReadonlyArray<readonly [ParameterOnly, boolean]>>>
 }>
@@ -1661,7 +1661,7 @@ const placements = ["properties", "items", "allOf", "oneOf", "additionalProperti
 type Placement = (typeof placements)[number]
 
 /** A component schema, a schema inside it, and a request body's schema. */
-export type SchemasSketch = Readonly<{
+type SchemasSketch = Readonly<{
 	line: SpecLine
 	top: SchemaNode
 	child: Option.Option<readonly [Placement, SchemaNode]>
@@ -1898,7 +1898,7 @@ const defects = [
 type Defect = (typeof defects)[number]
 
 /** A document's defects, by kind. */
-export type EntrySketch = Readonly<{ line: SpecLine; defects: ReadonlyArray<Defect> }>
+type EntrySketch = Readonly<{ line: SpecLine; defects: ReadonlyArray<Defect> }>
 
 /** What a case reaches. */
 export type EntryFeature =

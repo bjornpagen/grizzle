@@ -57,9 +57,7 @@ export const settings = [
 export type Setting = (typeof settings)[number]
 
 /** What a read of MySeat meets under a setting: its rows' count, or the absent claims' refusal. */
-export type Outcome =
-	| { readonly kind: "rows"; readonly count: number }
-	| { readonly kind: "absent" }
+type Outcome = { readonly kind: "rows"; readonly count: number } | { readonly kind: "absent" }
 
 /**
  * The model: a setting that holds no claims document, never set or empty, is refused as absent (22P02, the constraint

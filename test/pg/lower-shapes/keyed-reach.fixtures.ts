@@ -85,7 +85,7 @@ const valuesOf = query(Ledger).rule((r) => {
 
 /** The reads a case explains. */
 const keyedReads = { valueAt, valuesOf } as const
-export type KeyedRead = keyof typeof keyedReads
+type KeyedRead = keyof typeof keyedReads
 
 /** The schemas installed through their first migration, with a reader whose workload's indexes the reads earn. */
 export const keyedReachTemplate = fullWorldTemplate({
@@ -104,7 +104,7 @@ export const keyedReachTemplate = fullWorldTemplate({
  * `values` values; then `more` children stored beside them before the read is run again; and the pg_class state its
  * tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface KeyedReachCase {
+interface KeyedReachCase {
 	readonly read: KeyedRead
 	readonly asked: "answer" | "submission"
 	readonly children: number

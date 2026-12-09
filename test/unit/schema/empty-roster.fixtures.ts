@@ -42,7 +42,7 @@ const names = ["grader", "rubric", "probe"] as const
 const strangers = ["stranger", ""] as const
 
 /** A drawn roster: its order, its handles, none among them, and the values a write states of its closed id. */
-export interface RosterCase {
+interface RosterCase {
 	readonly order: "ordered" | "unordered"
 	readonly handles: ReadonlyArray<string>
 	readonly values: ReadonlyArray<string>
@@ -55,7 +55,7 @@ export const rosterCaseGen: Gen<RosterCase> = (source) => ({
 })
 
 /** A drawn roster's schema compiled: its names constant's handles, its set's width, its facts, and its field types. */
-export interface CompiledCase {
+interface CompiledCase {
 	readonly names: ReadonlyArray<string>
 	readonly bitsWidth: number
 	readonly facts: ReadonlyArray<string>

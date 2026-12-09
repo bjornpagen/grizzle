@@ -82,7 +82,7 @@ export const aN = 10
 export const bN = 20
 
 /** An account as the property reads it. */
-export interface AccountRow {
+interface AccountRow {
 	readonly clerk: number
 	readonly person: number
 	readonly shift: number
@@ -99,10 +99,10 @@ export const seededAccounts: ReadonlyArray<AccountRow> = Arr.map(
 )
 
 /** W's put: A's clerk moved to B's person, A's clerk's row changed at its person, or another clerk moved to B's. */
-export type WPut = "moved" | "kept" | "elsewhere"
+type WPut = "moved" | "kept" | "elsewhere"
 
 /** One case of the box: W's put, and whether B bumps B's person while A runs. */
-export interface Race {
+interface Race {
 	readonly w: WPut
 	readonly b: boolean
 }

@@ -52,7 +52,7 @@ const familiesOf = (stored: FoldStored): ReadonlyArray<FoldFamily> =>
 	Arr.map(stored.owners, (o) => ({ owner: o.owner, members: membersOf(stored, o.owner) }))
 
 /** A counted change: the statements it sends, and the families it leaves. */
-export interface CountedChange {
+interface CountedChange {
 	readonly statements: ReadonlyArray<FoldStatement>
 	readonly after: ReadonlyArray<FoldFamily>
 }

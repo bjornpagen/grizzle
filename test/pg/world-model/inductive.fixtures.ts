@@ -227,7 +227,7 @@ type Pool = "a connection per Db" | "one connection"
  * plan and the weights of its one action. The property draws the reality and the action from the case's own tape, once
  * the installation's names exist and the setup has reached the planned state.
  */
-export interface InductiveCase {
+interface InductiveCase {
 	readonly install: DrawnInstall
 	readonly reach: Reach
 	readonly pool: Pool
@@ -641,7 +641,7 @@ type StartSketch =
  * of the rotating stream, and the features of the required situation a steered case aims at, so a kept or replayed
  * case aims as the drawn one did.
  */
-export interface InductiveSketch {
+interface InductiveSketch {
 	readonly start: StartSketch
 	readonly pending: PendingFeatures
 }

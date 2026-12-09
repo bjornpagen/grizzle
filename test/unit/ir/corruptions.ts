@@ -49,7 +49,7 @@ export interface DagRefusal {
 	readonly reports: DagReport
 }
 
-export type DagCorruption = Corruption<DagTable, DagRefusal, DagRule>
+type DagCorruption = Corruption<DagTable, DagRefusal, DagRule>
 
 /** A node of the table form, of one kind. */
 type TableOf<K extends RelKind> = KindOver<K, TableRefs> & Identified
@@ -79,7 +79,7 @@ const liveVariantPlaces = [
 export type LiveVariantPlace = (typeof liveVariantPlaces)[number]
 
 /** A valid DAG derived from another, which the validator must accept, and what it varies. */
-export interface LiveVariant {
+interface LiveVariant {
 	readonly at: LiveVariantPlace
 	readonly value: unknown
 }

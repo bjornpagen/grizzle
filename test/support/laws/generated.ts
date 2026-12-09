@@ -556,7 +556,7 @@ const points: Arr.NonEmptyReadonlyArray<Point> = Arr.appendAll(
 )
 
 /** A point of the box with the mutability of each of its relations, by the name its values give it. */
-export interface BoxParams {
+interface BoxParams {
 	readonly mutable: Mutability<string>
 	readonly point: Point
 }

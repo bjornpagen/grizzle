@@ -40,7 +40,7 @@ const word: Gen<string> = map(array(element(alphabet), { min: 1, max: 2 }), (cs)
 const Word = str.regex("^.{1,8}$", "su")
 
 /** One stored item: its shelf, the unit it is mutable in, its three key fields and a note. */
-export interface Item {
+interface Item {
 	readonly shelf: number
 	readonly a: string
 	readonly b: number

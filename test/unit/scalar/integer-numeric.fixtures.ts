@@ -6,7 +6,7 @@ import { String as Str } from "effect"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 
 /** A numeric typmod over the whole box, scale 0 one draw in two: numeric(p, 0) is the integer one. */
-export interface Typmod {
+interface Typmod {
 	readonly precision: number
 	readonly scale: number
 }
@@ -29,7 +29,7 @@ export const scaleFeatureOf = (scale: number): ScaleFeature =>
 	scale === 0 ? "scale 0" : scale > 0 ? "a positive scale" : "a negative scale"
 
 /** A value of a typmod's type, as numeric_out writes it, and the host value it is (`valueGen`). */
-export interface Written {
+interface Written {
 	readonly text: string
 	readonly value: Numeric | bigint
 }

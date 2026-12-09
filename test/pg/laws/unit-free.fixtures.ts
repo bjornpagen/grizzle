@@ -177,7 +177,7 @@ const ValueLaws = schema.extend(
 
 /** The four shapes, each by the consumer law it is modelled on. */
 const unitFreeShapes = ["PartByBase", "AwardDemanded", "Submitted", "NodeBase"] as const
-export type UnitFreeShape = (typeof unitFreeShapes)[number]
+type UnitFreeShape = (typeof unitFreeShapes)[number]
 
 /** A shape's template: its schema, `declared` over base `base`, installed through its first migration, with no login. */
 const templateOf = (
@@ -207,7 +207,7 @@ export const unitFreeTemplates: Readonly<Record<UnitFreeShape, SubstrateTemplate
 }
 
 /** A case: its shape, and the units stored beside the background before the second measure. */
-export interface UnitFreeCase {
+interface UnitFreeCase {
 	readonly shape: UnitFreeShape
 	readonly more: number
 }

@@ -192,12 +192,12 @@ const writes = [
 	"swap",
 	"replaced"
 ] as const satisfies ReadonlyArray<keyof typeof programs>
-export type Write = (typeof writes)[number]
+type Write = (typeof writes)[number]
 
 /** The artifact a case's write runs by: the optimized one generate serves, or the conservative realization
  * (test/support/served-db.ts conservativeServed). */
 const artifacts = ["optimized", "conservative"] as const
-export type Artifact = (typeof artifacts)[number]
+type Artifact = (typeof artifacts)[number]
 
 /**
  * The doubles a case writes: both zeros, NaN, the least subnormal of each sign, the least normal and a plain value, so
@@ -494,7 +494,7 @@ export const reads = Object.freeze({
 	joined: readJoined,
 	projected: readProjected
 })
-export type Read = keyof typeof reads
+type Read = keyof typeof reads
 const readNames = [
 	"whole",
 	"filtered",
@@ -504,7 +504,7 @@ const readNames = [
 
 /** The lowering a read runs by: the optimized one generate serves, or the conservative baseline. */
 const lowerings = ["optimized", "conservative"] as const
-export type Lowering = (typeof lowerings)[number]
+type Lowering = (typeof lowerings)[number]
 
 /** A read's case: its lowering, its read, and `given`'s two facts' values at one variable and one field. */
 export interface ReadSketch {

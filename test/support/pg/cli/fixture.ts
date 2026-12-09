@@ -152,8 +152,8 @@ export const shopV2 = (name: string, programs: ShopWorkload) => {
  * CustomerSpend sums each customer's payments; and the workload reads CustomerSpend by a range on its payment count,
  * which reads Payment by customer through its definition, beside a lookup of customers by name.
  */
-export type ShopV1 = ReturnType<typeof shopV1>
-export type ShopV2 = ReturnType<typeof shopV2>
+type ShopV1 = ReturnType<typeof shopV1>
+type ShopV2 = ReturnType<typeof shopV2>
 
 /** The shop under `name` at `version`, its login owning `programs`, as a grizzle.config.ts names it. */
 export const shop = (name: string, version: 1 | 2, programs: ShopWorkload): ShopV1 | ShopV2 =>

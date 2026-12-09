@@ -120,7 +120,7 @@ const compile = fn("compile", {
 })
 
 /** Whether Doc is closed or open. */
-export type Openness = "closed" | "open"
+type Openness = "closed" | "open"
 
 /** A roster of shades and a closed relation weighing each, facts no write changes. */
 const Shade = closed.ordered("Shade", ["light", "dark"])
@@ -414,14 +414,14 @@ const topOf = (openness: Openness, name: string) => {
  * One write of a transaction at document `doc` and place `at` of the case's shelf: a place put or taken, a link put or
  * taken, or, where Doc is open, a place's value changed in place.
  */
-export type Write =
+type Write =
 	| { readonly kind: "place"; readonly doc: number; readonly at: number; readonly value: number }
 	| { readonly kind: "unplace"; readonly doc: number; readonly at: number }
 	| { readonly kind: "link"; readonly doc: number; readonly at: number; readonly to: number }
 	| { readonly kind: "unlink"; readonly doc: number; readonly at: number }
 	| { readonly kind: "revalue"; readonly doc: number; readonly at: number; readonly value: number }
 
-export interface UpkeepCase {
+interface UpkeepCase {
 	readonly openness: Openness
 	/** The transactions, each its writes in order, each committed before the next begins. */
 	readonly transactions: ReadonlyArray<ReadonlyArray<Write>>
@@ -1266,7 +1266,7 @@ const servedPlaces = {
 	"two places of two values": [1, 2]
 } as const satisfies Readonly<Record<string, ReadonlyArray<number>>>
 
-export type ServedPlaces = keyof typeof servedPlaces
+type ServedPlaces = keyof typeof servedPlaces
 
 export type ServedLawFeature =
 	| "refused for a value twice in a document"

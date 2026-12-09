@@ -21,7 +21,7 @@ import { upTo } from "#test/support/up-to.ts"
 export const relations = int(2, 4)
 
 /** A write of sent-text.test.ts's whole-text property: its inserts' relations, and whether it deletes by queries. */
-export interface Written {
+interface Written {
 	readonly relations: number
 	readonly deletes: boolean
 }
@@ -33,14 +33,14 @@ export const written: FiniteSpace<Written> = finite((source) => ({
 }))
 
 /** One parted statement of the write, as each side gives its text: the exported assembly's and the runtime's. */
-export interface SentPair {
+interface SentPair {
 	readonly index: number
 	readonly exported: { readonly text: string; readonly params: number }
 	readonly runtime: { readonly text: string; readonly params: number }
 }
 
 /** One parted statement of the write, as its artifact prints it whole and as the runtime sends every unit of it. */
-export interface WholePair {
+interface WholePair {
 	readonly index: number
 	readonly whole: string
 	readonly sent: string

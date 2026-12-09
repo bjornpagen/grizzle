@@ -24,13 +24,13 @@ const S = schema("ConjunctOrder", [Visit], [])
  * How an arm fixes Visit's `no`: its head states it 0, or two equalities of its region fix it, to 0 and 1 (no row), to
  * 0 and the parameter p, or to 1 and p.
  */
-export type Arm = "head 0" | "0 and 1" | "0 and p" | "1 and p"
+type Arm = "head 0" | "0 and 1" | "0 and p" | "1 and p"
 
 /** An arm whose two equalities fix `no`. */
-export type Conjoined = Exclude<Arm, "head 0">
+type Conjoined = Exclude<Arm, "head 0">
 
 /** A case: the union's first arm and its second, which fixes `no` by two equalities. */
-export interface Paired {
+interface Paired {
 	readonly first: Arm
 	readonly second: Conjoined
 }
@@ -41,7 +41,7 @@ export const pairedGen: Gen<Paired> = (s) => ({
 })
 
 /** The order of an arm's two equalities: as its name states them, or the other way round. */
-export type Order = "as stated" | "swapped"
+type Order = "as stated" | "swapped"
 
 /**
  * Every order of a case's arms' equalities, the first arm's then the second's: the first's as stated alone where its
@@ -95,7 +95,7 @@ const unionOf = (c: Paired, orders: readonly [Order, Order]) => {
  * each with the context and the premises it rests on; and the names the union fixes `no` to, by their identities
  * (fixedNameKey), the first the one its closure names the column by.
  */
-export interface Reading {
+interface Reading {
 	readonly keys: ReadonlyArray<string>
 	readonly names: ReadonlyArray<string>
 }

@@ -25,7 +25,7 @@ export const lineKey = (p: FileLine): string => `${p.file}:${p.line}`
  * Under every claim but a code, a line that raises a name the program cannot resolve (batch.ts unresolvedCodes)
  * contradicts it: a typo or a vanished import refuses nothing a probe's types decide.
  */
-export type Claim =
+type Claim =
 	| { readonly kind: "code"; readonly code: string; readonly reason: string }
 	| { readonly kind: "refusal"; readonly refusal: Refused }
 	| { readonly kind: "refused"; readonly reason: string }

@@ -86,7 +86,7 @@ export interface HelpInput {
 /**
  * The strings for one command; m1-em4b places them as literals.
  */
-export interface OperationHelp {
+interface OperationHelp {
 	readonly arguments: Readonly<Record<string, string>>
 	/** The command's own help: the operation's description, else its summary. */
 	readonly description: SafeText

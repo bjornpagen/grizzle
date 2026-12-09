@@ -48,7 +48,7 @@ interface SubsetCell {
 }
 
 /** What a program does with each cell's handle: write it, equate the key to it, or hold the key in a set of it. */
-export type Use = "addition" | "equality" | "containment"
+type Use = "addition" | "equality" | "containment"
 
 /** The cells of closedSubsetBox, minted as a dictionary in its door (test/types/schema/closed-subset.dictionary.ts). */
 export const closedSubsetBoxItems: Arr.NonEmptyReadonlyArray<SubsetCell> = Arr.flatMap(

@@ -168,7 +168,7 @@ interface SeedRow {
 	readonly mood: (typeof moods)[number]
 }
 
-export interface CallsCase {
+interface CallsCase {
 	readonly language: Language
 	readonly lines: ReadonlyArray<LineFact>
 	readonly seeds: ReadonlyArray<SeedRow>

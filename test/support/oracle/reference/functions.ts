@@ -42,13 +42,13 @@ export type ModelArg =
 	| { readonly kind: "rows"; readonly rows: ReadonlyArray<ReadonlyMap<string, Value>> }
 
 /** What a declared function's body computes, as its test reads it: its result at its arguments, each by its name. */
-export type BodyModel = (args: ReadonlyMap<string, ModelArg>) => ModelResult
+type BodyModel = (args: ReadonlyMap<string, ModelArg>) => ModelResult
 
 /**
  * A declared function's model: its null input, its declaration's own (DeclaredFunction `nullInput`), and its body's
  * model, which PostgreSQL runs only where the null input lets it (modelledCall).
  */
-export interface DeclaredModel {
+interface DeclaredModel {
 	readonly nullInput: FunctionNullInput
 	readonly body: BodyModel
 }

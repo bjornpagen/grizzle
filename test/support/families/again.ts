@@ -223,7 +223,7 @@ export const unitRowsOf = (
 
 /** A delete of stored units whole: the units it removes, those named and every unit of their components, and the
  * rows it leaves. */
-export interface UnitDelete {
+interface UnitDelete {
 	readonly units: ReadonlyArray<number>
 	readonly left: ReadonlyArray<InstanceRow>
 }

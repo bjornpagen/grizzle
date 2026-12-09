@@ -187,7 +187,7 @@ const textOf =
 	}
 
 /** A lesson as a case draws it, its key its position. */
-export interface DrawnLesson {
+interface DrawnLesson {
 	readonly subject: number
 	readonly grade: number
 	readonly title: string
@@ -195,7 +195,7 @@ export interface DrawnLesson {
 }
 
 /** A population: its lessons and notes' bodies, and which lessons hold which marker. */
-export interface Population {
+interface Population {
 	readonly lessons: ReadonlyArray<DrawnLesson>
 	readonly notes: ReadonlyArray<string>
 }
@@ -220,7 +220,7 @@ const websearchTermGen: Gen<string> = (s) =>
 	)
 
 /** A probe of a population: a websearch query's text, a plain one's, a subject, a grade and a bound. */
-export interface Probe {
+interface Probe {
 	readonly websearch: string
 	readonly plain: string
 	readonly subject: number
@@ -480,7 +480,7 @@ export const byKey = (
 	)
 
 /** What an executed member's plans say of its reads of Lesson: the GIN index's scans, any other read, and the buffers. */
-export interface LessonReads {
+interface LessonReads {
 	readonly statements: number
 	readonly gin: ReadonlyArray<ExecutedPlan>
 	readonly sequential: ReadonlyArray<ExecutedPlan>

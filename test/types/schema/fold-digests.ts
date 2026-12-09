@@ -17,7 +17,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** How a cell names its fold's running values. */
-export type FoldDigestsCell =
+type FoldDigestsCell =
 	| { readonly monoid: "concat"; readonly named: "texts" | "digests" }
 	| { readonly monoid: "sum"; readonly generated: "before" | "after" | "end" }
 

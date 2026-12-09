@@ -47,7 +47,7 @@ export type Gate = (typeof gates)[number]
 export const laws = ["contained", "check", "key"] as const
 
 /** A case's law and the values its later arms are held at, all its schema reads. */
-export interface Shape {
+interface Shape {
 	readonly literal: Gate
 	readonly negated: Gate
 	readonly law: (typeof laws)[number]

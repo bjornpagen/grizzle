@@ -53,7 +53,7 @@ const ofTest = query(Assignments).rule((r) => {
  */
 export type Attached = "by the number" | "by the number, twice" | "no attachment"
 
-export interface Box {
+interface Box {
 	readonly attached: Attached
 }
 

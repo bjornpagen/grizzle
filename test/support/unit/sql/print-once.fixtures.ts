@@ -29,10 +29,10 @@ import {
 } from "#compiler/sql/build.ts"
 
 /** A CTE's kind: what decides, beside its references, whether PostgreSQL would inline it. */
-export type CteKind = "plain" | "materialized" | "notMaterialized" | "volatile"
+type CteKind = "plain" | "materialized" | "notMaterialized" | "volatile"
 
 /** One CTE: its kind, how many references the body holds to it, and whether the CTE after it reads it once. */
-export interface CteShape {
+interface CteShape {
 	readonly kind: CteKind
 	readonly bodyReads: number
 	readonly readByNext: boolean

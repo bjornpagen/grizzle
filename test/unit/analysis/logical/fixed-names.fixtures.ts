@@ -13,7 +13,7 @@ import { boolType, int8Type } from "#test/support/oracle/gen/domain.ts"
 import { andOp, compareOpId } from "#test/support/oracle/gen/ops.ts"
 
 /** A case: how many equalities chain the columns, a to b and on, and how many parameters name the chain's columns too. */
-export interface Chain {
+interface Chain {
 	readonly links: number
 	readonly names: number
 }

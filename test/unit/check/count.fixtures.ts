@@ -23,7 +23,7 @@ import { checking, checkOptions } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** The two types a count meets: natural, what a count is, and the bigint behind it, another type. */
-export type Side = "natural" | "int8"
+type Side = "natural" | "int8"
 
 /**
  * Where a case reads its count, `n: r.count()` over Item's rows by their kind:
@@ -35,7 +35,7 @@ export type Side = "natural" | "int8"
  *   count of the earlier sessions beside 0 where there are none);
  * - `compared`: the derived relation's count read by a filter against a parameter of either type or the literal 1n.
  */
-export type Reading =
+type Reading =
 	| { readonly kind: "head" }
 	| { readonly kind: "derived" }
 	| { readonly kind: "written"; readonly into: Side }
@@ -43,7 +43,7 @@ export type Reading =
 	| { readonly kind: "compared"; readonly against: Side | "literal" }
 
 /** A case of the box: a reading, and whether the schema declares a natural field of its own, Tally's, beside it. */
-export interface CountCase {
+interface CountCase {
 	readonly reading: Reading
 	readonly tally: boolean
 }
@@ -67,7 +67,7 @@ export const countGen: Gen<CountCase> = (source) => ({
 })
 
 /** What a case's reading gives: the count's type where it is read, a write or a filter that compiles, or a refusal. */
-export type Observed =
+type Observed =
 	| { readonly kind: "typed"; readonly type: Side | "another" }
 	| { readonly kind: "compiled" }
 	| { readonly kind: "refused"; readonly tag: CompileError["reason"]["_tag"] }

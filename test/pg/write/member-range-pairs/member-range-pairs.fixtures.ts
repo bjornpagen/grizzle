@@ -81,10 +81,10 @@ type Ask = keyof typeof asks
  * an insert of each by a member of its own; a put of them, which displaces every stored stay one of them overlaps; or a
  * replace, a deletion of the stored stay and an insert of them in one stratum.
  */
-export type Form = "insert" | "inserts" | "put" | "replace"
+type Form = "insert" | "inserts" | "put" | "replace"
 
 /** A case: the form of the write, and the stays it asks for. */
-export interface MemberPairsCase {
+interface MemberPairsCase {
 	readonly form: Form
 	readonly ask: Ask
 }
@@ -111,7 +111,7 @@ export const memberPairsGen: Gen<MemberPairsCase> = (s) => {
 }
 
 /** What a write's outcome is, by the model: refused by the key's law, accepted, or no change. */
-export type Verdict =
+type Verdict =
 	| "refused for a pair within it"
 	| "refused at the stored stay"
 	| "accepted"

@@ -83,10 +83,10 @@ const sizes = [1, 16, 400] as const
 /** The calls a case makes on each of its two backends: the first, which plans the write, and three after it. */
 const callsMade = 4
 
-export type SecondCallFeature = "one key" | "sixteen keys" | "a call's log row past a page"
+type SecondCallFeature = "one key" | "sixteen keys" | "a call's log row past a page"
 
 /** A case: the keys each of the two calls puts. */
-export interface Calls {
+interface Calls {
 	readonly keys: (typeof sizes)[number]
 }
 
@@ -347,7 +347,7 @@ export type BelowFeature =
 	| "a call after a refusal"
 
 /** A case: what each of the two calls on one brand-new backend puts (`belowCalls`). */
-export interface Below {
+interface Below {
 	readonly calls: readonly [(typeof belowCalls)[number], (typeof belowCalls)[number]]
 }
 

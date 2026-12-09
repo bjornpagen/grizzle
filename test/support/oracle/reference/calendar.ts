@@ -9,7 +9,7 @@
 import { String as Str } from "effect"
 
 /** A calendar date as YYYY-MM-DD, the reference's date value. */
-export type ReferenceDate = `${string}-${string}-${string}`
+type ReferenceDate = `${string}-${string}-${string}`
 
 /**
  * The days of an era of the calendar.

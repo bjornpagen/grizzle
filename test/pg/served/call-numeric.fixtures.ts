@@ -119,7 +119,7 @@ export const numericTemplate: SubstrateTemplate<Generated> = generatedTemplate({
 export const worldOf = (declared: string) => numericWorld(numericSchema(declared), declared)
 
 /** What a drawn decimal is, by its feature. */
-export type NumericFeature =
+type NumericFeature =
 	| "a fraction a scale-0 typmod would round away (7/40 as 0.17)"
 	| "a value past 1e300"
 	| "a value below 1e-300"
@@ -130,7 +130,7 @@ export type NumericFeature =
 	| "an ordinary decimal"
 
 /** A drawn decimal: its text, its feature. */
-export interface Drawn {
+interface Drawn {
 	readonly text: string
 	readonly feature: NumericFeature
 }

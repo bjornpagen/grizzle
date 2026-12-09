@@ -552,7 +552,7 @@ const builtinNames: Readonly<Partial<Record<Carrier, TypeRef>>> = {
 	code: builtinType("smallint")
 }
 
-export interface RenderOptions {
+interface RenderOptions {
 	/** The domain a domain lowers to, by domain name, or undefined where no domain is rendered. */
 	readonly domain:
 		| ((testDomain: string) => { readonly schema: string; readonly name: string })

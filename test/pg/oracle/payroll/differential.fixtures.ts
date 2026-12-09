@@ -30,7 +30,7 @@ import { installTemplate } from "#test/support/substrate/substrate.ts"
 /**
  * A state and one parameter sketch per program, reused cyclically: eight sketches vary the bindings of every program.
  */
-export interface CaseSketch {
+interface CaseSketch {
 	readonly facts: PayrollSketch
 	readonly params: ReadonlyArray<ParamSketch>
 }
@@ -142,7 +142,7 @@ const deliveringCase: CaseSketch = {
 }
 
 /** A program's situation, delivered rows. */
-export type DeliveredFeature = `delivered ${PayrollProgramName}`
+type DeliveredFeature = `delivered ${PayrollProgramName}`
 
 /** A case: a payroll state's sketch and its parameter sketches, aimed at each program's delivery (deliveringCase). */
 export const caseGen = steeredAt<CaseSketch, DeliveredFeature>(drawnCase, {

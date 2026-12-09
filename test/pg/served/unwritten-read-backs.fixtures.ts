@@ -119,7 +119,7 @@ interface ParentCase {
 }
 
 /** A case: the parents stored, each on the one shelf, and the labels of tags and badges stored for no parent. */
-export interface FamilyCase {
+interface FamilyCase {
 	readonly parents: ReadonlyArray<ParentCase>
 	readonly strays: ReadonlyArray<number>
 }

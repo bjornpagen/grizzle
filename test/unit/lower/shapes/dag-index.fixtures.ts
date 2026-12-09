@@ -23,7 +23,7 @@ import { shapedFacts, testOptions } from "#test/support/unit/lower/shapes/suppor
  */
 const arms = ["read twice", "self-join", "first of a union"] as const
 
-export type Arm = (typeof arms)[number]
+type Arm = (typeof arms)[number]
 
 /** A program's arms, two to six, each read by the union of them all. */
 export const armsGen: Gen<ReadonlyArray<Arm>> = array(element(arms), { min: 2, max: 6 })

@@ -43,16 +43,16 @@ import {
 
 /** The names parameters take: few, so uses of one name meet within a query and across an import's scope. */
 const paramNames = ["p", "q", "r"] as const
-export type ParamName = (typeof paramNames)[number]
+type ParamName = (typeof paramNames)[number]
 
 /** A use of a parameter: its name and the kind of the descriptor it declares. */
-export interface ParamUse {
+interface ParamUse {
 	readonly name: ParamName
 	readonly kind: ColumnKind
 }
 
 /** A field a match binds: to the rule's variable of the field, or to a parameter. */
-export interface Bound {
+interface Bound {
 	readonly field: string
 	readonly to: "var" | ParamUse
 }
@@ -61,14 +61,14 @@ export interface Bound {
  * `r.not` over a relation whose field `field`, an integer or a bigint, is bound to 1 plus a parameter of the field's
  * kind: a binding computed over a parameter.
  */
-export interface Computed {
+interface Computed {
 	readonly relation: number
 	readonly field: string
 	readonly use: ParamUse
 }
 
 /** `r.not` over a relation whose field is bound to a parameter. */
-export interface Negated {
+interface Negated {
 	readonly relation: number
 	readonly field: string
 	readonly use: ParamUse
@@ -93,14 +93,14 @@ export interface Import {
 }
 
 /** A match of a relation binding its field `field` to the root's variable of the field `to`. */
-export interface Joined {
+interface Joined {
 	readonly relation: number
 	readonly field: string
 	readonly to: string
 }
 
 /** A comparison of a variable the root binds with a parameter. */
-export interface Compared {
+interface Compared {
 	readonly field: string
 	readonly op: "eq" | "lt"
 	readonly use: ParamUse
@@ -126,17 +126,17 @@ export interface ParamCase {
 }
 
 /** A parameter's type by the model: a kind, or numeric of no typmod. */
-export type ParamType = ColumnKind | "hull"
+type ParamType = ColumnKind | "hull"
 
 /** The rule a refusal enforces, by the model's own names. */
-export type ParamRule =
+type ParamRule =
 	| "a variable bound to fields of two families"
 	| "a variable bound to fields no one of whose kinds guarantees the other's"
 	| "declarations of two families"
 	| "a bound variable of another family"
 
 /** What the model makes of a case: its own parameters by name and type, or a refusal for one of the reasons. */
-export type ParamVerdict =
+type ParamVerdict =
 	| {
 			readonly kind: "admitted"
 			readonly params: ReadonlyMap<string, ParamType>

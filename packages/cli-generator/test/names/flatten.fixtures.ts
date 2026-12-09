@@ -59,7 +59,7 @@ type Node =
 type Member = Readonly<{ name: string; node: Node; required: boolean }>
 
 /** A drawn body: its codec and line, its root object and `$defs`, refused fields and Encoding rules by property. */
-export type BodyCase = Readonly<{
+type BodyCase = Readonly<{
 	codec: Codec
 	line: Line
 	root: ReadonlyArray<Member>
@@ -155,7 +155,7 @@ const ruleOf = (name: WireName, kind: "base64" | "scalars"): EncodingRule => ({
 })
 
 /** What flattenBody answers for a case, notes aside. */
-export type Flattened = Readonly<{
+type Flattened = Readonly<{
 	constants: ReadonlyArray<Readonly<{ pointer: string; value: Json }>>
 	flags: ReadonlyArray<
 		Readonly<{

@@ -69,7 +69,7 @@ const writeRunGen: Gen<WriteRun> = (source) => ({
  * A write run, the plan perturbation it runs under and how its second readings store their facts, drawn together so
  * they shrink together: the sketch of one case of a write suite, as a kept case states it.
  */
-export type WriteSketch = readonly [WriteRun, Perturbation, Restorage]
+type WriteSketch = readonly [WriteRun, Perturbation, Restorage]
 
 const writeSketchGen: Gen<WriteSketch> = (source) =>
 	[source.draw(writeRunGen), source.draw(perturbationGen), source.draw(restorageGen)] as const
@@ -84,7 +84,7 @@ export const perturbedRunGen: Gen<readonly [WriteSketch, ResolvedRun]> = followe
  * What a run's resolution draws: its schema and its drawn cases, each thinned by its swarm as the resolution meets each
  * place, so the property's space draws them once, after the run, and they replay and shrink with it.
  */
-export interface ResolvedRun {
+interface ResolvedRun {
 	readonly schema: WSchema
 	readonly drawn: ReadonlyArray<ResolvedCase>
 }
@@ -101,7 +101,7 @@ export const resolveRun =
  * installTarget declares (harness.ts settledCase): its drawn cases, then, where its schema holds the planted group, the
  * planted arms. Its installation and its cases both read these (installRun, runCases).
  */
-export interface SettledRun {
+interface SettledRun {
 	readonly schema: WSchema
 	readonly cases: ReadonlyArray<SettledCase>
 }

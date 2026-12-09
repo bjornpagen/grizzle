@@ -90,7 +90,7 @@ const SECTIONS: Readonly<Record<SpecLine, ReadonlyArray<string>>> = {
 }
 
 /** One document: its line, and the keys each of its Components Object maps holds. */
-export type KeysCase = Readonly<{
+type KeysCase = Readonly<{
 	line: SpecLine
 	sections: ReadonlyArray<readonly [section: string, keys: ReadonlyArray<string>]>
 }>
@@ -232,7 +232,7 @@ export const expectedKeyDiagnostics = (c: KeysCase): ReadonlyArray<Stated> =>
 type PathEntry = Readonly<{ key: string; holding: Holding }>
 
 /** One document: its line, and its `paths` entries in order. */
-export type ItemsCase = Readonly<{ line: SpecLine; entries: ReadonlyArray<PathEntry> }>
+type ItemsCase = Readonly<{ line: SpecLine; entries: ReadonlyArray<PathEntry> }>
 
 /** A path key: `/` and up to three characters, among them `/` and `~`, which a JSON pointer escapes. */
 const pathKeyGen: Gen<string> = (source) =>

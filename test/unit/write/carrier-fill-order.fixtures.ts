@@ -24,11 +24,11 @@ import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /** The stop's own facts, each read where the open sittings hold the call's: the stop alone, or the stop and its proctor,
  * two statements' reads of the open sittings, which the stop's stratum shares. */
-export type Stopped = "the stop alone" | "the stop and its proctor"
+type Stopped = "the stop alone" | "the stop and its proctor"
 
 /** What reads the sittings the abandonment binds `acting` to: its event alone, or its event and, a stratum after, its
  * stamp, two readers, so `acting` is carried (write/frontend/compile.ts). */
-export type Acting = "its event alone" | "its event and its stamp after it"
+type Acting = "its event alone" | "its event and its stamp after it"
 
 export type Feature = `${Stopped}, ${Acting}` | "acting carried, filled before its own stratum"
 
@@ -142,7 +142,7 @@ const changeOf = (drawn: Drawn) => {
 }
 
 /** What generate compiles of the case's change: its statements in their order and its faults, `statement, relation|kind`. */
-export interface Compiled {
+interface Compiled {
 	readonly statements: ReadonlyArray<ArtifactStatement>
 	readonly faults: ReadonlyArray<string>
 }

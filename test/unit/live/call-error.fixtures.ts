@@ -74,7 +74,7 @@ export type Met =
  * parameter's value by its pattern as it bound it, which the classifier reads off a 23514 on the parameter's own domain
  * (ParamRejected), at the parameter's place.
  */
-export type StatementRefusal =
+type StatementRefusal =
 	| { readonly kind: "server"; readonly sqlstate: Sqlstate }
 	| { readonly kind: "pattern"; readonly param: ParamPlace }
 

@@ -44,7 +44,7 @@ const handEdits = [
 	"a check dropped",
 	"a trigger disabled"
 ] as const
-export type HandEdit = (typeof handEdits)[number]
+type HandEdit = (typeof handEdits)[number]
 
 /**
  * A case: a history of the shop's first `versions` versions, then `edit` of the `k`-th object its last version holds of
@@ -151,7 +151,7 @@ export const proofsHeld = (
  * A hand edit's statement, and the one mismatch the drift check finds of it: its kind and the manifest identity of the
  * object its described fact is about (recorded-drift.fixtures.ts describedObject).
  */
-export interface MadeEdit {
+interface MadeEdit {
 	readonly sql: string
 	readonly kind: DriftMismatch["kind"]
 	readonly object: string

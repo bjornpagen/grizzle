@@ -533,7 +533,7 @@ export const predicateSpace: Steered<PredicateCase, FragmentFeature> = steeredAt
 type LiteralSite = "compare" | "arithmetic"
 
 /** A DomainLiteral case: a bigint literal at a site beside a Cents term. */
-export interface LiteralCase {
+interface LiteralCase {
 	readonly n: bigint
 	readonly site: LiteralSite
 }

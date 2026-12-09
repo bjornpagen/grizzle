@@ -532,7 +532,7 @@ interface Seated {
 
 /** A race at Seat: how the apply writes the requested seat, an insertion or a put in place, an initial seat, and the
  * direct writer's seat. */
-export interface SeatRace {
+interface SeatRace {
 	readonly how: "insert" | "put"
 	readonly initial: ReadonlyArray<Seated>
 	readonly direct: Seated

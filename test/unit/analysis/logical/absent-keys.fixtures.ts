@@ -19,14 +19,14 @@ import { workModel } from "#test/support/fixtures/ir/work.ts"
  * Task paired with the account at two of its fields, its account and its id: an absence at the account of the tasks
  * whose account and id are both it, one column absent at two fields.
  */
-export type Right = "whole" | "projected" | "filtered" | "other" | "twice"
+type Right = "whole" | "projected" | "filtered" | "other" | "twice"
 
 /**
  * What the count arm counts: `tasks`, every task by its account; `kind`, the tasks of one kind, some of Task's rows,
  * each drawn from a row of Task still; `own`, the tasks whose id is their account, one variable bound at both fields,
  * the account drawn from a row of Task at either; `automatic`, AutomaticTask's tasks by their task, a field of another relation.
  */
-export type Drawing = "tasks" | "kind" | "own" | "automatic"
+type Drawing = "tasks" | "kind" | "own" | "automatic"
 
 /** A case: the zero arm's right side, the count arm's rows, and which arm the union states first. */
 export interface AbsentCase {

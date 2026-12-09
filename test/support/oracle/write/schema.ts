@@ -86,7 +86,7 @@ export interface WContainment {
  * A projected key, key(on(select(R, (r) => r[selector]), ...fields)): among the facts of `relation` whose
  * boolean field `selector` is true, at most one per value of `fields`.
  */
-export interface WProjectedKey {
+interface WProjectedKey {
 	readonly relation: string
 	readonly fields: ReadonlyArray<string>
 	readonly selector: string
@@ -686,7 +686,7 @@ const worldOf = (value: WSchemaValue) => {
 	const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
 	return { writer, server: login(value, "server", [writer]) }
 }
-export type WWorld = ReturnType<typeof worldOf>
+type WWorld = ReturnType<typeof worldOf>
 
 /**
  * The public schema value of a generated schema, built by the real constructors. `relations` are

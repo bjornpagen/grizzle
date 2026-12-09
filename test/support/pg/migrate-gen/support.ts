@@ -191,7 +191,7 @@ const renameKinds = [
 ] as const
 type RenameKind = (typeof renameKinds)[number]
 
-export type PathKind = EditKind | ExtraKind | RenameKind
+type PathKind = EditKind | ExtraKind | RenameKind
 const pathKinds = [...editKinds, ...extraKinds, ...renameKinds] as const
 
 /** The picks one edit, extra edit or rename resolves against what is there: picks over 0..0xffff into lists, a mask of
@@ -431,7 +431,7 @@ const applyEdits = (
 
 /** What a version carries beside its oracle schema, each item by picks into its relations and fields, so a rename
  * carries it along. */
-export interface Extras {
+interface Extras {
 	/** Bound checks `Bound<k>` on an integer field: at least its type's least value, or at most its greatest. */
 	readonly checks: ReadonlyArray<{
 		readonly relation: number
@@ -446,7 +446,7 @@ export interface Extras {
 
 /** The coded pair: CodeTarget keyed by a field of the domain Code over refined text, and CodeSource whose field of
  * Code references it, with fixed rows, under the native foreign key of their containment. */
-export type Coded = { readonly kind: "absent" } | { readonly kind: "present" }
+type Coded = { readonly kind: "absent" } | { readonly kind: "present" }
 
 export const noExtras: Extras = {
 	checks: [],
@@ -568,7 +568,7 @@ export interface GenVersion {
 	readonly desc: SchemaDesc
 }
 
-export interface MigrationPath {
+interface MigrationPath {
 	readonly a: GenVersion
 	readonly b: GenVersion
 	readonly c: GenVersion
@@ -860,7 +860,7 @@ const resolvePath =
 
 /** A path stated by its three schemas and their extras: a finding the generated paths made once, kept by value. Its
  * kinds are the kinds of its edits. */
-export interface StatedPath {
+interface StatedPath {
 	readonly a: GenSchema
 	readonly b: GenSchema
 	readonly c: GenSchema
@@ -871,7 +871,7 @@ export interface StatedPath {
 }
 
 /** The extras of a stated path's three versions. */
-export interface StatedExtras {
+interface StatedExtras {
 	readonly a: Extras
 	readonly b: Extras
 	readonly c: Extras
@@ -1402,7 +1402,7 @@ export interface RenamedPath {
 
 /** A renamed path as the generator draws it: a path's sketch, the renames B and C make, whether C's chain on B's, whether
  * C renames what B renamed once more, and whether the reviewer chooses. */
-export interface RenamedSketch {
+interface RenamedSketch {
 	readonly path: PathSketch
 	readonly toB: ReadonlyArray<RenameEdit>
 	readonly toC: ReadonlyArray<RenameEdit>
@@ -1571,7 +1571,7 @@ const resolveRenamed =
 	}
 
 /** A renamed path stated by value: a finding the generated renamed paths made once. */
-export interface StatedRenamedPath {
+interface StatedRenamedPath {
 	readonly path: StatedPath
 	readonly origins: RenamedPath["origins"]
 	readonly choose: boolean
@@ -1690,7 +1690,7 @@ const movedRelations = (from: GenVersion, to: GenVersion): ReadonlySet<string> =
 }
 
 /** A version traced: its relations' and fields' origins beside it. */
-export interface TracedVersion {
+interface TracedVersion {
 	readonly version: GenVersion
 	readonly origins: Origins
 }
@@ -2033,7 +2033,7 @@ const plantedRename = (
  * by name: P0 before Q1), or the referencing one (P1 before Q0). C is B, or renames both back to A's names and types,
  * which offers the two candidates of the way back. A has R0's keys, and R1's rows, each referencing the key its pick
  * selects and keyed by its position from 2 on. */
-export interface JointSketch {
+interface JointSketch {
 	readonly referencedFirst: boolean
 	/** The contained fields' integer type in A, and the other one B converts them to. */
 	readonly conversion: readonly [from: IntegerCarrier, to: IntegerCarrier]
@@ -2430,7 +2430,7 @@ export const typedValue = (to: {
 	}
 }
 
-export interface Carry {
+interface Carry {
 	/** The facts loaded into A: A's generated facts lawful in A, whose carried forms are lawful in B. */
 	readonly loaded: ValueFacts
 	/** B's facts after the migration, by B relation. */
@@ -2845,14 +2845,14 @@ export const legalIntents = [
 export type LegalIntentKind = (typeof legalIntents)[number]
 
 /** One legal intent. */
-export type LegalIntent = { readonly kind: LegalIntentKind }
+type LegalIntent = { readonly kind: LegalIntentKind }
 
 /** Where the fresh names intents give relations sort against the base's R0 and R1: before them, each its step's
  * letter and its position (Q0 in B, P0 in C), or after them, T before the same (TQ0, TP0). The draft plans and drafts
  * the relations in the target's install order, which follows their names, so this decides whether a renamed
  * relation's candidate comes before a kept relation's field candidates or after them, and with it which of two
  * candidates' alternatives that drop one constraint runs first. */
-export type FreshRelations = "before" | "after"
+type FreshRelations = "before" | "after"
 
 const relationLead: { readonly [F in FreshRelations]: string } = { before: "", after: "T" }
 

@@ -94,7 +94,7 @@ const configOf = (bound: string): string =>
 type Credentials = Readonly<{ bearer: string; header: string; query: string; cookie: string }>
 
 /** A run: the operation, its body when it is the POST, the chain the server answers, and the credentials. */
-export type Chain = Readonly<{
+type Chain = Readonly<{
 	method: "GET" | "POST"
 	note: Option.Option<string>
 	redirects: ReadonlyArray<Redirect<PlainOrigin>>

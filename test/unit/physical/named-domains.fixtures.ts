@@ -24,7 +24,7 @@ const bases = ["refined text", "domain over refined text", "integer", "closed id
 type Base = (typeof bases)[number]
 
 /** A case: the domain C's base, and whether a field beside C's is typed by C's refined text itself. */
-export interface NamedCase {
+interface NamedCase {
 	readonly base: Base
 	readonly bare: boolean
 }

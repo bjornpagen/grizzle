@@ -34,7 +34,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 
 /** The level below the configured schema the login stands on. */
-export type Level = "Root" | "First" | "Second"
+type Level = "Root" | "First" | "Second"
 
 /**
  * Whose served program imports the derivation: no login's, so neither the installation nor the level admits it; a
@@ -43,7 +43,7 @@ export type Level = "Root" | "First" | "Second"
  */
 export type Served = "no login's" | "another level's" | "the level's own"
 
-export interface AliasCase {
+interface AliasCase {
 	readonly level: Level
 	readonly served: Served
 }

@@ -21,10 +21,10 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { UntypedTerm } from "#compiler/query/build/terms.ts"
 
 /** How a cell reads a call's place: delivered in its head, fixed to a literal, or bound and dropped. */
-export type PlaceUse = "delivered" | "fixed to a literal" | "dropped"
+type PlaceUse = "delivered" | "fixed to a literal" | "dropped"
 
 /** The row's fields a call reads. */
-export type RowField = "cell" | "list" | "base" | "lo" | "hi"
+type RowField = "cell" | "list" | "base" | "lo" | "hi"
 
 /** A call's place: the field numbering its rows, and the literal a cell fixes it to, none for an exact integer's. */
 interface Place {

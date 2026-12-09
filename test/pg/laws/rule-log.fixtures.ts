@@ -19,7 +19,7 @@ import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
 const statementCounts = [1, 8, 64] as const
 
 /** A case: the statements its one transaction runs, each writing `rows` rows of T of the judged kinds. */
-export interface Logging {
+interface Logging {
 	readonly statements: (typeof statementCounts)[number]
 	readonly rows: number
 }
@@ -136,7 +136,7 @@ export const runLogging = (
 	}).pipe(Effect.scoped)
 
 /** A case of two writers: the rows each writes of its own document, and which commits first. */
-export interface TwoWriters {
+interface TwoWriters {
 	readonly rows: readonly [number, number]
 	readonly firstCommits: 0 | 1
 }
@@ -195,7 +195,7 @@ const entryRows = [1, 10, 100] as const
 const entryAges = [0, 10_000] as const
 
 /** A case: one transaction of one statement of `rows` rows of T, after `age` transactions of one row each. */
-export interface Entry {
+interface Entry {
 	readonly rows: (typeof entryRows)[number]
 	readonly age: (typeof entryAges)[number]
 }

@@ -33,7 +33,7 @@ const chains = {
 	"twice 4": { form: "chain", reads: 2, depth: 4 }
 } as const satisfies Readonly<Record<string, Unions>>
 
-export type ChainKey = keyof typeof chains
+type ChainKey = keyof typeof chains
 
 const chainKeys = [
 	"once 1",
@@ -77,7 +77,7 @@ interface NodeRow {
 }
 
 /** A case: its chain, and the nodes of two documents written in two parts, the judge run after each. */
-export interface ChainCase {
+interface ChainCase {
 	readonly chain: ChainKey
 	readonly first: ReadonlyArray<NodeRow>
 	readonly second: ReadonlyArray<NodeRow>

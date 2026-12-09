@@ -33,7 +33,7 @@ const otherFolds: ReadonlyArray<readonly [string, string]> = [
 ]
 
 /** A case's DAG, its copies of the fold over Task, in their order, and its other folds. */
-export interface Built {
+interface Built {
 	readonly dag: ValidDag
 	readonly copies: ReadonlyArray<RelNode>
 	readonly others: ReadonlyArray<RelNode>

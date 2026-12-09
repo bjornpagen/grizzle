@@ -20,10 +20,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** A base parameter's bound: the least level the level reads, Root, or AnySchema, which knows no relation's name. */
-export type Bound = "SchemaOver<Root>" | "AnySchema"
+type Bound = "SchemaOver<Root>" | "AnySchema"
 
 /** The base a cell instantiates its level over: Root, or Graded over Root, which holds Gradebook too. */
-export type Base = "Root" | "Graded"
+type Base = "Root" | "Graded"
 
 /**
  * What a level holds against its base:
@@ -35,7 +35,7 @@ export type Base = "Root" | "Graded"
  * - `derivedOverRoot`: a derived relation whose definition is a query over Root;
  * - `relistsRoot`: Root's own Sitting listed again, as Root declares it.
  */
-export type Content =
+type Content =
 	| "own"
 	| "readsRoot"
 	| "readsGraded"
@@ -45,7 +45,7 @@ export type Content =
 	| "relistsRoot"
 
 /** A cell: a level of one content, over a base parameter of one bound, instantiated over one base. */
-export interface GenericBaseCell {
+interface GenericBaseCell {
 	readonly bound: Bound
 	readonly content: Content
 	readonly base: Base

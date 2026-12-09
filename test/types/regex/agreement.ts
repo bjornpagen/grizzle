@@ -246,7 +246,7 @@ type RegexNote =
 type Stated = { readonly kind: "typechecks" } | { readonly kind: "refused"; readonly why: string }
 
 /** One case: its call as the program writes it, the engine's verdict, what the program states and claims. */
-export interface RegexCase {
+interface RegexCase {
 	readonly form: RegexForm
 	/** A cross product's band, its count against the union limit. */
 	readonly band: (typeof crossBands)[number] | undefined

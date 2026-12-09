@@ -54,7 +54,7 @@ export const separators = {
 	wide: "😀"
 } as const
 
-export type Separated = keyof typeof separators
+type Separated = keyof typeof separators
 
 /** The separator reads, in order. */
 export const separated = [
@@ -171,7 +171,7 @@ const textOf =
 		Arr.join(s.draw(array(element(characters), { min: 0, max })), "")
 
 /** A text and the prefix its rest is read after: most often a prefix of it, else any text, the empty one among them. */
-export interface PrefixPair {
+interface PrefixPair {
 	readonly text: string
 	readonly prefix: string
 }

@@ -30,7 +30,7 @@ export type ReprFeature =
 /** How a text field's length is bounded: by its pattern, or by a domain's charLength or octetLength predicate. */
 type TextBound = "pattern" | "charLength" | "octetLength"
 
-export type FieldSketch =
+type FieldSketch =
 	| { readonly kind: "text"; readonly bound: TextBound; readonly length: number }
 	| {
 			readonly kind: "numeric"
@@ -40,7 +40,7 @@ export type FieldSketch =
 	  }
 	| { readonly kind: "uuid" | "int8" | "int4" | "int2" | "bool" }
 
-export interface KeySketch {
+interface KeySketch {
 	readonly fields: ReadonlyArray<FieldSketch>
 	/** Size the first text field to the largest length the compiler accepts beside the others. */
 	readonly fill: boolean

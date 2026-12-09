@@ -145,7 +145,7 @@ export const preview = succeeded(previewOver(Decoded, inForce(bindFrame)), "the 
 type Row = Readonly<Record<string, unknown>>
 
 /** A case's rows, under each top-level relation's name: its array, or the value a fault puts there instead. */
-export type Rows = Readonly<Record<Top, unknown>>
+type Rows = Readonly<Record<Top, unknown>>
 
 /** The rows of no relation. */
 const noRows: Readonly<Record<Top, ReadonlyArray<Row>>> = { Flat: [], Owner: [], Node: [] }
@@ -313,7 +313,7 @@ type RowFault =
 	| "null field"
 
 /** The one fault a case plants in its rows, or none. */
-export type Planted =
+type Planted =
 	| { readonly kind: "none" }
 	| { readonly kind: "no array"; readonly relation: Top }
 	| {
@@ -332,7 +332,7 @@ export type Planted =
 	| { readonly kind: "unsplit"; readonly relation: "Owner" | "Node"; readonly row: number }
 
 /** A case: its rows, and the fault planted in them, or none. */
-export interface DecodeCase {
+interface DecodeCase {
 	readonly rows: Rows
 	readonly planted: Planted
 }
@@ -802,7 +802,7 @@ export const keptOf = (relation: (typeof nestedTops)[number], rows: ReadonlyArra
 }
 
 /** A nesting's node as a property compares it: its own keys, its relation, and each family's own keys and members. */
-export interface DescribedNode {
+interface DescribedNode {
 	readonly keys: ReadonlyArray<string>
 	readonly relation: string
 	readonly families: ReadonlyArray<{

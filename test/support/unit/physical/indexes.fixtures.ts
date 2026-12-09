@@ -614,7 +614,7 @@ const shelfColumns = ["c", "d", "e", "f", "g", "h", "i", "j"] as const
  * and an equality lookup on b, which each key's index serves. Its primary key is id, or, where `primary`, the key of the
  * greater column, the other its one key besides.
  */
-export interface Shelf {
+interface Shelf {
 	readonly seconds: readonly [string, string]
 	readonly flipped: boolean
 	readonly primary: boolean
@@ -695,7 +695,7 @@ const rackColumns = ["c", "d", "e", "f", "g", "h"] as const
  * in is the order the walk creates their indexes in: `pair` and its reverse, no one index reading both orders, each of
  * which serves the lookup alike.
  */
-export interface Rack {
+interface Rack {
 	readonly pair: readonly [string, string]
 	readonly dirs: readonly [Direction, Direction]
 	readonly arrival: ReadonlyArray<number>
@@ -1001,7 +1001,7 @@ const superkeyRelations = {
  * every column of the key and drawn others, all in a drawn order, then ordering by one or two of the rest, each in a
  * drawn direction.
  */
-export interface SuperkeySeek {
+interface SuperkeySeek {
 	readonly relation: keyof typeof superkeyRelations
 	readonly fixed: ReadonlyArray<string>
 	readonly ordered: ReadonlyArray<{ readonly column: string; readonly desc: boolean }>

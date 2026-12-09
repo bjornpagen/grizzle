@@ -60,7 +60,7 @@ export class ValidatorError extends Data.TaggedError("ValidatorError")<{
 /**
  * One BASIC output error unit. `instanceLocation` is a URI fragment, not yet decoded (m1-va2).
  */
-export interface ValidationUnit {
+interface ValidationUnit {
 	readonly absoluteKeywordLocation: string
 	readonly instanceLocation: string
 	readonly keyword: string
@@ -69,7 +69,7 @@ export interface ValidationUnit {
 /**
  * The verdict of the official schema for the line the document declares.
  */
-export interface ValidationResult {
+interface ValidationResult {
 	readonly errors: readonly ValidationUnit[]
 	readonly line: SpecLine
 	readonly schema: string

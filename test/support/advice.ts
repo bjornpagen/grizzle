@@ -166,7 +166,7 @@ interface QualifiedName {
  * A relation identifier (pgpa_identifier.c): its alias, its occurrence among the relations of its plan sharing the
  * alias (1 where the text states none), the partition it names, and the plan it is planned in (none: the top one).
  */
-export interface RelationTarget {
+interface RelationTarget {
 	readonly alias: string
 	readonly occurrence: number
 	readonly partition: Option.Option<QualifiedName>
@@ -183,7 +183,7 @@ type JoinTarget =
  * One atom of advice: what PostgreSQL's feedback reports on one at a time (pgpa_trove.c, an entry a target), its tag,
  * its canonical text and the relations it names. An item of several targets is several atoms; a join order is one.
  */
-export interface Atom {
+interface Atom {
 	readonly tag: string
 	readonly text: string
 	readonly relations: ReadonlyArray<RelationTarget>
@@ -481,7 +481,7 @@ const isFlag = (word: string): word is FeedbackFlag =>
 	word === "inapplicable" || word === "conflicting" || word === "failed"
 
 /** How PostgreSQL applied one supplied atom: its match, and each flag it raised. Law 1 admits `matched` with none. */
-export interface Feedback {
+interface Feedback {
 	readonly match: "matched" | "partially matched" | "not matched"
 	readonly flags: ReadonlyArray<FeedbackFlag>
 }
@@ -1031,7 +1031,7 @@ export function* lawNodes(n: LawNode): Generator<LawNode> {
  * routine that lost its clause plans under none. Law 1 holds what the vehicle holds to what the scope's plans carry:
  * a record that ships less than its transaction may send, or a clause that lost an item, fails it.
  */
-export type Vehicle =
+type Vehicle =
 	| { readonly kind: "flight"; readonly advice: string }
 	| { readonly kind: "routine"; readonly routine: ObjectName; readonly fires: RoutineFiring }
 
@@ -1041,7 +1041,7 @@ export type Vehicle =
  * trigger that fires it on `table`, whose queries read the trigger's transition tables (sql/ast.ts transitionTables),
  * which exist only there.
  */
-export type RoutineFiring =
+type RoutineFiring =
 	| { readonly kind: "called" }
 	| { readonly kind: "capture"; readonly table: ObjectName }
 
@@ -1079,7 +1079,7 @@ export interface ScopeStatement {
  */
 const scopeSends = ["every", "sent"] as const
 
-export type ScopeSends = (typeof scopeSends)[number]
+type ScopeSends = (typeof scopeSends)[number]
 
 /**
  * An advice scope as the laws read it (CARRY-DOMAIN §4, sql/naming.ts AdviceScope): its label; the advice grizzle
@@ -1286,7 +1286,7 @@ const firingOf = (installation: Installation, fn: ObjectName): RoutineFiring => 
 }
 
 /** A statement a flight sends: its text and the plan it was bound with (sql/emit.ts EmittedSql), and its parameters. */
-export interface FlightSent extends Pick<EmittedSql, "text" | "plan"> {
+interface FlightSent extends Pick<EmittedSql, "text" | "plan"> {
 	readonly params: number
 }
 
@@ -1502,7 +1502,7 @@ export const callScope = (
  * transaction's, each read resolved as the role resolves it. The compiled template and the artifacts are what a second
  * implementation of the page is built from (test/support/conservative.ts conservativePageRuntime).
  */
-export interface ServedPageRead {
+interface ServedPageRead {
 	readonly runtime: PageRuntime
 	readonly compiled: CompiledTemplate
 	readonly artifacts: SchemaArtifacts<InstalledSource>
@@ -2425,7 +2425,7 @@ export const inState = <S extends PgClassState, A, E, R, E2, R2>(
  * autovacuum counts them (pgstat: each insert and each delete a modification since the last analyze, each insert a row
  * since the last vacuum, each delete a dead tuple).
  */
-export interface WindowWrites {
+interface WindowWrites {
 	readonly table: string
 	readonly inserted: number
 	readonly deleted: number

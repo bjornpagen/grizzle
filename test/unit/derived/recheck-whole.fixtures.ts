@@ -30,7 +30,7 @@ export type Cell = "unbounded text" | "wide bounded"
 
 /** A case: the cell, and whether the stored relation's definition reads the cell at its literal alone or beside a
  * partner that binds the snapshot's sitting, as qti-pie's uncounted attempts read it beside its response. */
-export interface Shape {
+interface Shape {
 	readonly cell: Cell
 	readonly partnered: boolean
 }
@@ -102,7 +102,7 @@ export const snapIndexes = (installation: Installation): ReadonlyArray<ReadonlyA
 	)
 
 /** A read of Snap through one of its indexes: how the scan reads it, and the index by its definition. */
-export interface SnapRead {
+interface SnapRead {
 	readonly scan: PlanScan<IndexRef>["kind"]
 	readonly keys: ReadonlySet<string>
 	readonly unique: boolean

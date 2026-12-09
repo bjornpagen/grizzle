@@ -37,7 +37,7 @@ export const seriesKeys = ["natural", "integerDomain", "wide", "bigint", "uuidDo
 export const seals = ["founded", "openMember", "twoKeyed", "bothWays"] as const
 
 /** A case of the space: one of the four groups of the units' and the series' rules. */
-export type UnitCase =
+type UnitCase =
 	| { readonly kind: "member"; readonly key: (typeof leads)[number] }
 	| { readonly kind: "pair"; readonly pair: (typeof pairs)[number] }
 	| { readonly kind: "level"; readonly at: (typeof levels)[number] }

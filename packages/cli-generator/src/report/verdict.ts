@@ -5,14 +5,14 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Verdict } from "#model/verdict.ts"
 import type { CommandNameSource } from "#names/plan.ts"
 
-export type VerdictClass = Verdict["verdict"]
+type VerdictClass = Verdict["verdict"]
 
 /**
  * What one corpus run knows about a pinned specification. `diagnostics` arrive already in
  * diagnostic order (design 3.7); the verdict keeps that order. `operations.refused` is derived, so
  * the three operation counts cannot disagree.
  */
-export interface VerdictInput {
+interface VerdictInput {
 	/** The report's `commandNames`, by the source of each command name. */
 	readonly commandNames: readonly { readonly command: CommandNameSource }[]
 	readonly corpusVersion: number

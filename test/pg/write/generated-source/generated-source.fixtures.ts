@@ -144,7 +144,7 @@ export type Write =
 	| { readonly target: "Item"; readonly op: "insert" }
 	| { readonly target: "Spot"; readonly op: "insert" | "put" }
 
-export type Case = Write & {
+type Case = Write & {
 	/** The rows stored before the write: lawful, at distinct keys and numerals, of tiers Rate holds. */
 	readonly stored: ReadonlyArray<Row>
 	/** The rows the write's query delivers. */

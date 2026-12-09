@@ -147,7 +147,7 @@ const theBox = (): Box =>
 const stepsGen: Gen<number> = int(0, 3)
 
 /** A state a case reaches, and the kinds of the steps it took to it, its walk as a case prints. */
-export type Walk = Readonly<{ state: ModelState; taken: ReadonlyArray<ActionKind> }>
+type Walk = Readonly<{ state: ModelState; taken: ReadonlyArray<ActionKind> }>
 
 /**
  * The states the properties are tried in: the docs installation over a reality of the box, then up to three steps,

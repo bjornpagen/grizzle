@@ -54,7 +54,7 @@ export type RelationPlace = 0 | 1
  * - `join`: the pairs of a row of `relation` and a row of `other`, the same relation or not, both of the bound group,
  *   routed by both relations' `g`.
  */
-export type WorldRead =
+type WorldRead =
 	| { readonly kind: "keyed"; readonly relation: RelationPlace }
 	| { readonly kind: "wide"; readonly relation: RelationPlace }
 	| { readonly kind: "count"; readonly relation: RelationPlace }
@@ -67,7 +67,7 @@ export type WorldRead =
  * Where a page's window starts (live/program.ts Anchor): its first rows, its last, or the rows after or before a key of
  * its completed order, `o` then `id`, which no row need hold.
  */
-export type LiveAnchor =
+type LiveAnchor =
 	| { readonly kind: "start" }
 	| { readonly kind: "end" }
 	| { readonly kind: "after"; readonly o: number; readonly id: number }
@@ -77,7 +77,7 @@ export type LiveAnchor =
  * What a subscription's call binds: nothing, for a wide read; the group its parameter `g` binds; or, for a page, the
  * group and the window of `size` rows from its anchor.
  */
-export type LiveBinding =
+type LiveBinding =
 	| { readonly kind: "none" }
 	| { readonly kind: "group"; readonly group: number }
 	| {
@@ -88,7 +88,7 @@ export type LiveBinding =
 	  }
 
 /** A subscription: a read by its place, and what its call binds. */
-export interface LiveSubscription {
+interface LiveSubscription {
 	readonly read: number
 	readonly binding: LiveBinding
 }
@@ -113,7 +113,7 @@ export type LiveCommit =
 	| { readonly writer: "psql"; readonly writes: Arr.NonEmptyReadonlyArray<LiveWrite> }
 
 /** The stored rows of both relations, by place. */
-export type LiveState = readonly [ReadonlyArray<LiveFact>, ReadonlyArray<LiveFact>]
+type LiveState = readonly [ReadonlyArray<LiveFact>, ReadonlyArray<LiveFact>]
 
 /** Each item relation's openness, by place: open, mutable inside its unit, or closed. */
 type Openness = readonly [boolean, boolean]

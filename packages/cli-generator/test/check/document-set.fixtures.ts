@@ -70,7 +70,7 @@ const findings = (
 	)
 
 /** A parameter's identity: its location and its name. */
-export type Identity = Readonly<{ in: "query" | "header"; name: string }>
+type Identity = Readonly<{ in: "query" | "header"; name: string }>
 
 const identityGen: Gen<Identity> = (source) => ({
 	in: source.draw(element(["query", "header"])),
@@ -78,7 +78,7 @@ const identityGen: Gen<Identity> = (source) => ({
 })
 
 /** One parameter case: an operation's own parameter, and a referenced one held where `site` says. */
-export type ParameterCase = Readonly<{ site: Site; own: Identity; referenced: Identity }>
+type ParameterCase = Readonly<{ site: Site; own: Identity; referenced: Identity }>
 
 /** The parameter box: either site, and each identity of a query or header parameter named `limit` or `Limit`. */
 export const parameterSpace: FiniteSpace<ParameterCase> = finite((source) => ({
@@ -147,7 +147,7 @@ export const expectedParameterFindings = (c: ParameterCase): ReadonlyArray<strin
 	repeats(c) ? ["PTH-28/duplicate-parameter /paths/~1a/get/parameters/1"] : []
 
 /** One branch case: the properties a discriminator's branch requires, the branch held where `site` says. */
-export type BranchCase = Readonly<{ site: Site; required: ReadonlyArray<string> }>
+type BranchCase = Readonly<{ site: Site; required: ReadonlyArray<string> }>
 
 /** The branch box: either site, and a branch requiring nothing, the discriminator's property, or its other property. */
 export const branchSpace: FiniteSpace<BranchCase> = finite((source) => ({

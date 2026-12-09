@@ -149,7 +149,7 @@ export const onlyProof = (props: Props): KeyProof => {
 
 /** A relation a region matches: its width, its declared keys as column masks (the first its primary key), and the
  * variable each of its columns is bound to. */
-export interface Matched {
+interface Matched {
 	readonly width: number
 	readonly keys: Arr.NonEmptyReadonlyArray<number>
 	readonly bindings: ReadonlyArray<string>
@@ -276,14 +276,14 @@ export const headingOf = (vars: ReadonlyArray<VarDecl>): Heading =>
 	Arr.map(vars, (v) => ({ name: v.name, type: v.type }))
 
 /** A closed relation's column: fresh values, or a copy of an earlier column's, at int4 or int8. */
-export interface ClosedColumn {
+interface ClosedColumn {
 	readonly copies: number
 	readonly copied: boolean
 	readonly wide: boolean
 	readonly values: ReadonlyArray<number>
 }
 
-export interface ClosedCase {
+interface ClosedCase {
 	readonly facts: number
 	readonly columns: Arr.NonEmptyReadonlyArray<ClosedColumn>
 }
@@ -315,7 +315,7 @@ type Target = "the region's column" | "the earlier occurrence's column"
  * A region of two occurrences: R's facts bound to r0.., and S's bound to s0.., under a take correlated on S's column
  * `fixed` with R's column `to`, read laterally, possibly through a projection copying S's columns.
  */
-export interface LateralCase {
+interface LateralCase {
 	readonly r: Matched
 	readonly s: Matched
 	readonly fixed: number
@@ -358,7 +358,7 @@ export type LateralFeature =
 	| "a take of one row"
 
 /** k relations matched in one region, their facts as drawn rows, and the variables two stacked projections keep. */
-export interface JoinCase {
+interface JoinCase {
 	readonly matched: Arr.NonEmptyReadonlyArray<Matched>
 	readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>>
 	readonly keep: readonly [number, number]

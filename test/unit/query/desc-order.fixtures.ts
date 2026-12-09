@@ -67,7 +67,7 @@ export const kindsOf = (value: unknown): ReadonlySet<string> => {
 const requiredKinds = ["rules", "relation", "var", "compare"] as const
 
 /** A node kind the property requires. */
-export type RequiredKind = (typeof requiredKinds)[number]
+type RequiredKind = (typeof requiredKinds)[number]
 
 const required: ReadonlySet<string> = new Set(requiredKinds)
 

@@ -29,7 +29,7 @@ type Comparison = (typeof comparisons)[number]
  * A text term: a literal, the row's text, a CASE, GREATEST or LEAST of two, and an ASCII case fold, each a collatable
  * function PostgreSQL's planner evaluates where it folds its operands to constants.
  */
-export type Text =
+type Text =
 	| { readonly t: "lit"; readonly value: string }
 	| { readonly t: "row" }
 	| { readonly t: "cond"; readonly p: Pred; readonly a: Text; readonly b: Text }
@@ -47,7 +47,7 @@ export type Text =
  * with a literal, a constant no builder decides, so an AND or OR beside it is the planner's to decide; and AND, OR and
  * NOT.
  */
-export type Pred =
+type Pred =
 	| { readonly p: "texts"; readonly op: Comparison; readonly a: Text; readonly b: Text }
 	| {
 			readonly p: "folded"
@@ -164,7 +164,7 @@ interface Row {
 }
 
 /** A case: the generated text term, the generated predicate, and the rows written. */
-export interface PlannerCase {
+interface PlannerCase {
 	readonly text: Text
 	readonly pred: Pred
 	readonly rows: ReadonlyArray<Row>

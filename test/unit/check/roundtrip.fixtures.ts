@@ -1405,7 +1405,7 @@ type HeldRead = Readonly<{
  * program, live or broken as the corruption library draws it against the read's sites; an aimed case's live, or broken
  * by the aim's rule at the first site of it the case's first read that holds one offers, every other read live.
  */
-export type CaseSource = Readonly<{
+type CaseSource = Readonly<{
 	program: ProgramCase
 	held: Held
 	reads: ReadonlyArray<HeldRead>

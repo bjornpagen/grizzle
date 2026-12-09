@@ -7,7 +7,7 @@ import { type Lexeme, lexemesOf } from "#compiler/sql/lexer.ts"
  * source as PostgreSQL stores it (pg_proc.prosrc, or a DO statement's body): the bytes plpgsql_location_to_lineno
  * walks, the rescans that walk restarts from the first byte, and the locations it is asked to resolve.
  */
-export interface LineResolution {
+interface LineResolution {
 	readonly scanned: number
 	readonly rescans: number
 	readonly requests: number

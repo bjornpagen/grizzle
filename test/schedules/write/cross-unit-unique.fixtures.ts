@@ -43,7 +43,7 @@ export const accounts = (name: string) => {
 }
 
 /** One case of the box: whether A's account is at W's id, and whether at W's handle. */
-export interface Race {
+interface Race {
 	readonly sameId: boolean
 	readonly sameHandle: boolean
 }

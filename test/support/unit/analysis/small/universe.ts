@@ -58,7 +58,7 @@ export const fieldNames: readonly [FieldName, FieldName] = ["a", "b"]
  * A containment of S's fields in R's, field by field: of every fact of S, or of those its selection holds of, each
  * field of `selected` holding 1; held at every statement, or only at commit.
  */
-export interface Containment {
+interface Containment {
 	readonly from: Arr.NonEmptyReadonlyArray<FieldName>
 	readonly to: Arr.NonEmptyReadonlyArray<FieldName>
 	readonly selected: ReadonlyArray<FieldName>
@@ -282,7 +282,7 @@ const distinctOn = (facts: ReadonlyArray<ReadonlyArray<TypedLiteral>>, key: KeyS
 }
 
 /** One database, and whether it breaks the containment, which only a containment held at commit lets a transaction see. */
-export interface Database {
+interface Database {
 	readonly facts: GenFacts
 	/** A fact of S references no fact of R. */
 	readonly dangles: boolean

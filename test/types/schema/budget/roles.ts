@@ -20,7 +20,7 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * read the laws it keeps), a query over it, and a login whose workload over it holds the query over the extension and
  * a ChangeSet over the role. Without `role` the program is its control: the same base, extension and query alone.
  */
-export type RoleShape = {
+type RoleShape = {
 	readonly relations: number
 	readonly derived: number
 	readonly laws: number
@@ -116,7 +116,7 @@ const small = 2 * derivedCount
 const large = 4 * small
 
 /** What one law measures: the shape of its first program over the base of `relations`, and of its second. */
-export type RoleDimension = Readonly<{
+type RoleDimension = Readonly<{
 	what: string
 	shape: (relations: number, count: number, role: boolean) => RoleShape
 }>

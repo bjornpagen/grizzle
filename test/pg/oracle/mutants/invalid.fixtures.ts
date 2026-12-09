@@ -30,7 +30,7 @@ import type { KillVerdict } from "#test/support/oracle/runner.ts"
 type Shape = "duplicates" | "lostWitness"
 
 /** The roster's invalid mutants, by their ids: the ones that name an invalid transformation. */
-export type InvalidId = Extract<MutantId, `I${string}`>
+type InvalidId = Extract<MutantId, `I${string}`>
 
 /** An invalid mutant's population and the shape its listed counterexample takes. */
 interface Population {

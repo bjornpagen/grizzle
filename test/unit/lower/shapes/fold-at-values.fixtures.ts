@@ -28,7 +28,7 @@ const crosswalk = query(Crosswalks).rule((r) => {
  */
 export type Rules = "two rules, a state's and a hub's" | "one rule, a state's"
 
-export interface Box {
+interface Box {
 	readonly rules: Rules
 }
 

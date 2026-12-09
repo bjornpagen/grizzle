@@ -76,13 +76,13 @@ type Schema = ReturnType<typeof build>
  */
 export const kinds = ["a sequence", "a counted family"] as const
 
-export type Kind = (typeof kinds)[number]
+type Kind = (typeof kinds)[number]
 
 /** The sizes of the stored family an append measures at, each tenfold the one before. */
 export const sizes = [10, 100, 1000, 10000] as const
 
 /** A case: the family the append writes. */
-export interface Sketch {
+interface Sketch {
 	readonly kind: Kind
 }
 
@@ -159,7 +159,7 @@ export interface Cost {
  * family's own law or not (the installation's constraint map, ir/products.ts lawsOfConstraint), whatever kind of
  * native it is and whatever SQLSTATE it raises.
  */
-export type Dangling =
+type Dangling =
 	| { readonly kind: "committed" }
 	| { readonly kind: "refused"; readonly refusal: string; readonly servesTheFamily: boolean }
 

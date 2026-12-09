@@ -213,7 +213,7 @@ const relowered = (snapshot: DeploySnapshot, relowering: Relowering): DeploySnap
 }
 
 /** A stored table a draft's step creates or fills, with the step's slot. */
-export interface ViewStep {
+interface ViewStep {
 	readonly view: View
 	readonly slot: Slot
 }

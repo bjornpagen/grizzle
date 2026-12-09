@@ -102,7 +102,7 @@ export const ownConditionTemplate = fullWorldTemplate({
  * A case: how many bookings the store holds, over how many rooms (how they lie is each read's, Layout), and the
  * pg_class state.
  */
-export interface Stocked {
+interface Stocked {
 	readonly bookings: number
 	readonly rooms: number
 	readonly state: PgClassState

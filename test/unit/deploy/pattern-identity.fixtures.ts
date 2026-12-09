@@ -54,11 +54,7 @@ import { rowStepsOf, statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
  * piece, or as an alternation of itself; or as another language, the pattern or a code point no family's alphabet
  * holds, a language some text of the first's holds no match of, unless the first's matches every text.
  */
-export type Respelling =
-	| "a group"
-	| "an empty piece"
-	| "an alternation of itself"
-	| "another language"
+type Respelling = "a group" | "an empty piece" | "an alternation of itself" | "another language"
 
 const respellings: Arr.NonEmptyReadonlyArray<Respelling> = [
 	"a group",
@@ -225,7 +221,7 @@ export const spellingCases = aimed(spellingCaseGen, {
  * alternation of itself), held in a drawn order and in another, and a history that spells the first language by one of
  * its spellings, or none.
  */
-export interface HeldSpellings {
+interface HeldSpellings {
 	readonly languages: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<PatternValue>>
 	readonly held: ReadonlyArray<PatternValue>
 	readonly reordered: ReadonlyArray<PatternValue>
@@ -504,7 +500,7 @@ export const relationRenameCases = aimed(renameCaseOver(relationTargets), {
 })
 
 /** What a draft drafts: its statements and the steps it runs over stored rows, and the installation it drafts. */
-export interface Drafted {
+interface Drafted {
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly rowSteps: ReadonlyArray<string>
 	readonly installation: Installation
@@ -592,7 +588,7 @@ export const checksReading = (installation: Installation, field: string): Readon
 }
 
 /** The case's schema over `pattern` and T's text within `bound` compiled, and its snapshot, installed from nothing. */
-export interface Installed {
+interface Installed {
 	readonly installation: Installation
 	readonly snapshot: DeploySnapshot
 	readonly bound: number

@@ -113,12 +113,12 @@ export const schemaOf = (c: Case): AnySchema => {
 /** Where a domain's values are held: by a relation of the root, by one of the level over it, or by one of each. */
 const uses = ["root", "level", "both"] as const
 
-export type Use = (typeof uses)[number]
+type Use = (typeof uses)[number]
 
 /** Where a key statement stands: at the root over its relation, or at the level over the level's own. */
 const keyPlacements = ["root", "level"] as const
 
-export type KeyPlacement = (typeof keyPlacements)[number]
+type KeyPlacement = (typeof keyPlacements)[number]
 
 /** What a two-level case reaches: where Cents is used, and where the key statement stands. */
 export type LeveledFeature = `Cents used at ${Use}` | `a key at ${KeyPlacement}`

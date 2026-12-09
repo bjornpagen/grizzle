@@ -32,7 +32,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * What a case calls: a put of the notes through a carrier of its fields, a domain's, a closed id's and a set's, or
  * a read of them by a refined and a closed id parameter beside the session's claim of a closed id.
  */
-export type Call = "a write of every kind of domain" | "a read by refined and closed id parameters"
+type Call = "a write of every kind of domain" | "a read by refined and closed id parameters"
 
 export const calls: Gen<Call> = element<Call>([
 	"a write of every kind of domain",

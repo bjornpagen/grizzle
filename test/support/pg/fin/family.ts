@@ -375,10 +375,10 @@ const writeOf = (stored: Stored): ReadonlyArray<MutationStatement> => {
 export class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
 
 /** A verdict as a feature: committed, or refused naming the model's constraint PostgreSQL named. */
-export type FamilyVerdict = "committed" | `refused ${Constraint}`
+type FamilyVerdict = "committed" | `refused ${Constraint}`
 
 /** What PostgreSQL did with a transaction the model agreed with, and how the transaction ended. */
-export interface FamilyJudged {
+interface FamilyJudged {
 	readonly verdict: FamilyVerdict
 	readonly committed: boolean
 	readonly moment: Option.Option<Moment>

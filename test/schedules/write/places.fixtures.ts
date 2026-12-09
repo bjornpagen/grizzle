@@ -100,7 +100,7 @@ type Mode = "concurrent" | "sequential"
 /** How many marks each of a call's sessions nests: none, one or two. */
 type Marks = 0 | 1 | 2
 
-export interface Placing {
+interface Placing {
 	readonly mode: Mode
 	readonly heads: { readonly 1: Head; readonly 2: Head }
 	readonly a: Items

@@ -105,7 +105,7 @@ export type SchemaSpec =
  * Who migrate connects as: the migration identity, with its password (`owner`), a wrong one, or an Effect yielding its
  * password; or a role a test created, with the password the test was given for it.
  */
-export type ConnectionAs =
+type ConnectionAs =
 	| { readonly kind: "migration identity"; readonly password: "owner" | "wrong" | "effect" }
 	| { readonly kind: "role"; readonly role: string; readonly password: string }
 
@@ -124,7 +124,7 @@ export type MemberConnection = {
  * Where migrate connects: a member (MemberConnection), or nowhere, for a configuration no command of the test connects
  * with (`unconnected`), which reads no member.
  */
-export type ConnectionSpec = MemberConnection | { readonly kind: "offline" }
+type ConnectionSpec = MemberConnection | { readonly kind: "offline" }
 
 /** A configuration: its schemas, and where migrate connects. */
 export type ConfigSpec = {
@@ -489,7 +489,7 @@ export const driftMismatches = (ran: CliRun): ReadonlyArray<string> => {
 }
 
 /** What the bin did: its exit code and its output. */
-export interface BinRun {
+interface BinRun {
 	readonly status: number
 	readonly stdout: string
 	readonly stderr: string
@@ -547,7 +547,7 @@ export const binWith = (
 	)
 
 /** A login served from the file generate wrote, as an application serves it: its served login, typed by L, and its layer. */
-export interface ServedFromFile<L> {
+interface ServedFromFile<L> {
 	readonly login: ServedLogin<L>
 	readonly layer: SourcedLayer<L>
 }

@@ -81,7 +81,7 @@ export interface HostRelation {
  * The declared unit a relation's rows sit in (packages/engine/src/schema/own.ts ownUnits): `declared`, the unit `name`
  * whose heading its primary key's first `width` fields hold; `none`, where no unit's heading leads its key.
  */
-export type HostUnit =
+type HostUnit =
 	| { readonly kind: "none" }
 	| { readonly kind: "declared"; readonly name: string; readonly width: number }
 
@@ -314,7 +314,7 @@ export interface DischargeRelation {
 }
 
 /** A side of a containment as its discharge reads it: its relation, its paired fields in pair order, its selection. */
-export interface DischargeSide {
+interface DischargeSide {
 	readonly relation: DischargeRelation
 	readonly fields: ReadonlyArray<string>
 	readonly selection: HostSelection["kind"]
@@ -497,7 +497,7 @@ export interface HostOp {
 }
 
 /** A violating fact, by its key. */
-export interface Violator {
+interface Violator {
 	readonly relation: string
 	readonly values: Readonly<Record<string, HostValue>>
 }
@@ -720,7 +720,7 @@ export const transition = (
  * What a law's witness names a violating fact by: nothing, for a native violation PostgreSQL reports only in prose, or
  * the facts of one relation by one of its keys.
  */
-export type Witnessed =
+type Witnessed =
 	| { readonly kind: "unnamed" }
 	| { readonly kind: "keyed"; readonly relation: string; readonly key: ReadonlyArray<string> }
 

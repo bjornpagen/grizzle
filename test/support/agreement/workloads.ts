@@ -182,7 +182,7 @@ interface WorkloadSpec {
 }
 
 /** What a case reached: its schema's kind, each program's kind under the verdict, and its fault. */
-export type WorkloadNote =
+type WorkloadNote =
 	| `${ProgramKind} ${"admitted" | "refused"}`
 	| "over an extension"
 	| "over a role"
@@ -196,7 +196,7 @@ type Verdict =
 	| { readonly kind: "admitted" }
 	| { readonly kind: "refused"; readonly reason: CompileError["reason"] }
 
-export interface WorkloadCase {
+interface WorkloadCase {
 	readonly spec: WorkloadSpec
 	readonly verdict: Verdict
 	/** The role a Db opened through the served workload of a login owning the workload runs it on, where one does. */

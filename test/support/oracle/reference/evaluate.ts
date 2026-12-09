@@ -98,7 +98,7 @@ import { onlyPairsOf } from "#test/support/reference-props/join-condition.ts"
 const xmlSpaceRuns = regex("[\\t\\n\\r ]+", "u")
 
 /** One image candidate of a `srcset` (srcsetOf): the stretches of the text before its url, of its url, and after it. */
-export interface SrcsetCandidate {
+interface SrcsetCandidate {
 	readonly lead: string
 	readonly url: string
 	readonly descriptor: string

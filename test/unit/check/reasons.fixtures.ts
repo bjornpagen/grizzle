@@ -435,13 +435,13 @@ const faultOf = (
 }
 
 /** A query read of a fault-planting case: its description as the builder makes it, and the fault it is broken by. */
-export type FaultRead = Readonly<{ desc: LocatedQuery; fault: Corrupted<Live, Planted, FaultRule> }>
+type FaultRead = Readonly<{ desc: LocatedQuery; fault: Corrupted<Live, Planted, FaultRule> }>
 
 /**
  * A case of the fault-planting property: its program's schema as the builder makes it, and its query reads, in order,
  * each drawn after the program on the case's tape.
  */
-export type FaultCase = Readonly<{ built: BuiltSchema; reads: ReadonlyArray<FaultRead> }>
+type FaultCase = Readonly<{ built: BuiltSchema; reads: ReadonlyArray<FaultRead> }>
 
 /**
  * The case of each sketch `sketches` draws: each query read built, the builder admitting it, then its fault drawn

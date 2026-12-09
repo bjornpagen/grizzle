@@ -418,7 +418,7 @@ export const situations = [
  * `moved` of owner 1's members put into owner 2's group, which the family's statement draws past its stored members:
  * owner 2's count is `full + moved`, past the carrier's 32,767 where it is greater.
  */
-export interface Move {
+interface Move {
 	readonly full: number
 	readonly moved: 1 | 2
 }

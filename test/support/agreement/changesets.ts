@@ -556,7 +556,7 @@ const changeSetServed: Arr.NonEmptyReadonlyArray<ServedNote> = [
 ]
 
 /** What a case reached: its constructs and fault, the engine's verdict, and the Refusal its directive names. */
-export type ChangeSetNote =
+type ChangeSetNote =
 	| ChangeSetFeature
 	| "admitted"
 	| "refused"
@@ -2840,7 +2840,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 }
 
 /** One drawn case: its source lines, the engine's verdict, the names it uses and what it reached. */
-export interface ChangeSetCase {
+interface ChangeSetCase {
 	readonly spec: CaseSpec
 	readonly change: string
 	readonly args: string

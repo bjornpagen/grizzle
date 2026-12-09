@@ -34,10 +34,10 @@ export type Shape = "mark naming no mark" | "previous number's mark"
 
 /** Where a closure starts: the head's variables (lane DELTAUP2's dispatch), or a root's, a match of the rule read at the
  * unit with every variable it binds (unitRooted). */
-export type Start = { readonly kind: "head" } | { readonly kind: "root"; readonly match: 0 | 1 }
+type Start = { readonly kind: "head" } | { readonly kind: "root"; readonly match: 0 | 1 }
 
 /** A case: a shape and a start of its rule's closure. */
-export interface ClosureCase {
+interface ClosureCase {
 	readonly shape: Shape
 	readonly start: Start
 }
@@ -100,7 +100,7 @@ export const closureSchemaOf = (shape: Shape) =>
  * A rule's closure, each match by its place among the rule's matches: each it reaches, in order, with how; and those it
  * leaves.
  */
-export interface Closed {
+interface Closed {
 	readonly steps: ReadonlyArray<string>
 	readonly unreached: ReadonlyArray<number | "no match">
 }

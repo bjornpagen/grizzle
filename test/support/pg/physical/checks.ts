@@ -3,7 +3,7 @@ import type { ConstraintName } from "#compiler/core/ids.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 
 /** What the server answered a probe: admitted, or refused with a SQLSTATE and the constraint it named. */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "admitted" }
 	| {
 			readonly kind: "refused"

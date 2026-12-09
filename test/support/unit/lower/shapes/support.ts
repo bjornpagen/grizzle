@@ -108,7 +108,7 @@ const placed = (dag: RelDag, discharge: Discharge): PhysicalAnalysis => {
 	throw new Error("placement did not converge")
 }
 
-export interface Shaped {
+interface Shaped {
 	readonly facts: ShapeFacts
 	readonly certificates: Array<Certificate>
 	readonly analysis: PhysicalAnalysis

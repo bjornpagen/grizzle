@@ -52,7 +52,7 @@ const artifactsOf = (shape: Shape): SchemaArtifacts =>
 		`the containment into the union of ${shape.union} compiles, with its installation`
 	)
 
-export interface Case {
+interface Case {
 	readonly shape: Shape
 	readonly facts: Facts
 }

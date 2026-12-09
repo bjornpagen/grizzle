@@ -4,16 +4,16 @@ import { Array as Arr, Option } from "effect"
  * Where two distinct facts of a relation meet (schedule.ts Meeting): at its primary key, where a field it carries lies
  * outside the key; else, a pure set's, at a unique object besides the key; else nowhere.
  */
-export type Meeting = "key" | "unique" | "nowhere"
+type Meeting = "key" | "unique" | "nowhere"
 
 /** A relation as a stratum's order reads it: where its facts meet. */
-export interface OrderRelation {
+interface OrderRelation {
 	readonly name: string
 	readonly meeting: Meeting
 }
 
 /** An immediate reference, checked at every statement: facts of `from` name facts of `to`. */
-export interface OrderReference {
+interface OrderReference {
 	readonly from: string
 	readonly to: string
 }

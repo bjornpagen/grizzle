@@ -50,11 +50,11 @@ import { plainPlan } from "#test/support/migrate/review.ts"
 
 /** The shapes a copy rides: a counted family's owner axis, an ordered family's, or a tree's, each member's parent. */
 const shapes = ["counted", "ordered", "tree"] as const
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** Where a version's relations stand: in the root schema, or in a level over a root of its own. */
 const placements = ["at the root", "at a level"] as const
-export type Placement = (typeof placements)[number]
+type Placement = (typeof placements)[number]
 
 /** The target fields every target row holds, which the caller writes. */
 const targets = ["t0", "t1", "t2"] as const
@@ -64,7 +64,7 @@ const targets = ["t0", "t1", "t2"] as const
  * field of the owner, or on a tree a copy of the parent's another copy names before it, carried by the riding
  * containment `carrier`.
  */
-export interface Copy {
+interface Copy {
 	readonly name: string
 	readonly target: string
 	readonly carrier: 0 | 1
@@ -77,7 +77,7 @@ export interface Copy {
  * and whether a containment from a selection of the members, `x > 0`, which rides no axis, keeps law columns of its own
  * over the member; and where its relations stand (Placement).
  */
-export interface Version {
+interface Version {
 	readonly shape: Shape
 	readonly placement: Placement
 	readonly copies: ReadonlyArray<Copy>
@@ -94,14 +94,14 @@ export interface Version {
  * - `retarget`: a copy's pair moved to another target field, so it holds other values, and so does every copy that
  *   reads it, transitively.
  */
-export type Change =
+type Change =
 	| { readonly kind: "remove copy"; readonly copy: string }
 	| { readonly kind: "add copy"; readonly copy: Copy }
 	| { readonly kind: "add generated" | "remove generated" }
 	| { readonly kind: "retarget"; readonly copy: string; readonly target: string }
 
 /** A case: a version and the one change the next version makes of it. */
-export interface CopyCase {
+interface CopyCase {
 	readonly before: Version
 	readonly change: Change
 }

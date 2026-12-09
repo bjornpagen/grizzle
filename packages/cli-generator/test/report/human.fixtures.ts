@@ -192,7 +192,7 @@ type Operation = Readonly<{ method: string; path: string; operationId: Option.Op
 type Beside = Pick<DiagnosticInput, "column" | "hint" | "line" | "related" | "wire">
 
 /** A diagnostic as drawn for its human line: every part the line shows, and the parts it leaves out, if it has them. */
-export type LineSketch = Readonly<{
+type LineSketch = Readonly<{
 	severity: Severity
 	scope: Scope
 	code: string

@@ -101,12 +101,12 @@ const counted = [Session, Attempt, Snapshot, Feedback] as const
  * (analysis/theory/navigate.ts navigatedRule `inputs`): navigated from no value, it led with every learner's snapshots
  * of the first variable and read the sessions last (CARRYKEY's finding 5).
  */
-export type Form = "inputs" | "share" | "fold" | "array" | "pair"
+type Form = "inputs" | "share" | "fold" | "array" | "pair"
 
 const forms = ["inputs", "share", "fold", "array", "pair"] as const satisfies ReadonlyArray<Form>
 
 /** A case: the form of the call's rows, and the pg_class state every table stands in (test/support/advice.ts PgClassState). */
-export interface HeldCase {
+interface HeldCase {
 	readonly form: Form
 	readonly state: PgClassState
 }

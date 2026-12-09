@@ -59,7 +59,7 @@ export const walkOf = (roots: ReadonlyArray<Cell>): ReadonlyArray<Cell> => {
 }
 
 /** One edit the order property makes, at the reached cells its indices pick, by kind, and whether a state follows it. */
-export interface OrderEdit {
+interface OrderEdit {
 	readonly at: number
 	readonly other: number
 	readonly kind:
@@ -294,7 +294,7 @@ export const sharedDags: Gen<LogicalQuery> = (s) => {
 }
 
 /** Which wake a gadget (wakeGadget) needs to fire as a scan of every cell does. */
-export type Wake =
+type Wake =
 	| "a filter beneath a join that empties"
 	| "a sibling that empties"
 	| "a projection that draws before a firing"
@@ -529,7 +529,7 @@ export const toyRules = {
 } as const satisfies Readonly<Record<string, Rule>>
 
 /** A toy rule by its name (toyRules). */
-export type ToyRule = keyof typeof toyRules
+type ToyRule = keyof typeof toyRules
 
 /** The toy rules' names, the roster a pass draws its rules from. */
 export const toyRuleNames: ReadonlyArray<ToyRule> = Object.freeze([

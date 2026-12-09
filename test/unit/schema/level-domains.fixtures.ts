@@ -16,7 +16,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 
 /** Where a program's relations declare a field of a domain and of a variant. */
-export type DomainPlace =
+type DomainPlace =
 	| "a root relation's field"
 	| "a base's relation's field, under an extension"
 	| "an extension's relation's field"

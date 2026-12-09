@@ -35,7 +35,7 @@ export type Child =
 	| { readonly kind: "ordinal"; readonly name: string; readonly source: RelationName }
 
 /** What a match reads: a stored relation of the universe, the closed relation or the relation parameter. */
-export type SourceName = RelationName | typeof closedName | typeof relationParam
+type SourceName = RelationName | typeof closedName | typeof relationParam
 
 /** What a plan starts from: a source, or the recursive closure of R imported as a query. */
 type ScanName = SourceName | "reach" | typeof selectedS
@@ -85,7 +85,7 @@ export type PlanStep =
 	  }
 
 /** A parent column an attached child's field is bound to. */
-export interface Link {
+interface Link {
 	readonly column: number
 	readonly field: FieldName
 }

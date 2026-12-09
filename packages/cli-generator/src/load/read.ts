@@ -41,7 +41,7 @@ export interface Position {
  * Where a refusal points: the pointer of the value refused, and its place in the input when the
  * parser knows one.
  */
-export interface RefusalSite {
+interface RefusalSite {
 	readonly pointer: string
 	readonly position: Option.Option<Position>
 }

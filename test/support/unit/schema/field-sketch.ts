@@ -51,7 +51,7 @@ const plainField = (member: PlainMember): FieldBase => plainDescriptors[member]
  * A refined text's pattern: the wildcard, or one character class of `width` letters from the `first`-th letter, between
  * `min` and `min + more` characters long.
  */
-export type PatternSketch =
+type PatternSketch =
 	| { readonly kind: "wildcard" }
 	| {
 			readonly kind: "class"
@@ -62,7 +62,7 @@ export type PatternSketch =
 	  }
 
 /** A domain's base: any field type but a domain, a set and a range, which no domain is over. */
-export type BaseSketch =
+type BaseSketch =
 	| { readonly kind: "pg"; readonly member: PlainMember }
 	| { readonly kind: "numeric"; readonly precision: number; readonly scale: number }
 	| { readonly kind: "uuid" }

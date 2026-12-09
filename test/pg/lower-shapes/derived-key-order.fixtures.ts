@@ -107,7 +107,7 @@ export const keyOrderTemplate = fullWorldTemplate({
  * the read is run again; and the pg_class state its tables stand in as each load ends (test/support/advice.ts
  * PgClassState).
  */
-export interface KeyOrderCase {
+interface KeyOrderCase {
 	readonly packages: number
 	readonly paths: number
 	readonly scopes: number

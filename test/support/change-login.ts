@@ -73,7 +73,7 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 }
 
 /** A change member of a login compiled (compiledMembers): its role's and its member's name, its entry and its facts. */
-export interface CompiledMember {
+interface CompiledMember {
 	readonly role: string
 	readonly member: string
 	readonly entry: ChangeEntry

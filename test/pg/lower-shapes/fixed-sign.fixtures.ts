@@ -59,12 +59,12 @@ export const fixedSignTemplate = fullWorldTemplate({
 })
 
 /** A double precision a case stores, as PostgreSQL prints it: -0, 0 or 1. */
-export type Stored = "-0" | "0" | "1"
+type Stored = "-0" | "0" | "1"
 
 const storedValues: Arr.NonEmptyReadonlyArray<Stored> = ["-0", "0", "1"]
 
 /** A case: probe 1 at `probe`, and readings 1 and 2 at `readings`. */
-export interface SignCase {
+interface SignCase {
 	readonly probe: Stored
 	readonly readings: readonly [Stored, Stored]
 }

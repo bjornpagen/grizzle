@@ -39,7 +39,7 @@ type File = Readonly<{ path: string; content: string }>
  * One case: a manifest whole, its files in the order the writer is handed them, or a manifest whose first entry holds
  * a flaw, that file and the others beside it.
  */
-export type ManifestCase =
+type ManifestCase =
 	| Readonly<{ kind: "whole"; flaw: WholeFlaw; files: ReadonlyArray<File> }>
 	| Readonly<{ kind: "entry"; flaw: EntryFlaw; first: File; others: ReadonlyArray<File> }>
 

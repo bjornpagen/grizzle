@@ -94,11 +94,11 @@ export const squadSeats = seats(true)
 export const looseSeats = seats(false)
 
 /** W's member: `seat`, `enrol`, `found` or `team`, the Team alone. */
-export type WMember = "seat" | "enrol" | "found" | "team"
+type WMember = "seat" | "enrol" | "found" | "team"
 
 /** One case of the box: W's member, A's `seat` at W's team or another, the seats W's team holds before (none, and no
  * Team row there, where W inserts it), and where Team sits. */
-export interface Race {
+interface Race {
 	readonly w: WMember
 	readonly sameTeam: boolean
 	readonly before: 0 | 1 | 2
@@ -160,7 +160,7 @@ export const serialWThenA = (
 }
 
 /** A case of an insert at a team no row holds: the member that inserts, and where Team sits. */
-export interface Absent {
+interface Absent {
 	readonly member: "seat" | "enrol"
 	readonly squad: boolean
 }

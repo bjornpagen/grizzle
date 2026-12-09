@@ -55,7 +55,7 @@ const Content = schema("PrefixRange", [Served, Node, Attribute], [])
  * its served items' nodes, the node relation at its key set over the served documents, and each node's attributes per
  * node key.
  */
-export type Form = "in one region" | "attached to each node"
+type Form = "in one region" | "attached to each node"
 
 const forms = ["in one region", "attached to each node"] as const satisfies ReadonlyArray<Form>
 
@@ -116,7 +116,7 @@ export const prefixRangeTemplate = fullWorldTemplate({
  * `others` documents no sitting of the case serves; then `more` nodes stored in each document before the read is
  * run again; and the pg_class state its tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface PrefixCase {
+interface PrefixCase {
 	readonly form: Form
 	readonly documents: number
 	readonly nodes: number

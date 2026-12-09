@@ -116,7 +116,7 @@ type RowSource = Exclude<CopySource, { readonly kind: "caller" | "generated" }>
  * a field of its own row grizzle draws or accumulates (`row`), which PostgreSQL generates from the row as the write
  * leaves it.
  */
-export type GenerationSpec =
+type GenerationSpec =
 	| { readonly kind: "none" }
 	| { readonly kind: "v" }
 	| { readonly kind: "row"; readonly source: RowSource }
@@ -160,7 +160,7 @@ type StepSpec =
  *
  * A specification that names none is laid out over the world.
  */
-export type UnitLayout = "world" | "owners"
+type UnitLayout = "world" | "owners"
 
 export interface FillSpec {
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSpec>
@@ -1759,7 +1759,7 @@ const factsAmong = (
 }
 
 /** What a fact states of a row beside its world, its id and its `v`: fields of its own, and each counted group's. */
-export interface FactParts {
+interface FactParts {
 	/** The row's fields its specification adds to fill.ts's, a caller states as it states `v`. */
 	readonly fields: (row: InstanceRow) => Readonly<Record<string, unknown>>
 	/** The group fields of a counted membership, led by the world, the values of its owner's key. */
@@ -1914,7 +1914,7 @@ export interface StaleSpec {
  * (analysis/theory/refill.ts Carried): the column the change makes, the write it starts from, the families whose owner
  * axes carry it before, in order, and the family whose owner axis carries it into its member's copy.
  */
-export interface CascadeSpec {
+interface CascadeSpec {
 	readonly changed: ChangedColumn
 	readonly origin: SpecWrite
 	readonly hops: ReadonlyArray<number>
@@ -2740,7 +2740,7 @@ export interface FollowUp {
 }
 
 /** A stored member a follow-up deletes or moves, by its row's id, of the ordered family `family`. */
-export interface FollowUpMove {
+interface FollowUpMove {
 	readonly id: number
 	readonly family: number
 }

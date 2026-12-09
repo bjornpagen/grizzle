@@ -68,10 +68,7 @@ export const INVALID_FORMAT = "zq-format"
 export const MISSING_CERTIFICATE = "zq-missing.pem"
 
 /** An error a run raises, by where it is raised. */
-export type Fault =
-	| "a body that is not JSON"
-	| "a missing required flag"
-	| "an unreadable certificate"
+type Fault = "a body that is not JSON" | "a missing required flag" | "an unreadable certificate"
 
 /** What sets a run's error format: the flag's choice, the variable's value, or neither. */
 type Setting = Readonly<{

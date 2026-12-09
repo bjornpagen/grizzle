@@ -65,7 +65,7 @@ const bookedGen: Gen<Booked> = (source) => {
 }
 
 /** Additions under one range key: the key they meet, and the bookings, one to four. */
-export interface Additions {
+interface Additions {
 	readonly keyed: RangeKeyed
 	readonly bookings: ReadonlyArray<Booked>
 }
@@ -83,7 +83,7 @@ export const clash = (a: Booked, b: Booked): boolean =>
 	a.room === b.room && a.start < b.end && b.start < a.end
 
 /** Which range key the additions meet: Booking's candidate key, or Stay's primary key. */
-export type RangeKeyed = "candidate" | "primary"
+type RangeKeyed = "candidate" | "primary"
 
 export type UniqueFeature =
 	| "a range candidate key"

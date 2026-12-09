@@ -72,13 +72,13 @@ export const rowsOf =
 export const smallEverywhere = (): Gen<SpelledValue> => smallInt
 
 /** What a shape builds: its root, and the parameters it reads. */
-export interface Built {
+interface Built {
 	readonly root: RelNode
 	readonly params?: Readonly<Record<string, GenParam>>
 }
 
 /** A shape: its schema's relations, rosters and containments, its facts where drawn otherwise, and its query. */
-export interface Shape {
+interface Shape {
 	readonly relations: ReadonlyArray<GenRelation>
 	readonly closed?: ReadonlyArray<GenClosed>
 	readonly containments?: ReadonlyArray<GenContainment>

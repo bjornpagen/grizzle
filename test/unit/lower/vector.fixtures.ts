@@ -168,7 +168,7 @@ export const searchUnderAttach = (q: LogicalQuery): LogicalQuery => {
 }
 
 /** Who delivers the parents: the documents, a parent of no search, or the candidates, a search itself. */
-export type Parent = "documents" | "candidates"
+type Parent = "documents" | "candidates"
 
 /**
  * The child each parent row has: its document's account and title, the same with the account's current revisions
@@ -176,7 +176,7 @@ export type Parent = "documents" | "candidates"
  * own embeddings, whose source binds the parent's document or compares it, wrapped in a search by hand, since the
  * checker never builds a search over a correlated source.
  */
-export type Child =
+type Child =
 	| "titled"
 	| "titled, with an attachment of its own"
 	| "its own candidate"

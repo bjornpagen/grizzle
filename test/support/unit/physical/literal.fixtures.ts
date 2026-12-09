@@ -52,7 +52,7 @@ const handlesOf = (size: number): NonEmptyReadonlyArray<string> => [
 ]
 
 /** An array's literal as the oracle reads it: its elements, or the fault a reader refuses it for. */
-export type OracleRead =
+type OracleRead =
 	| { readonly kind: "elements"; readonly elements: ReadonlyArray<bigint> }
 	| { readonly kind: "fault"; readonly fault: LiteralFault }
 

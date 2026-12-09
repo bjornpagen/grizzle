@@ -376,7 +376,7 @@ interface Stated {
  * How a case was read a second time, against itself: its facts stored otherwise (gen/restorage.ts), whether that moved
  * some relation's order and a value's spelling, and the plan the second reading ran under (perturb.ts complementOf).
  */
-export interface SecondReading {
+interface SecondReading {
 	readonly reordered: boolean
 	readonly respelled: boolean
 	readonly plan: Perturbation
@@ -408,7 +408,7 @@ export class OracleOutcome extends Data.Class<{
  * A case's installation as its reading runs it: the plan its lowerings and facts are planned against, under a schema
  * name of the case's own (OracleSeat schema), and the statements installing it.
  */
-export interface CaseInstallation {
+interface CaseInstallation {
 	readonly plan: RealInstallPlan
 	readonly statements: ReadonlyArray<string>
 }
@@ -662,9 +662,7 @@ const partTexts = (part: DeliveredPart, run: ReadonlyArray<RawRow>): ReadonlyArr
  * What a side's capture admits of its answer: every row; or at most `rows` delivered rows, the reference's, past which
  * the side disagrees with it, so a capture reads no further (sentRows).
  */
-export type Admission =
-	| { readonly kind: "every" }
-	| { readonly kind: "atMost"; readonly rows: number }
+type Admission = { readonly kind: "every" } | { readonly kind: "atMost"; readonly rows: number }
 
 /** The admission of a capture that reads every row of its answer. */
 export const everyDelivered: Admission = Object.freeze({ kind: "every" })
@@ -1297,7 +1295,7 @@ const perturbations = (perturb: Perturb): Gen<Perturbation> => {
  * against, its kept tokens and kills, how a case's value prints (showConditioned prints its conditions after it), and
  * the check of one case, which reads the value `T` its seat binds to the case.
  */
-export interface OracleSpec<S, F extends string, T, R, E> {
+interface OracleSpec<S, F extends string, T, R, E> {
 	readonly situations: ReadonlyArray<Reached<F>>
 	readonly perturb: Perturb
 	readonly oracle: Oracle
@@ -1320,7 +1318,7 @@ type OracleSpace<S, F extends string> = Space<S> | Aimed<S, F> | Steered<S, F>
  * search, and the call is typed where the property's features are its own closed union, the one place the runner's
  * FiniteVocabulary can be judged (a helper's F is a type parameter, which it cannot resolve).
  */
-export type Explore<S, F extends string, N extends Needs, E> = (
+type Explore<S, F extends string, N extends Needs, E> = (
 	space: Space<S> | Steered<S, F>,
 	spec: ExploreStated<S, F, N, E | NeedFailed> & RequiredSituations<F>
 ) => Property
@@ -1450,7 +1448,7 @@ export type KillVerdict = ComparisonFailed | InvarianceFailed
  * first witness to fail failed with a verdict `V`, its report and that very case with its verdict; or the search failed
  * otherwise (a witness's defect, a hang, an unreached situation), with its report.
  */
-export type KillFound<S, V> =
+type KillFound<S, V> =
 	| { readonly kind: "survived" }
 	| {
 			readonly kind: "killed"
@@ -1461,7 +1459,7 @@ export type KillFound<S, V> =
 	| { readonly kind: "failed"; readonly report: string }
 
 /** What a kill population's search states: its required situations, its witnesses' budget, its oracle, and how a case prints. */
-export interface KillSpec<S, F extends string> {
+interface KillSpec<S, F extends string> {
 	readonly situations: ReadonlyArray<Reached<F>>
 	/** Its witnesses' cases: a floor of a quarter of `runs`, and up to `steered` steered cases while a situation is unreached. */
 	readonly budget: Budget

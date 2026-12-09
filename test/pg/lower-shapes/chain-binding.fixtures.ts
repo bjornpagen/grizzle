@@ -147,7 +147,7 @@ export const chainBindingTemplate = fullWorldTemplate({
  * before the read is run again; and the pg_class state its tables stand in as each load ends (test/support/advice.ts
  * PgClassState).
  */
-export interface ChainCase {
+interface ChainCase {
 	readonly members: number
 	readonly sections: number
 	readonly shownEvery: number

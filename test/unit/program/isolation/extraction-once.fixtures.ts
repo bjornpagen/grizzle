@@ -33,7 +33,7 @@ const publishedNames = ["post", "publish"] as const
 type Published = (typeof publishedNames)[number]
 
 /** A case: the publisher's members, one or both, and whether the writer runs its gate. */
-export interface Drawn {
+interface Drawn {
 	readonly published: NonEmptyReadonlyArray<Published>
 	readonly gate: boolean
 }

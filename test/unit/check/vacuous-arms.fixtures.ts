@@ -11,10 +11,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 
 /** A term a binding takes: one of two variables, x and y, or the literal 1 or 2. */
-export type Term = "x" | "y" | 1 | 2
+type Term = "x" | "y" | 1 | 2
 
 /** R's and S's fields, each bound by the match and each a field a negation may bind. */
-export type Field = "a" | "b"
+type Field = "a" | "b"
 
 /**
  * A case: a rule matching R at `matched`, its every field bound, beside a negation of R or of S, of one shape, at
@@ -56,7 +56,7 @@ export const vacuous = (arm: Arm): boolean =>
 	})
 
 /** What a case's compile gives: admitted, refused as a vacuous arm, or refused otherwise (a fault of the box). */
-export type Outcome = "admitted" | "vacuous" | "refused otherwise"
+type Outcome = "admitted" | "vacuous" | "refused otherwise"
 
 const R = relation("R", { a: int4, b: int4 }, ["a", "b"])
 const S = relation("S", { a: int4, b: int4 }, ["a", "b"])

@@ -142,7 +142,7 @@ interface LineFact {
 	readonly txt: string
 }
 
-export interface GradingCase {
+interface GradingCase {
 	readonly sessions: ReadonlyArray<{ readonly session: number; readonly shift: number }>
 	readonly lines: ReadonlyArray<LineFact>
 	/** The sessions an earlier attempt closed. */

@@ -16,7 +16,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 
 /** A reference's components as the oracle reads them: one undefined where the reference states none. */
-export interface Parts {
+interface Parts {
 	readonly scheme: string | undefined
 	readonly authority: string | undefined
 	readonly path: string

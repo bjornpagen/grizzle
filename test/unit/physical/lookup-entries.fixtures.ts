@@ -57,7 +57,7 @@ type Use = (typeof uses)[number]
  * bounded by its pattern or a domain, or of no byte bound), its use, and whether R declares a candidate key over the
  * same fields, refused where it could outgrow BTMaxItemSize.
  */
-export interface LookupSketch {
+interface LookupSketch {
 	readonly fields: Arr.NonEmptyReadonlyArray<KeyFieldSketch>
 	readonly use: Use
 	/** How many of its keys, from the first, it binds by equality (AccessPath `fixed`), as its use allows. */

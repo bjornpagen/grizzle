@@ -38,7 +38,7 @@ import { conservativePageRuntime } from "#test/support/conservative.ts"
  * The page runtime of a template compiled with read "page", with the installation's codes its artifacts were compiled
  * under, which the request's parameter codecs read, as a Db's role's artifacts give them (adapter/page/page.ts).
  */
-export type BenchPages = PageRuntime & {
+type BenchPages = PageRuntime & {
 	readonly codes: Codebook
 	/** The compiled page artifact the runtime was served from, whose statements a variant rewrites. */
 	readonly compiled: PageArtifact

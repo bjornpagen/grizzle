@@ -142,7 +142,7 @@ export const negationFeatures = (sketch: NegationSketch): ReadonlyArray<Negation
  * What a string schema negating the sketch's operand comes to: whether normalize reports its `not` as asserted on the
  * client (no not-asserted notice), and whether the domain module reads the schema as admitting nothing.
  */
-export interface NegationReading {
+interface NegationReading {
 	readonly asserted: boolean
 	readonly admitsNothing: boolean
 }

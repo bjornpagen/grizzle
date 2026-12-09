@@ -17,7 +17,7 @@ import { planGen } from "#test/support/unit/sql/advice.fixtures.ts"
  * test/support/unit/sql/advice.fixtures.ts planGen), and the advice its caller's transaction is in force under, another plan's
  * or none.
  */
-export interface RoutineCase {
+interface RoutineCase {
 	readonly own: Advice
 	readonly caller: string
 }
@@ -99,7 +99,7 @@ export const runRoutine = (connection: PgConnection, x: RoutineCase) =>
 	})
 
 /** A declared function's case: the advice its caller's transaction is in force under, a drawn plan's or none. */
-export interface DeclaredCase {
+interface DeclaredCase {
 	readonly caller: string
 }
 

@@ -25,11 +25,10 @@ import {
  * observation's connections, its request line's method and target as sent, its header lines, and its body's bytes once
  * any chunked framing is removed.
  */
-export type RecordedRequest<O extends string> = WireRequest &
-	Readonly<{ origin: O; connection: number }>
+type RecordedRequest<O extends string> = WireRequest & Readonly<{ origin: O; connection: number }>
 
 /** A chunk of a chunked body: written once its delay after the previous write has passed. A chunk of no bytes writes nothing. */
-export type PacedChunk = Readonly<{ delay: Duration.Duration; bytes: Uint8Array }>
+type PacedChunk = Readonly<{ delay: Duration.Duration; bytes: Uint8Array }>
 
 /**
  * A response body and how it travels. `complete` is every byte under its Content-Length. `stalled` promises every
@@ -37,7 +36,7 @@ export type PacedChunk = Readonly<{ delay: Duration.Duration; bytes: Uint8Array 
  * after its delay under `Transfer-Encoding: chunked`, then either the last chunk (`terminated`) or nothing more while
  * the connection stays open (`held`).
  */
-export type ResponseBody =
+type ResponseBody =
 	| Readonly<{ kind: "complete"; bytes: Uint8Array }>
 	| Readonly<{ kind: "stalled"; bytes: Uint8Array; sent: number }>
 	| Readonly<{ kind: "chunked"; chunks: ReadonlyArray<PacedChunk>; last: "terminated" | "held" }>

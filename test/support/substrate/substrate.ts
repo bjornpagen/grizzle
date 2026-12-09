@@ -97,7 +97,7 @@ import {
 
 import { admittedConnections, superuserClient } from "#test/support/substrate/shared.ts"
 
-export interface SchemaOptions {
+interface SchemaOptions {
 	/** Run CREATE SCHEMA as the owner. Off when the code under test creates the schema itself (a migration). */
 	readonly create: boolean
 	readonly label: string
@@ -131,7 +131,7 @@ type SessionLogin =
  * set, which every read of a claim refuses (22P02, DETAIL c-), as a writer that forgot them meets; or a claims document,
  * `{}` for one of no fact, set for the session.
  */
-export type SessionClaims =
+type SessionClaims =
 	| { readonly kind: "none" }
 	| { readonly kind: "document"; readonly text: string }
 
@@ -139,7 +139,7 @@ export type SessionClaims =
 export const claimsOfNoFact: SessionClaims = { kind: "document", text: "{}" }
 
 /** A world role a session takes on: its name, and the claims it holds as it begins (SessionClaims). */
-export interface TakenRole {
+interface TakenRole {
 	readonly name: string
 	readonly claims: SessionClaims
 }
@@ -148,7 +148,7 @@ export interface TakenRole {
 const claimsStatement = (text: string): string =>
 	`SELECT pg_catalog.set_config('grizzle.claims', ${quoteString(text)}, false)`
 
-export interface ConnectOptions {
+interface ConnectOptions {
 	readonly as: SessionLogin
 	/**
 	 * The world role the session takes on (SET ROLE) before its first statement, with the claims it holds; none for
@@ -184,7 +184,7 @@ export const worldSession = (world: SubstrateWorld, claims: SessionClaims): Conn
 })
 
 /** A psql writer's login, name and address. Every psql writer verifies the cluster's CA certificate. */
-export interface PsqlConnectOptions {
+interface PsqlConnectOptions {
 	readonly as: Credentials
 	/** The world role the writer takes on (SET ROLE) before its first statement, with its claims; none for the login's. */
 	readonly role: Option.Option<TakenRole>
@@ -221,7 +221,7 @@ export const worldPsql = (world: SubstrateWorld, claims: SessionClaims): PsqlCon
  * An object a schema name the run holds names, in the cluster or the substrate's database (SubstrateShape.heldBy), by
  * what its drop is: a schema dropped with everything in it, a replication slot, a publication, or a role released.
  */
-export interface HeldObject {
+interface HeldObject {
 	readonly kind: "schema" | "slot" | "publication" | "role"
 	readonly name: string
 }

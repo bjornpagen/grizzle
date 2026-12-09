@@ -172,7 +172,7 @@ const psqlActor = (name: string, writer: PsqlWriter): DirectActor =>
  * One direct actor to open: a raw session or a psql writer, logged in as `as`: a role's credentials (the owner), or a
  * world, whose login it logs in as and whose role it takes on before its first statement.
  */
-export interface ActorSpec {
+interface ActorSpec {
 	readonly kind: "raw" | "psql"
 	readonly as: Credentials | SubstrateWorld
 }

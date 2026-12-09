@@ -85,7 +85,7 @@ const shapes = [
 	"owners put and items deleted"
 ] as const
 
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** The keys a case's write names, the carrier's rows: one, and 4096, the larger of main's two sizes. */
 const sizes = [1, 4096] as const
@@ -101,7 +101,7 @@ type Size = (typeof sizes)[number]
 export const onceKeys = 256
 
 /** A case: a shape, and the keys its write names, of those its property names. */
-export interface Sketch<Keys extends Size | typeof onceKeys = Size | typeof onceKeys> {
+interface Sketch<Keys extends Size | typeof onceKeys = Size | typeof onceKeys> {
 	readonly shape: Shape
 	readonly keys: Keys
 }

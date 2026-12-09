@@ -43,11 +43,11 @@ const ruleIds = [
 	"R42"
 ] as const
 
-export type RuleId = (typeof ruleIds)[number]
+type RuleId = (typeof ruleIds)[number]
 
 const extraGateIds = ["queue", "law-cost", "families"] as const
 
-export type ExtraGateId = (typeof extraGateIds)[number]
+type ExtraGateId = (typeof extraGateIds)[number]
 
 export type GateId = RuleId | ExtraGateId
 
@@ -65,11 +65,9 @@ export const ownerDirectories: Readonly<Record<GateOwner, ReadonlyArray<string>>
  * A gate's text: the performance bound's general one, or a paragraph of its own saying what its bench file must
  * measure and show.
  */
-export type GateText =
-	| { readonly kind: "bound" }
-	| { readonly kind: "stated"; readonly text: string }
+type GateText = { readonly kind: "bound" } | { readonly kind: "stated"; readonly text: string }
 
-export interface GateEntry {
+interface GateEntry {
 	readonly id: GateId
 	readonly title: string
 	readonly owner: GateOwner

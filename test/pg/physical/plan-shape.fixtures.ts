@@ -77,7 +77,7 @@ interface LookupSketch {
  * where both are immutable members, or none; and the
  * equality lookups its workload asks.
  */
-export interface ShapeSketch {
+interface ShapeSketch {
 	readonly unitWidth: 0 | 1 | 2
 	readonly unitRows: number
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSketch>

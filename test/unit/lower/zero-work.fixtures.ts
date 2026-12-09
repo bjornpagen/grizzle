@@ -43,7 +43,7 @@ import { checking } from "#test/support/policy.ts"
  * own CASE over each value's bits; and a zero's sign byte, `get_byte(float8send(x), 0)`, which a write compares two facts
  * by.
  */
-export type Work = "canonical zero" | "zero sum" | "sign byte"
+type Work = "canonical zero" | "zero sum" | "sign byte"
 
 const works: Arr.NonEmptyReadonlyArray<Work> = ["canonical zero", "zero sum", "sign byte"]
 
@@ -125,7 +125,7 @@ const fieldTypes = [
 	}
 ] as const
 
-export type FieldType = (typeof fieldTypes)[number]
+type FieldType = (typeof fieldTypes)[number]
 
 type Aggregate = FieldType["aggregates"][number]
 
@@ -145,7 +145,7 @@ const mergesAndWrites = [
 	"an insert",
 	"a deletion"
 ] as const
-export type Shape = (typeof mergesAndWrites)[number] | Aggregate
+type Shape = (typeof mergesAndWrites)[number] | Aggregate
 
 /** The work a shape's statements do at a float, which the merge, the aggregate or the write it is asks. */
 export const workAtFloat = (shape: Shape): Work => {
@@ -169,7 +169,7 @@ export const workAtFloat = (shape: Shape): Work => {
 }
 
 /** A case: a field type and a shape the type is defined on. */
-export interface WorkCase {
+interface WorkCase {
 	readonly type: FieldType
 	readonly shape: Shape
 }
@@ -291,12 +291,12 @@ const argumentForms = [
 	{ name: "a cond of a double and 0", zeros: "signed" }
 ] as const satisfies ReadonlyArray<{ readonly name: string; readonly zeros: ArgumentZeros }>
 
-export type ArgumentForm = (typeof argumentForms)[number]
+type ArgumentForm = (typeof argumentForms)[number]
 
 const floatAggregates = ["min", "max", "sum", "mean"] as const
 
 /** A case of a float aggregate: the aggregate and its argument's form. */
-export interface ArgumentCase {
+interface ArgumentCase {
 	readonly aggregate: (typeof floatAggregates)[number]
 	readonly form: ArgumentForm
 }

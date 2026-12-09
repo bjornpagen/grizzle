@@ -5,7 +5,7 @@ import type { PgConnection, SqlError } from "#test/support/pg.ts"
  * One table of a fill: its name, as printed, and each column's SQL over the row's index `g`, by printed column name. No
  * column fills rows of defaults only.
  */
-export interface VolumeTable {
+interface VolumeTable {
 	readonly table: string
 	readonly columns: ReadonlyArray<readonly [column: string, sql: string]>
 }
@@ -15,7 +15,7 @@ export interface VolumeTable {
  * that inserts the same slice of the series into every table, in order, so rows of the tables that belong together by
  * their index commit together. A row whose key another already holds is refused, or skipped where `conflicts` says so.
  */
-export interface VolumeFill {
+interface VolumeFill {
 	readonly tables: Arr.NonEmptyReadonlyArray<VolumeTable>
 	readonly first: number
 	readonly rows: number

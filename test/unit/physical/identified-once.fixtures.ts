@@ -16,7 +16,7 @@ import { core, eq, lit, objectName, qualifiedCall, target, types } from "#compil
 import { printObjectName } from "#compiler/sql/print.ts"
 
 /** An event a sketched trigger fires on. */
-export type Fired = "insert" | "update" | "delete"
+type Fired = "insert" | "update" | "delete"
 
 const firings = ["insert", "update", "delete"] as const satisfies ReadonlyArray<Fired>
 
@@ -67,7 +67,7 @@ interface Attachment {
  * no trigger runs, s.routine, where it has one; and one or two relations, s.r0 and s.r1, each with an attachment of
  * each trigger function.
  */
-export interface Sketch {
+interface Sketch {
 	readonly triggers: NonEmptyReadonlyArray<Block>
 	readonly routine: Block | undefined
 	readonly tables: NonEmptyReadonlyArray<ReadonlyArray<Attachment>>
@@ -303,7 +303,7 @@ export interface Walk {
  * pieces its bodies hold, each made canonical once; how many identities its walks make, a piece's once on each relation
  * it reads a row of and meets, once where it reads none; and the features the sketch reaches.
  */
-export interface Modeled {
+interface Modeled {
 	readonly tables: ReadonlyArray<{ readonly name: string; readonly walks: ReadonlyArray<Walk> }>
 	readonly routine: Walk | undefined
 	readonly pieces: number

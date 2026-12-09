@@ -27,7 +27,7 @@ import type { DirectAction, DirectBegin, StepOutcome } from "#test/support/sched
 import type { TextRows } from "#test/support/substrate/substrate.ts"
 
 /** One statement of a direct transaction, and what it reaches. */
-export interface RaceStatement {
+interface RaceStatement {
 	readonly sql: string
 	readonly footprint: Footprint
 }
@@ -58,7 +58,7 @@ export type RaceTxn<A> =
  * PostgreSQL as a transient failure (a serialization failure or a deadlock), or failed otherwise, with that failure; a
  * grizzle call answered, after the refusals it met.
  */
-export type SessionEnd<A> =
+type SessionEnd<A> =
 	| { readonly kind: "committed"; readonly outcomes: ReadonlyArray<StepOutcome> }
 	| { readonly kind: "rolled back" }
 	| { readonly kind: "aborted"; readonly code: TransientCode }
@@ -86,7 +86,7 @@ export interface Explained<A> {
  * A race judged by its serial reference: its transactions, the reset that writes its initial state before every run
  * (and before every serial run), and the read of the state a run leaves, as text rows that are each distinct.
  */
-export interface SerialRace<A, E> {
+interface SerialRace<A, E> {
 	readonly name: string
 	readonly txns: Arr.NonEmptyReadonlyArray<RaceTxn<A>>
 	readonly reset: Effect.Effect<void, E>

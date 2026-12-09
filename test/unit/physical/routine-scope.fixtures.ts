@@ -6,7 +6,7 @@ import type { CreateFunction } from "#compiler/sql/ast.ts"
 import { type Dimension, dimensions } from "#test/support/unit/laws/scaling.fixtures.ts"
 
 /** A case: one of the scaling dimensions' schemas, at a size of one to three. */
-export interface ScopeCase {
+interface ScopeCase {
 	readonly dimension: Dimension
 	readonly n: number
 }

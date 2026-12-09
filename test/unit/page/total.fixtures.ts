@@ -67,7 +67,7 @@ type CaseDraw =
 	| { readonly kind: "case"; readonly c: QueryCase }
 
 /** An ordered case as drawn: its query case, and the order over its result heading. */
-export interface OrderedSketch {
+interface OrderedSketch {
 	readonly c: CaseDraw
 	readonly rotate: number
 	readonly dirs: ReadonlyArray<boolean>

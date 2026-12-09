@@ -83,7 +83,7 @@ const schemaOf = (
 
 /** A rename of the roster: its name after it, each handle's name after it (an injective map onto the handles and
  * `fresh`), and how Weight holds its weights after it. */
-export interface RosterRenaming {
+interface RosterRenaming {
 	readonly roster: string
 	readonly to: ReadonlyArray<string>
 	readonly weighed: Weighing

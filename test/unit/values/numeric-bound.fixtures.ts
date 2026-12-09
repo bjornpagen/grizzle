@@ -7,7 +7,7 @@ import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/sca
 import { succeeded } from "#test/support/assert.ts"
 
 /** A drawn case: a bound, and a value at or about its edges, or a special. */
-export interface BoundCase {
+interface BoundCase {
 	readonly bound: NumericBound
 	readonly value: Numeric
 }
@@ -123,7 +123,7 @@ export const boundFeatures = (c: BoundCase): ReadonlyArray<BoundFeature> => {
  * A cast's case: the operand field's numeric(p, s), which bounds its values below 10^(p - s) at s fraction digits, and
  * the bound the cast's target states (numeric.within), each about the other.
  */
-export interface CastCase {
+interface CastCase {
 	readonly precision: number
 	readonly scale: number
 	readonly target: NumericBound

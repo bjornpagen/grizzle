@@ -109,7 +109,7 @@ export const reads = [
 	"joined",
 	"reached"
 ] as const satisfies ReadonlyArray<keyof typeof programs>
-export type Read = (typeof reads)[number]
+type Read = (typeof reads)[number]
 
 /** The zeros a float holds. */
 const zeros: Arr.NonEmptyReadonlyArray<number> = [-0, 0]

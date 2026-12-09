@@ -19,7 +19,7 @@ const depths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const
  * evaluation varies with (`evaluationReads`); the chain read as the program's result, or as the one occurrence of a
  * region over it, which reads its source's evaluation reads too (`regionProps`).
  */
-export interface Chain {
+interface Chain {
 	readonly read: "whole" | "by a region"
 	readonly depth: (typeof depths)[number]
 }

@@ -59,7 +59,7 @@ type Column = (typeof columns)[number]
  * which no class holds. Where `to` is a LATERAL derived table the binding moves the clause into it, a lateral read of
  * `from`; else it stays the level's.
  */
-export interface Clause {
+interface Clause {
 	readonly from: number
 	readonly to: number
 	readonly fromColumn: Column
@@ -68,7 +68,7 @@ export interface Clause {
 }
 
 /** A CTE scan's column fixed by its equality with a parameter, which stays the level's. */
-export interface Fixed {
+interface Fixed {
 	readonly at: number
 	readonly column: Column
 }
@@ -79,13 +79,13 @@ export interface Fixed {
  * its query reading an earlier entry's x where it `reads` one, its own x below it: an order, which fixes none of its
  * outputs (sql/bind.ts outputFixes), so the level reads each clause of its columns as written.
  */
-export type TreeEntry =
+type TreeEntry =
 	| { readonly kind: "scan" }
 	| { readonly kind: "lateral" }
 	| { readonly kind: "perValue"; readonly reads: number | undefined }
 
 /** A level: its entries in FROM order; its clauses; its fixed columns. */
-export interface TreeCase {
+interface TreeCase {
 	readonly entries: ReadonlyArray<TreeEntry>
 	readonly clauses: ReadonlyArray<Clause>
 	readonly fixed: ReadonlyArray<Fixed>
@@ -216,7 +216,7 @@ export const treeStatement = (c: TreeCase): Select => {
  * reads beside it; its links, a lateral read either way, a partner, or a class of its equalities holding a member of
  * each; and the classes, each with the entries its members read and whether it holds a fixed value.
  */
-export interface LevelFacts {
+interface LevelFacts {
 	readonly reads: ReadonlyArray<ReadonlySet<number>>
 	readonly pushed: ReadonlyArray<ReadonlySet<number>>
 	readonly partners: ReadonlyArray<ReadonlySet<number>>

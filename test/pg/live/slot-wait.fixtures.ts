@@ -24,7 +24,7 @@ const surfaces = ["in process", "over HTTP"] as const
 export type SlotWaitFeature = `a read ${(typeof surfaces)[number]}`
 
 /** A case: the live world installed, and the surface its read registers on. */
-export interface SlotWaitCase {
+interface SlotWaitCase {
 	readonly world: LiveCase
 	readonly surface: (typeof surfaces)[number]
 }

@@ -68,7 +68,7 @@ type Writer = ReturnType<typeof worldOf>["writer"]
  * alone, each a view over Fruit, or Fruit itself, filtered as Ripe filters it; and which sheet the call writes, Tray,
  * whose statement runs after the stratum's writes of Fruit, or Crate, whose runs before them.
  */
-export interface ViewedCase {
+interface ViewedCase {
 	readonly reader: "the entry" | "the projected entry" | "the relation"
 	readonly sheet: "after the writes" | "before the writes"
 }

@@ -39,7 +39,7 @@ export type LockPlace = (typeof places)[number]
  * transaction, which holds every place a file's transaction does, the ledger standing, or of its replay (`placed`): the
  * case a turn aimed at that place draws.
  */
-export type Case =
+type Case =
 	| {
 			readonly kind: "indexed"
 			readonly at: "the file's start" | "the file's end" | "the replay"
@@ -311,7 +311,7 @@ export const answeringLockTable = (
  * A preflight's case: the server's max_locks_per_transaction `slots`, and its lock table sized at the apply's demand
  * (every other setting 0 but max_connections, the least that holds it at `slots`) or one slot of backends short of it.
  */
-export interface PreflightCase {
+interface PreflightCase {
 	readonly slots: number
 	readonly at: PreflightPlace
 }

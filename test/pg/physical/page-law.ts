@@ -273,7 +273,7 @@ const middleRow = (
 }
 
 /** The values a read is run at, by parameter name, and what they are. */
-export interface RunValues {
+interface RunValues {
 	readonly label: string
 	readonly values: Readonly<Record<string, unknown>>
 }

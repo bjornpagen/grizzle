@@ -23,17 +23,17 @@ const Item = relation("Item", { id: int4, kind: closedId(Kind), n: int4 }, ["id"
 
 /** The surfaces a membership is written at: a row check's own helper, Logic's, and a side's selection's helper. */
 const surfaces = ["row helper", "Logic", "selection"] as const
-export type Surface = (typeof surfaces)[number]
+type Surface = (typeof surfaces)[number]
 
 /** The fields a membership reads: a closed id, read against its roster's handles, and an integer. */
 const fields = ["kind", "n"] as const
-export type MemberField = (typeof fields)[number]
+type MemberField = (typeof fields)[number]
 
 /** The lists of values a membership names: one value, one value written twice, and two values. */
 const lists = ["one", "one twice", "two"] as const
 export type ListForm = (typeof lists)[number]
 
-export interface MembershipCase {
+interface MembershipCase {
 	readonly surface: Surface
 	readonly field: MemberField
 	readonly list: ListForm
@@ -112,7 +112,7 @@ const statementOf = (c: MembershipCase, written: Written) => {
 }
 
 /** What a schema of one membership statement reads as: its fingerprint, its statement, its laws and its install script. */
-export interface Readings {
+interface Readings {
 	readonly fingerprint: string
 	readonly statement: StatementDesc
 	readonly laws: ReturnType<typeof lawsOf>

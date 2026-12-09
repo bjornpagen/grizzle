@@ -890,7 +890,7 @@ interface Step {
 }
 
 /** A roster's declarations under one order (ir/scalar.ts RosterOrder), which each of them states. */
-export interface History {
+interface History {
 	readonly order: RosterOrder
 	readonly steps: ReadonlyArray<Step>
 }

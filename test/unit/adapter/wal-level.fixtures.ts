@@ -21,7 +21,7 @@ const texts = [
 export const walTextGen: Gen<(typeof texts)[number]> = element(texts)
 
 /** What PostgreSQL 19 makes of a live source on a server whose wal_level reads `text`, as its documentation states it. */
-export type Specified = "refused" | "decoded" | "no level"
+type Specified = "refused" | "decoded" | "no level"
 
 /**
  * The specification: logical decoding runs at logical, and at replica once the first logical slot is made, which

@@ -94,7 +94,7 @@ export const foundingBoundTemplate = migratedTemplate({
  * the shape of a publish whose node rows are mostly no declaration; and the packages stored before each measure of the
  * founding of one more, `bases`, ascending.
  */
-export interface FoundingCase {
+interface FoundingCase {
 	readonly declarations: 1 | 3
 	readonly others: 16 | 64
 	readonly bases: readonly [1, 8, 32]

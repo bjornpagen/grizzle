@@ -798,7 +798,7 @@ type OrgPolarity = "matched" | "negated"
  * field of `target`, Doc or Share, beside Org at `org`, matched or negated, under the key law `law` over the target
  * (none for no law), the documents base's own over Doc replaced.
  */
-export interface PolarityCase {
+interface PolarityCase {
 	readonly target: "Doc" | "Share"
 	readonly org: "v_doc" | "v_org" | "Tenant.org"
 	readonly polarity: OrgPolarity

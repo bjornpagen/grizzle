@@ -101,25 +101,25 @@ const loginOf = (cleared: Cleared) => {
 }
 
 /** A table by its schema and name, as a statement's text spells it. */
-export interface Table {
+interface Table {
 	readonly schema: string
 	readonly name: string
 }
 
 /** A head's table an installation creates, and its primary key as an advice names it (`<schema>.<name>`). */
-export interface HeadOf {
+interface HeadOf {
 	readonly table: Table
 	readonly key: string
 }
 
 /** A write's target in a statement's text: its table and its alias. */
-export interface WriteTarget {
+interface WriteTarget {
 	readonly table: Table
 	readonly alias: string
 }
 
 /** What a case's served file sends: its relations' heads, each write's target its statements name, and its advice. */
-export interface Released {
+interface Released {
 	readonly heads: ReadonlyArray<HeadOf>
 	readonly targets: ReadonlyArray<WriteTarget>
 	readonly advice: string

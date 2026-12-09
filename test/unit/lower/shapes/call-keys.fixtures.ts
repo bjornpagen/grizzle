@@ -46,7 +46,7 @@ const items = query(Calls).rule((r) => {
 /** How a read reads the call's field: joined to the session's items by its row, or alone. */
 export type Reading = "at the session's items" | "alone"
 
-export interface Box {
+interface Box {
 	readonly reading: Reading
 	/** How many rules read the call's field, each its own read. */
 	readonly readers: 1 | 2

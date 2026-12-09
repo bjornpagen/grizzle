@@ -273,7 +273,7 @@ export const answerOf = (outcome: CallAnswer<WriteOutcome<unknown>>): Answer => 
 }
 
 /** A ChangeSet applied with its parameters, and what it applies to a state. */
-export interface Program {
+interface Program {
 	readonly apply: (db: RacesDb) => Effect.Effect<Answer, CallError>
 	readonly ops: (s: State) => ReadonlyArray<PlatformOp>
 }
@@ -358,7 +358,7 @@ export const statementsOf = (ops: ReadonlyArray<PlatformOp>): ReadonlyArray<Dire
 type WriterSpec =
 	| { readonly kind: "grizzle" }
 	| { readonly kind: "direct"; readonly checked: Checked }
-export type Checked = "at COMMIT" | "before COMMIT"
+type Checked = "at COMMIT" | "before COMMIT"
 
 interface RaceTxn {
 	readonly write: Write
@@ -384,7 +384,7 @@ type Observed =
 	| { readonly kind: "aborted" }
 
 /** One transaction of a run, as it ran. */
-export interface Ran {
+interface Ran {
 	readonly id: number
 	readonly writer: WriterSpec["kind"]
 	readonly observed: Observed

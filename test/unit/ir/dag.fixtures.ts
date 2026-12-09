@@ -91,10 +91,10 @@ export const chainDepths: Aimed<number, ChainFeature> = aimed(chainDepth, {
 })
 
 /** A clash's sketch: the DAG, whether it clashes expressions first, and the picks of the kept label and the relabelled. */
-export type ClashSketch = readonly [ValidDag, boolean, number, number]
+type ClashSketch = readonly [ValidDag, boolean, number, number]
 
 /** The clashes a DAG may be given: two nodes, or two expressions, under one label. */
-export type Planted = Exclude<Clash, "a DAG holding no two of a kind">
+type Planted = Exclude<Clash, "a DAG holding no two of a kind">
 
 /** A clash's sketch whose DAG is drawn by `dags` and whose clash over expressions first is drawn by `overExprs`. */
 const clashOf =
@@ -129,7 +129,7 @@ export const clashSketches: Aimed<ClashSketch, Planted> = aimed(clashOf(labelled
  * location moves, drawn among the DAG's nodes where the invariance is a location moved and the DAG holds one, none
  * otherwise.
  */
-export interface InvarianceSketch {
+interface InvarianceSketch {
 	readonly invariance: Invariance
 	readonly d: ValidDag
 	readonly burn: ReadonlyArray<"node" | "expr" | "var" | "occurrence" | "scope">
@@ -173,7 +173,7 @@ export const invarianceSketches: Aimed<InvarianceSketch, Invariance> = aimed(
 )
 
 /** A normal form's sketch: the DAG and the respelling's salt. */
-export type NormalSketch = readonly [ValidDag, string]
+type NormalSketch = readonly [ValidDag, string]
 
 /** A normal form's sketch whose DAG `dags` draws. */
 const normalOf =

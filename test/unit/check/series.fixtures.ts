@@ -9,7 +9,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 
 /** A case: a series from lo within [a, b] to hi within [c, d], its element cast into a domain within [l, h]. */
-export interface ElementCase {
+interface ElementCase {
 	readonly a: number
 	readonly b: number
 	readonly c: number

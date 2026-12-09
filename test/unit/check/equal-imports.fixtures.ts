@@ -52,13 +52,13 @@ const sittingHeading = { child: int4, stage: int4 } as const
  * are of one identity: the program whose imports are each a node of their own, the reference the interned program's
  * rows are read against.
  */
-export type Copies = "one object" | "a factory per import" | "a factory per import, each apart"
+type Copies = "one object" | "a factory per import" | "a factory per import, each apart"
 
 /** How deep a program's imported chain is: the fold alone, or a level above it that imports it. */
-export type Depth = 1 | 2
+type Depth = 1 | 2
 
 /** How many arguments a program's reader reads, each its own query importing the chain. */
-export type Readers = 1 | 2 | 3
+type Readers = 1 | 2 | 3
 
 /**
  * What each argument's sittings are bound to: a parameter of the reader; one of two parameters, by the argument's

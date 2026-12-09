@@ -45,7 +45,7 @@ interface MemberSketch {
 }
 
 /** A case (see the header): its members, the first never a child, and the join and its check, each where drawn. */
-export interface PlanSketch {
+interface PlanSketch {
 	readonly members: Arr.NonEmptyReadonlyArray<MemberSketch>
 	readonly join: { readonly kind: "none" } | { readonly kind: "join"; readonly checked: boolean }
 }
@@ -261,7 +261,7 @@ const tracked = [
 type Class = `${"login" | "role" | "owner"} ${"top" | "nested"}`
 
 /** One call measured: its entries by class, and its bound. */
-export interface Measured {
+interface Measured {
 	readonly program: string
 	readonly entries: ReadonlyMap<Class, number>
 	readonly texts: ReadonlyArray<string>

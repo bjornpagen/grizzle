@@ -104,7 +104,7 @@ const sessionOf = (c: FlightCase, sent: CallStatements): ScriptedSession => {
 	)
 }
 
-export interface ScriptedRun {
+interface ScriptedRun {
 	readonly session: ScriptedSession
 	/** The statements the case sends, each standing for its planned statement (CallStatements). */
 	readonly sent: CallStatements

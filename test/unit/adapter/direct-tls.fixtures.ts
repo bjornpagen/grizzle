@@ -125,7 +125,7 @@ export const expectedInitialResponse = (token: string): Buffer => {
 export const expectedDummy = Buffer.concat([Buffer.from("p", "latin1"), int32(5), Buffer.from([1])])
 
 /** One connection the server accepted: every typed p message the client sent it, whole, and whether it closed. */
-export interface Accepted {
+interface Accepted {
 	readonly passwords: Array<Buffer>
 	startup: boolean
 	closed: boolean

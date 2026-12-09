@@ -91,7 +91,7 @@ const text: Gen<string> = weighted([
  * A case: the texts a check each forbids Doc's kind to be, and the text the derived relation D selects Doc's rows by,
  * which the rule's judges and its validation hold in their bodies.
  */
-export interface LiteralCase {
+interface LiteralCase {
 	readonly forbidden: Arr.NonEmptyReadonlyArray<string>
 	readonly selected: string
 }

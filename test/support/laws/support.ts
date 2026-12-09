@@ -121,7 +121,7 @@ const familyWriters = (base: AnySchema) => {
  * An installed family schema, opened as its grizzle writer `app`: the Db's context, and the programs a step builds at
  * run time served on it as members of `app`'s workload (served-db.ts servedOn).
  */
-export interface Opened<S extends AnySchema> {
+interface Opened<S extends AnySchema> {
 	readonly installed: Installed
 	readonly schema: S
 	readonly ctx: ServedDbContext
@@ -410,7 +410,7 @@ export const stepFeatures = [
 	"linked",
 	"sibling"
 ] as const
-export type StepFeature = (typeof stepFeatures)[number]
+type StepFeature = (typeof stepFeatures)[number]
 
 const opKinds = ["insert", "delete", "put"] as const
 const firstModes = ["drawn", "stored", "linked"] as const
@@ -489,7 +489,7 @@ interface UnselectedSketch {
 	readonly values: ReadonlyArray<number>
 }
 type MemberSketch = WriteSketch | SupportedSketch | UnlinkSketch | NearSketch | UnselectedSketch
-export type StepSketch = ReadonlyArray<MemberSketch>
+type StepSketch = ReadonlyArray<MemberSketch>
 export type CaseSketch = ReadonlyArray<StepSketch>
 
 const sixPicks: Gen<ReadonlyArray<number>> = array(pickGen, { min: 6, max: 6 })

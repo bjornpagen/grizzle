@@ -29,7 +29,7 @@ const bodies: Arr.NonEmptyReadonlyArray<Body> = [
  * group repeated two or three times, which multiplies its counts; and texts of whole words of the body at the counts'
  * edges, each word count the least's, the greatest's, and one either side, with a text one code point off a word.
  */
-export interface CountsCase {
+interface CountsCase {
 	readonly pattern: string
 	/** The count past 255 a raw ARE states, which PostgreSQL refuses. */
 	readonly past: number

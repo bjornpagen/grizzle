@@ -14,7 +14,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
  * whose predicate bounds it within [0, 10^exponent], stored beside the deadline and the reading, and `Due` the field's type, an unbounded domain over bigint or one
  * whose predicate bounds it at most 10^16.
  */
-export interface Deadline {
+interface Deadline {
 	readonly unit: ClockUnit
 	readonly exponent: number
 	readonly due: "unbounded" | "at most 10^16"

@@ -112,7 +112,7 @@ export interface Located<K> {
  * instance satisfies, or a place it cannot read through (a cycle, a place reached again on its own
  * path; a `$ref` it cannot follow; a node that is no readable schema).
  */
-export type Stop<K> = Data.TaggedEnum<{
+type Stop<K> = Data.TaggedEnum<{
 	False: { readonly at: K }
 	Unread: { readonly at: K }
 }>

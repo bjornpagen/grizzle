@@ -76,7 +76,7 @@ const referencesSql = (seat: Seat, from: number, to: number): string => {
 }
 
 /** A locality case: the keys the references stand for when first measured, more when measured again, and the key. */
-export interface Locality {
+interface Locality {
 	readonly before: number
 	readonly after: number
 	readonly key: number
@@ -188,7 +188,7 @@ const textGen =
 		)
 
 /** A seek case: references' targets, and suffixes each a target's tail or drawn apart. */
-export interface Seek {
+interface Seek {
 	readonly targets: ReadonlyArray<string>
 	readonly suffixes: ReadonlyArray<string>
 }

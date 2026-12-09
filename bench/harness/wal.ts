@@ -35,7 +35,7 @@ import type { SqlError } from "#test/support/pg.ts"
  *
  *  A backend's cumulative WAL counters, from pg_stat_get_backend_wal.
  */
-export interface BackendWal {
+interface BackendWal {
 	readonly records: number
 	readonly fpi: number
 	readonly bytes: number
@@ -52,7 +52,7 @@ interface WalPosition {
 	readonly redoLsn: string
 }
 
-export interface CheckpointState {
+interface CheckpointState {
 	readonly redoLsnBefore: string
 	readonly redoLsnAfter: string
 	/** Whether a checkpoint completed between the readings: the redo point moved. */

@@ -335,7 +335,7 @@ export const cellQueryOver = (level: AnySchema, cell: RecordsCell): QueryValue =
 export const cellQuery = (cell: RecordsCell): QueryValue => cellQueryOver(Rec, cell)
 
 /** A query compiled over `level` as the runtime compiles it, its programs' layouts and the context a decoder binds under. */
-export interface BoundProgram {
+interface BoundProgram {
 	readonly bind: BindContext
 	readonly layouts: ReadonlyArray<Arr.NonEmptyReadonlyArray<Layout>>
 }

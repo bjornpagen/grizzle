@@ -176,7 +176,7 @@ export const placeOf = (loc: SourceLoc): Place => ({ label: loc.label, path: loc
  * The fields of E whose type is a union of string literals: the fields a refusal's specification can name exactly, a getter
  * included. A field of type string (a CliError's message) is none of them.
  */
-export type LiteralFields<E> = {
+type LiteralFields<E> = {
 	[K in keyof E]-?: E[K] extends string ? (string extends E[K] ? never : K) : never
 }[keyof E]
 

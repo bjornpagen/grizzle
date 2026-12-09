@@ -34,7 +34,7 @@ const shapes = {
 	"above: open, suspended, late": { union: "open, suspended, late", level: "above" }
 } as const satisfies Readonly<Record<string, Shape>>
 
-export type ShapeKey = keyof typeof shapes
+type ShapeKey = keyof typeof shapes
 
 const shapeKeys = [
 	"own: open",
@@ -67,7 +67,7 @@ const templateOf = (shape: Shape) => {
 export const unionTemplates = Rec.map(shapes, templateOf)
 
 /** A case: its shape, and a state written in two parts, the judge run after each. */
-export interface UnionCase {
+interface UnionCase {
 	readonly shape: ShapeKey
 	readonly first: Facts
 	readonly second: Facts

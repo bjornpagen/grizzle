@@ -15,11 +15,11 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 
 /** Where R's primary key holds its key generation h, a digest of its text p, beside its caller field b. */
-export type Primary = "(b, h)" | "(h, b)" | "(h)"
+type Primary = "(b, h)" | "(h, b)" | "(h)"
 
 /** How the ChangeSet writes R, in one stratum: a put of R's own facts, alone or beside a deletion, an enumerated put, or
  * an insert of facts a query computes. */
-export type Form = "own facts" | "own facts beside a deletion" | "enumerated" | "computed insert"
+type Form = "own facts" | "own facts beside a deletion" | "enumerated" | "computed insert"
 
 /** A text of any length, which no key may hold: what a key generation digests. */
 const Path = str.regex("^.*$", "su")
@@ -144,7 +144,7 @@ const forms: Arr.NonEmptyReadonlyArray<Form> = [
  * A case: R keyed by (b, h), mutable, under every form; or keyed by its digest first, closed, written by the computed
  * insert alone, its facts inserted and never changed or deleted.
  */
-export type KeyCase =
+type KeyCase =
 	| { readonly primary: "(b, h)"; readonly form: Form }
 	| { readonly primary: "(h, b)" | "(h)"; readonly form: "computed insert" }
 

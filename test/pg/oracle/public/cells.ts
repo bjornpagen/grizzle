@@ -548,7 +548,7 @@ export const readCalls = (ctx: ServedDbContext, member: LoadedMember): ReadCalls
  * A served Db's members, each read through a context whose sessions record the rows PostgreSQL sent each read's
  * statement, and the rows its last read delivered as PostgreSQL sent them.
  */
-export interface StrictReader {
+interface StrictReader {
 	/**
 	 * The reads of `member` over the reader's context, every read checked strictly: each cell PostgreSQL sent read by
 	 * its column's strict reader and checked against the library's conversion, and every delivered field against its

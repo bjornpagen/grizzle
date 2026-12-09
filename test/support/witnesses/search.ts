@@ -35,7 +35,7 @@ export type Witnesses<A> = Readonly<{
 }>
 
 /** What a search reads of a property: its space, the situations it finds witnesses for, and its check. */
-export type WitnessSearch<A, F extends string, E> = Readonly<{
+type WitnessSearch<A, F extends string, E> = Readonly<{
 	label: string
 	space: Gen<A>
 	situations: Arr.NonEmptyReadonlyArray<Reached<F>>
@@ -43,7 +43,7 @@ export type WitnessSearch<A, F extends string, E> = Readonly<{
 }>
 
 /** A situation's witness as the search found it: the value, its printing, its place in the stream and its notes. */
-export type Found = Readonly<{
+type Found = Readonly<{
 	key: string
 	printed: string
 	index: number
@@ -161,7 +161,7 @@ export const witnessed = <A, F extends string>(
 	)
 
 /** One table of a witnesses module: its name, the type its witnesses are of, and the search that finds them. */
-export type WitnessTable = Readonly<{
+type WitnessTable = Readonly<{
 	name: string
 	type: string
 	label: string

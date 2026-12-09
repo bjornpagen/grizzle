@@ -112,7 +112,7 @@ export const build = (name: string) => {
 	}
 }
 
-export type Built = ReturnType<typeof build>
+type Built = ReturnType<typeof build>
 
 /**
  * How the call's user's earlier sitting of the assigned test stands: active, never invalidated; invalidated, its

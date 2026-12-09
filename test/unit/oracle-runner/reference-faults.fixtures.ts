@@ -36,7 +36,7 @@ import type {
 export type FaultFeature = (typeof faults)[number]
 
 /** What the reference makes of a DAG: its root's rows, counted; a refusal of the case; or a defect, thrown. */
-export type Outcome =
+type Outcome =
 	| { readonly kind: "rows"; readonly count: number }
 	| { readonly kind: "refused" }
 	| { readonly kind: "defect" }

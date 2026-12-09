@@ -17,7 +17,7 @@ import { holding } from "#test/runtime/serialize.fixtures.ts"
 import { printedText } from "#test/support/printed.ts"
 
 /** A response media type as drawn: an essence and its spelling, upper-cased or not, with a parameter or not. */
-export type MediaCase = Readonly<{ essence: string; upper: boolean; parameter: boolean }>
+type MediaCase = Readonly<{ essence: string; upper: boolean; parameter: boolean }>
 
 /** Every media type of the table and its suffix forms, in all four spellings. */
 export const mediaSpace: FiniteSpace<MediaCase> = finite((source) => ({

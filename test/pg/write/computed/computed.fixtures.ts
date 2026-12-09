@@ -145,10 +145,10 @@ export const computedInstall = Object.freeze({ label: "computed", programs })
 export const computedTemplate = fixtureTemplate(import.meta, Computed, computedInstall)
 
 /** How deep a call's rows nest: a lease's none, a Flat's items, a Deep's items and their parts. */
-export type Depth = 0 | 1 | 2
+type Depth = 0 | 1 | 2
 
 /** One owner a call states: its queue, and per item its value and its parts' values. */
-export interface Owner {
+interface Owner {
 	readonly q: number
 	readonly items: ReadonlyArray<{ readonly v: number; readonly parts: ReadonlyArray<number> }>
 }
@@ -245,13 +245,13 @@ export const situations = [
 ] as const satisfies ReadonlyArray<Reached<ComputedFeature>>
 
 /** One call of `slot`: its parameter `t`, every row's `at`, and its rows, each an environment and a value. */
-export interface SlotCall {
+interface SlotCall {
 	readonly t: bigint
 	readonly rows: ReadonlyArray<{ readonly env: number; readonly v: number }>
 }
 
 /** Calls of `slot` one after another, each on the state the ones before it left. */
-export interface Slotting {
+interface Slotting {
 	readonly calls: ReadonlyArray<SlotCall>
 }
 
@@ -277,7 +277,7 @@ export const slottingGen: Gen<Slotting> = (source) => ({
 })
 
 /** What a call does: refused at Slot's key, its state kept; or accepted, adding `added` rows, none `unchanged`. */
-export type SlotAnswer =
+type SlotAnswer =
 	| { readonly kind: "refused" }
 	| { readonly kind: "accepted" | "unchanged"; readonly added: ReadonlyArray<SlotRow> }
 

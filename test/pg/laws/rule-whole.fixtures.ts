@@ -555,7 +555,7 @@ export const judgeTemplates: Readonly<
 }
 
 /** The tables of shape `shape`'s relations in an installation of one of its judges, as its writes name them. */
-export interface Tables {
+interface Tables {
 	readonly node: string
 	readonly expr: string
 	readonly tag: string
@@ -634,7 +634,7 @@ const removes: { readonly [K in Op["kind"]]: boolean } = {
 }
 
 /** A case of the equivalence: the shape of its judges, and its transactions, each its writes in order. */
-export interface Schedule {
+interface Schedule {
 	readonly shape: ShapeKey
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
@@ -713,7 +713,7 @@ const scheduleGen: Gen<Schedule> = shaped(
 )
 
 /** The situations the equivalence must reach. */
-export type WholeFeature =
+type WholeFeature =
 	| "committed"
 	| "refused by Rooted"
 	| "refused by Kinded"
@@ -1009,7 +1009,7 @@ const refusedLaws = (
 }
 
 /** The rules and containments the schemas state, by the names their features read. */
-export type RuleName =
+type RuleName =
 	| "Rooted"
 	| "Kinded"
 	| "One type"
@@ -1390,7 +1390,7 @@ const wholeStatementsOf = (installation: Installation): ReadonlyArray<RuleStatem
  * A case of the locality: its judge's shape, the documents stored beside the written one, then as many again, and the
  * statistics.
  */
-export interface Locality {
+interface Locality {
 	/**
 	 * Its judge's shape, drawn: at a key of two or three place fields as at one, every statement's work grows with the
 	 * units written, Rooted's included, whose two sides it reads through queries inside one step
@@ -1411,7 +1411,7 @@ export const localityGen =
 		written: s.draw(int(30, 60))
 	})
 
-export type LocalityFeature = "measured with no statistics" | "measured analyzed"
+type LocalityFeature = "measured with no statistics" | "measured analyzed"
 
 /** Each whole rule's statement's plan and its guard's, as the judge runs them (EXPLAIN ANALYZE), on `connection`. */
 const plansOf = (installed: Installed, connection: PgConnection) =>
@@ -1538,7 +1538,7 @@ export const runLocality = (
  * A case of two units written at once: its judge's shape, and the lawful documents stored and committed beside them
  * first, each a root and two children, so every stored table ranges many pages.
  */
-export interface Commute {
+interface Commute {
 	readonly shape: ShapeKey
 }
 
@@ -1610,7 +1610,7 @@ export const runCommute = (
  * A case of the narrowed region: its judge's shape, the documents a transaction writes whole, three nodes and three
  * expressions each, and how many of them it tags, one tag each.
  */
-export interface Narrowed {
+interface Narrowed {
 	readonly shape: ShapeKey
 	readonly documents: number
 	readonly tagged: number

@@ -16,10 +16,10 @@ const Log = relation("Log", { child: int4, n: int4 }, ["child", "n"])
 export const Bounded = schema("CarrierBound", [Item, Mark, Log], [unit("Learner", { child: int4 })])
 
 /** How far the bound parameter `target` reads: one item, by its key; one child's items, its unit; or every item. */
-export type Reach = "one item" | "one child's items" | "every item"
+type Reach = "one item" | "one child's items" | "every item"
 
 /** What the call reads back after its last stratum: nothing, or the marks it added that it logged, carried there. */
-export type ReadBack = "no read-back" | "the marks it added"
+type ReadBack = "no read-back" | "the marks it added"
 
 export interface BoundCase {
 	readonly reach: Reach

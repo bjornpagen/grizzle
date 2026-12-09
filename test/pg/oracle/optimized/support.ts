@@ -180,7 +180,7 @@ const normalizedCase = <C extends QueryCase>(c: C): C => {
 type Delivering = Pick<DeliveredPart, "role" | "heading" | "fused">
 
 /** One executed program: each delivered relation's raw rows, fused columns included, in flight order. */
-export interface Executed {
+interface Executed {
 	readonly statements: ReadonlyArray<Labeled<Delivering>>
 	readonly rows: ReadonlyArray<ReadonlyArray<RawRow>>
 }
@@ -349,7 +349,7 @@ const labelText = (label: PlanLabel): string =>
  * A statement's plan as a case notes it: each node's label, in plan order, one of PlanLabelText's 72 (suite.ts
  * outcomeFeatures).
  */
-export interface PlanShape {
+interface PlanShape {
 	readonly labels: ReadonlyArray<PlanLabelText>
 }
 
@@ -510,7 +510,7 @@ const childRowsOf = (
 }
 
 /** One statement's rows as the comparison sees them, and the order checks of an ordered delivery. */
-export interface Delivered {
+interface Delivered {
 	readonly run: Run
 	/**
 	 * For each statement label, the rows in delivery order, and for an attachment the parent key prefix length under
@@ -768,7 +768,7 @@ export const orderProblems = (
  * The optimized artifact is compiled for `snapshot` against the installation's own catalog, installed under a schema
  * name of the case's own inside its rolled-back transaction (runner.ts caseInstallation).
  */
-export interface DifferentialOptions {
+interface DifferentialOptions {
 	/**
 	 * Further lowerings (mutants of the conservative lowering) run on the same installation and facts and compared
 	 * with the conservative run.
@@ -783,7 +783,7 @@ export const plainDifferential: DifferentialOptions = { others: [] }
  * The optimized run's verdict against the conservative run: it agrees, and nothing of its rows is kept, or it differs,
  * and its run is kept beside its comparison and order problems for the report.
  */
-export type OptimizedRun =
+type OptimizedRun =
 	| { readonly verdict: "agrees" }
 	| {
 			readonly verdict: "differs"
@@ -1033,7 +1033,7 @@ export interface TypePlant {
 }
 
 /** The type oracle's problems with a case's optimized program as lowered, and with each plant of it. */
-export interface TypedPlants {
+interface TypedPlants {
 	readonly clean: ReadonlyArray<string>
 	readonly planted: ReadonlyArray<{
 		readonly where: string

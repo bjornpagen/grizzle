@@ -24,7 +24,7 @@ export interface ServerSource {
 /**
  * The three levels an operation's servers can come from.
  */
-export interface ServerLevels {
+interface ServerLevels {
 	readonly operation?: ServerSource
 	readonly pathItem?: ServerSource
 	readonly root: ServerSource
@@ -46,7 +46,7 @@ export interface ServersContext {
 /**
  * Normalized servers and the diagnostics raised while producing them.
  */
-export interface ServersResult {
+interface ServersResult {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly servers: readonly Server[]
 }
@@ -54,7 +54,7 @@ export interface ServersResult {
 /**
  * The bound origin set, sorted and without duplicates, and the diagnostics raised producing it.
  */
-export interface BoundOrigins {
+interface BoundOrigins {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly origins: readonly DocumentUri[]
 }

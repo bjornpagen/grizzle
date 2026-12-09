@@ -34,7 +34,7 @@ import { paramText } from "#test/support/wire.ts"
 export const roleDefaults: Arr.NonEmptyReadonlyArray<RoleDefaultSetting> = roleDefaultSettings
 
 /** A default every login stores. */
-export type RoleDefaultSetting = (typeof roleDefaultSettings)[number]
+type RoleDefaultSetting = (typeof roleDefaultSettings)[number]
 
 /**
  * Creates the login `<schema>__<name>` with a random password and the given role defaults (an installed login's by
@@ -56,7 +56,7 @@ export const substrateLogin = (
 		}
 		return credentials
 	})
-export interface PoolOptions {
+interface PoolOptions {
 	/**
 	 * What the pool's sessions send as their password: the credentials' own, or another function of the role (a rotating one, a wrong one).
 	 */

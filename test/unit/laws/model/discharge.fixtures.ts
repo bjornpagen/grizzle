@@ -64,7 +64,7 @@ export const containments = [
 	"across",
 	"computed"
 ] as const
-export type Containment = (typeof containments)[number]
+type Containment = (typeof containments)[number]
 
 /**
  * The containment into a target no key holds apart a case adds, or none: B is keyed by (g, i) and D by i, so neither
@@ -75,13 +75,13 @@ export type Containment = (typeof containments)[number]
  * - unkeyed computed: C's facts whose kind plus one is at least 4 in B at (g, kind), selected by a computed value.
  */
 const unkeyeds = ["none", "unkeyed", "unkeyed across", "unkeyed computed"] as const
-export type Unkeyed = (typeof unkeyeds)[number]
+type Unkeyed = (typeof unkeyeds)[number]
 
 /** The relations a case declares mutable. */
 const mutabilities = ["none", "B", "C", "B and C", "D"] as const
 type Mutability = (typeof mutabilities)[number]
 
-export interface Case {
+interface Case {
 	readonly mutable: Mutability
 	readonly unkeyed: Unkeyed
 }
@@ -225,7 +225,7 @@ export const schemaOf = (c: Case): AnySchema =>
 	)
 
 /** How a law is discharged in an installation: by the rule judge, or by a foreign key that carries it. */
-export type Discharged = "judged" | "native"
+type Discharged = "judged" | "native"
 
 /** The target of each containment of the box, whose relation a case may declare mutable. */
 const targets: { readonly [K in Containment]: Name } = {

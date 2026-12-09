@@ -100,7 +100,7 @@ type Judging =
 	| { readonly kind: "past"; readonly by: bigint }
 
 /** A case: the instant the lease is taken at, its budget, and where it is judged. */
-export interface Moving {
+interface Moving {
 	readonly taking: Taking
 	readonly budget: bigint
 	readonly judged: Judging

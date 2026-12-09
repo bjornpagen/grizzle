@@ -44,10 +44,10 @@ export type Holds = "neither" | "count" | "end" | "both"
 /** What an entry's filter reads besides its fixed region: nothing more, the free label, or a family field. */
 export type Filter = "region" | "label" | "count read" | "end read" | "count fixed"
 
-export type Op = "insert" | "put" | "delete"
+type Op = "insert" | "put" | "delete"
 
 /** What a written fact states: the entry's own fields, or the count too. */
-export type Fact = "stated" | "count stated"
+type Fact = "stated" | "count stated"
 
 export interface EntryOwnerCase {
 	readonly holds: Holds
@@ -141,7 +141,7 @@ export const shopOf = (name: string) => {
 	return { shop, Store, Item }
 }
 
-export type Shop = ReturnType<typeof shopOf>
+type Shop = ReturnType<typeof shopOf>
 
 /** The entry of a shape over Store, its north stores. */
 const entryOf = (built: Shop, holds: Holds, filter: Filter) =>

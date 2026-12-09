@@ -81,7 +81,7 @@ const textsWithin = (octets: number): ReadonlyArray<string> =>
 			]
 
 /** A case of the bounded inclusion: an inner conjunction within a byte bound, an outer pattern, and walks of the inner. */
-export interface WithinCase {
+interface WithinCase {
 	readonly inner: Patterns
 	readonly octets: number
 	readonly outer: PatternSource
@@ -142,7 +142,7 @@ export const cutByBound = (c: WithinCase): boolean => {
 }
 
 /** A case of the byte excess: a conjunction and a byte bound. */
-export interface ExceedsCase {
+interface ExceedsCase {
 	readonly language: Patterns
 	readonly octets: number
 }
@@ -203,7 +203,7 @@ const closedPattern: Gen<PatternSource> = (source) => {
 }
 
 /** A case of the text guarantee: a bounded inner language and an outer one, each a conjunction of the exhaustive space. */
-export interface GuaranteeCase {
+interface GuaranteeCase {
 	readonly inner: Patterns
 	readonly innerOctets: number
 	readonly outer: Patterns
@@ -259,7 +259,7 @@ const castTypes = {
 	slug: str.regex("^[a-z][a-z0-9-]*$")
 } as const
 
-export type CastType = keyof typeof castTypes
+type CastType = keyof typeof castTypes
 
 const castHolders = {
 	learner: relation("CastLearner", { n: int8, x: castTypes.learner }, ["n"]),
@@ -275,7 +275,7 @@ const Casts = schema(
 )
 
 /** A cast of one held text into another type, and whether every value of the first is a value of the second. */
-export interface CastCase {
+interface CastCase {
 	readonly from: CastType
 	readonly to: CastType
 	readonly holds: boolean
@@ -305,7 +305,7 @@ export const castCompiles = (c: CastCase): boolean => {
  * A case of the longest member within a bound (dfa.ts longestWithin): a conjunction of the exhaustive space, whose
  * members are finite unless a member repeats without end, and the room the bound leaves past its longest member.
  */
-export interface FitCase {
+interface FitCase {
 	readonly language: Patterns
 	readonly room: number
 }

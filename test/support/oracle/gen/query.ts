@@ -193,7 +193,7 @@ type PredSketch =
 	  }
 
 /** A sketch part a population draws, or none where it leaves the part out. */
-export type Drawn<A> = { readonly kind: "none" } | { readonly kind: "drawn"; readonly value: A }
+type Drawn<A> = { readonly kind: "none" } | { readonly kind: "drawn"; readonly value: A }
 
 /** The part a population leaves out. */
 export const undrawn: Drawn<never> = { kind: "none" }
@@ -739,7 +739,7 @@ const comparedValueGen: Gen<ValueSketch> = weighted([
  * `depth` operators above its leaf regions, every tree drawn at one depth labelled as one region of that depth, so a
  * steered search splices a subtree only where a subtree of its depth was drawn, and `root` draws a whole root.
  */
-export interface QueryGenerators {
+interface QueryGenerators {
 	readonly query: (depth: number) => Gen<QuerySketch>
 	readonly root: Gen<RootSketch>
 }

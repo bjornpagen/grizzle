@@ -18,7 +18,7 @@ export interface DocumentPair {
 	readonly uri: string
 }
 
-export interface SetMember extends Loaded {
+interface SetMember extends Loaded {
 	readonly path: string
 	/**
 	 * The sha256 of the exact bytes parsed, computed once at load.
@@ -180,7 +180,7 @@ const loadPair = Effect.fnUntraced(function* loadPair(
 	return undefined
 })
 
-export interface DocumentSetOptions {
+interface DocumentSetOptions {
 	/**
 	 * The entry document's retrieval URI: a member under the same URI is the entry itself, and a
 	 * member spelling it differently is a duplicate.

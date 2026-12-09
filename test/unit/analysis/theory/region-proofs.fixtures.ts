@@ -54,7 +54,7 @@ import {
 type Value = bigint | boolean
 
 /** A row of a box: its fields' values. */
-export type Row = Readonly<Record<string, Value>>
+type Row = Readonly<Record<string, Value>>
 
 /** Rows of each relation, a set by their values. */
 export type Instance = Readonly<Record<string, ReadonlyArray<Row>>>
@@ -251,11 +251,11 @@ export const lawfulTransition = (
 ): Transition => ({ before: withoutDocs(before, brokenDocs(t, law, before)), after })
 
 /** How the box's T stands: each document's tree, its root doc, or a plain relation of its fields under no tree law. */
-export type Nodes = "tree" | "plain"
+type Nodes = "tree" | "plain"
 
 /** Which of Tag's rows the schema contains in T at (doc, start): every row, those of b true, or those of b true and,
  * by a second statement, those of b false. */
-export type Tagged = "every" | "true" | "true and false"
+type Tagged = "every" | "true" | "true and false"
 
 /**
  * The rule the box judges whole, a check over D, a node's or a tag's value at 1 refused:

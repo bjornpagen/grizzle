@@ -48,7 +48,7 @@ export class Statement extends Data.TaggedError("Statement")<{
 const word = matching(regex("^[a-z][a-z0-9]{3,9}$"))
 
 /** The error a failure is caused by, as data: a tagged one with fields, a fieldless one, a plain Error, or none. */
-export type InnerSketch =
+type InnerSketch =
 	| { readonly kind: "tagged"; readonly sqlstate: string; readonly constraint: string | undefined }
 	| { readonly kind: "fieldless" }
 	| { readonly kind: "error"; readonly text: string }
@@ -87,9 +87,9 @@ export const innerStated = (inner: InnerSketch): ReadonlyArray<string> => {
 }
 
 /** Where the inner error sits: the failure's cause, or a field's record. */
-export type At = "the chain" | "a field"
+type At = "the chain" | "a field"
 
-export interface TaggedSketch {
+interface TaggedSketch {
 	readonly stage: string
 	readonly file: string
 	readonly line: number
@@ -171,7 +171,7 @@ export const taggedSpace: Aimed<TaggedSketch, TaggedFeature> = aimed(
 )
 
 /** What a case ended with that carries no message: a value that is no Error, or an Error whose message is empty. */
-export type End =
+type End =
 	| { readonly kind: "undefined" }
 	| { readonly kind: "text"; readonly value: string }
 	| { readonly kind: "object"; readonly value: { readonly n: number; readonly w: string } }
@@ -262,7 +262,7 @@ const artifacts: Arr.NonEmptyReadonlyArray<Artifact> = [
  * A CompileError as data: a located refusal stated as a sentence, a collision of two locations, or an artifact
  * malformed at a path; and the path of a value it is found within, none when it is reported where it was made.
  */
-export type CompileErrorSketch = (
+type CompileErrorSketch = (
 	| {
 			readonly kind: "prose"
 			readonly tag: ProseTag

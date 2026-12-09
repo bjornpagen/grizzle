@@ -117,7 +117,7 @@ const keyString: Gen<string> = weighted([
 const keyOfText = (text: string): Text => ({ text, plain: Arr.contains(PLAIN_KEYS, text) })
 
 /** A drawn YAML node: a scalar, a sequence, a mapping, an anchor on a node, or an alias to an earlier anchor. */
-export type Node =
+type Node =
 	| Readonly<{ kind: "null" }>
 	| Readonly<{ kind: "boolean"; value: boolean }>
 	| Readonly<{ kind: "number"; value: number }>
@@ -257,7 +257,7 @@ const entryLines = (
  * A document: top-level entries, each a node; some of them anchored and read again by later entries' aliases; and
  * whether it starts with a byte order mark.
  */
-export type YamlDocument = Readonly<{
+type YamlDocument = Readonly<{
 	entries: ReadonlyArray<readonly [Text, Node]>
 	aliases: ReadonlyArray<number>
 	bom: boolean
@@ -506,7 +506,7 @@ export const valueFeatures = (doc: YamlDocument): ReadonlyArray<ValueFeature> =>
 }
 
 /** A hazard planted after a document's entries, each a thing strict YAML refuses. */
-export type Hazard =
+type Hazard =
 	| Readonly<{ kind: "duplicate key" }>
 	| Readonly<{ kind: "second document" }>
 	| Readonly<{ kind: "alias cycle" }>
@@ -558,7 +558,7 @@ const hazardGen: Gen<Hazard> = oneOf<Hazard>([
 ])
 
 /** A document with one hazard planted after its entries. */
-export type Planted = Readonly<{ doc: YamlDocument; hazard: Hazard }>
+type Planted = Readonly<{ doc: YamlDocument; hazard: Hazard }>
 
 /** A document of no aliases with a hazard `hazards` draws, opened with a byte order mark as `boms` draws. */
 const plantedOf =
@@ -679,7 +679,7 @@ export const plantedText = (plant: Planted): string =>
 			)
 
 /** Where a refusal points: its code, and its pointer, line, column and byte offset where the planter knows them. */
-export type Refused = Readonly<{
+type Refused = Readonly<{
 	code: string
 	pointer: Option.Option<string>
 	line: Option.Option<number>

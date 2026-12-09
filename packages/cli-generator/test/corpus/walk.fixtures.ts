@@ -27,24 +27,24 @@ import { formatPointer } from "#model/pointer.ts"
 import { resolve } from "#resolve/index.ts"
 
 /** How a component is written where it is used: in place, or as a `$ref` to its copy under `components`. */
-export type Form = "inline" | "referenced"
+type Form = "inline" | "referenced"
 
 /** One parameter: its location and name, and how its use site writes it. */
-export type ParameterSketch = Readonly<{ in: "query" | "header"; name: string; form: Form }>
+type ParameterSketch = Readonly<{ in: "query" | "header"; name: string; form: Form }>
 
 /** A request body: its media types, and how its use site writes it. */
-export type BodySketch = Readonly<{ media: ReadonlyArray<string>; form: Form }>
+type BodySketch = Readonly<{ media: ReadonlyArray<string>; form: Form }>
 
 /** One response: its key, and how its use site writes it. */
-export type ResponseSketch = Readonly<{ key: string; form: Form }>
+type ResponseSketch = Readonly<{ key: string; form: Form }>
 
 /** A `security` member: absent, or its alternatives, each the names of the schemes it lists. */
-export type Security = Option.Option<ReadonlyArray<ReadonlyArray<string>>>
+type Security = Option.Option<ReadonlyArray<ReadonlyArray<string>>>
 
 /** A `servers` member: absent, or the URLs it lists, none among them possible. */
-export type Servers = Option.Option<ReadonlyArray<string>>
+type Servers = Option.Option<ReadonlyArray<string>>
 
-export type OperationSketch = Readonly<{
+type OperationSketch = Readonly<{
 	method: string
 	parameters: ReadonlyArray<ParameterSketch>
 	body: Option.Option<BodySketch>
@@ -54,7 +54,7 @@ export type OperationSketch = Readonly<{
 	callback: boolean
 }>
 
-export type PathItemSketch = Readonly<{
+type PathItemSketch = Readonly<{
 	path: string
 	form: Form
 	parameters: ReadonlyArray<ParameterSketch>
@@ -62,7 +62,7 @@ export type PathItemSketch = Readonly<{
 	operations: ReadonlyArray<OperationSketch>
 }>
 
-export type DocumentSketch = Readonly<{
+type DocumentSketch = Readonly<{
 	paths: ReadonlyArray<PathItemSketch>
 	security: Security
 	servers: Servers

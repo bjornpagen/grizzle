@@ -40,7 +40,7 @@ import { dictionaryNameGen, dictionaryNameGenOtherThan } from "#test/support/ker
  */
 
 /** The rosters a declared type's closed ids and sets read: the closed relation's name and its handles in code order. */
-export type Rosters = Readonly<Record<string, NonEmptyReadonlyArray<string>>>
+type Rosters = Readonly<Record<string, NonEmptyReadonlyArray<string>>>
 
 /** A declared type as its declaration states it: its descriptor, and the rosters it names. */
 export type DeclaredSketch = Readonly<{ desc: FieldDesc; rosters: Rosters }>

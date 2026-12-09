@@ -23,21 +23,21 @@ import { fixedDocumentUri } from "#model/brands.ts"
 type Spelling = "canonical" | "upper scheme and host" | "a dot segment" | "a fragment"
 
 /** A retrieval URI: absolute, naming a resource (a host and a path) under a spelling, or relative. */
-export type DrawnUri =
+type DrawnUri =
 	| Readonly<{ kind: "absolute"; host: string; name: string; spelling: Spelling }>
 	| Readonly<{ kind: "relative"; name: string }>
 
 /** How a pair's file is laid out: a JSON file, a YAML file, a symlink to a JSON file, or nothing at its path. */
-export type Layout = "json" | "yaml" | "symlink" | "missing"
+type Layout = "json" | "yaml" | "symlink" | "missing"
 
 /** A drawn pair: its retrieval URI, its file's layout and the directory name its path lies under. */
-export type DrawnPair = Readonly<{ uri: DrawnUri; layout: Layout; directory: string }>
+type DrawnPair = Readonly<{ uri: DrawnUri; layout: Layout; directory: string }>
 
 /** The entry document's retrieval URI the set is told of, if any. */
-export type Entry = Readonly<{ kind: "none" }> | Readonly<{ kind: "named"; uri: DrawnUri }>
+type Entry = Readonly<{ kind: "none" }> | Readonly<{ kind: "named"; uri: DrawnUri }>
 
 /** A --document load: its pairs in order, and the entry. */
-export type Pairs = Readonly<{ pairs: ReadonlyArray<DrawnPair>; entry: Entry }>
+type Pairs = Readonly<{ pairs: ReadonlyArray<DrawnPair>; entry: Entry }>
 
 const HOSTS: Arr.NonEmptyReadonlyArray<string> = ["example.com", "api.example.org"]
 
@@ -131,7 +131,7 @@ const textOf = (layoutOf: Layout, at: number): string =>
 	layoutOf === "yaml" ? `member: ${at}\n` : `{"member":${at}}`
 
 /** What a set gives: its members in order, or the refusal it ends with. */
-export type Made =
+type Made =
 	| Readonly<{
 			kind: "set"
 			members: ReadonlyArray<

@@ -54,7 +54,7 @@ export interface SchemeNormalization {
  * An effective policy. `listed` is the number of alternatives the effective list held before any
  * were refused; a caller raises an operation only when `listed > 0` and none remain.
  */
-export interface PolicyNormalization {
+interface PolicyNormalization {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly listed: number
 	readonly policy: SecurityPolicy
@@ -555,7 +555,7 @@ const buildScheme = (resolution: Resolution, name: string, pointer: JsonPointer)
  * What author-supplied security needs: the author config and the document it was read from
  * (D-OQ3 (b)).
  */
-export interface AuthorConfigSource {
+interface AuthorConfigSource {
 	readonly config: AuthorConfig
 	readonly configDocument: DocumentUri
 }

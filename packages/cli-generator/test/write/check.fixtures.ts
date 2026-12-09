@@ -17,7 +17,7 @@ import { manifestFileName } from "#write/manifest.ts"
  * Where a caller keeps the spec, the author config and the output directory, each relative to one root: the config
  * beside the spec or in a directory of its own, the output beside them or nested deeper.
  */
-export type Layout = Readonly<{ spec: string; config: string; out: string }>
+type Layout = Readonly<{ spec: string; config: string; out: string }>
 
 const LAYOUTS: Arr.NonEmptyReadonlyArray<Layout> = [
 	{ spec: "openapi.json", config: "author-config.json", out: "out" },
@@ -94,7 +94,7 @@ export const generatedUnder = (root: string, layout: Layout) =>
 export const namesRoot = (text: string, root: string): boolean => Str.includes(root)(text)
 
 /** A fault an output directory carries against a fresh generation, at one of its files where it names one. */
-export type Fault =
+type Fault =
 	| Readonly<{ kind: "none" }>
 	| Readonly<{ kind: "edited" | "missing"; at: number }>
 	| Readonly<{ kind: "extra" }>

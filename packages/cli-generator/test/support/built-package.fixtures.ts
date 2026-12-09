@@ -136,7 +136,7 @@ type Argv =
 	| Readonly<{ kind: "any"; at: number; items: ReadonlyArray<string> }>
 
 /** One run: argv, the bearer token or none, and the status and body bytes the server answers every request with. */
-export type Invocation = Readonly<{
+type Invocation = Readonly<{
 	argv: Argv
 	token: Option.Option<string>
 	status: number
@@ -190,14 +190,7 @@ const invocation: Gen<Invocation> = (source) => ({
 })
 
 /** What an exit code means under the contract, or a defect: 70 or any code the contract does not name. */
-export type Meaning =
-	| "success"
-	| "non-2xx"
-	| "usage"
-	| "credential"
-	| "transport"
-	| "body"
-	| "defect"
+type Meaning = "success" | "non-2xx" | "usage" | "credential" | "transport" | "body" | "defect"
 
 export const meaningOf = (code: number): Meaning => {
 	switch (code) {

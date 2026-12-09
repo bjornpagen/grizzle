@@ -98,7 +98,7 @@ export const concatProbeTemplates: {
 } = { "3000": concatProbeTemplate(3000), "6000": concatProbeTemplate(6000) }
 
 /** A case: each package's references, its template's, and the variables written. */
-export interface Stored {
+interface Stored {
 	readonly references: References
 	readonly written: number
 }

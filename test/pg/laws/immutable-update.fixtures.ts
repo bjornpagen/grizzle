@@ -36,12 +36,12 @@ type Deleted = (typeof deleted)[number]
  * a DELETE of the row of `of`, or a TRUNCATE of `of`, CASCADE, so no foreign key of another table refuses it before
  * its table's triggers fire.
  */
-export type Write =
+type Write =
 	| { readonly kind: "update"; readonly target: Target; readonly value: Value }
 	| { readonly kind: "delete" | "truncate"; readonly of: Deleted }
 
 /** A case: the shape of the whole judge it runs on, the row at start `at` of the stored document, and the write. */
-export interface Rewrite {
+interface Rewrite {
 	readonly shape: ShapeKey
 	readonly at: Start
 	readonly write: Write
@@ -60,7 +60,7 @@ export const rewriteGen: Gen<Rewrite> = (s) => ({
 	write: s.draw(writeGen)
 })
 
-export type RewriteFeature =
+type RewriteFeature =
 	| "an UPDATE of a field beside the key refused"
 	| "an UPDATE of a key field refused"
 	| "an UPDATE of an expression refused"

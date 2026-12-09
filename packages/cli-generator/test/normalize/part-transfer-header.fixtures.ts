@@ -29,7 +29,7 @@ type TransferShape =
  * One part, `file`, sent base64 or as plain text, whose Encoding Object declares a Content-Disposition header or not,
  * then its Content-Transfer-Encoding headers in document order: one, or the name in two casings.
  */
-export type TransferSketch = Readonly<{
+type TransferSketch = Readonly<{
 	line: SpecLine
 	disposition: boolean
 	base64: boolean
@@ -148,7 +148,7 @@ type Located = readonly [
 ]
 
 /** Whether the multipart alternative stays, and its findings. */
-export type TransferModel = Readonly<{ kept: boolean; findings: ReadonlyArray<Located> }>
+type TransferModel = Readonly<{ kept: boolean; findings: ReadonlyArray<Located> }>
 
 /**
  * Where a header's schema rules base64 out, read through its `allOf`, its `$ref` target and, from 3.1, the keywords

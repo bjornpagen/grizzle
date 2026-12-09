@@ -78,14 +78,14 @@ export type OrderFeature =
 	| "a cycle of several locks"
 
 /** One edge as the oracle states it: the names of its two locks, and the member that first needs it. */
-export interface StatedEdge {
+interface StatedEdge {
 	readonly from: string
 	readonly to: string
 	readonly by: string
 }
 
 /** The lock order restated over a case (the oracle): its locks, its edges, and the least order by name, if any. */
-export interface Expected {
+interface Expected {
 	readonly edges: ReadonlyArray<StatedEdge>
 	readonly order: ReadonlyArray<string> | undefined
 	readonly features: ReadonlySet<OrderFeature>

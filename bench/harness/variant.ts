@@ -41,7 +41,7 @@ import { beginReadCommitted } from "#test/support/substrate/session.ts"
  * cells (`textRows`): a cell that is neither text nor NULL is MalformedRows. Two variants compute the same answer when
  * they deliver one set of rows (`rowsAgree`), cell by cell as text, neither repeating a row.
  */
-export type VariantRole =
+type VariantRole =
 	| "generated"
 	| "conservative"
 	| "handwritten"
@@ -56,7 +56,7 @@ export type VariantTransaction =
 export type TextRow = ReadonlyArray<string | null>
 
 /** Decodes one statement's rows as the runtime does, timed as decodeMs. */
-export type VariantDecode =
+type VariantDecode =
 	| { readonly kind: "none" }
 	| {
 			readonly kind: "decode"
@@ -162,7 +162,7 @@ export const rowsAgree: Equivalence<ReadonlyArray<TextRow>> = {
 	describe: set(ordered(exact)).describe
 }
 
-export interface ResultSet {
+interface ResultSet {
 	readonly rows: number
 	readonly distinct: number
 	/** Rows beyond the first of each distinct row: zero for a set. */

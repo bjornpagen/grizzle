@@ -17,7 +17,7 @@ type Place = "unit" | "pg" | "support"
  * One import a probe makes: its name, its place, its statements (an import and a use of what it imports), and whether
  * the root lint refuses it.
  */
-export interface LayeringCase {
+interface LayeringCase {
 	readonly name: string
 	readonly place: Place
 	readonly source: string

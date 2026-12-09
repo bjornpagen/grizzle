@@ -14,7 +14,7 @@ const Path = str.regex("^.*$", "su")
 /** The text a case's read binds: either of the two texts generated as one term, the first declared or the second. */
 const texts = ["a", "b"] as const
 
-export type SharedText = (typeof texts)[number]
+type SharedText = (typeof texts)[number]
 
 /** How a case's read binds its text by equality: a literal or a parameter its match binds the text to. */
 const forms = ["a literal", "a parameter"] as const

@@ -15,7 +15,7 @@ const identifier: Gen<string> = (source) =>
 	Arr.join(source.draw(array(element(characters), { min: 1, max: 4 })), "")
 
 /** Two names of schema objects, each with a column of the relation it names. */
-export interface NamePair {
+interface NamePair {
 	readonly first: ObjectName
 	readonly second: ObjectName
 	readonly firstColumn: string

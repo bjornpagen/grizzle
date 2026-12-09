@@ -25,7 +25,7 @@ import { resealed } from "#test/unit/cli/manifest.fixtures.ts"
  * derived runtime facts (`derived`, SnapshotDerived), which DbLayer.make reads, and manifest.json's report (`report`,
  * SnapshotReport), which only a reviewer reads.
  */
-export type Facts = "derived" | "report"
+type Facts = "derived" | "report"
 
 /**
  * How a case makes the draft's recorded facts stale, `of` naming which: the member removed whole (`removed`); its
@@ -42,7 +42,7 @@ export type Facts = "derived" | "report"
  * at twelve). The one dependency is the foreign fact's on the closed facts it is planted among, so it is drawn where
  * every member is kept.
  */
-export type Staling =
+type Staling =
 	| { readonly kind: "removed"; readonly of: Facts }
 	| {
 			readonly kind: "leftOut"
@@ -142,7 +142,7 @@ const staledFile = (text: string, of: Facts, staling: Staling): string => {
 }
 
 /** A committed snapshot's two files' texts. */
-export interface Pair {
+interface Pair {
 	readonly snapshot: string
 	readonly manifest: string
 }

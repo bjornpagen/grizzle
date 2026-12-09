@@ -44,7 +44,7 @@ import type { Substrate, SubstrateShape } from "#test/support/substrate/substrat
  * are treated as noisy). A verdict holds at least one check. It is `fail` when any check fails and `pass` otherwise; the
  * runner records `error` for every gate of a run whose release leaked or whose record is incomplete.
  */
-export type CheckKind = "mechanism" | "equivalence"
+type CheckKind = "mechanism" | "equivalence"
 
 export interface GateCheck {
 	readonly kind: CheckKind
@@ -141,7 +141,7 @@ export interface Conditions {
 	readonly cacheState: string
 }
 
-export type Measure = number | string | boolean | Summary | ReadonlyArray<number>
+type Measure = number | string | boolean | Summary | ReadonlyArray<number>
 
 export interface CaseRecord<K extends GateId> {
 	readonly name: string
@@ -156,19 +156,19 @@ export interface CaseRecord<K extends GateId> {
 	readonly measures: Readonly<Record<string, Measure>>
 }
 
-export interface GateResult<K extends GateId> {
+interface GateResult<K extends GateId> {
 	readonly cases: ReadonlyArray<CaseRecord<K>>
 	readonly verdicts: { readonly [P in K]: VerdictInput }
 }
 
-export interface GateContext<O> {
+interface GateContext<O> {
 	readonly quick: boolean
 	readonly options: O
 	readonly server: ServerIdentity
 	readonly substrate: SubstrateShape
 }
 
-export interface GateSpec<
+interface GateSpec<
 	G extends readonly [GateId, ...ReadonlyArray<GateId>],
 	O extends Readonly<Record<string, unknown>>,
 	E extends Error
@@ -314,7 +314,7 @@ export interface RanRecord {
  * The record of a run that failed: bench/results/gates/<name>.<scale>.failed.json. It never reached a server identity,
  * so it has none; its database was released all the same, cleanly or not.
  */
-export interface FailedRecord {
+interface FailedRecord {
 	readonly kind: "failed"
 	readonly identity: RunIdentity
 	readonly name: string
@@ -347,7 +347,7 @@ const conditionFields = [
 ] as const
 
 /** One gap in a record: what a reader needs to know what the record holds, by what, where, and with which verdict. */
-export type RecordProblem =
+type RecordProblem =
 	| { readonly kind: "identity"; readonly problem: IdentityProblem }
 	| { readonly kind: "name" }
 	| { readonly kind: "file" }

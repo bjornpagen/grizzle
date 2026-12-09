@@ -122,7 +122,7 @@ export const path = 2
 type FactsIn = "changeSet" | "call"
 
 /** A case's relations, schema and write (`copyingOf`). */
-export interface CopyWrite {
+interface CopyWrite {
 	readonly schema: AnySchema
 	readonly Node: AnyRelation
 	readonly Attr: AnyRelation

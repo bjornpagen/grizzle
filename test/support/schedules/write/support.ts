@@ -253,7 +253,7 @@ export const openClaimer =
 		openServed(rig.served.roles.claimer, {}).pipe(Effect.provideContext(context))
 
 /** A role of the login `server` that runs ChangeSets. */
-export type ServerWriter = "app" | "inserter" | "claimer"
+type ServerWriter = "app" | "inserter" | "claimer"
 
 /** A ChangeSet as a role of `server` serves it: its member, whose operations a writer runs, and its loaded change. */
 export interface RoleChange {
@@ -265,7 +265,7 @@ export interface RoleChange {
  * ChangeSets of a race as a role serves them: each one by its name (`RoleChange`), and the put choices its compile made
  * for it (write/put/choose.ts PutChoice).
  */
-export interface ServedChanges {
+interface ServedChanges {
 	readonly changes: ReadonlyMap<string, RoleChange>
 	readonly choices: ReadonlyMap<string, ReadonlyArray<PutChoice>>
 }

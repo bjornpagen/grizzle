@@ -26,7 +26,7 @@ interface Probed {
 }
 
 /** One body of a statement whose query CTEs are instances (analysis/isolation/facts.ts BodyFacts), its reads `R`. */
-export interface SharedBody<R, Core extends SiteCore> {
+interface SharedBody<R, Core extends SiteCore> {
 	readonly reads: ReadonlyArray<R>
 	readonly probes: ReadonlyArray<ProbeFact<Core>>
 	readonly cores: ReadonlyArray<ReadonlyArray<CoreSource>>
@@ -37,7 +37,7 @@ export interface SharedBody<R, Core extends SiteCore> {
  * A statement whose query CTEs are instances (analysis/isolation/facts.ts StatementFacts), its reads `R` and its writes
  * `W`, a sketch's or the facts' own.
  */
-export interface SharedStatement<R, W> extends SharedBody<R, number | undefined> {
+interface SharedStatement<R, W> extends SharedBody<R, number | undefined> {
 	readonly writes: ReadonlyArray<W>
 	readonly ctes: ReadonlyArray<
 		SharedBody<R, number | "site"> & { readonly rows: ReadonlyArray<CoreSource> }
@@ -49,7 +49,7 @@ export interface SharedStatement<R, W> extends SharedBody<R, number | undefined>
  * statement's, each write as the statement states it, the read of the statement each read is again (`origins`, by
  * place), and the probe of the statement each probe is again, by its body and place (`probeOrigins`).
  */
-export interface FlatStatement<R, W> {
+interface FlatStatement<R, W> {
 	readonly writes: ReadonlyArray<W>
 	readonly reads: ReadonlyArray<R>
 	readonly origins: ReadonlyArray<ReadAt>

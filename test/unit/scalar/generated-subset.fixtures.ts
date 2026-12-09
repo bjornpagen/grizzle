@@ -19,7 +19,7 @@ import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 const handles = ["p", "q", "r", "s"] as const
 
 /** A handle of the roster. */
-export type Handle = (typeof handles)[number]
+type Handle = (typeof handles)[number]
 
 /** The roster every closed id of the box is of. */
 const Mark = closed.ordered("Mark", handles)
@@ -33,7 +33,7 @@ const W = variant("W", Mark, { p: { c: closedId(Mark, { only: ["p"] }) }, q: {} 
 /** The subsets a generated column of the box is declared over: p alone, p and q, and every handle. */
 const columns = ["p", "pq", "every"] as const
 
-export type Column = (typeof columns)[number]
+type Column = (typeof columns)[number]
 
 /** The handles each column holds. */
 export const heldBy: { readonly [C in Column]: ReadonlyArray<Handle> } = {
@@ -64,7 +64,7 @@ const columnField = (c: Column): ClosedIdField<typeof Mark, Handle> => {
  * - `named`: Mark.handle(handle), a closed id of the roster;
  * - `cast`: full cast into the column's own type.
  */
-export type Generation =
+type Generation =
 	| { readonly kind: "tag" | "copy" | "cast" }
 	| { readonly kind: "cond" | "when" | "cases" | "named"; readonly handle: Handle }
 
@@ -72,7 +72,7 @@ export type Generation =
  * A value of W made by a generation, its arm p's field `c` a literal handle, src, or full: a field of a subset takes a
  * value of that subset alone.
  */
-export type Made =
+type Made =
 	| { readonly kind: "literal"; readonly handle: Handle }
 	| { readonly kind: "src" | "full" }
 

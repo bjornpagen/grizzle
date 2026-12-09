@@ -376,7 +376,7 @@ export const directTerms = (e: InferredExpr): ReadonlyArray<unknown> =>
 	)
 
 /** The reads of the stage of any query a description imports: none, for a walk that never enters one. */
-export interface ImportReads {
+interface ImportReads {
 	count: number
 }
 
@@ -566,7 +566,7 @@ const queryOf = (
 }
 
 /** A query of every stage, its rules of every part, and the count of reads of the queries it imports. */
-export interface WalkedQuery {
+interface WalkedQuery {
 	readonly query: InferredQuery
 	readonly reads: ImportReads
 }
@@ -583,7 +583,7 @@ export const walkedQueries: Gen<WalkedQuery> = (source) => {
 }
 
 /** An object a query's own namespace holds, by the oracle: its kind, and its name where it has one. */
-export interface OwnSite {
+interface OwnSite {
 	readonly kind: unknown
 	readonly name: unknown
 }

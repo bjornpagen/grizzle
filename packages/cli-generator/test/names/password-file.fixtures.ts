@@ -19,7 +19,7 @@ import { resolve } from "#resolve/index.ts"
 type Line = "3.0" | "3.1" | "3.2"
 
 /** The shapes a body property is drawn from, each a class the specification decides by. */
-export type Shape =
+type Shape =
 	| "plain string"
 	| "password"
 	| "password through a component"
@@ -43,7 +43,7 @@ export type Shape =
 type Property = Readonly<{ name: string; shape: Shape }>
 
 /** One case: the line, the body's properties, and a plain sibling named `<secret>-file` beside a secret, or none. */
-export type SecretCase = Readonly<{
+type SecretCase = Readonly<{
 	line: Line
 	properties: ReadonlyArray<Property>
 	collides: boolean
@@ -148,7 +148,7 @@ const documentOf = (c: SecretCase): Json => ({
 type Flag = readonly [name: string, kind: string, repeated: boolean, wire: string]
 
 /** What the pipeline plans and emits: the body flags, the refusals (code and pointer), and the file fields the CLI sends. */
-export type Planned = Readonly<{
+type Planned = Readonly<{
 	flags: ReadonlyArray<Flag>
 	refusals: ReadonlyArray<readonly [code: string, scope: string, pointer: string]>
 	fileFields: ReadonlyArray<string>

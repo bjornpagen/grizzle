@@ -202,16 +202,16 @@ type Mutability = "closed" | "Doc open"
  * A unit the base declares: `document`, keyed by the document, which every relation of the base sits in; or `place`,
  * keyed by the document and the place, which they sit in too, a unit wider than a definition that drops the place.
  */
-export type DeclaredUnit = "document" | "place"
+type DeclaredUnit = "document" | "place"
 
 /** The unit the base declares: none, or one of the two. */
-export type Declared = "none" | DeclaredUnit
+type Declared = "none" | DeclaredUnit
 
 /**
  * Doc's keys: its primary key alone, or v too, a key of its own, so a head that delivers v determines the document and
  * the place of its fact through Doc, a head hiding them (analysis/theory/unit.ts HiddenUnit).
  */
-export type Keys = "primary" | "v too"
+type Keys = "primary" | "v too"
 
 /**
  * A case: a shape over the base, every relation closed under any declared unit or none, or Doc open, which is open only
@@ -258,7 +258,7 @@ export const storageCase: Gen<StorageCase> = (s) => {
  * reading no relation a program writes; or `live`, by the condition of unit-locality its definition lacks, or because
  * its table could not hold its rows.
  */
-export type Holding =
+type Holding =
 	| {
 			readonly kind: "stored"
 			readonly fields: ReadonlyArray<string>
@@ -315,7 +315,7 @@ type Reads =
  * Doc open, whose served deletes withdraw facts no read at the fact finds (no shape of the box over Doc); or `none`, an
  * arm reading a fold's groups or a definition of several rules as a query, live for its upkeep.
  */
-export type Delta = "checked" | "monotone" | "none"
+type Delta = "checked" | "monotone" | "none"
 
 /** The width of the key of every relation of the box but Mark, (doc, at): a unit key of that width holds the key of each. */
 const holdersKeyWidth = 2

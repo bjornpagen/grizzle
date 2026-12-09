@@ -59,7 +59,7 @@ export type RefusalReason =
 	| "membership"
 	| "range"
 
-export interface Refusals {
+interface Refusals {
 	/** Each refusal the rule allows of one of the case's reads, under every reading of what it leaves open. */
 	readonly possible: ReadonlySet<RefusalReason>
 	/** Each refusal the rule requires of one of the case's reads, a read by one access alone. */

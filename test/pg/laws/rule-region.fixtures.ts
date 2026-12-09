@@ -100,7 +100,7 @@ export const wholeRegionTemplate = templateOf("whole")
 export const probedRegionTemplate = templateOf("probed")
 
 /** A case: how its rule is judged, the rows first written, and the g they all state. */
-export interface Repeats {
+interface Repeats {
 	readonly judged: Judged
 	readonly rows: number
 	readonly g: number

@@ -71,7 +71,7 @@ export type Joined =
 	| "written beside every attempt"
 	| "read beside every attempt"
 
-export interface Box {
+interface Box {
 	readonly joined: Joined
 }
 
@@ -204,7 +204,7 @@ const atOpened = query(Written).rule((r) => {
 const reality = writeOver(succeeded(testArtifacts(Written, testCompile)))
 
 /** A statement the case sends: the statement as bound (sql/ast.ts EmittedSql `bound`), and its text. */
-export interface Sent {
+interface Sent {
 	readonly bound: SqlStatement
 	readonly text: string
 }

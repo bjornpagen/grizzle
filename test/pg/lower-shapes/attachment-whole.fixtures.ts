@@ -91,7 +91,7 @@ export const wholeTemplate = fullWorldTemplate({
  * A case: the board's `tasks` tasks, task g done where g is even, its two lanes, and the pg_class state its tables
  * stand in as the load ends (test/support/advice.ts PgClassState).
  */
-export interface WholeCase {
+interface WholeCase {
 	readonly tasks: number
 	readonly state: PgClassState
 }

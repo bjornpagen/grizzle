@@ -107,7 +107,7 @@ const textGen: Gen<string> = (s) =>
 	)
 
 /** A case: the distinct texts one transaction inserts, each a row of Note, whose digests the key holds apart. */
-export interface Written {
+interface Written {
 	readonly texts: Arr.NonEmptyReadonlyArray<string>
 }
 

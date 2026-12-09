@@ -100,7 +100,7 @@ export const readersOf = (members: Readers): unknown => {
 }
 
 /** The depths of the chain's box. */
-export type Depth = 1 | 4 | 8
+type Depth = 1 | 4 | 8
 
 export const depthGen: Gen<Depth> = element([1, 4, 8] as const)
 
@@ -165,7 +165,7 @@ export const chainVariantWriteOf = (depth: number): unknown =>
 	)
 
 /** The members of a ChangeSet of the chain's box (identity.test.ts): one insert, or eight. */
-export type ChainReaders = 1 | 8
+type ChainReaders = 1 | 8
 
 /** `members` inserts, each into a relation of its own, all reading the top of one chain of `depth` levels. */
 export const chainReadersOf = (depth: number, members: ChainReaders): unknown => {

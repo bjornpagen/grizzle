@@ -14,7 +14,7 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * as one alias, and a union holds as the query's it was built on; what an added query costs is the cost a program pays
  * for each query it writes, which the gate holds to its budget.
  */
-export type PlainShape = "one rule" | "union of two rules" | "union of sixteen rules"
+type PlainShape = "one rule" | "union of two rules" | "union of sixteen rules"
 
 /** The cells of plainQueries, minted as a dictionary in its door (test/types/query/budget/plain.dictionary.ts). */
 export const plainShapesItems: readonly [PlainShape, ...ReadonlyArray<PlainShape>] = [

@@ -74,7 +74,7 @@ const callsOf: { readonly [F in HostLibraryFn]: Arr.NonEmptyReadonlyArray<Call> 
 }
 
 /** A call lowered: its library function, its arguments' count, its term as a check lowers it, and its SQL. */
-export interface LoweredCall {
+interface LoweredCall {
 	readonly fn: HostLibraryFn
 	readonly arity: number
 	readonly term: ScalarExpr
@@ -145,7 +145,7 @@ const argumentGen: Gen<string> = oneOf<string>([
 ])
 
 /** One row of a call: its arguments, each a text or NULL, and what it reached. */
-export interface NullRow {
+interface NullRow {
 	readonly args: ReadonlyArray<string | null>
 	readonly feature: LibraryNullFeature
 }

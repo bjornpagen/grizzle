@@ -16,7 +16,7 @@ const packageRoot: string = Str.slice(
 )(decodeURIComponent(new URL("../../../", import.meta.url).pathname))
 
 /** A text to parse, and the file a caller reports it by. */
-export type SyntaxInput = Readonly<{ file: string; text: string }>
+type SyntaxInput = Readonly<{ file: string; text: string }>
 
 /**
  * An input with its tree, keeping whatever else its caller attached to the input, and its parse errors, none when it

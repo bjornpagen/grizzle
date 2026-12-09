@@ -118,7 +118,7 @@ ${baseOf(shape.relations)}${levelOf(shape)}${readOf(shape)}export const programs
 	)
 
 /** The base sizes and derived counts the level gate measures a level at, each the next twice the one before. */
-export interface LevelCorners {
+interface LevelCorners {
 	readonly name: string
 	readonly relations: readonly [number, number]
 	readonly derived: readonly [number, number]

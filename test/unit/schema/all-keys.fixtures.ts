@@ -50,7 +50,7 @@ import { upTo } from "#test/support/up-to.ts"
  *   (physical/indexes/engine.ts createIndex).
  */
 export const keyKinds = ["declared", "projected", "target", "fold", "set", "lookup"] as const
-export type KeyKind = (typeof keyKinds)[number]
+type KeyKind = (typeof keyKinds)[number]
 
 /** The checks of the compile, in the order it meets them: ownership, the law model, the tables, the index engine. */
 type Stage = 0 | 1 | 2 | 3
@@ -77,7 +77,7 @@ const unitsOf: Readonly<Record<KeyKind, number>> = {
 
 /** One unit of a drawn schema: its kind, its place among the units of its kind, which names its relations, and whether
  * its key is unrepresentable. */
-export interface DrawnUnit {
+interface DrawnUnit {
 	readonly kind: KeyKind
 	readonly at: number
 	readonly unrepresentable: boolean
@@ -87,7 +87,7 @@ export interface DrawnUnit {
  * A drawn schema: its units, and whether its installation meets a refusal of another kind, an extension schema it may
  * not create, after the law model and before its tables and indexes.
  */
-export interface KeysCase {
+interface KeysCase {
 	readonly units: ReadonlyArray<DrawnUnit>
 	readonly later: boolean
 }
@@ -106,7 +106,7 @@ const free = str.regex("^.*$", "su")
 const textOf = (u: DrawnUnit) => (u.unrepresentable ? free : str.bytes(16, free))
 
 /** A refused key as the model states it: its subject and its fault's kind. */
-export interface ModelKey {
+interface ModelKey {
 	readonly subject: string
 	readonly fault: KeyFault["kind"]
 	readonly stage: Stage
@@ -149,7 +149,7 @@ const refusalOf = (u: DrawnUnit): ModelKey => {
  * checks that judge them; or, where a refusal of another kind stops the installation first, the keys met before it, its
  * ownership's and its law model's, in its place, and that refusal itself where none was met.
  */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "installed" }
 	| { readonly kind: "keys"; readonly keys: Arr.NonEmptyReadonlyArray<ModelKey> }
 	| { readonly kind: "later" }

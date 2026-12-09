@@ -168,9 +168,9 @@ const unsharedDocs = () =>
  * How the member role holds Note: whole beside the query entry MyNote it writes, MyNote alone, or the query entry
  * itself named Note, under its write list.
  */
-export type Holding = "whole" | "narrowed" | "named"
+type Holding = "whole" | "narrowed" | "named"
 
-export type Write = "insert" | "put" | "delete"
+type Write = "insert" | "put" | "delete"
 
 /**
  * A case: a write of the member's notes under a holding; a put of a note seen at a visit, the member holding Note whole

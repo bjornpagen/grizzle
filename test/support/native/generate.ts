@@ -278,7 +278,7 @@ export const BOX_RULES: NonEmptyReadonlyArray<Rule> = [
 ]
 
 /** A box case: one rule's entry, the rule with what a suite carries for it, and one state of its box. */
-export interface BoxCase<E> {
+interface BoxCase<E> {
 	readonly entry: E
 	readonly state: State
 }

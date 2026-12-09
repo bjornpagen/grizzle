@@ -19,20 +19,20 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** How the role is given: built, or a parameter bounded by the level its program needs, or by AnyRole. */
-export type Given = "built" | "RoleOver<Root>" | "RoleOver<Graded>" | "AnyRole"
+type Given = "built" | "RoleOver<Root>" | "RoleOver<Graded>" | "AnyRole"
 
 /** The level the program is written over: Root, or Graded over it. */
-export type ProgramLevel = "Root" | "Graded"
+type ProgramLevel = "Root" | "Graded"
 
 /**
  * The role the ChangeSet is taken over: RootWriter and GradedWriter, full roles over Root and Graded; SittingWriter, a
  * role over Graded holding Root's relations alone, whose levels are Root's; ElsewhereWriter, a full role over a schema
  * of which neither is a level.
  */
-export type RoleName = "RootWriter" | "GradedWriter" | "SittingWriter" | "ElsewhereWriter"
+type RoleName = "RootWriter" | "GradedWriter" | "SittingWriter" | "ElsewhereWriter"
 
 /** A cell: a program over one level, taken over one role given one way. */
-export interface GenericRoleCell {
+interface GenericRoleCell {
 	readonly given: Given
 	readonly program: ProgramLevel
 	readonly role: RoleName

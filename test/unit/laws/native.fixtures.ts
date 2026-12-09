@@ -100,7 +100,7 @@ import {
 export const relations = RELATIONS
 
 /** A schema compiled: both readings, and the native model's installation of its law model. */
-export interface Installed {
+interface Installed {
 	readonly schema: Compiled
 	readonly installation: NativeInstallation
 }
@@ -406,7 +406,7 @@ export const judgePuts = <F extends string>(
 }
 
 /** One put of a state: a row of a relation, replaced by its twin at a field outside its key. */
-export type Put = Readonly<{ relation: string; row: Row; field: string }>
+type Put = Readonly<{ relation: string; row: Row; field: string }>
 
 /** The relations of `on` a put of `state` can replace a row of: each holding a row and a field outside its key. */
 const puttableOf = (on: Relations, state: State): ReadonlyArray<string> =>
@@ -722,7 +722,7 @@ const familyInstalled = (shape: Shape): FamilyInstalled => {
 }
 
 /** Each family shape's installation, which a search compiles once before its cases run. */
-export type FamiliesInstalled = { readonly [S in Shape]: FamilyInstalled }
+type FamiliesInstalled = { readonly [S in Shape]: FamilyInstalled }
 
 export const familiesInstalled = (): FamiliesInstalled => ({
 	ordered: familyInstalled("ordered"),
@@ -1397,7 +1397,7 @@ export const pairSituations = [
  * A case of the explored schemas' property: a drawn schema, its state and its variants, and the put its check judges
  * on the state where its laws hold, drawn after them.
  */
-export type ExploredCase = readonly [Explored, Option.Option<Put>]
+type ExploredCase = readonly [Explored, Option.Option<Put>]
 
 /** The explored schemas' property's space: each case of `space`, then a put of its state. */
 export const withPut = <F extends string>(space: Steered<Explored, F>): Steered<ExploredCase, F> =>

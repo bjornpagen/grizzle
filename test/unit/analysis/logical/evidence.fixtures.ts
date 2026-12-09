@@ -721,7 +721,7 @@ const inTransaction: ContextSketch = { ...immediately, transaction: true }
 type Built = readonly [QueryCase, ContextSketch]
 
 /** What a holdsOn property's aims reach: the situations a built case reaches on every draw. */
-export type HoldsFeature =
+type HoldsFeature =
 	| "claimed at most one row"
 	| "claimed one row"
 	| "a filter over one row"

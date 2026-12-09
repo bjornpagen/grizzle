@@ -206,7 +206,7 @@ export const spellingGen: Gen<Spelling> = weighted([
 ])
 
 /** One corruption no exact spelling survives, planted at a drawn position where it has one. */
-export type Corruption =
+type Corruption =
 	| "a leading space"
 	| "a trailing space"
 	| "an underscore"

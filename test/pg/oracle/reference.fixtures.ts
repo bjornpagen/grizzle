@@ -22,10 +22,7 @@ import { pickGen, pickIndex } from "#test/support/pick.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /** A fault a lowering may make in a program's structure, each planted in the conservative program. */
-export type StructureFault =
-	| "an attachment dropped"
-	| "an attachment renamed"
-	| "a column's type narrowed"
+type StructureFault = "an attachment dropped" | "an attachment renamed" | "a column's type narrowed"
 
 const structureFaults: readonly [StructureFault, ...ReadonlyArray<StructureFault>] = [
 	"an attachment dropped",
@@ -34,7 +31,7 @@ const structureFaults: readonly [StructureFault, ...ReadonlyArray<StructureFault
 ]
 
 /** What a planted lowering delivers: the conservative program with one fault planted, or unchanged. */
-export type PlantFeature = StructureFault | "no fault"
+type PlantFeature = StructureFault | "no fault"
 
 /** Every plant feature: no fault, then each fault. */
 const plantFeatures: readonly [PlantFeature, ...ReadonlyArray<PlantFeature>] = [

@@ -4,14 +4,14 @@ import type { TextDomain } from "#test/support/worlds/model/text.ts"
 
 import { regex } from "arkregex"
 /** One edge string of a pattern, and whether the pattern, read as JavaScript reads it, admits it. */
-export interface PatternEdge {
+interface PatternEdge {
 	readonly value: string
 	readonly admitted: boolean
 	readonly edge: EdgeKind
 }
 
 /** How an edge string departs from a string the pattern admits. */
-export type EdgeKind =
+type EdgeKind =
 	| "empty"
 	| "trailing-newline"
 	| "leading-newline"

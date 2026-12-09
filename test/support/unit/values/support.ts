@@ -16,8 +16,6 @@ import type { ValueFault } from "#compiler/core/errors.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { succeeded } from "#test/support/assert.ts"
 
-export type { ValueFault }
-
 /**
  * Digits biased toward the values where rounding decides: 9s carry into a new integer digit, 4s and 5s sit on either
  * side of a tie, 0s make trailing and leading zeros.
@@ -98,7 +96,7 @@ export const orderOf = <A>(
  * kind (a wild value). PostgreSQL text holds neither NUL nor a lone surrogate, and a host that wrote one through
  * TextEncoder would store U+FFFD instead, a silently different value.
  */
-export type PlantedString =
+type PlantedString =
 	| { readonly kind: "live"; readonly value: string }
 	| {
 			readonly kind: "nul" | "lone high" | "lone low" | "reversed pair"
@@ -109,7 +107,7 @@ export type PlantedString =
 /**
  * A value of another kind is a wild value, held as data and made hostile only by `plantedValue` inside a property.
  */
-export type PlantedText = PlantedString | { readonly kind: "not a string"; readonly wild: Wild }
+type PlantedText = PlantedString | { readonly kind: "not a string"; readonly wild: Wild }
 
 /** The value a planted text passes to the boundary. */
 export const plantedValue = (t: PlantedText): unknown =>

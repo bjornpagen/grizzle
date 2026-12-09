@@ -21,7 +21,7 @@ import {
  * that copy, the array's methods' generic signatures instantiated through every level of records whose attachments
  * nest: TS2589 at two levels.
  */
-export type ServedShape = "flat records" | "records of an array of options"
+type ServedShape = "flat records" | "records of an array of options"
 
 /** The cells of servedRecords, minted as a dictionary in its door (test/types/schema/budget/served-records.dictionary.ts). */
 export const servedShapesItems: readonly [ServedShape, ...ReadonlyArray<ServedShape>] = [

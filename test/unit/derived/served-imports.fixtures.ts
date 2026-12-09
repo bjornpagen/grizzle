@@ -41,13 +41,13 @@ import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
  */
 export type Program = "read" | "call"
 /** The derivation's head: each root's path and package kept, its path dropped, or its package dropped too. */
-export type Head = "per path" | "per package" | "across packages"
+type Head = "per path" | "per package" | "across packages"
 /** Whether the content's unit is sealed at founding. */
-export type Sealing = "sealed" | "open"
+type Sealing = "sealed" | "open"
 /** Where the program imports the derivation: matched where it stands, or inside a query it binds the package to. */
 export type Placement = "matched" | "bound"
 
-export interface ServedCase {
+interface ServedCase {
 	readonly program: Program
 	readonly head: Head
 	readonly sealing: Sealing

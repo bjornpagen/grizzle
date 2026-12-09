@@ -314,7 +314,7 @@ export type AdmitsFeature = `${MonoidName} admits` | `${MonoidName} refuses` | "
 export const isPgNumeric = (t: ScalarType): boolean => numericBoundOf(t) !== undefined
 
 /** A monoid, and a declared type it may admit. */
-export type AdmitsCase = readonly [MonoidName, ScalarType]
+type AdmitsCase = readonly [MonoidName, ScalarType]
 
 /** Any monoid at any declared type. */
 export const admitsCaseGen: Gen<AdmitsCase> = (source) =>

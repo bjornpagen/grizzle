@@ -187,7 +187,7 @@ export const keyIdent = (k: IndexKey): string =>
 export const keyColumn = (k: Installation["indexes"][number]["keys"][number]): string =>
 	keyTermText(k.column)
 
-export interface IndexCase {
+interface IndexCase {
 	readonly programs: ReadonlyArray<Program>
 }
 

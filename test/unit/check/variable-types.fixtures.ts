@@ -26,7 +26,7 @@ const refinements = {
 	upper: str.bytes(16, str.regex("^[h-z]+$", "u"))
 } as const
 
-export type Refinement = keyof typeof refinements
+type Refinement = keyof typeof refinements
 
 /** A relation holding a learner's id at each refinement, keyed by a number and the id. */
 const holders = {
@@ -66,7 +66,7 @@ const deliveredChild = (template: OracleTemplate): ScalarType =>
  * A pair of holders one variable binds, the order the rule matches them in, and whether an import whose bind map reads
  * the variable is matched between them.
  */
-export interface BindingCase {
+interface BindingCase {
 	readonly first: Refinement
 	readonly second: Refinement
 	readonly reader: "none" | "between"
@@ -88,11 +88,7 @@ export const bindingCaseGen: Gen<BindingCase> = element<BindingCase>(
 )
 
 /** Which order a case binds its variable in, or that neither refinement holds the other. */
-export type BindingOrder =
-	| "the narrower first"
-	| "the wider first"
-	| "one refinement"
-	| "incomparable"
+type BindingOrder = "the narrower first" | "the wider first" | "one refinement" | "incomparable"
 
 /** A case's features: its order, and whether an import reads the variable between its binders. */
 export type BindingFeature = BindingOrder | "read between its binders"
@@ -136,7 +132,7 @@ export const narrowestOf = (c: BindingCase): ScalarType =>
 	deliveredBy(c.first === "person" || c.second === "person" ? "learner" : c.first)
 
 /** A relation parameter's declared refinement and the refinement the query bound to it delivers. */
-export interface ParamCase {
+interface ParamCase {
 	readonly declared: Refinement
 	readonly delivered: Refinement
 }

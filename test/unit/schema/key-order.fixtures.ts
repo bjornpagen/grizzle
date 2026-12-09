@@ -59,7 +59,7 @@ const sinNames = ["iy", "x", "y"] as const
 const wrapNames = ["flow", "singles"] as const
 
 /** The order each record of a case writes its keys in: each heading's, each function's arguments' and each call's. */
-export interface KeyOrders {
+interface KeyOrders {
 	readonly single: ReadonlyArray<(typeof singleNames)[number]>
 	readonly glyphs: ReadonlyArray<(typeof glyphNames)[number]>
 	readonly out: ReadonlyArray<(typeof outNames)[number]>
@@ -195,7 +195,7 @@ const declaredIn = (o: KeyOrders) => {
 
 /** What grizzle makes of the declarations in `o`'s orders: the installation's statements, printed, and the login's
  * served file, its programs' SQL among it, as text. */
-export interface Made {
+interface Made {
 	readonly statements: ReadonlyArray<string>
 	readonly served: string
 	/** Each row type's attribute names and each declared function's parameter names, in the order they install. */

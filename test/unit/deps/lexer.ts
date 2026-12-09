@@ -16,7 +16,7 @@
  */
 import { regex } from "arkregex"
 import { Array as Arr, Data, Option, String as Str } from "effect"
-export type TokenKind =
+type TokenKind =
 	| "ident"
 	| "punct"
 	| "string"

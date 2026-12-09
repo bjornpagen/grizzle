@@ -72,10 +72,10 @@ export interface MemberCase {
 }
 
 /** Where a member refusal is located: at the member, at an arm's attachment, at the attach stage, or not asserted. */
-export type At = "member" | "arm attachment" | "stage attachment" | "the union"
+type At = "member" | "arm attachment" | "stage attachment" | "the union"
 
 /** The rule a member refusal enforces, by the model's own names. */
-export type MemberRule =
+type MemberRule =
 	| "an attachment on an arm"
 	| "an attach stage"
 	| "no discriminant"
@@ -85,7 +85,7 @@ export type MemberRule =
 	| "a column of another type"
 	| "incompatible arms"
 
-export type MemberVerdict =
+type MemberVerdict =
 	| {
 			readonly kind: "admitted"
 			/** The member's parameters, each of its field's kind. */

@@ -42,7 +42,7 @@ const mixNames = ["iy", "x", "y"] as const
 type MixName = (typeof mixNames)[number]
 
 /** The order each record of a case writes its keys in: the heading's, each function's arguments' and each call's. */
-export interface KeyOrders {
+interface KeyOrders {
 	readonly single: ReadonlyArray<SingleName>
 	readonly packArgs: ReadonlyArray<SingleName>
 	readonly spreadArgs: ReadonlyArray<SingleName>
@@ -158,7 +158,7 @@ interface Seed {
 	readonly mix: { readonly [N in MixName]: number }
 }
 
-export interface KeyOrderCase {
+interface KeyOrderCase {
 	readonly orders: KeyOrders
 	readonly seeds: ReadonlyArray<Seed>
 }

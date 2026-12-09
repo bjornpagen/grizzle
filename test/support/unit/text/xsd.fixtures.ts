@@ -31,7 +31,7 @@ import { compiledPattern } from "#test/support/regex.ts"
  * A drawn class of a pattern, one character's worth: its XML Schema spelling and its oracle's, an ECMAScript `v`-flag
  * class of the characters Appendix F says it means.
  */
-export interface Drawn {
+interface Drawn {
 	readonly xsd: string
 	readonly oracle: string
 }
@@ -44,7 +44,7 @@ export interface Drawn {
  * nested repetitions of alternations that admit the empty word, as `((a|)+|){2,}`, tries exponentially many splits
  * of the word, and V8's held a property's worker past its deadline on a word of five code points.
  */
-export type Oracle =
+type Oracle =
 	| { readonly kind: "class"; readonly source: string }
 	| { readonly kind: "seq"; readonly items: ReadonlyArray<Oracle> }
 	| { readonly kind: "alt"; readonly branches: ReadonlyArray<Oracle> }
@@ -56,7 +56,7 @@ export type Oracle =
 	  }
 
 /** A drawn pattern, or a piece or group of one: its XML Schema spelling and its oracle, its meaning (Oracle). */
-export interface DrawnPattern {
+interface DrawnPattern {
 	readonly xsd: string
 	readonly oracle: Oracle
 }
@@ -474,7 +474,7 @@ export type XsdFeature =
 	| "a character outside XML's Char"
 
 /** A construct outside Appendix F's grammar, alone or after a character: its pattern, its offset and its reason. */
-export type RefusedConstruct = readonly [
+type RefusedConstruct = readonly [
 	source: string,
 	offset: number,
 	reason: "MalformedDescription" | "UnsupportedOperation"
@@ -504,7 +504,7 @@ const refusedConstructs: Arr.NonEmptyReadonlyArray<RefusedConstruct> = [
  * A construct outside the grammar, alone or as the arm after a branch of letters, so whatever stands before it is a
  * whole branch: where it is refused and why.
  */
-export interface Refused {
+interface Refused {
 	readonly source: string
 	readonly offset: number
 	readonly reason: RefusedConstruct[2]

@@ -75,7 +75,7 @@ export const numbers = 6
 
 export type SeeksFeature = "a read at the document" | "a read past an anchor"
 
-export interface SeeksCase {
+interface SeeksCase {
 	readonly program: "openAt" | "openAfter"
 	readonly after: number
 }

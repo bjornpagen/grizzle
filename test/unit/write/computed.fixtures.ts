@@ -26,7 +26,7 @@ type Depth = 0 | 1 | 2
  * carries. */
 type Where = "payload" | "key"
 
-export interface Computing {
+interface Computing {
 	readonly depth: Depth
 	readonly where: Where
 }

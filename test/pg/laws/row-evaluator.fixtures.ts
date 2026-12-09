@@ -63,7 +63,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  * A row of a case: a row of the language, and two values of refined types, each inside its domain or outside it: `p` a
  * text of the pattern ^[a-c]{0,3}$, and `u` an integer of the domain Units, u ≤ 5.
  */
-export interface EvalRow {
+interface EvalRow {
 	readonly item: Item
 	readonly p: string
 	readonly u: number
@@ -74,7 +74,7 @@ export interface EvalRow {
  * relations, each in the rule vocabulary, its selection's predicate, and the predicate of its selection of Pick, in the
  * closed vocabulary, over Pick's row.
  */
-export interface EvalCase {
+interface EvalCase {
 	readonly world: World
 	readonly rows: NonEmptyReadonlyArray<EvalRow>
 	readonly generated: Stored

@@ -29,13 +29,13 @@ import { testArtifacts, testCompile } from "#test/support/compile.ts"
  * Own's facts aggregated by their number, each number's count as its `generation` and its greatest `at` as its own,
  * proving the number its key, its groups.
  */
-export type Arms = "one arm" | "two arms naming at" | "two arms renaming to at" | "an aggregate"
+type Arms = "one arm" | "two arms naming at" | "two arms renaming to at" | "an aggregate"
 
 /**
  * The key's terms: Start's whole heading in its order or another, the number and the generation, the number alone, or
  * the generation alone.
  */
-export type Terms =
+type Terms =
 	| "number, generation, at"
 	| "at, number, generation"
 	| "number, generation"
@@ -46,20 +46,20 @@ export type Terms =
  * Where Start's rows live: in its definition alone, read live, or in a table of its own, which the installation keeps
  * where every relation it reads sits in a unit sealed at founding, keyed by the number first (analysis/derived/storage.ts).
  */
-export type Holding = "live" | "stored"
+type Holding = "live" | "stored"
 
 /**
  * The name the key is stated over: Start, or Started, Start's definition under another name, which the schema declares
  * beside it in every case. Stored, the two are one relation (analysis/derived/canonical.ts), Start, first in name order,
  * its canonical relation's name and Started an alias of it, installed as Start's table.
  */
-export type Over = "Start" | "Started"
+type Over = "Start" | "Started"
 
 /**
  * A case: Start's definition, where its rows live, the key's terms, the name it is stated over, and whether the key
  * reads Start's facts whose `at` is not 0.
  */
-export interface HeadingCase {
+interface HeadingCase {
 	readonly arms: Arms
 	readonly holding: Holding
 	readonly terms: Terms
@@ -222,7 +222,7 @@ const schemaOf = (c: HeadingCase) => {
  * states of the key statement, the keys that relation's view as a query reads it holds beyond those its definition
  * proves, and the key evidence the theory states of the law; or the compile's refusal.
  */
-export interface Stated {
+interface Stated {
 	readonly holding: string | undefined
 	readonly laws: number
 	readonly viewKeys: number

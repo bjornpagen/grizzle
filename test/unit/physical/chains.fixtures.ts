@@ -16,7 +16,7 @@ export type ChainFeature =
 	| "a family first-fit covers with more chains than the fewest"
 
 /** A family: the columns its sets are drawn from, and each set as the bits of the columns it holds, distinct. */
-export interface Family {
+interface Family {
 	readonly columns: number
 	readonly sets: ReadonlyArray<number>
 }
@@ -187,13 +187,13 @@ interface DrawnKey {
 }
 
 /** A drawn request: its chain of sets as bits, each a proper subset of the next, and its order keys, none unordered. */
-export interface Drawn {
+interface Drawn {
 	readonly sets: ReadonlyArray<number>
 	readonly order: ReadonlyArray<DrawnKey> | undefined
 }
 
 /** Requests over shared columns. */
-export interface Requests {
+interface Requests {
 	readonly columns: number
 	readonly requests: ReadonlyArray<Drawn>
 }
@@ -432,7 +432,7 @@ export const groupCase = (family: Requests, c: Case<GroupFeature>) =>
 	})
 
 /** A kept family, by name: its requests, each column by name, and the fewest groups it needs. */
-export interface KeptFamily {
+interface KeptFamily {
 	readonly name: KeptName
 	readonly requests: ReadonlyArray<SharingRequest>
 	readonly fewest: number

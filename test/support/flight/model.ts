@@ -285,7 +285,7 @@ export const callStatements = (call: Call, sqlOf: SqlOf): CallStatements => {
 }
 
 /** What a query of a flight is: a statement the call plans, a step of flightPrologue, or a transaction control. */
-export type QueryRole =
+type QueryRole =
 	| { readonly role: "statement"; readonly planned: Planned }
 	| { readonly role: "prologue"; readonly step: FenceStep }
 	| { readonly role: "control"; readonly control: TxControl }
@@ -332,7 +332,7 @@ const plannedFor = (sent: CallStatements, planned: Planned): BatchStatement => {
 	return statement
 }
 /** What one query of the flight is. */
-export type Slot =
+type Slot =
 	| { readonly role: "alone"; readonly planned: Planned }
 	| { readonly role: "begin" }
 	| { readonly role: "prologue"; readonly step: FenceStep; readonly answer: StepAnswer }
@@ -517,11 +517,11 @@ export type Failure =
 	| { readonly tag: "UnreadableAnswer"; readonly index: number; readonly fate: TransactionFate }
 	| { readonly tag: "InputTooLarge"; readonly statement: number; readonly bytes: number }
 
-export type AloneResult =
+type AloneResult =
 	| { readonly kind: "rows"; readonly rows: Rows }
 	| { readonly kind: "refused"; readonly sqlstate: string }
 
-export type FramedResult =
+type FramedResult =
 	| { readonly kind: "outcomes"; readonly rows: ReadonlyArray<Rows> }
 	| { readonly kind: "failure"; readonly failure: Failure }
 
@@ -533,7 +533,7 @@ export type Value =
 			readonly framed: FramedResult
 	  }
 
-export type Ending =
+type Ending =
 	| { readonly kind: "value"; readonly value: Value }
 	| { readonly kind: "failure"; readonly failure: Failure }
 	| { readonly kind: "interrupted" }

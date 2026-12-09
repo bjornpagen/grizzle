@@ -52,10 +52,10 @@ import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
  */
 
 /** A field's type: a 32-bit integer, a natural (a bigint never below zero, the one type pred reads) or a boolean. */
-export type FieldType = "int" | "natural" | "boolean" | "range"
+type FieldType = "int" | "natural" | "boolean" | "range"
 
 /** A relation's fields in heading order, each with its type, and its primary key. */
-export interface RelationSpec {
+interface RelationSpec {
 	readonly fields: ReadonlyArray<readonly [name: string, type: FieldType]>
 	readonly key: NonEmptyReadonlyArray<string>
 }
@@ -303,7 +303,7 @@ const phiDesc = (spec: RelationSpec, phi: Phi): ExprDesc => {
 }
 
 /** A side's term: a field, or pred of a natural field. */
-export type Term =
+type Term =
 	| { readonly kind: "field"; readonly field: string }
 	| { readonly kind: "pred"; readonly field: string }
 
@@ -314,7 +314,7 @@ export const predTerm = (name: string): Term => ({ kind: "pred", field: name })
 const predField = (name: string): string => `pred(${name})`
 
 /** A side as both readings take it: its relation, its terms and its selection, if it has one. */
-export interface Side {
+interface Side {
 	readonly relation: string
 	readonly terms: NonEmptyReadonlyArray<Term>
 	readonly where: Option.Option<Phi>

@@ -69,7 +69,7 @@ export const separators = {
 	wide: "😀"
 } as const
 
-export type Separated = keyof typeof separators
+type Separated = keyof typeof separators
 
 /** The separator reads, in order. */
 export const separated = [
@@ -232,7 +232,7 @@ export const factsOf = (c: LastSplitCase) => ({
 })
 
 /** A text split at its last separator: the text before it and the text after it, none where the text holds none. */
-export interface LastSplit {
+interface LastSplit {
 	readonly before: string
 	readonly after: string
 }
@@ -298,7 +298,7 @@ export const lastPiecesModel = (texts: ReadonlyArray<string>) =>
  * How a path's extension is read, with its dot: Node's path.posix.extname, as effect's POSIX Path service (Path.layer)
  * reads it.
  */
-export type Extname = (path: string) => string
+type Extname = (path: string) => string
 
 /** The model of a path's extension: its extname without its dot, none where that is empty. */
 const extensionOf = (extname: Extname, path: string): Option.Option<string> =>

@@ -34,7 +34,7 @@ type Scope = "document" | "operation" | "element" | "field"
 type Severity = "refusal" | "notice"
 
 /** A fault planted in a diagnostic's JSON form, each of which isDiagnostic must refuse. */
-export type DiagnosticFault =
+type DiagnosticFault =
 	| "a code naming another row"
 	| "a malformed code"
 	| "an unknown scope"
@@ -42,7 +42,7 @@ export type DiagnosticFault =
 	| "a position below one"
 
 /** A diagnostic as drawn: its row, code slug, place and every optional field, and one fault or none. */
-export type DiagnosticSketch = Readonly<{
+type DiagnosticSketch = Readonly<{
 	prefix: string
 	number: number
 	slug: string
@@ -214,7 +214,7 @@ const inputOf = (sketch: DiagnosticSketch): DiagnosticInput => ({
 })
 
 /** What the reader, the factory and the predicates answer for one sketch. */
-export type CodecAnswer =
+type CodecAnswer =
 	| Readonly<{ kind: "refused" }>
 	| Readonly<{
 			kind: "read"
@@ -368,7 +368,7 @@ export const diagnosticSpace: Steered<DiagnosticSketch, CodecFeature> = steeredA
 )
 
 /** A diagnostic list to sort: sound sketches, the documents the set lists, and the order the list arrives in. */
-export type SortCase = Readonly<{
+type SortCase = Readonly<{
 	listed: ReadonlyArray<string>
 	sketches: ReadonlyArray<DiagnosticSketch>
 	arrival: ReadonlyArray<number>

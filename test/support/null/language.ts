@@ -75,7 +75,7 @@ export interface Item {
 export type Sort = "int" | "exact" | "big" | "num" | "text" | "code" | "set" | "bool" | "f8" | "f4"
 
 /** The float sorts. */
-export type FloatSort = "f8" | "f4"
+type FloatSort = "f8" | "f4"
 
 /** A row field and its sort. */
 const fieldSorts = {
@@ -1914,7 +1914,7 @@ export const itemColumns = [
 	"y",
 	"s"
 ] as const
-export type ItemColumn = (typeof itemColumns)[number]
+type ItemColumn = (typeof itemColumns)[number]
 
 /** A row's values in plain SQL, each by its column. */
 export const itemValues = (

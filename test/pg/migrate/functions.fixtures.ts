@@ -55,7 +55,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 /** A version of a case: its declarations, beside the helper and the table reader every declaring version holds,
  * the helper declared before the functions that call it or after them; or no function at all, so the installation
  * holds no function owner either. */
-export type VersionSketch =
+type VersionSketch =
 	| (Declarations & {
 			readonly kind: "declares"
 			/** Whether the level's list declares the helper before the functions that call it, or after them. */
@@ -75,7 +75,7 @@ const changes = [
 	"a function added",
 	"every function removed"
 ] as const
-export type Change = (typeof changes)[number]
+type Change = (typeof changes)[number]
 
 /** What a case plants by hand after its migrations, before the drift check runs again. */
 const functionPlants = [
@@ -87,7 +87,7 @@ const functionPlants = [
 ] as const
 export type FunctionPlant = (typeof functionPlants)[number]
 
-export interface FunctionCase {
+interface FunctionCase {
 	readonly level: "root" | "extension"
 	readonly first: Extract<VersionSketch, { readonly kind: "declares" }>
 	readonly change: Change
@@ -97,7 +97,7 @@ export interface FunctionCase {
 /** What the second version's migration does to a declared function: create it, replace it in place, drop it and create
  * it again, drop it, or leave it as it stands. */
 const fates = ["created", "replaced", "recreated", "dropped", "untouched"] as const
-export type Fate = (typeof fates)[number]
+type Fate = (typeof fates)[number]
 
 export type FunctionFeature =
 	| `a change: ${Change}`

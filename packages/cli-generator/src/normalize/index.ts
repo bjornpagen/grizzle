@@ -24,7 +24,7 @@ import type { Resolution } from "#resolve/index.ts"
  * What normalization needs besides the resolution: the author config, the document it came from,
  * and the findings the spec-text check stage raised for this run (`checkSpecText`).
  */
-export interface NormalizeContext {
+interface NormalizeContext {
 	readonly checkFindings: readonly Diagnostic[]
 	readonly config: AuthorConfig
 	readonly configDocument: DocumentUri
@@ -33,7 +33,7 @@ export interface NormalizeContext {
 /**
  * The normalized `Api` and every diagnostic its stages raised, in document order (design 3.7).
  */
-export interface Normalization {
+interface Normalization {
 	readonly api: Api
 	readonly diagnostics: readonly Diagnostic[]
 }

@@ -40,16 +40,16 @@ import { qtyDesc } from "#test/unit/check/drawn.ts"
 /** The names a query's domains take: the schema's own, one only a query declares, and one that names a member every
  * object inherits, which no schema of the case declares. */
 const domainNames = ["Qty", "Fresh", "constructor"] as const
-export type DomainName = (typeof domainNames)[number]
+type DomainName = (typeof domainNames)[number]
 
 /** A domain a query declares: its name, its base, and whether its predicate states its values are at least 0. */
-export interface DeclaredDomain {
+interface DeclaredDomain {
 	readonly name: DomainName
 	readonly base: "int4" | "int8"
 	readonly nonnegative: boolean
 }
 
-export interface DomainCase {
+interface DomainCase {
 	/** Whether the schema declares Qty, by a field of it. */
 	readonly schemaQty: boolean
 	readonly declared: Arr.NonEmptyReadonlyArray<DeclaredDomain>

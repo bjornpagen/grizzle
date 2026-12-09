@@ -34,7 +34,7 @@ export interface Node {
 }
 
 /** One tree under its root value, the tuple of its root fields' values, each its text. */
-export interface Rooted {
+interface Rooted {
 	readonly root: ReadonlyArray<string>
 	readonly tree: Node
 }

@@ -56,7 +56,7 @@ export const keyedSource = (read: Read): boolean =>
 	read !== "a fold read at the accounts granted to a person" &&
 	read !== "the transactions of the accounts granted to a person"
 
-export interface Box {
+interface Box {
 	readonly read: Read
 }
 

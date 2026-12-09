@@ -32,7 +32,7 @@ const opFeatures = ["open", "void", "prior refund", "dispute"] as const
 
 type OpFeature = (typeof opFeatures)[number]
 
-export interface RefundSketch {
+interface RefundSketch {
 	/** Each refund's amount, 1 to maxRefund micro-dollars. */
 	readonly refunds: ReadonlyArray<number>
 	/**

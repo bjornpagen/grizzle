@@ -15,7 +15,7 @@ export type ValidatorInput = Parameters<Validator>[0]
 /**
  * A validation-only copy of a document and the pointers of the values rewritten in it.
  */
-export interface DialectRewrite {
+interface DialectRewrite {
 	readonly copy: ValidatorInput
 	readonly occurrences: readonly string[]
 }

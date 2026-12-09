@@ -41,7 +41,7 @@ export const catalog: ReadCatalog = {
 }
 
 /** What a role holds of one privilege on T: nothing, the column it names, or the table. */
-export type Holding = "none" | "column" | "table"
+type Holding = "none" | "column" | "table"
 
 /** The column each privilege's column grant names: SELECT and INSERT a, UPDATE b. */
 const grantedColumn: { readonly [P in TablePrivilege]: string } = {
@@ -55,7 +55,7 @@ const grantedColumn: { readonly [P in TablePrivilege]: string } = {
  * A statement a role is served, one read or write of T or V: a read of a column or of the tuple id, an UPDATE setting a
  * column, a DELETE, an INSERT naming a column, or a read of V's column.
  */
-export type Shape =
+type Shape =
 	| { readonly kind: "read"; readonly column: "a" | "b" | "ctid" }
 	| { readonly kind: "update"; readonly column: "a" | "b" }
 	| { readonly kind: "delete" }

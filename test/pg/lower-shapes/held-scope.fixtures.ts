@@ -89,7 +89,7 @@ export const heldScopeTemplate = fullWorldTemplate({
 })
 
 /** A case: the sitting's stage's sessions, each session's attempts, and the instants they fall at. */
-export interface ScopeCase {
+interface ScopeCase {
 	readonly sessions: number
 	readonly attempts: number
 	readonly instants: number
@@ -252,7 +252,7 @@ export const heldOrderTemplate = fullWorldTemplate({
  * A case: a learner's snapshots, one an item, the item's at the instant one past its number; the sitting's suspensions,
  * the session's at the instant of its place; and the moments the call passes in, at the first snapshots' instants.
  */
-export interface OrderCase {
+interface OrderCase {
 	readonly snapshots: number
 	readonly suspensions: number
 	readonly moments: number

@@ -169,7 +169,7 @@ const statedGen: Gen<Stated> = (source) => ({
 })
 
 /** A case: one write of one to four accounts, inserted or put. */
-export interface AccountCase {
+interface AccountCase {
 	readonly op: "insert" | "put"
 	readonly accounts: ReadonlyArray<Stated>
 }

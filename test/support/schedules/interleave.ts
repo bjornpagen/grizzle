@@ -75,7 +75,7 @@ export interface OpStep {
 }
 
 /** A scripted direct session's action, as written. */
-export interface ActionStep {
+interface ActionStep {
 	readonly label: string
 	readonly action: DirectAction
 	readonly footprint: Footprint
@@ -98,7 +98,7 @@ export type Backend =
 	| { readonly kind: "opened" }
 
 /** What a move ends: nothing, or its transaction, by a COMMIT (whose success commits it) or a ROLLBACK. */
-export type TxnEnd = "nothing" | "commit" | "rollback"
+type TxnEnd = "nothing" | "commit" | "rollback"
 
 /**
  * A world session's move: one action of the worlds vocabulary (or a probe of a pooled connection) on the real system.
@@ -241,7 +241,7 @@ export interface MoveRecord {
  * A choice at a decision point: a move of a session; for a script, also a join of a session's blocked step, which must
  * have completed by then, and a read on the observer.
  */
-export type Choice =
+type Choice =
 	| { readonly _tag: "Move"; readonly session: string }
 	| { readonly _tag: "Join"; readonly session: string }
 	| { readonly _tag: "Read"; readonly sql: string }

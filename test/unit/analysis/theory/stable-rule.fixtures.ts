@@ -18,7 +18,7 @@ const sites = ["head", "condition"] as const
  * mutable, each in a unit of its own, so the check reads the rows of two units). */
 const judgements = ["whole", "probes"] as const
 
-export interface Case {
+interface Case {
 	readonly value: (typeof values)[number]
 	readonly site: (typeof sites)[number]
 	readonly judged: (typeof judgements)[number]

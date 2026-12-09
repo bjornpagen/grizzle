@@ -81,7 +81,7 @@ const firstRights = query(base).rule((r) => {
  * Left's and Owner's state, or owner 1's Rights; and whether the role writes Owner too, through the claim's owners, or
  * not at all, its policy on Owner then the members' translated filters alone.
  */
-export interface Shape {
+interface Shape {
 	readonly families: "left" | "both"
 	readonly right: "claim" | "first"
 	readonly owner: "entry" | "none"

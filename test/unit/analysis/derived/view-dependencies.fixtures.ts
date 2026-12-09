@@ -129,7 +129,7 @@ const views = [
 	{ sources: ["event", "loose"], view: EventOrLoose }
 ] as const
 
-export type Box = (typeof views)[number]
+type Box = (typeof views)[number]
 
 export type Feature = `${"every rule keyed" | "a rule unkeyed"}, ${1 | 2} rules`
 
@@ -172,7 +172,7 @@ const Paths = ownedFixture({
 })
 
 /** A union's arms and the relations each arm reads the root's value through. */
-export interface UnionBox {
+interface UnionBox {
 	readonly arms: number
 	readonly paths: number
 }

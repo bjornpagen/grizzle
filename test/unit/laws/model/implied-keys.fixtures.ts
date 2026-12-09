@@ -12,16 +12,13 @@ import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The key M holds besides the projected one: its primary key over (owner, at), a candidate key there, or neither. */
-export type Base =
-	| "primary key (owner, at)"
-	| "candidate key (owner, at)"
-	| "no key over (owner, at)"
+type Base = "primary key (owner, at)" | "candidate key (owner, at)" | "no key over (owner, at)"
 
 /** The projected key's terms: each over pred(at), beside owner, owner and x, or x alone. */
-export type Terms = "owner, pred(at)" | "owner, x, pred(at)" | "x, pred(at)"
+type Terms = "owner, pred(at)" | "owner, x, pred(at)" | "x, pred(at)"
 
 /** A case: M's other key, the projected key's terms, and whether it selects M's live facts. */
-export interface ImpliedCase {
+interface ImpliedCase {
 	readonly base: Base
 	readonly terms: Terms
 	readonly selected: boolean

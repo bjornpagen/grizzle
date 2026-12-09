@@ -23,7 +23,7 @@ const heads = ["base", "greatest", "lowercase"] as const
  * the judge's probes of Demand at a lost key. A mutable target under a computed head is no case: its lost probe reads
  * Demand at a computed key, which a law's index request states no form of (physical/ddl/rules.ts routineRequests).
  */
-export interface Case {
+interface Case {
 	readonly head: (typeof heads)[number]
 	readonly mutable: boolean
 }

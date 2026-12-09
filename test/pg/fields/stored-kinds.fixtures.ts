@@ -106,7 +106,7 @@ export const storedInstall = Object.freeze({ label: "stored kinds", programs })
 export const storedTemplate = fixtureTemplate(import.meta, Stored, storedInstall)
 
 /** An amount as drawn: a finite decimal text, or a special. */
-export type Amount =
+type Amount =
 	| {
 			readonly kind: "finite"
 			readonly negative: boolean
@@ -116,7 +116,7 @@ export type Amount =
 	| { readonly kind: "special"; readonly text: "NaN" | "Infinity" | "-Infinity" }
 
 /** One drawn row of Source: its document, its instant's microseconds and its amount. */
-export interface DrawnRow {
+interface DrawnRow {
 	readonly doc: RawDocument
 	readonly at: bigint
 	readonly amount: Amount

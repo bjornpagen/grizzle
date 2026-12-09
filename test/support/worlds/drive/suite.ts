@@ -640,7 +640,7 @@ export interface ProgramCase {
 }
 
 /** A draw a case's run makes past its space: of a generator, by the case's run decisions (decidedDraw). */
-export type CaseDraw = <A>(generator: Gen<A>) => A
+type CaseDraw = <A>(generator: Gen<A>) => A
 
 /**
  * The decisions of a case's run, drawn in its space after the rest of it (runDecisionsGen): its draws are made by them
@@ -658,7 +658,7 @@ export type RunDecisions = Readonly<{ decisions: ReadonlyArray<RunDecision>; str
  * in the state the system's answers led the model to), never when its space draws its decision, and an index drawn
  * there spreads each draw evenly over its range, as every decision did at 373337da (07be658db).
  */
-export type RunDecision = Readonly<{ kind: "index"; at: number }> | Readonly<{ kind: "seed" }>
+type RunDecision = Readonly<{ kind: "index"; at: number }> | Readonly<{ kind: "seed" }>
 
 /**
  * How many decisions a case's run makes by its space, at most, for each draw it makes (its reality, and each action of
@@ -771,7 +771,7 @@ export type PendingFeatures = Option.Option<ReadonlyArray<string>>
  * under no steering, so it aims at nothing; otherwise whether the aim is one of them, or no feature of the worlds
  * feature map or of the suite's own requirements at all, a lead's own move among them, which no case notes.
  */
-export type Pending = Option.Option<(aim: string) => boolean>
+type Pending = Option.Option<(aim: string) => boolean>
 
 /** The features of required situations, each pair as its two features. */
 const featuresIn = <F extends string>(required: ReadonlyArray<Reached<F>>): ReadonlyArray<F> =>
@@ -826,7 +826,7 @@ export type Lead = (weights: Weights, install: InstallSpec, at: Leading) => Read
  * every draw its own, from the staged state, as an unsteered program would), and what the case's steering left
  * pending (Pending), read only by a lead that needs it.
  */
-export interface Leading {
+interface Leading {
 	readonly led: boolean
 	readonly pending: Pending
 }
@@ -923,7 +923,7 @@ export const everyWriterWrites =
  * What a suite's programs draw, whatever a case's swarm weights: the action kinds of its focus, the roles they open a Db
  * as, the features they aim at, and the lead each program draws first.
  */
-export interface Draws {
+interface Draws {
 	readonly kinds: Focus
 	readonly roles: RoleFocus
 	readonly aims: Aims
@@ -1005,7 +1005,7 @@ export const featuresOfSituation = <F extends string>(
 	typeof situation === "string" ? [situation] : [situation[0], situation[1]]
 
 /** A world brought to a case's start: the real world and the model's state of it. */
-export interface Staged {
+interface Staged {
 	readonly world: RealWorld
 	readonly start: ModelState
 }
@@ -1535,7 +1535,7 @@ export const unnoted: Noting = { noteAll: () => undefined }
  * draws, the longest program, the features its population must reach, and its own rule over
  * each action. Each case realizes its installation afresh, every login's pool of one connection (serialPool).
  */
-export interface ProgramSuite {
+interface ProgramSuite {
 	readonly installs: Gen<InstallSpec>
 	readonly focus: Focus
 	readonly steps: number

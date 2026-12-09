@@ -39,7 +39,7 @@ export const aliasOrigins = (
 	return out
 }
 
-export interface VisitContext {
+interface VisitContext {
 	/** Beneath an EXISTS or NOT EXISTS subquery: an emptiness observation. */
 	readonly underExists: boolean
 }

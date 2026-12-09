@@ -57,7 +57,7 @@ import * as Read from "#runtime/read.ts"
  * The operations of the entry document and the diagnostics found assembling them. An operation
  * that an operation-scope refusal removed is absent from `operations` and named in `diagnostics`.
  */
-export interface OperationAssembly {
+interface OperationAssembly {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly operations: readonly Operation[]
 }

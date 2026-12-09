@@ -21,10 +21,10 @@ import { owning } from "#test/support/policy.ts"
 
 /** The column a case's selection compares: W's `n`, the last of its key; `a`, of no key; or its generated `prior`, which
  * the reverse probe binds by equality. */
-export type Ranged = "n" | "a" | "prior"
+type Ranged = "n" | "a" | "prior"
 
 /** How the selection compares its column: above 0, or at most 100. */
-export type Comparison = "gt" | "le"
+type Comparison = "gt" | "le"
 
 /** One case: the column its selection compares, and how. */
 export interface Shape {
@@ -89,7 +89,7 @@ const schemaOf = (shape: Shape) =>
  * compares with no equality besides, by their installed names, and the index its routine's advice reads it through, by
  * its keys' columns in order and whether it is unique; none where the advice reads it through none.
  */
-export interface ProbeRead {
+interface ProbeRead {
 	readonly routine: string
 	readonly alias: string
 	readonly equal: ReadonlyArray<string>

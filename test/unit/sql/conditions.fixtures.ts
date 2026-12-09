@@ -23,18 +23,18 @@ import {
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 /** A source of a shape's FROM: a table, or a derived table over a core of its own. */
-export type SourceShape =
+type SourceShape =
 	| { readonly kind: "table" }
 	| { readonly kind: "derived"; readonly core: CoreShape }
 
 /** A step of a join chain: its kind, and the source it joins. */
-export interface StepShape {
+interface StepShape {
 	readonly kind: JoinStep["kind"]
 	readonly source: SourceShape
 }
 
 /** An item of a shape's FROM: a source alone, or a join chain of at least one step. */
-export type ItemShape =
+type ItemShape =
 	| { readonly kind: "source"; readonly source: SourceShape }
 	| {
 			readonly kind: "joins"

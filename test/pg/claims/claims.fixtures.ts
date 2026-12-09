@@ -508,7 +508,7 @@ export const claimsTemplate = generatedTemplate({
 })
 
 const children = ["ann", "bob", "cat"] as const
-export type Child = (typeof children)[number]
+type Child = (typeof children)[number]
 /** The Clerk users, each signing in as its child; `cnone` signs in as no one. */
 const clerks = ["cann", "cbob", "cnone"] as const
 const clerkChild: Readonly<Record<(typeof clerks)[number], Child | undefined>> = {
@@ -521,49 +521,49 @@ const coaches = ["kim", "ned"] as const
 const kinds = ["start", "pause", "submit"] as const
 const words = ["a", "b"] as const
 
-export interface AssignmentRow {
+interface AssignmentRow {
 	readonly child: Child
 	readonly number: bigint
 	readonly test: string
 }
-export interface EventRow {
+interface EventRow {
 	readonly child: Child
 	readonly number: bigint
 	readonly step: bigint
 	readonly kind: (typeof kinds)[number]
 }
-export interface InvalidationRow {
+interface InvalidationRow {
 	readonly child: Child
 	readonly number: bigint
 	readonly change: bigint
 }
-export interface GradeRow {
+interface GradeRow {
 	readonly number: bigint
 	readonly grade: number
 }
-export interface SessionRow {
+interface SessionRow {
 	readonly child: Child
 	readonly stage: bigint
 	readonly pkg: string
 	/** Its Visits' notes, in order: the sequence nested under it. */
 	readonly notes: ReadonlyArray<string>
 }
-export interface ItemRow {
+interface ItemRow {
 	readonly child: Child
 	readonly stage: bigint
 	readonly item: string
 }
-export interface MomentRow {
+interface MomentRow {
 	readonly child: Child
 	readonly stage: bigint
 	readonly at: bigint
 }
-export interface PresentedRow extends MomentRow {
+interface PresentedRow extends MomentRow {
 	readonly k: bigint
 }
 
 /** A lawful state: every containment and family holds, every number held once. */
-export interface State {
+interface State {
 	readonly assignments: ReadonlyArray<AssignmentRow>
 	readonly events: ReadonlyArray<EventRow>
 	readonly invalidations: ReadonlyArray<InvalidationRow>
@@ -578,7 +578,7 @@ export interface State {
 }
 
 /** Whose claims a case reads under: a student's Clerk user, or a coach. */
-export type Claims =
+type Claims =
 	| { readonly role: "student"; readonly clerk: (typeof clerks)[number] }
 	| { readonly role: "coach"; readonly coach: (typeof coaches)[number] }
 
@@ -587,7 +587,7 @@ export const subOf = (claims: Claims): string =>
 	claims.role === "student" ? claims.clerk : claims.coach
 
 /** One write of the role's, its member and what it gives. */
-export type Write =
+type Write =
 	| { readonly kind: "addAssignment"; readonly row: AssignmentRow }
 	| { readonly kind: "addEvent"; readonly row: EventRow }
 	| { readonly kind: "openSession"; readonly row: SessionRow }
@@ -1020,7 +1020,7 @@ export const assignmentOver = (world: State, number: bigint): ReadonlyArray<stri
 	)
 
 /** A relation a write of the model is refused on. */
-export type Refusing =
+type Refusing =
 	| typeof Assignment
 	| typeof SittingEvent
 	| typeof TestSession
@@ -1030,7 +1030,7 @@ export type Refusing =
 /** What a write answers by the model: accepted with the state after it, unchanged, refused on a relation's primary key,
  * on Assignment's number key or on some other law, or outsideWorld; or either of the last two, where a fact outside the
  * world breaks a law too. */
-export type Expected =
+type Expected =
 	| { readonly kind: "accepted"; readonly after: State }
 	| { readonly kind: "unchanged" }
 	| {

@@ -132,7 +132,7 @@ const numbers = [1, 2] as const
 const kinds = [0, 1] as const
 
 /** One write of a transaction: an assignment or a sitting's event put or deleted, an event put over one that stands. */
-export type Op =
+type Op =
 	| {
 			readonly kind: "put" | "remove"
 			readonly relation: "Assignment"
@@ -154,7 +154,7 @@ export type Op =
 	  }
 
 /** A case: its transactions, each its writes in order, each judged against every law's whole check. */
-export interface Schedule {
+interface Schedule {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
 
@@ -175,7 +175,7 @@ const scheduleGen: Gen<Schedule> = (s) => ({
 })
 
 /** The situations a search must reach. */
-export type WithdrawnFeature =
+type WithdrawnFeature =
 	| "committed"
 	| "refused by a rule"
 	| "an assignment and its start added in one transaction"

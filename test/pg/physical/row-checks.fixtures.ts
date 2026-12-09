@@ -92,7 +92,7 @@ export const rowChecksSchema = (name: string): Version => {
 
 /** One row of T every CHECK admits: an allowed (kind, flag), a subset of its kind's flags, a superset of its kind's
  * positions, and a word beginning with a. */
-export interface Row {
+interface Row {
 	readonly pair: (typeof allowed)[number]
 	readonly flags: ReadonlyArray<(typeof flags)[number]>
 	readonly positions: ReadonlyArray<(typeof positions)[number]>
@@ -121,7 +121,7 @@ const rowGen: Gen<Row> = (s) => {
 }
 
 /** A case: the rows of the one-row statement and of the statement of many, two or more. */
-export interface RowCase {
+interface RowCase {
 	readonly one: Row
 	readonly many: Arr.NonEmptyReadonlyArray<Row>
 }
@@ -169,7 +169,7 @@ export const callsSql =
  * a slot of its kind's count. */
 export const rowRelations = ["Allowed", "Slotted"] as const
 
-export type RowRelation = (typeof rowRelations)[number]
+type RowRelation = (typeof rowRelations)[number]
 
 /** The space of row reads a case asks: each relation once. */
 export const rowRelationGen: Gen<RowRelation> = element<RowRelation>([...rowRelations])

@@ -16,7 +16,7 @@ type Leaf = "answers" | "defect"
  * One item a compile runs: it answers, dies of a defect, or is an inner compile of its own items over a log of its own
  * (a login's reads over its programs), which refuses (`refused`) or answers once it ran them.
  */
-export type Item =
+type Item =
 	| { readonly kind: "answers" }
 	| { readonly kind: "defect" }
 	| {
@@ -26,7 +26,7 @@ export type Item =
 	  }
 
 /** A compile: its items, in order, and whether it refuses once it ran them. */
-export interface Compile {
+interface Compile {
 	readonly items: ReadonlyArray<Item>
 	readonly refused: boolean
 }

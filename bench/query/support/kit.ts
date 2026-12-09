@@ -423,7 +423,7 @@ const unwrap = <A>(result: Engine.Result<A, CompileError>, what: string): A => {
 	return result.value
 }
 
-export interface CompileOptions {
+interface CompileOptions {
 	/**
 	 * The role the query is read as, a role over the fixture's declared schema (fixture.world.app, or a role of a login
 	 * the gate installed): the query is compiled against it, as a Db of the role compiles it, so its relations are read
@@ -528,7 +528,7 @@ export const optimizedPartAst = (compiled: Compiled, part: DeliveredPart): Selec
 		() => new GateSetupError({ what: `the optimized artifact has no part ${part.answer}` })
 	)
 
-export type Artifact = "optimized" | "conservative"
+type Artifact = "optimized" | "conservative"
 
 export interface Runtime {
 	readonly session: Session
@@ -628,7 +628,7 @@ export const sentStatements = (runtime: Runtime): Arr.NonEmptyReadonlyArray<Vari
 	return statements
 }
 
-export interface Delivered {
+interface Delivered {
 	readonly artifact: Artifact
 	/** The delivered public rows, decoded, attachments stitched and heading groups merged. */
 	readonly rows: ReadonlyArray<unknown>
@@ -820,7 +820,7 @@ export const judged = <O>(name: string, judge: Equivalence<O>, left: O, right: O
 }
 
 /** How a delivery's nested arrays compare: in order, or as sets, where a repeated item is a difference. */
-export type NestedAgreement = "ordered" | "set"
+type NestedAgreement = "ordered" | "set"
 
 /**
  * One delivered value as its canonical text: records by sorted key, bigints apart from numbers, a Numeric or Money by
@@ -994,7 +994,7 @@ export const within = (
  * Measures of the same comparison, for records: unmatched is the size of the symmetric difference of the key sets,
  * repeated counts keys that occur more than once on either side.
  */
-export interface AgreementCounts {
+interface AgreementCounts {
 	/** The keys of either side, each once. */
 	readonly keys: number
 	/** Keys once on each side whose values are textually equal, or only within the tolerance. */

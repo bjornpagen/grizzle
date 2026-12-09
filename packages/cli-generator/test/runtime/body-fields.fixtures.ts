@@ -39,7 +39,7 @@ import { RunCredentials, type ScrubEntry } from "#runtime-src/runtime/redact.ts"
 import type { Json } from "#runtime-src/runtime/serialize.ts"
 
 /** A JSON value as drawn: scalars keep their source text, so a number is written exactly as it was given. */
-export type Tree =
+type Tree =
 	| Readonly<{ kind: "string"; text: string }>
 	| Readonly<{ kind: "boolean"; value: boolean }>
 	| Readonly<{ kind: "null" }>
@@ -48,22 +48,22 @@ export type Tree =
 	| Readonly<{ kind: "object"; members: ReadonlyArray<readonly [string, Tree]> }>
 
 /** Where a file-backed value comes from: a file in the case's directory, stdin (`-`), or a path that does not exist. */
-export type From = "file" | "stdin" | "missing"
+type From = "file" | "stdin" | "missing"
 
 /** The request body source: none, `--body`, `--body-file` (a file, stdin or a missing path), or both flags at once. */
-export type Source =
+type Source =
 	| Readonly<{ kind: "none" }>
 	| Readonly<{ kind: "body"; text: string }>
 	| Readonly<{ kind: "bodyFile"; text: string; from: From }>
 	| Readonly<{ kind: "both"; text: string }>
 
 /** The bytes a base64 field reads: a few drawn bytes, or a patterned file past one 32 KiB read chunk. */
-export type Bytes =
+type Bytes =
 	| Readonly<{ kind: "small"; bytes: ReadonlyArray<number> }>
 	| Readonly<{ kind: "large"; size: number; shift: number }>
 
 /** One field flag's value: absent, a JSON value, a number given as text, a base64 file, or a secret file. */
-export type FieldSketch =
+type FieldSketch =
 	| Readonly<{ kind: "absent" }>
 	| Readonly<{ kind: "value"; value: Tree }>
 	| Readonly<{ kind: "jsonNumber"; text: string }>
@@ -71,10 +71,10 @@ export type FieldSketch =
 	| Readonly<{ kind: "secret"; text: string; utf8: boolean; from: From }>
 
 /** A field flag: its RFC 6901 pointer into the body, the flag name derived from it, and its value. */
-export type Field = Readonly<{ segments: Arr.NonEmptyReadonlyArray<string>; sketch: FieldSketch }>
+type Field = Readonly<{ segments: Arr.NonEmptyReadonlyArray<string>; sketch: FieldSketch }>
 
 /** One merge case: the source, the field flags in order, whether the body is required, and its schema. */
-export type Merge = Readonly<{
+type Merge = Readonly<{
 	source: Source
 	fields: ReadonlyArray<Field>
 	required: boolean
@@ -1021,7 +1021,7 @@ const person: Read.Reader<unknown> = Read.object(
 const claimOf = Effect.map(Layer.build(Input.stdinClaimLayer), Context.get(Input.StdinClaim))
 
 /** What the runtime settled on through one entry point, its body text and the secrets the run recorded, or its error. */
-export type Observed =
+type Observed =
 	| Readonly<{ kind: "refused"; flag: string; message: string; tag: string }>
 	| Readonly<{ kind: "empty" }>
 	| Readonly<{

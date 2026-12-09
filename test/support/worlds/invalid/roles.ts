@@ -41,7 +41,7 @@ export const droppedNames = (install: InstallSpec): ReadonlyArray<string> =>
 	Arr.filter(roleNames, (name) => !Arr.some(install.roles, (r) => r.name === name))
 
 /** Who names a role: `Db.open`, whose layer is the role's own login's, or a direct writer logged in as a login. */
-export type Namer = { readonly kind: "open" } | { readonly kind: "login"; readonly login: string }
+type Namer = { readonly kind: "open" } | { readonly kind: "login"; readonly login: string }
 
 /** The roles a namer holds as its own, and those of every other login. */
 const rolesOf = (

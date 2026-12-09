@@ -20,7 +20,7 @@ import {
 export type Parent<P extends ParentColumn> = Pick<ProgramQuery<P>, "heading" | "arms">
 
 /** What the language proves of one attachment's children per parent. */
-export interface DeliveryProof {
+interface DeliveryProof {
 	readonly atMostOne: boolean
 	readonly exactlyOne: boolean
 }

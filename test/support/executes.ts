@@ -87,7 +87,7 @@ interface RosterSketch {
 	readonly handles: Arr.NonEmptyReadonlyArray<string>
 }
 
-export interface ExecutesWorld {
+interface ExecutesWorld {
 	readonly rosters: Arr.NonEmptyReadonlyArray<RosterSketch>
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSketch>
 	readonly laws: ReadonlyArray<LawSketch>

@@ -227,7 +227,7 @@ const noOps = [
 const changes: Arr.NonEmptyReadonlyArray<Change> = [...draftInputOrder, ...noOps]
 
 /** One change: what it changes, the text it writes, and which of a member's files it writes it into. */
-export interface Changed {
+interface Changed {
 	readonly change: Change
 	readonly text: string
 	readonly which: number

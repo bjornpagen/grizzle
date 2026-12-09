@@ -24,7 +24,7 @@ export type DiagnosticScope = (typeof diagnosticScopes)[number]
 /** Whether a diagnostic stops what it covers from being generated (`refusal`) or only reports (`notice`). */
 export const diagnosticSeverities = ["refusal", "notice"] as const
 
-export type DiagnosticSeverity = (typeof diagnosticSeverities)[number]
+type DiagnosticSeverity = (typeof diagnosticSeverities)[number]
 
 /**
  * The operation a diagnostic concerns.

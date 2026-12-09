@@ -71,7 +71,7 @@ export const catalog: ReadCatalog = {
 /** The comparisons the binding folds of constants (sql/bind.ts Comparison). */
 export const comparisons = ["=", "<>", "<", "<=", ">", ">="] as const
 
-export type Comparison = (typeof comparisons)[number]
+type Comparison = (typeof comparisons)[number]
 
 /** The types a column compared with constants is of (`kinds`). */
 export const kindList = ["integer", "text", "uuid"] as const
@@ -137,7 +137,7 @@ export const meet = (bounds: readonly [Bound, Bound]): boolean =>
 	Arr.some([-0.5, 0, 0.5, 1, 1.5], (v) => Arr.every(bounds, (b) => holds(v, b.op, b.rank)))
 
 /** What the bound union reads of each of its reads: a read of R, or one `WHERE false`, which reads no row. */
-export type Read = "R" | "WHERE false"
+type Read = "R" | "WHERE false"
 
 /**
  * `SELECT d.k FROM (SELECT r0.k FROM r r0 WHERE r0.<column> <op> c [AND r0.k = $1] UNION SELECT r1.k FROM r r1 WHERE

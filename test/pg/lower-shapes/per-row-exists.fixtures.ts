@@ -61,7 +61,7 @@ export const perRowExistsTemplate = fullWorldTemplate({
 })
 
 /** A case: how many boxes the store holds, whether they are stored in descending key order, and the pg_class state. */
-export interface Boxed {
+interface Boxed {
 	readonly boxes: number
 	readonly descending: boolean
 	readonly state: PgClassState

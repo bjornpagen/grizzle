@@ -1722,7 +1722,7 @@ const keysGen = (size: Size): Gen<ReadonlyArray<number>> =>
  * sign-ins, by user and an email each, keyed by user, stored in a drawn order, re-keyed by user and the head; or keyed
  * by user and email, which the new key (user, head) does not hold, so the migration is refused.
  */
-export type Clocked = {
+type Clocked = {
 	readonly head: StampedHead
 } & (
 	| { readonly kind: "held"; readonly users: ReadonlyArray<number> }
@@ -1886,7 +1886,7 @@ export const judgeClocked = (c: Clocked): void => {
  * every stored row takes the migration's instant, a clock of User's scope. `signIns` are the users with a stored
  * sign-in, `visits` the stored visits, each at an instant around the migration's.
  */
-export interface Joined {
+interface Joined {
 	readonly signIns: ReadonlyArray<number>
 	readonly visits: ReadonlyArray<{ readonly user: number; readonly at: number }>
 }

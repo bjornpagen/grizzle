@@ -136,7 +136,7 @@ export const nearestTemplate = fixtureTemplate(import.meta, Nearest, nearestInst
  * A case's population: how many lessons, catalogs, items and learners, and the number its vectors and its seen
  * lessons are drawn from.
  */
-export interface Population {
+interface Population {
 	readonly lessons: number
 	readonly catalogs: number
 	readonly items: number
@@ -148,7 +148,7 @@ export interface Population {
  * A probe: an item by its position among the stored ones, or one past them, which no row holds; a catalog, of the
  * population's or the one past them, which holds no lesson; a learner, of the population's or one past them.
  */
-export interface Probe {
+interface Probe {
 	readonly item: number
 	readonly catalog: number
 	readonly learner: number

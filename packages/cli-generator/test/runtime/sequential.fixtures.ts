@@ -108,7 +108,7 @@ const gap = (lineFeeds: boolean): Gen<string> =>
  * change; one cut short inside an open container; in JSON-seq, text after a record's closing LF; or a record whose
  * bytes are no UTF-8, a byte sequence no encoder writes between two texts.
  */
-export type SeqRecord =
+type SeqRecord =
 	| Readonly<{ kind: "valid"; tokens: Tokens; gaps: ReadonlyArray<string> }>
 	| Readonly<{ kind: "malformed"; text: string }>
 	| Readonly<{ kind: "cut"; text: string }>
@@ -172,7 +172,7 @@ const undecodable: Gen<SeqRecord> = (s) => {
  * A drawn body: its framing, its records in order, the bound on a record, where its bytes are cut into chunks, and
  * whether it opens with a byte order mark.
  */
-export type Body = Readonly<{
+type Body = Readonly<{
 	framing: "ndjson" | "jsonseq"
 	records: ReadonlyArray<SeqRecord>
 	bound: number
@@ -326,7 +326,7 @@ const bytesOf = (body: Body): Uint8Array => {
 }
 
 /** What framing gives: the records emitted in order, then the failure that ended the stream, if any. */
-export type Framed = Readonly<{
+type Framed = Readonly<{
 	records: ReadonlyArray<string>
 	failure: Option.Option<readonly [string, number]>
 }>
@@ -606,7 +606,7 @@ export const bodies: Steered<Body, BodyFeature> = steeredAt(bodyOf(framing, draw
 })
 
 /** JSON-seq records each in a chunk of its own, ending at its LF, for the order of pulls and records. */
-export type Paced = ReadonlyArray<SeqRecord>
+type Paced = ReadonlyArray<SeqRecord>
 
 export const paced: Gen<Paced> = array(validOf(false, valueTokens), { min: 1, max: 5 })
 

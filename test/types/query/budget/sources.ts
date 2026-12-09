@@ -23,7 +23,7 @@ type SourceShape = {
 }
 
 /** A kind of source a rule matches, each a case of the gate. */
-export type SourceKind = "relation" | "roster" | "closed" | "query" | "derived"
+type SourceKind = "relation" | "roster" | "closed" | "query" | "derived"
 
 /** The cells of matchedSources, minted as a dictionary in its door (test/types/query/budget/sources.dictionary.ts). */
 export const sourceKindsItems: readonly [SourceKind, ...ReadonlyArray<SourceKind>] = [

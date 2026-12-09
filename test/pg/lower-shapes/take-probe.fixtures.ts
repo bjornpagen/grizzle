@@ -39,7 +39,7 @@ const Child = relation("Child", { parent: i, id: i, score: i }, ["parent", "id"]
 const Probes = schema("TakeProbe", [Parent, Child], [])
 
 /** A take's k: one, or a few. */
-export type TakeK = 1 | 3
+type TakeK = 1 | 3
 
 const takeKs = [1, 3] as const satisfies ReadonlyArray<TakeK>
 
@@ -95,7 +95,7 @@ const bound = (k: TakeK) =>
 	})
 
 /** How a read reaches its take: as an attachment's child, or bound to a relation parameter's facts. */
-export type Form = "an attachment's child" | "bound to a relation parameter's facts"
+type Form = "an attachment's child" | "bound to a relation parameter's facts"
 
 const forms = [
 	"an attachment's child",
@@ -138,7 +138,7 @@ export const takeProbeTemplate = fullWorldTemplate({
  * heap page holds children (a page of 8 kB holds about 185), so each child of a parent stands on a page of its own, and
  * a row read is a page read; and the pg_class state both tables stand in (test/support/advice.ts PgClassState).
  */
-export interface ProbeCase {
+interface ProbeCase {
 	readonly form: Form
 	readonly k: TakeK
 	readonly parents: number

@@ -189,7 +189,7 @@ interface RecursionSpec {
 }
 
 /** What a case reached: its shapes, the fault it plants, and the verdict. */
-export type RecursionNote =
+type RecursionNote =
 	| "admitted"
 	| "a ranked row"
 	| "two base arms"
@@ -520,7 +520,7 @@ const verdictOf = (spec: RecursionSpec): Verdict => {
 	}
 }
 
-export interface RecursionCase {
+interface RecursionCase {
 	readonly spec: RecursionSpec
 	readonly verdict: Verdict
 	readonly notes: ReadonlySet<RecursionNote>

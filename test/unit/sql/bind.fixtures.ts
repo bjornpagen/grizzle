@@ -456,7 +456,7 @@ const contextSource: FromSource = {
 }
 
 /** The columns a case binds T at by a value its level fixes, each by a conjunct of T's WHERE. */
-export type FixedColumn = "a" | "b" | "f" | "v" | "d"
+type FixedColumn = "a" | "b" | "f" | "v" | "d"
 
 /**
  * Where a case reads T: its level's own top, its first literal equality stated twice; after S, joined to it at b; beneath S's EXISTS at a; through a window;
@@ -499,7 +499,7 @@ type Place =
 	| { readonly kind: "ordered"; readonly how: "group" | "last"; readonly order: "a" | "d" }
 	| { readonly kind: "vector"; readonly ordered: boolean }
 
-export interface BindCase {
+interface BindCase {
 	readonly place: Place
 	readonly fixed: ReadonlyArray<FixedColumn>
 	/**
@@ -1015,7 +1015,7 @@ export const statementOf = (c: BindCase): Select => {
  * A conjunct joining S to the groups of T by b and f: at b, a B-tree column of many values the groups' read keys
  * (`keyed`), or at f, of few values, which keys nothing (`few`).
  */
-export type GroupJoin = "keyed" | "few"
+type GroupJoin = "keyed" | "few"
 
 /** Each order the WHERE joining S to T's groups states its two conjuncts in. */
 export const groupJoinOrders: Arr.NonEmptyReadonlyArray<ReadonlyArray<GroupJoin>> = [
@@ -1100,7 +1100,7 @@ export const firstItemOf = <I>(member: JoinMember<I>): PlanItem<I> =>
 	member.kind === "item" ? member.item : firstItemOf(member.tree.first)
 
 /** A read of T the bound statement holds: its alias as the plan names it, and whether it is a probe's inner read. */
-export interface TRead {
+interface TRead {
 	readonly alias: string
 	readonly probe: boolean
 }
@@ -1132,7 +1132,7 @@ export const itemOf = (
 	Arr.findFirst(Arr.flatMap(plan.levels, scannedItems), (item) => item.alias === alias)
 
 /** How the specification reads T: through an index at `bound`, a probe's or a seek's, or whole. */
-export type SpecifiedRead =
+type SpecifiedRead =
 	| { readonly kind: "index"; readonly probe: boolean; readonly bound: ReadonlyArray<string> }
 	| { readonly kind: "whole" }
 
@@ -1296,7 +1296,7 @@ const twicePlaces = ["two conjuncts", "two arms", "a target and the order"] as c
 export type TwicePlace = (typeof twicePlaces)[number]
 
 /** A case: where the probe stands twice, and whether its two places share one query or each builds its own. */
-export interface TwiceCase {
+interface TwiceCase {
 	readonly place: TwicePlace
 	readonly shared: boolean
 }
@@ -1481,7 +1481,7 @@ const statesTrue = (e: Expr): boolean =>
  * a disjunction whose first arm it is, which PostgreSQL folds to true whatever its other arms read (clauses.c
  * simplify_or_arguments); `reads a placeholder`, a condition PostgreSQL evaluates.
  */
-export type StatedCondition = "true" | "true OR .." | "reads a placeholder"
+type StatedCondition = "true" | "true OR .." | "reads a placeholder"
 
 /**
  * Each condition of the bound statement's levels, their WHERE's and their reads' (sql/ast.ts levelConditions), that it
@@ -1991,7 +1991,7 @@ export const gatedStatement = (c: GatedCase): Select => {
 export const excludes = (e: Expr): boolean => e.kind === "binary" && e.op === "<>"
 
 /** A case of the fixed reads' property whose condition no bound value is read in, stated as it is written. */
-export type KeptFixed =
+type KeptFixed =
 	| "a value of another type"
 	| "a condition of the bound column alone"
 	| "a condition read at the value folding false"
@@ -2061,7 +2061,7 @@ export type FixedCase =
  * A fixed reads' case's level (FixedCase): its statement, the conjuncts its WHERE and its inner join's ON state, and
  * the column its binding binds at a value, which a kept case's condition beside it reads still.
  */
-export interface FixedLevel {
+interface FixedLevel {
 	readonly statement: Select
 	readonly conjuncts: Arr.NonEmptyReadonlyArray<Expr>
 	readonly column: "e" | "g"
@@ -2297,7 +2297,7 @@ export const fixedParams: ReadonlyArray<ReadonlyArray<number | undefined>> = Arr
 )
 
 /** The tables a joined level of the fixed reads' property reads (FixedCase `outer`): T's rows, and S's. */
-export interface FixedTables {
+interface FixedTables {
 	readonly t: ReadonlyArray<ArmRow>
 	readonly s: ReadonlyArray<ArmRow>
 }
@@ -2502,7 +2502,7 @@ export const taggedUnionStatement = (tag: 0 | 1): Select => {
 }
 
 /** Where a condition the binding reads as true stands: beside a binding that folds it, or pushed into every arm. */
-export type FoldedTrueAt = "binding" | "pushed"
+type FoldedTrueAt = "binding" | "pushed"
 
 /**
  * A condition the binding reads as true, beside `a = <read>`, `<read>` $1 where `reads` and the literal 2 where not:
@@ -2604,7 +2604,7 @@ export const collapsedGuardStatement = (secondKept: boolean): Select => {
 }
 
 /** A sorted query over a core (`coreSorts`): what its ORDER BY sorts by, beside the core's targets. */
-export interface CoreSort {
+interface CoreSort {
 	readonly sortedBy: ReadonlyArray<Expr>
 	readonly targets: ReadonlyArray<Expr>
 }
@@ -2718,7 +2718,7 @@ export const fencedTagsStatement = (): Select => {
  * (`probed`), or a = b, b the binding's (`bound`); and beside an EXISTS of S at b (`existing`) or a NOT EXISTS of it
  * (`excluded`), whose correlation s.k = b is its sub-select's, a level of its own, which joins no class of T's.
  */
-export type OwnEquality =
+type OwnEquality =
 	| "alone"
 	| "valued"
 	| "negated"
@@ -2841,7 +2841,7 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
  * inequality, which no index holds (`unequal`), each its index's in part, its second conjunct a filter past the index's
  * conditions; and f's equality alone, a column of few values, which no index serves (`few`).
  */
-export type OrArm = "keyed" | "paired" | "ranged" | "filtered" | "unequal" | "few"
+type OrArm = "keyed" | "paired" | "ranged" | "filtered" | "unequal" | "few"
 
 export const orArms: Arr.NonEmptyReadonlyArray<OrArm> = [
 	"keyed",
@@ -2906,7 +2906,7 @@ export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
 	)
 
 /** A row of T an OR's seeks are judged over (`armHeld`): each column's value, SQL's NULL where it holds none. */
-export type ArmRow = Readonly<Partial<Record<string, number>>>
+type ArmRow = Readonly<Partial<Record<string, number>>>
 
 /** Every row of T over the columns `armedCondition`'s arms read, b, d, e and f, each 0, 1 or NULL. */
 export const armRows: ReadonlyArray<ArmRow> = Arr.flatMap([0, 1, undefined], (b) =>
@@ -2931,7 +2931,7 @@ export const armParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1
  * (`bounded`), and at `b <> $2` beside `d = $3` (`beside`); at `e = $1` and `b = $2 OR f = $3` (`arms`); and, its rows
  * DISTINCT, at `e = $1` and `b <> $2` (`distinct`).
  */
-export type WalkFilter =
+type WalkFilter =
 	| "none"
 	| "held"
 	| "unheld"
@@ -3107,7 +3107,7 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<st
  * plan's scans (`scansOf`) and index requests (`requestsOf`), in no order, and the seeks its read is split into, each
  * taking its own rows where `takes` (`seekTakes`), one the level's own read where it is no split.
  */
-export interface WalkRead {
+interface WalkRead {
 	readonly scans: ReadonlyArray<string>
 	readonly requests: ReadonlyArray<string>
 	readonly seeks: number
@@ -3219,7 +3219,7 @@ export const seekTakes = (bound: Select): ReadonlyArray<SeekTake> => {
  * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the
  * base, to a wider integer, each of which keeps e's value, or to numeric, a conversion.
  */
-export type CastStep = "own" | "base" | "other" | "widened" | "converted"
+type CastStep = "own" | "base" | "other" | "widened" | "converted"
 
 export const castSteps: Arr.NonEmptyReadonlyArray<CastStep> = [
 	"own",
@@ -3243,7 +3243,7 @@ const castStepType: Readonly<Record<CastStep, TypeRef>> = {
  * or in the ON of T's LEFT JOIN, `joined`, T's own condition, which the binding never hoists into a level's WHERE, so
  * only the whole statement's comparisons (sql/bind.ts uncastStatement), never a level's (Binder `#uncast`), reach it.
  */
-export type CastPlace = "level" | "fenced" | "joined"
+type CastPlace = "level" | "fenced" | "joined"
 
 /**
  * T read at T's e under the casts `steps`, innermost first, equal to `value`, where `place` states the comparison: a
@@ -3316,7 +3316,7 @@ export const castChainStatement = (
  * What a cast chain of T's e is compared with: the literal 7, an integer; the placeholder $1 typed `app.e_other`; or a
  * fenced derived table's output delivering that placeholder, typed by what delivers it (sql/uncast.ts `delivered`).
  */
-export type ComparedValue = "integer" | "other" | "derived"
+type ComparedValue = "integer" | "other" | "derived"
 
 /**
  * Whether every cast of `steps` keeps e's value and raises nothing at a value e holds, compared with `value`

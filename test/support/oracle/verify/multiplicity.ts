@@ -159,7 +159,7 @@ const setForms = (
 }
 
 /** An input whose repeats its reader observes, and why, as the verifier's own consumer table states it. */
-export interface Observing {
+interface Observing {
 	/** The node that reads the input, or the program's result, which reads a root. */
 	readonly reader: RelNode | "result"
 	readonly input: RelNode

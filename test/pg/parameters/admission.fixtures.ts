@@ -133,7 +133,7 @@ export const isCode = (text: string): boolean =>
 export type First = "none" | "fresh" | "colliding"
 
 /** A write of two strata, whose first inserts `fresh`. */
-export type Staged = "picked" | "listed" | "guarded"
+type Staged = "picked" | "listed" | "guarded"
 
 /** A case: a write of two strata after its first stratum's items, or `scanned`, which has no stratum; and its code. */
 type Case =

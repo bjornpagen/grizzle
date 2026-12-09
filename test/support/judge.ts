@@ -166,7 +166,7 @@ const sets = (body: ReadonlyArray<PlStatement>, variable: string): boolean =>
  * A delta a table's capture logs (physical/ddl/rules.ts addCapture): its name, and the attributes of its row type, a side
  * of news's count among them.
  */
-export interface CapturedDelta {
+interface CapturedDelta {
 	readonly name: string
 	readonly columns: ReadonlyArray<string>
 }
@@ -185,7 +185,7 @@ const loggedDeltas = (body: ReadonlyArray<PlStatement>): ReadonlyArray<string> =
 	)
 
 /** Each delta's row type's attributes, by the delta's name (physical/ddl/deltas.ts deltaRowTypeCreate). */
-export type DeltaRowTypes = ReadonlyMap<string, ReadonlyArray<string>>
+type DeltaRowTypes = ReadonlyMap<string, ReadonlyArray<string>>
 
 /** The row types of `installation`'s deltas (`DeltaRowTypes`). */
 export const deltaRowTypesOf = (installation: Installation): DeltaRowTypes =>
@@ -310,7 +310,7 @@ const blockTestOf = (
  * a function the installation names by its identity (identity.rowProbeBlock): `query`, which it reads whole, raising
  * under `rule` where it returns a row, as a judge's block does.
  */
-export interface RowProbeStatement {
+interface RowProbeStatement {
 	readonly routine: JudgeFunction
 	readonly rule: string
 	readonly query: OperandSelect
@@ -372,7 +372,7 @@ const unnestedDelta = (
  * arguments, the delta's rows or a selection of them, `unnest(<argument>) AS <alias>(c1, ..., cn)`; the delta, by its
  * name, and each column the item names, c<i>, the delta's i-th attribute.
  */
-export interface ArrayRead {
+interface ArrayRead {
 	readonly delta: string
 	readonly columnOf: ReadonlyMap<string, string>
 }
@@ -447,7 +447,7 @@ type Modified = Extract<PlStatement, { readonly kind: "modify" }>["statement"]
  * aggregates the rows the DELETE of its WITH returns into the array it sets, which an INSERT after it reads (rules.ts
  * removing).
  */
-export type UpkeepRun = Extract<PlStatement, { readonly kind: "modify" | "into" }>
+type UpkeepRun = Extract<PlStatement, { readonly kind: "modify" | "into" }>
 
 /**
  * The part of a stored relation's upkeep the function named by `named`, an identity of one of its functions, runs
@@ -580,7 +580,7 @@ export interface RuleStatement {
  * EXISTS the block tests, running the rule's test only where it holds a row (sql/build.ts whenExists), read to its first
  * row, with the tables it reads.
  */
-export interface GuardStatement {
+interface GuardStatement {
 	readonly kind: "guard"
 	readonly routine: JudgeFunction
 	readonly rule: string
@@ -596,7 +596,7 @@ export interface GuardStatement {
  * deltas its stored table's capture logs where a rule or an upkeep reads the relation (`capturedDeltasOf`), which the
  * upkeep's writes fill inside the judge, before every statement over them runs.
  */
-export interface UpkeepStatement {
+interface UpkeepStatement {
 	readonly kind: "upkeep"
 	readonly routine: JudgeFunction
 	readonly relation: string
@@ -1375,7 +1375,7 @@ export const judgeWorkOf = (
 	)
 
 /** How a report names a rule's test or guard: each by the rule it raises under, or all alike. */
-export type RuleTestNaming = "by its rule" | "alike"
+type RuleTestNaming = "by its rule" | "alike"
 
 /**
  * A statement of a judge's run, named for a report: an upkeep's write by its relation, a rule's test and its guard as

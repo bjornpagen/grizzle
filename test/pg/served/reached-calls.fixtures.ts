@@ -39,7 +39,7 @@ const Document = unit("Document", { doc: int4 })
 /** The declared functions, each by the one place that calls it. */
 export const callers = ["own", "derived", "nested", "entry", "idle"] as const
 
-export type Caller = (typeof callers)[number]
+type Caller = (typeof callers)[number]
 
 /** What a function is declared, each a volatility a derived relation over it is stored or live by. */
 const volatilities = ["immutable", "stable"] as const satisfies ReadonlyArray<FunctionVolatility>
@@ -87,7 +87,7 @@ const roleNames = ["first", "second", "third"] as const
 type RoleName = (typeof roleNames)[number]
 
 /** One role of a case: the readings it runs a program of, whether it writes, and whether it holds Entry. */
-export interface RoleCase {
+interface RoleCase {
 	readonly name: RoleName
 	readonly readings: ReadonlyArray<Reading>
 	readonly writes: boolean
@@ -100,7 +100,7 @@ interface ItemFact {
 	readonly n: number
 }
 
-export interface ReachedCase {
+interface ReachedCase {
 	readonly volatility: { readonly [C in Caller]: Volatility }
 	readonly roles: Arr.NonEmptyReadonlyArray<RoleCase>
 	readonly items: ReadonlyArray<ItemFact>

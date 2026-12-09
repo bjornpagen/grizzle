@@ -47,7 +47,7 @@ interface DirectWorlds extends ServedWorlds {
 }
 
 /** A grizzle writer of the served login: its role's Db and the context it reads, and its actor. */
-export interface ServedWriter<R, P> {
+interface ServedWriter<R, P> {
 	readonly db: Db<R, P>
 	readonly ctx: ServedDbContext
 	readonly actor: GrizzleActor

@@ -581,7 +581,7 @@ type SittingWindow = "all" | "status" | "student" | "grade" | "email" | "marked"
  * comparison of the order's second column, which no index the take reads bounds, not driven; and the steps available
  * now of every kind one worker serves (`queueOfKinds`), a part for each of the worker's kinds, merged, driven.
  */
-export type Window = DrivenWindow | RefusedWindow
+type Window = DrivenWindow | RefusedWindow
 
 /** The windows a driver drives: each read from each start, a seek, an offset and a backward read each the driver's. */
 export const drivenWindows = [
@@ -594,7 +594,7 @@ export const drivenWindows = [
 	"queue",
 	"queueOfKinds"
 ] as const satisfies ReadonlyArray<SittingWindow | DashboardWindow>
-export type DrivenWindow = (typeof drivenWindows)[number]
+type DrivenWindow = (typeof drivenWindows)[number]
 
 /** The windows a driver must not drive: each read as it stands, from any start. */
 export const refusedWindows = [
@@ -606,7 +606,7 @@ export const refusedWindows = [
 	"dashboardOfCohort",
 	"queueAfter"
 ] as const satisfies ReadonlyArray<SittingWindow | DashboardWindow>
-export type RefusedWindow = (typeof refusedWindows)[number]
+type RefusedWindow = (typeof refusedWindows)[number]
 
 /** The windows past the sitting windows: the dashboard's and den's queue's. */
 type DashboardWindow =
@@ -1125,7 +1125,7 @@ export const pageTemplate = fullWorldTemplate({
 })
 
 /** Where a window starts: the first rows, past an anchor row, the last rows, before an anchor row, or at a position. */
-export type Start = "first" | "after" | "last" | "before" | "at"
+type Start = "first" | "after" | "last" | "before" | "at"
 
 /**
  * A case: the window read, where it starts and its size; the learners stored, each with `sittings` sittings, their
@@ -1135,7 +1135,7 @@ export type Start = "first" | "after" | "last" | "before" | "at"
  * fraction of its rows; the learners stored beside them before the window is read again; and the pg_class state every
  * table stands in where its optimized window is read (test/support/advice.ts PgClassState).
  */
-export interface PageCase {
+interface PageCase {
 	readonly window: Window
 	readonly start: Start
 	readonly size: number
@@ -1328,7 +1328,7 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
  * each filled after each batch (`storedFills`).
  */
 export const storedViews = [AssignmentStatus, SittingStatusOne, DashboardEntry] as const
-export type StoredView = (typeof storedViews)[number]["name"]
+type StoredView = (typeof storedViews)[number]["name"]
 
 /**
  * Notes each stored view the windows read that holds rows (`<view> holds rows`), so a run whose stored views stand

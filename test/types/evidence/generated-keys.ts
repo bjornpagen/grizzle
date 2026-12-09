@@ -43,7 +43,7 @@ const bound = {
 } as const
 
 /** A cell: what its match binds, and the columns of them it pins. */
-export interface Cell {
+interface Cell {
 	readonly binds: keyof typeof bound
 	readonly pinned: ReadonlyArray<Column>
 }

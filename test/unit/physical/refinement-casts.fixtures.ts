@@ -53,7 +53,7 @@ const refinements = {
 	anyStar16: { pattern: "anyStar", bytes: 16 }
 } as const satisfies Readonly<Record<string, Refinement>>
 
-export type RefinedName = keyof typeof refinements
+type RefinedName = keyof typeof refinements
 
 /** Each refinement's field type, str.bytes's bound over str.regex's pattern where it has one, as `refinements` states it. */
 const fields = {
@@ -69,7 +69,7 @@ const fields = {
 } as const satisfies { readonly [N in RefinedName]: unknown }
 
 /** A member of the box: a text refinement's domain, or Slug's, a declared domain over lowercase letters. */
-export type Member = RefinedName | "slug"
+type Member = RefinedName | "slug"
 
 const refinedNames = [
 	"lowerPlus",
@@ -115,7 +115,7 @@ export const holds = (sup: Member, sub: Member): boolean => {
 }
 
 /** An ordered pair of the box's domains, `sup` asked whether it holds `sub`'s values. */
-export interface Pair {
+interface Pair {
 	readonly sup: Member
 	readonly sub: Member
 }
@@ -170,7 +170,7 @@ export const catalogHolds = (p: Pair): boolean =>
  * (`holds`), with which arm of the union reads the inner one's relation first: a text of no bound is no key an index
  * holds (physical/indexes/engine.ts refusedUndigested), so a read at it is refused whatever its casts.
  */
-export interface Arms {
+interface Arms {
 	readonly inner: RefinedName
 	readonly outer: RefinedName
 	readonly innerFirst: boolean

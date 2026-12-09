@@ -76,7 +76,7 @@ export const lowered = (expr: ExprDesc, vars: Readonly<Record<string, LeafBindin
  * untyped literal branches of a conditional follow the literal typing rule, a JavaScript number integer and a bigint
  * bigint, and branches of the two are malformed; a numeric literal is a decimal, never a JavaScript fraction.
  */
-export type UntypedForm =
+type UntypedForm =
 	| "literal first"
 	| "parameter first"
 	| "two untyped branches"
@@ -478,7 +478,7 @@ export const combined = (
 }
 
 /** An untyped leaves case: a form, a column of a number type, a comparison, two untyped literals and a fraction. */
-export interface UntypedCase {
+interface UntypedCase {
 	readonly form: UntypedForm
 	readonly column: string
 	readonly op: CompareOp

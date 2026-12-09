@@ -34,7 +34,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /** The shapes of the box: a chain of n nodes, each the parent of the next, or a star, one root over n − 1 children. */
 export const shapes = ["a chain", "a star"] as const
 
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /**
  * The pg_class states the tree stands in once its rows are stored (test/support/advice.ts PgClassState), each as
@@ -44,7 +44,7 @@ export type Shape = (typeof shapes)[number]
  */
 export const states = ["never vacuumed", "counted empty"] as const
 
-export type State = (typeof states)[number]
+type State = (typeof states)[number]
 
 /** The sizes of the box, each a multiple of the smallest, n: n, 2n and 4n nodes. */
 export const scales = [1, 2, 4] as const
@@ -52,7 +52,7 @@ export const scales = [1, 2, 4] as const
 export type Scale = (typeof scales)[number]
 
 /** A case of the box: one shape, whose forest the case runs at every size, stood in one state. */
-export interface Tree {
+interface Tree {
 	readonly shape: Shape
 	readonly state: State
 }

@@ -103,7 +103,7 @@ class NotKilled extends Data.TaggedError("NotKilled")<{ readonly message: string
  * shape, and is the kind of case the population is about (`about`: a message when it is not), each case's generator
  * features noted through its case, the population reaching what its `coverage` requires.
  */
-export interface Kills {
+interface Kills {
 	readonly situations: ReadonlyArray<Reached<RecursionOracleFeature>>
 	/** Its search budget: the old suite's runs and coverage cases, cited where it is stated. */
 	readonly budget: Budget

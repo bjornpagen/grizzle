@@ -66,7 +66,7 @@ type Schema = ReturnType<typeof build>
  * then carried wherever it runs; and which sheet the call writes, Uniform, whose statement runs after the put's, or
  * Roster, whose runs before it.
  */
-export interface CopiedCase {
+interface CopiedCase {
 	readonly teams: "an array" | "a query"
 	readonly sheet: "after the put" | "before the put"
 }

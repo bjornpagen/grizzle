@@ -180,7 +180,7 @@ export const copiesTemplates: {
  * facts, and how many budgets a write touches, `touched`: the judge is measured at one budget written, then at
  * `touched`.
  */
-export interface Copies {
+interface Copies {
 	readonly shape: keyof typeof shapes
 	readonly touched: number
 }
@@ -310,7 +310,7 @@ export const readTemplate = fullWorldTemplate({
  * A read case: the children stored, each with `each` budgets, its sittings' assignments, limits and facts, and the
  * children stored beside them before the read is explained again.
  */
-export interface Read {
+interface Read {
 	readonly children: number
 	readonly each: number
 	readonly more: number

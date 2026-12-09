@@ -44,7 +44,7 @@ export const twinPrefix = "t_"
  * exactly as over the twin (`same`), or a refusal it raises at scale exactly as over the twin (`refused`), both lines
  * the probe's own.
  */
-export type TwinProbe =
+type TwinProbe =
 	| Readonly<{ kind: "same"; probe: Over }>
 	| Readonly<{ kind: "refused"; probe: RefusalProbe }>
 

@@ -15,7 +15,7 @@ const repoRoot = `${import.meta.dirname}/../../`
  * Where a child runs, and what its environment adds to this process's; its stdin is empty. runOptions states the plain
  * child's; a test spreads it with what it changes.
  */
-export interface RunOptions {
+interface RunOptions {
 	readonly cwd: string
 	readonly env: Readonly<Record<string, string>>
 }

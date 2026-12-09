@@ -21,19 +21,19 @@ import { checking, checkOptions } from "#test/support/policy.ts"
  * payload v at R's key k, c, NULL where C holds no fact at k, and c + 1, each built anew where it is read, and the
  * literal 1, which stands only where a term is met.
  */
-export type ScalarTerm = "x" | "y" | "p" | "x + 1" | "c" | "c + 1" | 1
+type ScalarTerm = "x" | "y" | "p" | "x + 1" | "c" | "c + 1" | 1
 
 /** A range term an r.allen reads: the variables s and t, at R's s and t, and the parameter w. */
-export type RangeTerm = "s" | "t" | "w"
+type RangeTerm = "s" | "t" | "w"
 
 /** An Allen mask a case states: before, which equals is not; equals; and intersects, which holds equals. */
-export type Mask = "before" | "equals" | "intersects"
+type Mask = "before" | "equals" | "intersects"
 
 /** The comparison operators. */
-export type Op = "eq" | "ne" | "lt" | "le" | "gt" | "ge"
+type Op = "eq" | "ne" | "lt" | "le" | "gt" | "ge"
 
 /** Where a case's comparison stands: a conjunct of the where, or a disjunct beside another under r.or. */
-export type Placed = "where" | "under or"
+type Placed = "where" | "under or"
 
 /** A case: one comparison of the box, placed (Placed). */
 export type Comparison = { readonly placed: Placed } & (

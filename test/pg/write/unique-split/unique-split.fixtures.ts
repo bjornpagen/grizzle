@@ -42,7 +42,7 @@ interface Fact {
  * `moved`, pairwise: tests 1 and 2 swap their names, 3 and 4, and so on. The put states every stored test, each moved
  * one with the name of its pair and each other with note 1, so every row of it differs from the row at its key.
  */
-export interface SplitCase {
+interface SplitCase {
 	readonly n: 8 | 32
 	readonly moved: 0 | 2 | 4
 }

@@ -97,7 +97,7 @@ const domainCaseGen: Gen<DomainCase> = (source) => {
 }
 
 /** Where a derived field holds a variant column: its definition's head, or the head of a query the definition imports. */
-export type VariantSite = "head" | "import"
+type VariantSite = "head" | "import"
 
 /**
  * A variant a derived field holds, qti-pie's QtiValue's shape, two arms of two fields each: whether each arm states

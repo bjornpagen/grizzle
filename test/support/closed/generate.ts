@@ -46,7 +46,7 @@ import { noSpellings } from "#compiler/ir/pattern.ts"
 /** How a handle is spelled: a plain word, or a spelling an array literal, an identifier or a byte bound must keep. */
 const SPELLINGS = ["plain", "awkward"] as const
 
-export type RosterSpelling = (typeof SPELLINGS)[number]
+type RosterSpelling = (typeof SPELLINGS)[number]
 
 /** Plain handles, none a prefix of another's code or position. */
 const PLAIN = [
@@ -136,7 +136,7 @@ export interface RosterHistory {
 }
 
 /** How large a drawn roster is: the handles its installation declares, and the migrations after it. */
-export interface RosterSpace {
+interface RosterSpace {
 	readonly handles: Size
 	readonly migrations: Size
 }
@@ -261,7 +261,7 @@ export interface RosterParameters {
 /** The one refusal a roster declaration meets: handles out of their codes' order. */
 const ROSTER_REFUSALS = ["reordered"] as const
 
-export type RosterRefusal = (typeof ROSTER_REFUSALS)[number]
+type RosterRefusal = (typeof ROSTER_REFUSALS)[number]
 
 /**
  * The declaration a step leads to from `state`: the live handles in code order, less a removed one, with a new or

@@ -35,7 +35,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const parents = ["its key alone", "a generated field beside its key"] as const
 type ParentShape = (typeof parents)[number]
 
-export interface DeferralCase {
+interface DeferralCase {
 	readonly before: ParentShape
 	readonly after: ParentShape
 }

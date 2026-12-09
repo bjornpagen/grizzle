@@ -31,7 +31,7 @@ import { ownedInput } from "#test/support/policy.ts"
  * roster of no row is edullm's, whose rubric uses are none, so qti-pie's rubric operands join a closed relation of no
  * row; metis's blueprint level held a law over a view joining a roster of no rule.
  */
-export interface Shape {
+interface Shape {
 	readonly used: boolean
 	readonly held: "founded" | "delta" | "view"
 	readonly law: "none" | "contained" | "probed" | "check"

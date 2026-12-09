@@ -16,7 +16,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** A type a cell's source or target field is of. */
-export type RefiningKind =
+type RefiningKind =
 	| "bigint"
 	| "natural"
 	| "domain"
@@ -29,7 +29,7 @@ export type RefiningKind =
 	| "roster domain"
 
 /** A cell: a containment of a field of `from`'s type into one of `into`'s. */
-export interface RefiningCell {
+interface RefiningCell {
 	readonly from: RefiningKind
 	readonly into: RefiningKind
 }

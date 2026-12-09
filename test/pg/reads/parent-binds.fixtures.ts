@@ -24,7 +24,7 @@ interface MarkFact {
 	readonly mark: number
 }
 
-export interface Facts {
+interface Facts {
 	readonly attempts: ReadonlyArray<AttemptFact>
 	readonly marks: ReadonlyArray<MarkFact>
 }
@@ -54,7 +54,7 @@ export const factsGen: Gen<Facts> = (source) => {
 }
 
 /** A read the property installs: the attempts read with their marks, as `binder` and `form` read them. */
-export interface BindRead {
+interface BindRead {
 	readonly binder: Binder
 	readonly form: Form
 	readonly name: string

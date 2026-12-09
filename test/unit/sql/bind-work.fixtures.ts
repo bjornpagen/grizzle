@@ -30,7 +30,7 @@ const sites = {
 	transforms: { file: "packages/engine/src/sql/transform.ts", name: "Transform" }
 } as const satisfies Readonly<Record<string, CountedFunction>>
 
-export type Site = keyof typeof sites
+type Site = keyof typeof sites
 
 export const siteNames: ReadonlyArray<Site> = ["factWalks", "transforms"]
 

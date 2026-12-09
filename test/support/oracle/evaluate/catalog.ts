@@ -87,7 +87,7 @@ import { ecmaMatches } from "#test/support/regex.ts"
  * A zone's wall clock is PostgreSQL's tzdata's, which the query oracle leaves to it: test/pg/compute/wall.test.ts holds
  * it to the TZif reference (reference/tzif.ts), which reads the server's own compiled zone files.
  */
-export type Evaluation = "exact" | "estimated" | "database"
+type Evaluation = "exact" | "estimated" | "database"
 
 /** Each node's evaluation, by its function and carrier. */
 const evaluationOf = (op: NativeOp): Evaluation => {
@@ -213,7 +213,7 @@ export const declinedOps: ReadonlySet<OpId> = new Set(
  * expression the oracle does not evaluate (a read its environment has not, an operand of another kind); or a node it
  * declines by design (declinedOps), whose value PostgreSQL alone computes.
  */
-export type CatalogStop =
+type CatalogStop =
 	| { readonly kind: "undefined"; readonly what: string }
 	| { readonly kind: "unsupported"; readonly what: string }
 	| {

@@ -94,7 +94,7 @@ export type Reads =
 			readonly fields: ReadonlyArray<{ readonly field: string; readonly domain: FieldDomain }>
 	  }
 
-export interface DirectSql {
+interface DirectSql {
 	readonly sql: string
 	readonly reads: Reads
 }

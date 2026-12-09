@@ -492,7 +492,7 @@ export const stageTemplate = fullWorldTemplate({
  * their marks, the children stored beside them before the read is explained again, and the pg_class state each load
  * stands every table in (test/support/advice.ts PgClassState).
  */
-export interface StageCase {
+interface StageCase {
 	readonly children: number
 	readonly stages: number
 	readonly sessions: number

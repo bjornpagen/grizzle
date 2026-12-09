@@ -215,7 +215,7 @@ interface TriggerCalls {
 }
 
 /** SERIALIZE's report: present exactly when the capture ran with it. */
-export type Serialization =
+type Serialization =
 	| { readonly kind: "notCaptured" }
 	| {
 			readonly kind: "captured"

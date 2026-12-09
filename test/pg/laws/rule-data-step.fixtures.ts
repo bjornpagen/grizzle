@@ -29,7 +29,7 @@ const values = [5, 99] as const
 const placements = ["at the slot", "before the slot, beside a later write"] as const
 
 /** A case: the value a reviewer's data step of the second version's migration writes into P's row 1, and where. */
-export interface DataStep {
+interface DataStep {
 	readonly value: (typeof values)[number]
 	readonly placed: (typeof placements)[number]
 }
@@ -39,7 +39,7 @@ export const dataStepGen: Gen<DataStep> = (s) => ({
 	placed: s.draw(element(placements))
 })
 
-export type DataStepFeature =
+type DataStepFeature =
 	| "a data step that keeps the rule applied"
 	| "a data step that breaks the rule refused at it"
 	| "a data step before the slot that breaks the rule refused at the slot beside a later write"

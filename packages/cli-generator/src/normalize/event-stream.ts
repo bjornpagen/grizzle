@@ -29,7 +29,7 @@ import { isJsonFamily } from "#runtime/sequential.ts"
  * forms; an `x-stream` on a branch that names no event; a `retryWhen` on an event whose data is not JSON; one event
  * named by two branches that say different things of it.
  */
-export type EventStreamFinding =
+type EventStreamFinding =
 	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-role-invalid" }>
 	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-role-unnamed" }>
 	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-retry-not-json" }>

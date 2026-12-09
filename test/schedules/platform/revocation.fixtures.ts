@@ -49,7 +49,7 @@ const windowOf = (where: Placement) => {
 	}
 }
 
-export interface RevokeSketch {
+interface RevokeSketch {
 	/** Per request: where its window lies, and its charge, 1 to maxCharge. */
 	readonly requests: ReadonlyArray<{ readonly where: Placement; readonly charge: number }>
 	readonly writers: Writers

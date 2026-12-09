@@ -36,7 +36,7 @@ const sittingsAxis = [
  * realize one after another, the put displacing before it inserts, the stratum's canonical order
  * (write/frontend/schedule.ts) running the put first whichever the ChangeSet names first.
  */
-export type Change =
+type Change =
 	| "the put of the clocks alone"
 	| "the insertion of the stretches alone"
 	| "the put of the clocks, then the insertion of the stretches"
@@ -70,7 +70,7 @@ export const drawnGen: Gen<Drawn> = element<Drawn>(
  * or after it, the laps' relation Lap, its statement reading the parts at their keys after the put changed Clock, a
  * relation the parts' key set reads.
  */
-export type Laps = "written before the put of the clocks" | "written after the put of the clocks"
+type Laps = "written before the put of the clocks" | "written after the put of the clocks"
 
 export type LapsFeature = `sittings ${Sittings}, the laps ${Laps}`
 

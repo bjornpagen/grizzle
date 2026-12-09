@@ -284,7 +284,7 @@ const schemaOf = (s: Shape): SchemaDesc => {
 
 /** A shape's compiled fill: its family, its filler, and the column index its filler lays rows out by, built once; none
  * for a fold its typing refuses. */
-export interface Compiled {
+interface Compiled {
 	readonly family: Family
 	readonly fill: Filler
 	readonly columns: ColumnIndex

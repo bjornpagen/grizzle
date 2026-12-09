@@ -27,7 +27,7 @@ const opFeatures = ["prior spend", "cap put", "caps given", "duplicate"] as cons
 
 type OpFeature = (typeof opFeatures)[number]
 
-export interface CapSketch {
+interface CapSketch {
 	/** Each request's charge, 1 to maxCharge micro-dollars. */
 	readonly charges: ReadonlyArray<number>
 	/** The cap: what the workspace spent before the race plus this, below the requests' total. */

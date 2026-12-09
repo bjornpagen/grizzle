@@ -26,10 +26,10 @@ import { tappedSession } from "#test/support/wire-tap.ts"
  * planner's own choice for a read by the key is one of the two, so the other shows whether the advice made the plan.
  */
 const advisedScans = ["seq", "key"] as const
-export type AdvisedScan = (typeof advisedScans)[number]
+type AdvisedScan = (typeof advisedScans)[number]
 
 /** A case: the advised scan, and the key its statement reads. */
-export interface TimingCase {
+interface TimingCase {
 	readonly scan: AdvisedScan
 	readonly key: number
 }

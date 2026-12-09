@@ -516,7 +516,7 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
  * probeGuard): the judge runs the probe only where a value of the written package stands, an existence read of Value at
  * the package; and the rule's check, a score at most its node's bound or at least it.
  */
-export interface Guarded {
+interface Guarded {
 	readonly order: "package first" | "place first"
 	readonly check: "le" | "ge"
 }

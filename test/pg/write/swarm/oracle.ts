@@ -140,7 +140,7 @@ export type Step =
  * call (ChangeSet.deleteWhere), whose whole delete removes every row nested under it through every family, as pantry's
  * replace deletes a package's rows.
  */
-export type DeleteAllForm = "rows" | "selection"
+type DeleteAllForm = "rows" | "selection"
 
 /** A case: a drawn schema and its ChangeSets, applied in order from the empty state. */
 export interface SwarmCase {
@@ -703,7 +703,7 @@ const sameRow = (a: StateRow, b: StateRow): boolean => {
 }
 
 /** One write of a stratum as UnorderableStratum names it. */
-export interface StratumWrite {
+interface StratumWrite {
 	readonly relation: string
 	readonly op: "insert" | "put" | "delete" | "update" | "count"
 }
@@ -713,7 +713,7 @@ export interface StratumWrite {
  * only a put of `from` changes in place, or columns grizzle draws (a group, a copy, a count, a selected side's law
  * column), which any family statement may change.
  */
-export interface ImmediateKey {
+interface ImmediateKey {
 	readonly from: string
 	readonly to: string
 	readonly reads: "caller" | "drawn"

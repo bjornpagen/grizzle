@@ -532,7 +532,7 @@ const uncountingItems: ReadonlySet<number> = new Set([1])
  *   its enrolment, or the last processing of the item; none where no such row
  *   stands.
  */
-export interface Step {
+interface Step {
 	readonly kind:
 		| "visit"
 		| "control"
@@ -578,7 +578,7 @@ const stepGen: Gen<Step> = (s) => ({
 })
 
 /** A case: its transactions, each committed before the next. */
-export interface ExactCase {
+interface ExactCase {
 	readonly steps: ReadonlyArray<Step>
 }
 
@@ -1070,13 +1070,13 @@ export const runExact = (
 const constraintModes = ["kept", "immediate", "deferred"] as const
 
 /** A move of a transaction: SET CONSTRAINTS as it draws, then its step's statements (`stepped`). */
-export interface Move {
+interface Move {
 	readonly constraints: (typeof constraintModes)[number]
 	readonly step: Step
 }
 
 /** An interleaved case: its transactions, each its moves in one transaction, committed before the next. */
-export interface InterleavedCase {
+interface InterleavedCase {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Move>>
 }
 
@@ -1337,7 +1337,7 @@ const removal = (
  * so, and `more` other sittings of learners 1 and 0 each, each begun, with an item session, two snapshots, a processed
  * and scored attempt and its end, before the second measure.
  */
-export interface BoundCase {
+interface BoundCase {
 	readonly background: 0 | 2048
 	readonly few: 1 | 4
 	readonly more: 16 | 64

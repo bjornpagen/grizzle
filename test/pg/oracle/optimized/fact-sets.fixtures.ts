@@ -17,12 +17,12 @@ import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
  * An observer of a relation parameter's facts read whole by a region: a count of them grouped by n, a bound of them,
  * or the program's result delivering them.
  */
-export type Observer = "count" | "take" | "result"
+type Observer = "count" | "take" | "result"
 
 const observers = ["count", "take", "result"] as const satisfies ReadonlyArray<Observer>
 
 /** A real column's carrier: real or double precision. */
-export type Carrier = "float4" | "float8"
+type Carrier = "float4" | "float8"
 
 /** One case: an observer over a relation parameter of a real column x and an int4 column n. */
 export interface FactSetCase {

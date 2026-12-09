@@ -101,7 +101,7 @@ export interface Measured {
  * The declarations of the checkout's engine and shell (packages/engine, packages/grizzle) a measured program reads in
  * place of their sources: each package's tsconfig in its worker's mirror, which a program's tsconfig references.
  */
-export type Declarations = Readonly<{ engine: string; grizzle: string }>
+type Declarations = Readonly<{ engine: string; grizzle: string }>
 
 /**
  * Where a gate's case measures its programs: the checkout whose compiler and sources they are checked against (a
@@ -111,7 +111,7 @@ export type Declarations = Readonly<{ engine: string; grizzle: string }>
 export type Measuring = Readonly<{ root: string; dir: string; declarations: Declarations }>
 
 /** A program to measure: its size, as its report names it, and its source, its imports reached through `entries`. */
-export interface SizedProgram {
+interface SizedProgram {
 	readonly size: number
 	readonly source: (entries: PreludeAt) => string
 }
@@ -407,7 +407,7 @@ const costCaseDeadline = 600_000
  * What a cost gate states: the box its dimensions exhaust, in words; how a dimension prints; what measuring one checks;
  * its oracle; and its kills. A gate keeps no case: every dimension runs on every run.
  */
-export type CostGateSpec<D, E> = Readonly<{
+type CostGateSpec<D, E> = Readonly<{
 	box: string
 	name: (dimension: D) => string
 	measure: (at: Measuring, dimension: D) => Effect.Effect<void, E, NodeServices.NodeServices>

@@ -26,7 +26,7 @@ import {
  * window, so a window holds one call's traffic alone. A call refused before any SQL, when its ChangeSet compiles or its
  * inputs are bound, sends nothing.
  */
-export interface OneFlight<C extends ServedDbContext> {
+interface OneFlight<C extends ServedDbContext> {
 	readonly context: C
 	/** `effect`'s outcome, after asserting its traffic was one round trip, BEGIN and the transaction's end its only simple
 	 * queries, before its diagnosis after a refusal by a deferred foreign key, or no traffic at all; and that a refusal
@@ -43,7 +43,7 @@ export interface OneFlight<C extends ServedDbContext> {
  * second flight; or a `statement` alone, a call whose refusal is its own statement's, a probe's or a check's, in its
  * one flight, so a deferred key that refuses it instead fails the judge, however the call's outcome reads.
  */
-export type RefusedBy = "any" | "statement"
+type RefusedBy = "any" | "statement"
 
 /**
  * Asserts `flight`'s BEGIN and its end are its only simple queries, a READ COMMITTED write's, a diagnosis's ending

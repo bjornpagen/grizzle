@@ -388,7 +388,7 @@ export const drawnKinds: Arr.NonEmptyReadonlyArray<DrawnKind> = [
 const literalGen = oneOf<TypedLiteral>(Arr.map(drawnKinds, (kind) => literalArms[kind]))
 
 /** A literal, and a type it is tried at. */
-export type LiteralCase = readonly [TypedLiteral, ScalarType]
+type LiteralCase = readonly [TypedLiteral, ScalarType]
 
 /** A literal of any drawn kind at any of the types. */
 export const literalCaseGen: Gen<LiteralCase> = (source) =>

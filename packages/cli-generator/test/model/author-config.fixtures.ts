@@ -48,7 +48,7 @@ type Member = Readonly<{
 }>
 
 /** A config as drawn: its members, or a value that is no object at all; and the folded title its context offers. */
-export type ConfigCase = Readonly<{
+type ConfigCase = Readonly<{
 	root:
 		| Readonly<{ kind: "object"; members: ReadonlyArray<Member> }>
 		| Readonly<{ kind: "other"; value: Json }>
@@ -672,7 +672,7 @@ type Refusal = Readonly<{
 }>
 
 /** What the decoder answers: the config it read, or its refusals in the order it reports them. */
-export type Answer =
+type Answer =
 	| Readonly<{ kind: "decoded"; config: unknown }>
 	| Readonly<{ kind: "refused"; refusals: ReadonlyArray<Refusal> }>
 

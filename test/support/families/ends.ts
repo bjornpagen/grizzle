@@ -98,12 +98,10 @@ const plainKinds: Arr.NonEmptyReadonlyArray<PlainKind> = [
 ]
 
 /** A plane's kind: a plain one, or a set over the roster of `width` codes. */
-export type PlaneKind =
-	| { readonly kind: PlainKind }
-	| { readonly kind: "bits"; readonly width: SetWidth }
+type PlaneKind = { readonly kind: PlainKind } | { readonly kind: "bits"; readonly width: SetWidth }
 
 /** A plane kind's name in field names and situations. */
-export type PlaneLabel = PlainKind | `bits${SetWidth}`
+type PlaneLabel = PlainKind | `bits${SetWidth}`
 
 const planeLabel = (p: PlaneKind): PlaneLabel => (p.kind === "bits" ? `bits${p.width}` : p.kind)
 
@@ -153,7 +151,7 @@ const refines = (monoid: MonoidName, p: PlaneKind): boolean =>
  * A rule of a refined cell's domains a value can break: its piece's byte bound over every text, or its accumulators'
  * pattern.
  */
-export type CellRule = "bound" | "pattern"
+type CellRule = "bound" | "pattern"
 
 /** The pattern each rule's fields are declared with, which an outcome's pattern law spells. */
 const ruleSpelling: Readonly<
@@ -219,7 +217,7 @@ const typeOf = (p: PlaneKind): ScalarType =>
 	describeFieldOrThrow(fieldOf(rostersOf(), p), SourceLoc(`plane ${planeLabel(p)}`, [])).scalar
 
 /** A value of a plane: exact units, or text, concat's. */
-export type Value = bigint | string
+type Value = bigint | string
 
 /** One value per plane, in plane order. */
 type Planes = Arr.NonEmptyReadonlyArray<Value>
@@ -228,7 +226,7 @@ type Planes = Arr.NonEmptyReadonlyArray<Value>
  * A cell's step field: none for count, which steps by one; a field its caller writes; or a field PostgreSQL generates
  * by doubling the caller's token, a refined cell's piece.
  */
-export type StepField =
+type StepField =
 	| { readonly kind: "none" }
 	| { readonly kind: "written"; readonly field: string }
 	| { readonly kind: "doubled"; readonly field: string; readonly token: string }
@@ -718,7 +716,7 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 }
 
 /** A member's value at each step field of its family, by field name. */
-export type Steps = Readonly<Record<string, Value>>
+type Steps = Readonly<Record<string, Value>>
 
 /** A member: its key, its owner (its parent in a tree), and its value at each step field of its family. */
 export interface MemberState {

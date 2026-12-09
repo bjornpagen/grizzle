@@ -64,7 +64,7 @@ const calls = ["Fn.rows", "Fn.row"] as const
 type Call = (typeof calls)[number]
 
 /** One cell of the box: a form of argument, passed by a call. */
-export interface BoundCell {
+interface BoundCell {
 	readonly form: Form
 	readonly call: Call
 }

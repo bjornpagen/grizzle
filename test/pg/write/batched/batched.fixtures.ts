@@ -53,7 +53,7 @@ const build = (name: string) => schema(name, [Note, Wide], [key(on(Wide, "seq"))
  * share a `seq`, which the second key refuses, and whether the call writes a note first, in a stratum before the
  * insert's, in its one transaction.
  */
-export interface Batched {
+interface Batched {
 	readonly facts: number
 	readonly body: number
 	readonly pair: boolean
@@ -219,7 +219,7 @@ export const admittedTemplate = fixtureTemplate(import.meta, Admitted, admittedI
  * A case of the admitted box: how many facts of Wide one call inserts and how wide each fact's body is, past one
  * execution's share; and the codes the call names, one of them past Code's length where the case is `outside`.
  */
-export interface AdmittedCall {
+interface AdmittedCall {
 	readonly facts: number
 	readonly body: number
 	readonly named: ReadonlyArray<string>

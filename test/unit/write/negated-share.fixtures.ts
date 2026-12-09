@@ -50,9 +50,9 @@ const Applications = schema.extend([Stored], "NegatedShareLevel", [Pending], [])
 export type Meeting = "by shared variables" | "by an equality of the instant"
 
 /** How many members read the pending applications: the evaluation's and the feedback's, or the decline's too. */
-export type Readers = 2 | 3
+type Readers = 2 | 3
 
-export interface Box {
+interface Box {
 	readonly meeting: Meeting
 	readonly readers: Readers
 }
@@ -86,7 +86,7 @@ const pendingRows = (box: Box, name: string) =>
 const reality = writeOver(succeeded(testArtifacts(Applications, testCompile)))
 
 /** A statement the case's write sends: the statement as bound, and its text, its parts assembled. */
-export interface Sent {
+interface Sent {
 	readonly bound: SqlStatement
 	readonly text: string
 }

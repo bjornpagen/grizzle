@@ -27,7 +27,7 @@ const depths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const
  * whole, as a whole rule's check over every row reads it (RegionExtent `every`), or at one document, a parameter, as the
  * judge reads a whole rule's violation at its units' channels (RegionExtent `units`).
  */
-export interface Chain {
+interface Chain {
 	readonly reads: 1 | 2
 	readonly read: "whole" | "at a document"
 	readonly depth: (typeof depths)[number]

@@ -30,7 +30,7 @@ import { canonicalCell } from "#test/support/oracle/compare.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
 
 /** The rows a key set reads: a rows part's delivered rows, or the children an attachment part delivers. */
-export type KeySetParent =
+type KeySetParent =
 	| { readonly kind: "rows"; readonly part: DeliveredPart; readonly role: RowsRole }
 	| { readonly kind: "children"; readonly part: DeliveredPart; readonly attach: NodeOf<"Attach"> }
 

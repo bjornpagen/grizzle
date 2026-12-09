@@ -31,7 +31,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { oracleCells, oraclePayloads, payloadAt, runText } from "#test/support/closed/codes.ts"
 
 /** A drawn closed relation's constant over a product key, and the keys its reads are asked at. */
-export interface SparseCase {
+interface SparseCase {
 	/** Each key coordinate's codes, in key order. */
 	readonly key: NonEmptyReadonlyArray<number>
 	/** Each payload coordinate's codes, in order, none for a set. */

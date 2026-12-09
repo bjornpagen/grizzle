@@ -103,16 +103,16 @@ const PARAMETER: Json = { in: "query", name: "p" }
  * How a reference names its target: by a file name its holder's base resolves (`relative`), by the target's whole
  * retrieval URI (`absolute`), or by a fragment alone, within its holder (`local`).
  */
-export type Spelling = "relative" | "absolute" | "local"
+type Spelling = "relative" | "absolute" | "local"
 
 /** One hop of a chain: the member whose `/P<index>` it reaches, and how the reference before it names it. */
-export type Hop = Readonly<{ member: number; spelling: Spelling }>
+type Hop = Readonly<{ member: number; spelling: Spelling }>
 
 /**
  * What the last node of a chain holds: the parameter it resolves to (the entry's own when the chain has no hop), a
  * reference to a pointer a member lacks, a reference outside the set, or a reference back to a hop of the chain.
  */
-export type End =
+type End =
 	| Readonly<{ kind: "parameter" }>
 	| Readonly<{ kind: "missing"; member: number; spelling: Spelling }>
 	| Readonly<{ kind: "outside"; spelling: "relative" | "absolute" }>
@@ -122,7 +122,7 @@ export type End =
  * A chain of non-schema references from the entry's parameter use site across a set of `members` members: the line,
  * whether a 3.2 entry declares `$self`, where the members live, the hops, and the end.
  */
-export type Chain = Readonly<{
+type Chain = Readonly<{
 	line: SpecLine
 	self: boolean
 	home: Home
@@ -312,7 +312,7 @@ const membersOf = (chain: Chain): ReadonlyArray<ResolveMember> =>
 	}))
 
 /** A refusal as a resolution's failure states it: its code, scope, place, and the place it relates. */
-export type Refused = Readonly<{
+type Refused = Readonly<{
 	code: string
 	scope: string
 	at: CanonicalKey
@@ -320,7 +320,7 @@ export type Refused = Readonly<{
 }>
 
 /** A chain's resolution: the use site's target and the Reference Objects between, with the set's documents; or a refusal. */
-export type ChainOutcome =
+type ChainOutcome =
 	| Readonly<{
 			kind: "resolved"
 			target: Option.Option<CanonicalKey>
@@ -637,7 +637,7 @@ export const aimedChains: Steered<Chain, ChainFeature> = steeredAt(chains, {
 })
 
 /** A schema cycle across the set's first two members: each `/S<i>` of one holds `allOf` of two references to the other's next level. */
-export type SchemaCycle = Readonly<{ line: SpecLine; home: Home; levels: number }>
+type SchemaCycle = Readonly<{ line: SpecLine; home: Home; levels: number }>
 
 const schemaCycles: Gen<SchemaCycle> = (s) => ({
 	line: s.draw(element(LINES)),
@@ -715,7 +715,7 @@ export const expectedCycle = (cycle: SchemaCycle): CycleOutcome => {
 }
 
 /** A schema cycle's resolution: the targets it lifts, sorted, and whether each is lifted under its own key; or a refusal. */
-export type CycleOutcome =
+type CycleOutcome =
 	| Readonly<{ kind: "resolved"; defs: ReadonlyArray<string>; lifted: boolean }>
 	| Readonly<{ kind: "refused"; refused: Refused }>
 
@@ -740,7 +740,7 @@ export const aimedCycles: Steered<SchemaCycle, CycleFeature> = steeredAt(schemaC
 })
 
 /** An unreached member's declaration, on a line that has `$id`, and whether the entry declares the same `$id` too. */
-export type Indexed = Readonly<{
+type Indexed = Readonly<{
 	line: "3.1" | "3.2"
 	home: Home
 	declaration: Declaration
@@ -831,7 +831,7 @@ export const indexedResolved = (indexed: Indexed) => {
 	)
 }
 
-export type IndexedOutcome =
+type IndexedOutcome =
 	| Readonly<{ kind: "resolved"; target: Option.Option<CanonicalKey> }>
 	| Readonly<{ kind: "refused"; refused: Refused }>
 
@@ -866,7 +866,7 @@ export const indexedFeatures = (indexed: Indexed): ReadonlyArray<IndexedFeature>
  * security scheme, the entry's one path a reference to the fragment's path item; the entry may hold a scheme of the
  * same name and an operation of its own.
  */
-export type Connections = Readonly<{
+type Connections = Readonly<{
 	line: SpecLine
 	home: Home
 	entryScheme: boolean
@@ -889,7 +889,7 @@ const ENTRY_OPERATION = "inEntry"
 const MEMBER_OPERATION = "inMember"
 
 /** What a resolution connects implicitly: the scheme by name, the operationIds recorded, and where `/a` resolves. */
-export type Connected = Readonly<{
+type Connected = Readonly<{
 	scheme: Option.Option<CanonicalKey>
 	operationIds: ReadonlyArray<string>
 	path: Option.Option<DocumentUri>
@@ -969,7 +969,7 @@ export const connectionFeatures = (connections: Connections): ReadonlyArray<Conn
 ]
 
 /** Which document a 3.2 member's `$self` names: the entry, a member before it, or a member after it. */
-export type Collision = Readonly<{ named: CollisionFeature; home: Home }>
+type Collision = Readonly<{ named: CollisionFeature; home: Home }>
 
 export const collisionSpace: FiniteSpace<Collision> = finite((s) => ({
 	named: word(collisionFeatures)(s),

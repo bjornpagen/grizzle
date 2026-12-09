@@ -776,7 +776,7 @@ export type ReadPlace = "base" | "step" | "arm reading no self"
  * What it reads, each source a heading of one id: a stored relation; a query of one rule over one; a union of two
  * rules; a recursion; a query of one rule over a recursion; and a union whose first rule reads a recursion.
  */
-export type ReadSource =
+type ReadSource =
 	| "a stored relation"
 	| "one rule"
 	| "a union"

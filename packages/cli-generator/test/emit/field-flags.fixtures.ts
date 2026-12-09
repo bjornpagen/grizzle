@@ -27,7 +27,7 @@ import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import { chunkText } from "#test/support/stdio.ts"
 
 /** The kinds of flag the emitter writes for a field whose value the runtime checks, labels or reads from a file. */
-export type FlagKind =
+type FlagKind =
 	| "an integer field"
 	| "a number field"
 	| "an int64 field"
@@ -48,7 +48,7 @@ export type Feature =
  * One field flag and what the operator gives it: a numeric field's flag name and the text after it, a secret's flag
  * name and the property's description, or a multipart number part's text.
  */
-export type FlagCase =
+type FlagCase =
 	| Readonly<{ kind: "integer" | "number" | "int64"; name: string; text: string }>
 	| Readonly<{
 			kind: "secret-file" | "secret-part"

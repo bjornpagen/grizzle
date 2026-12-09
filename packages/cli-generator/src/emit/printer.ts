@@ -51,7 +51,7 @@ export const fixedModuleSpecifier: (text: string) => ModuleSpecifier =
  * The interpreter line of an executable module, after `#!`: an absolute path and its arguments. Minted only by
  * `fixedShebang`, since the emitter writes one literal line.
  */
-export type Shebang = string & Brand.Brand<"Shebang">
+type Shebang = string & Brand.Brand<"Shebang">
 
 /** An interpreter line the emitter writes as a literal of its own source (`/usr/bin/env node`). Unchecked. */
 export const fixedShebang: (text: string) => Shebang = Brand.nominal<Shebang>()

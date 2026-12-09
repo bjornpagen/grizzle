@@ -62,7 +62,7 @@ const Whole = schema("ReadWhole", [Tier, TierRank, TierNone, Item, Tag, grade], 
 export type Ranked = "empty" | "constant" | "closed" | "distinct" | "fixed"
 
 /** A case: what grade's argument reads, how many rules read TierRank and call grade, and which lowering prints it. */
-export interface Box {
+interface Box {
 	readonly ranked: Ranked
 	readonly reads: 1 | 2 | 3
 	readonly lowering: Lowering
@@ -128,7 +128,7 @@ const readOf = (box: Box) => {
 }
 
 /** Which lowering's statements a case reads: the compiler's optimized one, or the conservative oracle's. */
-export type Lowering = "optimized" | "conservative"
+type Lowering = "optimized" | "conservative"
 
 /** The statements of the case's read under `lowering`, their texts joined. */
 export const statementsOf = (box: Box, lowering: Lowering): string => {

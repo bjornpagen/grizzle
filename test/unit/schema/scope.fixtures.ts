@@ -69,7 +69,7 @@ export type ScopeForm = (typeof scopeForms)[number]
 export const scopeFormGen: Gen<ScopeForm> = element(scopeForms)
 
 /** What a form's role answers by the rules: admitted, or refused by the rule it breaks, as the refusal names it. */
-export type ScopeVerdict =
+type ScopeVerdict =
 	| { readonly kind: "admitted" }
 	| { readonly kind: "scope"; readonly rule: string }
 	| { readonly kind: "outsideRole"; readonly access: "read" | "context" }

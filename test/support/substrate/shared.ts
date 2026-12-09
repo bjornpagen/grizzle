@@ -17,7 +17,7 @@ const asText = (text: string): string => text
 const textTypes = { getTypeParser: (): ((text: string) => string) => asText } as const
 
 /** A bootstrap superuser's connection (superuserClient): its statements, each answering its rows, every column its text. */
-export interface SuperuserClient {
+interface SuperuserClient {
 	/** One statement and its parameters, and its answer. */
 	readonly query: (
 		sql: string,

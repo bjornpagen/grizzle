@@ -30,7 +30,7 @@ type WorldOver<S extends Reality, P extends Readonly<Record<string, unknown>>> =
 	typeof fullWorld<S, P, readonly []>
 >
 
-export interface Opened<S extends Reality, P extends Readonly<Record<string, unknown>>> {
+interface Opened<S extends Reality, P extends Readonly<Record<string, unknown>>> {
 	readonly installed: Installed
 	/**
 	 * The fixture rebuilt under the installed schema name (installed.ts rebuild): its relations, functions and
@@ -57,7 +57,7 @@ export interface Opened<S extends Reality, P extends Readonly<Record<string, unk
  * What an installation of a read fixture states: the label of its allocated schema name, and the programs its login's
  * workload holds, each a member a Db of its full world runs by its name. Its one world is its full world.
  */
-export interface FixtureInstall<P extends Readonly<Record<string, unknown>>> {
+interface FixtureInstall<P extends Readonly<Record<string, unknown>>> {
 	readonly label: string
 	readonly programs: P
 }

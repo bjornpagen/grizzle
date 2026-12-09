@@ -114,7 +114,7 @@ export type LawSpec =
 	  }
 
 /** Where a context reads its fields in the verified token's payload: the top level, or one named claim object. */
-export type ClaimSource =
+type ClaimSource =
 	| { readonly kind: "top-level" }
 	| { readonly kind: "object"; readonly key: string }
 
@@ -954,7 +954,7 @@ export type Probe =
  * The installation a Db's snapshot describes, at its version, with its names and host schema: grizzle judges a call on
  * the host by it, before any SQL, and the call's prologue refuses as `migrated` once the state's version moved past it.
  */
-export interface Snapshotted {
+interface Snapshotted {
 	readonly version: number
 	readonly install: InstallSpec
 	readonly names: InstalledNames
@@ -972,7 +972,7 @@ export type SnapshotGuard = "held" | "never"
  * Whether PostgreSQL admits every refined claim of a Db's facts where a statement reads it (`admitted`), or refuses one
  * (`refused`): Db.open judges no claim against the database, so a Db opens either way.
  */
-export type ClaimsJudged = "admitted" | "refused"
+type ClaimsJudged = "admitted" | "refused"
 
 /**
  * A Db: its login and role, the facts its claims decode to and whether PostgreSQL admits them, its pooled connection,
@@ -1031,7 +1031,7 @@ export type ModelSession =
 	| { readonly kind: "closed"; readonly was: "db" | "direct" }
 
 /** What a pooled connection still carries between transactions: nothing, when grizzle is correct. */
-export interface ConnectionState {
+interface ConnectionState {
 	readonly login: string
 	readonly leftover:
 		| { readonly kind: "clean" }
@@ -1055,7 +1055,7 @@ export type LedgerStanding = "untouched" | "unfinished"
  * the files before that point stay committed and recorded. The pending folders run oldest first: a later migrate or
  * drift resumes them, landing each whose data holds and stopping at the first that breaks.
  */
-export type MigrationsState =
+type MigrationsState =
 	| { readonly kind: "applied" }
 	| {
 			readonly kind: "pending"
@@ -1119,13 +1119,13 @@ export interface Branch {
  * What a landed migration's state follows from: the installation it landed, whose names are the compiler's to give, and
  * the state it leads to under them (step.ts settle).
  */
-export interface Landing {
+interface Landing {
 	readonly install: InstallSpec
 	readonly complete: (names: InstalledNames) => ModelState
 }
 
 /** One allowed outcome of a migration that lands an installation, the state it leads to awaiting that one's names. */
-export interface Landed {
+interface Landed {
 	readonly observation: ActionOutcome
 	readonly landing: Landing
 }

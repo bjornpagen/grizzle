@@ -123,7 +123,7 @@ type StaffMember = (typeof staffMembers)[number]
  * A race of two calls, each in a session of its own, from kim's grant of ada stored, the note's tag stored or not: kim's
  * note of ada naming the tag, beside the staff's call.
  */
-export interface RevocationRace {
+interface RevocationRace {
 	readonly staff: StaffMember
 	readonly tagStored: boolean
 }

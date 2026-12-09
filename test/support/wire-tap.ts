@@ -82,7 +82,7 @@ export interface FrontendMessage {
  * One backend message: its type byte, the transaction status of a ReadyForQuery, and the SQLSTATE of an ErrorResponse
  * (each "" for every other type).
  */
-export interface BackendMessage {
+interface BackendMessage {
 	readonly type: string
 	readonly status: string
 	readonly sqlstate: string
@@ -92,7 +92,7 @@ export interface BackendMessage {
  * What the session connection carried, in order: each write the driver made, with the messages it held, and each
  * message the server sent.
  */
-export type WireEvent =
+type WireEvent =
 	| { readonly side: "frontend"; readonly messages: ReadonlyArray<FrontendMessage> }
 	| { readonly side: "backend"; readonly message: BackendMessage }
 
@@ -100,7 +100,7 @@ export type WireEvent =
  * A NotificationResponse a session received, the protocol's message `A`: the channel it came on and its payload, as
  * the server sent them, unparsed (live/notify.ts parses a fan-out channel's payload into its Notification).
  */
-export interface NotificationResponse {
+interface NotificationResponse {
 	readonly channel: string
 	readonly payload: string
 }
@@ -237,7 +237,7 @@ const bindParams = (type: string, body: Buffer): ReadonlyArray<string | null> =>
  * What a session's startup packet asked: the role it logs in as, and whether it is a replication connection, its
  * `replication` parameter `database`, a walsender of the database that takes simple queries alone.
  */
-export interface Startup {
+interface Startup {
 	readonly user: string
 	readonly replication: boolean
 }
@@ -292,7 +292,7 @@ const isolationLevels = [
  * (BEGIN or START TRANSACTION, modes in any order, comma or space between them, COMMIT or END, ROLLBACK or ABORT), so a
  * property asserts the transaction a call runs in, never the text that opens it.
  */
-export type TransactionFrame =
+type TransactionFrame =
 	| {
 			readonly kind: "framed"
 			readonly isolation: (typeof isolationLevels)[number] | "unstated"
@@ -358,7 +358,7 @@ export const frameOf = (window: WireWindow): TransactionFrame => {
  * PostgreSQL runs the deferred checks the transaction holds, the latter those of the constraints it names
  * (adapter/wire/batch.ts Immediate), where every other query's refusal is its own statement's.
  */
-export interface QueryRefusal {
+interface QueryRefusal {
 	readonly sqlstate: string
 	readonly text: string
 	readonly deferred: boolean
@@ -470,7 +470,7 @@ const straight: Carrier = {
 type Counted = { readonly kind: "any" } | { readonly kind: "type"; readonly type: string }
 
 /** The gate on the server's bytes to one session (see the header). */
-export interface Gate {
+interface Gate {
 	/**
 	 * Lets `count` more backend messages reach the driver, of any type or of the one type given, and holds every byte
 	 * after the last of them until `release`. A count of 0 holds at once.
@@ -495,7 +495,7 @@ export interface Gate {
  * flight only read; or holds every byte after the first `count` backend messages, of any type or of the one type given,
  * `after` (Gate.hold).
  */
-export type FlightHold =
+type FlightHold =
 	| { readonly kind: "through" }
 	| { readonly kind: "after"; readonly count: number; readonly of: Counted }
 
@@ -503,7 +503,7 @@ export type FlightHold =
  * The gate on one flight's session (Tap.flight): the session the next flight of a role runs on, named by the flight's
  * first message, whichever session that is.
  */
-export interface FlightGate {
+interface FlightGate {
 	/**
 	 * Resolves once the flight's session is named and, for a flight held `after` its count, its gate holds with every
 	 * byte it let through at the driver.
@@ -519,7 +519,7 @@ export interface FlightGate {
 }
 
 /** The gate on the recorded session's bytes to the server (see the header). */
-export interface SentGate {
+interface SentGate {
 	/** Holds every byte the session writes from now on, until `release` or `cut`. */
 	readonly hold: () => void
 	/** Resolves once the gate holds a byte the session wrote. */
@@ -1126,7 +1126,7 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 	}
 }
 
-export interface TapOptions {
+interface TapOptions {
 	/** The cluster the session reaches, whose CA the tap's own TLS to it verifies, and whose budget it draws from. */
 	readonly cluster: BudgetedCluster
 	readonly database: string

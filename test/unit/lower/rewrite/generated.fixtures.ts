@@ -85,7 +85,7 @@ export const pipelineRules = [
  * What a case of the rewrite suites reaches: each kind of node its query holds, each rule a pass fired (alone, and
  * paired with the kind of node it rewrote), and whether the reference judged it.
  */
-export type RewriteFeature = `node ${RelKind}` | CertificateRule | `reference ${RewriteAgreement}`
+type RewriteFeature = `node ${RelKind}` | CertificateRule | `reference ${RewriteAgreement}`
 
 /**
  * The kind of the first of `ids` some DAG defines: the node a certificate's rule met, looked up in the query before the

@@ -112,7 +112,7 @@ export const durationsTemplate = fullWorldTemplate({
  * moment after it, the learners stored beside them before the read is explained again, and the pg_class state each load
  * stands every table in (test/support/advice.ts PgClassState).
  */
-export interface DurationsCase {
+interface DurationsCase {
 	readonly learners: number
 	readonly items: number
 	readonly more: number

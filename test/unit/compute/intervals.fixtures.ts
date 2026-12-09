@@ -22,10 +22,10 @@ import {
  * integer's truncating division), or a series from the first to the second (seriesBounds).
  */
 export const operations = ["base", "greatest", "least", "quotient", "series"] as const
-export type Operation = (typeof operations)[number]
+type Operation = (typeof operations)[number]
 
 /** A case: an operation over x within [a, b] and y within [c, d], each a closed interval of a few integers. */
-export interface IntervalCase {
+interface IntervalCase {
 	readonly operation: Operation
 	readonly a: number
 	readonly b: number

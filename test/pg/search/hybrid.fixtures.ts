@@ -259,7 +259,7 @@ const textOf =
 const wordAt = (x: number): string => vocabulary[Math.floor(x * vocabulary.length)] ?? "graph"
 
 /** A probe: the query vector's number, a web search's text, a route and a bound. */
-export interface Probe {
+interface Probe {
 	readonly vector: number
 	readonly q: string
 	readonly subject: number
@@ -290,7 +290,7 @@ const probeGen =
 	})
 
 /** A catalog: how many lessons, how many subjects and apps they range, and the number their fields and embeddings are drawn from. */
-export interface CatalogSpec {
+interface CatalogSpec {
 	readonly lessons: number
 	readonly subjects: number
 	readonly apps: number
@@ -301,7 +301,7 @@ export interface CatalogSpec {
  * Where a case's catalog stands: drawn by the case, which loads it into its own clone of hybridTemplate; or the seeded
  * catalog (`seededCatalog`), which hybridSeededTemplate's build loads once per member, each case's clone holding it.
  */
-export type Population =
+type Population =
 	| { readonly kind: "drawn"; readonly catalog: CatalogSpec }
 	| { readonly kind: "seeded" }
 

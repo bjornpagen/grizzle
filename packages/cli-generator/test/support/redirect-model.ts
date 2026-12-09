@@ -27,7 +27,7 @@ export type Redirect<O extends string> = Readonly<{
 }>
 
 /** One hop the loop sends: the origin, the path, the method, and whether it carries the first request's body. */
-export type ModelHop<O extends string> = Readonly<{
+type ModelHop<O extends string> = Readonly<{
 	origin: O
 	path: string
 	method: string

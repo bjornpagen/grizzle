@@ -71,7 +71,7 @@ const PARSED: Arr.NonEmptyReadonlyArray<Parsed> = [
 type Step = Readonly<{ kind: "a usage error" }> | Readonly<{ kind: "a 404"; sent: Sent }>
 
 /** How the CLI is invoked: decided by the parser, or run by the command. */
-export type Invocation =
+type Invocation =
 	| Readonly<{ kind: "parsed"; parsed: Parsed }>
 	| Readonly<{ kind: "run"; step: Step }>
 
@@ -82,7 +82,7 @@ type Setting = Readonly<{
 }>
 
 /** One run of the exhaustion: how the CLI is invoked, under which setting. */
-export type Run = Readonly<{ invocation: Invocation; setting: Setting }>
+type Run = Readonly<{ invocation: Invocation; setting: Setting }>
 
 const FLAGS: Arr.NonEmptyReadonlyArray<Setting["flag"]> = [
 	Option.none(),
@@ -278,7 +278,7 @@ export const ranOf = (run: Run) => {
 }
 
 /** The help each command prints when asked: the root's and `act`'s. */
-export type Asked = Readonly<{ root: string; act: string }>
+type Asked = Readonly<{ root: string; act: string }>
 
 /** The help each command prints on stdout when asked, read once a worker: what a run that holds help prints. */
 export const askedHelp = workerFixture(

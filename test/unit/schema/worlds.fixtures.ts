@@ -609,7 +609,7 @@ export type RoleFeature = Broken["feature"] | "none" | "described"
  * A context field as a case declares it: a drawn type its caller writes, or `drawn(natural)`, which grizzle writes, its
  * sequence drawing it, though its type, natural, a domain over bigint, is a claim's.
  */
-export type ContextFieldSketch =
+type ContextFieldSketch =
 	| { readonly kind: "caller"; readonly type: SketchedField }
 	| { readonly kind: "drawn" }
 

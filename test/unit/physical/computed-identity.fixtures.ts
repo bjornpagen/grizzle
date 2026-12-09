@@ -16,7 +16,7 @@ import { declaring, installSpec, type Rule } from "#test/support/worlds/model/ty
 /** The role's read of its entry: a get, by the entry's key, or a page of it ordered by the org it carries. */
 const reads = ["a get", "a page by its org"] as const
 
-export type Read = (typeof reads)[number]
+type Read = (typeof reads)[number]
 
 export const readGen: Gen<Read> = element(reads)
 

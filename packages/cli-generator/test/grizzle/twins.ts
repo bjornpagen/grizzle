@@ -146,7 +146,7 @@ export const endsSafeAgain = (events: ReadonlyArray<Event>): boolean =>
 	)
 
 /** One installation of the login, served by grizzle's handler, called in process through `client`. */
-export type Twin = Readonly<{ handler: gHttp.HttpHandler; client: HttpClient.HttpClient }>
+type Twin = Readonly<{ handler: gHttp.HttpHandler; client: HttpClient.HttpClient }>
 
 /** What every case of a worker is given (see the header). */
 export type Twins = Readonly<{

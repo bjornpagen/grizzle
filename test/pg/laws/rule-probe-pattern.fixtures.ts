@@ -18,7 +18,7 @@ const Item = relation("Item", { id: int4, tag: Tag }, ["id"])
 
 /** How Item stands: immutable, the schema's default, whose immutability guard refuses an UPDATE that changes a fixed
  * field of its row (physical/ddl/immutable.ts), or declared mutable, whose update of a tag the rule's probe reads. */
-export type Standing = "immutable" | "mutable"
+type Standing = "immutable" | "mutable"
 
 const STANDINGS: Arr.NonEmptyReadonlyArray<Standing> = ["immutable", "mutable"]
 

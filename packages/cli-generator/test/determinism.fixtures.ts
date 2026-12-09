@@ -21,7 +21,7 @@ import {
 } from "#test/support/openapi-gen.ts"
 
 /** A drawn document of any line and an author config drawn for it. */
-export type GenerationCase = Readonly<{ document: DocumentSketch; config: ConfigSketch }>
+type GenerationCase = Readonly<{ document: DocumentSketch; config: ConfigSketch }>
 
 export const generationSpace: Gen<GenerationCase> = (source) => {
 	const document = source.draw(documentGen)

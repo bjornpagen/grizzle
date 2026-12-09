@@ -517,7 +517,7 @@ const pointListGen: Gen<unknown> = map(array(pointGen, { min: 1, max: 4 }), (ite
 }))
 
 /** A live value and the picks of its break's kind and site. */
-export interface BreakSketch {
+interface BreakSketch {
 	readonly live: unknown
 	readonly kind: number
 	readonly site: number
@@ -591,7 +591,7 @@ export const decodedLives: Aimed<unknown, Decoded> = aimed(liveGen, {
 })
 
 /** A live value, the pick of its site, and the unreadable value put there. */
-export interface UnreadableSketch {
+interface UnreadableSketch {
 	readonly live: unknown
 	readonly site: number
 	readonly wild: Drawn<never, never>
@@ -660,7 +660,7 @@ export type RefinementFeature =
 	| "a positive integer accepted"
 
 /** The refinements property's sketch: names, a list of integers and a number. */
-export interface RefinementSketch {
+interface RefinementSketch {
 	readonly names: ReadonlyArray<string>
 	readonly list: ReadonlyArray<number>
 	readonly n: number
@@ -732,7 +732,7 @@ export const refinementSketches: Aimed<RefinementSketch, RefinementFeature> = ai
 })
 
 /** A record's entries and where they are decoded. */
-export type RecordSketch = readonly [ReadonlyArray<readonly [string, number]>, DecodedIn]
+type RecordSketch = readonly [ReadonlyArray<readonly [string, number]>, DecodedIn]
 
 /** Entries holding an own __proto__ key, inserted at a drawn place among drawn entries of other keys. */
 const protoEntriesGen: Gen<ReadonlyArray<readonly [string, number]>> = (source) => {
@@ -769,7 +769,7 @@ const withinSmallStack = int(1, smallStackRecursion)
 const pastSmallStack = int(smallStackRecursion + 1, 10_000)
 
 /** A nested value's depth and form. */
-export type NestedSketch = readonly [number, Form]
+type NestedSketch = readonly [number, Form]
 
 /** What the nesting property must reach. */
 const nestedSituations = [
@@ -821,7 +821,7 @@ export const nestedSketches: Aimed<NestedSketch, NestingFeature> = aimed(
 )
 
 /** A cycle's containers, the container it goes back to, and its form. */
-export type CycleSketch = readonly [number, number, Form]
+type CycleSketch = readonly [number, number, Form]
 
 /** What the cycle property must reach. */
 const cycleSituations = [

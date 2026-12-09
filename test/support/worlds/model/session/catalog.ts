@@ -810,7 +810,7 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbat
 export type DepartedFile = "structure" | "publish" | { readonly at: number }
 
 /** Where a folder's statement over a departed catalog stops its run (departedAt), and what the run reports there. */
-export interface Departure {
+interface Departure {
 	readonly file: DepartedFile
 	readonly reported: ActionOutcome
 }

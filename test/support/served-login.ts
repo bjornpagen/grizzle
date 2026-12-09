@@ -130,7 +130,7 @@ interface ReadShape {
  * A read of the role's own world a live login's first role holds (liveLoginGen): through its query entry, its facts at
  * the key a parameter binds, or of the law level's derived relation.
  */
-export type WorldRead = "entry" | "view"
+type WorldRead = "entry" | "view"
 
 /** A role of a drawn login (see the header). */
 export interface RoleShape {
@@ -263,7 +263,7 @@ const entryWriteRoleGen =
 export type LoginAim = "drawn" | "entry write" | "domain claim"
 
 /** A case: its schema extended by its law level, the level, and its login's roles. */
-export type LoginCase = readonly [DrawnSchema, LawLevel, Arr.NonEmptyReadonlyArray<RoleShape>]
+type LoginCase = readonly [DrawnSchema, LawLevel, Arr.NonEmptyReadonlyArray<RoleShape>]
 
 /**
  * The login a case's roles are, as `aim` says: drawn ones, or the one role its aim constructs, where the schema holds

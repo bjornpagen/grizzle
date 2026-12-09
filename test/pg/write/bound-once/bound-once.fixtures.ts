@@ -37,10 +37,10 @@ export const onceTemplate = fixtureTemplate(import.meta, Once, onceInstall)
 const ids: ReadonlyArray<number> = [1, 2, 3, 4]
 
 /** What the call's first stratum marks: the target's items, so it reads the bound parameter, or the drawn ids. */
-export type Marked = "the target" | "the drawn ids"
+type Marked = "the target" | "the drawn ids"
 
 /** Where the call logs the target: in its first stratum, in a second one sequenced after it, or nowhere. */
-export type Logged =
+type Logged =
 	| "in the first stratum"
 	| "in a second stratum"
 	| "in a second part after its own mark"
@@ -48,19 +48,19 @@ export type Logged =
 
 /** The read-back of the target, `picked`, which the last part declares: none, the target alone, or the target's items
  * the change marked, delta.added(Mark), which the first stratum's statement makes, joined to `target`. */
-export type Read = "no read-back" | "the target alone" | "the target's marked items"
+type Read = "no read-back" | "the target alone" | "the target's marked items"
 
 /** Where `target` is bound: once on the whole ChangeSet, or by each sequenced part that reads it, on its own. */
-export type Bound = "on the whole" | "on each part"
+type Bound = "on the whole" | "on each part"
 
 /**
  * What `target`'s query reads: the items no mark holds, Item and Mark, which the call's marks change; or the items
  * alone, which no stratum of the call writes, so every state of the call reads one target, carried all the same where
  * a reader after its state or a second reader reads it (write/frontend/compile.ts `later`).
  */
-export type Over = "the unmarked items" | "the items"
+type Over = "the unmarked items" | "the items"
 
-export interface OnceCase {
+interface OnceCase {
 	readonly items: ReadonlyArray<number>
 	readonly marks: ReadonlyArray<number>
 	readonly marked: Marked
@@ -215,7 +215,7 @@ export const boundStrata = (c: OnceCase): ReadonlyArray<number> =>
 	c.bound === "on the whole" ? [0] : [...(firstReads(c) ? [0] : []), ...(twoParts(c) ? [1] : [])]
 
 /** A case's outcome as the property compares it: each relation's ids in order and the read-back's. */
-export interface Model {
+interface Model {
 	readonly mark: ReadonlyArray<number>
 	readonly log: ReadonlyArray<number>
 	/** The read-back's ids, none for a case that reads none. */
@@ -319,14 +319,14 @@ export const reevaluationDiffers = (c: OnceCase): boolean =>
 		: !twoParts(c) && c.read !== "no read-back")
 
 /** The read-backs of `target` a part of read-backs alone declares: one, `picked`, or two, `picked` and `again`. */
-export type ReadBacks = "one read-back" | "two read-backs"
+type ReadBacks = "one read-back" | "two read-backs"
 
 /**
  * A case of a binding no stratum at or after its part writes: the stored items and marks, the drawn ids a first part
  * marks, the read-backs of a second part sequenced after it, which writes nothing, `target` bound on it, and what
  * `target` reads.
  */
-export interface AfterCase {
+interface AfterCase {
 	readonly items: ReadonlyArray<number>
 	readonly marks: ReadonlyArray<number>
 	readonly drawn: ReadonlyArray<number>
@@ -394,11 +394,11 @@ export const afterTakes = (c: AfterCase): boolean =>
  * sequence of the mark and a union of the log and the mark again, metis's assign's shape (its due sittings held, then
  * the union of the assignment it makes and what its caller states, `target` bound on the whole).
  */
-export type Composed = "a union" | "a sequence" | "a sequence of a union"
+type Composed = "a union" | "a sequence" | "a sequence of a union"
 
 /** A case of the caller's own relation parameter read by the binding: the stored items and marks, the items the caller
  * names in `skip`, and the composite. */
-export interface SkipCase {
+interface SkipCase {
 	readonly items: ReadonlyArray<number>
 	readonly marks: ReadonlyArray<number>
 	readonly skip: ReadonlyArray<number>

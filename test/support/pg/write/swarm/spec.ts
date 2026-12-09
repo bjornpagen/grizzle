@@ -78,7 +78,7 @@ import { opened } from "#test/support/open.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** An extra fold end over a family: max over its member's `v`, or or over its member's set `b`, into its owner's `e<f>`. */
-export interface EndSpec {
+interface EndSpec {
 	readonly family: number
 	readonly monoid: "max" | "or"
 }
@@ -88,7 +88,7 @@ export interface EndSpec {
  * its world and `id` (`plainKeyOf`), each row in the world every family relation's row is (fill.ts worldEntry), so a
  * law between the two reads its rows at the world a family's statements read theirs at.
  */
-export interface PlainSpec {
+interface PlainSpec {
 	readonly kind: "set" | "referrer"
 	readonly mutable: boolean
 }
@@ -111,7 +111,7 @@ export interface PlainSpec {
  *   counted member holding exactly its world, `id`, `v` and `o<f>`, R after M and no family's member: each row of R
  *   names one row of M whole, R's `o<f>` the member's group field it shares, so its foreign key is immediate.
  */
-export type LawSpec =
+type LawSpec =
 	| { readonly kind: "into set"; readonly relation: number; readonly plain: number }
 	| { readonly kind: "into rows"; readonly plain: number; readonly relation: number }
 	| { readonly kind: "into members"; readonly plain: number; readonly family: number }
@@ -122,7 +122,7 @@ export type LawSpec =
 	| { readonly kind: "into member rows"; readonly relation: number; readonly family: number }
 
 /** A relation of a drawn schema: family relation `r` of its core, or plain relation `j`. */
-export type SwarmRelation =
+type SwarmRelation =
 	| { readonly kind: "core"; readonly r: number }
 	| { readonly kind: "plain"; readonly j: number }
 
@@ -146,7 +146,7 @@ export interface SwarmLawSide {
  * A law as its statement states it, once for the schema's builders (buildSwarm) and the oracle's law model (oracle.ts
  * hostSchema): a containment of its source side in its target side, a key over a side, or a check over a relation's row.
  */
-export type LawShape =
+type LawShape =
 	| { readonly kind: "contained"; readonly source: SwarmLawSide; readonly target: SwarmLawSide }
 	| { readonly kind: "key"; readonly side: SwarmLawSide }
 	| { readonly kind: "check"; readonly relation: number; readonly family: number | undefined }

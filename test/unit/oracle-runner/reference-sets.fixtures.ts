@@ -22,7 +22,7 @@ type Shape = "whole" | "merged"
 type Carrier = "float4" | "float8"
 
 /** A case: its reading, its parameter relation's columns, and the rows drawn for it, a set of facts once deduplicated. */
-export interface SetCase {
+interface SetCase {
 	readonly shape: Shape
 	readonly carriers: Arr.NonEmptyReadonlyArray<Carrier>
 	readonly rows: ReadonlyArray<ReadonlyArray<number>>

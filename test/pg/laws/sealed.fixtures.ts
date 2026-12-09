@@ -113,7 +113,7 @@ interface Write {
  * One step of a transaction: a row inserted; a savepoint around inserts, released or rolled back; or SET CONSTRAINTS
  * ALL IMMEDIATE, which the seal, checked at its statement, is no constraint of.
  */
-export type Op =
+type Op =
 	| Write
 	| {
 			readonly kind: "savepoint"
@@ -125,7 +125,7 @@ export type Op =
 type Level = "READ COMMITTED" | "SERIALIZABLE"
 
 /** A transaction: the level it runs at and its steps in order. */
-export interface Transaction {
+interface Transaction {
 	readonly level: Level
 	readonly ops: ReadonlyArray<Op>
 }

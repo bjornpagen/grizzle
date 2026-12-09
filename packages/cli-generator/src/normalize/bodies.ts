@@ -89,7 +89,7 @@ export interface BodySite {
  * survived; `Refused` means none did, and keeps `required` so the operation assembly can raise the
  * refusal to operation scope.
  */
-export type BodyOutcome = Data.TaggedEnum<{
+type BodyOutcome = Data.TaggedEnum<{
 	Implemented: { readonly body: Body; readonly diagnostics: readonly Diagnostic[] }
 	Refused: { readonly diagnostics: readonly Diagnostic[]; readonly required: boolean }
 }>
@@ -2863,7 +2863,7 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
  * `Implemented` holds one rule per declared property in document order; `Refused` means a rule
  * refused the entry, as it would drop a form body alternative.
  */
-export type FormContentOutcome = Data.TaggedEnum<{
+type FormContentOutcome = Data.TaggedEnum<{
 	Implemented: {
 		readonly diagnostics: readonly Diagnostic[]
 		readonly encoding: readonly EncodingRule[]

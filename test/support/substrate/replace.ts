@@ -147,7 +147,7 @@ const emptied = (
  * setting (one set where the case's identities start, or advanced past what the inserts stored): its text and its
  * parameters, as the connection sends them.
  */
-export interface ReplacedStatement {
+interface ReplacedStatement {
 	readonly sql: string
 	readonly params: ReadonlyArray<unknown>
 }

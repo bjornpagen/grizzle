@@ -83,7 +83,7 @@ export type OutcomeWitness =
  * Which laws a refusal names (BrokenLaws, changeset.ts), each read back to its LawId: every law named broken, or the
  * laws of the CHECK PostgreSQL tried first, or some of the several laws of one object, at least one of them broken.
  */
-export type RefusedIds =
+type RefusedIds =
 	| { readonly kind: "every" | "first"; readonly laws: readonly [LawId, ...Array<LawId>] }
 	| { readonly kind: "some"; readonly laws: readonly [LawId, LawId, ...Array<LawId>] }
 	| {
@@ -143,7 +143,7 @@ export interface WriteTarget extends WriteInstallation {
 }
 
 /** A writer's served Db's context with its role's compilation context (WriteTarget.ctx). */
-export type OracleContext = ServedDbContext & RoleContext
+type OracleContext = ServedDbContext & RoleContext
 
 /** How opening the writer's Db on an installation fails (withTarget). */
 type TargetError = OpenError | ServedRefusal | CompileError | RoleSetupError
@@ -494,7 +494,7 @@ const loggedContext = (
 })
 
 /** One application: its outcome, or its operational failure as a value. */
-export interface Applied {
+interface Applied {
 	readonly outcome: Result.Result<WriteOutcome, ApplyError>
 	/** The flights the attempt sent, which the single-flight property judged. */
 	readonly flights: number

@@ -46,7 +46,7 @@ const written = ["id", ...texts, "n", ...floats] as const
  * - `money`: the integer converted to money, a stable conversion (lc_monetary), which PostgreSQL never generates a
  *   column by, so the schema is refused.
  */
-export type Generation =
+type Generation =
 	| { readonly kind: "digest"; readonly texts: Arr.NonEmptyReadonlyArray<TextField> }
 	| { readonly kind: "float"; readonly floats: Arr.NonEmptyReadonlyArray<FloatField> }
 	| {
@@ -57,7 +57,7 @@ export type Generation =
 	| { readonly kind: "money" }
 
 /** A drawn relation: its generated fields g0, g1, ... in order, and its candidate keys over them and its integer `n`. */
-export interface GeneratedCase {
+interface GeneratedCase {
 	readonly generations: Arr.NonEmptyReadonlyArray<Generation>
 	readonly keys: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<string>>
 }

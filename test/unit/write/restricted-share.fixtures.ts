@@ -80,9 +80,9 @@ const labelled = query(Restricted).rule((r) => {
 export type Content = "by the open items" | "alone"
 
 /** How many of the call's four arguments read the labels; the others are empty. */
-export type Reading = 1 | 2 | 4
+type Reading = 1 | 2 | 4
 
-export interface Box {
+interface Box {
 	readonly content: Content
 	readonly reading: Reading
 }
@@ -160,7 +160,7 @@ const named = query(Restricted).rule((r) => r.find({ session: r.param("session",
 const reality = writeOver(succeeded(testArtifacts(Restricted, testCompile)))
 
 /** A statement the case's write sends: the statement as bound (write/program/artifact.ts FormText `bound`), and its text, its parts assembled. */
-export interface Sent {
+interface Sent {
 	readonly bound: SqlStatement
 	readonly text: string
 }

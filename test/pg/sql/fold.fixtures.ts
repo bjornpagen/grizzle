@@ -57,7 +57,7 @@ import type { PgConnection } from "#test/support/pg.ts"
  * so the guards of the cores a flatten makes one are one TRUE, and each core of the twin states its guard once, a TRUE
  * after a WHERE of its own or after an AND.
  */
-export type Term =
+type Term =
 	| Readonly<{ kind: "column"; at: number }>
 	| Readonly<{ kind: "literal"; value: number }>
 	| Readonly<{ kind: "placeholder" }>
@@ -67,22 +67,22 @@ export type Term =
 	| Readonly<{ kind: "series" }>
 
 /** A target of an aggregating level. */
-export type Aggregate =
+type Aggregate =
 	| Readonly<{ kind: "count" }>
 	| Readonly<{ kind: "counted"; at: number }>
 	| Readonly<{ kind: "literal"; value: number }>
 	| Readonly<{ kind: "placeholder" }>
 
 /** A level of the stack; each `at` names a column of the level below by place, taken modulo their count. */
-export type Level =
+type Level =
 	| Readonly<{ kind: "projection"; terms: Arr.NonEmptyReadonlyArray<Term> }>
 	| Readonly<{ kind: "aggregate"; terms: Arr.NonEmptyReadonlyArray<Aggregate> }>
 
 /** How the statement reads the stack's top (see the header). */
-export type Reader = "statement" | "ordered" | "ordered through parentheses" | "CTE"
+type Reader = "statement" | "ordered" | "ordered through parentheses" | "CTE"
 
 /** A case: the VALUES rows, the innermost level's filter, the levels innermost first, the reader and its picks. */
-export interface FoldSketch {
+interface FoldSketch {
 	readonly rows: Arr.NonEmptyReadonlyArray<readonly [number, number, number]>
 	readonly filter: number | undefined
 	readonly levels: Arr.NonEmptyReadonlyArray<Level>
@@ -172,7 +172,7 @@ const columnsOf = (width: number): ReadonlyArray<string> =>
 	Array.from({ length: width }, (_, i) => `c${i + 1}`)
 
 /** A statement drawn from a sketch: its text, its placeholders' values, and how its rows compare. */
-export interface FoldCase {
+interface FoldCase {
 	readonly text: string
 	readonly params: ReadonlyArray<string>
 	readonly ordered: boolean

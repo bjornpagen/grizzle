@@ -162,25 +162,25 @@ const VALUE_CHARS: Arr.NonEmptyReadonlyArray<string> = ["A", "B", "C", "D", "1",
 const PLAIN_CHARS: Arr.NonEmptyReadonlyArray<string> = ["x", "y", " ", ";", "-", "{", "}"]
 
 /** The scheme each recorded value's placeholder names, by its place among the scene's values. */
-export type Label = "bearerAuth" | "tokenAuth" | "keyAuth" | "emptyAuth"
+type Label = "bearerAuth" | "tokenAuth" | "keyAuth" | "emptyAuth"
 
 /** A recorded value: a bearer credential of its scheme, its one form the value as sent. */
-export type Recorded = Readonly<{ label: Label; value: string }>
+type Recorded = Readonly<{ label: Label; value: string }>
 
 /**
  * How the scene's first two values relate: apart; overlapping (the first's end is the second's start, `x+y` and
  * `y+z`); or nested (the first begins the second, `x+y` and `x+y+z`). Related values echo together as `x+y+z`.
  */
-export type Relation = "apart" | "overlapping" | "nested"
+type Relation = "apart" | "overlapping" | "nested"
 
 /** A piece of a text: plain words, an echo of a recorded value maybe split by a stripped character, or two related values echoed together. */
-export type Piece =
+type Piece =
 	| Readonly<{ kind: "plain"; text: string }>
 	| Readonly<{ kind: "echo"; of: Recorded; split: Option.Option<readonly [number, string]> }>
 	| Readonly<{ kind: "joined"; text: string }>
 
 /** A text a server or a person sent holding the run's recorded values, and where its bytes are cut into chunks. */
-export type Scene = Readonly<{
+type Scene = Readonly<{
 	relation: Relation
 	recorded: ReadonlyArray<Recorded>
 	pieces: ReadonlyArray<Piece>
@@ -649,7 +649,7 @@ export const aimedScenes: Steered<Scene, SceneFeature> = steeredAt(scenes, {
 })
 
 /** A body made of one unit repeated, and the size of the chunks it is read in, in bytes. */
-export type Body = Readonly<{ unit: string; times: number; chunk: number }>
+type Body = Readonly<{ unit: string; times: number; chunk: number }>
 
 /** Characters a body holds: ASCII, a two-byte and a four-byte character, none a print strips and no line break. */
 const BODY_CHARS: Arr.NonEmptyReadonlyArray<string> = ["a", "y", " ", "{", "}", "é", "🔑"]
@@ -742,7 +742,7 @@ export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, {
 })
 
 /** An invalid value the parser refused: of a flag or an argument, its name, the text typed, and what was expected. */
-export type Invalid = Readonly<{
+type Invalid = Readonly<{
 	kind: "flag" | "argument"
 	option: string
 	value: string
@@ -849,14 +849,14 @@ export const aimedInvalids: Steered<Invalid, InvalidFeature> = steeredAtList(
 )
 
 /** What a failure no class names is: a text, an object with a message, or a value with none. */
-export type Unnamed = "a text" | "an object with a message" | "a value with none"
+type Unnamed = "a text" | "an object with a message" | "a value with none"
 
 /**
  * A failure the final catch meets that design 7.1's rendered classes leave to it alone: an output error, a client
  * error that is no transport failure, a failure no class names (a text, an object with a message, a value with none),
  * and help with no parse error.
  */
-export type Other =
+type Other =
 	| Readonly<{ kind: "an output error"; reason: "exists" | "write" }>
 	| Readonly<{ kind: "a client error that is no transport failure" }>
 	| Readonly<{ kind: "a failure no class names"; failure: Unnamed }>
@@ -981,7 +981,7 @@ export const OTHER_SITUATIONS: ReadonlyArray<OtherFeature> = [
  * An `--output` target meeting `send`: there before the run or not, `--force`, `--dry-run`, and whether another
  * process makes the target while the request runs.
  */
-export type Targeting = Readonly<{
+type Targeting = Readonly<{
 	present: boolean
 	force: boolean
 	dryRun: boolean
@@ -1007,7 +1007,7 @@ const created: OperationMeta = {
 const ANSWER = '{"id":"w1"}'
 
 /** What a run left: how it ended, how many requests reached the server, the target's text and the directory's names. */
-export type Targeted = Readonly<{
+type Targeted = Readonly<{
 	ended: string
 	requests: number
 	target: Option.Option<string>

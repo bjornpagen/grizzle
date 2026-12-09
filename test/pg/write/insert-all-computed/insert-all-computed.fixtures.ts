@@ -145,7 +145,7 @@ export const publishInstall = Object.freeze({ label: "publish", programs })
 export const publishTemplate = fixtureTemplate(import.meta, Publish, publishInstall)
 
 /** A node of a cell tree: its leaf's letter and its children. */
-export interface CellNode {
+interface CellNode {
 	readonly leaf: string
 	readonly children: ReadonlyArray<CellNode>
 }
@@ -156,7 +156,7 @@ export interface CellNode {
  * mark, as qti-pie's choice package with one item's required title removed, which Marked refuses; a note of weight 0
  * Weighed refuses.
  */
-export interface Content {
+interface Content {
 	readonly docs: ReadonlyArray<{
 		readonly tokens: ReadonlyArray<string>
 		readonly attrs: ReadonlyArray<string>

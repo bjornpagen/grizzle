@@ -74,7 +74,7 @@ const lastSigns = query(Stored).rule((r) => {
  * relations an index reads at a key (share/keys.ts Lookups), as metis's start shared its test sessions joined to their
  * response snapshots.
  */
-export type Share = "at its last sign" | "at its opening"
+type Share = "at its last sign" | "at its opening"
 
 /**
  * The share at `share`: every child's at every stage, a derived relation its readers read (metis's NextBudget), which
@@ -112,7 +112,7 @@ const budgetsLeftOf = (share: Share) =>
  * at the clerk's person, the share read through its fold alone; or the budget left at the sitting the call names, which
  * its values bind whole.
  */
-export type Written =
+type Written =
 	| "the budget left at the clerk's person"
 	| "the budget left at the session's child"
 	| "the signed budget left at the clerk's person"
@@ -139,7 +139,7 @@ export const boxGen: Gen<Box> = element<Box>(
 )
 
 /** A statement the case sends: the statement as bound (sql/ast.ts EmittedSql `bound`), and its text. */
-export interface Sent {
+interface Sent {
 	readonly bound: SqlStatement
 	readonly text: string
 }

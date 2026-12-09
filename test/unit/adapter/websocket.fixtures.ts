@@ -61,7 +61,7 @@ const passwordRequest = {
  * What a connection's first message was, as the server read it: an SSLRequest; a CancelRequest, with the key it carries
  * and the bytes the connection carried in all; or a startup packet, with the parameters it names.
  */
-export type First =
+type First =
 	| { readonly kind: "sslRequest" }
 	| {
 			readonly kind: "cancel"

@@ -51,9 +51,9 @@ export type SchemaSketch =
 	| Readonly<{ kind: "ref"; component: string }>
 	| Readonly<{ kind: "oneOf"; members: ReadonlyArray<string>; discriminator: boolean }>
 
-export type StringFormat = "date-time" | "uuid" | "password" | "binary" | "byte"
+type StringFormat = "date-time" | "uuid" | "password" | "binary" | "byte"
 
-export type ScalarType = "string" | "integer" | "number" | "boolean"
+type ScalarType = "string" | "integer" | "number" | "boolean"
 
 /** A property of an object schema, with the annotations help reads. */
 export type PropertySketch = Readonly<{
@@ -71,7 +71,7 @@ export type ComponentSketch = Readonly<{ name: string; properties: ReadonlyArray
 
 export type Location = "path" | "query" | "header" | "cookie"
 
-export type Style =
+type Style =
 	| "simple"
 	| "label"
 	| "matrix"
@@ -82,7 +82,7 @@ export type Style =
 	| "cookie"
 
 /** A parameter's value: by schema with an optional style and explode, or by one content media type. */
-export type Serialization =
+type Serialization =
 	| Readonly<{
 			kind: "schema"
 			schema: SchemaSketch
@@ -105,7 +105,7 @@ export type ParameterSketch = Readonly<{
 }>
 
 /** A multipart part: a property of the body's object schema, with its Encoding Object. */
-export type PartSketch = Readonly<{
+type PartSketch = Readonly<{
 	name: string
 	schema: SchemaSketch
 	required: boolean
@@ -140,15 +140,15 @@ export type AlternativeSketch =
 	| Readonly<{ kind: "mixed"; parts: Arr.NonEmptyReadonlyArray<MixedPart> }>
 
 /** One position of a positional `multipart/mixed` body (3.2 `prefixEncoding`): JSON, opaque bytes or text. */
-export type MixedPart = "json" | "binary" | "text"
+type MixedPart = "json" | "binary" | "text"
 
-export type BodySketch = Readonly<{
+type BodySketch = Readonly<{
 	required: boolean
 	description: Option.Option<string>
 	alternatives: ReadonlyArray<AlternativeSketch>
 }>
 
-export type ResponseContent =
+type ResponseContent =
 	| Readonly<{ kind: "json"; schema: SchemaSketch }>
 	| Readonly<{ kind: "problem" }>
 	| Readonly<{ kind: "binary" }>
@@ -167,7 +167,7 @@ export type ResponseSketch = Readonly<{
 /** A security requirement: the schemes one alternative uses together, each with its scopes. */
 export type Requirement = ReadonlyArray<readonly [scheme: string, scopes: ReadonlyArray<string>]>
 
-export type Method = "get" | "put" | "post" | "delete" | "patch" | "head" | "options"
+type Method = "get" | "put" | "post" | "delete" | "patch" | "head" | "options"
 
 export type OperationSketch = Readonly<{
 	method: Method
@@ -190,14 +190,14 @@ export type OperationSketch = Readonly<{
 	aliases: ReadonlyArray<Readonly<{ group: string; method: string }>>
 }>
 
-export type Flow =
+type Flow =
 	| "authorizationCode"
 	| "clientCredentials"
 	| "implicit"
 	| "password"
 	| "deviceAuthorization"
 
-export type SchemeKind =
+type SchemeKind =
 	| Readonly<{ type: "apiKey"; in: "header" | "query" | "cookie"; name: string }>
 	| Readonly<{ type: "http"; scheme: "basic" | "bearer" }>
 	| Readonly<{
@@ -212,7 +212,7 @@ export type SchemeKind =
 
 export type SchemeSketch = Readonly<{ name: string; deprecated: boolean; kind: SchemeKind }>
 
-export type TagSketch = Readonly<{ name: string; parent: Option.Option<string> }>
+type TagSketch = Readonly<{ name: string; parent: Option.Option<string> }>
 
 /** A whole document. */
 export type DocumentSketch = Readonly<{

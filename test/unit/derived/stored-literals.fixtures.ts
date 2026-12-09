@@ -20,7 +20,7 @@ import { ownedInput } from "#test/support/policy.ts"
  * admits; and a bigint beside 7n, a literal of its own type. A literal a pattern refuses joins it at the text of no
  * byte bound, which no table's key holds, so its union is read live, stored or not.
  */
-export type Column =
+type Column =
 	| { readonly kind: "natural"; readonly literal: 0n | -1n }
 	| { readonly kind: "pattern"; readonly literal: "abc" }
 	| { readonly kind: "bigint"; readonly literal: 7n }
@@ -32,7 +32,7 @@ export type Column =
  * definition (analysis/theory/upkeep.ts deltaUpkeep); a sealed one's is its founded form, which reads each rule of the
  * union apart, per unit a founding write founded (upkeep.ts storedUpkeep), so its literal arm alone delivers its column.
  */
-export interface Shape {
+interface Shape {
 	readonly column: Column
 	readonly literalFirst: boolean
 	readonly negated: boolean

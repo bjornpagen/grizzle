@@ -50,13 +50,13 @@ export const stored = (name: string) => {
 export const storedRig = rigTemplate(import.meta, "stored_borrows", stored)
 
 /** A document of the case. */
-export type DocOf = 1 | 2
+type DocOf = 1 | 2
 
 /**
  * A case: the places each document holds before the calls, at 0 on, and the document each writer's call puts one place
  * at, A's at 10 and B's at 11, so the two never meet at a key of Doc.
  */
-export interface StoredCase {
+interface StoredCase {
 	readonly seeded: { readonly 1: 0 | 1 | 2; readonly 2: 0 | 1 | 2 }
 	readonly a: DocOf
 	readonly b: DocOf

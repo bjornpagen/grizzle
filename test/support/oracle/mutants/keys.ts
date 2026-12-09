@@ -20,7 +20,7 @@ const distinctKinds: ReadonlySet<RelNode["kind"]> = new Set([
 	"SelfRef"
 ])
 
-export interface KeyOptions {
+interface KeyOptions {
 	/** Whether a projected expression over a key column counts as retaining it: the noninjective-expression mistake. */
 	readonly expressionsRetain: boolean
 }

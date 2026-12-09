@@ -7,7 +7,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { hardenedNode, probedRun, probedRunIn, run } from "#test/support/process.ts"
 
 /** The command line's two modules a script may run: the bin, its entry point, and the module the bin loads. */
-export type Entry = "bin.ts" | "main.ts"
+type Entry = "bin.ts" | "main.ts"
 
 /**
  * The command lines a case runs: none, the help, each command over a configuration file the directory does not hold,

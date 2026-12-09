@@ -184,7 +184,7 @@ export const fixedTwice = (dag: RelDag, env: PhysicalEnv): boolean => {
  * the one before, `length` equalities long, the conjuncts written in `order` (0 the value's, i the equality of the i-th
  * column with the one before), each equality its columns either way (`flipped`).
  */
-export interface Chain {
+interface Chain {
 	readonly length: 1 | 2
 	readonly value: "literal" | "param"
 	readonly order: ReadonlyArray<number>

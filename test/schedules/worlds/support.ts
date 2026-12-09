@@ -51,7 +51,7 @@ export const doc7 = "00000000-0000-4000-8000-000000000d07"
  * A member's tenant: none, so its token carries no `t` claim object and it has no Tenant fact, or an organization with
  * its seats, every field Tenant reads from the claim object (a field missing from it refuses the token).
  */
-export type Tenant =
+type Tenant =
 	| { readonly kind: "none" }
 	| { readonly kind: "of"; readonly org: string; readonly seats: number }
 
@@ -149,7 +149,7 @@ const raceRuns = 6
  * A race reaches no further than its database (it opens Dbs, sets roles and claims, reads and writes, and makes and
  * drops no role), so the roles every clone shares with the template are as a case of its own would find them.
  */
-export interface RaceWorld {
+interface RaceWorld {
 	readonly install: InstallSpec
 	readonly template: SubstrateTemplate<TemplateWorld>
 }

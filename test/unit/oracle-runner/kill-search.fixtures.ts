@@ -5,10 +5,10 @@ import { Array as Arr, Data, Effect, String as Str } from "effect"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /** How a planted witness ends: it passes, fails with a verdict, or dies (a harness failure, never a verdict). */
-export type Ending = "passes" | "verdict" | "dies"
+type Ending = "passes" | "verdict" | "dies"
 
 /** A kill population planted to end each witness as its value names: witness `i` ends as `endings[i]`. */
-export interface Planted {
+interface Planted {
 	readonly endings: ReadonlyArray<Ending>
 }
 

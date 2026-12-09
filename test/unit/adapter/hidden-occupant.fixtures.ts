@@ -36,17 +36,17 @@ const [ownStratum, otherStratum] = Arr.map(
 const ownAction = defined(actionsAt(["its action"])[0], "the position of its action")[0]
 
 /** Which of the two strata a step runs in. */
-export type StratumSketch = "its stratum" | "another stratum"
+type StratumSketch = "its stratum" | "another stratum"
 
 /** The position of a sketch's stratum. */
 export const stratumOf = (s: StratumSketch): StratumAt =>
 	defined(s === "its stratum" ? ownStratum : otherStratum, `the position of ${s}`)
 
 /** The SQLSTATE a write's statement reported: 42501, or another a write's statement may raise. */
-export type StateSketch = "42501" | "23505" | "23514" | "40P01"
+type StateSketch = "42501" | "23505" | "23514" | "40P01"
 
 /** The step the statement that reported the failure ran, or the read-back or COMMIT past them. */
-export type OriginKind =
+type OriginKind =
 	| "a write statement"
 	| "a single statement"
 	| "a family write"
@@ -59,7 +59,7 @@ export type OriginKind =
 
 /** What a part of the statement writes: an insert of an InsertResult variant (write/insert/statement.ts
  * InsertVariant), protocol and pureSet the ones that insert through ON CONFLICT DO SELECT, or a deletion. */
-export type PartKind = InsertVariant | "a deletion"
+type PartKind = InsertVariant | "a deletion"
 
 /** One write of the statement: the relation it writes and what it writes there. */
 export interface PartSketch {
@@ -68,14 +68,14 @@ export interface PartSketch {
 }
 
 /** A step sent ahead of the statement in its flight. */
-export interface BeforeSketch {
+interface BeforeSketch {
 	readonly kind: "an entry's precheck" | "a write statement" | "a borrow"
 	readonly stratum: StratumSketch
 }
 
 /** What the diagnosis flight's refusal is classified as (outcomes Classified): a rejection of each BrokenLaws kind,
  * one of a level above, outside-world, a failure or a defect. */
-export type DiagnosisKind =
+type DiagnosisKind =
 	| "every"
 	| "first"
 	| "some"
@@ -92,14 +92,10 @@ export interface LawSketch {
 }
 
 /** The statement of the diagnosis flight that was refused, or its COMMIT or a read-back past its statements. */
-export type DiagnosisOrigin =
-	| "an entry's precheck"
-	| "a write statement"
-	| "a read-back"
-	| "the COMMIT"
+type DiagnosisOrigin = "an entry's precheck" | "a write statement" | "a read-back" | "the COMMIT"
 
 /** A diagnosis flight's refusal: what it is classified as, the laws a rejection names, and where it was raised. */
-export interface DiagnosisSketch {
+interface DiagnosisSketch {
 	readonly kind: DiagnosisKind
 	readonly laws: readonly [LawSketch, LawSketch, ...Array<LawSketch>]
 	readonly origin: DiagnosisOrigin

@@ -1068,7 +1068,7 @@ const printExpected = (expected: Expected): string => {
 
 /** What a case read back: its group and the read-backs its write ran, none where its ChangeSet is refused as it
  * compiles. */
-export interface Ran {
+interface Ran {
 	readonly group: WGroup
 	readonly reads: WChangeSet["reads"]
 }
@@ -1157,7 +1157,7 @@ export const settledCase = (
 }
 
 /** A ChangeSet value compiled before any installation, its refusal or none (`offlineCompile`). */
-export type OfflineCompile = (changes: unknown) => EngineResult.Result<unknown, CompileError>
+type OfflineCompile = (changes: unknown) => EngineResult.Result<unknown, CompileError>
 
 /**
  * The run's writer over its declared schema `built`, the role the run's login serves (run.ts installTarget), compiling a

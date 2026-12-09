@@ -195,7 +195,7 @@ export const rederived = (steps: ReadonlyArray<Step>): ReadonlyArray<string> => 
 const nativeColumn = (c: NativeColumn): string => (c.kind === "field" ? c.field.column : c.column)
 
 /** A table's key as the oracle states it: the table, its columns, and the law that holds it unique. */
-export interface StatedKey {
+interface StatedKey {
 	readonly law: string
 	readonly table: string
 	readonly columns: ReadonlyArray<string>

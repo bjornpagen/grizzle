@@ -530,7 +530,7 @@ export const liveTemplate = templateOf("live", "ready keys live", "ready_keys_li
  * (myAssignment), learner 1's open sittings of its first sitting's test (myOpenSittingsOf), or the responses of learner
  * 1's first sitting's attempts (responsesOf, den's scope read).
  */
-export type Read = "list" | "guard" | "one" | "open" | "responses"
+type Read = "list" | "guard" | "one" | "open" | "responses"
 
 /**
  * A case: the learners stored, each with `assignments` assignments of `tests` tests, each sitting's events by its place
@@ -539,7 +539,7 @@ export type Read = "list" | "guard" | "one" | "open" | "responses"
  * person granted teaching and every fourth a super admin; then
  * `more` learners stored beside them alike; and the read explained.
  */
-export interface ReadyCase {
+interface ReadyCase {
 	readonly read: Read
 	readonly learners: number
 	readonly assignments: number
@@ -819,7 +819,7 @@ export const runReady = (
  * table analyzed: the indexes the workload's plans read do not hang on a state, which each read's own bound holds in
  * every one.
  */
-export type WorkloadCase = Omit<ReadyCase, "read" | "state">
+type WorkloadCase = Omit<ReadyCase, "read" | "state">
 
 export const workloadGen: Gen<WorkloadCase> = (s) => ({
 	learners: s.draw(int(5, 30)),

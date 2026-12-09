@@ -118,7 +118,7 @@ export const importUpkeepTemplate = migratedTemplate({
  * A case: `beside` packages committed first, then one package founded, each of `documents` documents of `rules` rule
  * elements, each rule with `targets` targets under it and as many elements of another kind beside them.
  */
-export interface ImportUpkeepCase {
+interface ImportUpkeepCase {
 	readonly beside: number
 	readonly documents: number
 	readonly rules: number

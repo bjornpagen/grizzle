@@ -452,7 +452,7 @@ export const recordedVerdicts = (
 	}
 }
 
-export interface GateStatus {
+interface GateStatus {
 	readonly gate: GateId
 	readonly title: string
 	readonly owner: GateOwner
@@ -522,7 +522,7 @@ export const writeSummary = Effect.fn("writeSummary")(
 		Effect.mapError(effect, (cause) => new RecordUnwritable({ outDir, detail: String(cause) }))
 )
 
-export interface RunGatesOptions {
+interface RunGatesOptions {
 	readonly quick: boolean
 	readonly outDir: string
 	readonly directories: ReadonlyArray<string>

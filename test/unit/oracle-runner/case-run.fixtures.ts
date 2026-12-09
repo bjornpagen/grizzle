@@ -3,7 +3,7 @@
 import { type Gen, int, map } from "@bjornpagen/testing/gen"
 
 /** A search the property runs inline: the case, in start order, that never finishes. */
-export interface Interrupted {
+interface Interrupted {
 	readonly hangs: number
 }
 

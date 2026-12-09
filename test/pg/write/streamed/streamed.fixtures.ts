@@ -138,7 +138,7 @@ const build = (name: string) =>
  * import, its witness the node (a node its marks fall short of). Every case writes each document's tree, of `nodes`
  * nodes, every node marked as it needs.
  */
-export interface Streamed {
+interface Streamed {
 	readonly facts: number
 	readonly body: number
 	readonly areas: number

@@ -24,7 +24,7 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * ChangeSet naming one reads it: the record's entry for a name holds the level's relations of that name (DeclaredByName),
  * which reading resolves once for each relation, its definition with it, a cost of naming the relation anywhere.
  */
-export type ExtensionShape = {
+type ExtensionShape = {
 	readonly relations: number
 	readonly derived: number
 	readonly listed: number
@@ -113,7 +113,7 @@ const large = 4 * small
  * What one law measures: the shape of a program over the base of `relations` writing `count` of what it measures, its
  * first program writing `from` and its second `added` more.
  */
-export type ExtensionDimension = Readonly<{
+type ExtensionDimension = Readonly<{
 	what: string
 	from: number
 	shape: (relations: number, count: number) => ExtensionShape

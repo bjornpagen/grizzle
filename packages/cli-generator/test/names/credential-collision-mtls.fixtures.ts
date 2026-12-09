@@ -32,7 +32,7 @@ type Kind = "bearer" | "basic" | "apiKey" | "mutualTLS"
 type Scheme = Readonly<{ name: string; kind: Kind; env: Option.Option<string> }>
 
 /** One case: the schemes (each used by its own operation), the env prefix, and config overrides naming no scheme. */
-export type CredentialCase = Readonly<{
+type CredentialCase = Readonly<{
 	schemes: ReadonlyArray<Scheme>
 	prefix: Option.Option<string>
 	strays: ReadonlyArray<string>
@@ -122,7 +122,7 @@ const configOf = (c: CredentialCase): Json => ({
 })
 
 /** What the plan answers: the commands it plans, its diagnostics, and the token credentials of the schemes it keeps. */
-export type Answer = Readonly<{
+type Answer = Readonly<{
 	commands: ReadonlyArray<string>
 	diagnostics: ReadonlyArray<
 		readonly [code: string, scope: string, severity: string, pointer: string]

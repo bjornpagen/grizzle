@@ -66,9 +66,9 @@ export type Form = (typeof forms)[number]
 
 /** Where the attachment is read: a query, or a ChangeSet's read-back, edullm's answerTestItem `attempt`. */
 const readers = ["a query", "a ChangeSet's read-back"] as const
-export type Reader = (typeof readers)[number]
+type Reader = (typeof readers)[number]
 
-export interface BindCase {
+interface BindCase {
 	readonly binder: Binder
 	readonly form: Form
 	readonly reader: Reader

@@ -484,7 +484,7 @@ const defectDivergence = (defect: Defect): Divergence => {
  * chose among the action's, and the state the model enters. The state judged in is the one the action ran in, or, after
  * a direct writer's transaction was begun again (answered), that state with the transaction as it was begun again.
  */
-export interface Stepped {
+interface Stepped {
 	readonly before: ModelState
 	readonly observation: ActionOutcome
 	readonly branch: number

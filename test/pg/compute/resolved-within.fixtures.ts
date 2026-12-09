@@ -54,7 +54,7 @@ export const resolutionsInstall = Object.freeze({ label: "resolved_within", prog
 export const resolutionsTemplate = fixtureTemplate(import.meta, Resolutions, resolutionsInstall)
 
 /** One reference against one base. */
-export interface Pairing {
+interface Pairing {
 	readonly base: string
 	readonly reference: string
 }

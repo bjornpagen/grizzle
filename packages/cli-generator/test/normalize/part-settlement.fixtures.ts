@@ -20,7 +20,7 @@ type Carrier = "form" | "multipart" | "querystring"
 type Fault = "none" | "field" | "hard"
 
 /** Three string properties, `a`, `b` and `c` in that order, each required or not with its fault. */
-export type SettlementSketch = Readonly<{
+type SettlementSketch = Readonly<{
 	line: SpecLine
 	carrier: Carrier
 	properties: ReadonlyArray<readonly [required: boolean, fault: Fault]>
@@ -112,7 +112,7 @@ type Located = readonly [
 ]
 
 /** Whether the alternative or content entry stays, the properties it keeps a rule for and refuses at `field` scope, and its findings. */
-export type SettlementModel = Readonly<{
+type SettlementModel = Readonly<{
 	kept: boolean
 	rules: ReadonlyArray<string>
 	refusedFields: ReadonlyArray<string>

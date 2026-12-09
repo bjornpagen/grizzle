@@ -126,7 +126,7 @@ const entryBytes = (datums: ReadonlyArray<Datum>, nullable: boolean): number => 
 }
 
 /** The reverse index the rule plans over the referencing columns, by their positions. */
-export type Expected =
+type Expected =
 	| { readonly method: "btree"; readonly positions: Arr.NonEmptyReadonlyArray<number> }
 	| { readonly method: "hash"; readonly position: number }
 

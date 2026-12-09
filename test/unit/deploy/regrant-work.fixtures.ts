@@ -79,7 +79,7 @@ const regrantSites = {
 } as const
 
 /** What the draft that adds each relation's count under `readers` roles counted (regrantSites). */
-export interface RegrantCounts {
+interface RegrantCounts {
 	readonly regranted: number
 	readonly keyed: number
 }

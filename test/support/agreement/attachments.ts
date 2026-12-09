@@ -1175,7 +1175,7 @@ const sourceOf = (spec: AttachSpec): string =>
 	)
 
 /** What an attachment case reached: its intent's proof, its shapes, its stated delivery and the verdict. */
-export type AttachNote =
+type AttachNote =
 	| `${Delivery} admitted`
 	| `refused: ${Refused}`
 	| "one into an ordinary relation"
@@ -1193,7 +1193,7 @@ export type AttachNote =
 	| "a foreign child refused"
 	| "a closed relation's facts decide the delivery"
 
-export interface AttachCase {
+interface AttachCase {
 	readonly spec: AttachSpec
 	readonly verdict: AttachVerdict
 	readonly notes: ReadonlySet<AttachNote>

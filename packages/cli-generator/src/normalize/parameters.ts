@@ -272,7 +272,7 @@ const defaultStyle = (location: Location): StyleName =>
  * One diagnostic a parameter rule produces, before it is placed at a site. Form Encoding entries
  * reuse the style table's refusals through `formStyleRefusal` (design 6.3).
  */
-export interface Finding {
+interface Finding {
 	readonly anchor: string
 	readonly code: string
 	readonly element: string

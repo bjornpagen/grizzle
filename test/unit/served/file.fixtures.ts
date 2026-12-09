@@ -757,7 +757,7 @@ export const loginSpace: Aimed<LoginCase, Feature> = aimed(
  * A ChangeSet case, drawn whole before it runs: its schema, the group it picks, and its ChangeSet as a served call
  * supplies it (servedShape), with the place of the member its file drops; none for a schema of no drawn group.
  */
-export type ChangeCase =
+type ChangeCase =
 	| Readonly<{ kind: "none" }>
 	| Readonly<{ kind: "change"; schema: WSchema; group: WGroup; c: WChangeSet; pick: number }>
 
@@ -856,7 +856,7 @@ export const changeSpace: Aimed<ChangeCase, ChangeFeature> = aimed(
 )
 
 /** A drawn vector's components, the place the caller writes after the bind and what, the member dropped, the account. */
-export type BoundCase = readonly [
+type BoundCase = readonly [
 	components: ReadonlyArray<number>,
 	at: number,
 	later: number,

@@ -19,7 +19,7 @@ import { Q, type RelationSpec } from "#test/support/unit/lower/conservative/fixt
 /** Which arms of the union project the parameter p as its column k: both, only the first, or only the second. */
 const armsHolding = ["both", "first", "second"] as const
 
-export type ArmsHolding = (typeof armsHolding)[number]
+type ArmsHolding = (typeof armsHolding)[number]
 
 /**
  * A case of the box: an arrangement of a union's arms; `zero`, a double precision column equated with q; or `fenced`, a

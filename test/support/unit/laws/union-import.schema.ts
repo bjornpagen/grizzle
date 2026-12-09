@@ -99,7 +99,7 @@ export const unions = [
 	"open, suspended, late"
 ] as const
 
-export type Union = (typeof unions)[number]
+type Union = (typeof unions)[number]
 
 /** The rules of a union, each its own read of `snaps`. */
 const rulesOf = (union: Union) => {

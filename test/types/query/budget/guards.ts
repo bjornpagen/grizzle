@@ -21,7 +21,7 @@ import { type EqualSteps, equalSteps } from "#test/support/types/batch/measured.
  *   bigint and a number, one of them declared by a generic helper, applied with a bigint value, which one heading
  *   refuses.
  */
-export type GuardShape = Readonly<{ inserts: number; base: number }>
+type GuardShape = Readonly<{ inserts: number; base: number }>
 
 /** The posted lists, and the sidecars the inserts go round: the period of the inserts' dimension. */
 const sidecars = 4

@@ -229,7 +229,7 @@ export const describeMutability = (m: Readonly<Record<string, boolean>>): string
 const stages = ["draft", "approved", "paid", "voided"] as const
 const Stage = closed.ordered("Stage", stages)
 /** A payload relation of a drawn tagged arms schema: the roster positions it is the payload of, its mutability. */
-export interface PayArm {
+interface PayArm {
 	readonly handles: Arr.NonEmptyReadonlyArray<number>
 	readonly mutable: boolean
 }
@@ -1082,7 +1082,7 @@ const tenantRunStages = Object.freeze({
 const tenantRunsRelations = Object.freeze({ TenantRun, TenantPayment, TenantVoiding })
 
 /** The composite-key tagged arms schema's parameters: each of its relations' mutability. */
-export interface TenantRunsParams {
+interface TenantRunsParams {
 	readonly mutable: Mutability<keyof typeof tenantRunsRelations>
 }
 

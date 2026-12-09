@@ -1132,7 +1132,7 @@ const fewestShades = 4
 const mostShades = 8
 
 /** A drawn suite's case: Rota's roster, of `fewestShades` to `mostShades` shades, and the requests handed the engine. */
-export interface RequestSketch {
+interface RequestSketch {
 	readonly shades: number
 	readonly intents: ReadonlyArray<Intent>
 }

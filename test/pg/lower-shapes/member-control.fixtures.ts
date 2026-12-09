@@ -209,7 +209,7 @@ export const memberControlTemplate = fullWorldTemplate({
  * test before the read is run again; and the pg_class state its tables stand in as each load ends
  * (test/support/advice.ts PgClassState).
  */
-export interface MemberCase {
+interface MemberCase {
 	readonly members: number
 	readonly sections: number
 	readonly partStated: boolean

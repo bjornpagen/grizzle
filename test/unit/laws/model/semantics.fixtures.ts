@@ -18,7 +18,7 @@ type Payload =
 	| { readonly kind: "values"; readonly values: ReadonlyArray<bigint> }
 
 /** A roster of one to three handles, alone or with a closed relation of its payload. */
-export interface RosterSketch {
+interface RosterSketch {
 	readonly handles: number
 	readonly payload: Payload
 }

@@ -1018,7 +1018,7 @@ const plannedOf = (shape: Shape): Installation => {
  * A shape of the box with the situations its search must reach (situationsOf), read off its plan, in every order it is
  * installed in, fresh and through each history.
  */
-export interface PlannedShape {
+interface PlannedShape {
 	readonly shape: Shape
 	readonly situations: ReadonlyArray<Feature>
 }

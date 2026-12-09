@@ -20,13 +20,13 @@ import { Posting, Q, T, Task } from "#test/support/unit/lower/conservative/fixtu
  * parameter, as metis's start read a projection setting its sittings' stage to the call's; or a fold of the tasks at
  * their account and amount.
  */
-export type Left = "the tasks" | "a projection computed once" | "a fold of the tasks"
+type Left = "the tasks" | "a projection computed once" | "a fold of the tasks"
 
 /** The tasks the left side is over: every one, or the one a parameter names, whose account it then binds. */
-export type Values = "every task" | "one task a parameter names"
+type Values = "every task" | "one task a parameter names"
 
 /** The anti-join's pairs: the account alone, or the account and the amount, a column the reader keeps no key at. */
-export type Pairs = "account alone" | "account and amount"
+type Pairs = "account alone" | "account and amount"
 
 export interface Box {
 	readonly left: Left
@@ -55,7 +55,7 @@ export const boxGen: Gen<Box> = element<Box>(
 )
 
 /** What a case's share is keyed at: its columns, whole where it is computed whole, and what its key set reads. */
-export interface ShareKeys {
+interface ShareKeys {
 	readonly columns: ReadonlyArray<string> | "whole"
 	/**
 	 * Each atom of the key set's sources: the anti-join's own keys, or a node read where it stands, the left side by its

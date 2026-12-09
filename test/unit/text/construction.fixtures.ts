@@ -98,7 +98,7 @@ export const rightLanguages = (words: ReadonlyArray<string>): number => {
 }
 
 /** What the atom-by-atom construction made and spent, and the subset keys a construction of it needs at most. */
-export interface AtomByAtom {
+interface AtomByAtom {
 	readonly states: number
 	readonly work: number
 	readonly keys: number

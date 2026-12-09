@@ -43,7 +43,7 @@ const FORMAT_OPTIONS: FormatConfig = {
 }
 
 /** A generated document and an author config that fits it. */
-export type PackageCase = Readonly<{ document: DocumentSketch; config: ConfigSketch }>
+type PackageCase = Readonly<{ document: DocumentSketch; config: ConfigSketch }>
 
 const caseGen: Gen<PackageCase> = (s) => {
 	const sketch = s.draw(documentGen)

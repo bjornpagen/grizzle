@@ -32,7 +32,7 @@ export const domainLawKey = (domain: LawDomain): string =>
  * handle outside its roster, or a text PostgreSQL cannot hold. grizzle's encoder refuses it before any SQL, and
  * PostgreSQL's input function as it reads a direct writer's literal.
  */
-export type EncodingFault = "type" | "range" | "roster" | "unholdable"
+type EncodingFault = "type" | "range" | "roster" | "unholdable"
 
 /**
  * Why a value is not one of its field's domain: a fault of its base type, or a value of the base type that its law

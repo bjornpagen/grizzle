@@ -16,10 +16,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** A type a cell draws its index or its count of. */
-export type DrawnKind = "natural" | "int2" | "int4" | "int8" | "numeric" | "text" | "plain"
+type DrawnKind = "natural" | "int2" | "int4" | "int8" | "numeric" | "text" | "plain"
 
 /** A cell: an ordered family's index type and count type, or a counted family's count type. */
-export type DrawnTypesCell =
+type DrawnTypesCell =
 	| { readonly family: "ordered"; readonly index: DrawnKind; readonly count: DrawnKind }
 	| { readonly family: "counted"; readonly count: DrawnKind }
 

@@ -249,7 +249,7 @@ const signedCoefficient = (d: {
 }): bigint => (d.negative ? -d.coefficient : d.coefficient)
 
 /** An exact decimal as a coefficient and a scale, its text and its value's sign against another's by their digits. */
-export type DecimalCase =
+type DecimalCase =
 	| {
 			readonly kind: "finite"
 			readonly negative: boolean

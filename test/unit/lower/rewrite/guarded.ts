@@ -191,7 +191,7 @@ const guardShapesOf = (dag: RelDag): ReadonlyArray<GuardShape> =>
 	Arr.dedupe(Arr.flatMap(topoOrder(dag), nodeShapes))
 
 /** What a guard search's case reaches: the shapes its input holds, the rules its passes fired, the reference's verdict. */
-export type GuardFeature = GuardShape | CertificateRule | `reference ${RewriteAgreement}`
+type GuardFeature = GuardShape | CertificateRule | `reference ${RewriteAgreement}`
 
 /** A sequence of rewrite passes. */
 type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>

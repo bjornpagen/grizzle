@@ -344,7 +344,7 @@ export const staysAt = (name: string) => {
 }
 
 /** A stay's nights, [start, end). */
-export interface Nights {
+interface Nights {
 	readonly start: number
 	readonly end: number
 }
@@ -353,7 +353,7 @@ export interface Nights {
 export const storedNights: Nights = { start: 0, end: 4 }
 
 /** Whose stay of room 1 over [0, 4) is stored, and the nights of room 1 ann inserts. */
-export interface StayCase {
+interface StayCase {
 	readonly stored: "outside" | "inside"
 	readonly submitted: Nights
 }
@@ -367,7 +367,7 @@ export const stayCases: Gen<StayCase> = (source) => ({
 
 /** What ann's insert answers, by the model: refused by the key's law at another range or at the stored one, no change,
  * or accepted. */
-export type StayVerdict =
+type StayVerdict =
 	| "refused at another range"
 	| "refused at its own range"
 	| "no change"

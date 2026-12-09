@@ -51,7 +51,7 @@ const whileRunning = <A>(
  * postmaster.pid, records them (lines 2 and 4); and its executable as the kernel names it, which ends in ` (deleted)`
  * once the file it runs has been replaced or removed since it started.
  */
-export interface Postmaster {
+interface Postmaster {
 	readonly pid: number
 	readonly data: string
 	readonly port: number

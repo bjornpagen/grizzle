@@ -23,7 +23,7 @@ import {
 } from "#compiler/sql/build.ts"
 
 /** The three equalities a case's WHERE states, each by its name. */
-export type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
+type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
 
 /**
  * How the derived table d carries $2 in its column v: a core of it; a core over a query CTE of its own WITH; a core
@@ -31,7 +31,7 @@ export type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
  * LATERAL read of R equates the column it delivers with the column y of a derived table q to its left,
  * `(SELECT $2 AS y) AS q`.
  */
-export type Carrier =
+type Carrier =
 	| "a plain query"
 	| "a query of its own WITH"
 	| "a query fixing its column by its WHERE"

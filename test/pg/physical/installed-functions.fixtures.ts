@@ -30,7 +30,7 @@ import {
  * PostgreSQL evaluates as it creates the table, the drift check's replay included, and its result's bits domain's
  * CHECK reads the roster's live constant.
  */
-export type FunctionCase =
+type FunctionCase =
 	| { readonly kind: "rows"; readonly row: RowCase }
 	| { readonly kind: "library"; readonly use: LibraryUse }
 	| { readonly kind: "unread"; readonly held: ReadonlyArray<Handle>; readonly at: Handle }
@@ -43,7 +43,7 @@ const libraryUses = [
 	"a key over a generated Crypto.sha256 of a text of no byte bound"
 ] as const
 
-export type LibraryUse = (typeof libraryUses)[number]
+type LibraryUse = (typeof libraryUses)[number]
 
 const handles = ["h0", "h1", "h2"] as const
 

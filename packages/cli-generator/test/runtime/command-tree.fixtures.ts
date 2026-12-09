@@ -30,7 +30,7 @@ import { parseJson } from "#runtime-src/runtime/json.ts"
 import { printed, recordingConsole } from "#test/support/console.ts"
 
 /** A group table row as drawn: the header fields a stub carries. */
-export type EntrySketch = Readonly<{
+type EntrySketch = Readonly<{
 	name: string
 	alias: Option.Option<string>
 	description: Option.Option<string>
@@ -39,7 +39,7 @@ export type EntrySketch = Readonly<{
 }>
 
 /** One group table and the argv the root is built for. */
-export type Selection = Readonly<{
+type Selection = Readonly<{
 	entries: ReadonlyArray<EntrySketch>
 	args: ReadonlyArray<string>
 }>
@@ -254,12 +254,12 @@ const fieldsOfEntry = (entry: EntrySketch): Fields => ({
 })
 
 /** One table entry's slot of a built root: the loaded group, or the stub's fields and children. */
-export type Slot =
+type Slot =
 	| Readonly<{ kind: "loaded"; name: string; loads: number }>
 	| Readonly<{ kind: "stub"; fields: Fields; children: number; loads: number }>
 
 /** What `Groups.selected` and `Groups.root` answer for one selection: the selected names and each table slot. */
-export type Built = Readonly<{
+type Built = Readonly<{
 	selected: ReadonlyArray<string>
 	root: string
 	children: ReadonlyArray<string>
@@ -325,7 +325,7 @@ export const expectedBuilt = (drawn: Selection): Built => ({
 })
 
 /** A command's binding as drawn: the operation `--describe` reads and the command's flag bindings. */
-export type BindingSketch = Readonly<{
+type BindingSketch = Readonly<{
 	method: string
 	pathTemplate: string
 	pointer: string
@@ -339,20 +339,20 @@ export type BindingSketch = Readonly<{
 }>
 
 /** A command of the drawn tree: its name, its binding when it has one, and its children. */
-export type NodeSketch = Readonly<{
+type NodeSketch = Readonly<{
 	name: string
 	binding: Option.Option<BindingSketch>
 	children: ReadonlyArray<NodeSketch>
 }>
 
 /** The root's servers: a declared table, the generator's undeclared `/`, or no Servers service. */
-export type RootServers =
+type RootServers =
 	| Readonly<{ kind: "declared"; urls: Arr.NonEmptyReadonlyArray<string> }>
 	| Readonly<{ kind: "undeclared" }>
 	| Readonly<{ kind: "absent" }>
 
 /** One `--describe` case: the root's children and the root servers around the run. */
-export type Tree = Readonly<{ children: ReadonlyArray<NodeSketch>; servers: RootServers }>
+type Tree = Readonly<{ children: ReadonlyArray<NodeSketch>; servers: RootServers }>
 
 /** What a describe case reaches. */
 export type TreeFeature =

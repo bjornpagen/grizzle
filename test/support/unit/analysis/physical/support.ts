@@ -261,7 +261,7 @@ const uniqueBy = (
 	return true
 }
 
-export interface Violation {
+interface Violation {
 	readonly node: NodeId
 	readonly claim: string
 }

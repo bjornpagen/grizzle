@@ -48,7 +48,7 @@ const opFeatures = [
 
 type OpFeature = (typeof opFeatures)[number]
 
-export interface CreditSketch {
+interface CreditSketch {
 	/** Each request's charge, 1 to maxCharge micro-dollars. */
 	readonly charges: ReadonlyArray<number>
 	/**

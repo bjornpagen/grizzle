@@ -86,9 +86,9 @@ const baseKinds = [
 	"f8",
 	"nat"
 ] as const
-export type BaseKind = (typeof baseKinds)[number]
+type BaseKind = (typeof baseKinds)[number]
 /** A derived column may also hold a computed numeric, a sum's or a mean's result. */
-export type Kind = BaseKind | "num"
+type Kind = BaseKind | "num"
 
 const ordered: ReadonlySet<Kind> = new Set([
 	"uuid",
@@ -110,7 +110,7 @@ const summedKinds = [
 	"num",
 	"nat"
 ] as const satisfies ReadonlyArray<Kind>
-export type SummedKind = (typeof summedKinds)[number]
+type SummedKind = (typeof summedKinds)[number]
 /** The kinds min and max take: PostgreSQL has no min or max over uuid or boolean; an enum's order is its roster's, left
  * out here. */
 const extremalKinds = [
@@ -123,13 +123,13 @@ const extremalKinds = [
 	"num",
 	"nat"
 ] as const satisfies ReadonlyArray<Kind>
-export type ExtremalKind = (typeof extremalKinds)[number]
+type ExtremalKind = (typeof extremalKinds)[number]
 const isSummed = (k: Kind): k is SummedKind => Arr.some(summedKinds, (s) => s === k)
 const isExtremal = (k: Kind): k is ExtremalKind => Arr.some(extremalKinds, (e) => e === k)
 
 /** What a definition's aggregate head computes: a count, a conditional count, or sum, mean, min or max over a column
  * of a kind it takes. */
-export type AggregateKey =
+type AggregateKey =
 	| "count"
 	| "sum(cond)"
 	| `${"sum" | "mean"}(${SummedKind})`
@@ -282,16 +282,16 @@ const literalOf = (k: Kind, n: number): unknown => {
 	return storedValue(k, n)
 }
 
-export interface FieldSketch {
+interface FieldSketch {
 	readonly kind: number
 }
 
-export interface RelationSketch {
+interface RelationSketch {
 	readonly fields: ReadonlyArray<FieldSketch>
 	readonly key: number
 }
 
-export interface BindSketch {
+interface BindSketch {
 	/** 0: existential, 1: a variable, 2: a literal. */
 	readonly how: number
 	/** Which variable of the field's kind to share, or a fresh one past the end. */
@@ -299,24 +299,24 @@ export interface BindSketch {
 	readonly n: number
 }
 
-export interface MatchSketch {
+interface MatchSketch {
 	readonly source: number
 	readonly binds: ReadonlyArray<BindSketch>
 }
 
-export interface PredSketch {
+interface PredSketch {
 	readonly variable: number
 	readonly op: number
 	readonly n: number
 }
 
-export interface AggSketch {
+interface AggSketch {
 	/** 0: sum, 1: mean, 2: min, 3: max. */
 	readonly fn: number
 	readonly variable: number
 }
 
-export interface RuleSketch {
+interface RuleSketch {
 	readonly matches: ReadonlyArray<MatchSketch>
 	readonly preds: ReadonlyArray<PredSketch>
 	/** A negation: -1 for none, otherwise a source, bound through one variable of a field's kind, never a computed numeric,
@@ -329,7 +329,7 @@ export interface RuleSketch {
 	readonly cond: boolean
 }
 
-export interface DefinitionSketch {
+interface DefinitionSketch {
 	readonly rule: RuleSketch
 	/** 0, 1: one rule; 2: a union of two rules of one heading; 3: an ordered bounded subset. */
 	readonly form: number
@@ -337,7 +337,7 @@ export interface DefinitionSketch {
 	readonly desc: boolean
 }
 
-export interface LevelSketch {
+interface LevelSketch {
 	readonly definitions: ReadonlyArray<DefinitionSketch>
 	/** Which permutation of the names the declared order takes. */
 	readonly naming: number
@@ -596,14 +596,14 @@ export const caseSketchGen: Gen<CaseSketch> = weighted([
  * column's kind, a computed numeric's aggregate over its argument's type, since two computed numerics of one kind type
  * apart by their bounds (a sum's numeric of 38 integer digits and a mean's of 1000 fraction digits).
  */
-export interface GenColumn {
+interface GenColumn {
 	readonly name: string
 	readonly kind: Kind
 	readonly type: string
 }
 
 /** A matchable source: a base relation, the roster, or a derived relation of a lower level. */
-export interface GenSource {
+interface GenSource {
 	readonly name: string
 	readonly columns: ReadonlyArray<GenColumn>
 	readonly value: AnyRelation | AnyRoster | AnyDerived
@@ -614,13 +614,13 @@ interface GenStored extends GenSource {
 	readonly value: AnyRelation | AnyRoster
 }
 
-export interface GenBase extends GenStored {
+interface GenBase extends GenStored {
 	readonly columns: ReadonlyArray<GenColumn & { readonly kind: BaseKind }>
 	readonly key: ReadonlyArray<string>
 	readonly value: AnyRelation
 }
 
-export interface GenDerived extends GenSource {
+interface GenDerived extends GenSource {
 	readonly value: AnyDerived
 	readonly level: number
 	/** Its position in its level's relations record: declared order. */
@@ -929,7 +929,7 @@ const buildDefinition = (
 	}
 }
 
-export interface BuildOptions {
+interface BuildOptions {
 	/** The declared schema name; the installed name when the case is rebuilt to open a Db. */
 	readonly name: string
 }

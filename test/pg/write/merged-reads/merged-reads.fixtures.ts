@@ -21,10 +21,10 @@ export const build = (name: string) =>
 /** The one list every case writes and reads back, the call's `list`. */
 export const list = 1
 
-export type Schema = ReturnType<typeof build>
+type Schema = ReturnType<typeof build>
 
 /** A fact of Item, in the case's list. */
-export interface Fact {
+interface Fact {
 	readonly id: number
 	readonly n: number
 }
@@ -40,26 +40,22 @@ export const stored: ReadonlyArray<Fact> = [
  * stratum; or, as metis's showItem combines its halves, the two sequenced and a third ChangeSet that reads nothing
  * sequenced after them, its put of Item's fact at id 3 the last stratum's.
  */
-export type Composition =
-	| "insert, then delete"
-	| "delete, then insert"
-	| "one stratum"
-	| "then a put"
+type Composition = "insert, then delete" | "delete, then insert" | "one stratum" | "then a put"
 
 /** The insert's fact: a fresh one, or the first stored fact again, an exact repeat that changes nothing. */
-export type Inserted = "a fresh fact" | "a stored fact"
+type Inserted = "a fresh fact" | "a stored fact"
 
 /** The delete's fact: a stored fact, or the fact the insert makes, absent from the stored state. */
-export type Deleted = "a stored fact" | "the inserted fact"
+type Deleted = "a stored fact" | "the inserted fact"
 
 /**
  * The read-back both members end in, `standing`, over one query: every fact of Item as the state after the change holds
  * it, or every fact of a relation parameter `rows`, free in each member, that the combined ChangeSet binds once to a
  * query of Item's facts, as qti-pie's standing reads the sittings metis binds on its whole call.
  */
-export type Standing = "the state" | "a bound relation parameter"
+type Standing = "the state" | "a bound relation parameter"
 
-export interface MergedRead {
+interface MergedRead {
 	readonly composition: Composition
 	readonly inserted: Inserted
 	readonly deleted: Deleted

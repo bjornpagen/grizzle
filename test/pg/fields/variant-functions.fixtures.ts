@@ -31,7 +31,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /** The two applications over the library: `one`, migrated to it from a roster without b; `two`, installed fresh. */
-export type Application = "one" | "two"
+type Application = "one" | "two"
 
 /** The root under `name`: Base(id), which the library level extends. */
 const rootOf = (name: string) => schema(name, [relation("Base", { id: int4 }, ["id"])], [])

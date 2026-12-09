@@ -39,7 +39,7 @@ import { isJsonFamily } from "#runtime-src/runtime/sequential.ts"
  * `$defs` key a `$ref` names, and the binary and content-encoding markers. A marker the schema does
  * not carry is `undefined`. The discriminator is a body fact (`MediaAlternative.discriminator`).
  */
-export interface SchemaFacts {
+interface SchemaFacts {
 	readonly contentEncoding: string | undefined
 	readonly contentMediaType: string | undefined
 	readonly format: "binary" | "byte" | undefined
@@ -65,7 +65,7 @@ export interface SchemaEdit {
 /**
  * The validation copy of design 3.5 and the edits that derive it from the stored document (X10).
  */
-export interface ValidationCopy {
+interface ValidationCopy {
 	readonly definitions: ReadonlyMap<string, Json>
 	readonly edits: readonly SchemaEdit[]
 }
@@ -73,7 +73,7 @@ export interface ValidationCopy {
 /**
  * The stored draft 2020-12 definitions under their `$defs` keys, with their facts.
  */
-export interface StoredSchemas {
+interface StoredSchemas {
 	readonly definitions: ReadonlyMap<string, Json>
 	readonly facts: ReadonlyMap<string, SchemaFacts>
 }
@@ -81,7 +81,7 @@ export interface StoredSchemas {
 /**
  * The schema store of one document set, its validation copy and the diagnostics the copy records.
  */
-export interface SchemaNormalization extends StoredSchemas {
+interface SchemaNormalization extends StoredSchemas {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly line: SpecLine
 	readonly validation: ValidationCopy

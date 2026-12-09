@@ -63,7 +63,7 @@ const unsafeText = regex("[\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029]", "gu")
 const SAFE: Arr.NonEmptyReadonlyArray<string> = ["r", "-", "1", "é", "😀", "[", " ", "q"]
 
 /** A run's recorded value and the label its placeholder carries: a bearer credential, or a secret file's text. */
-export type Recorded = Readonly<{ kind: "credential" | "secret file"; value: string }>
+type Recorded = Readonly<{ kind: "credential" | "secret file"; value: string }>
 
 /** Secret values: capital letters and digits, some holding characters a request id loses inside them. */
 const secretValue: Gen<string> = oneOf([
@@ -80,7 +80,7 @@ const recorded: Gen<Recorded> = (s) => ({
 })
 
 /** A part of a request id: kept text, a character it loses, or a recorded value, maybe split by lost characters. */
-export type IdPart =
+type IdPart =
 	| Readonly<{ kind: "text"; text: string }>
 	| Readonly<{ kind: "lost"; text: string }>
 	| Readonly<{ kind: "recorded"; which: number; split: Option.Option<readonly [number, string]> }>
@@ -132,7 +132,7 @@ const KEYS: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** A response a run receives, and the table of the operation it answers. */
-export type Answer = Readonly<{
+type Answer = Readonly<{
 	keys: ReadonlyArray<string>
 	requestIdHeader: Option.Option<string>
 	status: number
@@ -306,7 +306,7 @@ class ScriptedHeaders extends Headers {
 }
 
 /** What classifying an answer gives, in the fields the specification states. */
-export type Classified = Readonly<{
+type Classified = Readonly<{
 	matched: string
 	bodiless: boolean
 	outcome:
@@ -503,14 +503,14 @@ export const answerFeatures = (
 }
 
 /** One link of a transport failure's cause chain. */
-export type Link =
+type Link =
 	| Readonly<{ kind: "timeout" }>
 	| Readonly<{ kind: "abort" }>
 	| Readonly<{ kind: "system"; code: string; message: string }>
 	| Readonly<{ kind: "type error"; message: string }>
 
 /** A client failure: a transport failure with its cause chain (closed into a cycle or not), or an invalid URL. */
-export type ClientFailure =
+type ClientFailure =
 	| Readonly<{ kind: "transport"; links: ReadonlyArray<Link>; cyclic: boolean }>
 	| Readonly<{ kind: "invalid url" }>
 

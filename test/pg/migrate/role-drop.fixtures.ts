@@ -53,7 +53,7 @@ type Acting = "scribe" | "reader"
 type Drop = "migration" | "uninstall"
 
 /** A case: what drops roles, and whether a session holds both roles' carriers. */
-export interface Box {
+interface Box {
 	readonly drop: Drop
 	readonly both: boolean
 }

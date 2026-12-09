@@ -232,7 +232,7 @@ const agreementFeatures = [
 	"dateRange",
 	"width"
 ] as const
-export type AgreementFeature = (typeof agreementFeatures)[number]
+type AgreementFeature = (typeof agreementFeatures)[number]
 
 /**
  * The faults a faulted case plants, one per case: a site whose drawn value the engine may refuse (or, for widenedName,
@@ -260,7 +260,7 @@ const agreementFaults = [
 	"nearestSource",
 	"refiningBinding"
 ] as const
-export type Fault = (typeof agreementFaults)[number]
+type Fault = (typeof agreementFaults)[number]
 
 /** What a case plants: no fault, or one. */
 type Planted = "clean" | Fault
@@ -350,7 +350,7 @@ const evidenceNotes = [
 type EvidenceNote = (typeof evidenceNotes)[number]
 
 /** What a drawn case reached: its constructs, and the engine's verdict on it. */
-export type AgreementNote =
+type AgreementNote =
 	| AgreementFeature
 	| EvidenceNote
 	| "a flag whose readings each prove more than both state"
@@ -358,7 +358,7 @@ export type AgreementNote =
 	| typeof closedDistinct
 
 /** What a faulted case reached: its fault, and whether its site's drawn value was refused or admitted. */
-export type FaultNote = `${Fault} refused` | `${Fault} admitted` | MisbindingNote
+type FaultNote = `${Fault} refused` | `${Fault} admitted` | MisbindingNote
 
 /**
  * What a refiningBinding fault's binding is, each refused by the builder and the types alike: a variable of a domain
@@ -4084,7 +4084,7 @@ const sameHeadKeys = (a: RuleSpec, b: RuleSpec): boolean => {
  * One drawn query: its source's lines, the engine's verdict, which the program asserts of the types exactly, a
  * self-join's included, and what it reached.
  */
-export interface AgreementCase {
+interface AgreementCase {
 	readonly spec: QuerySpec
 	readonly lines: Arr.NonEmptyReadonlyArray<Line>
 	readonly source: string

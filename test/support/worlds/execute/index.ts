@@ -210,7 +210,7 @@ type Fingerprinted = { readonly fingerprint: string }
  * What an action did: its observation (a value hidden from the acting session that grizzle showed replacing it, as a
  * leak), and every text of the error behind it (its messages, details and hints), none for an outcome no error carried.
  */
-export interface Performed {
+interface Performed {
 	readonly observation: Observation
 	readonly because: ReadonlyArray<string>
 }

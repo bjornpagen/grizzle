@@ -24,7 +24,7 @@ import { decodeManifest, manifestFileName, printManifest } from "#write/manifest
  * One generated file: a relative `/`-separated path inside the output directory and its text
  * (written as UTF-8).
  */
-export interface GeneratedFile {
+interface GeneratedFile {
 	readonly path: string
 	readonly content: string
 }

@@ -30,7 +30,7 @@ const overs = [
 	"Graded itself",
 	"Sitting, a relation"
 ] as const
-export type Over = (typeof overs)[number]
+type Over = (typeof overs)[number]
 
 const values: { readonly [O in Over]: unknown } = {
 	RootWriter: role(Root, "root_writer", wholeEntriesOf(Root), { insert: ["Sitting"] }),
@@ -48,7 +48,7 @@ const values: { readonly [O in Over]: unknown } = {
 
 /** The level a program is written over. */
 const levels = ["Root", "Graded"] as const
-export type ProgramLevel = (typeof levels)[number]
+type ProgramLevel = (typeof levels)[number]
 
 const programs: { readonly [L in ProgramLevel]: ChangeSetValue } = {
 	Root: ChangeSet.empty(Root).insert(Sitting, []),
@@ -77,7 +77,7 @@ export const levelsOf = (over: Over): ReadonlyArray<ProgramLevel> => {
 }
 
 /** A case: a program over one level, taken over one role or value. */
-export interface OverCase {
+interface OverCase {
 	readonly over: Over
 	readonly program: ProgramLevel
 }

@@ -21,7 +21,7 @@ export type NetType = "inet" | "cidr"
 
 /** The three containment tests, by the name the catalogue gives each (scalar/compute/registry.ts netContainment). */
 export const netFns = ["netWithin", "netStrictlyWithin", "netOverlaps"] as const
-export type NetFn = (typeof netFns)[number]
+type NetFn = (typeof netFns)[number]
 
 /** An address family and its width in bits. */
 type Family = "ipv4" | "ipv6"
@@ -100,7 +100,7 @@ interface Pair {
 }
 
 /** A case: the operands' types, and a batch of pairs. */
-export interface Case {
+interface Case {
 	readonly a: NetType
 	readonly b: NetType
 	readonly pairs: ReadonlyArray<Pair>

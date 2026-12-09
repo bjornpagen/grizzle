@@ -23,7 +23,7 @@ const rules = [
 ] as const satisfies ReadonlyArray<MultiplicityRule>
 
 /** A plan's node order and its certificates, before canonicalization. */
-export interface Box {
+interface Box {
 	readonly order: ReadonlyArray<NodeId>
 	readonly certificates: ReadonlyArray<Certificate<MultiplicityRule>>
 }

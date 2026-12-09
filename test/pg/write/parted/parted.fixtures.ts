@@ -59,7 +59,7 @@ type Param = keyof typeof sidecars
  * A case: how many facts each parameter holds, none to two; whether a read-back of S1's added facts rides the
  * statement; and whether p2's facts name a header the call does not write, which the judge refuses at COMMIT.
  */
-export interface Box {
+interface Box {
 	readonly facts: Readonly<Record<Param, 0 | 1 | 2>>
 	readonly rider: boolean
 	readonly orphan: boolean

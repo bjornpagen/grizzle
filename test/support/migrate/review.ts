@@ -60,7 +60,7 @@ export type Placeholder =
  * How a review decides each loss of stored data: its statement written in, so the data is lost, or left commented, so
  * the loss stays unresolved.
  */
-export type LossReview = "written" | "left"
+type LossReview = "written" | "left"
 
 /** What a review decides: how it decides each loss, and the SQL text it writes for each placeholder. */
 export interface Decisions {
@@ -69,7 +69,7 @@ export interface Decisions {
 }
 
 /** One file of the reviewed plan: the drafted file and its reviewed actions. */
-export interface ReviewedFile {
+interface ReviewedFile {
 	readonly draft: DraftFile
 	readonly actions: ReadonlyArray<Action>
 }
@@ -291,7 +291,7 @@ const decideLines = (
 }
 
 /** A reviewed folder: its files' text as the reviewer leaves them, and the reviewed plan they must spell. */
-export interface Reviewed {
+interface Reviewed {
 	readonly files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
 	readonly plan: ReadonlyArray<ReviewedFile>
 }
@@ -332,7 +332,7 @@ export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
 }
 
 /** How a review fails to read back as the decision made: its meta.json unread, or a loss left undecided. */
-export type ReadBackFault =
+type ReadBackFault =
 	| { readonly kind: "unread"; readonly reason: string }
 	| { readonly kind: "undecided"; readonly loss: LossDecided }
 

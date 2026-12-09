@@ -138,7 +138,7 @@ export const plantedSpace: Aimed<Planted<ProseTag>, PlantedFeature> = aimed(plan
 })
 
 /** A thunk's case: its outcome, whether it names the reason thrown, the located reason and another named reason. */
-export interface ThunkCase {
+interface ThunkCase {
 	readonly outcome: ThunkOutcome
 	readonly same: boolean
 	readonly located: ProseTag

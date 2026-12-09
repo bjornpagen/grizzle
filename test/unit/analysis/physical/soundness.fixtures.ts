@@ -58,7 +58,7 @@ const claimFeatures = [
 	"a bound claimed"
 ] as const
 
-export type ClaimFeature = (typeof claimFeatures)[number]
+type ClaimFeature = (typeof claimFeatures)[number]
 
 /**
  * `config`'s queries whose one operator, over leaf regions under a plain root, is an intersection, an approximate search

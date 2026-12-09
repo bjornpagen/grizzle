@@ -236,7 +236,7 @@ const visiblePath = (
 	)
 
 /** What the plan names: every command with its path, alias and sources, and its refusals' codes. */
-export type Answer = Readonly<{ commands: ReadonlyArray<Named>; refusals: ReadonlyArray<string> }>
+type Answer = Readonly<{ commands: ReadonlyArray<Named>; refusals: ReadonlyArray<string> }>
 
 const answerOf = (plan: NamePlan): Answer => ({
 	commands: Arr.sort(

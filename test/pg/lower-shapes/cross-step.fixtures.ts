@@ -119,7 +119,7 @@ export const crossTemplate = fullWorldTemplate({
  * document of package 1; then `more` packages stored beside them before the read is explained again; and the pg_class
  * state its tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface CrossCase {
+interface CrossCase {
 	readonly packages: number
 	readonly documents: number
 	readonly named: number

@@ -682,7 +682,7 @@ const decisionSuffixes: Arr.NonEmptyReadonlyArray<string> = [
 
 /** Where a case edits a meta.json each way (MetaEdit): the digest step it changes, by its place among the record's
  * digest steps (modulo their count), and the hex digit of it it changes; and what it writes after a decision's text. */
-export interface MetaEditCase {
+interface MetaEditCase {
 	readonly step: number
 	readonly digit: number
 	readonly suffix: string

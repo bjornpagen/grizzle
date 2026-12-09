@@ -124,21 +124,21 @@ const listGen: Gen<string> = (s) => {
 }
 
 /** One attribute of a document: its start, its text, and whether it is a listed one, an IDREFS. */
-export interface DrawnAttribute {
+interface DrawnAttribute {
 	readonly start: number
 	readonly lexical: string
 	readonly listed: boolean
 }
 
 /** One document a transaction writes whole: its attributes and its targets. */
-export interface DrawnDocument {
+interface DrawnDocument {
 	readonly path: string
 	readonly attributes: ReadonlyArray<DrawnAttribute>
 	readonly targets: ReadonlyArray<string>
 }
 
 /** A case of the equivalence: the documents one transaction writes, each a unit. */
-export interface Written {
+interface Written {
 	readonly documents: Arr.NonEmptyReadonlyArray<DrawnDocument>
 }
 
@@ -368,7 +368,7 @@ export const runWritten = (
  * A case of the locality: the documents stored beside the written one, then as many again, the statistics, and the
  * documents a transaction then writes, and four times as many.
  */
-export interface TokensLocality {
+interface TokensLocality {
 	readonly statistics: "none" | "analyzed"
 	readonly written: number
 }

@@ -20,7 +20,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import * as Brands from "#model/brands.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 
-export type BrandName =
+type BrandName =
 	| "WireName"
 	| "HeaderName"
 	| "CookieName"
@@ -48,7 +48,7 @@ const brandNames: Arr.NonEmptyReadonlyArray<BrandName> = [
 ]
 
 /** One case: a brand and the text it decodes, or a JSON number, which no brand admits. */
-export type BrandCase = Readonly<{
+type BrandCase = Readonly<{
 	brand: BrandName
 	input: Readonly<{ kind: "text"; text: string } | { kind: "number"; value: number }>
 }>
@@ -349,7 +349,7 @@ const predicates: Readonly<Record<BrandName, (text: string) => boolean>> = {
 }
 
 /** What a brand answers for a case: whether it admits the input, and for SafeText the text its stripper leaves. */
-export type Answer = Readonly<{ admitted: boolean; stripped: Option.Option<string> }>
+type Answer = Readonly<{ admitted: boolean; stripped: Option.Option<string> }>
 
 /** The brand's own predicate and stripper: a predicate reads text, so a number is admitted by none. */
 export const actualOf = (c: BrandCase): Answer => ({

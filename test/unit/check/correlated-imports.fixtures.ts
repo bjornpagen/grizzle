@@ -45,12 +45,12 @@ const argumentOf = (j: bigint) =>
 const outs = ["out0", "out1", "out2", "out3"] as const
 
 /** How many fields of one run a case's attachment reads: each a read of the run at the parent item's arguments. */
-export type Fields = 1 | 2 | 3 | 4
+type Fields = 1 | 2 | 3 | 4
 
 export const fieldsGen: Gen<Fields> = element([1, 2, 3, 4] as const)
 
 /** How many of the run's arguments are each an import bound to the parent item's id: the rest read every item. */
-export type Bound = 1 | 3
+type Bound = 1 | 3
 
 /**
  * A case's query: each item and its kind, with an attachment whose one rule reads `fields` fields of one run of `run`,
@@ -97,7 +97,7 @@ const Seed = relation("Seed", { id: int4, seed: int4 }, ["id"])
 const Nested = schema("NestedCorrelatedImports", [Item, Seed], [])
 
 /** A lookup's size: one match of Seed, or three, each its own copy of the seed. */
-export type LookupSize = "small" | "large"
+type LookupSize = "small" | "large"
 
 /** The seed of one item, by its id, read once or through three copies of Seed: what every read imports. */
 const lookupFor = (size: LookupSize) =>
@@ -127,7 +127,7 @@ const readOf = (size: LookupSize, j: number) =>
 	})
 
 /** How many readers a nested case holds: attachments of one parent, or reads under one attachment. */
-export type Readers = 1 | 2 | 3 | 4
+type Readers = 1 | 2 | 3 | 4
 
 export const readersGen: Gen<Readers> = element([1, 2, 3, 4] as const)
 
@@ -168,7 +168,7 @@ export const nestedNodes = (size: LookupSize, readers: Readers): number =>
 	).length
 
 /** How many attachments a chained case holds: each one attached to the one before it, the first to the items. */
-export type Links = 1 | 2 | 3 | 4
+type Links = 1 | 2 | 3 | 4
 
 export const linksGen: Gen<Links> = element([1, 2, 3, 4] as const)
 

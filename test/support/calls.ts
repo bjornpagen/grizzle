@@ -32,7 +32,7 @@ export const oneOf = <Row, E, R>(
 	})
 
 /** The refusals a write's answer holds beside its outcome: the laws', and a fact outside the world relation. */
-export type WriteRefusal = CallErrorOf<"refused"> | CallErrorOf<"outsideWorld">
+type WriteRefusal = CallErrorOf<"refused"> | CallErrorOf<"outsideWorld">
 
 /** A write's answer as a test reads it: its outcome, or the refusal it ended with (WriteRefusal). */
 export type WriteAnswer<O> = O | WriteRefusal

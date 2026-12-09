@@ -22,7 +22,7 @@ import {
  * (StatementsReadBack), relates them member by member, never through the recursion over the attachment tree that built
  * them: TS2589 at two levels, and at a document scan.
  */
-export type FragmentShape =
+type FragmentShape =
 	| "flat records"
 	| "records of an array of options"
 	| "records of a document scan"

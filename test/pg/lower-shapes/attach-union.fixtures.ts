@@ -99,7 +99,7 @@ export const attachUnionTemplate = fullWorldTemplate({
  * index to a document's range, as edullm's 21,893 references and 7,743 media files do; a relation of a page or two it
  * scans whole for each document, at the cost of its range.
  */
-export interface Corpus {
+interface Corpus {
 	readonly packages: number
 	readonly more: number
 	readonly documents: number

@@ -21,13 +21,13 @@ import { shapedFacts } from "#test/support/unit/lower/shapes/support.ts"
  * How the region reads the postings correlated, as an import bound to an outer value is: a region of them whose
  * account's variable is correlated to the outer column, or such a region joining them to their account, two reads.
  */
-export type Read = "a region of the postings" | "a region of the postings and their account"
+type Read = "a region of the postings" | "a region of the postings and their account"
 
 /**
  * The outer column the correlated postings' account equals: the id of the tasks read beside them, or the region's own
  * variable that id binds.
  */
-export type Outer = "the tasks' id" | "the region's variable"
+type Outer = "the tasks' id" | "the region's variable"
 
 export interface Box {
 	readonly read: Read
@@ -52,7 +52,7 @@ export const boxGen: Gen<Box> = element<Box>(
  * What a case's statement computes its share at (keyPlan): its columns and the nodes its key set reads, the tasks or
  * another by its kind; undefined where it computes the share whole.
  */
-export type ShareKeys =
+type ShareKeys =
 	| { readonly columns: ReadonlyArray<string>; readonly reads: ReadonlyArray<string> }
 	| undefined
 

@@ -34,7 +34,7 @@ export type Origin = Readonly<{ document: DocumentUri; pointer: JsonPointer }>
 export type Docs = Readonly<{ description?: SafeText; summary?: SafeText }>
 
 /** A reference into the one `SchemaStore` by its `$defs` key. */
-export type SchemaRef = Readonly<{ key: string }>
+type SchemaRef = Readonly<{ key: string }>
 
 type Rows = ReadonlyArray<RowId>
 
@@ -220,7 +220,7 @@ export type EventContract = Readonly<{
 }>
 
 /** How a media alternative's bytes are read and written, derived from its media type. */
-export type Codec =
+type Codec =
 	| "binary"
 	| "form"
 	| "json"
@@ -282,7 +282,7 @@ export type Parameter = Readonly<{
 /**
  * The key of a response: a status code (100 to 599), a status class by its digit (1 to 5, `2XX` as 2), or `default`.
  */
-export type ResponseKey = Readonly<{ code: number }> | Readonly<{ range: number }> | "default"
+type ResponseKey = Readonly<{ code: number }> | Readonly<{ range: number }> | "default"
 
 /** One status code, status range or `default` response. */
 export type ResponseCase = Readonly<{
@@ -330,7 +330,7 @@ type OAuthFlows = Readonly<{
 }>
 
 /** What a security scheme is: the credential it sends and where it sends it. */
-export type SchemeKind =
+type SchemeKind =
 	| Readonly<{ in: "cookie"; name: CookieName; type: "apiKey" }>
 	| Readonly<{ in: "header"; name: HeaderName; type: "apiKey" }>
 	| Readonly<{ in: "query"; name: WireName; type: "apiKey" }>
@@ -345,7 +345,7 @@ export type SchemeKind =
 	| Readonly<{ type: "mutualTls" }>
 
 /** Where the operator's credential for a scheme can come from. */
-export type CredentialSource = "env" | "file" | "prompt"
+type CredentialSource = "env" | "file" | "prompt"
 
 /** A declared security scheme; flows and discovery URLs are recorded for help only. */
 export type SecurityScheme = Readonly<{
@@ -370,7 +370,7 @@ export type SecurityPolicy = Readonly<{
 }>
 
 /** The one schema store: each stored draft 2020-12 definition by its `$defs` key. */
-export type SchemaStore = Readonly<{
+type SchemaStore = Readonly<{
 	defs: JsonObject
 	origin: Origin
 	rows: Rows

@@ -150,13 +150,13 @@ export const upkeepFlatTemplate = migratedTemplate({
 
 /** The one-row writes a sitting's calls make, each measured at its COMMIT: a resumption, a suspension, a move. */
 const writes = ["visit", "suspension", "presentation"] as const
-export type SittingWrite = (typeof writes)[number]
+type SittingWrite = (typeof writes)[number]
 
 /**
  * A case: the write measured, `write`; the candidate sessions the sitting holds at the first measure, `few`, and at the
  * second, ten times as many; and the presentations of each, `per`.
  */
-export interface FlatCase {
+interface FlatCase {
 	readonly write: SittingWrite
 	readonly few: 1 | 4
 	readonly per: 1 | 3
@@ -421,11 +421,11 @@ export const lostFlatTemplate = migratedTemplate({
  * (query.ts lostFacts), where the stored table's facts there are the open visits alone.
  */
 const lostWrites = ["suspension", "visit", "unvisit", "unsuspend", "move"] as const
-export type LostWrite = (typeof lostWrites)[number]
+type LostWrite = (typeof lostWrites)[number]
 
 /** A case: the write, the sessions at the first measure (`few`, ten times as many at the second), and presentations
  * each (`per`). */
-export interface LostCase {
+interface LostCase {
 	readonly write: LostWrite
 	readonly few: 2 | 4
 	readonly per: 1 | 3
@@ -679,7 +679,7 @@ export const endFlatTemplate = migratedTemplate({
 })
 
 /** A case: the sessions the sitting holds at the first measure, `few`, and at the second, ten times as many. */
-export interface EndCase {
+interface EndCase {
 	readonly few: 1 | 2 | 4
 }
 

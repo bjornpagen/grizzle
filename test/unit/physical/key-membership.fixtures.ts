@@ -67,7 +67,7 @@ const loginOf = (c: MembershipCase) => {
 
 /** What a case's served file sends for its read: its advice, and T's primary key as an advice names it
  * (`<schema>.<name>`), the key of the table its installation creates for T, the one whose columns are v, f and b. */
-export interface Served {
+interface Served {
 	readonly advice: string
 	readonly key: string
 }

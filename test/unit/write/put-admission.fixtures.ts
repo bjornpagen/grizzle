@@ -58,7 +58,7 @@ const Session = context("Session", { doc: int4 })
 
 /** The form a case puts: a payload's pair, which displaces then inserts; a pure set's, which inserts alone; an owner's,
  * which updates in place then inserts. */
-export type Form = "displacing" | "pure set" | "owner"
+type Form = "displacing" | "pure set" | "owner"
 
 /** What a case's put reads: an array of facts, or a query of its own. */
 export type Input = "enumerated" | "described"
@@ -66,18 +66,18 @@ export type Input = "enumerated" | "described"
 export const inputGen: Gen<Input> = element(["enumerated", "described"] as const)
 
 /** A comparison of the visit's count with `k` (CountedReads). */
-export interface Compared {
+interface Compared {
 	readonly compared: "le" | "eq" | "ge"
 	readonly k: 0n | 1n | 2n
 }
 
 /** What a counted case's filter reads of the visit: its count at its whole key, a fold of no group field, compared
  * with `k`; or its absence, a negation, the one way a rule states the zero no fold yields. */
-export type CountedReads = Compared | "absent"
+type CountedReads = Compared | "absent"
 
 /** What the entry's filter reads at its whole key: the visit, an immutable fact, or the flag, which a role changes;
  * or, in a counted case, the visit's count or its absence (CountedReads). */
-export type Reads = "visit" | "flag" | CountedReads
+type Reads = "visit" | "flag" | CountedReads
 
 /** A case: one put through a query entry whose filter reads the visit or the flag at its whole key. */
 export interface Drawn {
@@ -216,7 +216,7 @@ const entryValueOf = (base: AnySchema, form: Form, reads: Reads): EntryValue => 
  * unit's lock by its unit, a relation's by its relation; and, by the carrier it fills, the reads each carrier fill is
  * joined with (analysis/isolation/facts.ts Joined `from`), each `relation|mode|probes`, the count of the probes it
  * stands beneath, one flip of polarity or count each, each once. */
-export interface Compiled {
+interface Compiled {
 	readonly steps: ReadonlyArray<PlanStep>
 	readonly faults: ReadonlyArray<string>
 	readonly faultsAt: ReadonlyArray<number>

@@ -29,7 +29,7 @@ export type ZeroQuotientFeature =
 	| "a real's quotient"
 
 /** The float carriers a quotient is computed in, each by its SQL type. */
-export type FloatCarrier = "float8" | "float4"
+type FloatCarrier = "float8" | "float4"
 
 /**
  * The dividends at every class the rule turns on: the zeros, the infinities, NaN, a double's least and greatest

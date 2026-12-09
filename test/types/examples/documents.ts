@@ -25,7 +25,7 @@ const mirrors = [
 	}
 ] as const
 
-export type Mirror = (typeof mirrors)[number]
+type Mirror = (typeof mirrors)[number]
 
 /** A fenced block's text: the lines strictly between its opening fence and the next line that is exactly "```". */
 export type BlockText = Readonly<{

@@ -56,7 +56,7 @@ export type PreviewCostFeature =
  * it and no insert of Stray compiles (write/frontend/instants.ts `unstampable`). Shift's, Watch's and Turn's keys each
  * hold the field the database stamps.
  */
-export type Stamps = "none" | "stamped" | "unstampable"
+type Stamps = "none" | "stamped" | "unstampable"
 
 /** A case: a preview case, its schema's stamps, their facts, and the relations each of its calls states rows of. */
 export interface PreviewCostCase {

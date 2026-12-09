@@ -39,11 +39,11 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  * How the second version changes Words, the domain the notes' count `n` is typed by: its least value raised, its
  * base widened from integer to bigint, or the field dropped with it.
  */
-export type Change = "tightened" | "retyped" | "dropped"
+type Change = "tightened" | "retyped" | "dropped"
 
 /** A case: the change, while another client's session, the owner's direct one, holds a temporary table of its own typed
  * by Words, as no grizzle session does. */
-export interface DomainCase {
+interface DomainCase {
 	readonly change: Change
 }
 

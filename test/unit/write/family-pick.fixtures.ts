@@ -89,7 +89,7 @@ const lawsInOrder = (order: ReadonlyArray<Family>): LawModel => {
 
 /** A shape of ChangeSet over the box: a tree inserted alone, or beside the owners of both its counted families. */
 const shapes = ["a tree alone", "a tree beside its counted owners"] as const
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** A ChangeSet of `shape`: one tree of a root and two children, under one Doc and one Shelf. The program depends on its
  * shape alone. */
@@ -109,7 +109,7 @@ const changeSetOf = (shape: Shape): unknown => {
 }
 
 /** A case: a shape of ChangeSet, and an order of the law model's families. */
-export interface PickCase {
+interface PickCase {
 	readonly shape: Shape
 	readonly order: ReadonlyArray<Family>
 }

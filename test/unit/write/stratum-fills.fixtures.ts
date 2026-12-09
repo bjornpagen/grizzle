@@ -50,7 +50,7 @@ type Writer = ReturnType<typeof writerOf>["writer"]
 /** One action of the case's one stratum, its member drawn through the admitting account, as metis's admitStudent
  * draws each of its writes: the insert of a Person, the put of their Mail (three statements, so its member is carried),
  * the delete of one of their Tags. */
-export type Action = "insert Person" | "put Mail" | "delete Tag"
+type Action = "insert Person" | "put Mail" | "delete Tag"
 
 /** A case: the stratum's actions, one at least, each at most once, in their order. */
 export type Drawn = ReadonlyArray<Action>
@@ -106,7 +106,7 @@ const changeOf = (writer: Writer, drawn: Drawn): ChangeSetValue =>
 	})
 
 /** What a case compiles to: its plan's steps, and its member's borrow faults. */
-export interface Compiled {
+interface Compiled {
 	readonly steps: ReadonlyArray<PlanStep>
 	readonly faults: ReadonlyArray<string>
 }

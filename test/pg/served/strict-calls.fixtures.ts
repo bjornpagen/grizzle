@@ -107,7 +107,7 @@ const behaviours = ["marks", "nulls", "raises"] as const
 type Behaviour = (typeof behaviours)[number]
 
 /** A function of the box. */
-export interface StrictCase {
+interface StrictCase {
 	readonly signature: Signature
 	readonly returns: ReturnKind
 	readonly language: DeclaredLanguage
@@ -335,7 +335,7 @@ const directSql = (schemaName: string, c: StrictCase, p: Pattern): string => {
 }
 
 /** What a call answered: its value, NULL among them, the rows' values, each NULL or a value, or the failure's SQLSTATE. */
-export type Answer =
+type Answer =
 	| { readonly kind: "value"; readonly value: number | null }
 	| { readonly kind: "rows"; readonly values: ReadonlyArray<number | null> }
 	| { readonly kind: "raised"; readonly code: string }

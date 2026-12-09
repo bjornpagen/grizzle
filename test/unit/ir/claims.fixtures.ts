@@ -29,7 +29,7 @@ const choices: Gen<KeyFactors> = array(
 )
 
 /** A node's claim's choices, and the columns of its heading a reader holds (a narrowing's, an order's). */
-export interface ClaimCase {
+interface ClaimCase {
 	readonly choices: KeyFactors
 	readonly held: ReadonlyArray<string>
 }

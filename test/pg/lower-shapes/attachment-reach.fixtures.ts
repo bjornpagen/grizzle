@@ -121,7 +121,7 @@ export const reachTemplate = fullWorldTemplate({
  * each of `beside` sessions; then `more` learners stored beside them before the read is run again; and the pg_class
  * state its tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface ReachCase {
+interface ReachCase {
 	readonly sessions: number
 	readonly learners: number
 	readonly beside: number

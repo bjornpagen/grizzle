@@ -167,7 +167,7 @@ export const intersectionTemplate = fullWorldTemplate({
  * `controls` pauses; the children stored beside them before the read is run again; the pg_class state its tables
  * stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface IntersectionCase {
+interface IntersectionCase {
 	readonly children: number
 	readonly stages: number
 	readonly sessions: number
@@ -307,7 +307,7 @@ export const runControls = (
  * probes at stage 0, probe p at x p and y p; then `more` stages scored beside them before the read is run again; and
  * the pg_class state its tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface ProbeCase {
+interface ProbeCase {
 	readonly stages: number
 	readonly xs: number
 	readonly ys: number

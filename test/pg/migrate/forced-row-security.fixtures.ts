@@ -73,7 +73,7 @@ const versionOf = (name: string, law: boolean): Version => {
 }
 
 /** A case: whether Note is forced to row security by hand, and whether its rows break the second version's law. */
-export interface Box {
+interface Box {
 	readonly forced: boolean
 	readonly breaks: boolean
 }

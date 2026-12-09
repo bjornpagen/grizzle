@@ -13,13 +13,13 @@ import type { QueryRunner } from "#test/support/oracle/install/capture.ts"
 import type { Sent } from "#test/support/oracle/runner.ts"
 
 /** A one-part program's one column: an int4, each delivered row one result row, or a bytes value, one per chunk. */
-export type Column = "int4" | "bytes"
+type Column = "int4" | "bytes"
 
 /**
  * An answer a side's statement sends and the delivered rows its comparison admits: each delivered row `ord` carries
  * the value `ord`, in `chunks` result rows (one for an int4), the result rows sent in `order`.
  */
-export interface BoundedCapture {
+interface BoundedCapture {
 	readonly column: Column
 	readonly chunks: ReadonlyArray<number>
 	readonly admitted: number

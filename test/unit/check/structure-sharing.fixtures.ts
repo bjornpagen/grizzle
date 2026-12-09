@@ -20,7 +20,7 @@ const plants = ["none", "a stranger variable", "a parent variable", "a self sour
 export type Plant = (typeof plants)[number]
 
 /** How a reader reads the query below it: an import, a match of it; or an attachment of it to the reader's rows. */
-export type Read = "import" | "attachment"
+type Read = "import" | "attachment"
 
 /**
  * A box: a chain of two to seven queries, each above the bottom one reading the query below it one to three times,

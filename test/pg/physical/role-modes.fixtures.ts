@@ -10,7 +10,7 @@ import {
 
 /** A case: two roles over the shops schema, each relation it writes under a drawn list, and each drawn relation open or
  * closed (test/support/unit/physical/insert-grants.fixtures.ts). */
-export interface ModesCase {
+interface ModesCase {
 	readonly clerk: RoleCase
 	readonly keeper: RoleCase
 	readonly mutability: Mutability

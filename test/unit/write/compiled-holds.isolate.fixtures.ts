@@ -64,7 +64,7 @@ export type Shape =
 	| "eight readers of a bound take"
 
 /** A case's schema, its ChangeSet and how many members it writes. */
-export interface Written {
+interface Written {
 	readonly schema: FixtureSchema
 	readonly change: unknown
 	readonly members: number

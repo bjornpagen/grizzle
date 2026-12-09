@@ -31,7 +31,7 @@ interface ShapeNode {
 }
 
 /** A member of an object type: its name, the checker's per-run number left out (stableName), and its type. */
-export interface TypeMember {
+interface TypeMember {
 	readonly name: string
 	readonly optional: boolean
 	readonly type: number

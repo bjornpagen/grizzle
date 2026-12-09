@@ -110,7 +110,7 @@ const alikeNamings = [
 export type AlikeNaming = (typeof alikeNamings)[number]
 
 /** Two drawn names that convert alike: the first spelled as its words, the second as its conversion. */
-export interface Alike {
+interface Alike {
 	readonly namings: AlikeNaming
 	readonly first: Drawn
 	readonly second: Drawn
@@ -166,7 +166,7 @@ const relationOf = (d: Drawn, roster: AnyRoster | undefined): AnyRelation => {
 }
 
 /** A built drawn name: the value its builder made, by its name. */
-export interface Built {
+interface Built {
 	readonly drawn: Drawn
 	readonly value: AnyRelation | AnyRoster
 }

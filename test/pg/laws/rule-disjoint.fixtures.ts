@@ -92,7 +92,7 @@ const unitGen: Gen<ReadonlyArray<Row>> = (s) => {
  * A case: two to four transactions, each writing one unit of its own where `placement` puts it, and their interleaving,
  * each step the transaction whose next statement, or COMMIT after its last, runs next.
  */
-export interface Concurrent {
+interface Concurrent {
 	readonly placement: Placement
 	readonly units: ReadonlyArray<ReadonlyArray<Row>>
 	readonly order: ReadonlyArray<number>

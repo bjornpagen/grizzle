@@ -44,7 +44,7 @@ type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unkno
  * `<ctid>/<xmin>`, and that xmin alone. The tuple carries the xmin because a ctid alone does not identify a row version:
  * a plain REFRESH MATERIALIZED VIEW swaps in a new heap and writes the same rows at the same ctids in the same order, so
  * only the xmin tells the rewritten row apart. */
-export interface StoredRow {
+interface StoredRow {
 	readonly text: string
 	readonly value: string
 	readonly tuple: string
@@ -53,12 +53,12 @@ export interface StoredRow {
 
 /** What one snapshot read: each stored relation's rows, and each defined relation's definition rows as record text,
  * sorted, repeated rows kept, so a duplicate shows. */
-export interface Snapshot {
+interface Snapshot {
 	readonly stored: ReadonlyMap<string, ReadonlyArray<StoredRow>>
 	readonly defined: ReadonlyMap<string, ReadonlyArray<string>>
 }
 
-export interface Opened {
+interface Opened {
 	readonly installed: Installed
 	readonly analysis: DerivedAnalysis
 	/** The view of a derived relation, schema-qualified and quoted. */
@@ -74,7 +74,7 @@ export interface Opened {
 	readonly definition: (relation: string) => Definition
 }
 
-export interface Definition {
+interface Definition {
 	readonly sql: string
 	readonly columns: Heading
 }

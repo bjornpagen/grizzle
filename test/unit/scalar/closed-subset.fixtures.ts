@@ -24,7 +24,7 @@ import { checking, checkOptions } from "#test/support/policy.ts"
 export const handles = ["p", "q", "r", "s"] as const
 
 /** A handle of the roster. */
-export type Handle = (typeof handles)[number]
+type Handle = (typeof handles)[number]
 
 /** The roster every case's field is a closed id of. */
 export const Mark = closed.ordered("Mark", handles)
@@ -111,7 +111,7 @@ const listedBy = (
  * The subset a typed statement states, as the specification reads it apart from the engine: every handle, the handles
  * it holds in the roster's order and whether it lists them otherwise, or the rule's refusal.
  */
-export type Stated =
+type Stated =
 	| { readonly kind: "every" }
 	| {
 			readonly kind: "subset"

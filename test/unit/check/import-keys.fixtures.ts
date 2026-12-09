@@ -29,7 +29,7 @@ const itemsAt = query(Keys).rule((r) => {
  */
 const names = ["w", "x", "y", "z", "x b=p:y", "y b=p:z"] as const
 
-export type Name = (typeof names)[number]
+type Name = (typeof names)[number]
 
 /** A case: the four distinct parameters of the reader, its first import bound at the first two, its second at the rest. */
 export type Bound = readonly [Name, Name, Name, Name]

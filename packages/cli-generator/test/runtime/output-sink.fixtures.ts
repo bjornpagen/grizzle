@@ -38,7 +38,7 @@ const MEDIA: Arr.NonEmptyReadonlyArray<readonly [string | undefined, boolean]> =
 ]
 
 /** Where the body goes: stdout, `--output -`, or a file that is fresh, already there, made while the body streams, or in a missing directory. */
-export type Destination =
+type Destination =
 	| Readonly<{ kind: "stdout" }>
 	| Readonly<{ kind: "dash" }>
 	| Readonly<{
@@ -48,7 +48,7 @@ export type Destination =
 	  }>
 
 /** A drawn write: the body's media type, the destination, a terminal or not, a stdout fault, and whether the body fails. */
-export type Sinking = Readonly<{
+type Sinking = Readonly<{
 	media: readonly [string | undefined, boolean]
 	destination: Destination
 	terminal: boolean
@@ -101,7 +101,7 @@ const CHUNKS: ReadonlyArray<string> = ["a-chunk;", "b-chunk;", "c-chunk;"]
 const encoder = new TextEncoder()
 
 /** What a write left: how it ended, stdout, whether any chunk was pulled, the target's content and the directory's names. */
-export type Sunk = Readonly<{
+type Sunk = Readonly<{
 	ended: string
 	stdout: string
 	pulled: boolean

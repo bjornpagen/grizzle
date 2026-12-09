@@ -40,12 +40,12 @@ interface NamedType {
  * What one world's role's whole rosters justify beyond its privileges: each roster's domain, which a query casts a
  * code to.
  */
-export interface RoleScope {
+interface RoleScope {
 	readonly role: string
 	readonly closedTypes: ReadonlyArray<NamedType>
 }
 
-export interface InstalledScope {
+interface InstalledScope {
 	readonly erasure: ErasureExpectation
 	readonly roles: ReadonlyArray<RoleScope>
 }
@@ -549,7 +549,7 @@ const liveSourceOf = (snapshot: DeploySnapshot): ErasureExpectation["liveSource"
  * One way an installed catalog departs from least privilege on the vector type's reach and its logins' defaults, or an
  * index that is not valid, by the rule it breaks and the catalog facts that break it.
  */
-export type ReachProblem =
+type ReachProblem =
 	| {
 			readonly kind: "foreignSchemaGrant"
 			readonly role: string
@@ -577,7 +577,7 @@ export type ReachProblem =
  * Any other index beside a unique one over its column set is neither: it is not unique, and its columns stand in
  * another order, so the probes it serves lead with other columns.
  */
-export type IndexProblem =
+type IndexProblem =
 	| {
 			readonly kind: "duplicateKey"
 			readonly table: string
@@ -590,7 +590,7 @@ export type IndexProblem =
 	  }
 
 /** Every way an installed catalog departs from the scope its installation declares. */
-export type InstalledProblem = ErasureProblem | ReachProblem | IndexProblem
+type InstalledProblem = ErasureProblem | ReachProblem | IndexProblem
 
 /** An index's definition past its name and uniqueness: its method, its columns in order with their directions and
  * classes, and its predicate, as pg_get_indexdef spells them. */

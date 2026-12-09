@@ -497,7 +497,7 @@ class Expressions {
 }
 
 /** A resolved expression and what it reached. */
-export interface EvaluatedCase {
+interface EvaluatedCase {
 	readonly item: Evaluated
 	readonly reached: ReadonlySet<"collated between bound">
 }
@@ -518,7 +518,7 @@ export const evaluatedGen: Gen<EvaluatedCase> = (source) => {
 	return { item, reached: e.reached }
 }
 
-export interface SetCase {
+interface SetCase {
 	readonly statement: Select
 	/** The result, sorted. */
 	readonly rows: ReadonlyArray<number>
@@ -680,7 +680,7 @@ export const setCaseGen: Gen<SetCase> = (source) => {
 	return { statement, rows: Arr.sort([...distinct(setRows(tree))], Order.Number) }
 }
 
-export interface AggregateCase {
+interface AggregateCase {
 	readonly statement: Select
 	readonly rows: ReadonlyArray<ReadonlyArray<string>>
 }
@@ -809,7 +809,7 @@ export type RelationalFeature =
 	| "descending window"
 	| "empty frame"
 
-export interface RelationalCase {
+interface RelationalCase {
 	readonly statement: Select
 	/** The rows PostgreSQL returns in the statement's order, every cell as text, NULL as null. */
 	readonly rows: ReadonlyArray<ReadonlyArray<string | null>>
@@ -869,7 +869,7 @@ const frameBound =
 	}
 
 /** A row of r1 as a sketch states it: its value and its group; its id is its place, from 1. */
-export interface RelationalRow {
+interface RelationalRow {
 	readonly value: number
 	readonly group: number
 }
@@ -878,7 +878,7 @@ export interface RelationalRow {
  * What a relational case computes over its relations: a CROSS JOIN; or sum and count(*) over a window between two
  * bounds, in the order drawn, partitioned by r1's group or not, ordered by r1's id either way.
  */
-export type RelationalForm =
+type RelationalForm =
 	| { readonly kind: "cross join" }
 	| {
 			readonly kind: "window"
@@ -888,7 +888,7 @@ export type RelationalForm =
 	  }
 
 /** A relational case as data: r1(c1, c2, c3) as its rows, r2(c1) as its values, and the form over them. */
-export interface RelationalSketch {
+interface RelationalSketch {
 	readonly r1: Arr.NonEmptyReadonlyArray<RelationalRow>
 	readonly r2: Arr.NonEmptyReadonlyArray<number>
 	readonly form: RelationalForm

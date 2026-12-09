@@ -42,7 +42,7 @@ import {
 } from "#test/support/substrate/substrate.ts"
 
 /** A constraint's kind as pg_constraint's contype states it, a unique index backing none a `unique`. */
-export type ConstraintKind = "primary" | "unique" | "check" | "foreign"
+type ConstraintKind = "primary" | "unique" | "check" | "foreign"
 
 /** One constraint of the installed catalog, described by roles (the header). */
 export interface Catalogued {

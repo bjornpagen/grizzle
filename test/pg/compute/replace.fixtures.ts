@@ -23,7 +23,7 @@ import {
 import { boundedColumn, textColumn } from "#test/support/unit/compute/text.fixtures.ts"
 
 /** A text, what it replaces and what it puts in each place. */
-export interface ReplaceCase {
+interface ReplaceCase {
 	readonly text: string
 	readonly from: string
 	readonly to: string

@@ -70,7 +70,7 @@ const Anchor = relation("Anchor", { pkg: int4, path: int4, start: int4, n: int4 
 const mappingKind = 7
 
 /** Whether the package unit is sealed at founding, so its every row is written by the transaction that founds it. */
-export type Seal = "sealed" | "unsealed"
+type Seal = "sealed" | "unsealed"
 
 /**
  * The schema of `seal`: pantry's MappableBaseType reduced (pantry qti/overlay-queries/declaration.ts) and three laws
@@ -178,7 +178,7 @@ type BaseTypeName = "integer" | "file" | "point"
  * with a base type; its mappings, each a node at a start of path 1 under one of the declarations; the base types it
  * allows; and the declaration it writes no anchor at, none where it anchors each.
  */
-export interface JudgedCase {
+interface JudgedCase {
 	readonly seal: Seal
 	readonly declarations: ReadonlyArray<{ readonly start: number; readonly baseType: BaseTypeName }>
 	readonly mappings: ReadonlyArray<{ readonly start: number; readonly parent: number }>

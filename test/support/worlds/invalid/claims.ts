@@ -155,7 +155,7 @@ const readBy = (state: ModelState, current: DirectCurrent): ReadonlyArray<Contex
 }
 
 /** Who a direct writer currently is: its login, or a role it set. */
-export type DirectCurrent = DirectSessionState["current"]
+type DirectCurrent = DirectSessionState["current"]
 
 const scopes: Arr.NonEmptyReadonlyArray<SettingScope> = ["transaction", "session"]
 

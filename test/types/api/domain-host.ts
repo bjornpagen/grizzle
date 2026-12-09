@@ -194,7 +194,7 @@ const values = {
 type Value = keyof typeof values
 
 /** A cell of the value box: a position and a value. */
-export interface ValueCell {
+interface ValueCell {
 	readonly position: Position
 	readonly value: Value
 }
@@ -296,7 +296,7 @@ type KeyKind = keyof typeof keys
 type KeyPosition = "a domain" | "its type alone at a domain" | "mintOf"
 
 /** A cell of the key box: a key's kind at a position. */
-export interface KeyCell {
+interface KeyCell {
 	readonly key: KeyKind
 	readonly position: KeyPosition
 }
@@ -391,7 +391,7 @@ type ClockCase =
 	| Readonly<{ param: "a domain over another"; keys: "its own key" }>
 
 /** A cell of the mint box: a mint, a clock, a declared function's result, or a domain over another's key. */
-export type MintCell =
+type MintCell =
 	| Readonly<{ kind: "mint"; position: MintPosition; target: MintTarget; key: MintKeyKind }>
 	| Readonly<{ kind: "clock"; clock: ClockCase }>
 	| Readonly<{ kind: "result"; shape: ResultShape; type: ResultType; mints: MintsKind }>

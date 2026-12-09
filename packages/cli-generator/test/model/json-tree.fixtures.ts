@@ -18,7 +18,7 @@ import { Array as Arr, Option, Record, String as Str } from "effect"
 import { foldJson, isArray, isObject, type JsonFold, stringMember } from "#model/json-tree.ts"
 
 /** One case: a tree, the tokens a fold starts from, and a member name to read. */
-export type TreeCase = Readonly<{ tree: Json; start: ReadonlyArray<string>; name: string }>
+type TreeCase = Readonly<{ tree: Json; start: ReadonlyArray<string>; name: string }>
 
 export type Feature =
 	| "an object"
@@ -105,7 +105,7 @@ const walk = (node: Json, tokens: ReadonlyArray<string>): ReadonlyArray<string> 
 }
 
 /** What the module answers for a case: its kind tests, its member read and its fold. */
-export type Answer = Readonly<{
+type Answer = Readonly<{
 	object: boolean
 	array: boolean
 	member: Option.Option<string>

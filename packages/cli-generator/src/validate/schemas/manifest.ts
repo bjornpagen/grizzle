@@ -3,7 +3,7 @@
  * `upstreamSha256` covers the published file before `vp fmt` rewrote its JSON layout (C9);
  * the parsed JSON values are equal.
  */
-export interface ManifestEntry {
+interface ManifestEntry {
 	readonly file: string
 	readonly sha256: string
 	readonly upstreamSha256: string

@@ -41,7 +41,7 @@ const itemsOf = (j: bigint) =>
 export type Calls = "one call" | "a call each"
 
 /** How many attachments read machine's run at their parent's key, how they read it, and how many of its fields. */
-export interface Box {
+interface Box {
 	readonly attachments: 1 | 2 | 3
 	readonly calls: Calls
 	readonly fields: "one field" | "two fields"

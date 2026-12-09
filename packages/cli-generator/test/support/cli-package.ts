@@ -288,7 +288,7 @@ export const runBin = (
 type TerminalRun = Readonly<{ exitCode: number; terminal: Uint8Array }>
 
 /** One terminal run: its arguments, its whole environment, and the line the operator types once the terminal shows anything. */
-export type TerminalInvocation = Readonly<{
+type TerminalInvocation = Readonly<{
 	args: ReadonlyArray<string>
 	env: Readonly<Record<string, string>>
 	typed: string

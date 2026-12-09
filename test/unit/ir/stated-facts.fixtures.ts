@@ -36,7 +36,7 @@ export const closedFacts = (rows: number): ReadonlyMap<string, ClosedFacts> =>
 	])
 
 /** A closed read a DAG makes: its relation, and the payload it names (C.at's one field), or none (C.has, C.row). */
-export interface ClosedRead {
+interface ClosedRead {
 	readonly relation: string
 	readonly payload: ReadonlyArray<string>
 }

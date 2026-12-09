@@ -117,7 +117,7 @@ const pem = (certificateDer: Buffer): string => {
  * What a test's TLS endpoint presents: its CA's certificate, which a client verifies against as `ca`, the name its
  * server certificate carries, which a client verifies as `servername`, and the server's context.
  */
-export interface TlsMaterial {
+interface TlsMaterial {
 	readonly ca: string
 	readonly servername: string
 	readonly context: SecureContext
@@ -227,7 +227,7 @@ class MemorySocket extends Duplex implements PgSocket {
 }
 
 /** When a connection's client end reports its close once destroyed (memoryConnection). */
-export type Closing = "at once" | "a turn later"
+type Closing = "at once" | "a turn later"
 
 /**
  * A connection in memory: the client's end, and the server's, which `accept` is handed when the client connects. A

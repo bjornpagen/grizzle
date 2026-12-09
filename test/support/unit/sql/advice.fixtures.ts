@@ -201,7 +201,7 @@ export const planGen: Gen<ReadPlan<IndexRef>> = (source) => {
 
 /** One atom of advice as PostgreSQL reads it: its tag, its targets, each `alias` or `alias@level`, and its index for a
  * scan through one, each identifier as its parser reads it. */
-export interface Atom {
+interface Atom {
 	readonly tag: string
 	readonly targets: ReadonlyArray<string>
 	readonly index: string | undefined

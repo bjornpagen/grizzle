@@ -33,7 +33,7 @@ import { tappedSession } from "#test/support/wire-tap.ts"
  * Db's read or write, one framed flight behind the prologue that calls the snapshot guard.
  */
 const paths = ["migrate", "read", "write"] as const
-export type AdvicePath = (typeof paths)[number]
+type AdvicePath = (typeof paths)[number]
 
 /**
  * How the case's database leaves the libraries of the sessions it opens after: as the test cluster loads them, with
@@ -44,10 +44,10 @@ export type AdvicePath = (typeof paths)[number]
  * login's would.
  */
 const sessionStates = ["loaded", "unloaded", "spoofed", "ownSetting"] as const
-export type SessionState = (typeof sessionStates)[number]
+type SessionState = (typeof sessionStates)[number]
 
 /** A case: what runs, and on what sessions. */
-export interface AdviceCase {
+interface AdviceCase {
 	readonly path: AdvicePath
 	readonly session: SessionState
 }
@@ -62,7 +62,7 @@ export const adviceCases: Gen<AdviceCase> = (source) => ({
  * What a case ends in: what it ran, ran whole; or refused before anything ran, by the guard's or the survey's
  * AdviceUnloaded or the survey's MigratorPreloads. A run reads any other refusal by its tag, which no case expects.
  */
-export type AdviceOutcome = "ran" | "AdviceUnloaded" | "MigratorPreloads"
+type AdviceOutcome = "ran" | "AdviceUnloaded" | "MigratorPreloads"
 
 /**
  * The specification: a session that did not load pg_plan_advice runs nothing, whatever its settings say; a session

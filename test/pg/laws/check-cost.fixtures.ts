@@ -276,7 +276,7 @@ const layouts = ["spread", "documents"] as const
 /** The sizes of the box, in elements, each twice the one before. */
 const sizes = [500, 1000, 2000, 4000, 8000, 16000] as const
 
-export interface CheckCase {
+interface CheckCase {
 	readonly layout: (typeof layouts)[number]
 	readonly size: (typeof sizes)[number]
 }
@@ -1065,7 +1065,7 @@ export const namingFillTemplate = migratedTemplate({
  */
 const namingLayouts = ["listed", "mixed"] as const
 
-export interface NamingCase {
+interface NamingCase {
 	readonly layout: (typeof namingLayouts)[number]
 	readonly packages: 1 | 4
 	readonly resources: 16 | 64 | 256

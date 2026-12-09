@@ -45,7 +45,7 @@ const cli = Command.make("example").pipe(
 )
 
 /** How the CLI is invoked: help asked for, the version, no subcommand, or a flag given a value it refuses. */
-export type Invocation = "requested help" | "version" | "implicit help" | "an invalid value"
+type Invocation = "requested help" | "version" | "implicit help" | "an invalid value"
 
 const INVOCATIONS: Arr.NonEmptyReadonlyArray<Invocation> = [
 	"requested help",
@@ -73,7 +73,7 @@ const HOSTILE: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** A drawn presentation: the invocation, whether the formatter's texts carry hostile characters, and error rendering. */
-export type Presentation = Readonly<{
+type Presentation = Readonly<{
 	invocation: Invocation
 	hostile: string
 	formatter: "value-free" | "hostile"
@@ -122,7 +122,7 @@ const formatterOf = (presentation: Presentation): CliOutput.Formatter =>
 			}
 
 /** What a run leaves: its two streams and its exit code. */
-export type Presented = Readonly<{ stdout: string; stderr: string; exitCode: number }>
+type Presented = Readonly<{ stdout: string; stderr: string; exitCode: number }>
 
 /** Runs the CLI as the generated entry does: the presenter and formatter in context, exitForHelp inside finalCatch. */
 export const presentedOf = (presentation: Presentation) =>
@@ -184,7 +184,7 @@ const unsafe: Readonly<RegExp> = regex("[\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029]", 
  * implicit help on stderr, sanitized, exit 0; an invalid value on stderr only, exit 2, never quoting the value, its help
  * and errors sanitized when errors are rendered; and no terminal-driving character on either stream.
  */
-export type Facts = Readonly<{
+type Facts = Readonly<{
 	stdout: Option.Option<string>
 	stderrHolds: ReadonlyArray<string>
 	stderrEmpty: boolean
@@ -273,7 +273,7 @@ export const presentationFeatures = (
 ]
 
 /** A failure exitForHelp is given: help asked for with one or more errors, help with none, or any other failure. */
-export type HelpExit = Readonly<{ kind: "help" | "another failure"; errors: number }>
+type HelpExit = Readonly<{ kind: "help" | "another failure"; errors: number }>
 
 export const helpExits: Gen<HelpExit> = (s) => ({
 	kind: s.draw(

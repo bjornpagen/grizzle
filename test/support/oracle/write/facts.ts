@@ -19,8 +19,6 @@ import {
 } from "#test/support/oracle/write/schema.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
 
-export type { Fact }
-
 /**
  * Generated stored facts of one group.
  *
@@ -284,7 +282,7 @@ export const multiplyWriteFacts = (group: WGroup, facts: WFacts, multiplier: num
 }
 
 /** A group's facts stored otherwise for a second reading, and what that moved: some relation's order, a value's spelling. */
-export interface RestoredWriteFacts {
+interface RestoredWriteFacts {
 	readonly facts: WFacts
 	readonly reordered: boolean
 	readonly respelled: boolean

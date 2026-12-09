@@ -14,7 +14,7 @@ import { outputText } from "#test/support/wire.ts"
  *
  * A record of host values, keyed by column name, with no prototype.
  */
-export type RowRecord = { readonly [column: string]: unknown }
+type RowRecord = { readonly [column: string]: unknown }
 
 const cell = (row: ReadonlyArray<string>, i: number): string => {
 	const text = row[i]

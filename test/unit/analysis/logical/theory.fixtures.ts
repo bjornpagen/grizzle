@@ -172,7 +172,7 @@ const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 }
 
 /** How the contained side's type is drawn against the containing side's. */
-export type Pairing =
+type Pairing =
 	| "a twin"
 	| "another typmod or refinement"
 	| "another roster"
@@ -263,7 +263,7 @@ const containedOf = (from: string, to: string) =>
  * key's values two distinct facts share; a containment's source values its target lacks, over each side's selection;
  * each kind's arm into its kind's tasks and each kind's tasks into its arm, its mirrors; Cents' values below zero.
  */
-export type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>
+type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>
 
 const factsOf = (facts: Facts, relation: string) => facts[relation] ?? []
 
@@ -300,7 +300,7 @@ const lacking =
 		)
 	}
 
-export type LawName =
+type LawName =
 	| "Account's key"
 	| "Task's key"
 	| "AutomaticTask's key"
@@ -582,7 +582,7 @@ export const idsNeed = {
 /**
  * A containment's two sides as the field compatibility property draws them: the containing side, how, and the other.
  */
-export type PairingCase = readonly [DeclaredSketch, Pairing, DeclaredSketch]
+type PairingCase = readonly [DeclaredSketch, Pairing, DeclaredSketch]
 
 /** The containing side's type, drawn and named its own, and the contained side's against it. */
 const pairingGen: Gen<PairingCase> = (source) => {
@@ -834,7 +834,7 @@ export const evidenceSpace: Aimed<SchemaDesc, EvidenceFeature> = aimed(evidenceS
 })
 
 /** A schema the differential oracle draws, and a subset of its containments named immediate. */
-export type NamedCase = readonly [SchemaDesc, ReadonlyArray<LawId>]
+type NamedCase = readonly [SchemaDesc, ReadonlyArray<LawId>]
 
 /** A schema's containment laws. */
 const containedLawsOf = (desc: SchemaDesc): ReadonlyArray<LawId> =>
@@ -874,11 +874,7 @@ export const namedSpace: Aimed<NamedCase, NamedFeature> = aimed(namedGen, {
 })
 
 /** A case of the law identity property: Work's statements in an order, the extras added, and where each goes. */
-export type IdentityCase = readonly [
-	ReadonlyArray<number>,
-	ReadonlyArray<number>,
-	ReadonlyArray<number>
-]
+type IdentityCase = readonly [ReadonlyArray<number>, ReadonlyArray<number>, ReadonlyArray<number>]
 
 const statementCount = W.WorkDesc.statements.length
 

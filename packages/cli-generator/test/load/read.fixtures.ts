@@ -118,7 +118,7 @@ const someLead: Gen<string> = oneOf([constant(" "), constant("\n  ")])
  * double); a special file the stat before the open reports (never opened); and a file swapped in for the one its stat
  * saw between that stat and the open.
  */
-export type Carrier =
+type Carrier =
 	| Readonly<{ kind: "file" }>
 	| Readonly<{ kind: "symlinks"; hops: number }>
 	| Readonly<{ kind: "missing" }>
@@ -147,7 +147,7 @@ const carrier: Gen<Carrier> = oneOf<Carrier>([
 ])
 
 /** A document's value, the text it is written as (its JSON with what it opens with), and how it is carried. */
-export type Delivery = Readonly<{ value: Json; text: string; carrier: Carrier }>
+type Delivery = Readonly<{ value: Json; text: string; carrier: Carrier }>
 
 /** A delivery of a value from `values`, opened with `leads`, carried by `carriers`. */
 const deliveryOf =
@@ -206,7 +206,7 @@ const reportedOf = (length: number, share: number): number =>
 	Math.max(1, Math.min(length - 1, Math.floor((share * length) / 1000)))
 
 /** What a load gives: the format and value it loaded, or the code it refused with and whether the file was opened. */
-export type Reading =
+type Reading =
 	| Readonly<{
 			kind: "loaded"
 			format: Loaded["format"]
@@ -508,7 +508,7 @@ export const deliveryFeatures = (delivery: Delivery): ReadonlyArray<DeliveryFeat
  * past a megabyte), a symlink at the name's final component, a directory or a FIFO; and whether the boundary's check
  * of the opened handle admits it.
  */
-export type Member = Readonly<{
+type Member = Readonly<{
 	layout: "file" | "final symlink" | "directory" | "fifo"
 	size: number
 	admitted: boolean
@@ -557,7 +557,7 @@ export const members: Steered<Member, MemberFeature> = steeredAt(
 )
 
 /** What reading a member gives: its bytes and the handle the check saw, or the code it was refused with. */
-export type MemberReading =
+type MemberReading =
 	| Readonly<{ kind: "read"; bytes: number; checked: Option.Option<readonly [string, number]> }>
 	| Readonly<{ kind: "refused"; code: string; checked: boolean }>
 
@@ -676,7 +676,7 @@ const LOAD_CODES: Arr.NonEmptyReadonlyArray<LoadCode> = [
 ]
 
 /** A refusal as `refuse` is asked for it: its code, the pointer it names and where in the input, when known. */
-export type Asked = Readonly<{
+type Asked = Readonly<{
 	code: LoadCode
 	pointer: string
 	position: Option.Option<Readonly<{ line: number; column: number; offset: number }>>

@@ -45,7 +45,7 @@ interface AliasRead {
 	readonly binds: "doc" | "first" | "last"
 }
 
-export interface AliasShape {
+interface AliasShape {
 	readonly mutable: boolean
 	readonly definition: Definition
 	readonly aliases: 2 | 3

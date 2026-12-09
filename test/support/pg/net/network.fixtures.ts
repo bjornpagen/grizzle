@@ -188,7 +188,7 @@ export type ValuesFeature =
 	| "refused as no cidr"
 
 /** A case of the contexts property: the networks stored, the address, and where it comes from. */
-export interface ContextsCase {
+interface ContextsCase {
 	readonly networks: ReadonlyArray<string>
 	readonly address: string
 	readonly source: "token" | "attested" | "token naming Origin"

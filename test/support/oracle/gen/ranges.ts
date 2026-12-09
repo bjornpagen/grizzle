@@ -269,7 +269,7 @@ export const rangeSchemaDesc = (schema: RangeSchema): SchemaDesc => {
 	}
 }
 
-export interface RangeFact {
+interface RangeFact {
 	/** Present on every fact; a column only of id-keyed relations. */
 	readonly id: number
 	readonly group: number
@@ -421,13 +421,13 @@ const resolveQuery = (endpoint: RangeEndpointKind, sketch: QuerySketch): RangeQu
  * Everything is generated as a sketch of plain numbers resolved by pure functions, so every sketch is a valid case
  * and shrinking any number toward zero keeps it valid.
  */
-export interface CaseOf<Q> {
+interface CaseOf<Q> {
 	readonly schema: RangeSchema
 	readonly facts: RangeFacts
 	readonly query: Q
 }
 
-export type RangeCase = CaseOf<RangeQuery>
+type RangeCase = CaseOf<RangeQuery>
 
 interface CaseSketch<S> {
 	readonly endpoint: number
@@ -706,7 +706,7 @@ const table = (schema: string, relation: RangeRelationName): string =>
 	`${quoteIdent(schema)}.${quoteIdent(rangeTableName(relation))}`
 
 /** How a relation of a range schema is keyed: by its range, or by an integer id. */
-export type Keying = "range" | "id"
+type Keying = "range" | "id"
 
 const keyingOf = (relation: RangeRelation): Keying => (relation.rangeKeyed ? "range" : "id")
 
@@ -807,7 +807,7 @@ export const printRangeCase = (c: RangeCase): string =>
  * endpoint's type, a typed constant (`to`). Each yields a fact where its start lies before its end and none elsewhere, so
  * it reaches the empty and the reversed pair as often as the nonempty one.
  */
-export type EndsQuery =
+type EndsQuery =
 	| { readonly kind: "join" }
 	| { readonly kind: "to"; readonly relation: RangeRelationName; readonly end: PointOperand }
 

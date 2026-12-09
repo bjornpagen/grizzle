@@ -196,7 +196,7 @@ export const parsedTarget = (t: TextTarget): MigrationTarget => ({
 
 /** A further admission of the applied catalog, such as the installed-catalog checker, run on the migration session
  * after the runner's own drift check: each problem it finds the snapshot does not account for, in words. */
-export type FurtherAdmission = (
+type FurtherAdmission = (
 	session: MigrationSession,
 	snapshot: DeploySnapshot
 ) => Effect.Effect<ReadonlyArray<string>, StatementFailure>

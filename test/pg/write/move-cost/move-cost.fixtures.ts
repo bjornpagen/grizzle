@@ -265,7 +265,7 @@ const writeOf = (s: Schema, shape: Shape, keys: number) => {
 
 /** What one size's write cost: the rows its statements read and paired, each statement's, and the times PostgreSQL had
  * analyzed its tables when the write began. */
-export interface Cost {
+interface Cost {
 	readonly keys: number
 	readonly read: number
 	/** How far `read` may stand from the rows the write's statements truly read and paired (rowsScannedAndPairedSlack). */

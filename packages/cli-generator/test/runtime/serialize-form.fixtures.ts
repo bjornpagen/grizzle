@@ -114,10 +114,10 @@ const encodingSpace: Gen<FormEncoding> = weighted<FormEncoding>([
 ])
 
 /** How a form travels: as a request body, or as a form-urlencoded querystring parameter. */
-export type Through = "body" | "querystring"
+type Through = "body" | "querystring"
 
 /** A form as drawn: how it travels, its media type, declared properties, value, refused fields and presence rule. */
-export type FormCase = Readonly<{
+type FormCase = Readonly<{
 	through: Through
 	mediaType: string
 	properties: ReadonlyArray<readonly [string, FormEncoding]>
@@ -369,7 +369,7 @@ const guardedModel = (value: JsonObject, form: FormCase): Read<string> => {
 }
 
 /** What a form sends: its text, or nothing (a body's none is no body at all, a querystring's no pair). */
-export type FormSent = Option.Option<string>
+type FormSent = Option.Option<string>
 
 /**
  * A form's outcome. A body (design 4.5 body presence): refused under a media type no header carries; absent, empty

@@ -25,13 +25,13 @@ import { reservedCommands, reservedFlags } from "#test/names/reserved-namespaces
  * Where the drawn name sits: the operation's command name, its group (tag), a query parameter, a JSON body field, or a
  * path parameter (a positional) beside a body field.
  */
-export type Site = "command" | "group" | "parameter" | "body" | "positional"
+type Site = "command" | "group" | "parameter" | "body" | "positional"
 
 /** The body field beside a positional: one of its name, one sharing its leading word, or none. */
 type Beside = "same name" | "leading word" | "none"
 
 /** One case: the drawn name, the site holding it, the operation's method, and for a positional its neighbour and rename. */
-export type NameCase = Readonly<{
+type NameCase = Readonly<{
 	name: string
 	site: Site
 	method: "post" | "put"
@@ -103,7 +103,7 @@ const pointerOf = (c: NameCase): string =>
 	`/paths/${JsonPointer.escapeToken(pathOf(c))}/${c.method}`
 
 /** What the generator does with the operation: the refusals it reports, and the command path when it names one. */
-export type Outcome = Readonly<{
+type Outcome = Readonly<{
 	refusals: ReadonlyArray<readonly [code: string, pointer: string]>
 	command: Option.Option<ReadonlyArray<string>>
 }>

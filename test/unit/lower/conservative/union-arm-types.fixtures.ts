@@ -26,7 +26,7 @@ import { owning } from "#test/support/policy.ts"
  * the union types at natural where the other arm reads one (check/checker.ts #positionedTypes) and at bigint where
  * neither does. Each arm delivers its `id` by its relation's stored Id.
  */
-export interface Shape {
+interface Shape {
 	readonly first: "stored" | "literal"
 	readonly second: "stored" | "literal"
 }
@@ -37,7 +37,7 @@ export const shapeGen: FiniteSpace<Shape> = finite((source) => ({
 }))
 
 /** One cast of the view's text: the type it casts to, printed, and whether its operand is a column it reads. */
-export interface ViewCast {
+interface ViewCast {
 	readonly type: string
 	readonly ofColumn: boolean
 }

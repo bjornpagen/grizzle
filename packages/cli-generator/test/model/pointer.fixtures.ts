@@ -177,7 +177,7 @@ type Fault =
 	| "no hash"
 
 /** One case: a tree, a token path into it, how the path is spelled, and a key for the name functions. */
-export type PointerCase = Readonly<{
+type PointerCase = Readonly<{
 	tree: Json
 	tokens: ReadonlyArray<string>
 	spelling: Spelling
@@ -245,7 +245,7 @@ const spelledOf = (c: PointerCase): string => {
 type Failure = Readonly<{ tag: string; pointer: string; detail: string }>
 
 /** What evaluation and parsing answer: the value, or the failure; the Result form and the Effect form each. */
-export type Evaluation = Readonly<{
+type Evaluation = Readonly<{
 	parsed: Result.Result<ReadonlyArray<string>, Failure>
 	evaluated: Result.Result<Json, Failure>
 	effects: Readonly<{
@@ -600,7 +600,7 @@ export const pointerSpace: Steered<PointerCase, PointerFeature> = steeredAt(
 )
 
 /** A pair of pointers for isPointerWithin, and member names for the `$defs` key and extension readers. */
-export type NameCase = Readonly<{
+type NameCase = Readonly<{
 	ancestor: ReadonlyArray<string>
 	pointer: ReadonlyArray<string>
 	key: string
@@ -654,7 +654,7 @@ const nameCaseGen =
 const DEFS = "#/$defs/"
 
 /** What the name readers answer. */
-export type Names = Readonly<{ within: boolean; key: Option.Option<string>; extension: boolean }>
+type Names = Readonly<{ within: boolean; key: Option.Option<string>; extension: boolean }>
 
 export const namesOf = (c: NameCase): Names => ({
 	within: isPointerWithin(formatPointer(c.ancestor), formatPointer(c.pointer)),

@@ -103,7 +103,7 @@ const kinds = 3
 
 /** A case: the packages stored beside the written one, each package's documents and each document's nodes, and the
  * statistics PostgreSQL holds when the package is deleted. */
-export interface Stored {
+interface Stored {
 	readonly packages: number
 	readonly documents: number
 	readonly nodes: number
@@ -119,7 +119,7 @@ export const storedGen: Gen<Stored> = (s) => ({
 	statistics: s.draw(element(["none", "analyzed"] as const))
 })
 
-export type DeleteFeature = "deleted with no statistics" | "deleted analyzed"
+type DeleteFeature = "deleted with no statistics" | "deleted analyzed"
 
 /** A document's path, long: `document/`, its package and number, then 230 x. */
 const pathOf = (pkg: number, doc: number): string =>

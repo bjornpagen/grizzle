@@ -56,7 +56,7 @@ export const labeledStatements = <S extends { readonly role: StatementRole }>(
  * unstated cells hold no value's text, and the rows that state every column (by their index), each of which the other
  * run must hold.
  */
-export type Unstated =
+type Unstated =
 	| { readonly kind: "none" }
 	| {
 			readonly kind: "some"
@@ -205,10 +205,10 @@ export type StructuralDifference =
 	  }
 
 /** Which of two compared runs: the left, the baseline, or the right. */
-export type RunSide = "left" | "right"
+type RunSide = "left" | "right"
 
 /** A row a statement of one run returned more than once as a value, and how many times past the first. */
-export interface StatementRepeat {
+interface StatementRepeat {
 	readonly side: RunSide
 	readonly label: string
 	readonly row: RawRow
@@ -377,7 +377,7 @@ interface ReadStatement {
 }
 
 /** A run read once (readRun): its statements' rows as values. */
-export interface ReadRun {
+interface ReadRun {
 	readonly name: string
 	readonly extent: Extent
 	readonly statements: ReadonlyArray<ReadStatement>

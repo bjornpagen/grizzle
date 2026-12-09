@@ -14,7 +14,7 @@ import { asc, plainRegion, Q, T, Task } from "#test/support/unit/lower/conservat
 import { outerCol } from "#test/support/unit/lower/rewrite/support.ts"
 
 /** A program's statements, each reading the one shared `pick` or a copy of its own, and each bounding its own reads. */
-export interface Sketch {
+interface Sketch {
 	/** Per statement, whether it reads the one shared pick, or builds a copy of its own. */
 	readonly shared: ReadonlyArray<boolean>
 }

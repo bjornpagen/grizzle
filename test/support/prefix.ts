@@ -1,7 +1,7 @@
 import { Array as Arr, Option, String as Str } from "effect"
 
 /** The interval [lo, hi) of the strings that start with a prefix, in code point order. */
-export interface PrefixBounds {
+interface PrefixBounds {
 	readonly lo: string
 	readonly hi: string
 }

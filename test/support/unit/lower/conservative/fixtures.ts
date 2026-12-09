@@ -173,7 +173,7 @@ export interface OccurrenceSpec {
  * variables in order), a fresh node or the id reserved for it (a correlated source reads it before it is defined),
  * variables fixed per evaluation by an outer expression, and pairs of variables it equates.
  */
-export interface RegionOptions {
+interface RegionOptions {
 	readonly heading:
 		| { readonly kind: "bound" }
 		| { readonly kind: "named"; readonly names: ReadonlyArray<string> }

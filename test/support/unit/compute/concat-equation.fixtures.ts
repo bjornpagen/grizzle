@@ -55,9 +55,7 @@ export type Shape =
 	| { readonly kind: "concat"; readonly first: Shape; readonly second: Shape }
 
 /** The text a concatenation is equated with: a text column of no bound, or a bare literal. */
-export type Whole =
-	| { readonly kind: "column" }
-	| { readonly kind: "literal"; readonly text: string }
+type Whole = { readonly kind: "column" } | { readonly kind: "literal"; readonly text: string }
 
 /** One row's values: the whole's, and each column part's, a translation's its column's, NULL as null. */
 export interface EquationRow {
@@ -559,10 +557,10 @@ export const rowFeatures = (c: EquationCase, row: EquationRow): ReadonlyArray<Eq
  */
 const columnBounds = ["narrow", "lower half", "upper half", "none"] as const
 
-export type ColumnBound = (typeof columnBounds)[number]
+type ColumnBound = (typeof columnBounds)[number]
 
 /** A part of a concatenation term: a text column of a bound, or, standing second, a bare literal. */
-export type TermPart =
+type TermPart =
 	| { readonly kind: "column"; readonly bound: ColumnBound }
 	| { readonly kind: "literal"; readonly text: string }
 

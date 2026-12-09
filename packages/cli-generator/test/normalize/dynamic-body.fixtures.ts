@@ -15,7 +15,7 @@ type Reach = "nowhere" | "$dynamicRef in place" | "a $ref to a $dynamicAnchor ho
 type Fault = "none" | "notice" | "drop"
 
 /** A form or multipart request body with one required string property `p`, its schema's reach and `p`'s fault. */
-export type DynamicBodySketch = Readonly<{
+type DynamicBodySketch = Readonly<{
 	line: SpecLine
 	codec: "form" | "multipart"
 	reach: Reach
@@ -87,7 +87,7 @@ const documentOf = (sketch: DynamicBodySketch): Json =>
 	})
 
 /** Whether the alternative stays, and the codes normalizeBody reports. */
-export type DynamicBodyModel = Readonly<{ kept: boolean; codes: ReadonlyArray<string> }>
+type DynamicBodyModel = Readonly<{ kept: boolean; codes: ReadonlyArray<string> }>
 
 /**
  * A body schema that applies a dynamic keyword cannot be checked, so its alternative stops before its parts are read,

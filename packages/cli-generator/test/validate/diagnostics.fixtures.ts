@@ -348,13 +348,13 @@ type DiagnosticSeen = Readonly<{
 type RefusalSeen = DiagnosticSeen & Readonly<{ keywordLocation: string }>
 
 /** A diagnosis as the diagnosis property compares it, each list in pointer order, then by code. */
-export type DiagnosisSeen = Readonly<{
+type DiagnosisSeen = Readonly<{
 	notices: ReadonlyArray<DiagnosticSeen>
 	refusals: ReadonlyArray<RefusalSeen>
 }>
 
 /** A diagnosis as the properties of the diagnostics alone compare it, each list in pointer order, then by code. */
-export type DiagnosticsSeen = Readonly<{
+type DiagnosticsSeen = Readonly<{
 	notices: ReadonlyArray<DiagnosticSeen>
 	refusals: ReadonlyArray<DiagnosticSeen>
 }>
@@ -416,7 +416,7 @@ const outcomesOf = (line: SpecLine, plants: ReadonlyArray<Plant>): Outcome => ({
 })
 
 /** A document of a line holding some of the constructs. */
-export type Planted = Readonly<{ line: SpecLine; plants: ReadonlyArray<Plant> }>
+type Planted = Readonly<{ line: SpecLine; plants: ReadonlyArray<Plant> }>
 
 /** Every line, with no construct and with every one, two or three of them together. */
 export const plantedSpace: FiniteSpace<Planted> = finite((source) => ({
@@ -447,7 +447,7 @@ const plantedDocument = (planted: Planted): Json =>
 	)
 
 /** A planted document after its diagnosis, and the diagnosis. */
-export type PlantedSeen = Readonly<{ input: Json; diagnosis: DiagnosisSeen }>
+type PlantedSeen = Readonly<{ input: Json; diagnosis: DiagnosisSeen }>
 
 /** What the model states of a planted document: it is left as it was built, and diagnosed as its line says. */
 export const expectedPlantedOf = (planted: Planted): PlantedSeen => ({
@@ -504,7 +504,7 @@ const escapedOf: Readonly<Record<Unit, string>> = {
 }
 
 /** A document of a line holding a schema property named in code units, and at most one construct beside it. */
-export type Named = Readonly<{
+type Named = Readonly<{
 	line: SpecLine
 	name: ReadonlyArray<Unit>
 	plants: ReadonlyArray<Plant>
@@ -704,7 +704,7 @@ const siteOf: Readonly<Record<Site, Sited>> = {
 }
 
 /** A document of a line holding a dialect id at some of the places one may sit. */
-export type Dialected = Readonly<{ line: SpecLine; sites: ReadonlyArray<Site> }>
+type Dialected = Readonly<{ line: SpecLine; sites: ReadonlyArray<Site> }>
 
 /** Every line, with every set of the places a dialect id may sit. */
 export const dialectedSpace: FiniteSpace<Dialected> = finite((source) => ({
@@ -713,7 +713,7 @@ export const dialectedSpace: FiniteSpace<Dialected> = finite((source) => ({
 }))
 
 /** A rewrite as the property compares it: the input after it, the copy, whether they are one value, the sites counted. */
-export type RewriteSeen = Readonly<{
+type RewriteSeen = Readonly<{
 	input: Json
 	copy: Json
 	sameValue: boolean
@@ -796,7 +796,7 @@ const spelledAs: Readonly<Record<Spelling, (method: string) => string>> = {
 }
 
 /** A 3.2 Path Item holding a fixed method and an `additionalOperations` key spelling that method. */
-export type MethodKey = Readonly<{ method: string; spelling: Spelling }>
+type MethodKey = Readonly<{ method: string; spelling: Spelling }>
 
 /** Every fixed method of the 3.2 Path Item Object, in every spelling. */
 export const methodKeySpace: FiniteSpace<MethodKey> = finite((source) => ({

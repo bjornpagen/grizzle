@@ -104,7 +104,7 @@ export const putRecountTemplate = fullWorldTemplate({
  * first item, while a direct transaction holding the owner's row deletes it; or `copy`, a Copy owner at v 0 holding two
  * marks and no item put at v 5 beside an insert of its first item, which copies the owner's `g` as the put leaves it, 5 where the stored owner's is 2.
  */
-export type PutCase = "fall" | "rise" | "both" | "copy" | "vanished"
+type PutCase = "fall" | "rise" | "both" | "copy" | "vanished"
 
 /** The box, exhausted: every case. */
 export const putCaseGen: Gen<PutCase> = (s) =>

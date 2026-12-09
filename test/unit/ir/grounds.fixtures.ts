@@ -41,7 +41,7 @@ const premisePool: ReadonlyArray<Premise> = [
 ]
 
 /** One step of a derivation, by what it carries: an earlier item by its index, among the items built before it. */
-export type StepRecipe =
+type StepRecipe =
 	| {
 			readonly rule: "declared"
 			readonly premises: ReadonlyArray<number>
@@ -54,7 +54,7 @@ export type StepRecipe =
 	| { readonly rule: "unionKey" | "produced"; readonly proof: number }
 
 /** A derivation of its steps, or a proof whose basis, member and alternative each derive by an earlier derivation. */
-export type ItemRecipe =
+type ItemRecipe =
 	| { readonly kind: "derivation"; readonly steps: ReadonlyArray<StepRecipe> }
 	| {
 			readonly kind: "proof"
@@ -268,7 +268,7 @@ export const built = (
 }
 
 /** What the oracle walked of one proof: its premises in canonical order, its context, and the derivations it reached. */
-export interface OracleGrounds {
+interface OracleGrounds {
 	readonly premises: ReadonlyArray<string>
 	readonly context: EvidenceContext
 	readonly reached: ReadonlySet<Implication>

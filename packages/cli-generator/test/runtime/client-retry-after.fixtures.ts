@@ -20,17 +20,17 @@ import { TestClock } from "effect/testing"
 import * as Client from "#runtime-src/runtime/client.ts"
 
 /** A `Retry-After` an answer carries: none, delay seconds, an HTTP date that many seconds after it, or text that is neither. */
-export type RetryAfter =
+type RetryAfter =
 	| Readonly<{ kind: "none" }>
 	| Readonly<{ kind: "seconds"; seconds: number }>
 	| Readonly<{ kind: "date"; seconds: number }>
 	| Readonly<{ kind: "invalid"; text: string }>
 
 /** One scripted answer: a status and its `Retry-After`. */
-export type Answer = Readonly<{ status: number; retryAfter: RetryAfter }>
+type Answer = Readonly<{ status: number; retryAfter: RetryAfter }>
 
 /** A run: the answers its attempts get in order (200 past the script), and the effective `--timeout` in seconds. */
-export type Schedule = Readonly<{ answers: ReadonlyArray<Answer>; timeout: number }>
+type Schedule = Readonly<{ answers: ReadonlyArray<Answer>; timeout: number }>
 
 /** The statuses the design retries (5 Retries row), and others it does not. */
 const RETRIED: Arr.NonEmptyReadonlyArray<number> = [408, 429, 500, 502, 503, 504]
@@ -74,7 +74,7 @@ const schedules: Gen<Schedule> = (s) => ({
 })
 
 /** What a run ends with: the final status, the server delay recorded as capped, and when each attempt arrived. */
-export type Outcome = Readonly<{
+type Outcome = Readonly<{
 	status: number
 	capped: Option.Option<number>
 	attempts: number

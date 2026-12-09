@@ -61,7 +61,7 @@ export interface BodyFlag {
  * A field flag whose name, or whose boolean `no-` negation, is a reserved CLI name. Reported,
  * not resolved; collisions are planned by `plan.ts`.
  */
-export interface ReservedClash {
+interface ReservedClash {
 	readonly flag: string
 	readonly name: string
 	readonly pointer: string
@@ -86,7 +86,7 @@ export interface BodyConstant {
 	readonly value: Json
 }
 
-export interface FlattenedBody {
+interface FlattenedBody {
 	readonly constants: readonly BodyConstant[]
 	readonly flags: readonly BodyFlag[]
 	readonly reserved: readonly ReservedClash[]

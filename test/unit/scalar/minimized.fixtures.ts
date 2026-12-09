@@ -19,7 +19,7 @@ const pool: NonEmptyReadonlyArray<PatternSource> = [
 ]
 
 /** One inclusion proof: whether the inner conjunction's language lies inside the outer one's. */
-export interface Proof {
+interface Proof {
 	readonly inner: NonEmptyReadonlyArray<PatternSource>
 	readonly outer: NonEmptyReadonlyArray<PatternSource>
 }

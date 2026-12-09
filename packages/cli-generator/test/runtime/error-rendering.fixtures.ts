@@ -56,7 +56,7 @@ const RECORDED: ReadonlyArray<ScrubEntry> = [
 ]
 
 /** A part of a text a server or a person sent: plain words, a line break or tab, a control character, or a canary. */
-export type Part =
+type Part =
 	| Readonly<{ kind: "word"; text: string }>
 	| Readonly<{ kind: "break"; text: "\n" | "\t" }>
 	| Readonly<{ kind: "control"; text: string }>
@@ -80,7 +80,7 @@ const part: Gen<Part> = weighted<Part>([
 const textGen: Gen<ReadonlyArray<Part>> = array(part, { min: 0, max: 6 })
 
 /** An error the runtime raises by design, or a defect no class names. */
-export type Raised =
+type Raised =
 	| Readonly<{
 			kind: "ApiResponseError"
 			operation: string
@@ -160,7 +160,7 @@ const raisedOf = (kind: Raised["kind"]): Gen<Raised> => {
 const raisedGen: Gen<Raised> = oneOf<Raised>([apiGen, transport, missing, usage, defect])
 
 /** How the run renders: the format its record holds (or none recorded), and the request `send` recorded, if any. */
-export type Rendering = Readonly<{
+type Rendering = Readonly<{
 	format: Option.Option<"text" | "json">
 	sent: Option.Option<Readonly<{ method: string; idempotencyKey: boolean }>>
 }>
@@ -175,7 +175,7 @@ const rendering: Gen<Rendering> = (s) => ({
 	)
 })
 
-export type Failing = Readonly<{ raised: Raised; rendering: Rendering }>
+type Failing = Readonly<{ raised: Raised; rendering: Rendering }>
 
 const failings: Gen<Failing> = (s) => ({
 	raised: s.draw(raisedGen),

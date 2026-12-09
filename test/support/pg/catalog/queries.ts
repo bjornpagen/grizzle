@@ -55,7 +55,7 @@ export const lexicographic = (
  * Ordinals and running aggregates (R26, R41): Sitting matched as s and t on the student, t restricted by (t.day, t.id)
  * <= (s.day, s.id) under `dirs`.
  */
-export interface SelfMatchOptions {
+interface SelfMatchOptions {
 	readonly dirs: readonly [Direction, Direction]
 	readonly inclusive: boolean
 	readonly extra: ReadonlyArray<ExprDesc>
@@ -744,7 +744,7 @@ export const continuousPercentile = (p: number, over: "score" | "amount"): Query
  * R31: the most frequent day over every sitting, ties to the earliest. `k` takes more than the first; `count` as
  * "conditional" counts only the sittings scoring above 3, sum(cond(score > 3, 1, 0)).
  */
-export interface ModeOptions {
+interface ModeOptions {
 	/** How many of the most frequent days it takes. */
 	readonly k: number
 	/** What it counts: every sitting, or only those scoring above 3, sum(cond(score > 3, 1, 0)). */

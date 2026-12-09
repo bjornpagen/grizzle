@@ -160,7 +160,7 @@ const fieldPlants = [
 type FieldPlant = (typeof fieldPlants)[number]
 
 /** A member with any number of faults planted: as a whole, at each field, and whether a valid member comes before it. */
-export interface PlantedMember {
+interface PlantedMember {
 	readonly whole: WholePlant
 	readonly fields: Readonly<Record<ReadingField, FieldPlant>>
 	readonly after: "alone" | "after a valid member"
@@ -292,7 +292,7 @@ export const plantedValue = (
 }
 
 /** A refusal as the rule names it: its fault, and its field, none for the member as a whole. */
-export interface RuledRefusal {
+interface RuledRefusal {
 	readonly fault: CodecFault
 	readonly field: ReadingField | undefined
 }

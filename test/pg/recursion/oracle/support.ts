@@ -71,7 +71,7 @@ const deliveredRows = (o: OracleOutcome): boolean =>
 	Arr.some(o.left.run.statements, (st) => st.rows.length > 0)
 
 /** What a recursion equivalence states beside its population and its two sides. */
-export interface EquivalenceSpec {
+interface EquivalenceSpec {
 	readonly oracle: Oracle
 	readonly situations: ReadonlyArray<Reached<RecursionOracleFeature>>
 	readonly perturb: Perturb

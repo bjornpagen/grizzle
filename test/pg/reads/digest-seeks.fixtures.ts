@@ -177,7 +177,7 @@ const words = ["x", "y", "xy"] as const
 const textGen: Gen<string> = element(texts)
 
 /** A row of T: its key, its group and its two texts. */
-export interface TRow {
+interface TRow {
 	readonly k: number
 	readonly g: number
 	readonly t: string
@@ -185,7 +185,7 @@ export interface TRow {
 }
 
 /** A row of S: its key, which a negation reads as T's group, and its text. */
-export interface SRow {
+interface SRow {
 	readonly s: number
 	readonly u: string
 }

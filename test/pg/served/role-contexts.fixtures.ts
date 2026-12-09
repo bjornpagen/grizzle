@@ -128,7 +128,7 @@ type Subject = (typeof subjects)[number]
 const acts = ["staff", "none", "malformed"] as const
 type Act = (typeof acts)[number]
 
-export interface ContextsCase {
+interface ContextsCase {
 	readonly student: PersonName
 	readonly subject: Subject
 	readonly act: Act
@@ -172,7 +172,7 @@ export const payloadOf = (c: ContextsCase): { readonly [key: string]: Json } => 
  * What the case's Db answers, by the specification: refused at stage `token` where the token has no `sub` or its `act`
  * is no object; otherwise whether the start and the act each write, and the rows they leave.
  */
-export type ContextsAnswer =
+type ContextsAnswer =
 	| { readonly kind: "refused" }
 	| {
 			readonly kind: "opened"

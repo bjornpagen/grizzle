@@ -168,7 +168,7 @@ export interface Interior {
 }
 
 /** A relation-valued parameter matched as a source, under its relation's fields. */
-export interface RelationSource {
+interface RelationSource {
 	readonly kind: "relation param"
 	readonly param: RelationParam
 	readonly fields: Arr.NonEmptyReadonlyArray<ProgramField>

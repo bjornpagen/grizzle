@@ -304,7 +304,7 @@ const generationOf: Readonly<Record<FlatName, (path: string) => string>> = {
 }
 
 /** A flat relation's fact as its caller writes it: the generation's read and the written fields, no digest. */
-export interface RefRow {
+interface RefRow {
 	readonly package: "p" | "q"
 	readonly path: string
 	readonly start: bigint
@@ -336,7 +336,7 @@ export type FlatState = ReadonlyMap<string, RefRow>
  * primary key's violation, the write refused, its witness the key. A deletion names its fact by every field, so one
  * stating another text of a stored key, which its generation meets, removes nothing.
  */
-export type FlatOutcome =
+type FlatOutcome =
 	| { readonly kind: "refused"; readonly keys: ReadonlyArray<string> }
 	| { readonly kind: "applied"; readonly state: FlatState; readonly changed: boolean }
 
@@ -470,7 +470,7 @@ export const flatCaseGen: Gen<FlatCase> = (source) => {
 }
 
 /** A line as its document's insert nests it: the path it states, its document's or another, and its word. */
-export interface LineRow {
+interface LineRow {
 	readonly path: string
 	readonly word: number
 }
@@ -485,7 +485,7 @@ export interface DocRow {
 }
 
 /** A tree's node as its root's insert nests it: the path it states, its label, and its children in order. */
-export interface NodeRow {
+interface NodeRow {
 	readonly path: string
 	readonly label: number
 	readonly children: ReadonlyArray<NodeRow>
@@ -501,7 +501,7 @@ export interface TreeRow {
 export const groupKey = (pkg: string, path: string): string => `${pkg}\u0000${digestHex(path)}`
 
 /** The documents and trees stored, each by its key. */
-export interface FamilyState {
+interface FamilyState {
 	readonly docs: ReadonlyMap<string, DocRow>
 	readonly trees: ReadonlyMap<string, TreeRow>
 }
@@ -510,7 +510,7 @@ export interface FamilyState {
  * One stratum over the families, documents inserted with their members nested, a stored document deleted by its own
  * fields, a tree inserted whole, and a stored tree deleted by its root's texts; then a stored document's title put.
  */
-export interface FamilyWrites {
+interface FamilyWrites {
 	readonly docInserts: ReadonlyArray<DocRow>
 	readonly docPut: ReadonlyArray<{
 		readonly package: "p" | "q"
@@ -563,7 +563,7 @@ const preorder = (t: TreeRow): ReadonlyArray<PlacedNode> => {
  */
 export type FamilyBreach = "doc key" | "tree key" | "line axis" | "node axis" | "line key"
 
-export type FamilyOutcome =
+type FamilyOutcome =
 	| { readonly kind: "refused"; readonly breaches: Arr.NonEmptyReadonlyArray<FamilyBreach> }
 	| { readonly kind: "applied"; readonly state: FamilyState; readonly changed: boolean }
 
@@ -877,7 +877,7 @@ const lawfulTree = (t: TreeRow): TreeRow => {
 }
 
 /** A family case: lawful stored documents and trees, the first at each key, and one stratum over them. */
-export interface FamilyCase {
+interface FamilyCase {
 	readonly stored: FamilyState
 	readonly writes: FamilyWrites
 }
@@ -955,7 +955,7 @@ export const familyCaseGen: Gen<FamilyCase> = (source) => {
 }
 
 /** A ledger row as its caller writes it: its child, variable and value, never the digest, and its weight. */
-export interface SetRow {
+interface SetRow {
 	readonly child: number
 	readonly variable: "v" | "w"
 	readonly value: string
@@ -963,7 +963,7 @@ export interface SetRow {
 }
 
 /** A ledger row's key heads, the texts a lookup states for (child, variable, valueDigest). */
-export type SetHead = Pick<SetRow, "child" | "variable" | "value">
+type SetHead = Pick<SetRow, "child" | "variable" | "value">
 
 /** A ledger row's key: its child, its variable and its value's digest. */
 export const setKey = (r: SetHead): string =>
@@ -972,7 +972,7 @@ export const setKey = (r: SetHead): string =>
 const setIdentity = (r: SetRow): string => `${setKey(r)}\u0000${String(r.weight)}`
 
 /** One step of a ledger case: a stratum of inserts, puts and deletes; a whole child deleted; or a child reweighed. */
-export type SetStep =
+type SetStep =
 	| {
 			readonly kind: "stratum"
 			readonly writes: Readonly<Record<"insert" | "put" | "delete", ReadonlyArray<SetRow>>>
@@ -982,7 +982,7 @@ export type SetStep =
 
 export type SetState = ReadonlyMap<string, SetRow>
 
-export type SetOutcome =
+type SetOutcome =
 	| { readonly kind: "refused" }
 	| { readonly kind: "applied"; readonly state: SetState; readonly changed: boolean }
 
@@ -1083,7 +1083,7 @@ const nearSetGen =
 	}
 
 /** A ledger case: a lawful stored state, then one to three steps, each followed by lookups of drawn key heads. */
-export interface SetCase {
+interface SetCase {
 	readonly stored: SetState
 	readonly steps: Arr.NonEmptyReadonlyArray<SetStep>
 	readonly lookups: ReadonlyArray<SetHead>

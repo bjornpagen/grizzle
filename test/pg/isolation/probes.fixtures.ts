@@ -147,7 +147,7 @@ const tagStandings: Arr.NonEmptyReadonlyArray<readonly [Standing, TagFact]> = [
  * transaction, which inserts a fact of the same relation standing to the requested one as drawn and commits or rolls
  * back, from no stored fact.
  */
-export type ProbeRace =
+type ProbeRace =
 	| {
 			readonly at: "Doc"
 			readonly direct: readonly [Standing, DocFact]

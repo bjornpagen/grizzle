@@ -18,17 +18,17 @@ import {
  * key set reads that node (KeyAnalysis #crossing, its `above`), an anti-join's right side whose left is that node
  * (#atLeftRows), or a filter of it whose key set reads that node.
  */
-export type Via = "a region's key set" | "an anti-join's left rows" | "a filter's key set"
+type Via = "a region's key set" | "an anti-join's left rows" | "a filter's key set"
 
 /**
  * The node computed over the share that the read's key set reads: an anti-join of the tasks against the copy read,
  * against the share's other copy, or against a copy of another sub-query computed once whose other copy reads the
  * share's other copy.
  */
-export type Over = "the copy read" | "a sibling copy" | "a copy of a sub-query over the share"
+type Over = "the copy read" | "a sibling copy" | "a copy of a sub-query over the share"
 
 /** The tasks the anti-join keeps: one account's, the account a parameter names, or every one. */
-export type Tasks = "one account's" | "every account's"
+type Tasks = "one account's" | "every account's"
 
 export interface Box {
 	readonly via: Via
@@ -60,7 +60,7 @@ export const boxGen: Gen<Box> = element<Box>(
  * What a case's statement computes its share at (keyPlan): its columns and the nodes its key set reads, each the
  * tasks or another by its kind; undefined where it computes the share whole.
  */
-export type ShareKeys =
+type ShareKeys =
 	| { readonly columns: ReadonlyArray<string>; readonly reads: ReadonlyArray<string> }
 	| undefined
 

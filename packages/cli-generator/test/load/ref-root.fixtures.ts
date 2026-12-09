@@ -35,7 +35,7 @@ import { fixedDocumentUri } from "#model/brands.ts"
 import { finished } from "#test/support/process.ts"
 
 /** A spec file of the base tree: the directories it lies under, below the root, and its name. */
-export type SpecFile = Readonly<{ dirs: ReadonlyArray<string>; name: string }>
+type SpecFile = Readonly<{ dirs: ReadonlyArray<string>; name: string }>
 
 /** What a tree holds beside its spec files: one hazard, planted under names that sort after every base entry. */
 export type Hazard =
@@ -57,7 +57,7 @@ export type Hazard =
 	| Readonly<{ kind: "a ../ path" }>
 
 /** A tree: its spec files (always a.json at the root and sub/b.yaml, then drawn ones), and its one hazard. */
-export type Tree = Readonly<{ files: ReadonlyArray<SpecFile>; hazard: Hazard }>
+type Tree = Readonly<{ files: ReadonlyArray<SpecFile>; hazard: Hazard }>
 
 const NAMES: Arr.NonEmptyReadonlyArray<string> = ["c.json", "d.yaml", "e.yml", "F.JSON", "g.YAML"]
 
@@ -222,7 +222,7 @@ const deepDirs = (depth: number): ReadonlyArray<string> =>
 	Array.from({ length: depth }, (_, level) => `zz${level}`)
 
 /** Where a tree lies: its root, the sibling outside it, and the root's real path. */
-export type Place = Readonly<{ root: string; outside: string; realRoot: string }>
+type Place = Readonly<{ root: string; outside: string; realRoot: string }>
 
 /** Lays out the tree: the base and drawn files under `root`, an outside file and directory beside it, the hazard. */
 export const laidOut = (dir: ScratchDir, tree: Tree) =>
@@ -296,7 +296,7 @@ export const laidOut = (dir: ScratchDir, tree: Tree) =>
 	})
 
 /** What a load gives: the set's retrieval URIs in order, or the refusal it ends with. */
-export type Loaded =
+type Loaded =
 	| Readonly<{ kind: "set"; uris: ReadonlyArray<string> }>
 	| Readonly<{ kind: "refused"; code: string; scope: string; hint: Option.Option<string> }>
 
@@ -543,7 +543,7 @@ const entryName = regex("a\\.json$", "u")
  * A member checked against the entry: its retrieval URI (the entry's exactly, the entry's after a dot segment, the
  * entry's with its scheme in upper case, or another), and its file (the entry's own, or another).
  */
-export type EntryCase = Readonly<{
+type EntryCase = Readonly<{
 	uri: "exact" | "a dot segment" | "upper scheme" | "another URI"
 	file: "the entry's" | "another"
 }>

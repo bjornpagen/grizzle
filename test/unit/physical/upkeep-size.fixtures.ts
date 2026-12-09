@@ -276,7 +276,7 @@ const callsOf = (statement: OperandSelect, name: string): number => {
  * is their parts' names'; D's definition where the installation states it whole (`Whole`); how many stored relations
  * are upkept; and the calls of `compile` D's upkeep and Small's judge hold, and the top's own upkeep.
  */
-export interface Sizes {
+interface Sizes {
 	readonly upkeep: ReadonlyArray<number>
 	readonly judge: ReadonlyArray<number>
 	readonly whole: Whole

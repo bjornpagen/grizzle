@@ -72,7 +72,7 @@ const INVALID: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** `<PREFIX>_IDLE_TIMEOUT` as the environment holds it: absent, whole seconds, or a text the design refuses. */
-export type Variable =
+type Variable =
 	| Readonly<{ kind: "absent" }>
 	| Readonly<{ kind: "seconds"; seconds: number }>
 	| Readonly<{ kind: "invalid"; text: string }>
@@ -81,23 +81,23 @@ export type Variable =
  * Where a run's idle timeout may come from: `--idle-timeout` (its parsed seconds), the prefixed variable, and the
  * unprefixed `IDLE_TIMEOUT`, which holds whole seconds when set.
  */
-export type Settings = Readonly<{
+type Settings = Readonly<{
 	flag: Option.Option<number>
 	variable: Variable
 	unprefixed: Option.Option<number>
 }>
 
 /** One chunk of a body and the wait before it, in milliseconds. */
-export type Chunk = Readonly<{ wait: number; text: string }>
+type Chunk = Readonly<{ wait: number; text: string }>
 
 /**
  * A response body as its server sends it: its chunks, each after its wait, then its end after a last wait. Every wait
  * is an odd number of half seconds, so none equals a bound of whole seconds.
  */
-export type Body = Readonly<{ chunks: ReadonlyArray<Chunk>; end: number }>
+type Body = Readonly<{ chunks: ReadonlyArray<Chunk>; end: number }>
 
 /** One send: its settings, the status it is answered with, where a 2xx body goes, and the body. */
-export type IdleRun = Readonly<{
+type IdleRun = Readonly<{
 	settings: Settings
 	status: 200 | 500
 	destination: "stdout" | "file"
@@ -158,7 +158,7 @@ const runs: Gen<IdleRun> = (s) => ({
 })
 
 /** What a send left: how it ended, its exit code, the requests sent, stdout, and the case directory's names and target. */
-export type Left = Readonly<{
+type Left = Readonly<{
 	ended: string
 	exitCode: Option.Option<number>
 	sent: number

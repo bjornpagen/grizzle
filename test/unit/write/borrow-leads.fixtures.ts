@@ -16,10 +16,10 @@ const Log = relation("Log", { box: int4, id: int4 }, ["box", "id"])
 export const Boxed = schema("BorrowLeads", [Item, Mark, Log], [unit("Box", { box: int4 })])
 
 /** What the call marks: the ids its caller draws, a member slot's facts, or `target`, a query of the box's rows. */
-export type Marked = "the drawn ids" | "the target"
+type Marked = "the drawn ids" | "the target"
 
 /** Where the call logs `target`: nowhere, beside its marks, or in a second stratum sequenced after them. */
-export type Logged = "nowhere" | "in the first stratum" | "in a second stratum"
+type Logged = "nowhere" | "in the first stratum" | "in a second stratum"
 
 export interface LeadCase {
 	readonly marked: Marked

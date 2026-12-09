@@ -37,7 +37,7 @@ import { ownInput } from "#test/support/policy.ts"
  * How a field of a template's relation is written (ir/desc.ts Writing): by its caller, drawn by grizzle from the
  * nesting, accumulated along a family's axis, or stamped as a place in its group.
  */
-export type Writing = "caller" | "drawn" | "accumulated" | "place"
+type Writing = "caller" | "drawn" | "accumulated" | "place"
 
 /**
  * What a field's value is, so the generation can read it: a text it reads as itself, an integer (int4), a natural
@@ -53,7 +53,7 @@ export interface Readable {
 }
 
 /** Where a case puts the generated field `g`: in its relation's primary key, or outside it beside a key of `name`. */
-export type Placement = "key" | "control"
+type Placement = "key" | "control"
 
 /** The relations and statements a template declares, its generated field's relation keyed by `key`. */
 interface Declared {
@@ -241,7 +241,7 @@ const placed: Template = {
 
 const templateNames = ["ordered", "tree", "placed"] as const
 
-export type TemplateName = (typeof templateNames)[number]
+type TemplateName = (typeof templateNames)[number]
 
 const templates: Readonly<Record<TemplateName, Template>> = { ordered, tree, placed }
 
@@ -349,7 +349,7 @@ const compiled = (build: () => unknown): Result.Result<unknown, CompileError> =>
  * installation exactly when every field the generation reads is its caller's, and otherwise
  * GeneratedRefused at `g` for its least non-caller read by code units, named with how that field is written.
  */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "admitted"; readonly template: TemplateName }
 	| { readonly kind: "refused"; readonly read: Readable }
 
@@ -444,9 +444,9 @@ export const instantReadGen: Gen<InstantRead> = (source) => source.draw(element(
 export type MemberForm = "same" | "otherRead" | "otherExpression" | "copied"
 
 /** The owner's generation, the member's own where it is the same: a path's ASCII lowering, or its whitespace collapsed. */
-export type OwnerGeneration = "lowered" | "collapsed"
+type OwnerGeneration = "lowered" | "collapsed"
 
-export interface MemberGroupCase {
+interface MemberGroupCase {
 	readonly owner: OwnerGeneration
 	readonly member: MemberForm
 }

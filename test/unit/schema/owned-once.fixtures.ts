@@ -24,7 +24,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
  */
 
 /** A program's shape: its levels, whether a role stands over the top one, and the records over each level. */
-export type Shape = Readonly<{
+type Shape = Readonly<{
 	extended: boolean
 	role: boolean
 	records: 1 | 3 | 12

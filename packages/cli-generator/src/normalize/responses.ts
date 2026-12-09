@@ -28,7 +28,7 @@ import { mediaEssence, sequentialCodecOf } from "#runtime-src/runtime/sequential
 /**
  * The response cases of one Responses Object and the diagnostics found while building them.
  */
-export interface NormalizedResponses {
+interface NormalizedResponses {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly responses: readonly ResponseCase[]
 }

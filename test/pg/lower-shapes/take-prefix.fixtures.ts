@@ -35,7 +35,7 @@ const Item = relation("Item", { id: i, lead: i, tie: i, weight: i }, ["id"])
 const Prefixes = schema("TakePrefix", [Item], [])
 
 /** A take's k: one, or a few. */
-export type TakeK = 1 | 3
+type TakeK = 1 | 3
 
 const takeKs = [1, 3] as const satisfies ReadonlyArray<TakeK>
 
@@ -85,7 +85,7 @@ export const takePrefixTemplate = fullWorldTemplate({
 const sizes = [400, 1600] as const
 
 /** A case: the take's k, the table's rows, and the pg_class state it stands in (test/support/advice.ts PgClassState). */
-export interface PrefixCase {
+interface PrefixCase {
 	readonly k: TakeK
 	readonly rows: (typeof sizes)[number]
 	readonly state: PgClassState

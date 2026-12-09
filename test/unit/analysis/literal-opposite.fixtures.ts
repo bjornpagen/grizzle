@@ -194,7 +194,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
  * and the type it is compared at, for its digits, whether the compile returns the refusal or a builder throws it as it types the predicate; any other
  * refusal is its own message.
  */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "compiled" }
 	| { readonly kind: "refused for its digits" }
 	| { readonly kind: "refused otherwise"; readonly message: string }

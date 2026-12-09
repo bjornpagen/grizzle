@@ -38,12 +38,12 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
  */
 const selections = ["every", "stamp", "generated"] as const
 
-export type Selection = (typeof selections)[number]
+type Selection = (typeof selections)[number]
 
 /** The owners a case's call inserts: one; two in two groups; or two in one group, stated apart. */
 const ownerSets = ["one", "two groups", "one group"] as const
 
-export type OwnerSet = (typeof ownerSets)[number]
+type OwnerSet = (typeof ownerSets)[number]
 
 /**
  * A case: its members' depth, a sequence of members or members two deep; the members the owner's fold steps over; the
@@ -73,7 +73,7 @@ export const writtenGen: Gen<StampedCase> = casesOver(() => "every")
 
 /** What the rule says of a case: its write binds; it is refused where it compiles, the fill of a member's fold reading
  * `source`, a column the write's statement stamps; or two of its owners, stamped one place, meet at the owner's key. */
-export type StampedVerdict =
+type StampedVerdict =
 	| { readonly kind: "bound" }
 	| { readonly kind: "unfillable"; readonly source: "s" | "gs" }
 	| { readonly kind: "conflict" }
@@ -196,7 +196,7 @@ export const stampedSchemaOf = (c: Pick<StampedCase, "selects">, name: string) =
 
 /** An owner a case's call inserts: its child's values and its `x`, and its members, each with its payload and, two deep,
  * its own members' `w`. */
-export interface OwnerFact {
+interface OwnerFact {
 	readonly g: number
 	readonly h: number
 	readonly x: number

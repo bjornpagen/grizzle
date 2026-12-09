@@ -108,7 +108,7 @@ const targetGen: Gen<number> = weighted<number>([
 ])
 
 /** Where a conversion's bytes fall against the limit. */
-export type ByteFeature = "under the limit" | "at the limit" | "one byte past" | "far past"
+type ByteFeature = "under the limit" | "at the limit" | "one byte past" | "far past"
 
 export type LimitFeature = ByteFeature | "two at the limit apart"
 
@@ -185,7 +185,7 @@ export const situationOf = (bytes: number): ByteFeature =>
 export const pgSystemColumns = ["ctid", "xmin", "cmin", "xmax", "cmax", "tableoid"] as const
 
 /** A field name as declared beside a system column, and its conversion. */
-export interface FieldNamed {
+interface FieldNamed {
 	readonly declared: string
 	readonly converted: string
 }
@@ -284,13 +284,10 @@ const nameBuilders = [
 	"domain"
 ] as const
 
-export type NameBuilder = (typeof nameBuilders)[number]
+type NameBuilder = (typeof nameBuilders)[number]
 
 /** A case of the builder property: a builder, and a declared name with its conversion. */
-export type BuilderCase = readonly [
-	NameBuilder,
-	{ readonly declared: string; readonly converted: string }
-]
+type BuilderCase = readonly [NameBuilder, { readonly declared: string; readonly converted: string }]
 
 /** A builder and a name whose conversion is drawn around the limit (targetGen). */
 const builderCaseGen: Gen<BuilderCase> = (source) =>

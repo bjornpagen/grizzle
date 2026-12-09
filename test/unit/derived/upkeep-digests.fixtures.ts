@@ -30,7 +30,7 @@ import { ownedInput } from "#test/support/policy.ts"
 export type Naming = "token" | "holder" | "carried"
 
 /** A case: how the stored relation names the attribute. */
-export interface Shape {
+interface Shape {
 	readonly naming: Naming
 }
 

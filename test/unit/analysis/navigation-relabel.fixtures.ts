@@ -22,10 +22,10 @@ import { checking } from "#test/support/policy.ts"
  * earlier member's place, at the place the prior is the base of; and the earlier member's presentation, at that place's
  * path.
  */
-export type Match = "after presented" | "after place" | "member place" | "member presented"
+type Match = "after presented" | "after place" | "member place" | "member presented"
 
 /** A case: the order the rule writes its four matches in. */
-export type Order = ReadonlyArray<Match>
+type Order = ReadonlyArray<Match>
 
 const matches: Arr.NonEmptyReadonlyArray<Match> = [
 	"after presented",

@@ -67,7 +67,7 @@ const isUnlistedType = (type: SchemaType): boolean =>
 	Arr.some(UNLISTED_TYPES, (unlisted) => unlisted === type)
 
 /** One document of a line: its operation's parameter location and its component schema's type. */
-export type LineCase = Readonly<{ line: SpecLine; location: Location; type: SchemaType }>
+type LineCase = Readonly<{ line: SpecLine; location: Location; type: SchemaType }>
 
 /** Every line, with every listed and unlisted parameter location and schema type. */
 export const lineSpace: FiniteSpace<LineCase> = finite((source) => ({
@@ -164,7 +164,7 @@ export const isAtOrAbove = (ancestor: string, pointer: string): boolean =>
  * A version string, as its parts write it: a prefix, a major, a minor, a patch after a dot or none, and a suffix. Each
  * part is drawn from the values that sit on an edge of the version grammar.
  */
-export type VersionParts = Readonly<{
+type VersionParts = Readonly<{
 	prefix: "" | "v" | " "
 	major: "3" | "2" | "4" | "03"
 	minor: "0" | "1" | "2" | "3" | "10" | "01"
@@ -173,7 +173,7 @@ export type VersionParts = Readonly<{
 }>
 
 /** The `openapi` member a document declares: none, a value that is no string, or a version string. */
-export type Declared =
+type Declared =
 	| Readonly<{ kind: "absent"; other: Readonly<Record<string, Json>> }>
 	| Readonly<{ kind: "not a string"; value: Json }>
 	| Readonly<{ kind: "version"; parts: VersionParts }>
@@ -263,7 +263,7 @@ const hasPatchDigits = (parts: VersionParts): boolean =>
  * value it declared, or the latest release's for a document that declares none, citing the release of the line its
  * text begins with, or the latest release where it begins with none.
  */
-export type Verdict =
+type Verdict =
 	| Readonly<{ kind: "selected"; line: SpecLine }>
 	| Readonly<{
 			kind: "refused"
@@ -340,7 +340,7 @@ export const versionFeaturesOf = (declared: Declared): ReadonlyArray<VersionFeat
 }
 
 /** One read of the vendored schemas: every file intact, or one of them altered by a byte or unreadable. */
-export type ManifestCase =
+type ManifestCase =
 	| Readonly<{ kind: "intact" }>
 	| Readonly<{ kind: "altered" | "unreadable"; file: string }>
 
@@ -397,7 +397,7 @@ export const readerOf =
 export const allVendoredBytes = Effect.forEach(manifest, (entry) => vendoredBytes(entry.file))
 
 /** What a run of the generator's command line did: its exit code, and its stdout and stderr text. */
-export type CommandRun = Readonly<{ exitCode: number; stdout: string; stderr: string }>
+type CommandRun = Readonly<{ exitCode: number; stdout: string; stderr: string }>
 
 /**
  * Runs the generator's own `validate` command, from the checkout a mutant reaches on disk, on a document written to

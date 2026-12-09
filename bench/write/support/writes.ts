@@ -272,7 +272,7 @@ export const ownerTransaction = Effect.fn("ownerTransaction")(function* (
  * A statement of a compiled write program, named by its step (artifact.ts WriteStep) and its position in the program,
  * or the COMMIT that ends its transaction.
  */
-export type StatementLabel =
+type StatementLabel =
 	| WriteLabel
 	| { readonly kind: "carrier"; readonly position: number }
 	| { readonly kind: "borrow"; readonly position: number }
@@ -285,7 +285,7 @@ export type StatementLabel =
 	  }
 	| { readonly kind: "commit" }
 
-export type WriteLabel = {
+type WriteLabel = {
 	readonly kind: "write"
 	readonly position: number
 	readonly relation: string
@@ -471,7 +471,7 @@ export interface AttemptFailure {
  * An attempt's first wire failure: none (a TransientFailure or a rejection the runtime read from the statement's rows),
  * or the refusal of a statement or of COMMIT.
  */
-export type FirstFailure =
+type FirstFailure =
 	| { readonly kind: "none" }
 	| { readonly kind: "refused"; readonly failure: AttemptFailure }
 
@@ -487,7 +487,7 @@ export type ObservedValue =
  * An outcome's read-backs as the harness reads them: the record the ChangeSet's reads decoder assembled, each
  * read-back's rows by name.
  */
-export type ObservedReads = Readonly<Record<string, ReadonlyArray<unknown>>>
+type ObservedReads = Readonly<Record<string, ReadonlyArray<unknown>>>
 
 const isRows = (value: unknown): value is ReadonlyArray<unknown> => Arr.isArray(value)
 
@@ -530,7 +530,7 @@ export interface ObservedApply {
 /** A call's facts: under each op of a ChangeSet's array members, the facts of each relation it writes. */
 type CallFacts = Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>
 
-export interface ObservedChange {
+interface ObservedChange {
 	/** One attempt with `params`, its call giving the facts the ChangeSet value holds (callFactsOf). */
 	readonly apply: (params: ParamMap) => Effect.Effect<ObservedApply, ApplyError>
 	/** One attempt with `params`, its call giving `facts` under its array members' ops and relations instead. */
@@ -543,7 +543,7 @@ export interface ObservedChange {
 }
 
 /** How a probe's statement fails: the server refused it, or the session failed. */
-export type ProbeFailure = ServerError | ConnectionLost
+type ProbeFailure = ServerError | ConnectionLost
 
 /** The attempt's transaction as a probe sees it: one statement at a time, inside it. */
 export interface ProbeSession {

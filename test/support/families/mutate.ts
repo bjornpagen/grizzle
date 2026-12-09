@@ -329,12 +329,12 @@ export const LAWFUL_FORMS = [
 	"drop"
 ] as const
 
-export type LawfulForm = (typeof LAWFUL_FORMS)[number]
+type LawfulForm = (typeof LAWFUL_FORMS)[number]
 
 /** The breaking forms, the simplest first. */
 export const BREAKING_FORMS = ["count-edit", "beyond", "gap", "twice", "orphan"] as const
 
-export type BreakingForm = (typeof BREAKING_FORMS)[number]
+type BreakingForm = (typeof BREAKING_FORMS)[number]
 
 /** Every form, the lawful first, then the breaking, then the misorder: a program's swarm turns each on or off. */
 const FORMS = [...LAWFUL_FORMS, ...BREAKING_FORMS, "misorder"] as const
@@ -342,13 +342,13 @@ const FORMS = [...LAWFUL_FORMS, ...BREAKING_FORMS, "misorder"] as const
 export type Form = (typeof FORMS)[number]
 
 /** A lawful mutation: its statements, in the order every change sends them, and the families it must commit to. */
-export interface Lawful {
+interface Lawful {
 	readonly statements: Arr.NonEmptyReadonlyArray<MutationStatement>
 	readonly after: Families
 }
 
 /** A breaking mutation: its statements, and the breach of the theorem the state they leave holds. */
-export interface Breaking {
+interface Breaking {
 	readonly statements: Arr.NonEmptyReadonlyArray<MutationStatement>
 	readonly breaks: Breach["kind"]
 }

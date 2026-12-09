@@ -13,7 +13,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 const depths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const
 
 /** One case: a chain of filters `depth` deep over the first row of Account, every node's heading a key of its rows. */
-export type Depth = (typeof depths)[number]
+type Depth = (typeof depths)[number]
 
 export const depthGen: Gen<Depth> = (s) => s.draw(element(depths))
 

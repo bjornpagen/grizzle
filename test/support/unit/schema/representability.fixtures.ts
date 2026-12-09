@@ -1497,7 +1497,7 @@ export const boundOf = (descriptor: FieldBase): DatumBound => {
  * guarded term (laws/model/plan.ts sideColumns), beside `companions` of the budget box's kinds, over the selection of
  * R's live rows.
  */
-export interface GuardedTextCase {
+interface GuardedTextCase {
 	readonly companions: ReadonlyArray<Companion>
 }
 

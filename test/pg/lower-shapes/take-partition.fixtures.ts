@@ -156,7 +156,7 @@ export const partitionTemplate = fullWorldTemplate({
  * latest of every third session asserted; the children stored beside them before the read is run again; and the
  * pg_class state its tables stand in as each load ends (test/support/advice.ts PgClassState).
  */
-export interface PartitionCase {
+interface PartitionCase {
 	readonly children: number
 	readonly stages: number
 	readonly sessions: number

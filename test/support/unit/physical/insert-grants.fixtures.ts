@@ -167,7 +167,7 @@ type Modes = { readonly [T in Written]: WriteMode }
 
 export const roleNames = ["clerk", "keeper"] as const
 
-export type RoleName = (typeof roleNames)[number]
+type RoleName = (typeof roleNames)[number]
 
 /** One role of a case: how it writes each relation, and under which list. */
 export interface RoleCase {

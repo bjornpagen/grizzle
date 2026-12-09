@@ -113,7 +113,7 @@ export const textBatch: Gen<ReadonlyArray<string>> = (source) => {
 }
 
 /** A text past translateMaxBytes, which the server repeats from `unit`: one copy for every `extra` past the most it holds. */
-export interface PastCase {
+interface PastCase {
 	readonly unit: string
 	readonly extra: number
 }

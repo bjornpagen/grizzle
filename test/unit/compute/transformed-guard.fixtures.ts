@@ -393,9 +393,7 @@ interface ByteCase {
 }
 
 /** Where the cast stands: bare, or under a guard of its operand's byte count, at most the chain's bound plus `slack`. */
-export type BytesGuard =
-	| { readonly kind: "bare" }
-	| { readonly kind: "bytes"; readonly slack: number }
+type BytesGuard = { readonly kind: "bare" } | { readonly kind: "bytes"; readonly slack: number }
 
 type ByteRoute = Step["kind"]
 

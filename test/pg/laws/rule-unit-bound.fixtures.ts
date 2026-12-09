@@ -108,7 +108,7 @@ export const unitBoundTemplates: {
 }
 
 /** A case: the written document's nodes, and the statistics PostgreSQL holds when the judge's statements are planned. */
-export interface Unit {
+interface Unit {
 	readonly nodes: (typeof sizes)[number]
 	readonly statistics: "none" | "analyzed"
 }

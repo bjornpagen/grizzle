@@ -135,7 +135,7 @@ const checkOf = (asked: Asked) =>
 /** What a predicate's evaluation does, counted by the SQL it is, a row function's body (physical/ddl/row-functions.ts)
  * read where it calls one: each builtin function it calls, by name, each complement, and the substrings of each constant
  * it reads. */
-export interface Work {
+interface Work {
 	readonly calls: ReadonlyMap<string, number>
 	readonly complements: number
 	/** The binary searches (width_bucket) of each constant's cells, by their function's name. */

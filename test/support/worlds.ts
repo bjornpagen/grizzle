@@ -49,7 +49,7 @@ export const heldRelations = <B extends Reality>(base: B): HeldOf<B> =>
  * The relations of B a role can hold, by their own names and values: B's relation map but its closed and derived
  * relations, so a map of any relations holds any relation or roster.
  */
-export type HeldOf<B extends Reality> = {
+type HeldOf<B extends Reality> = {
 	readonly [K in keyof B["relations"] as B["relations"][K] extends Unheld ? never : K]: Exclude<
 		B["relations"][K],
 		Unheld

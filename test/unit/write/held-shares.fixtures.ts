@@ -101,7 +101,7 @@ const changeOf = (writer: Writer, drawn: Drawn) => {
  * What a case compiles to: its plan's steps; how many times each of its statements reads the admitting fact, Account,
  * the stratum's fill statement first where it has one; and its member's borrow faults.
  */
-export interface Compiled {
+interface Compiled {
 	readonly steps: ReadonlyArray<PlanStep>
 	readonly accountReads: ReadonlyArray<{ readonly carrier: boolean; readonly reads: number }>
 	readonly faults: ReadonlyArray<string>

@@ -102,7 +102,7 @@ export const reachSites = Object.freeze({
 } satisfies Readonly<Record<string, CountedFunction>>)
 
 /** One edit the reach property makes at the reached cell its index picks among a state's cells, by kind. */
-export interface ReachEdit {
+interface ReachEdit {
 	readonly at: number
 	readonly kind: "redirected to a copy" | "emptied" | "restored"
 }

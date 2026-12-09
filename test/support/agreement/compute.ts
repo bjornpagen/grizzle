@@ -587,7 +587,7 @@ const familyNotesOf = (spec: CaseSpec, verdict: Verdict): ReadonlyArray<FamilyNo
 }
 
 /** What a case reached: its constructs, the engine's verdict, the Refusal it names and what its types infer. */
-export type ComputeNote =
+type ComputeNote =
 	| ComputeFeature
 	| HeadingNote
 	| ByteNote
@@ -4358,7 +4358,7 @@ const standInsOf = (
 }
 
 /** One drawn case: its source lines, the engine's verdict, the names it imports and what it reached. */
-export interface ComputeCase {
+interface ComputeCase {
 	readonly spec: CaseSpec
 	readonly expression: string
 	readonly usesRule: boolean

@@ -35,7 +35,7 @@ import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/
  */
 export const laws = ["Positive", "Small", "Tiered", "Capped", "Listed", "Covered"] as const
 
-export type Law = (typeof laws)[number]
+type Law = (typeof laws)[number]
 
 /**
  * What the second version changes: nothing; Positive's bound; D1's definition, the selection Positive's rule reads;
@@ -59,7 +59,7 @@ export type Change = (typeof changes)[number]
  * One case: its change, and its judge, whole, T and U immutable, or probed, T and U mutable inside the unit of their
  * document and each definition joining W, mutable in a unit of its own, so every rule reads the rows of two units.
  */
-export interface Shape {
+interface Shape {
 	readonly change: Change
 	readonly judge: "whole" | "probed"
 }

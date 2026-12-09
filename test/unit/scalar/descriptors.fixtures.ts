@@ -371,7 +371,7 @@ export const closedIdCaseGen = (source: Source) => {
  * among them),
  * or is no closed relation at all.
  */
-export type ClosedRule =
+type ClosedRule =
 	| "not closed"
 	| "no roster order"
 	| "empty name"

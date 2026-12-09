@@ -47,7 +47,7 @@ type Fault = (typeof faults)[number]
 /** Where a planted fault stands: in the expected value itself, or inside a record or a list of it. */
 type Depth = "top" | "inner"
 
-export type DoorNote = "admitted" | `${Fault} ${Depth}`
+type DoorNote = "admitted" | `${Fault} ${Depth}`
 
 const literalWords = ["low", "mid", "high", "none"] as const
 const fieldNames = ["id", "name", "loc", "rank"] as const
@@ -214,7 +214,7 @@ const plant = (
 	return top && wanted === "inner" ? (inner() ?? here()) : (here() ?? inner())
 }
 
-export interface DoorCase {
+interface DoorCase {
 	readonly ty: Ty
 	readonly value: Val
 	readonly planted: Planted | undefined

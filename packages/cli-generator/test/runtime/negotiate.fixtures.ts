@@ -38,7 +38,7 @@ const CHOSEN: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** A negotiation as drawn: the operation's request keys and response keys, and the operator's three choices. */
-export type NegotiationCase = Readonly<{
+type NegotiationCase = Readonly<{
 	request: ReadonlyArray<string>
 	responses: Readonly<Record<string, ReadonlyArray<string>>>
 	contentType: Option.Option<string>

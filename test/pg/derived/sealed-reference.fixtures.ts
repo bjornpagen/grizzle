@@ -266,7 +266,7 @@ const founded = (p: number, item: number) => ({
  * - `revise`: a data step over a founded package's item, its adaptivity flipped and its maximum raised, and its hint
  *   removed, as a migration revises content (test/support/data-step.ts); none where no transaction founded it.
  */
-export type Step =
+type Step =
 	| { readonly kind: "publish"; readonly package: number }
 	| {
 			readonly kind: "answer"
@@ -296,7 +296,7 @@ const stepGen: Gen<Step> = (s) => {
 }
 
 /** A case: its transactions, each committed before the next. */
-export interface ExactCase {
+interface ExactCase {
 	readonly steps: ReadonlyArray<Step>
 }
 
@@ -526,7 +526,7 @@ export const runExact = (
  * founded, `more` attempts of learner 1 at another package, and `more` other learners' attempts at package 1's item 1,
  * before the second.
  */
-export interface BoundCase {
+interface BoundCase {
 	readonly background: 0 | 2048
 	readonly few: 1 | 4
 	readonly more: 16 | 64

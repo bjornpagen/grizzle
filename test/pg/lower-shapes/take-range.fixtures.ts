@@ -60,7 +60,7 @@ export const takeRangeTemplate = fullWorldTemplate({
 })
 
 /** A range of ids: none of the table's, one of them, or every one. */
-export type RangeWidth = "empty" | "one id" | "every id"
+type RangeWidth = "empty" | "one id" | "every id"
 
 const widths = ["empty", "one id", "every id"] as const satisfies ReadonlyArray<RangeWidth>
 
@@ -87,7 +87,7 @@ const endsOf: {
 const sizes = [2000, 8000] as const
 
 /** A case: the range, the table's rows, and the pg_class state it stands in (test/support/advice.ts PgClassState). */
-export interface RangeCase {
+interface RangeCase {
 	readonly width: RangeWidth
 	readonly rows: (typeof sizes)[number]
 	readonly state: PgClassState

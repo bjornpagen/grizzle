@@ -36,7 +36,7 @@ type Writes = "none" | "A" | "all"
 
 /** A version of the schema and its worlds: its relations, A's note an integer or a bigint, the desk login's two roles, and a second
  * login whose role reads B. */
-export interface Version {
+interface Version {
 	readonly third: Third
 	readonly wide: boolean
 	readonly reads: Reads
@@ -55,7 +55,7 @@ const versions: ReadonlyArray<Version> = Arr.flatMap(["none", "C"] as const, (th
 )
 
 /** A migration: from one version to another that differs from it in one knob, each knob's every turn. */
-export interface Turn {
+interface Turn {
 	readonly before: Version
 	readonly after: Version
 }

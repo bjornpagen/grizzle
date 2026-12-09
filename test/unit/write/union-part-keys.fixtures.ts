@@ -21,10 +21,10 @@ import { workload } from "#compiler/public/workload.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /** Where the call's sittings come from: its parameters, or the account at its user. */
-export type Sittings = "named by the call's parameters" | "learned through the call's account"
+type Sittings = "named by the call's parameters" | "learned through the call's account"
 
 /** What the insertion of the stretches reads at each of the parts: Clock, RunOut, or both Clock and Budget. */
-export type Reader = "Clock" | "RunOut" | "Clock and Budget"
+type Reader = "Clock" | "RunOut" | "Clock and Budget"
 
 export type Feature = `sittings ${Sittings}, the parts read at ${Reader}`
 

@@ -523,7 +523,7 @@ export const evaluateRules = (
  * order comparison of ranges (ranges have no order), a negation a positive match implies (impliedNegation), a
  * comparison of a term with itself (selfComparison), or rules whose heads name different fields.
  */
-export type RuleFault =
+type RuleFault =
 	| { readonly kind: "unknown-source"; readonly source: Source }
 	| { readonly kind: "unknown-field"; readonly source: Source; readonly field: string }
 	| { readonly kind: "unbound-variable"; readonly variable: string }

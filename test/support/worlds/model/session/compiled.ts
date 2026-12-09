@@ -342,7 +342,7 @@ export const keepsRecordOnlyChange = (from: InstallSpec, to: InstallSpec): boole
  * What a statement of a migration's file does that row security judges, by the relation it does it to: reads its rows
  * (`reads`), or turns its row security on or off (`row-security`).
  */
-export type RowStep =
+type RowStep =
 	| { readonly kind: "reads"; readonly relation: string }
 	| { readonly kind: "row-security"; readonly relation: string; readonly enabled: boolean }
 

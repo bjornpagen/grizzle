@@ -12,7 +12,7 @@ export type Depth = "one deep" | "two deep"
 /** Where the first member reads the items before that import: itself, or inside another import of the items. */
 export type Before = "read by the member" | "read inside another import"
 
-export interface Known {
+interface Known {
 	readonly depth: Depth
 	readonly before: Before
 }

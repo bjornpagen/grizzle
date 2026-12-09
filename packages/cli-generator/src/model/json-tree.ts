@@ -75,7 +75,7 @@ export const stringMember = (value: Json, name: string): string | undefined =>
 /**
  * One object member as a fold sees it: its key, its value and the value already folded.
  */
-export interface JsonMember<A> {
+interface JsonMember<A> {
 	readonly key: string
 	readonly value: Json
 	readonly folded: A

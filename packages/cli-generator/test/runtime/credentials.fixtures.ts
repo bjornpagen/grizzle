@@ -55,7 +55,7 @@ import { branded } from "#test/support/brands.ts"
 import { appendingTo, chunkText } from "#test/support/stdio.ts"
 
 /** A scheme of the generated security table every credential case runs against. */
-export type SchemeName =
+type SchemeName =
 	| "apiKey"
 	| "basicAuth"
 	| "bearerAuth"
@@ -113,22 +113,22 @@ const NAMES: Readonly<Record<SchemeName, readonly [env: string, file: string]>> 
 const isScheme = (name: string): name is SchemeName => Arr.contains<string>(SCHEMES, name)
 
 /** What a credential file holds: text, nothing readable, or bytes that are not UTF-8. */
-export type FileContent =
+type FileContent =
 	| Readonly<{ kind: "text"; text: string }>
 	| Readonly<{ kind: "unreadable" }>
 	| Readonly<{ kind: "notUtf8" }>
 
 /** Where a scheme's credential is given: its variable and its file flag (a path, or `-` for stdin), each or none. */
-export type Sources = Readonly<{
+type Sources = Readonly<{
 	env: Option.Option<string>
 	file: Option.Option<"stdin" | FileContent>
 }>
 
 /** The operator's answer to the TTY prompt: typed text, or a quit. */
-export type Answer = Readonly<{ kind: "typed"; text: string }> | Readonly<{ kind: "quit" }>
+type Answer = Readonly<{ kind: "typed"; text: string }> | Readonly<{ kind: "quit" }>
 
 /** One evaluation: the operation's requirement, each scheme's sources, stdin and its holder, the terminal. */
-export type World = Readonly<{
+type World = Readonly<{
 	requirement: ReadonlyArray<ReadonlyArray<string>>
 	sources: ReadonlyArray<readonly [SchemeName, Sources]>
 	stdin: string
@@ -311,7 +311,7 @@ export const worlds = {
 } as const
 
 /** What evaluating a world settles on, and what it printed and asked. */
-export type Chosen = Readonly<{
+type Chosen = Readonly<{
 	outcome:
 		| Readonly<{ kind: "credentials"; credentials: ReadonlyArray<readonly [string, string]> }>
 		| Readonly<{ kind: "missing"; alternatives: ReadonlyArray<string>; exit: number }>
@@ -811,13 +811,7 @@ export const expectedSettings = (
 	)
 
 /** A base or request origin as drawn: the bound origin, spelled as given, or another. */
-export type OriginSketch =
-	| "bound"
-	| "boundUpper"
-	| "boundPort"
-	| "unbound"
-	| "sibling"
-	| "unparseable"
+type OriginSketch = "bound" | "boundUpper" | "boundPort" | "unbound" | "sibling" | "unparseable"
 
 const BOUND = "https://api.example.test"
 
@@ -848,7 +842,7 @@ const normalizedOrigin = (sketch: OriginSketch): Option.Option<string> => {
 }
 
 /** One attach case: the gate that chooses the credential origins, the request with its stale values, the credentials. */
-export type Placement = Readonly<{
+type Placement = Readonly<{
 	gate: Readonly<{
 		allowUnboundBase: boolean
 		base: OriginSketch
@@ -1014,7 +1008,7 @@ export const placements = {
 } as const
 
 /** What the model expects of one attach: the credential origins, then the request's url, headers and params, or a refusal. */
-export type Attached = Readonly<{
+type Attached = Readonly<{
 	origins: ReadonlyArray<string>
 	request:
 		| Readonly<{
@@ -1337,13 +1331,13 @@ export const placementFeatures = (drawn: Placement): ReadonlyArray<PlacementFeat
 }
 
 /** One base URL host as drawn: an IPv4 address in some notation, an IPv6 form, or a name. */
-export type HostSketch =
+type HostSketch =
 	| Readonly<{ kind: "ipv4"; address: number; notation: "dotted" | "integer" | "hexDotted" }>
 	| Readonly<{ kind: "ipv6"; form: "loopback" | "unspecified" | "two" | "mapped"; mapped: number }>
 	| Readonly<{ kind: "name"; labels: ReadonlyArray<string>; upper: boolean; dots: 0 | 1 | 2 }>
 
 /** One plaintext-warning case: the base URL's scheme, userinfo, host and port, and whether the flag was given. */
-export type Plaintext = Readonly<{
+type Plaintext = Readonly<{
 	scheme: "http" | "https"
 	userinfo: boolean
 	host: HostSketch
@@ -1465,7 +1459,7 @@ const baseUrlOf = (drawn: Plaintext): string =>
 	`${drawn.scheme}://${drawn.userinfo ? "operator:s3cr3t-value@" : ""}${hostText(drawn.host)}${Option.match(drawn.port, { onNone: () => "", onSome: (port) => `:${port}` })}/v1`
 
 /** What a plaintext case reads as: whether its host is loopback, and the warning line, when one is printed. */
-export type Warned = Readonly<{ loopback: boolean; warning: Option.Option<string> }>
+type Warned = Readonly<{ loopback: boolean; warning: Option.Option<string> }>
 
 /** The model: a warning only with the flag, over `http:`, to a host that is not loopback, naming the host and port. */
 export const expectedWarned = (drawn: Plaintext): Warned => {
@@ -1574,7 +1568,7 @@ export const plaintextArms = {
 } as const
 
 /** The operation `send` is asked to call: its security requirement and whether the document marks it deprecated. */
-export type Call = Readonly<{
+type Call = Readonly<{
 	requirement: ReadonlyArray<ReadonlyArray<"oauthAuth" | "oidcAuth" | "bearerAuth" | "apiKey">>
 	env: ReadonlyArray<readonly ["oauthAuth" | "oidcAuth" | "bearerAuth" | "apiKey", string]>
 	base: "server" | "operatorBound" | "operatorUnbound"
@@ -1662,14 +1656,14 @@ const ELSEWHERE = "https://elsewhere.example.net"
 const OTHER = "https://other.example.org"
 
 /** One hop of a call as the recording client saw it: its URL and the credential headers it carried. */
-export type Hop = Readonly<{
+type Hop = Readonly<{
 	url: string
 	authorization: Option.Option<string>
 	key: Option.Option<string>
 }>
 
 /** What one call did: its outcome, the hops sent, stderr, and whether the deprecation notice preceded the request. */
-export type Called = Readonly<{
+type Called = Readonly<{
 	outcome:
 		| Readonly<{ kind: "ok" }>
 		| Readonly<{ kind: "missing" }>
@@ -1986,7 +1980,7 @@ export const callFeatures = (drawn: Call): ReadonlyArray<CallFeature> => {
 }
 
 /** One operation's AUTH help: the schemes the document defines, and the operation's alternatives over them. */
-export type AuthHelp = Readonly<{
+type AuthHelp = Readonly<{
 	schemes: ReadonlyArray<readonly [name: string, deprecated: boolean]>
 	alternatives: ReadonlyArray<ReadonlyArray<string>>
 	declared: boolean

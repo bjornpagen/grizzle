@@ -215,7 +215,7 @@ const trackers = ["the database", "the owner in the database"] as const
 const trackedLevels = ["top", "all"] as const
 
 /** How a case of trackedStatementsLeaveWithTheirCase (forms.test.ts) turns pg_stat_statements on in its clone. */
-export type Tracking =
+type Tracking =
 	| "untracked"
 	| { readonly by: (typeof trackers)[number]; readonly level: (typeof trackedLevels)[number] }
 

@@ -163,7 +163,7 @@ const ALTERNATIVES = [
 ] as const
 
 /** A dry run's credential world: the operation's requirement, the schemes configured, and whether it runs on a terminal. */
-export type Preview = Readonly<{
+type Preview = Readonly<{
 	requirement: ReadonlyArray<ReadonlyArray<Scheme>>
 	configured: ReadonlyArray<Scheme>
 	terminal: boolean
@@ -314,7 +314,7 @@ const flawed = (flaw: Flaw): string => {
 }
 
 /** A configured credential the real run refuses: its scheme, and its flaw. */
-export type Refusal = Readonly<{ scheme: Scheme; flaw: Flaw }>
+type Refusal = Readonly<{ scheme: Scheme; flaw: Flaw }>
 
 /** Every flaw, in each scheme's configured credential. */
 export const refusals: FiniteSpace<Refusal> = finite((s) => ({
@@ -332,16 +332,16 @@ export const refusedWorld = (refusal: Refusal): SendWorld => {
 }
 
 /** A secret a drawn text carries: the recorded secret-file value, or the configured bearer credential. */
-export type Secret = "recorded" | "credential"
+type Secret = "recorded" | "credential"
 
 /**
  * A stretch of a drawn text: maybe a secret, then plain text. Plain text follows every secret, so no two secrets touch:
  * how touching occurrences merge is the scrub's own law (redact.test.ts), and a streamed scrub's cuts decide it.
  */
-export type Segment = Readonly<{ secret: Option.Option<Secret>; plain: string }>
+type Segment = Readonly<{ secret: Option.Option<Secret>; plain: string }>
 
 /** A drawn text, one segment or more. */
-export type Text = Arr.NonEmptyReadonlyArray<Segment>
+type Text = Arr.NonEmptyReadonlyArray<Segment>
 
 /** Plain text, from characters neither secret begins with, so no plain run is part of one. */
 const PLAIN: Arr.NonEmptyReadonlyArray<string> = [
@@ -422,7 +422,7 @@ type PartTextMedia = "application/json" | "text/plain"
 const PART_TEXT_MEDIA: Arr.NonEmptyReadonlyArray<PartTextMedia> = ["application/json", "text/plain"]
 
 /** A part of a multipart body: a text part, a file, or a binary part with no filename. */
-export type Part =
+type Part =
 	| Readonly<{
 			kind: "text"
 			name: string
@@ -440,7 +440,7 @@ export type Part =
 	| Readonly<{ kind: "binary"; name: string; media: BinaryMedia; size: number }>
 
 /** A request body as a generated CLI builds one: in memory, from a file, from stdin, or multipart. */
-export type Body =
+type Body =
 	| Readonly<{ kind: "text in memory"; media: TextMedia; text: Text }>
 	| Readonly<{
 			kind: "text from a file"
@@ -767,7 +767,7 @@ export const expectedBody = (body: Body): string => {
 }
 
 /** A value a request carries under a name a dry run may redact. */
-export type Carried =
+type Carried =
 	| "a canary"
 	| "the run's placeholder"
 	| "the run's placeholder after Bearer"
@@ -790,7 +790,7 @@ const CARRIED_VALUES: Arr.NonEmptyReadonlyArray<Carried> = [
 ]
 
 /** A pair of a Cookie header: a name and a value, or a bare value with no `=`. */
-export type CookiePair =
+type CookiePair =
 	| Readonly<{ kind: "pair"; name: string; carried: Carried }>
 	| Readonly<{ kind: "bare" }>
 
@@ -799,16 +799,16 @@ export type CookiePair =
  * `Signature`: Effect's UrlParams.CurrentRedactedNames); or a plain value under a name it does not, one whose query
  * wire form is itself.
  */
-export type QueryEntry =
+type QueryEntry =
 	| Readonly<{ held: "Redacted"; name: "sig" | "note"; carried: Carried }>
 	| Readonly<{ held: "plain"; name: "sig" | "Signature"; carried: Carried }>
 	| Readonly<{ held: "plain"; name: "note"; carried: "a canary" | "the run's placeholder" }>
 
 /** A header the request carries: under a name the run redacts (`x-api-key`, Effect's default), or under a plain one. */
-export type CarriedHeader = Readonly<{ name: "x-api-key" | "x-trace"; carried: Carried }>
+type CarriedHeader = Readonly<{ name: "x-api-key" | "x-trace"; carried: Carried }>
 
 /** What a bearer GET carries beside its own headers: a header, a Cookie's pairs (none, no Cookie), and query parameters. */
-export type Decorated = Readonly<{
+type Decorated = Readonly<{
 	header: Option.Option<CarriedHeader>
 	cookie: ReadonlyArray<CookiePair>
 	query: ReadonlyArray<QueryEntry>
@@ -1108,7 +1108,7 @@ export const oneCharacterWorld = (one: OneCharacter): SendWorld => {
 }
 
 /** A failed run's JSON error, the fields the properties read: its keys, `kind` and `matched` are the runtime's own vocabulary, which it never scrubs. */
-export type ErrorFields = Readonly<{
+type ErrorFields = Readonly<{
 	body: string
 	kind: string
 	message: string
@@ -1202,7 +1202,7 @@ const echoText = (echo: Echo): string => {
 }
 
 /** An error body echoing the credential, under the text or the JSON error format. */
-export type Echoed = Readonly<{ echo: Echo; json: boolean }>
+type Echoed = Readonly<{ echo: Echo; json: boolean }>
 
 /** Every echo, under each error format. */
 export const echoes: FiniteSpace<Echoed> = finite((s) => ({

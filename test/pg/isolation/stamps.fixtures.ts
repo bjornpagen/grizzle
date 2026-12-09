@@ -68,7 +68,7 @@ const Tick = relation("Tick", { child: natural, part: natural, at: instant, kind
 
 /** What a call appends, by its member: an Event with its Slot; a Mark with an Event, two clocks of Kid in one call; or a
  * Tick. */
-export type StampClock = "event" | "mark" | "tick"
+type StampClock = "event" | "mark" | "tick"
 
 /**
  * The stamp shape under the name `name`: the unit Kid over Event, Mark and Slot, and Tick under none; the role
@@ -127,7 +127,7 @@ export const generatedShape = shapeTemplate(import.meta, "stamps", stampShape)
 
 /** One call of a race: the clock it stamps, the kid or child and part it appends at, and how its session ends once its
  * stamp is through. */
-export interface StampCall {
+interface StampCall {
 	readonly clock: StampClock
 	readonly child: number
 	readonly part: number
@@ -140,7 +140,7 @@ export interface StampCall {
  * ended in `ends`' order, each as soon as its stamp is through, a session waiting on another taking its turn once that
  * one ended.
  */
-export interface StampRace {
+interface StampRace {
 	readonly calls: Arr.NonEmptyReadonlyArray<StampCall>
 	readonly starts: ReadonlyArray<number>
 	readonly ends: ReadonlyArray<number>
@@ -316,7 +316,7 @@ interface RaceRows {
 
 /** What a race shows: each session's run, the order its sessions committed in, the problems the run met on
  * the way, and the rows it left. */
-export interface RaceRun extends RaceRows {
+interface RaceRun extends RaceRows {
 	readonly runs: ReadonlyArray<Run>
 	readonly commits: ReadonlyArray<number>
 	readonly problems: ReadonlyArray<string>
@@ -622,7 +622,7 @@ export const featuresOf = (race: StampRace, run: RaceRun): ReadonlyArray<StampFe
  * instant at kid 1, which it did not stamp there; an UPDATE that moves the stored Mark off its instant, or to the instant
  * its own stamp returned.
  */
-export type DirectStatement =
+type DirectStatement =
 	| "below the head"
 	| "at the head another call stamped"
 	| "above the head, unstamped"
@@ -632,7 +632,7 @@ export type DirectStatement =
 	| "a move to its own stamp"
 
 /** Who states it: a session of the writer's role, which holds INSERT on Mark and no UPDATE, or the owner's. */
-export type DirectWriter = "role" | "owner"
+type DirectWriter = "role" | "owner"
 
 /** One direct write of the box: its writer and what it states. */
 export interface DirectCase {
@@ -661,7 +661,7 @@ const moves = (states: DirectStatement): boolean =>
 	states === "a move off its stamp" || states === "a move to its own stamp"
 
 /** How the installation answers a direct write: admitted, or refused with a SQLSTATE under a constraint. */
-export type DirectFate =
+type DirectFate =
 	| { readonly kind: "admitted" }
 	| { readonly kind: "refused"; readonly code: string; readonly constraint: string | undefined }
 

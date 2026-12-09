@@ -17,7 +17,7 @@ const terms = ["a sum", "a conditional"] as const
 /** How the rule is judged: whole over the units a transaction wrote (immutable relations), or by its probes. */
 const judgements = ["whole", "probes"] as const
 
-export interface Case {
+interface Case {
 	readonly term: (typeof terms)[number]
 	readonly judged: (typeof judgements)[number]
 }

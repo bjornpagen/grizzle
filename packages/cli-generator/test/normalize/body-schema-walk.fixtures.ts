@@ -12,7 +12,7 @@ import { documentAt, lineGen, openapiOf, resolvedAt } from "#test/support/normal
  * `required: ["p"]` sits, whether `q` is declared beside the `$ref`, and where an `allOf: [false]` member sits (3.1 and
  * 3.2 only, `false` being no 3.0 schema).
  */
-export type WalkSketch = Readonly<{
+type WalkSketch = Readonly<{
 	line: SpecLine
 	required: "none" | "target" | "sibling"
 	extra: boolean
@@ -81,7 +81,7 @@ const documentOf = (sketch: WalkSketch): Json => {
 type Placed = readonly [code: string, scope: string, pointer: string, related: string, wire: string]
 
 /** The form alternative normalized: its rules' targets and refused fields when it stays, and its findings. */
-export type WalkModel = Readonly<{
+type WalkModel = Readonly<{
 	alternative: Option.Option<
 		Readonly<{ targets: ReadonlyArray<string>; refusedFields: ReadonlyArray<string> }>
 	>

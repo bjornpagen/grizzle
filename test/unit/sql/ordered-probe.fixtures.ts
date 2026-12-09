@@ -13,7 +13,7 @@ const cuts: Arr.NonEmptyReadonlyArray<ProbeCut> = ["<", "<=", ">", ">="]
 const orders: Arr.NonEmptyReadonlyArray<ReadonlyArray<number>> = [[], [3], [1, 3, 5], [2, 4, 6, 8]]
 
 /** A case: a cut, the values at the prefix, and the bound, from below every value to above every one. */
-export interface ProbeCase {
+interface ProbeCase {
 	readonly cut: ProbeCut
 	readonly values: ReadonlyArray<number>
 	readonly bound: number

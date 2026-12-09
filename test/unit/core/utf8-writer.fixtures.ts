@@ -16,7 +16,7 @@ const platform = new TextEncoder()
  * A piece a writer writes: a string's JSON literal, a number's JSON text, a well-formed text as it is, or ASCII
  * punctuation.
  */
-export type Piece =
+type Piece =
 	| { readonly kind: "string"; readonly value: string }
 	| { readonly kind: "number"; readonly value: number }
 	| { readonly kind: "text"; readonly value: WellFormedText }
@@ -102,7 +102,7 @@ const piece: Gen<Piece> = oneOf<Piece>([
 ])
 
 /** A case: the pieces written in order, and the chunk a drained writer drains at, or none for a growing one. */
-export interface WriterCase {
+interface WriterCase {
 	readonly pieces: ReadonlyArray<Piece>
 	readonly chunk: number | "grow"
 }

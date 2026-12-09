@@ -50,7 +50,7 @@ interface RoleCase {
 }
 
 /** The roles of the login `app`: one or two. */
-export interface Case {
+interface Case {
 	readonly roles: Arr.NonEmptyReadonlyArray<RoleCase>
 }
 

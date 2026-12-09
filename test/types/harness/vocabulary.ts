@@ -19,10 +19,10 @@ import { upTo } from "#test/support/up-to.ts"
 const faults = ["a required stranger", "a stranger noted", "a stranger paired"] as const
 type Fault = (typeof faults)[number]
 
-export type VocabularyNote = Fault | "admitted" | "a required pair"
+type VocabularyNote = Fault | "admitted" | "a required pair"
 
 /** One case: its vocabulary, a stranger, each probe's names, and the fault it plants, if any. */
-export interface VocabularyCase {
+interface VocabularyCase {
 	readonly members: Arr.NonEmptyReadonlyArray<string>
 	readonly stranger: string
 	readonly required: ReadonlyArray<string | readonly [string, string]>

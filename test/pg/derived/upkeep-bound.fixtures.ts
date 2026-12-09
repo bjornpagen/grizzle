@@ -134,7 +134,7 @@ export const upkeepBoundTemplate = migratedTemplate({
  * A case: learner 1's sessions before the first measure, `few`, those added before the second, `more`, and the answers
  * of each, `answers`; the second measure's learner holds `more` sessions beside the first's, every one in the same unit.
  */
-export interface UpkeepCase {
+interface UpkeepCase {
 	readonly few: 1 | 4
 	readonly more: 16 | 64
 	readonly answers: 1 | 3
@@ -275,7 +275,7 @@ const Moment = relation("Moment", { child: int4, s: int4, at: int4 }, ["child", 
 const RangeBase = schema("RangeBound", [Shown, Moment], [unit("Learner", { child: int4 })])
 
 /** Whether a range's rule matches the item shown first, as ledger's presentedRanges does, or the moment. */
-export type RangeOrder = "shown first" | "moment first"
+type RangeOrder = "shown first" | "moment first"
 
 /**
  * Each item shown with its session's least moment after it, the instant it stopped interacting: ledger's
@@ -334,7 +334,7 @@ export const rangeMomentFirst = rangeBoundTemplate("moment first")
  * 10·shown; its moments before the first measure, four, at 15 to 45, each five after an item's; and those added before
  * the second, `added`, after every item's end, at 105 and later.
  */
-export interface RangeCase {
+interface RangeCase {
 	readonly order: RangeOrder
 	readonly shown: 1 | 4
 	readonly added: 16 | 64
@@ -469,7 +469,7 @@ const Unmoved = derived(
 )
 
 /** A fold whose upkeep reads one row at the unit: the latest moment, or a session with an unmoved item. */
-export type FoldShape = "latest" | "unmoved"
+type FoldShape = "latest" | "unmoved"
 
 /** RangeBase with `shape`'s relation above it, installed through its first migration, with no login. */
 const foldBoundTemplate = (shape: FoldShape) =>
@@ -504,7 +504,7 @@ export const unmovedBound = foldBoundTemplate("unmoved")
  * A case: the shape, and how many rows of session 1 its unit gains between the two measures, `added`: moments after
  * every other for the latest moment, items shown at instants no moment stands at for the unmoved session.
  */
-export interface FoldCase {
+interface FoldCase {
 	readonly shape: FoldShape
 	readonly added: 16 | 64
 }

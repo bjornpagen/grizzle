@@ -26,7 +26,7 @@ export const Out1 = relation("Out1", outFields, ["session", "k", "t"])
 export const build = (name: string) =>
 	schema(name, [Item, Done, Tag, TagB, Link, Pin, Out0, Out1], [])
 
-export type Schema = ReturnType<typeof build>
+type Schema = ReturnType<typeof build>
 
 /**
  * How the write reads the content: the labels, a union of two folds of every item's tags (each item's greatest tag in

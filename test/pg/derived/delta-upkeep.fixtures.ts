@@ -82,11 +82,11 @@ const nextHolder: Readonly<Record<Holder, Holder>> = {
  *   presentation or an end, and the unit form otherwise.
  */
 const joins = ["key", "next", "sitting", "later", "single", "unless"] as const
-export type Join = (typeof joins)[number]
+type Join = (typeof joins)[number]
 
 /** A drawn rule: its two occurrences' holders, the second another than the first where it is negated (`unless`), how
  * they join, and the literal of the fact's `strict`. */
-export interface RuleSketch {
+interface RuleSketch {
 	readonly first: Holder
 	readonly second: Holder
 	readonly join: Join
@@ -99,7 +99,7 @@ export interface RuleSketch {
  * at its sitting, its fact tagged by the rule's literal `tag`, so two rules of one tag derive one fact twice where their
  * rows agree.
  */
-export interface StandingSketch {
+interface StandingSketch {
 	readonly holder: Holder
 	readonly unless: ReadonlyArray<{ readonly holder: Holder; readonly at: "session" | "sitting" }>
 	readonly tag: number
@@ -110,7 +110,7 @@ export interface StandingSketch {
  * name a level below; or `imported`, Pairs the query Later imports, which admission stores by its canonical form
  * (analysis/derived/canonical.ts) and Later's upkeep reads by its name, as it reads a named one.
  */
-export type Above = "none" | "named" | "imported"
+type Above = "none" | "named" | "imported"
 
 const aboves = ["none", "named", "imported"] as const satisfies ReadonlyArray<Above>
 
@@ -120,7 +120,7 @@ const aboves = ["none", "named", "imported"] as const satisfies ReadonlyArray<Ab
  * whether the holders are open, which a writer updates and deletes; and the transactions, each committed before the
  * next.
  */
-export interface DeltaCase {
+interface DeltaCase {
 	readonly rules: Arr.NonEmptyReadonlyArray<RuleSketch>
 	readonly above: Above
 	readonly standing: Arr.NonEmptyReadonlyArray<StandingSketch>
@@ -134,7 +134,7 @@ export interface DeltaCase {
  * dataStepBracket: the judge's session tables stood up and each closed table's guard dropped, created again after),
  * which also deletes rows of closed holders, the one writer that can.
  */
-export type Transaction =
+type Transaction =
 	| { readonly kind: "writer"; readonly writes: ReadonlyArray<StepWrite> }
 	| { readonly kind: "data step"; readonly writes: ReadonlyArray<StepWrite> }
 
@@ -145,14 +145,14 @@ export type Transaction =
  * read; or an update of such a row's column outside its key (`moved`) to `to`, an open holder's alone. A writer of
  * closed holders inserts alone.
  */
-export type StepWrite =
+type StepWrite =
 	| { readonly kind: "insert" | "churn"; readonly row: Row }
 	| { readonly kind: "delete"; readonly pick: number }
 	| { readonly kind: "update"; readonly pick: number; readonly to: number }
 
 /** One row of a holder at a small coordinate, so drawn rows meet: one learner's two sittings, three sessions, four
  * instants. A delete removes the row of the holder's key the row holds. */
-export interface Row {
+interface Row {
 	readonly into: Holder
 	readonly child: number
 	readonly stage: number

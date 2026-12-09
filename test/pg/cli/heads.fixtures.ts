@@ -26,7 +26,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * each user; or `regrouped`, Event's key over (tag, user), an index swapped in over rows Event may hold, and Slot's
  * place grouped by (user, note), so its head's table and stamp function are made again.
  */
-export type HeadsVersion = "first" | "regrouped"
+type HeadsVersion = "first" | "regrouped"
 
 /** Every version, in the order a history takes them. */
 const headsVersions: Arr.NonEmptyReadonlyArray<HeadsVersion> = ["first", "regrouped"]
@@ -74,7 +74,7 @@ const headsSchema = (name: string, version: HeadsVersion) => {
 }
 
 /** What one version's run through the command line showed: each command's exit code and what it printed. */
-export interface VersionRun {
+interface VersionRun {
 	readonly version: HeadsVersion
 	readonly runs: ReadonlyArray<{
 		readonly command: string

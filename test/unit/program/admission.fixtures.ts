@@ -64,12 +64,10 @@ type Cell = keyof typeof cellFields
  * What a case's row holds at its site: a value written there, or no field at all, as a write's fact holds none of the
  * fields grizzle draws or the call computes (pantry's import rows of Node, which state no `start`).
  */
-export type SiteInput =
-	| { readonly kind: "stated"; readonly value: unknown }
-	| { readonly kind: "absent" }
+type SiteInput = { readonly kind: "stated"; readonly value: unknown } | { readonly kind: "absent" }
 
 /** One case: the site, what the row holds there, and what that is, as the case prints. */
-export interface BadInput {
+interface BadInput {
 	readonly site: Cell
 	readonly label: string
 	readonly input: SiteInput

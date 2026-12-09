@@ -6,7 +6,7 @@ import { Array as Arr } from "effect"
 export const isList = (value: unknown): value is ReadonlyArray<unknown> => Arr.isArray(value)
 
 /** A list as a call's arguments: the tuple of its elements, at most eight, so spreading it is a call of fixed arity. */
-export type Arguments<A> =
+type Arguments<A> =
 	| readonly []
 	| readonly [A]
 	| readonly [A, A]
@@ -48,7 +48,7 @@ export const argumentsOf = <A>(xs: ReadonlyArray<A>): Arguments<A> => {
 }
 
 /** A non-empty list as a call's arguments: the tuple of its elements, one to eight. */
-export type NonEmptyArguments<A> = Exclude<Arguments<A>, readonly []>
+type NonEmptyArguments<A> = Exclude<Arguments<A>, readonly []>
 
 /** A drawn non-empty list passed to a variadic API that needs one argument at least: argumentsOf, never empty. */
 export const nonEmptyArgumentsOf = <A>(xs: Arr.NonEmptyReadonlyArray<A>): NonEmptyArguments<A> => {

@@ -52,12 +52,12 @@ import type {
 } from "#test/support/worlds/model/types.ts"
 
 /** A relation built from a spec: its name, fields and key are known only at run time. */
-export type BuiltRelation = Relation<
+type BuiltRelation = Relation<
 	string,
 	Record<string, FieldBase>,
 	readonly [string, ...Array<string>]
 >
-export type BuiltClosed = Roster<string, readonly [string, ...Array<string>], "ordered">
+type BuiltClosed = Roster<string, readonly [string, ...Array<string>], "ordered">
 /** A role built from a spec: its entries and lists are known only at run time, and its type reads no context. */
 export type BuiltRole = ReturnType<
 	typeof role<
@@ -481,7 +481,7 @@ export const buildBase = (
 		return { base, relations, closed: rosters, contexts, laws }
 	})
 
-export interface BuiltBase {
+interface BuiltBase {
 	readonly base: AnySchema
 	readonly relations: Readonly<Record<string, BuiltRelation>>
 	readonly closed: Readonly<Record<string, BuiltClosed>>

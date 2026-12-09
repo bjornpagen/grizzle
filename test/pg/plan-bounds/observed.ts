@@ -79,7 +79,7 @@ import { makeTap } from "#test/support/wire-tap.ts"
 import { paramText } from "#test/support/wire.ts"
 
 /** One statement a call executed: its prepared name, its text and the parameters it bound. */
-export interface Sent {
+interface Sent {
 	readonly name: string
 	readonly text: string
 	readonly params: number

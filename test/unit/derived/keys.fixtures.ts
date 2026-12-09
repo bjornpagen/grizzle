@@ -1400,7 +1400,7 @@ export const callSources = [
 	"a srcset's candidates",
 	"a srcset's trail"
 ] as const
-export type CallSource = (typeof callSources)[number]
+type CallSource = (typeof callSources)[number]
 
 /** How the definition reads a call's place: delivered in its head, fixed to a literal, or read and dropped. */
 export const ordinalUses = [
@@ -1408,7 +1408,7 @@ export const ordinalUses = [
 	"the place fixed to a literal",
 	"the place dropped"
 ] as const
-export type OrdinalUse = (typeof ordinalUses)[number]
+type OrdinalUse = (typeof ordinalUses)[number]
 
 export interface CallKeyCase {
 	readonly call: CallSource

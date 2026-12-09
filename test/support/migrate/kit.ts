@@ -240,7 +240,7 @@ export const migrationFolders = (entries: ReadonlyArray<string>): Array<string> 
  * off the served file (packages/openapi/src/openapi.ts) and states the snapshot's fingerprint, as its `version`, and
  * what every program does with the relations it names, so such a change leaves both files stale.
  */
-export type LoginFilesState = "missing" | "stale"
+type LoginFilesState = "missing" | "stale"
 
 /**
  * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
@@ -260,7 +260,7 @@ const loginFileFinding = {
 }
 
 /** One of check's findings on a login's files: its kind, and the kind of file it names. */
-export interface LoginFileFinding {
+interface LoginFileFinding {
 	readonly kind: keyof typeof refusalText
 	readonly file: LoginFileKind
 }
@@ -301,7 +301,7 @@ export const parsedMigrationName = (name: string): MigrationName => {
 /** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, its workload (noWorkload for
  * none), the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
  * timestamp read as a folder's is (parsedTimestamp) and its name parsed as `--name` is (parsedMigrationName). */
-export interface DraftInput {
+interface DraftInput {
 	readonly installation: Installation
 	readonly timestamp: string
 	readonly previous: Previous

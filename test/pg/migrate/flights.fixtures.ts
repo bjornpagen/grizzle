@@ -42,7 +42,7 @@ export type FlightFeature =
 	| "nothing pending"
 
 /** Whether a schema's ledger exists when a step reads it: absent before its first folder is applied. */
-export type LedgerAt = "absent" | "installed"
+type LedgerAt = "absent" | "installed"
 
 /** The steps a read of the ledger takes: its catalog read, with the step it rides, and its rows' own step where the
  * ledger exists. */

@@ -403,7 +403,7 @@ const heldOf = (box: Box, dimension: Dimension, at: "start" | "target"): Readonl
 	)
 
 /** What a box drafts at one state: its schema and its logins. */
-export interface Subject {
+interface Subject {
 	readonly desc: FixtureSchema
 	readonly logins: ReadonlyArray<OwnedLogin>
 }

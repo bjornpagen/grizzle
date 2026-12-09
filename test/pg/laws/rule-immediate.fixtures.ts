@@ -35,7 +35,7 @@ const writes = ["lawful insert", "breaking insert", "breaking delete"] as const
 type Write = (typeof writes)[number]
 
 /** A case: the whole judge's unit shape, when the judge runs, and the one statement the transaction writes. */
-export interface Immediate {
+interface Immediate {
 	readonly shape: ShapeKey
 	readonly mode: Mode
 	readonly write: Write
@@ -47,7 +47,7 @@ export const immediateGen: Gen<Immediate> = (s) => ({
 	write: s.draw(element(writes))
 })
 
-export type ImmediateFeature =
+type ImmediateFeature =
 	| "a lawful write committed"
 	| "a breaking insert refused at COMMIT"
 	| "a breaking insert refused at its statement"

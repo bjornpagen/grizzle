@@ -80,7 +80,7 @@ const valueGen: Gen<number> = weighted<number>([
 ])
 
 /** One case: a multiple's values in the order written, and the values tallied, each named by identity or not. */
-export interface Drawn {
+interface Drawn {
 	readonly values: ReadonlyArray<number>
 	/** A value written with another's image, which the law refuses: the value, and the one whose image it states. */
 	readonly mismatched: readonly [number, number]

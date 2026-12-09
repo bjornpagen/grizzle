@@ -442,7 +442,7 @@ export const withLawOf = (install: InstallSpec, law: LawSpec): InstallSpec =>
 const onBase = (install: InstallSpec, base: BaseSpec): InstallSpec => ({ ...install, base })
 
 /** A migration as the migrate action states it. */
-export interface Migration {
+interface Migration {
 	readonly to: InstallSpec
 	readonly how: MigrationHow
 }

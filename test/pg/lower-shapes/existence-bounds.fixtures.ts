@@ -117,7 +117,7 @@ const rowOf = (row: ReadonlyArray<unknown>): string =>
  * so the head of the asked queue stands after them, and the pg_class state every table stands in
  * (test/support/advice.ts PgClassState).
  */
-export interface HeadCase {
+interface HeadCase {
 	readonly entries: number
 	readonly served: number
 	readonly state: PgClassState
@@ -206,7 +206,7 @@ export const runHead = (clone: RolledBack<Generated>, c: HeadCase, k: Case<HeadF
  * paired with itself and the first `lacking` keys paired with 0, which Crossed holds no fact at; and the pg_class state
  * every table stands in (test/support/advice.ts PgClassState).
  */
-export interface PairsCase {
+interface PairsCase {
 	readonly keys: number
 	readonly each: number
 	readonly lacking: number

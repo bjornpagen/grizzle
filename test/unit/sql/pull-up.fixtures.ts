@@ -70,7 +70,7 @@ const itemKinds = [
 	"keptOverBare"
 ] as const
 
-export type ItemKind = (typeof itemKinds)[number]
+type ItemKind = (typeof itemKinds)[number]
 
 /** A drawn reader: its FROM items, and whether it has a WHERE, an ORDER BY and an unqualified reference. */
 export interface ReaderShape {

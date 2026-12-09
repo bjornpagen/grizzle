@@ -1391,7 +1391,7 @@ const deltaSource = (
  * ChangeSet, which takes members as a JavaScript caller passes them and checks them; each described member is a query
  * of the typed builder. A bound ChangeSet closes every parameter, so its call passes none.
  */
-export interface Built {
+interface Built {
 	readonly changes: ChangeSetValue
 	readonly params: ParamMap
 }

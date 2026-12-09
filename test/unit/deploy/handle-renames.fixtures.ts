@@ -80,7 +80,7 @@ const schemaOf = (spelled: ReadonlyArray<string>) => {
 }
 
 /** A rename of the roster's handles: each handle's name after it, an injective map onto the handles and `fresh`. */
-export interface HandleRenaming {
+interface HandleRenaming {
 	readonly to: ReadonlyArray<string>
 }
 

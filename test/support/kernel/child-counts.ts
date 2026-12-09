@@ -44,7 +44,7 @@ export type ChildWork<I extends Json> = (
  * Where a counting child finds its work: the module, by its path from the repository's root, and the name it exports
  * the work under. The child imports that module and the counter alone, never the test runner.
  */
-export interface ChildWorkAt {
+interface ChildWorkAt {
 	readonly module: string
 	readonly name: string
 }

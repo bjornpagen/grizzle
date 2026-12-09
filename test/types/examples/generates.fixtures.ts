@@ -78,7 +78,7 @@ const readmeConfig = defineConfig({
 })
 
 /** A program the README documents: its exported name and the value. */
-export type DocumentedProgram = Readonly<{ name: string; program: unknown }>
+type DocumentedProgram = Readonly<{ name: string; program: unknown }>
 
 /** The cells of readmePrograms, minted as a dictionary in its door (test/types/examples/generates.dictionary.ts). */
 export const readmeProgramsItems: ReadonlyArray<DocumentedProgram> = Arr.flatMap(
@@ -115,7 +115,7 @@ export const servingLogins = (
 	)
 
 /** A file `grizzle generate` drafted: its path under the workspace and its lines. */
-export type DraftedFile = Readonly<{ file: string; lines: ReadonlyArray<string> }>
+type DraftedFile = Readonly<{ file: string; lines: ReadonlyArray<string> }>
 
 /** Every .sql file under `dir`, at any depth, with its lines. */
 const sqlFiles = (dir: string) =>

@@ -58,7 +58,7 @@ const subjects = [
 	"a subtree under 100 rows",
 	"a leaf"
 ] as const
-export type Subject = (typeof subjects)[number]
+type Subject = (typeof subjects)[number]
 
 export const subjectOf = (row: TreeRow, depth: number): Subject =>
 	depth === 1

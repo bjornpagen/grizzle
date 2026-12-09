@@ -93,16 +93,16 @@ const until = query(Ledger).rule((r) => {
 })
 
 /** How the learner the program reads at is typed: as the ledger keys it, or at another refinement. */
-export type Heading = "the ledger's refinement" | "another refinement"
+type Heading = "the ledger's refinement" | "another refinement"
 
 /**
  * How the program reads the folds: a read or a write's member binding the call's sittings' learner to the ledger's
  * column, as metis's submit records each item's duration; or an attachment's child stating the fold's learner equal to
  * its head's, as metis's review reads each question's latest attempt at its member's learner.
  */
-export type Program = "a read" | "a write" | "an attachment"
+type Program = "a read" | "a write" | "an attachment"
 
-export interface Box {
+interface Box {
 	readonly heading: Heading
 	readonly program: Program
 }

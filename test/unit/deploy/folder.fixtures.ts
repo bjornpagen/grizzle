@@ -381,11 +381,9 @@ type MetaKey =
 
 /** A drafted record short of its proof, which generate refuses: a statement whose presence decides something, a loss's
  * or a confirmed one, written as another drafted statement, which a review could not tell apart from it. */
-export type RecordMiss =
-	| "a loss written as another statement"
-	| "a confirmed statement written twice"
+type RecordMiss = "a loss written as another statement" | "a confirmed statement written twice"
 
-export type Fault =
+type Fault =
 	| { readonly kind: "none" }
 	| { readonly kind: "not an object"; readonly value: unknown }
 	| { readonly kind: "field"; readonly key: MetaKey; readonly value: unknown }

@@ -71,7 +71,7 @@ export const ruleOf: Readonly<Record<Candidate, CertificateRule>> = {
  * sub-read, at the row's key, the anti-join over the region binding the row's key where it reads it (NAME-CLASH-BOOL's
  * shape: the one correlated node read in the region and past it); matched in the region alone; or refused past it alone.
  */
-export type Sharing = "in the region and past it" | "in the region alone" | "past the region alone"
+type Sharing = "in the region and past it" | "in the region alone" | "past the region alone"
 
 /** Each candidate beside the sub-read read each way. */
 export const shapes: Gen<readonly [Candidate, Sharing]> = (source) =>

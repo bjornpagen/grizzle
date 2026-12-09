@@ -89,7 +89,7 @@ interface ContainmentSketch {
 
 /** A case: R's fields in their declared order, after its key `id`; its CHECKs and containments; and its rows, a value
  * in 0 … values − 1 of each caller field, by name. */
-export interface DropCase {
+interface DropCase {
 	readonly fields: NonEmptyReadonlyArray<FieldSketch>
 	readonly checks: ReadonlyArray<CheckSketch>
 	readonly containments: ReadonlyArray<ContainmentSketch>

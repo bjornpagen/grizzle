@@ -90,7 +90,7 @@ const functionsAt: { readonly [P in Place]: AnyFunction } = {
 const Note = relation("Note", { id: int4, text: Text }, ["id"])
 
 /** What grizzle makes of a case: whether it owns, and where it does, its statements and the read's served SQL. */
-export type Made =
+type Made =
 	| { readonly kind: "refused"; readonly why: string }
 	| {
 			readonly kind: "owned"

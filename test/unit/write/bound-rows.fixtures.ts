@@ -43,12 +43,12 @@ const appSittings = query(Upper).rule((r) => {
 })
 
 /** How many members read the guard, a case of the box. */
-export type Readers = 1 | 2 | 4
+type Readers = 1 | 2 | 4
 
 export const readersGen: Gen<Readers> = element([1, 2, 4] as const)
 
 /** How a case binds the guard: once for the whole ChangeSet, or in each member's own rule. */
-export type Binding = "changeSet" | "import"
+type Binding = "changeSet" | "import"
 
 export const bindingGen: Gen<Binding> = element(["changeSet", "import"] as const)
 

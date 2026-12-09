@@ -15,7 +15,7 @@ import { resolve } from "#resolve/index.ts"
 import { type Entry, entries, type Link, links } from "#test/names/alias-cycles.dictionary.ts"
 
 /** One case: the chain's links in order, whether its last link returns to its first schema, and how the body reaches it. */
-export type ChainCase = Readonly<{
+type ChainCase = Readonly<{
 	links: Arr.NonEmptyReadonlyArray<Link>
 	closed: boolean
 	entry: Entry

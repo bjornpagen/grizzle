@@ -83,7 +83,7 @@ type Judging = (typeof judgings)[number]
  * A race of two calls, each in a session of its own, from Parents 1 and 2 stored with no Child: the first at Parent 1,
  * both judged where `judged` says.
  */
-export interface AdoptionRace {
+interface AdoptionRace {
 	readonly calls: readonly [Call, Call]
 	readonly judged: Judging
 }

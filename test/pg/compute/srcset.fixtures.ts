@@ -153,7 +153,7 @@ export const factsOf = (c: SrcsetCase) => ({
 })
 
 /** A candidate row of a text, by its id and its place. */
-export interface CandidateRow {
+interface CandidateRow {
 	readonly id: number
 	readonly at: bigint
 	readonly lead: string

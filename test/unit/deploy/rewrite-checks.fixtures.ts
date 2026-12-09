@@ -43,7 +43,7 @@ import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/
  * (analysis/derived/storage.ts), and Totals and Kepts read O, in no unit.
  */
 const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept"] as const
-export type Law = (typeof laws)[number]
+type Law = (typeof laws)[number]
 
 /**
  * A stored derived relation of the schema: XsView over T1, each document's amount, unit-local in the unit Document,
@@ -51,7 +51,7 @@ export type Law = (typeof laws)[number]
  * reads.
  */
 export const views = ["XsView"] as const
-export type View = (typeof views)[number]
+type View = (typeof views)[number]
 
 /**
  * What the second version changes: nothing; a cap of the closed Cap, which T1's `g` reads by C.at (`cap`); T2's `h`
@@ -216,7 +216,7 @@ const viewOf =
 		)
 
 /** What one draft checks and creates: each rule it checks over the stored rows, and each stored table it creates. */
-export interface Drafted {
+interface Drafted {
 	readonly checked: ReadonlyArray<Law>
 	readonly created: ReadonlyArray<View>
 }

@@ -64,7 +64,7 @@ interface Model {
 }
 
 /** A command of a history, on roster `roster` of the box. */
-export type Command =
+type Command =
 	| { readonly kind: "grow"; readonly roster: 0 | 1 }
 	| { readonly kind: "remove"; readonly roster: 0 | 1; readonly handle: string }
 	| { readonly kind: "readd"; readonly roster: 0 | 1; readonly handle: string }

@@ -74,7 +74,7 @@ export type Entry = (path: string) => string
  * - `twin alone`: a twin's label stands on one line, which compares it with nothing;
  * - `twins differ`: the lines of one twin label raise different diagnostics.
  */
-export type Problem =
+type Problem =
 	| Readonly<{ kind: "code"; at: FileLine; claimed: string; raised: ReadonlyArray<string> }>
 	| Readonly<{ kind: "refusal missing"; at: FileLine; refusal: string }>
 	| Readonly<{ kind: "refusal unnamed"; at: FileLine; printed: string }>
@@ -114,7 +114,7 @@ type ErrorDiagnostic = FileLine & Readonly<{ code: string; text: string }>
  * What one owner's lines came to: every line tsgo printed for them, continuation lines included, the lines its
  * directives promise an error on, the lines its errors stand on, and what its lines contradict.
  */
-export type LinesJudged = Readonly<{
+type LinesJudged = Readonly<{
 	output: ReadonlyArray<string>
 	expected: ReadonlyArray<string>
 	actual: ReadonlyArray<string>

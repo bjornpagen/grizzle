@@ -6,7 +6,7 @@ import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import type { HeldConnection } from "#test/support/substrate/budget.ts"
 
 /** A backend of a role whose session its test still held open when the role was released. */
-export interface HeldBackend {
+interface HeldBackend {
 	readonly pid: number
 	/** pg_stat_activity.state: active, idle, idle in transaction, ... */
 	readonly state: string

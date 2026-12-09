@@ -27,7 +27,7 @@ export const step = int(2, 3)
  * each a name PostgreSQL 19 asks planning it (sql/plan.ts ReadPlan: a statement's top level, and each level planned
  * apart under an alias its transaction's advice scope minted, sql/naming.ts AdviceScope).
  */
-export interface Planned {
+interface Planned {
 	readonly nodes: number
 	readonly levels: ReadonlyArray<string>
 }

@@ -29,7 +29,7 @@ import { schemaOf } from "#test/support/unit/analysis/theory/support.ts"
  * - `x`: X's containments: into Q at (c, at), into P at (c, at), into both, or none.
  * - `p`: P's containment into X at (c, at), every row of P, which closes a cycle where X's reach P; or none.
  */
-export interface InstantsCase {
+interface InstantsCase {
 	readonly pKey: "c,at" | "at,c" | "c"
 	readonly qKey: "c,at,v" | "c,v"
 	readonly q: "whole" | "selected" | "unchilded" | "gapless" | "none"
@@ -141,7 +141,7 @@ export type ModelRole =
 
 /** What the model says of a case: the clock it refuses, outside its key or first in it, the first by relation name, or
  * each relation's `at` with its role. */
-export type ModelVerdict =
+type ModelVerdict =
 	| {
 			readonly kind: "refused"
 			readonly relation: Rel

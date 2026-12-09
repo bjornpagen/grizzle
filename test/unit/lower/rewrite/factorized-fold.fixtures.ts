@@ -105,7 +105,7 @@ export const foldedSources = (shape: Shape): ReadonlyArray<"Rest" | "Factor"> =>
 ]
 
 /** An aggregate call of SQL's builtin functions a statement writes: its name, whether it is count(*), its arguments. */
-export interface AggregateCall {
+interface AggregateCall {
 	readonly name: string
 	readonly star: boolean
 	readonly args: ReadonlyArray<Expr>

@@ -65,7 +65,7 @@ const latest = latestOf()
  * How a case's arguments read the fold: one object every read imports, or a factory's Description at each read, every
  * one of one identity, which the checker reads as one query (check/session.ts ResolvedImports).
  */
-export type Copies = "one object" | "a factory per read"
+type Copies = "one object" | "a factory per read"
 
 /** A rule of an argument: the sittings' latest attempts' values in `held`, the fold read as `copies` says. */
 const valuesAtLatest = (held: Values, copies: Copies) => (r: Rule<typeof Held>) => {
@@ -101,7 +101,7 @@ const sessions = query(Held).rule((r) => {
  * factory's copy of it; and whether the rule that calls machine reads the fold itself beside the call (`beside`), a read
  * outside the call's evaluation, as each of edullm's mark reads reads the latest attempts beside attempt_marks_of.
  */
-export interface Box {
+interface Box {
 	readonly reading: 1 | 2 | 3
 	readonly rules: 1 | 2
 	readonly copies: Copies

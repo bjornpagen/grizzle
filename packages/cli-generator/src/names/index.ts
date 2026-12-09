@@ -61,7 +61,6 @@ import { reservedCommandNames, reservedEnvSuffixes, reservedFlagNames } from "#n
 export type {
 	PlannedCertificate,
 	PlannedCommand,
-	PlannedCredential,
 	PlannedFlag,
 	PlannedGroup,
 	PlannedPositional
@@ -70,7 +69,7 @@ export type {
 /**
  * What the plan reads besides the `Api`.
  */
-export interface PlanOptions {
+interface PlanOptions {
 	readonly config: AuthorConfig
 	readonly configDocument: DocumentUri
 	readonly strict: boolean

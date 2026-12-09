@@ -9,7 +9,7 @@ import { login, schemaDir } from "#test/unit/cli/served.fixtures.ts"
  * How a program's compiler options resolve modules, JSON modules resolved in both: as Node does (the repository's own,
  * `nodenext`), or as a bundler does (`preserve`, `bundler`), as an application that a bundler builds states them.
  */
-export type ModuleReading = "Node's resolution" | "a bundler's resolution"
+type ModuleReading = "Node's resolution" | "a bundler's resolution"
 
 /** The cells of moduleReadings, minted as a dictionary in its door (served-types.dictionary.ts). */
 export const moduleReadingItems: readonly [ModuleReading, ...ReadonlyArray<ModuleReading>] = [

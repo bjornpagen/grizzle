@@ -95,7 +95,7 @@ export type WarmFeature =
 	| "a burst past the open sessions opened only the ones it lacked"
 
 /** A case: the program its requests call, and its scenario's bursts. */
-export interface Visits {
+interface Visits {
 	readonly program: Program
 	readonly scenario: Scenario
 }

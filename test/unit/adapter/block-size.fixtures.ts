@@ -13,7 +13,7 @@ const texts = ["1024", "2048", "4096", "8192", "16384", "32768", "8kB", "8192 ",
 export const blockSizeTextGen: Gen<(typeof texts)[number]> = element(texts)
 
 /** What a survey makes of a server whose block_size reads `text`: admitted at the size grizzle's page bounds rest on. */
-export type Specified = "admitted" | "refused"
+type Specified = "admitted" | "refused"
 
 /**
  * The specification: grizzle derives its page bounds from PostgreSQL's default block size, 8192 bytes (core/page.ts

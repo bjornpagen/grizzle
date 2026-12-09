@@ -23,7 +23,7 @@ import type { SpecLine } from "#model/spec-section.ts"
 import { specLines } from "#test/model/spec-section.dictionary.ts"
 
 /** A member read for a base URI: absent, or holding a text. */
-export type Member = Readonly<{ kind: "absent" }> | Readonly<{ kind: "text"; text: string }>
+type Member = Readonly<{ kind: "absent" }> | Readonly<{ kind: "text"; text: string }>
 
 /** Every line the generator reads: the specification's own list. */
 const lineGen: Gen<SpecLine> = word(specLines)
@@ -61,7 +61,7 @@ const retrievedResource = (retrieval: string): string =>
 	)
 
 /** One document base case: a line, the URI a document is retrieved from, and its root's `$self`. */
-export type DocumentCase = Readonly<{ line: SpecLine; retrieval: string; self: Member }>
+type DocumentCase = Readonly<{ line: SpecLine; retrieval: string; self: Member }>
 
 /**
  * The document box: every line; a retrieval URI with a fragment, one with dot segments, a URN no relative reference
@@ -134,7 +134,7 @@ export const documentFeatures = (c: DocumentCase): ReadonlyArray<DocumentFeature
 ]
 
 /** One schema base case: a line, the base enclosing a Schema Object, and the schema's `$id`. */
-export type SchemaCase = Readonly<{ line: SpecLine; enclosing: string; id: Member }>
+type SchemaCase = Readonly<{ line: SpecLine; enclosing: string; id: Member }>
 
 /**
  * The schema box: every line; an enclosing file URI and a URN no relative reference resolves against; and an absent

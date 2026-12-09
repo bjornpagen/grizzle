@@ -36,7 +36,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 }
 
 /** What a refusal of an unlawful write names: exactly one law, or any number of laws, each `relation`'s. */
-export type RefusedBy = "one law" | "its laws"
+type RefusedBy = "one law" | "its laws"
 
 /**
  * Holds a write's outcome to the model's verdict: accepted where the row is lawful, and otherwise refused naming only

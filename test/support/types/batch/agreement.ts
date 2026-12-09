@@ -37,7 +37,7 @@ import { typeBatches, typeWindow } from "#test/support/types/batch/size.ts"
  * a batched property states (situations, oracle, kept, kills, and any budget it cites), less what the agreement
  * supplies: its window and batches (size.ts), its needs, how a case prints and the batch's check.
  */
-export type AgreementSpec<C, F extends string> = Omit<
+type AgreementSpec<C, F extends string> = Omit<
 	BatchedSpec<C, F, typeof agreementNeeds, AgreementFailure>,
 	"window" | "batches" | "needs" | "show" | "checkAll"
 > &
@@ -158,9 +158,7 @@ export const agreement = <C, const F extends string>(
  * is a case, and the box its cells exhaust, in words. A box is the source's own roster of cells (every setting of a
  * config, every kind of a builder), never a population drawn from a generator, so every cell is checked on every run.
  */
-export type BoxSpec<C, F extends string> = AgreementSpec<C, F> &
-	Situations<F> &
-	Readonly<{ box: string }>
+type BoxSpec<C, F extends string> = AgreementSpec<C, F> & Situations<F> & Readonly<{ box: string }>
 
 /**
  * The agreement of every cell of a finite box with the engine: an exhaustion, its cells checked a batch at a time, as

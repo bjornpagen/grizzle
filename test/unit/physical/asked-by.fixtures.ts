@@ -46,7 +46,7 @@ const reads = {
 	})
 } as const
 
-export type ReadName = keyof typeof reads
+type ReadName = keyof typeof reads
 
 const readNames = ["alsoByText", "byId", "byText"] as const satisfies ReadonlyArray<ReadName>
 
@@ -54,7 +54,7 @@ const readNames = ["alsoByText", "byId", "byText"] as const satisfies ReadonlyAr
 export const textReads: ReadonlySet<ReadName> = new Set(["alsoByText", "byText"])
 
 /** A case: the reads its login serves, one at least. */
-export type Case = Arr.NonEmptyReadonlyArray<ReadName>
+type Case = Arr.NonEmptyReadonlyArray<ReadName>
 
 export const caseGen: FiniteSpace<Case> = finite((source) => {
 	const first = source.draw(element(readNames))

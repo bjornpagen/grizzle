@@ -107,7 +107,7 @@ const PackageAssessment = relation(
 
 /** The two kinds of home, and the catalog text a manifest names each by. */
 const homeKinds = ["course", "assessment"] as const
-export type HomeKind = (typeof homeKinds)[number]
+type HomeKind = (typeof homeKinds)[number]
 const catalogOf: Readonly<Record<HomeKind, string>> = { course: "course", assessment: "assessment" }
 
 /** The kind of node of each element a claim reads, and of a text node and a comment. */
@@ -277,7 +277,7 @@ const homeLevels = (name: string, homed: boolean) => {
 
 /** How a package stands in the rows a first version stores: absent, a package with no home, or one with its course. */
 const standings = ["absent", "homeless", "homed"] as const
-export type Standing = (typeof standings)[number]
+type Standing = (typeof standings)[number]
 
 /** The rows two packages' standings store under the first version, as the owner's INSERTs into the stored schema. */
 const storedRows = (
@@ -388,7 +388,7 @@ export const curriculumTemplate = generatedTemplate({
 
 /** The packages a case publishes, and the slugs it registers and names: two courses, one assessment. */
 const packageIds = ["p", "q"] as const
-export type PackageId = (typeof packageIds)[number]
+type PackageId = (typeof packageIds)[number]
 const slugsOf: Readonly<Record<HomeKind, Arr.NonEmptyReadonlyArray<string>>> = {
 	course: ["c1", "c2"],
 	assessment: ["a1"]
@@ -402,7 +402,7 @@ const entries = ["c1", "c2", "a1", "Not_A_Slug"] as const
  * how its catalog's text is written: one text node, split by a comment into two pieces whose characters join to the
  * catalog, or the catalog's whole text then a comment and more text; and its entry.
  */
-export interface RelationSketch {
+interface RelationSketch {
 	readonly owner: "manifest" | "resource"
 	readonly kind: "ispartof" | "padded" | "haspart"
 	readonly catalog: HomeKind | "elsewhere"
@@ -411,7 +411,7 @@ export interface RelationSketch {
 }
 
 /** One call of a case: a package published with its relations, a home removed from the registry, or a membership written. */
-export type Op =
+type Op =
 	| {
 			readonly kind: "publish"
 			readonly package: PackageId
@@ -426,7 +426,7 @@ export type Op =
 	  }
 
 /** A case: the homes registered before its calls, and its calls, each its own transaction, in order. */
-export interface CurriculumCase {
+interface CurriculumCase {
 	readonly registered: ReadonlyArray<readonly [HomeKind, string]>
 	readonly ops: ReadonlyArray<Op>
 }
@@ -789,7 +789,7 @@ const nodeRows = (
 }
 
 /** What a case reaches: each law shape production relies on, met by a call the real system answered as the host. */
-export type CurriculumFeature =
+type CurriculumFeature =
 	| "a publish's second stratum writes a membership"
 	| "a state breaking the key over the derived union refused"
 	| "a claim and the memberships disagreeing refused"
@@ -962,7 +962,7 @@ export const curriculumAims = {
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
 
 /** What the two packages' standings reach under the later migration. */
-export type MigrationFeature =
+type MigrationFeature =
 	| "a later containment the stored rows break refused"
 	| "a later containment the stored rows keep applied"
 	| "a package without a home refused at COMMIT after the migration"

@@ -100,7 +100,7 @@ type WriteRule = Exclude<
 >
 
 /** What the rule says of a case: it compiles, or is refused at a field by a rule. */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "compiled" }
 	| {
 			readonly kind: "refused"
@@ -110,7 +110,7 @@ export type Verdict =
 	  }
 
 /** One case: its name, its ChangeSet, built anew as a caller builds it, and the rule's verdict. */
-export interface InstantCase {
+interface InstantCase {
 	readonly name: string
 	readonly changeSet: () => unknown
 	readonly verdict: Verdict

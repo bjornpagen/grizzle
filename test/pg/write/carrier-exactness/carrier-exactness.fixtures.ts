@@ -197,7 +197,7 @@ export const catalogue: Arr.NonEmptyReadonlyArray<Carried> = nonEmpty(
 )
 
 /** A case: a carried type, by its label, and the values one carrier holds of it, none to many. */
-export interface ExactCase {
+interface ExactCase {
 	readonly label: string
 	readonly values: ReadonlyArray<unknown>
 }

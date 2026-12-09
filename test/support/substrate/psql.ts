@@ -42,7 +42,7 @@ const recordSeparator = "\x1e"
 const nullDisplay = "\x1a"
 const markerLead = "\x1d"
 
-export interface PsqlResult {
+interface PsqlResult {
 	/** Text values; a SQL NULL is `null`. */
 	readonly rows: ReadonlyArray<ReadonlyArray<string | null>>
 	readonly rowCount: number
@@ -76,7 +76,7 @@ export interface PsqlWriter {
 	readonly rollback: Effect.Effect<void, PsqlStatementError | PsqlProcessError>
 }
 
-export interface PsqlOptions {
+interface PsqlOptions {
 	/** The port of the cluster member the writer reaches. */
 	readonly port: number
 	readonly database: string

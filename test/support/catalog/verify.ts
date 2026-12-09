@@ -180,12 +180,12 @@ export interface ErasureExpectation {
 /**
  * One login of the installation: its worlds' roles, each also its world's schema.
  */
-export interface ExpectedLogin {
+interface ExpectedLogin {
 	readonly roles: ReadonlySet<string>
 }
 
 /** An object of the installation a problem names: a relation is a table of the schema. */
-export type CatalogObject =
+type CatalogObject =
 	| { readonly kind: "schema"; readonly name: string }
 	| { readonly kind: "relation"; readonly name: string }
 	| { readonly kind: "column"; readonly relation: string; readonly column: string }
@@ -195,7 +195,7 @@ export type CatalogObject =
 	| { readonly kind: "view"; readonly world: string; readonly name: string }
 
 /** Which side of a role's memberships a problem reads: the roles it is a member of, or its members. */
-export type MembershipSide = "memberOf" | "members"
+type MembershipSide = "memberOf" | "members"
 
 /**
  * One way an installed catalog departs from the erasure ledger's shape, by the rule it breaks and the catalog facts that

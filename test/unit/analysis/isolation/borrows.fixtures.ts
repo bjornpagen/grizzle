@@ -24,7 +24,7 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 
 /** The box's relations: L and M, each keyed (k, n), under the unit Learner at k where drawn so; F, a fact keyed (k). */
-export type Rel = "L" | "M" | "F"
+type Rel = "L" | "M" | "F"
 
 const RELS: Arr.NonEmptyReadonlyArray<Rel> = ["L", "M", "F"]
 
@@ -291,7 +291,7 @@ export const borrowKey = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation}|${b.mode}|${b.at}|${b.keys.length}`
 
 /** The rules restated over a case (the oracle): the faults by their keys, the borrows, and what it reached. */
-export interface Expected {
+interface Expected {
 	readonly faults: ReadonlySet<string>
 	readonly borrows: ReadonlyArray<string>
 	readonly features: ReadonlySet<BorrowFeature>

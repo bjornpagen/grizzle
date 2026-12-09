@@ -26,7 +26,7 @@ const operands = [
 ] as const
 
 /** The operand's text type, as its relation's field declares it. */
-export type Operand = (typeof operands)[number]
+type Operand = (typeof operands)[number]
 
 /** The text maps a site reads the image of. */
 const textMaps = ["collapse", "replaceWhitespace", "lowerAscii", "translate"] as const

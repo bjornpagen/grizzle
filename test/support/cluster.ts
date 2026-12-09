@@ -24,7 +24,7 @@ import { pgCluster } from "#test/support/env.ts"
  * the PEM text of a CA that signed nothing the server presents, for the checks that must refuse a server they cannot
  * verify.
  */
-export type MemberCa = Extract<MemberTls, { readonly kind: "tls" }>
+type MemberCa = Extract<MemberTls, { readonly kind: "tls" }>
 
 /**
  * A member as grizzle's tests reach it: over verify-full TLS at localhost, its CA stated (MemberCa), as grizzle's
@@ -116,7 +116,7 @@ export const memberAt = (
 export const lentVariable = "GRIZZLE_PG_LENT"
 
 /** A place on the cluster a parent lent this process (lentVariable): the member's port, its permits, its database. */
-export interface Lent {
+interface Lent {
 	readonly port: number
 	readonly width: number
 	readonly database: string

@@ -134,7 +134,7 @@ interface FamilyFill {
 }
 
 /** Something the schema declares that the oracle installer does not install. */
-export interface OracleOmission {
+interface OracleOmission {
 	readonly location: string
 	readonly what: string
 	readonly reason: string

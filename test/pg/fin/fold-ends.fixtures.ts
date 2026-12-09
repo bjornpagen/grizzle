@@ -655,7 +655,7 @@ const servedOf = (
 }
 
 /** What a case compiles through: its served Db over its own clone (db), and each write's member and facts (write). */
-export interface EndsCompiles {
+interface EndsCompiles {
 	readonly db: (
 		done: Installed,
 		role: AnyLoginRole

@@ -22,7 +22,7 @@ import { configGen, configOf, documentGen, documentOf, textOf } from "#test/supp
 import type { ConfigSketch, DocumentSketch, Line } from "#test/support/openapi-gen.ts"
 
 /** The constructs a case plants into a generated document, one a case. */
-export type Family =
+type Family =
 	| "a deepObject over an object or a scalar"
 	| "a deepObject over objects alone"
 	| "a discriminator with no composition"
@@ -40,7 +40,7 @@ export type Family =
 	| "a tag folding to a fixed api module"
 
 /** The variants of a family a case notes beside it, each one family's alone. */
-export type Variant =
+type Variant =
 	| "a required deepObject refused with its operation"
 	| "a deepObject the scalar switch admits"
 	| "a required XML part refused with its operation"
@@ -60,14 +60,14 @@ export type Variant =
 export type Feature = Family | Variant
 
 /** A diagnostic as the plant's row states it: its code, its scope and the pointer it names. */
-export type Fact = Readonly<{ code: string; scope: string; pointer: string }>
+type Fact = Readonly<{ code: string; scope: string; pointer: string }>
 
 /**
  * A text the planted operation's emitted modules (its group's cli and api modules, `planted`) hold or lack, compared
  * with every white space and every comma before a closing parenthesis taken out, since the printer breaks lines and
  * adds trailing commas where it fits.
  */
-export type Emitted = Readonly<{ kind: "holds" | "lacks"; text: string }>
+type Emitted = Readonly<{ kind: "holds" | "lacks"; text: string }>
 
 /**
  * One planted operation: its path and method, its Operation Object (tagged `planted`, so its command lands in the
@@ -75,7 +75,7 @@ export type Emitted = Readonly<{ kind: "holds" | "lacks"; text: string }>
  * belongs to, and what its row says generation does with it: the refusals and notices it names at the plant's pointers,
  * whether the operation keeps its command, and what the emitted modules hold.
  */
-export type Plant = Readonly<{
+type Plant = Readonly<{
 	path: string
 	method: "get" | "post"
 	operation: JsonObject
@@ -89,7 +89,7 @@ export type Plant = Readonly<{
 }>
 
 /** A generated document, an author config that fits it, and the operation planted into it. */
-export type ConstructCase = Readonly<{
+type ConstructCase = Readonly<{
 	document: DocumentSketch
 	config: ConfigSketch
 	plant: Plant

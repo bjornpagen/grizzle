@@ -116,7 +116,7 @@ export type Expected =
 			readonly initial: OracleState
 	  }
 
-export interface ExpectContext {
+interface ExpectContext {
 	readonly group: WGroup
 	readonly laws: WriteLawNames
 }
@@ -393,7 +393,7 @@ const brokenForeignKeys = (
 ): ReadonlyArray<LawId> => Arr.map(brokenContainments(ctx, containments, state), ([law]) => law)
 
 /** A stratum of a ChangeSet whose writes the keys order in a cycle: its place among the strata, and its order. */
-export interface CyclicStratum {
+interface CyclicStratum {
 	readonly stratum: number
 	readonly order: StratumOrder
 }

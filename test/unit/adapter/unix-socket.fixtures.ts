@@ -60,7 +60,7 @@ const sync = 0x53
  * What a connection's first message was, as the server read it: an SSLRequest; a CancelRequest, with the key it carries
  * and the bytes the connection carried in all; or a startup packet, with the parameters it names.
  */
-export type First =
+type First =
 	| { readonly kind: "sslRequest" }
 	| {
 			readonly kind: "cancel"
@@ -71,7 +71,7 @@ export type First =
 	| { readonly kind: "startup"; readonly parameters: ReadonlyMap<string, string> }
 
 /** One connection the server accepted: its first message, whether a password message followed it, and its end. */
-export interface Accepted {
+interface Accepted {
 	first: Option.Option<First>
 	passwordSent: boolean
 	closed: boolean

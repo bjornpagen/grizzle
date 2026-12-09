@@ -21,7 +21,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** How a case writes its member types. */
-export type Form = "interface" | "alias" | "intersection"
+type Form = "interface" | "alias" | "intersection"
 
 /** The fields a member type may state that its nesting does not take, by the member type that states it. */
 const nodeExcess = { parent: "bigint", doc: "IdValue", at: "bigint", note: "number" } as const
@@ -39,7 +39,7 @@ type Excess =
  * One case: its form, its node member types T1 … T`members`, the type the last one's children are (0 the root, i the
  * type Ti), and the field one of its types states beyond its nesting's.
  */
-export interface NestingCase {
+interface NestingCase {
 	readonly form: Form
 	readonly members: number
 	readonly back: number

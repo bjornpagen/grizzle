@@ -51,7 +51,7 @@ const folded = query(Stored).rule((r) => {
 })
 
 /** What a case negates: the join by the key, the fold by the key, or the fold by its count. */
-export type Shape = "the join by the key" | "the fold by the key" | "the fold by its count"
+type Shape = "the join by the key" | "the fold by the key" | "the fold by its count"
 
 /** The asked keys no fact of the shape's right side matches. */
 const negated = (shape: Shape) =>
@@ -91,7 +91,7 @@ export const existenceWitnessTemplate = fullWorldTemplate({
  * and how many keys are asked, every third at a key Marked holds, and the pg_class state every table stands in
  * (test/support/advice.ts PgClassState).
  */
-export interface Witness {
+interface Witness {
 	readonly shape: Shape
 	readonly keys: number
 	readonly each: number

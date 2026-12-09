@@ -47,7 +47,7 @@ const S = schema.extend(
 )
 
 /** A case: how many members each login's one writer has, every one an insert of T, in login order. */
-export type Shape = ReadonlyArray<number>
+type Shape = ReadonlyArray<number>
 
 /** One login of one member up to two logins of three members each. */
 export const shapes: FiniteSpace<Shape> = finite((source) =>

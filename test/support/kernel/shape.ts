@@ -42,7 +42,7 @@ const aggregateNames = [
 	"percentile_cont",
 	"mode"
 ] as const
-export type Aggregate = (typeof aggregateNames)[number]
+type Aggregate = (typeof aggregateNames)[number]
 
 /** What bounds a LIMIT or OFFSET. */
 type BoundRole = "param" | "literal" | "expression"
@@ -98,7 +98,7 @@ export type ShapeFeature =
 	| `offset ${BoundRole}`
 
 /** A statement's structural features, each with how often it occurs. */
-export interface Shape {
+interface Shape {
 	readonly statement: SqlStatement["kind"]
 	readonly counts: ReadonlyMap<ShapeFeature, number>
 }

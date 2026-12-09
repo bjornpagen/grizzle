@@ -70,7 +70,7 @@ const splitOf = (n: number) =>
 /** The levels a rows argument or a rule is written over. */
 export const levelNames = ["base", "upper", "aside"] as const
 
-export type LevelName = (typeof levelNames)[number]
+type LevelName = (typeof levelNames)[number]
 
 /** The levels of each level: itself and Base, below it. */
 const levelsOf: { readonly [L in LevelName]: ReadonlyArray<LevelName> } = {
@@ -82,16 +82,16 @@ const levelsOf: { readonly [L in LevelName]: ReadonlyArray<LevelName> } = {
 /** The two calls of rows. */
 const callKinds = ["rowsOf", "rowOf"] as const
 
-export type CallKind = (typeof callKinds)[number]
+type CallKind = (typeof callKinds)[number]
 
 /** A rows argument: the level its query(S) is over, and whether it is bound to one item. */
-export interface RowsArgument {
+interface RowsArgument {
 	readonly over: LevelName
 	readonly bound: boolean
 }
 
 /** A case: the call and its rows arguments, in order. */
-export interface CallCase {
+interface CallCase {
 	readonly kind: CallKind
 	readonly args: ReadonlyArray<RowsArgument>
 }
@@ -173,7 +173,7 @@ export const holds = (over: LevelName, top: LevelName): boolean => levelsOf[over
 /** A case's shape: one rows argument, several over one level, several over levels one of which holds every other, or none does. */
 const shapes = ["single", "oneLevel", "comparable", "incomparable"] as const
 
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 export const shapeOf = (args: ReadonlyArray<RowsArgument>): Shape => {
 	const named = new Set(Arr.map(args, (a) => a.over))

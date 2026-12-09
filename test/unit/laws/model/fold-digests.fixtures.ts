@@ -20,13 +20,13 @@ import {
  * How a fold's side names one of its running texts: the accumulated text itself, its SHA-256 digest (a generated field
  * `Crypto.sha256(row.v)` over it), or another generation over it, `Text.lowerAscii(row.v)`, which is no digest.
  */
-export type Naming = "text" | "digest" | "lowered"
+type Naming = "text" | "digest" | "lowered"
 
 /** The sequence a concat fold folds: an ordered family of lines under their document, or a tree's nodes. */
-export type Sequence = "ordered" | "tree"
+type Sequence = "ordered" | "tree"
 
 /** The type of a fold's texts: no byte bound, or a byte bound whose axis entry fits. */
-export type Bound = "unbounded" | "bounded"
+type Bound = "unbounded" | "bounded"
 
 /** A concat fold whose sides name each of its before, after and end in one of three ways, over texts of one bound. */
 export interface Shape {
@@ -173,7 +173,7 @@ export const schemaOf = (s: Shape): SchemaDesc => {
 }
 
 /** What the schema of a shape is: admitted with its texts or their digests on its axes, or refused, and why. */
-export type Verdict =
+type Verdict =
 	| { readonly kind: "admitted"; readonly carried: "text" | "digest" }
 	| { readonly kind: "lowered"; readonly field: string }
 	| { readonly kind: "unalike" }

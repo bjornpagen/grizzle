@@ -84,7 +84,7 @@ const bagSituations = [
 ] as const satisfies ReadonlyArray<BagFeature>
 
 /** A case of the bag search: a recursive case's sketch, and the limits it is resolved under. */
-export interface BagCase {
+interface BagCase {
 	readonly sketch: GenValue<typeof recursiveCaseSketchGen>
 	readonly limits: RecursiveLimits
 }

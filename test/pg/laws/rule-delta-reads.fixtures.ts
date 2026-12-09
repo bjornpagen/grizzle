@@ -135,7 +135,7 @@ const rowsAtMost = 24
  * A case: the rows its one transaction writes of each kind, in `kinds`' order, each lawful (`b` at least 0); and the
  * kind of one row more whose `b` is -1, none for a write of lawful rows alone.
  */
-export interface Writes {
+interface Writes {
 	readonly rows: ReadonlyArray<number>
 	readonly breaking: Kind | undefined
 }

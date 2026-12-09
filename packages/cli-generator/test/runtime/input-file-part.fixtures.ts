@@ -21,13 +21,13 @@ import type { ErrorFormat } from "#runtime-src/runtime/output.ts"
 import { holding } from "#test/runtime/serialize.fixtures.ts"
 
 /** What a part's path names: a regular file, stdin, nothing, a directory, or a file no one may read. */
-export type Given = "regular" | "stdin" | "missing" | "directory" | "unreadable"
+type Given = "regular" | "stdin" | "missing" | "directory" | "unreadable"
 
 /** One file part flag as drawn: its flag, what its path names, and the bytes a regular file or stdin holds. */
-export type FilePart = Readonly<{ flag: string; given: Given; bytes: Uint8Array }>
+type FilePart = Readonly<{ flag: string; given: Given; bytes: Uint8Array }>
 
 /** A run reading file parts in order, as drawn: its parts, its error format, and the secret every path is named after. */
-export type FileCase = Readonly<{
+type FileCase = Readonly<{
 	parts: ReadonlyArray<FilePart>
 	format: ErrorFormat
 	secret: string
@@ -78,7 +78,7 @@ export const laidOut = (fs: FileSystem.FileSystem, path: string, part: FilePart)
 }
 
 /** What reading a run's parts gives: every part's bytes, or the first refusal's flag. */
-export type Reading =
+type Reading =
 	| Readonly<{ kind: "read"; bytes: ReadonlyArray<string> }>
 	| Readonly<{ kind: "refused"; flag: string }>
 

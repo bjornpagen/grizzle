@@ -26,7 +26,7 @@ import { doublyModel, int4 } from "#test/unit/analysis/logical/keys.fixtures.ts"
 import { payloads } from "#test/unit/analysis/logical/order.fixtures.ts"
 
 /** What a case of the property reaches: the decisions of the kinds the factor search, the classes and the fixed columns make. */
-export type OracleFeature =
+type OracleFeature =
 	| "a key of several factors"
 	| "a factor with another minimal key"
 	| "a class of several columns"
@@ -35,7 +35,7 @@ export type OracleFeature =
 	| "a node reading columns from outside it"
 
 /** What the property states beside its draw: the situations its cases must reach, its kept cases and its kills. */
-export interface OracleStated {
+interface OracleStated {
 	readonly situations: ReadonlyArray<OracleFeature>
 	readonly kept: ReadonlyArray<Kept>
 	readonly kills: ReadonlyArray<Kill>

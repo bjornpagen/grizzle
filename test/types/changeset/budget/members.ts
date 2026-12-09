@@ -31,7 +31,7 @@ type MemberShape = {
  * How a ChangeSet writes its members: by an op, a call each or one insertAll keyed by their relations, each member a
  * query over the schema or an array of facts; or by one deleteWhere keyed by their relations, each member a selection.
  */
-export type MemberForm =
+type MemberForm =
 	| { readonly op: "delete" | "put" | "insert" | "insertAll"; readonly kind: "query" | "array" }
 	| { readonly op: "insertAllComputed"; readonly kind: "array" }
 	| { readonly op: "deleteWhere"; readonly kind: "selection" }

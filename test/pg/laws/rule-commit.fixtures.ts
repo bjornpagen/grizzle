@@ -27,7 +27,7 @@ const docs = [1, 2] as const
  * a served write; on the whole judge a data step, its relations closed (rule-whole.fixtures.ts bracketOf), whose
  * removals each capture logs on its side of news, each counted, which the judge its bracket runs nets away.
  */
-export interface Commits {
+interface Commits {
 	readonly judge: Judge
 	readonly shape: ShapeKey
 	readonly dropped: (typeof docs)[number]
@@ -39,7 +39,7 @@ export const commitsGen: Gen<Commits> = (s) => ({
 	dropped: s.draw(element(docs))
 })
 
-export type CommitFeature =
+type CommitFeature =
 	| "a whole judge's log"
 	| "a probed judge's log"
 	| "a whole judge's data step, its removals netted away"

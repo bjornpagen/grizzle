@@ -78,7 +78,7 @@ const levelsOf = (c: LevelCase) => {
 }
 
 /** A level's checked schema read both ways: analyzed alone, and within its installation's checked schema. */
-export interface LevelReadings {
+interface LevelReadings {
 	readonly analyzed: CheckedSchema
 	readonly within: CheckedSchema
 }

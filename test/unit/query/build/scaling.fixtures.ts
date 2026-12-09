@@ -46,7 +46,7 @@ const stepKinds = ["rule", "named", "attach", "import"] as const
 export type StepKind = (typeof stepKinds)[number]
 
 /** A chain of steps of one kind, its length drawn from 2 to 400. */
-export interface Chain {
+interface Chain {
 	readonly kind: StepKind
 	readonly steps: number
 }
@@ -68,7 +68,7 @@ export const chainSpace: Aimed<Chain, StepKind> = aimed(chainOf(element(stepKind
 })
 
 /** Generated steps and how many rows a page of the chain takes. */
-export type Steps = readonly [ReadonlyArray<StepKind>, number]
+type Steps = readonly [ReadonlyArray<StepKind>, number]
 
 /** The steps `kinds` draws, and a take of 1 to 5. */
 const stepsOf =

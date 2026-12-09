@@ -42,7 +42,7 @@ const locales = [
 const configFiles = [configName, "db.config.ts"] as const
 
 /** A name a project's configuration file goes by. */
-export type ConfigFileName = (typeof configFiles)[number]
+type ConfigFileName = (typeof configFiles)[number]
 
 /** The segments a project nests under its workspace by: none, or a name, one with a space among them. */
 const segments = ["p", "nested-project", "with space"] as const
@@ -51,7 +51,7 @@ const segments = ["p", "nested-project", "with space"] as const
 export type Cwd = "the project" | "the workspace" | "the checkout"
 
 /** One run's process: its time zone, its locale, how deep its project lies and where it runs from. */
-export interface RunEnv {
+interface RunEnv {
 	readonly zone: (typeof zones)[number]
 	readonly locale: (typeof locales)[number]
 	readonly nesting: ReadonlyArray<(typeof segments)[number]>

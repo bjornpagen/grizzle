@@ -131,7 +131,7 @@ export const upkeepKeyedTemplate = migratedTemplate({
  * and the references each of the three documents holds, `refs`, the odd ones placed; and the packages of the same shape
  * beside it before the first measure, `few`, and before the second, `many`.
  */
-export interface KeyedCase {
+interface KeyedCase {
 	readonly items: 1 | 3
 	readonly refs: 1 | 4
 	readonly few: 16 | 64

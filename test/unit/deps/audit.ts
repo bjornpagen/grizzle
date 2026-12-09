@@ -23,13 +23,13 @@ export interface Finding {
 	readonly text: string
 }
 
-export interface RuntimeImport {
+interface RuntimeImport {
 	readonly specifier: string
 	readonly line: number
 	readonly kind: "static" | "reexport" | "dynamic" | "require"
 }
 
-export interface ModuleAudit {
+interface ModuleAudit {
 	readonly file: string
 	readonly regex: ReadonlyArray<Finding>
 	readonly dynamicCode: ReadonlyArray<Finding>

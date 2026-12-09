@@ -291,9 +291,9 @@ export interface UsageRequest {
  * Why the model does not record a request: the laws that would refuse it. "unpriced" is a kind no card of the model
  * prices at the window's start, which pricedByCard refuses (model.ts pricedAt, cardAt).
  */
-export type Refusal = "inactive key" | "no route" | "over cap" | "no cap" | "unpriced"
+type Refusal = "inactive key" | "no route" | "over cap" | "no cap" | "unpriced"
 
-export interface Settled {
+interface Settled {
 	readonly records: ReadonlyArray<P.UsageRecord>
 	readonly refused: ReadonlyArray<{
 		readonly request: UsageRequest

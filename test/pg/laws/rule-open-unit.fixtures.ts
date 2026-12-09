@@ -35,7 +35,7 @@ import { refusalOf } from "#test/support/substrate.ts"
  */
 const shapes = ["one unit", "two units"] as const
 
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 const Presence = relation("Presence", { child: int4, slot: int4, score: int4 }, ["child", "slot"])
 
@@ -204,7 +204,7 @@ type Op =
 	| { readonly kind: "delete presence"; readonly child: number; readonly slot: number }
 
 /** A case: its shape, a lawful state it writes first, and the writes after, the judge run after each. */
-export interface OpenCase {
+interface OpenCase {
 	readonly shape: Shape
 	readonly seats: ReadonlyArray<SeatRow>
 	readonly presences: ReadonlyArray<PresenceRow>

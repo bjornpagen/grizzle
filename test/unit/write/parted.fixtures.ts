@@ -52,7 +52,7 @@ type Param = keyof typeof sidecars
 
 /** A case of the box: how many facts each parameter holds, none to two, and whether a read-back of S1's added facts
  * rides the statement. */
-export interface Box {
+interface Box {
 	readonly facts: Readonly<Record<Param, 0 | 1 | 2>>
 	readonly rider: boolean
 }

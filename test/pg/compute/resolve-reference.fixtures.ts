@@ -25,7 +25,7 @@ import {
 } from "#test/support/unit/text/uri.fixtures.ts"
 
 /** One reference against one base. */
-export interface Pair {
+interface Pair {
 	readonly base: string
 	readonly reference: string
 }

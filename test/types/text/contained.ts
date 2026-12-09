@@ -49,7 +49,7 @@ type Contained =
 	| Readonly<{ kind: "refused"; pattern: Pattern }>
 
 /** A case: a family, two of its patterns, and the values both accept where both are admitted. */
-export interface ContainedCase {
+interface ContainedCase {
 	readonly family: FamilyName
 	readonly first: Contained
 	readonly second: Contained
@@ -151,7 +151,7 @@ const conjunctionMember = "a value both patterns accept, a member of their conju
 type FamilyName = FamilyEntry["name"]
 
 /** A situation a containment case reaches: a family's name, the empty string as a member, a conjunction's member. */
-export type ContainedSituation = FamilyName | typeof emptyMember | typeof conjunctionMember
+type ContainedSituation = FamilyName | typeof emptyMember | typeof conjunctionMember
 
 /**
  * The situations: every family, which a witness reaches when an admitted pattern of it takes a member, the empty
@@ -245,7 +245,7 @@ export const containedProgram = (
 ]
 
 /** A kept pattern and the members its host type once refused. */
-export type KeptPattern = Readonly<{ pattern: Source; members: ReadonlyArray<string> }>
+type KeptPattern = Readonly<{ pattern: Source; members: ReadonlyArray<string> }>
 
 /** The cells of keptPatterns, minted as a dictionary in its door (test/types/text/regex.dictionary.ts). */
 export const keptPatternsItems: Arr.NonEmptyReadonlyArray<KeptPattern> = [
@@ -285,7 +285,7 @@ export const keptProgram = (
 ]
 
 /** A family's handwritten pattern, by its family. */
-export type HandwrittenPattern = Readonly<{ family: Family; pattern: Source }>
+type HandwrittenPattern = Readonly<{ family: Family; pattern: Source }>
 
 /**
  * Every family's handwritten pattern the engine admits: the regex tests' own roster, each admitted one, since a refused

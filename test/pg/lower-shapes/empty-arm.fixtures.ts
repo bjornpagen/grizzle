@@ -223,7 +223,7 @@ export const viewTemplate: SubstrateTemplate<Generated> = generatedTemplate({
  * A case: `units` ids of Item at each of the kinds 0 to 3, id g's w `g % 7`; the id the reads read at; and the pg_class
  * state its table stands in as the load ends (test/support/advice.ts PgClassState).
  */
-export interface EmptyArmCase {
+interface EmptyArmCase {
 	readonly units: number
 	readonly at: number
 	readonly state: PgClassState

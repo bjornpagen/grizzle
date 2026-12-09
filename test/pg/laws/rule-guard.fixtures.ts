@@ -173,7 +173,7 @@ export const guardTemplate = migratedTemplate({
  * captures do not see, so only the probe of the written nodes can judge them: none; one of package 2 alone, over its
  * bound; one of package 1 within its bound; one of package 1 over it.
  */
-export type Learner =
+type Learner =
 	| "none"
 	| "another package's only"
 	| "within its bound"
@@ -495,7 +495,7 @@ const valueWork = (plan: PlanNode): number =>
 	)
 
 /** A guard's population: how many learners' values stand at each package, 1x or 10x. */
-export type Population = 1 | 10
+type Population = 1 | 10
 
 export const populationGen: Gen<Population> = (s) => s.draw(element<Population>([1, 10]))
 
@@ -590,7 +590,7 @@ export const runGuardWork = (
  * a session of the item committed before the race, which the publish's guard finds as it stands; `own`, the publish's
  * own session of the item written in its transaction after its part, which its guard reads as it stands at COMMIT.
  */
-export interface Race {
+interface Race {
 	readonly first: "publish" | "learner"
 	readonly standing: boolean
 	readonly own: boolean

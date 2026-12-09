@@ -382,7 +382,7 @@ const anyHostValue = lsw<unknown>({
 export type AdmissionFeature = `${CarrierSpec["carrier"]} ${"stored" | "refused"}`
 
 /** A carrier and the value offered to it, as the boundary is handed it. */
-export type Admission = readonly [Carrier, Drawn<unknown, never>]
+type Admission = readonly [Carrier, Drawn<unknown, never>]
 
 /** The carrier `c` offered a value of `offered`. */
 const offeredTo =
@@ -529,7 +529,7 @@ export const malformations: Arr.NonEmptyReadonlyArray<Malformed> = [
  * Two digests a key compares: the second a copy of the first's bytes in an array of its own, or the first with one
  * byte, at a drawn place, another value.
  */
-export interface DigestPair {
+interface DigestPair {
 	readonly first: Uint8Array<ArrayBuffer>
 	readonly second: Uint8Array<ArrayBuffer>
 }

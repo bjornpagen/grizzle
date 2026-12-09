@@ -62,7 +62,7 @@ interface VersionModel {
  * A history: its first version, the least weight its CHECK admits, the code of each row stored under the first (ids 1,
  * 2, …), each of a weight the CHECK admits, its second version, and the code a writer stores after the migration.
  */
-export interface RowCase {
+interface RowCase {
 	readonly first: VersionModel
 	readonly bound: number
 	readonly stored: ReadonlyArray<number>
@@ -214,7 +214,7 @@ export const declarationsOf = (c: RowCase): Declarations => ({
  */
 const callers = ["wt", "heavy", "bonus", "domain", "sets", "view"] as const
 
-export type Caller = (typeof callers)[number]
+type Caller = (typeof callers)[number]
 
 const contentOf = {
 	wt: "weights",

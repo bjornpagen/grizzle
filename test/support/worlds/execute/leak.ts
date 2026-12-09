@@ -2,7 +2,7 @@ import { Option, Predicate, Record as Rec, String as Str } from "effect"
 import type { Observation } from "#test/support/worlds/model/types.ts"
 
 /** Where a refusal's text was found: an error field (CONTEXT is `where`), a notice, or a witness value. */
-export type LeakField = "message" | "detail" | "hint" | "where" | "notice" | "witness"
+type LeakField = "message" | "detail" | "hint" | "where" | "notice" | "witness"
 
 export interface Found {
 	readonly field: LeakField

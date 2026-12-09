@@ -133,7 +133,7 @@ type Values = Readonly<{
 }>
 
 /** One run: the values given, or a planted fault. */
-export type Run = Values | Readonly<{ kind: "fault"; fault: Fault }>
+type Run = Values | Readonly<{ kind: "fault"; fault: Fault }>
 
 const FAULTS: Arr.NonEmptyReadonlyArray<Fault> = [
 	"the required parameter missing",

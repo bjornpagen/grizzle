@@ -82,7 +82,7 @@ export type KeysFeature =
  * A drawn heading: each class's size, a position key per column ordering the heading, and the columns a projection
  * keeps.
  */
-export interface Classed {
+interface Classed {
 	readonly sizes: ReadonlyArray<number>
 	readonly positions: ReadonlyArray<number>
 	/** Per column, whether the projection keeps it beyond the one column of each class it always keeps. */
@@ -125,14 +125,14 @@ export const int4 = plainType("int4")
  */
 
 /** A drawn arm: per column the input column its output copies, as an index wrapped below the column's own. */
-export interface UnionArm {
+interface UnionArm {
 	readonly copies: ReadonlyArray<number>
 	readonly equalities: ReadonlyArray<readonly [number, number]>
 	/** Whether the arm groups its filtered rows by every column before it projects them. */
 	readonly grouped: boolean
 }
 
-export interface UnionCase {
+interface UnionCase {
 	readonly width: number
 	readonly arms: ReadonlyArray<UnionArm>
 }
@@ -232,7 +232,7 @@ export const ghost = "ghost"
  * A relation parameter's facts kept unmerged: optionally a region binding every column of them, then each of `filters`,
  * a filter where true and a semi-join reading the rows as its left where false.
  */
-export interface Keeping {
+interface Keeping {
 	readonly region: boolean
 	readonly filters: ReadonlyArray<boolean>
 }
@@ -278,7 +278,7 @@ const readingIds = ["delivered", "dropped", "fixed"] as const
 export type ReadingId = (typeof readingIds)[number]
 
 /** A projection of a region over Reading: its id as `id` says, x always, and n or not. */
-export interface FactCase {
+interface FactCase {
 	readonly id: ReadingId
 	readonly n: boolean
 }
@@ -347,7 +347,7 @@ const doublyReaders = ["region", "projection"] as const
 export type DoublyReader = (typeof doublyReaders)[number]
 
 /** One cell of the box: the key read, and the node that reads it. */
-export interface DoublyCase {
+interface DoublyCase {
 	readonly key: DoublyKey
 	readonly reader: DoublyReader
 }

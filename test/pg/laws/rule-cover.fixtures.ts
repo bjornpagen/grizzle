@@ -477,7 +477,7 @@ const caps = [2, 10] as const
 const limits = [5, 10] as const
 
 /** One write of a transaction, as drawn. */
-export type Op =
+type Op =
 	| {
 			readonly kind: "put"
 			readonly relation: Opened | Closed
@@ -495,7 +495,7 @@ export type Op =
 	| { readonly kind: "undepend"; readonly k: Key; readonly x: Key }
 
 /** A case: its transactions, each its writes in order, each judged against every law's whole check. */
-export interface Schedule {
+interface Schedule {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
 
@@ -546,7 +546,7 @@ const scheduleGen: Gen<Schedule> = (s) => ({
 })
 
 /** The situations a search must reach. */
-export type CoverFeature =
+type CoverFeature =
 	| "committed"
 	| "refused by a rule"
 	| "refused by a containment"

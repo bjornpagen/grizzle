@@ -1,7 +1,7 @@
 import { Array as Arr, Console } from "effect"
 
 /** What a run printed through the Console service: each `log` and each `error` call as one line, in order. */
-export type Printed = Readonly<{ log: Array<string>; error: Array<string> }>
+type Printed = Readonly<{ log: Array<string>; error: Array<string> }>
 
 /** A fresh, empty record of printed lines. */
 export const printed = (): Printed => ({ log: [], error: [] })

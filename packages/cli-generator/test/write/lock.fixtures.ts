@@ -34,7 +34,7 @@ type Refusal = Readonly<{ _tag: string; lockPath: string }>
  * What a race comes to: what each claimant that held the lock saw of its file while it held it, each refused
  * claimant's refusal, and whether a lock file remains once every claimant has ended.
  */
-export type Race = Readonly<{
+type Race = Readonly<{
 	held: ReadonlyArray<boolean>
 	refused: ReadonlyArray<Refusal>
 	leftover: boolean
@@ -98,7 +98,7 @@ export const expectedRace = (lockPath: string, claimants: number): Race => ({
  * One holder: the temp siblings it registers, the files beside them it does not register, whether another claim is
  * made while it holds the lock, and how its scope ends.
  */
-export type HoldCase = Readonly<{
+type HoldCase = Readonly<{
 	temps: ReadonlyArray<string>
 	unregistered: ReadonlyArray<string>
 	claimedWhileHeld: boolean
@@ -133,7 +133,7 @@ export const holdFeaturesOf = (c: HoldCase): ReadonlyArray<HoldFeature> => [
 type HeldClaim = Readonly<{ refusal: string; lockStays: boolean }>
 
 /** What a holder leaves: how its scope ended, the claim made while it held, and the directory's files after. */
-export type Held = Readonly<{
+type Held = Readonly<{
 	ending: Ending
 	claim: Option.Option<HeldClaim>
 	left: ReadonlyArray<string>

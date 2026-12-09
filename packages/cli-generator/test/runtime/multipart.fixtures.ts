@@ -67,14 +67,14 @@ import {
 } from "#test/runtime/serialize.fixtures.ts"
 
 /** A file part's value as drawn: its file name and its bytes in the chunks they stream in. */
-export type FileValue = Readonly<{
+type FileValue = Readonly<{
 	kind: "file"
 	filename: string
 	chunks: ReadonlyArray<Uint8Array>
 }>
 
 /** One part value as drawn: text, a number, a boolean, a digit text, a JSON value, or a file. */
-export type LeafValue =
+type LeafValue =
 	| Readonly<{ kind: "text"; value: string }>
 	| Readonly<{ kind: "number"; value: number }>
 	| Readonly<{ kind: "boolean"; value: boolean }>
@@ -83,7 +83,7 @@ export type LeafValue =
 	| FileValue
 
 /** How one declared part is sent. */
-export type Rule =
+type Rule =
 	| Readonly<{
 			kind: "declared"
 			contentType: string
@@ -113,14 +113,10 @@ export type Rule =
 	  }>
 
 /** A form a generated handler hands its writer by mistake: a value under no part, a chosen part also a field, a sent part with no type. */
-export type Fault =
-	| "none"
-	| "undeclared field"
-	| "chosen part also a field"
-	| "chosen part with no type"
+type Fault = "none" | "undeclared field" | "chosen part also a field" | "chosen part with no type"
 
 /** A multipart/form-data body as drawn: its parts in wire order, whether it is required, and a fault now and then. */
-export type FormDataCase = Readonly<{
+type FormDataCase = Readonly<{
 	parts: ReadonlyArray<readonly [name: string, rule: Rule]>
 	required: boolean
 	fault: Fault
@@ -267,10 +263,10 @@ const formDataDrawn: Gen<FormDataCase> = (source) => {
 }
 
 /** One section of a multipart body as read: its head lines and its body, a nested multipart body read as sections. */
-export type Section = Readonly<{ head: ReadonlyArray<string>; body: SectionBody }>
+type Section = Readonly<{ head: ReadonlyArray<string>; body: SectionBody }>
 
 /** A section's body: bytes as latin-1 text, or the sections of a nested multipart body. */
-export type SectionBody =
+type SectionBody =
 	| Readonly<{ kind: "bytes"; bytes: string }>
 	| Readonly<{ kind: "nested"; sections: ReadonlyArray<Section> }>
 
@@ -874,7 +870,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 } satisfies { readonly [S in FormDataFeature]?: Space<FormDataCase> })
 
 /** A positional multipart/mixed body as drawn: its parts' bytes, position and item rules, bounds and presence. */
-export type MixedCase = Readonly<{
+type MixedCase = Readonly<{
 	bodies: ReadonlyArray<Readonly<{ chunks: ReadonlyArray<Uint8Array>; streamed: boolean }>>
 	prefix: ReadonlyArray<Multipart.PartEncoding>
 	item: Option.Option<Multipart.PartEncoding>
@@ -1017,10 +1013,10 @@ export const mixedSpace = steeredAt(mixedDrawn, {
 } satisfies { readonly [S in MixedFeature]?: Space<MixedCase> })
 
 /** What a part's schema asks of it: text, a three-letter code, a whole number, one of two words, a list of texts, a non-empty file, a JSON record, one positional file. */
-export type PartKind = "text" | "code" | "count" | "choice" | "tags" | "file" | "meta" | "pages"
+type PartKind = "text" | "code" | "count" | "choice" | "tags" | "file" | "meta" | "pages"
 
 /** One part of a body schema as drawn: its kind, name, whether the schema makes it optional, and the values given for it. */
-export type AssertLeaf = Readonly<{
+type AssertLeaf = Readonly<{
 	kind: PartKind
 	name: string
 	optional: boolean
@@ -1028,7 +1024,7 @@ export type AssertLeaf = Readonly<{
 }>
 
 /** A schema part: a leaf, or a part nested by name with members of its own (HT:B16). */
-export type AssertPart =
+type AssertPart =
 	| AssertLeaf
 	| Readonly<{
 			kind: "nested"
@@ -1038,7 +1034,7 @@ export type AssertPart =
 	  }>
 
 /** A keyed choice of `chooseParts` as drawn: its key, the part it moves, the type it carries, and its headers. */
-export type Choice = Readonly<{
+type Choice = Readonly<{
 	key: string
 	part: string
 	contentType: Option.Option<string>
@@ -1046,7 +1042,7 @@ export type Choice = Readonly<{
 }>
 
 /** A form asserted against its body schema before any request, and split for the api builder. */
-export type AssertCase = Readonly<{
+type AssertCase = Readonly<{
 	parts: ReadonlyArray<AssertPart>
 	required: boolean
 	choices: ReadonlyArray<Choice>

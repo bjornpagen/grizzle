@@ -2712,7 +2712,7 @@
 		{ "file": "packages/engine/src/core/canonical.ts", "exports": ["Refusal"] },
 		{
 			"file": "packages/engine/src/core/decoder.ts",
-			"exports": ["Column", "Delivered", "Delivery", "Layout", "Part", "Row", "columnAt"]
+			"exports": ["Column", "Delivered", "Delivery", "Layout", "Part", "Row"]
 		},
 		{
 			"file": "packages/engine/src/core/errors.ts",
@@ -2733,7 +2733,6 @@
 			"exports": ["CompareOp", "Spelled", "compareOps", "everyFact"]
 		},
 		{ "file": "packages/engine/src/ir/family.ts", "exports": ["Family"] },
-		{ "file": "packages/engine/src/live/key.ts", "exports": ["Key"] },
 		{ "file": "packages/engine/src/ir/law.ts", "exports": ["DomainCheck"] },
 		{ "file": "packages/engine/src/ir/products.ts", "exports": ["StatementRole"] },
 		{
@@ -2763,13 +2762,6 @@
 				"textOf"
 			]
 		},
-		{
-			"file": "packages/engine/src/lower/conservative/context.ts",
-			"exports": ["columnType", "refuse"]
-		},
-		{ "file": "packages/engine/src/lower/conservative/types.ts", "exports": ["KeyColumn"] },
-		{ "file": "packages/engine/src/lower/shapes/index.ts", "exports": ["asDelivered"] },
-		{ "file": "packages/engine/src/lower/shapes/take/index.ts", "exports": ["RelationInput"] },
 		{ "file": "packages/engine/src/ir/physical.ts", "exports": ["ColumnType"] },
 		{ "file": "packages/engine/src/program/input.ts", "exports": ["BuiltSchema"] },
 		{ "file": "packages/engine/src/program/workload/value.ts", "exports": ["workload"] },
@@ -2816,12 +2808,10 @@
 		{ "file": "packages/engine/src/types/evidence/evidence.ts", "exports": ["Evidence"] },
 		{
 			"file": "packages/engine/src/types/query/query.ts",
-			"exports": ["AttachedHeads", "Ordered", "Query"]
+			"exports": ["Ordered", "Query"]
 		},
 		{ "file": "packages/engine/src/types/schema/statements.ts", "exports": ["TermOf"] },
-		{ "file": "packages/engine/src/write/changeset/value.ts", "exports": ["MemberOp"] },
-		{ "file": "packages/engine/src/runtime/write/net.ts", "exports": ["netStrata", "outcomeKind"] },
-		{ "file": "packages/engine/src/write/family/order.ts", "exports": ["Plan"] },
+		{ "file": "packages/engine/src/runtime/write/net.ts", "exports": ["outcomeKind"] },
 		{ "file": "packages/engine/src/runtime/write/outcome.ts", "exports": ["keyWitness"] }
 	],
 	// use and relationUse: fallow credits no member called through a property of a union-typed value, and the checker

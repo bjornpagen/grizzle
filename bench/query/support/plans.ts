@@ -94,7 +94,7 @@ export const rowsReadFrom = (plan: PlanNode, table: string): number =>
  * One access of an installed index by a plan node: the index, its key columns in key order, and the access condition
  * the node has, an Index Cond or an Order By.
  */
-export interface IndexAccess {
+interface IndexAccess {
 	readonly index: string
 	readonly columns: ReadonlyArray<string>
 	readonly condition: "index cond" | "order by"

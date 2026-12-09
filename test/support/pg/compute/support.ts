@@ -230,7 +230,7 @@ const carrierText = (value: ModelValue): string =>
 		? Formatter.format(value)
 		: String(value)
 
-export interface Mismatch {
+interface Mismatch {
 	readonly label: string
 	readonly sql: string
 	readonly host: string
@@ -251,7 +251,7 @@ const describeHost = (host: CatalogResult): string => {
 	}
 }
 
-export interface Comparison {
+interface Comparison {
 	readonly mismatches: ReadonlyArray<Mismatch>
 	readonly values: number
 	/** The cases the host declined by design, whose answer PostgreSQL alone computed. */

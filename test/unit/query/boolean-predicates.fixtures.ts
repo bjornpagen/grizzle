@@ -8,15 +8,15 @@ import { Preference, Settings } from "#test/support/unit/query/fixtures.ts"
 
 /** Where a boolean stands as a predicate: alone in a where, in each connective, and as a conditional's condition. */
 export const positions = ["where", "r.and", "r.or", "Logic.and", "Logic.or", "Logic.cond"] as const
-export type Position = (typeof positions)[number]
+type Position = (typeof positions)[number]
 
 /** Whether the predicate states the boolean holds or fails. */
 export const polarities = ["holds", "fails"] as const
-export type Polarity = (typeof polarities)[number]
+type Polarity = (typeof polarities)[number]
 
 /** The boolean term: a field of the matched relation, or a parameter. */
 export const operands = ["a boolean field", "a boolean parameter"] as const
-export type Operand = (typeof operands)[number]
+type Operand = (typeof operands)[number]
 
 export type BooleanFeature = `${Position} ${Polarity}` | Operand
 
@@ -24,7 +24,7 @@ export type BooleanFeature = `${Position} ${Polarity}` | Operand
  * One spelling of a predicate over the boolean term: the term itself and Logic.not of it, or the equality the builders
  * refuse, written as its Description, `Logic.eq(b, true)` or `Logic.eq(b, false)`, as it was built before the refusal.
  */
-export type Spelling = "the term" | "its equality with a constant"
+type Spelling = "the term" | "its equality with a constant"
 
 const spelled = (b: BooleanTerm, polarity: Polarity, spelling: Spelling): PredicateLike => {
 	if (spelling === "the term") {

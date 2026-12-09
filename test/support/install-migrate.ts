@@ -478,7 +478,7 @@ export type Review =
 export const noPlaceholders: Review = { kind: "noPlaceholders" }
 
 /** A reviewed file of a drafted folder: its name and its text. */
-export interface ReviewedText {
+interface ReviewedText {
 	readonly name: string
 	readonly text: string
 }

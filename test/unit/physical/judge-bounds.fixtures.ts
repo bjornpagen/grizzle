@@ -228,7 +228,7 @@ const shapes = {
 	}
 } as const
 
-export type Shape = keyof typeof shapes
+type Shape = keyof typeof shapes
 
 export const shapeGen: Gen<Shape> = element([
 	"given and budget",

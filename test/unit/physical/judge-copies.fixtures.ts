@@ -23,7 +23,7 @@ import { tableOfSource } from "#test/support/sql.ts"
  * (`names`) of two rules, a budget beside the limit of its stage and beside the limit of its resumed sitting, a column
  * of another name and the same domain.
  */
-export type Budgets =
+type Budgets =
 	| { readonly kind: "facts"; readonly rules: 2 | 3; readonly arms: 2 | 3 }
 	| { readonly kind: "names"; readonly arms: 2 | 3 }
 

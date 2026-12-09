@@ -24,7 +24,7 @@ import { probedRule } from "#test/support/probed.ts"
 import { type HostFacts, referenceRows } from "#test/support/unit/analysis/theory/support.ts"
 import { boxSchemaOf, gates, type Gate, laws } from "#test/unit/laws/every-row.schema.ts"
 
-export interface Case {
+interface Case {
 	/** The value T's b is held at in D's second arm, T at a literal b, and in its third, T at b whose a no S holds. */
 	readonly literal: Gate
 	readonly negated: Gate

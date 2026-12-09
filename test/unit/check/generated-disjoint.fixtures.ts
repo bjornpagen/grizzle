@@ -41,7 +41,7 @@ const texts = [
 ] as const
 
 /** A text type a case draws. */
-export type DrawnText = (typeof texts)[number]
+type DrawnText = (typeof texts)[number]
 
 /** The map the generation expression applies to the stored field it reads: none, or ASCII's case fold. */
 const generationMaps = ["identity", "lowerAscii"] as const

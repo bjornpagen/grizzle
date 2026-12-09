@@ -25,7 +25,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * read bound by its own parameters, and reads them back, or builds a read of the base's relation over a level of the
  * base that declares no relation of its own for the role.
  */
-export type Call =
+type Call =
 	| "the read of no relation"
 	| "the commit of its rows"
 	| "the census of its rows"

@@ -35,21 +35,21 @@ import { plainPlan } from "#test/support/migrate/review.ts"
 
 /** The axis the copies ride: a counted family's owner axis, an ordered family's, or a tree's, each member's parent. */
 const shapes = ["counted", "ordered", "tree"] as const
-export type Shape = (typeof shapes)[number]
+type Shape = (typeof shapes)[number]
 
 /** The caller's fields of the copies' target row. */
 const targets = ["t0", "t1", "t2"] as const
 
 /** A copy the migration adds: the member's field `up<i>`, holding its target row's caller field `t<j>`, or on a tree
  * the parent's copy `up<k>` of a copy before it. */
-export interface Copy {
+interface Copy {
 	readonly target:
 		| { readonly kind: "field"; readonly name: string }
 		| { readonly kind: "copy"; readonly of: number }
 }
 
 /** A case: the axis and the one to three copies a migration adds along it to stored rows. */
-export interface DrawingsCase {
+interface DrawingsCase {
 	readonly shape: Shape
 	readonly copies: Arr.NonEmptyReadonlyArray<Copy>
 }

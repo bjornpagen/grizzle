@@ -194,13 +194,13 @@ export const admissionSpace = steeredAtList<AdmissionCase, AdmissionFeature>(
 )
 
 /** Where the database makes a value from values of other types (scalar/domain.ts admitMintKey). */
-export type MintPosition = "a cast" | "a drawn field" | "an accumulated field"
+type MintPosition = "a cast" | "a drawn field" | "an accumulated field"
 
 /** What a mint or a held position makes: a consumer's domain, or natural or bigint, which no consumer owns. */
-export type MintTarget = "a consumer's domain" | "natural" | "bigint"
+type MintTarget = "a consumer's domain" | "natural" | "bigint"
 
 /** A mint as a JavaScript caller makes one: its position, its target, and the keys it hands after its own arguments. */
-export type MintCase = Readonly<{
+type MintCase = Readonly<{
 	position: MintPosition
 	target: MintTarget
 	keys: ReadonlyArray<KeyCase>
@@ -239,7 +239,7 @@ const mintTargets: { readonly [T in MintTarget]: unknown } = {
 }
 
 /** What a mint's call answers, by the rule: it is made, or refused for the reason of its tag. */
-export type MintVerdict = "made" | "MalformedDescription" | "Refused"
+type MintVerdict = "made" | "MalformedDescription" | "Refused"
 
 /**
  * The rule restated: a mint into a consumer's domain is made under one key, a symbol no registry holds, refused by the
@@ -284,13 +284,13 @@ export const mintMade = (c: MintCase, keys: ReadonlyArray<unknown>): unknown => 
 }
 
 /** A declared function's result shape. */
-export type ResultShape = "a value" | "rows" | "one row" | "rows of rows" | "a variant"
+type ResultShape = "a value" | "rows" | "one row" | "rows of rows" | "a variant"
 
 /** What a clock's parameter or a declared function's result is of: a mint's targets, and a domain over a consumer's. */
-export type HeldTarget = MintTarget | "a domain over a consumer's"
+type HeldTarget = MintTarget | "a domain over a consumer's"
 
 /** What a clocked member or a declared function is handed after its binding or its definition. */
-export type HeldKeys =
+type HeldKeys =
 	| "none"
 	| "its keys"
 	| "one too few"
@@ -303,7 +303,7 @@ export type HeldKeys =
  * member is handed, judged where it is built (program/workload/value.ts clockedMember); or a declared function whose
  * result holds a target in a shape, handed mints (schema/function.ts admitMints).
  */
-export type HeldCase =
+type HeldCase =
 	| Readonly<{ kind: "clock"; target: HeldTarget }>
 	| Readonly<{ kind: "clock keys"; keys: HeldKeys }>
 	| Readonly<{ kind: "result"; shape: ResultShape; target: HeldTarget; mints: HeldKeys }>
@@ -459,7 +459,7 @@ const resultOf = (shape: ResultShape, target: unknown): unknown => {
 }
 
 /** The verdict of a declared function's mints, or a clocked member's keys, by the rule restated. */
-export type HeldVerdict = "made" | "MalformedDescription" | "Refused"
+type HeldVerdict = "made" | "MalformedDescription" | "Refused"
 
 /**
  * The rule of a function's mints restated: where its result holds a consumer's domain, a record of exactly those

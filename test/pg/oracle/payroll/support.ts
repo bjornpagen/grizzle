@@ -127,14 +127,14 @@ export const payrollPrograms = (declared: string): ReadonlyArray<PayrollProgram>
 	return programs
 }
 
-export interface PayrollCase {
+interface PayrollCase {
 	readonly facts: PayrollFacts
 	/** One parameter sketch per program, by position, reused cyclically. */
 	readonly params: ReadonlyArray<ParamSketch>
 }
 
 /** What one program delivered and how its optimized forms compared. */
-export interface ProgramOutcome {
+interface ProgramOutcome {
 	readonly name: PayrollProgramName
 	readonly params: Readonly<Record<string, string>>
 	readonly conservative: Run

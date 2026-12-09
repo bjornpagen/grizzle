@@ -133,7 +133,7 @@ export interface TestCompileOptions {
 }
 
 /** The names and codes a schema's artifacts are compiled under. */
-export type TestNaming = Pick<TestCompileOptions, "installation" | "codes">
+type TestNaming = Pick<TestCompileOptions, "installation" | "codes">
 
 /** The runtime's compilation of a fresh installation: the snapshot context, rows, the declared schema's own names. */
 export const testCompile: TestCompileOptions = {
@@ -557,7 +557,7 @@ export const lowerAligned = (
  * What a statement's relation placeholders are normalized under (paramTexts): the declared parameters of the template or
  * write program it belongs to, and the codes that template was compiled under.
  */
-export interface TemplateDeclarations {
+interface TemplateDeclarations {
 	readonly params: ReadonlyArray<ParamDecl>
 	readonly codes: Codebook
 }

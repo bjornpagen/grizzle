@@ -275,7 +275,7 @@ export const programForms = [
 	"arms differing in a literal head key",
 	"an attached take"
 ] as const
-export type ProgramForm = (typeof programForms)[number]
+type ProgramForm = (typeof programForms)[number]
 
 /**
  * The forms of a mixed root (program.ts MixedRoot), required by a suite that reads one.
@@ -509,7 +509,7 @@ export const programFeatures = (root: Root): ReadonlyArray<ProgramFeature> => [
  * its drawn parents met two spellings of one key with children in at most five cases of a hundred, and some runs in
  * none, as the delivery-directed one met an arm child's Some, so the planted case reaches both by construction.
  */
-export type DrawnPopulation = "swarm" | "planted" | "delivered" | "spelled" | "forms"
+type DrawnPopulation = "swarm" | "planted" | "delivered" | "spelled" | "forms"
 
 /**
  * Every population a case sketch names: the drawn ones, and the two acceptance cases of issue #3, which only the

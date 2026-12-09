@@ -21,7 +21,7 @@ export interface NonStandardUse {
 /**
  * An element that can carry the markers: a `style` serialization or a form Encoding rule.
  */
-export interface Markable {
+interface Markable {
 	readonly nonStandard?: "deepObjectBrackets" | undefined
 	readonly nonStandardScalars?: "deepObjectScalars" | undefined
 	readonly origin: Origin

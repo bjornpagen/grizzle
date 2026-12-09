@@ -33,7 +33,7 @@ import {
 import { identityHooks, probedKeyAt, transformStatement } from "#compiler/sql/transform.ts"
 
 /** How many columns a level's membership reads. */
-export type Arity = 2 | 3
+type Arity = 2 | 3
 
 /** The arity of the outer level's membership, the read of S beside the step's, and of the step's own, over T. */
 export interface AmongCase {

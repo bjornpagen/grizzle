@@ -55,7 +55,7 @@ import { switchToManualDescribed, workPrograms } from "#test/support/unit/worklo
  * relation; an insert with a delta read-back). Nothing is memoized: each phase pays for the ownership, the law model and
  * the schema reading it does itself.
  */
-export interface Fixture {
+interface Fixture {
 	readonly label: string
 	/** The schema, whose relations record (its base's included) holds the relation values the generic ChangeSets write. */
 	readonly schema: AnySchema
@@ -190,10 +190,10 @@ const ok = <A, E>(r: Result.Result<A, E>, what: string): A => {
 }
 
 /** Runs `phase`'s work and returns its result; the caller decides whether and how to time it. */
-export type Timer = <A>(phase: string, work: () => A) => A
+type Timer = <A>(phase: string, work: () => A) => A
 
 /** A fixture to compile, the timer to time its phases with, and whether to time each program on its own. */
-export interface PhasesInput {
+interface PhasesInput {
 	readonly fixture: Fixture
 	readonly timed: Timer
 	readonly each: boolean

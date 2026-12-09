@@ -25,7 +25,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
  */
 
 /** A row a direct writer writes: each field's value by its declared name, `id` its key. */
-export type DirectRow = Readonly<Record<string, number>>
+type DirectRow = Readonly<Record<string, number>>
 
 const columnOf = (table: OracleTable, field: string): string =>
 	defined(

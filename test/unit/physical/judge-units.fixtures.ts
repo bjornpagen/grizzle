@@ -21,7 +21,7 @@ import { tableOfSource } from "#test/support/sql.ts"
  * One case: the roots a whole rule's recursion is seeded from, a union of `arms` rules over Node, read again beside the
  * recursion by the containment's target, once, or twice, the second read joined to the root's node.
  */
-export interface Roots {
+interface Roots {
 	readonly arms: 2 | 3
 	readonly beside: "once" | "twice"
 }

@@ -71,7 +71,7 @@ const Placed = relation(
  * no unit, so no borrow covers a write of its rows and every import is computed where it is read, the check reading the
  * placements at the keys the spelled attributes bind and each arm's steps at them.
  */
-export type Content = "in its unit" | "in no unit"
+type Content = "in its unit" | "in no unit"
 
 const contents: readonly [Content, ...Array<Content>] = ["in its unit", "in no unit"]
 
@@ -232,7 +232,7 @@ export const placedKeysTemplates = {
 } as const satisfies Record<Content, ReturnType<typeof placedTemplate>>
 
 /** A case: where its content sits, and the rows one transaction writes, each table's of two packages' small places. */
-export interface PlacedCase {
+interface PlacedCase {
 	readonly content: Content
 	readonly docs: ReadonlyArray<{
 		readonly pkg: number

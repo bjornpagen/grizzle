@@ -49,7 +49,7 @@ interface Matching {
 }
 
 /** A case, and its pattern's matching where it parses to one some text can match. */
-export interface WalkedCase extends PatternCase {
+interface WalkedCase extends PatternCase {
 	readonly matching: Option.Option<Matching>
 }
 

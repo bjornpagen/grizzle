@@ -658,7 +658,7 @@ const consumers = [
 	"endNe",
 	"originFilter"
 ] as const
-export type Consumer = (typeof consumers)[number]
+type Consumer = (typeof consumers)[number]
 
 const hopKinds = ["int4", "int2", "int8"] as const
 type HopKind = (typeof hopKinds)[number]
@@ -1679,7 +1679,7 @@ const recursionMutations = [
 ] as const
 export type RecursionMutation = (typeof recursionMutations)[number]
 /** The case a sketch names ("unmutated"), or a mutant of it. */
-export type RecursionMove = "unmutated" | RecursionMutation
+type RecursionMove = "unmutated" | RecursionMutation
 
 /** The root of the query: the recursion under its consumer. */
 const buildConsumer = (

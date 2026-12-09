@@ -45,9 +45,7 @@ const stepSql = (e: string, step: ResultStep): string =>
  * comparison names the rows past its admitted count. PostgreSQL computes a WITH query's rows only as its reader
  * fetches them, so the bound bounds the statement's work as well as its answer.
  */
-export type RowBound =
-	| { readonly kind: "every" }
-	| { readonly kind: "atMost"; readonly rows: number }
+type RowBound = { readonly kind: "every" } | { readonly kind: "atMost"; readonly rows: number }
 
 /** The bound of a capture that reads every row of its answer. */
 export const everyRow: RowBound = Object.freeze({ kind: "every" })

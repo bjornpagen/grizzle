@@ -15,7 +15,7 @@ type Element = (typeof elements)[number]
 const keyGen: Gen<ReadonlyArray<Element>> = array(element(elements), { min: 0, max: 3 })
 
 /** One step of a program: set a key to a value, or delete a key. Each step builds its key afresh. */
-export type Step =
+type Step =
 	| { readonly kind: "set"; readonly key: ReadonlyArray<Element>; readonly value: number }
 	| { readonly kind: "delete"; readonly key: ReadonlyArray<Element> }
 

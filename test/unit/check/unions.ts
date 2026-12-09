@@ -56,7 +56,7 @@ import {
 
 /** The bare text literals a `k` column holds. */
 const texts = ["x", "y", "z"] as const
-export type Text = (typeof texts)[number]
+type Text = (typeof texts)[number]
 
 /**
  * An arm: one match of its relation binding `fields`, each delivered under its own name, and the literal columns it
@@ -72,13 +72,13 @@ export interface Arm {
 	readonly attached: boolean
 }
 
-export interface OrderColumn {
+interface OrderColumn {
 	readonly column: string
 	readonly dir: Direction
 }
 
 /** A binding of the importing match: a column to a fresh variable, or a literal column to a constant. */
-export type Binding =
+type Binding =
 	| { readonly column: string; readonly to: "var" }
 	| { readonly column: "tag"; readonly to: Handle }
 	| { readonly column: "k"; readonly to: Text }
@@ -200,10 +200,10 @@ export type UnionRule =
 	| "a column the selected arms lack"
 
 /** How the discriminant of arms of several headings was chosen: Kind's columns alone, or every literal column. */
-export type DiscriminantKind = "none" | "of Kind" | "of every literal column"
+type DiscriminantKind = "none" | "of Kind" | "of every literal column"
 
 /** What the model makes of a case: refused for a reason under a rule, or admitted. */
-export type UnionVerdict =
+type UnionVerdict =
 	| { readonly kind: "refused"; readonly reason: CompileReasonTag; readonly rule: UnionRule }
 	| {
 			readonly kind: "admitted"

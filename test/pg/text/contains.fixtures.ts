@@ -99,7 +99,7 @@ const needleOf =
 	}
 
 /** A haystack and a needle. */
-export interface Pair {
+interface Pair {
 	readonly haystack: string
 	readonly needle: string
 }

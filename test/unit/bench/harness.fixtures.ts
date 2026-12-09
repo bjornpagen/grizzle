@@ -338,7 +338,7 @@ const totalsOf: Readonly<Record<Averaged, (n: PlanNode) => Totals>> = {
 }
 
 /** A count a node made over its loops, `of` the figure PostgreSQL prints its average as. */
-export interface Counted {
+interface Counted {
 	readonly total: number
 	readonly loops: number
 	readonly of: Averaged

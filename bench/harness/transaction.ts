@@ -80,7 +80,7 @@ const transactionExplain: ExplainOptions = {
 	verbose: false
 }
 
-export type TransactionEnd = "plain" | "split" | "rollback"
+type TransactionEnd = "plain" | "split" | "rollback"
 
 export interface TransactionPlan {
 	readonly readOnly: boolean
@@ -91,11 +91,11 @@ export interface TransactionPlan {
 	readonly wal: boolean
 }
 
-export type DeferredEventMemory =
+type DeferredEventMemory =
 	| { readonly available: true; readonly totalBytes: number; readonly usedBytes: number }
 	| { readonly available: false; readonly reason: string }
 
-export interface StatementMeasure {
+interface StatementMeasure {
 	readonly label: string
 	readonly ms: number
 	/** Rows returned, or for an explained statement its root's total output (actual rows over all loops). */
@@ -334,7 +334,7 @@ export const measureTransaction = (
 			}))
 		: Effect.map(run(session, plan), (value) => ({ ...value, wal: unobserved }))
 
-export interface StatementSeries {
+interface StatementSeries {
 	readonly rows: Summary
 	readonly ms: Summary
 	/** The explained plans, when the statement ran under EXPLAIN. */

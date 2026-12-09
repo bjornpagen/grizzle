@@ -182,7 +182,7 @@ export const templateKey = (place: Place, body: Body): keyof typeof refinementsT
 export const worldOf = (place: Place, body: Body, declared: string) =>
 	fullWorld(refinementsSchema(place, body)(declared), programsOf(place, body, declared), [])
 
-export interface RefinementsCase {
+interface RefinementsCase {
 	readonly place: Place
 	readonly body: Body
 	readonly read: Read

@@ -129,7 +129,7 @@ const writes = [
 	"insertMutable",
 	"deleteMutable"
 ] as const satisfies ReadonlyArray<keyof typeof programs>
-export type Write = (typeof writes)[number]
+type Write = (typeof writes)[number]
 
 /** The zeros a float holds: -0 and +0, the values the fact identity branches on. */
 const zeros: Arr.NonEmptyReadonlyArray<number> = [-0, 0]

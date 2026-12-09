@@ -358,7 +358,7 @@ export const orCountedOf = (standing: Standing) => {
 }
 
 /** How a carrier's values are written, read and encoded: SQL text from the reference's value, and back. */
-export interface Carrier {
+interface Carrier {
 	/** The SQL literal of a value. */
 	readonly write: (v: bigint) => string
 	/** The SQL expression that reads a column as text the parse reads. */
@@ -584,7 +584,7 @@ export const FOLD_SPECS: Arr.NonEmptyReadonlyArray<FoldSpec> = [
 ]
 
 /** A fold seat: its spec, its installed seat, its index's role, its fold's and family's laws, and K's mask. */
-export interface FoldSeat {
+interface FoldSeat {
 	readonly spec: FoldSpec
 	readonly seat: Seat
 	readonly index: string
@@ -777,7 +777,7 @@ export interface Judging {
 export type FoldVerdict = "committed" | `refused ${FoldNative}` | "refused at most one of K"
 
 /** What PostgreSQL did with a transaction the model agreed with: its verdict, a refusal's moment, and its end. */
-export interface FoldJudged {
+interface FoldJudged {
 	readonly verdict: FoldVerdict
 	readonly moment: Option.Option<Moment>
 	readonly end: End

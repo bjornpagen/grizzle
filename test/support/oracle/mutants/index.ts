@@ -32,7 +32,7 @@ export const mutantLowering = (mutant: Mutant): Lowering => ({
  * (the conservative lowering refused the case, or the rewritten statement does not emit). Names do not change a
  * program's shape, so the declared-name conversion stands in for the installed names.
  */
-export type MutationSites =
+type MutationSites =
 	| { readonly kind: "sites"; readonly sites: number }
 	| { readonly kind: "refused"; readonly stage: "lower" | "mutate"; readonly message: string }
 

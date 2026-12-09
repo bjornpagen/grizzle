@@ -174,7 +174,7 @@ export const bindingTemplates: {
  * judge's statements are planned: none, as in tables filled in the transaction that publishes into them, or the
  * written rows analyzed.
  */
-export interface Binding {
+interface Binding {
 	readonly judged: Judged
 	readonly documents: 1 | 3
 	readonly nodes: (typeof sizes)[number]

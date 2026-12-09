@@ -81,7 +81,7 @@ export const digestsTemplate = fixtureTemplate(import.meta, Digests, digestsInst
 const texts = ["", "a", "ab", "b", "é", Str.repeat(1024)("x")] as const
 
 /** A pair of texts, a reference's package and path. */
-export interface Texts {
+interface Texts {
 	readonly pkg: string
 	readonly path: string
 }
@@ -96,13 +96,13 @@ const pairAt = (i: number): Texts => Option.getOrThrow(Arr.get(pairs, i))
 const textsGen: Gen<Texts> = (source) => pairAt(source.draw(int(0, pairs.length - 1)))
 
 /** A reference: its id, its texts and its note. */
-export interface RefRow extends Texts {
+interface RefRow extends Texts {
 	readonly id: number
 	readonly note: number
 }
 
 /** A use: its number and the texts it names a reference by. */
-export interface UseRow extends Texts {
+interface UseRow extends Texts {
 	readonly n: number
 }
 

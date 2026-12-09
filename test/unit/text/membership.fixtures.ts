@@ -352,7 +352,7 @@ export const keyedByIr = (key: string): boolean => Str.startsWith("ir:")(key)
  * whether written by hand or drawn as nested quantifiers (generators.ts nestedPattern) before a `b` no run of its texts
  * holds, and the code point its texts end in.
  */
-export interface WorkCase {
+interface WorkCase {
 	readonly source: string
 	readonly drawn: boolean
 	readonly last: string

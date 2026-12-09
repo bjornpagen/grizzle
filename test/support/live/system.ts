@@ -17,7 +17,7 @@ export type CallInput =
 	| { readonly params: object; readonly facts: object; readonly window: object }
 
 /** How a suite reaches the served members of one login: in process, or over HTTP. */
-export type Surface = "in process" | "over HTTP"
+type Surface = "in process" | "over HTTP"
 
 /** The calls of one surface. */
 export interface LiveCalls {

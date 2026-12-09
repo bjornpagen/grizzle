@@ -156,7 +156,7 @@ const admissionPositions = [
 	"attachedArmKeptApart",
 	"flaggedArm"
 ] as const
-export type AdmissionPosition = (typeof admissionPositions)[number]
+type AdmissionPosition = (typeof admissionPositions)[number]
 
 /**
  * Every kind of constant: a JavaScript value of each carrier, a roster's handle, a typed Type.literal and a
@@ -189,7 +189,7 @@ const constantKinds = [
 	"otherParam",
 	"rosterLiteral"
 ] as const
-export type ConstantKind = (typeof constantKinds)[number]
+type ConstantKind = (typeof constantKinds)[number]
 
 /** A column of Cell a constant meets. */
 type Column = keyof typeof Cell.fields
@@ -1146,11 +1146,11 @@ const matrixLines = (
 
 /** The shapes a combinator stands over: one rule, a union of one heading, a union of several, an attached rule. */
 const shapeBases = ["plain", "union", "heterogeneous", "attached"] as const
-export type ShapeBase = (typeof shapeBases)[number]
+type ShapeBase = (typeof shapeBases)[number]
 
 /** What stands between a shape and the combinator over it: nothing, or a kept stage. */
 const shapeWrappers = ["bare", "named", "take"] as const
-export type ShapeWrapper = (typeof shapeWrappers)[number]
+type ShapeWrapper = (typeof shapeWrappers)[number]
 
 /** Every combinator over a query: its stages, a page of it, and a further arm of its heading or of another. */
 const combinators = [
@@ -1163,7 +1163,7 @@ const combinators = [
 	"unionArm",
 	"unionArmApart"
 ] as const
-export type Combinator = (typeof combinators)[number]
+type Combinator = (typeof combinators)[number]
 
 /** A query of the axis: its source in the program, and its value through the builder's JavaScript view. */
 interface Shaped {
@@ -2077,7 +2077,7 @@ type ScopeKey =
  * One cell of the admission agreement's box: a position a constant stands in against a constant kind (the matrix), a
  * combinator over a shape under a wrapper, or a cell of the scope axis.
  */
-export type AdmissionCell =
+type AdmissionCell =
 	| Readonly<{ axis: "matrix"; position: AdmissionPosition; kind: ConstantKind }>
 	| Readonly<{ axis: "combinator"; combinator: Combinator; base: ShapeBase; wrapper: ShapeWrapper }>
 	| Readonly<{ axis: "scope"; cell: ScopeKey }>

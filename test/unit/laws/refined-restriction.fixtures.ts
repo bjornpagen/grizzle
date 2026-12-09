@@ -22,7 +22,7 @@ const equalities = [
 /** The rules of the timing limits' union: one, which navigation inlines, or two, which it reads apart. */
 const widths = [1, 2] as const
 
-export interface Case {
+interface Case {
 	readonly equality: (typeof equalities)[number]
 	readonly width: (typeof widths)[number]
 }

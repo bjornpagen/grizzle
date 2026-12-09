@@ -31,8 +31,6 @@ import { documentBase, schemaBase } from "#resolve/base-uri.ts"
 import { defsKey, keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 
-export type { CanonicalKey } from "#resolve/canonical.ts"
-
 /**
  * A document of the set other than the entry, under its retrieval URI. `line` is the line its base
  * URIs follow, the entry's when absent. A member without an `openapi` field is a fragment: its root
@@ -48,7 +46,7 @@ export interface ResolveMember {
  * The entry document with the `openapi` line it declares, and the other documents of the set
  * (design 3.3); with no members the set is the entry alone.
  */
-export interface ResolveInput {
+interface ResolveInput {
 	readonly document: DocumentUri
 	readonly line: SpecLine
 	readonly members?: readonly ResolveMember[]

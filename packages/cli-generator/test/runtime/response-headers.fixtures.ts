@@ -25,7 +25,7 @@ const NAMES: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** A drawn exchange: each response key's required headers in document order, the status, and the headers the answer carries. */
-export type Exchange = Readonly<{
+type Exchange = Readonly<{
 	required: Readonly<Record<string, ReadonlyArray<string>>>
 	status: number
 	present: ReadonlyArray<readonly [string, "as declared" | "upper case" | "lower case"]>

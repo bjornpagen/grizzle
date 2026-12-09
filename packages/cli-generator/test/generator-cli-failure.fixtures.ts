@@ -31,18 +31,18 @@ import { WriteRefused } from "#write/index.ts"
 import { RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
 
 /** A failure the generator prints as one line: every failure of a run but a refusal, which prints its diagnostics. */
-export type LineFailure = Parameters<typeof failureLine>[0]
+type LineFailure = Parameters<typeof failureLine>[0]
 
 /**
  * The line a failure prints, by the design: the lock's and a refused write's whole line, or a generation failure's
  * head (its tag and its reason, a token printed as it is) and the subject the field after it must read back as.
  */
-export type Expected =
+type Expected =
 	| Readonly<{ kind: "whole"; line: string }>
 	| Readonly<{ kind: "generation"; head: string; subject: Option.Option<string> }>
 
 /** One drawn failure, beside the line the design gives it and what the property notes of it. */
-export type FailureCase = Readonly<{
+type FailureCase = Readonly<{
 	failure: LineFailure
 	expected: Expected
 	shape: Shape

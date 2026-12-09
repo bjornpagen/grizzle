@@ -56,7 +56,7 @@ const Key = relation("Key", { child: LearnerId, s: natural, n: natural }, ["chil
  * members; or `learnerBesideGrader`, the learner `answer`, inserting Answer alone, and the role `grader` `key`, which
  * states `write` on Key, open in its unit.
  */
-export type Cast = "oneLearner" | "learnerBesideGrader"
+type Cast = "oneLearner" | "learnerBesideGrader"
 
 /** The role that calls `member` under `cast`. */
 const roleOf = (cast: Cast, member: UpkeepCall["member"]): string =>
@@ -204,7 +204,7 @@ interface Fact {
  * table every writer of which runs READ COMMITTED, that sends SET CONSTRAINTS ALL IMMEDIATE first, so its judge runs at
  * the end of its statement, inside its transaction); and how its session ends once its statements are through.
  */
-export interface UpkeepCall {
+interface UpkeepCall {
 	readonly member: "answer" | "key"
 	readonly child: Child
 	readonly n: Item
@@ -220,7 +220,7 @@ export interface UpkeepCall {
  * or `together`, the ends of every session whose statements are through sent at once, so served calls' COMMITs, and
  * the judges each runs, overlap.
  */
-export interface UpkeepRace {
+interface UpkeepRace {
 	readonly facts: ReadonlyArray<Fact>
 	readonly calls: Arr.NonEmptyReadonlyArray<UpkeepCall>
 	readonly starts: ReadonlyArray<number>
@@ -376,7 +376,7 @@ interface Waited {
 
 /** What a race shows: each session's outcomes, its statements' then its end's, the waits its sessions met, and the
  * rows the observer read last. */
-export interface RaceRun {
+interface RaceRun {
 	readonly outcomes: ReadonlyArray<ReadonlyArray<ScheduleOutcome>>
 	readonly commits: ReadonlyArray<number>
 	readonly waits: ReadonlyArray<Waited>

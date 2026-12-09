@@ -319,7 +319,7 @@ export const declarationsGen =
 	}
 
 /** A part of a body: its text, or a heading it names, by its place among the case's headings. */
-export type Part = string | { readonly heading: number }
+type Part = string | { readonly heading: number }
 
 /** The helper every body that calls one calls: a declared PL/pgSQL function of no argument returning 1. */
 export const helperName = "helper"

@@ -121,7 +121,7 @@ const deltas = [
  * one of metis's instants; within three days of an anchor; in a year of timestamptz's range, `into` milliseconds past
  * its first day; or at an instant an aim states.
  */
-export type InstantSpec =
+type InstantSpec =
 	| { readonly kind: "transition"; readonly pick: number; readonly delta: bigint }
 	| { readonly kind: "metis"; readonly ms: bigint }
 	| { readonly kind: "at"; readonly ms: bigint }
@@ -129,7 +129,7 @@ export type InstantSpec =
 	| { readonly kind: "year"; readonly year: number; readonly into: number }
 
 /** One probe: a zone of the case's roster and where its instant lies. */
-export interface Probe {
+interface Probe {
 	readonly zone: ZoneName
 	readonly at: InstantSpec
 }

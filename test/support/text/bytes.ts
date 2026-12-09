@@ -34,7 +34,7 @@ export interface Text {
 }
 
 /** A containment of a source's text in a target's key text. */
-export interface MeetCase {
+interface MeetCase {
 	readonly source: Text
 	readonly target: Text
 }

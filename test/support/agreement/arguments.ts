@@ -194,7 +194,7 @@ const admits = (query: () => unknown, argument: unknown): boolean => {
 }
 
 /** One cell of the box: a shape of a query's parameters, a form of argument, and the argument that form passes. */
-export interface ArgumentCell {
+interface ArgumentCell {
 	readonly shape: Shape
 	readonly form: Form
 	readonly argument: Value

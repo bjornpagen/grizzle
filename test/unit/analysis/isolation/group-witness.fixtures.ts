@@ -38,7 +38,7 @@ const sides = ["atMost", "atLeast"] as const
 type Side = (typeof sides)[number]
 
 /** A case: how the check reads T, the side of its bound it holds, and the bound. */
-export interface Drawn {
+interface Drawn {
 	readonly read: Read
 	readonly side: Side
 	readonly bound: number

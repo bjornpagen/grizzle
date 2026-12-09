@@ -511,7 +511,7 @@ const Item = relation("Item", { doc: int4, at: int4, kind: int4, parent: int4 },
 
 const unitLaws = ["key", "check", "contained", "union contained", "contained once"] as const
 
-export interface UnitCase {
+interface UnitCase {
 	readonly law: (typeof unitLaws)[number]
 }
 
@@ -705,7 +705,7 @@ const orderItems = ["every row", "a literal", "a condition"] as const
  * The ordering box: which of Item and Rare Marked's rule matches first, what the schema states of Rare into Item, and
  * how the rule reads Item.
  */
-export interface OrderCase {
+interface OrderCase {
 	readonly first: (typeof orderFirsts)[number]
 	readonly containment: (typeof orderContainments)[number]
 	readonly item: (typeof orderItems)[number]
@@ -898,7 +898,7 @@ const imageContainments = [
 const imageFirsts = ["Expr", "Element"] as const
 
 /** The image box: how the rule walks, what the schema states of Expr into Element, and the declared order. */
-export interface ImageCase {
+interface ImageCase {
 	readonly walk: (typeof imageWalks)[number]
 	readonly containment: (typeof imageContainments)[number]
 	readonly first: (typeof imageFirsts)[number]

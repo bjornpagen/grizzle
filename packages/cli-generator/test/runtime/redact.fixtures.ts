@@ -33,7 +33,7 @@ import {
 } from "#runtime-src/runtime/redact.ts"
 
 /** How the run recorded a value: a credential of a kind, or a secret file's text. */
-export type Kind = "bearer" | "basic" | "query apiKey" | "header apiKey" | "secret file"
+type Kind = "bearer" | "basic" | "query apiKey" | "header apiKey" | "secret file"
 
 /** Characters a recorded value holds: what URL, form and JSON encodings each treat their own way. */
 const VALUE_CHARS: Arr.NonEmptyReadonlyArray<string> = [
@@ -70,7 +70,7 @@ const valueOf = (kind: Kind): Gen<string> => {
 }
 
 /** A form a value is echoed in, as the design lists them for its kind (7.5, audit F2, M F1, the review of bd3128a). */
-export type Form =
+type Form =
 	| "as sent"
 	| "without its line end"
 	| "percent-encoded"
@@ -100,7 +100,7 @@ const FORMS: Readonly<Record<Kind, Arr.NonEmptyReadonlyArray<Form>>> = {
 }
 
 /** One recorded value echoed in one of its forms between plain text, maybe split by characters a print strips. */
-export type Echo = Readonly<{
+type Echo = Readonly<{
 	kind: Kind
 	value: string
 	form: Form

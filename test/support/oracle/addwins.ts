@@ -39,7 +39,7 @@ interface OracleKey {
  * A projected key, a key over the facts one field selects: it holds among the facts whose `where.field` equals
  * `where.value` and says nothing of the others.
  */
-export interface OracleProjectedKey extends OracleKey {
+interface OracleProjectedKey extends OracleKey {
 	readonly where: { readonly field: string; readonly value: unknown }
 }
 

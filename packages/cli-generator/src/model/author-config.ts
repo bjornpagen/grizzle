@@ -40,7 +40,7 @@ const binNamePattern = regex("^[a-z][a-z0-9-]*$", "u")
  * The command a generated package installs: a lowercase letter, then lowercase letters, digits and
  * hyphens.
  */
-export type BinName = string & Brand.Brand<"BinName">
+type BinName = string & Brand.Brand<"BinName">
 
 const isBinName = (value: unknown): value is BinName =>
 	Predicate.isString(value) && binNamePattern.test(value)
@@ -57,7 +57,7 @@ const flagNamePattern = regex(
 /**
  * A flag name as the kebab fold writes one: dot-separated kebab segments, each led by a letter.
  */
-export type FlagName = string & Brand.Brand<"FlagName">
+type FlagName = string & Brand.Brand<"FlagName">
 
 const isFlagName = (value: unknown): value is FlagName =>
 	Predicate.isString(value) && flagNamePattern.test(value)
@@ -93,7 +93,7 @@ const semverPattern = regex.as(
 /**
  * A version as semver 2.0.0 writes one (`semverPattern`).
  */
-export type PackageVersion = string & Brand.Brand<"PackageVersion">
+type PackageVersion = string & Brand.Brand<"PackageVersion">
 
 const isPackageVersion = (value: unknown): value is PackageVersion =>
 	Predicate.isString(value) && semverPattern.test(value)
@@ -102,7 +102,7 @@ const isPackageVersion = (value: unknown): value is PackageVersion =>
  * `commands.module`: a path relative to the package root that stays inside it, `./` then plain
  * segments, no `.`, `..` or empty segment, no absolute path, no backslash.
  */
-export type CommandsModule = string & Brand.Brand<"CommandsModule">
+type CommandsModule = string & Brand.Brand<"CommandsModule">
 
 const isCommandsModule = (value: unknown): value is CommandsModule => {
 	if (!Predicate.isString(value)) {
@@ -122,7 +122,7 @@ const isCommandsModule = (value: unknown): value is CommandsModule => {
  * The Security Scheme Object subset an author may add (D-OQ3 (b)); normalization refuses a type
  * or scheme the runtime cannot send exactly as it does a declared one.
  */
-export interface AddedScheme {
+interface AddedScheme {
 	readonly deprecated?: boolean
 	readonly flows?: JsonObject
 	readonly in?: string
@@ -134,7 +134,7 @@ export interface AddedScheme {
 /**
  * What `security.add` adds (D-OQ3 (b)): its schemes, by name, and the requirement naming them.
  */
-export interface AddedSecurity {
+interface AddedSecurity {
 	readonly requirement: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>
 	readonly schemes: Readonly<Record<string, AddedScheme>>
 }
@@ -142,7 +142,7 @@ export interface AddedSecurity {
 /**
  * The environment variable a declared scheme's credential is read from (D-AD11).
  */
-export interface CredentialVariable {
+interface CredentialVariable {
 	readonly env: string
 }
 
@@ -151,7 +151,7 @@ export interface CredentialVariable {
  * (b)), apart from `credentials`, every other key of the config's `security`, each a declared
  * scheme's name with its credential environment variable (D-AD11); so no scheme is named `add`.
  */
-export interface AuthorSecurity {
+interface AuthorSecurity {
 	readonly add?: AddedSecurity
 	readonly credentials: Readonly<Record<string, CredentialVariable>>
 }
@@ -160,7 +160,7 @@ export interface AuthorSecurity {
  * An alias group, like the naming extensions' group keys (design 4.4): a dotted string split at
  * `.`, or an array whose elements are kept whole; no segment is empty.
  */
-export type AliasGroup = string | Arr.NonEmptyReadonlyArray<string>
+type AliasGroup = string | Arr.NonEmptyReadonlyArray<string>
 
 /**
  * One alias command for an operation, named like the extension keys: by a group, with or without
@@ -173,14 +173,14 @@ export type ConfigAlias =
 /**
  * A renamed body field's flag.
  */
-export interface FieldOverride {
+interface FieldOverride {
 	readonly flag: FlagName
 }
 
 /**
  * A renamed parameter's flag.
  */
-export interface ParameterOverride {
+interface ParameterOverride {
 	readonly flag?: string
 }
 

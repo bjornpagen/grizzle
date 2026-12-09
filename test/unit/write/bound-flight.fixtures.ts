@@ -39,15 +39,15 @@ const artifacts = {
 
 /** How the call writes its own items, a member slot of its facts: inserted, deleted, put, or not at all; a closed
  * relation's are inserted alone. */
-export type ItemOp = "insert" | "delete" | "put" | "none"
+type ItemOp = "insert" | "delete" | "put" | "none"
 
 /** What the call's query inserts into Pick: each stored item with the caller parameter `p` as its code, or with its own
  * code, or nothing. */
-export type Picked = "with the parameter" | "with its own code" | "nothing"
+type Picked = "with the parameter" | "with its own code" | "nothing"
 
 /** A case: its schema, how the call writes its items, what it picks, whether it logs, and whether its picks are a
  * stratum after its items. */
-export interface FlightCase {
+interface FlightCase {
 	readonly schema: "open" | "boxed"
 	readonly items: ItemOp
 	readonly picked: Picked

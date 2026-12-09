@@ -49,7 +49,7 @@ export const leaves = (s: SqlStatement): ReadonlyArray<Expr> => {
 export const marker = lit.text("rewritten", types.text)
 
 /** Each name-bearing statement form of the names property: what it names, and the parameters a Bind of it supplies. */
-export interface NamedStatement {
+interface NamedStatement {
 	readonly form: NamedForm
 	readonly statement: SqlStatement
 	readonly binds: number

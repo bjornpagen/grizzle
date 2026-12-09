@@ -45,7 +45,7 @@ export interface CatalogType {
  * its identity sequence (`schema.name`), GENERATED ALWAYS or BY DEFAULT AS IDENTITY; or computed, GENERATED ALWAYS AS
  * an expression pg_get_expr prints, STORED or VIRTUAL.
  */
-export type CatalogGeneration =
+type CatalogGeneration =
 	| { readonly kind: "given"; readonly default: Option.Option<string> }
 	| { readonly kind: "identity"; readonly always: boolean; readonly sequence: string }
 	| { readonly kind: "computed"; readonly stored: boolean; readonly expression: string }
@@ -114,7 +114,7 @@ interface CatalogTable {
 }
 
 /** A row-security policy of a table of the schema. */
-export interface CatalogPolicy {
+interface CatalogPolicy {
 	readonly table: string
 	readonly name: string
 	/** pg_policy.polcmd: * for ALL, r, a, w, d. */
@@ -616,7 +616,7 @@ type SchemaHead =
  * What runs one catalog statement with its parameters and returns its rows positionally: an owner connection
  * (readCatalog), or the migration session after an apply (test/support/pg/migrate/support.ts checkedAdmission).
  */
-export type CatalogStatement<E> = (
+type CatalogStatement<E> = (
 	sql: string,
 	params: ReadonlyArray<ReadonlyArray<string>>
 ) => Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, E>

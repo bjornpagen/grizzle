@@ -58,7 +58,7 @@ const opFeatures = ["second split", "retire"] as const
 
 type OpFeature = (typeof opFeatures)[number]
 
-export interface RateSketch {
+interface RateSketch {
 	/** Per request: where its window starts, and its tokens, 1 to maxTokens. */
 	readonly requests: ReadonlyArray<{ readonly start: Start; readonly tokens: number }>
 	/** The rates the splits take. */

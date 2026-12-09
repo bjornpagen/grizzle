@@ -59,7 +59,7 @@ const catalog: Arr.NonEmptyReadonlyArray<{
  * above's, in their order (levelsOf): an index into `catalog`, or none, so each law the statement states derives its
  * entry.
  */
-export interface EntriesCase {
+interface EntriesCase {
 	readonly laws: LawsCase
 	readonly declared: ReadonlyArray<Option.Option<number>>
 	readonly catalogued: Catalogued
@@ -74,7 +74,7 @@ export interface EntriesCase {
  * CatalogLine's and CatalogDoc's accumulated fields, for the pattern laws of the written field and the accumulated
  * ones alike.
  */
-export interface Catalogued {
+interface Catalogued {
 	readonly key: Option.Option<number>
 	readonly generated: Option.Option<number>
 	readonly text: Option.Option<number>

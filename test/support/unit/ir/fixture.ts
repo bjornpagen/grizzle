@@ -153,7 +153,7 @@ export class Exprs {
 }
 
 /** The every-kind fixture's nodes by name. */
-export type EveryKindKey =
+type EveryKindKey =
 	| "Base"
 	| "Closed"
 	| "Context"
@@ -193,7 +193,7 @@ export type EveryKindKey =
 	| "Step"
 	| "Call"
 
-export interface EveryKind {
+interface EveryKind {
 	readonly dag: ValidDag
 	/** The fixture's nodes by name. */
 	readonly nodes: { readonly [K in EveryKindKey]: RelNode }

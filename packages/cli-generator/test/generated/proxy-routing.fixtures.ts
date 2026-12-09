@@ -30,7 +30,7 @@ import { latin1Bytes } from "#test/support/wire.ts"
 /** What the proxy-routing property (proxy-routing.test.ts) draws and its fixture: the origins, routes and runs. */
 
 /** The run's origins: A and B are loopback; N and M are names no resolver knows, which only the proxy reaches. */
-export type Logical = "A" | "B" | "N" | "M"
+type Logical = "A" | "B" | "N" | "M"
 
 /** The bound origins, which credentials reach. */
 const BOUND: ReadonlyArray<Logical> = ["A", "N"]

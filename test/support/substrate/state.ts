@@ -14,7 +14,7 @@ import type { SqlError } from "#test/support/pg.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** One stored row of an installed relation, by declared field name, every cell read strictly by its field's type. */
-export type StateValue = CarrierHost[Carrier]
+type StateValue = CarrierHost[Carrier]
 export type StateRow = { readonly [field: string]: StateValue }
 
 interface Column {

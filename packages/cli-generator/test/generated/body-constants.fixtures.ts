@@ -136,7 +136,7 @@ type Whole = Readonly<{
 }>
 
 /** One run: by field flags or by a whole body, each member given or not. */
-export type Run = Fields | Whole
+type Run = Fields | Whole
 
 const text: Gen<string> = string(characterOf(["a", "b", "z"]), { min: 0, max: 8 })
 
@@ -224,7 +224,7 @@ export const argsOf = (r: Run): ReadonlyArray<string> => {
 }
 
 /** What a run should do: send this body, or refuse before any connection. */
-export type Expected = Readonly<{ kind: "sent"; body: Json }> | Readonly<{ kind: "refused" }>
+type Expected = Readonly<{ kind: "sent"; body: Json }> | Readonly<{ kind: "refused" }>
 
 export const expectedOf = (r: Run): Expected => {
 	if (r.kind === "whole") {

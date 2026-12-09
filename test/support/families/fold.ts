@@ -80,13 +80,13 @@ export interface Step {
 }
 
 /** A member's accumulators: each plane before its step and after it. */
-export interface Accumulated {
+interface Accumulated {
 	readonly before: Planes
 	readonly after: Planes
 }
 
 /** A fold of one owner's members in slot order: each slot's accumulators, and the end. */
-export interface Folded {
+interface Folded {
 	readonly slots: ReadonlyArray<Accumulated>
 	readonly end: Planes
 }

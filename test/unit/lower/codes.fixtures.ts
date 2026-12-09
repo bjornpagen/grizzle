@@ -84,7 +84,7 @@ const modelBits = (state: RosterState, handles: ReadonlyArray<string>): string =
 	)
 
 /** A case of the codes property: a roster's history, and a set of its live handles. */
-export type CodesCase = readonly [RosterHistory, ReadonlyArray<string>]
+type CodesCase = readonly [RosterHistory, ReadonlyArray<string>]
 
 /** Each history `histories` draws, then a set of its live handles. */
 export const withSet = (histories: Gen<RosterHistory>): Gen<CodesCase> =>

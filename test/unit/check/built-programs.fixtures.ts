@@ -89,7 +89,7 @@ const builtSituations = [
 	"arms differing in a literal head key"
 ] as const
 
-export type BuiltSituation = (typeof builtSituations)[number]
+type BuiltSituation = (typeof builtSituations)[number]
 
 const a = intField("a")
 const b = intField("b")

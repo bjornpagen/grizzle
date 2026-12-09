@@ -127,7 +127,7 @@ export const build = (name: string) => {
 	return { schema: schema.extend([s], `${name}_1`, [OpenView, ValidView], []), OpenView, ValidView }
 }
 
-export type Built = ReturnType<typeof build>
+type Built = ReturnType<typeof build>
 type Schema = Built["schema"]
 
 /**

@@ -38,7 +38,7 @@ import { metavarOf } from "#test/support/help.ts"
 import { appendingTo } from "#test/support/stdio.ts"
 
 /** A flag of the drawn entry command, by its long name. */
-export type FlagName =
+type FlagName =
 	| "p"
 	| "limit"
 	| "ratio"
@@ -76,17 +76,17 @@ const domainOf = (flag: FlagName): Domain =>
 	)
 
 /** One flag the operator gave: its values, one per occurrence, each in its own token or after `=`. */
-export type Given = Readonly<{
+type Given = Readonly<{
 	flag: FlagName
 	values: ReadonlyArray<string>
 	form: "token" | "equals"
 }>
 
 /** A built-in the operator typed after everything else. */
-export type BuiltIn = "--help" | "--version" | "-h" | "-v"
+type BuiltIn = "--help" | "--version" | "-h" | "-v"
 
 /** One command line of the entry: the positional's kind, deprecation and text, the flags given, a built-in. */
-export type Line = Readonly<{
+type Line = Readonly<{
 	idKind: Input.NumericKind
 	idDeprecated: boolean
 	id: string
@@ -652,15 +652,10 @@ const printedRows = (drawn: Line, helpText: string): ReadonlyArray<readonly [str
 	])
 
 /** A whole-number setting the operator gives, by flag or by variable. */
-export type Source =
-	| "--timeout"
-	| "--retries"
-	| "--idle-timeout"
-	| "ACME_TIMEOUT"
-	| "ACME_IDLE_TIMEOUT"
+type Source = "--timeout" | "--retries" | "--idle-timeout" | "ACME_TIMEOUT" | "ACME_IDLE_TIMEOUT"
 
 /** One whole-number setting and the text given for it. */
-export type Setting = Readonly<{ source: Source; raw: string }>
+type Setting = Readonly<{ source: Source; raw: string }>
 
 /** What a setting case reaches. */
 export type SettingFeature =
@@ -745,7 +740,7 @@ const messages: Readonly<Record<Source, string>> = {
 }
 
 /** What a setting reads as: the whole number, or the one message naming its source and never the text. */
-export type SettingRead =
+type SettingRead =
 	| Readonly<{ kind: "taken"; value: number }>
 	| Readonly<{ kind: "refused"; message: string }>
 	| Readonly<{ kind: "unset" }>

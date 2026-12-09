@@ -136,13 +136,13 @@ export const regainedTemplate = migratedTemplate({
 })
 
 /** One write of a transaction, every one an insert: a sitting with its candidate session, a response, or an end. */
-export type Op =
+type Op =
 	| { readonly kind: "sitting"; readonly k: number }
 	| { readonly kind: "snap"; readonly k: number; readonly n: number }
 	| { readonly kind: "end"; readonly k: number; readonly why: number }
 
 /** A case: its transactions, each its writes in order, each judged against every law's whole check. */
-export interface Schedule {
+interface Schedule {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
 }
 
@@ -161,7 +161,7 @@ const scheduleGen: Gen<Schedule> = (s) => ({
 })
 
 /** The situations a search must reach. */
-export type RegainedFeature =
+type RegainedFeature =
 	| "committed"
 	| "refused by a rule"
 	| "an end added under a response that stood"

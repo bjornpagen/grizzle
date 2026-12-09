@@ -46,7 +46,7 @@ const scope = 1n
  * puts the scope's first fact as stored, its second with another payload and a fact at a key the scope does not hold,
  * and deletes the scope's every other fact.
  */
-export interface ReplaceCase {
+interface ReplaceCase {
 	readonly held: 2 | 8
 	readonly background: 256 | 1024
 }

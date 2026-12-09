@@ -333,7 +333,7 @@ export type OrderFeature =
  * field of that group alone whose name precedes id's, so the group's own completion would choose it; or by no field
  * every arm holds, the arms without the id.
  */
-export type Payloads = "keyed" | "keyed, a group's own key first" | "keyless"
+type Payloads = "keyed" | "keyed, a group's own key first" | "keyless"
 
 export const payloadForms: Arr.NonEmptyReadonlyArray<Payloads> = [
 	"keyed",

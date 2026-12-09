@@ -272,7 +272,7 @@ export type ReadProgram = (typeof readPrograms)[number]
 
 export type SharingProgram = (typeof sharingPrograms)[number]
 
-export type Program = ReadProgram | SharingProgram
+type Program = ReadProgram | SharingProgram
 
 /** What an item's mark makes of its element (see the header). */
 const marks = {
@@ -293,7 +293,7 @@ const readSlots: { readonly [P in Program]: ReadonlyArray<number> } = {
 	land: [0, 1, 2]
 }
 
-export interface ItemFact {
+interface ItemFact {
 	readonly session: number
 	readonly slot: number
 	readonly k: number
@@ -301,7 +301,7 @@ export interface ItemFact {
 	readonly mark: number
 }
 
-export interface FieldsCase<P extends Program> {
+interface FieldsCase<P extends Program> {
 	readonly program: P
 	/** The sessions `each` reads, each with its seed. */
 	readonly sessions: ReadonlyArray<{ readonly session: number; readonly seed: number }>
@@ -650,7 +650,7 @@ export const answeredTexts = (rows: ReadonlyArray<unknown>): ReadonlyArray<strin
 	)
 
 /** What a case reaches beside its program, by its draw and its outcome. */
-export type OutcomeFeature =
+type OutcomeFeature =
 	| "an empty field, the empty source"
 	| "a repeated row, read once"
 	| "a NULL row, refused"

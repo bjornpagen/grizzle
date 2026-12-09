@@ -22,7 +22,7 @@ type CombinatorShape = {
 }
 
 /** A combinator a query is written with beyond its first rule, each a case of the gate. */
-export type Combinator = "union" | "bind" | "order" | "name" | "attach" | "arm attach"
+type Combinator = "union" | "bind" | "order" | "name" | "attach" | "arm attach"
 
 /** The cells of combinatorKinds, minted as a dictionary in its door (test/types/query/budget/combinators.dictionary.ts). */
 export const combinatorsItems: readonly [Combinator, ...ReadonlyArray<Combinator>] = [

@@ -132,7 +132,7 @@ type LookupLabel =
 	| "a relation parameter's field"
 
 /** One lookup: its query, the parameter it binds, and how a drawn value is bound to it. */
-export interface Lookup {
+interface Lookup {
 	readonly label: LookupLabel
 	readonly query: unknown
 	readonly param: string

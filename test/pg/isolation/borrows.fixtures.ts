@@ -136,14 +136,14 @@ type KindName = keyof typeof box
 const kindNames: Arr.NonEmptyReadonlyArray<KindName> = ["pair", "amount", "level", "series"]
 
 /** One borrow of a call: a kind, its key by its place in the kind's keys, and whether exclusive. */
-export interface DrawnBorrow {
+interface DrawnBorrow {
 	readonly kind: KindName
 	readonly key: number
 	readonly exclusive: boolean
 }
 
 /** One call of a race: its borrows, one statement's, and how its session ends once it holds them. */
-export interface BorrowCall {
+interface BorrowCall {
 	readonly borrows: Arr.NonEmptyReadonlyArray<DrawnBorrow>
 	readonly ends: "commit" | "rollback"
 }
@@ -154,7 +154,7 @@ export interface BorrowCall {
  * call before it holds what it was granted and waits for what it was not; then the sessions ended in `ends`' order, each
  * as soon as its borrows are through, a session waiting on another taking its turn once that one ended.
  */
-export interface BorrowRace {
+interface BorrowRace {
 	readonly order: Arr.NonEmptyReadonlyArray<KindName>
 	readonly calls: Arr.NonEmptyReadonlyArray<BorrowCall>
 	readonly starts: ReadonlyArray<number>
