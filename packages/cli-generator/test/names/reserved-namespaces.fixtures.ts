@@ -17,6 +17,7 @@ import {
 import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Stream } from "effect"
 import type { Schema } from "effect"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { reservedCommandNames, reservedFlagNames } from "#names/reserved.ts"
 import { reservedCommands, reservedFlags } from "#test/names/reserved-namespaces.dictionary.ts"
@@ -212,6 +213,7 @@ export const outcomeOf = (c: NameCase, dir: string) =>
 		const result = yield* generate(
 			{
 				document: fixedDocumentUri("file:///reserved/openapi.json"),
+				documents: entryAlone,
 				outDir: path.join(dir, "out"),
 				source: {
 					_tag: "Stream",

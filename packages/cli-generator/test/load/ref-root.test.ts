@@ -85,14 +85,6 @@ export const refRoot = property.explore(trees, {
 			original: "\t)\n\tstate.cursor += 1\n}\n",
 			replacement: "\t)\n\t{}\n}\n",
 			why: "Opening an object or array leaves the JSON reader on its bracket, so every JSON member file fails to parse; the property fails (CATCH's evidence, mutant 5bda9a6d80)."
-		},
-		{
-			file: "packages/cli-generator/src/load/document-set.ts",
-			original:
-				"isDocumentUri(pair.uri)\n\t\t? pair.uri\n\t\t: (yield* path.toFileUrl(pair.path).pipe(Effect.orDie)).href",
-			replacement:
-				"isDocumentUri(pair.uri) ? (yield* path.toFileUrl(pair.path).pipe(Effect.orDie)).href : pair.uri",
-			why: "A refusal's document is the file URL for an absolute URI and the raw text otherwise, so a root's refusal, which names no URI, cannot be made; the property fails (CATCH's evidence, mutant 6b350018a4)."
 		}
 	]
 })
@@ -132,9 +124,9 @@ export const entryMembers = property.explore(entryCases, {
 	budget: { floor: 1, steered: 8 },
 	kills: [
 		{
-			file: "packages/cli-generator/src/generate.ts",
-			original: "document !== entry.document || Option.isNone(entryPath)",
-			replacement: "Option.isNone(entryPath)",
+			file: "packages/cli-generator/src/load/document-set.ts",
+			original: "uri === entry.document && Option.isSome(entry.real)",
+			replacement: "Option.isSome(entry.real)",
 			why: "A member spelling the entry's URI differently over the entry's own file is taken as the entry instead of refused; the property fails (CATCH's evidence, mutant 63b3374ef1)."
 		}
 	]

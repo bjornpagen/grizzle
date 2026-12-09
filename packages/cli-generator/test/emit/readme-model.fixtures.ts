@@ -33,6 +33,7 @@ export const readmeInputOf = (drawnCase: ReadmeCase) =>
 			document: configDocument
 		})
 		const resolution = yield* resolve({
+			members: [],
 			document,
 			line: drawnCase.document.line,
 			value: documentOf(drawnCase.document)

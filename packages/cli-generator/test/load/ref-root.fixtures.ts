@@ -29,7 +29,6 @@ import {
 	String as Str
 } from "effect"
 import { ChildProcess } from "effect/process"
-import { setMembers } from "#generate.ts"
 import { type DocumentPair, makeDocumentSet, resolveUnderRoot } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { finished } from "#test/support/process.ts"
@@ -346,7 +345,7 @@ const pairsOf = (place: Place, tree: Tree) =>
  * What the specification gives a tree: the pairs first, then every spec-named file under the root once, by its real
  * path's file URL, in the walk's order (names sorted at each level), links inside the root read as their targets and
  * entered once, a cycle ending where it closes, anything not spec-named that is no directory inside the root skipped;
- * an entry inside the root is that member, never a second one. A spec-named link out of the root is refused as
+ * an entry inside the root is the entry, never a member of its own set. A spec-named link out of the root is refused as
  * outside-root at its own path; a spec-named FIFO as unreadable-root at its path; a pair under a member's URI (spelled
  * alike or not) as a duplicate naming the member's real path; a member swapped for an outside link at its open as
  * unreadable, a parent swapped out at its member's open, or swapped back after it, as outside-root; a ../ path as
@@ -382,8 +381,13 @@ export const expectedOf = (place: Place, tree: Tree) =>
 			case "directory links closing a cycle":
 			case "a spec file deep below the root":
 				return set(rootUris)
-			case "pairs beside the root":
-				return set([...Arr.map(pairs, (pair) => pair.uri), ...rootUris])
+			case "pairs beside the root": {
+				const entryUri = yield* urlOf(path, path.join(place.realRoot, "a.json"))
+				return set([
+					...Arr.map(pairs, (pair) => pair.uri),
+					...Arr.filter(rootUris, (uri) => !hazard.entry || uri !== entryUri)
+				])
+			}
 			case "a spec-named link to an outside file":
 				return refused(
 					"REF-16/outside-root",
@@ -500,15 +504,19 @@ export const actualOf = (place: Place, tree: Tree) =>
 		const path = yield* Path.Path
 		const pairs = yield* pairsOf(place, tree)
 		const fileSystem = yield* swapping(place, tree)
-		const entryUri = yield* urlOf(path, path.join(place.realRoot, "a.json"))
+		const entryFile = path.join(place.realRoot, "a.json")
+		const entryUri = yield* urlOf(path, entryFile)
 		const entry =
 			tree.hazard.kind === "pairs beside the root" && tree.hazard.entry
-				? { entry: fixedDocumentUri(entryUri) }
-				: {}
+				? { document: fixedDocumentUri(entryUri), file: Option.some(entryFile) }
+				: {
+						document: fixedDocumentUri("https://entry.example.net/openapi.json"),
+						file: Option.none()
+					}
 		const exit = yield* Effect.exit(
 			tree.hazard.kind === "a ../ path"
 				? Effect.as(resolveUnderRoot(place.root, "../outside/secret.json"), [])
-				: Effect.map(makeDocumentSet(pairs, { ...entry, refRoot: place.root }), (made) =>
+				: Effect.map(makeDocumentSet(pairs, { entry, refRoot: Option.some(place.root) }), (made) =>
 						Arr.map(Arr.fromIterable(made.documents.keys()), String)
 					)
 		).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
@@ -571,9 +579,9 @@ export const entryCases: Steered<EntryCase, EntryFeature> = steeredAtList(drawnE
 ])
 
 /**
- * What setMembers gives a member against the entry, as the specification says: the entry's own file under its exact URI
- * is the entry and no member; any other file under that URI, or any spelling of it, is refused as a duplicate naming
- * the member's path; another URI is a member.
+ * What the set makes of a member against the entry, as the specification says: the entry's own file under its exact
+ * URI is the entry and no member; any other file under that URI, or any spelling of it, is refused as a duplicate
+ * naming the member's path; another URI is a member.
  */
 export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 	Effect.gen(function* () {
@@ -598,11 +606,12 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 			}
 		})()
 		const exit = yield* Effect.exit(
-			Effect.flatMap(makeDocumentSet([{ path: memberPath, uri }], {}), (set) =>
-				setMembers(
-					{ document: fixedDocumentUri(entryUri), source: { _tag: "File", path: entryPath } },
-					set
-				)
+			Effect.map(
+				makeDocumentSet([{ path: memberPath, uri }], {
+					entry: { document: fixedDocumentUri(entryUri), file: Option.some(entryPath) },
+					refRoot: Option.none()
+				}),
+				(set) => Arr.fromIterable(set.documents.keys())
 			)
 		)
 		const expected =
@@ -614,7 +623,7 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 		const actual = Exit.match(exit, {
 			onSuccess: (found) => ({
 				kind: "members",
-				documents: Arr.map(found, (member) => String(member.document))
+				documents: Arr.map(found, String)
 			}),
 			onFailure: (cause) =>
 				Option.match(Cause.findErrorOption(cause), {

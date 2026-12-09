@@ -2,10 +2,11 @@
  * `--document` pairs make a document set in order. Every pair whose retrieval URI is absolute and names a resource no
  * earlier member names (under any spelling: scheme and host case, a dot segment, a fragment), and that is not the entry
  * spelled another way, loads as a member under its URI as written, keeping its path, its format, its value and the
- * sha256 of the bytes it parsed, a pair through a symlink keeping the pair's own path; thirty or forty pairs all load,
- * with or without the entry among them. The first refusal ends the load, in pair order: a relative URI under the file
- * URL of the pair's path (a space, `%`, `#` and a wide character escaped), a repeated resource or the entry respelled
- * as a duplicate, a missing file as unreadable; each document-scoped, naming the pair's path.
+ * sha256 of the bytes it parsed, a pair through a symlink keeping the pair's own path; thirty or forty pairs all load.
+ * The first refusal ends the load, in pair order: a relative URI under the file URL of the pair's path (a space, `%`,
+ * `#` and a wide character escaped), a repeated resource or the entry's resource under any spelling (an entry read
+ * from no file of its own here) as a duplicate, a missing file as unreadable; each document-scoped, naming the pair's
+ * path.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -90,15 +91,22 @@ export const documentPairs = property.explore(pairLoads, {
 		},
 		{
 			file: "packages/cli-generator/src/load/document-set.ts",
-			original: "if (isDuplicate(loading, uri.value)) {\n\t\treturn yield* duplicateUri(pair)\n\t}",
+			original:
+				'if (stands === "duplicate") {\n\t\treturn yield* refusePair("REF-16/duplicate-uri", pair)\n\t}',
 			replacement: "{}",
 			why: "A pair naming a resource a member already has is loaded over it instead of refused as a duplicate; the property fails (CATCH's evidence, mutant 094c62e6e0)."
 		},
 		{
 			file: "packages/cli-generator/src/load/document-set.ts",
-			original: "entry !== undefined && uri !== entry && sameResource(uri, entry)",
-			replacement: "entry !== undefined && uri !== entry",
-			why: "Every pair under another URI than the entry's is refused as the entry respelled; the property fails (CATCH's evidence, mutant e4475b16f5)."
+			original: "if (sameResource(uri, entry.document)) {",
+			replacement: "if (uri === entry.document) {",
+			why: "A pair spelling the entry's resource another way is loaded as a member beside it instead of refused as the entry respelled; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/load/document-set.ts",
+			original: "isDocumentUri(pair.uri) ? Effect.succeed(pair.uri) : fileDocument(pair.path)",
+			replacement: "isDocumentUri(pair.uri) ? fileDocument(pair.path) : Effect.succeed(pair.uri)",
+			why: "A pair's refusal names the file URL of its path where its URI is absolute and the bare text where it is not, so a relative URI's refusal cannot be made; the property fails (CATCH's evidence, mutant 6b350018a4, restated)."
 		}
 	]
 })

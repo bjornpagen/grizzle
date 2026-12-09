@@ -16,6 +16,7 @@ import {
 	String as Str
 } from "effect"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { configGen, configOf, documentGen, documentOf, textOf } from "#test/support/openapi-gen.ts"
@@ -1091,6 +1092,7 @@ export const generatedAt = (dir: string, drawnCase: ConstructCase) =>
 		const result = yield* generate(
 			{
 				document: fixedDocumentUri("file:///planted/openapi.json"),
+				documents: entryAlone,
 				outDir,
 				source: {
 					_tag: "Stream",

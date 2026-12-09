@@ -36,6 +36,7 @@ const entry = fixedDocumentUri("file:///spec/openapi.json")
 export const generatorCodec = (mediaType: string) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolve({
+			members: [],
 			document: entry,
 			line: "3.1",
 			value: {

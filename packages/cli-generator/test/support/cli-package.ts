@@ -28,6 +28,7 @@ import { Digest } from "effect/crypto"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { catalogWorkspace } from "#corpus/tools/workspace.ts"
 import { generate, type GenerateResult } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { type DocumentUri, isDocumentUri } from "#model/brands.ts"
 import { parseJson } from "#runtime/json.ts"
 import { cliNeedBudget } from "#test/support/budgets.ts"
@@ -167,6 +168,7 @@ export const generateFixture = Effect.fn("cliPackage.generate")(function* (fixtu
 	const result = yield* generate(
 		{
 			document: specDocument,
+			documents: entryAlone,
 			outDir: dir,
 			source: { _tag: "File", path: specPath },
 			strict: false

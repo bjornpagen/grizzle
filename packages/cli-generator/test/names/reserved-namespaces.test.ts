@@ -72,8 +72,8 @@ export const reservedNamespaces = property.explore(nameSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",
-			original: "\t\tif (diagnosis.refusals.length > 0) {",
-			replacement: "\t\tif (diagnosis.refusals.length <= 0) {",
+			original: "if (Arr.some(diagnoses, (each) => each.refusals.length > 0)) {",
+			replacement: "if (Arr.some(diagnoses, (each) => each.refusals.length <= 0)) {",
 			why: "generate reads a diagnosis with refusals as clean and a clean one as refused, so the report holds the wrong refusals and commands; the property fails (CATCH's evidence, mutant cadc46d05f)."
 		}
 	]

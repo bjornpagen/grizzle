@@ -235,7 +235,13 @@ export const mappingActual = (sketch: MappingSketch) =>
 		const members =
 			sketch.layout === "entry"
 				? []
-				: [{ document: fixedDocumentUri(memberText), value: membersOf(sketch, "member") }]
+				: [
+						{
+							document: fixedDocumentUri(memberText),
+							kind: "fragment" as const,
+							value: membersOf(sketch, "member")
+						}
+					]
 		const resolution = yield* resolvedAt(sketch.line, entryOf(sketch), members)
 		const findings = yield* checkSpecText(resolution)
 		const outcome = yield* normalizeBody(resolution, {

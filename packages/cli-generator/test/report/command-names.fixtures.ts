@@ -20,6 +20,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Option, Path, Record } from "effect"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { formatPointer } from "#model/pointer.ts"
 import type { CommandNameSource, GroupNameSource } from "#names/plan.ts"
@@ -427,6 +428,7 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 		const { report } = yield* generate(
 			{
 				document,
+				documents: entryAlone,
 				outDir: path.join(dir, "out"),
 				source: { _tag: "File", path: specPath },
 				strict: false

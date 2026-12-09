@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Array as Arr, Data, Effect, FileSystem, Option, Path, Result } from "effect"
 import { generate, refusalReasons } from "#generate.ts"
 import type { GenerateRefused } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { isDiagnostic } from "#model/diagnostic.ts"
@@ -266,6 +267,7 @@ const generateBoth = (request: GenerationRequest) =>
 			generate(
 				{
 					document,
+					documents: entryAlone,
 					outDir: target.outDir,
 					source: { _tag: "File", path: target.specPath },
 					strict: false

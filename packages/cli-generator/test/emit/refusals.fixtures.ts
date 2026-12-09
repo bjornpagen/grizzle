@@ -2,6 +2,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { element, type Gen, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Record, Stream } from "effect"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -181,6 +182,7 @@ export const generated = (dir: string, drawnCase: RefusalCase, strict: boolean) 
 			generate(
 				{
 					document: fixedDocumentUri("file:///refusal/openapi.json"),
+					documents: entryAlone,
 					outDir,
 					source: {
 						_tag: "Stream",

@@ -9,6 +9,7 @@ import { Array as Arr, Effect, FileSystem, Order, Path, String as Str } from "ef
 import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import {
 	type ConfigSketch,
@@ -64,6 +65,7 @@ export const treeOf = (
 		yield* generate(
 			{
 				document: fixedDocumentUri("file:///determinism/openapi.json"),
+				documents: entryAlone,
 				outDir: out,
 				source: { _tag: "File", path: specPath },
 				strict: false

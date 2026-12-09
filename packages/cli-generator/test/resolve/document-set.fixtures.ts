@@ -302,8 +302,9 @@ const entryOf = (chain: Chain): Json =>
 
 /** The members of a chain's set, each holding the hops that land in it, as fragments. */
 const membersOf = (chain: Chain): ReadonlyArray<ResolveMember> =>
-	Array.from({ length: chain.members }, (_, member) => ({
+	Array.from({ length: chain.members }, (_, member): ResolveMember => ({
 		document: Arr.getUnsafe(MEMBERS[chain.home], member),
+		kind: "fragment",
 		value: Record.fromEntries(
 			Arr.flatMap(chain.hops, (hop, index) =>
 				hop.member === member ? [[`P${String(index)}`, hopNode(chain, index)] as const] : []
@@ -672,8 +673,8 @@ export const cycleResolved = (cycle: SchemaCycle) => {
 		document: ENTRY,
 		line: cycle.line,
 		members: [
-			{ document: first, value: cycleMember(cycle, second) },
-			{ document: second, value: cycleMember(cycle, first) }
+			{ document: first, kind: "fragment", value: cycleMember(cycle, second) },
+			{ document: second, kind: "fragment", value: cycleMember(cycle, first) }
 		],
 		value: openapiOf(cycle.line, { components: { schemas: { Root: { $ref: `${first}#/S0` } } } })
 	}).pipe(
@@ -805,8 +806,13 @@ export const indexedResolved = (indexed: Indexed) => {
 		line: indexed.line,
 		members: [
 			Option.match(found.line, {
-				onNone: (): ResolveMember => ({ document: member, value: found.value }),
-				onSome: (line): ResolveMember => ({ document: member, line, value: found.value })
+				onNone: (): ResolveMember => ({ document: member, kind: "fragment", value: found.value }),
+				onSome: (line): ResolveMember => ({
+					document: member,
+					kind: "openapi",
+					line,
+					value: found.value
+				})
 			})
 		],
 		value: openapiOf(indexed.line, {
@@ -908,10 +914,12 @@ export const connectionsResolved = (connections: Connections) => {
 		members: [
 			{
 				document: fragment,
+				kind: "fragment",
 				value: { Item: { get: { operationId: MEMBER_OPERATION, responses: {} } } }
 			},
 			{
 				document,
+				kind: "openapi",
 				line: connections.line,
 				value: openapiOf(connections.line, {
 					components: { securitySchemes: { [SCHEME]: scheme } }
@@ -988,12 +996,17 @@ const collisionMembers = (collision: Collision): ReadonlyArray<ResolveMember> =>
 	const named = (fragment: DocumentUri) => (collision.named === "the entry" ? ENTRY : fragment)
 	return collision.named === "a member after it"
 		? [
-				{ document: one, line: "3.2", value: openapiOf("3.2", { $self: two }) },
-				{ document: two, value: {} }
+				{ document: one, kind: "openapi", line: "3.2", value: openapiOf("3.2", { $self: two }) },
+				{ document: two, kind: "fragment", value: {} }
 			]
 		: [
-				{ document: one, value: {} },
-				{ document: two, line: "3.2", value: openapiOf("3.2", { $self: named(one) }) }
+				{ document: one, kind: "fragment", value: {} },
+				{
+					document: two,
+					kind: "openapi",
+					line: "3.2",
+					value: openapiOf("3.2", { $self: named(one) })
+				}
 			]
 }
 

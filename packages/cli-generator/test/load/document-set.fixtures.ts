@@ -36,6 +36,12 @@ type DrawnPair = Readonly<{ uri: DrawnUri; layout: Layout; directory: string }>
 /** The entry document's retrieval URI the set is told of, if any. */
 type Entry = Readonly<{ kind: "none" }> | Readonly<{ kind: "named"; uri: DrawnUri }>
 
+/**
+ * The entry's retrieval URI when the load names none of the drawn ones: a host no pair draws, so no pair is its
+ * resource.
+ */
+const unnamedEntry = "https://entry.example.net/openapi.json"
+
 /** A --document load: its pairs in order, and the entry. */
 type Pairs = Readonly<{ pairs: ReadonlyArray<DrawnPair>; entry: Entry }>
 
@@ -187,7 +193,8 @@ export const laidOut = (dir: ScratchDir, load: Pairs) =>
 /**
  * The set the specification gives: pairs load in order, the first refusal ending the load. A relative URI is refused
  * as relative-uri under the file URL of the pair's path; a URI naming the resource a member already has, or the entry's
- * resource under another spelling, is refused as a duplicate under its own URI; a missing file is refused as unreadable;
+ * resource under any spelling (the entry, read from no file here, is never a pair's own file), is refused as a
+ * duplicate under its own URI; a missing file is refused as unreadable;
  * every refusal is document-scoped and names the pair's path. Every other pair is a member under its URI as written,
  * keeping its path, its format (YAML for the YAML file, JSON otherwise, a symlink read as the JSON file it names) and
  * the sha256 of the bytes it parsed.
@@ -215,11 +222,8 @@ export const expectedSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 				const url = yield* Effect.orDie(path.toFileUrl(pairGiven.path))
 				return refused("REF-16/relative-uri", url.href)
 			}
-			const entryClash = Option.exists(
-				entryUri,
-				(named) =>
-					uriText(named) !== pairGiven.uri &&
-					Option.exists(resourceOf(named), (other) => other === resource.value)
+			const entryClash = Option.exists(entryUri, (named) =>
+				Option.exists(resourceOf(named), (other) => other === resource.value)
 			)
 			if (entryClash || Arr.contains(loadedResources, resource.value)) {
 				return refused("REF-16/duplicate-uri", pairGiven.uri)
@@ -248,10 +252,15 @@ export const expectedSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 export const actualSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 	Effect.map(
 		Effect.exit(
-			makeDocumentSet(
-				given,
-				load.entry.kind === "named" ? { entry: fixedDocumentUri(uriText(load.entry.uri)) } : {}
-			)
+			makeDocumentSet(given, {
+				entry: {
+					document: fixedDocumentUri(
+						load.entry.kind === "named" ? uriText(load.entry.uri) : unnamedEntry
+					),
+					file: Option.none()
+				},
+				refRoot: Option.none()
+			})
 		),
 		(exit): Made =>
 			Exit.match(exit, {
@@ -351,19 +360,23 @@ export const pairsFeatures = (load: Pairs, made: Made): ReadonlyArray<PairsFeatu
 		...when(
 			made.kind === "refused" &&
 				made.code === "REF-16/duplicate-uri" &&
-				Option.exists(refusedPair, (pair) =>
-					Option.exists(entryResource, (resource) =>
-						Option.contains(resourceOf(pair.uri), resource)
-					)
+				Option.exists(
+					refusedPair,
+					(pair) =>
+						load.entry.kind === "named" &&
+						uriText(pair.uri) !== uriText(load.entry.uri) &&
+						Option.exists(entryResource, (resource) =>
+							Option.contains(resourceOf(pair.uri), resource)
+						)
 				),
 			"a pair spelling the entry differently"
 		),
 		...when(
-			made.kind === "set" &&
-				load.entry.kind === "named" &&
-				Arr.some(
-					made.members,
-					(member) => load.entry.kind === "named" && member.uri === uriText(load.entry.uri)
+			made.kind === "refused" &&
+				made.code === "REF-16/duplicate-uri" &&
+				Option.exists(
+					refusedPair,
+					(pair) => load.entry.kind === "named" && uriText(pair.uri) === uriText(load.entry.uri)
 				),
 			"the entry among the pairs"
 		),
@@ -380,7 +393,10 @@ export const pairsFeatures = (load: Pairs, made: Made): ReadonlyArray<PairsFeatu
 	]
 }
 
-/** Thirty to forty pairs of distinct resources, every one loading, with or without the entry among them. */
+/**
+ * Thirty to forty pairs of distinct resources, with or without the entry among them: every one loads unless the entry
+ * is, which no file of the entry's own holds, so it is refused as a duplicate.
+ */
 const manyPairs: Gen<Pairs> = (s) => {
 	const count = s.draw(int(30, 40))
 	const pairs = Array.from({ length: count }, (_, at): DrawnPair => ({

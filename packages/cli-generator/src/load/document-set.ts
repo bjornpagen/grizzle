@@ -1,4 +1,14 @@
-import { Array as Arr, Effect, FileSystem, Option, Order, Path, String as Str } from "effect"
+import {
+	Array as Arr,
+	Data,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Path,
+	Result,
+	String as Str
+} from "effect"
 import type { Digest } from "effect/crypto"
 import { loadBytes } from "#load/index.ts"
 import type { Loaded } from "#load/index.ts"
@@ -40,33 +50,44 @@ const messages = {
 	"REF-16/unreadable-root": "The reference root or one of its entries cannot be read."
 } as const
 
-/**
- * Splits `<uri>=<path>` at the first `=`. A value with no `=` yields a pair with an empty path,
- * which the loader then refuses as unreadable.
- */
-export const parseDocumentPair = (value: string): DocumentPair =>
+/** A `--document` value with no `=`, so no `<uri>=<path>` pair. */
+export class PairWithoutPath extends Data.TaggedError("PairWithoutPath")<{
+	readonly value: string
+}> {
+	override get message(): string {
+		return "a --document value is <uri>=<path>"
+	}
+}
+
+/** Splits `<uri>=<path>` at the first `=`; a value with no `=` is no pair. */
+export const parseDocumentPair = (value: string): Result.Result<DocumentPair, PairWithoutPath> =>
 	Option.match(Str.indexOf("=")(value), {
-		onNone: () => ({ path: "", uri: value }),
-		onSome: (split) => ({ path: Str.slice(split + 1)(value), uri: Str.slice(0, split)(value) })
+		onNone: () => Result.fail(new PairWithoutPath({ value })),
+		onSome: (split) =>
+			Result.succeed({ path: Str.slice(split + 1)(value), uri: Str.slice(0, split)(value) })
 	})
 
-/**
- * Refuses `pair` with `code`. The diagnostic's document is the pair's URI when it is absolute, and
- * otherwise the `file:` URL of its path; a path `toFileUrl` rejects is a defect, as before.
- */
-const refusePair = Effect.fnUntraced(function* refusePair(
+/** The `file:` URL of a path, the document a refusal names when no URI does; a path `toFileUrl` rejects is a defect. */
+const fileDocument = (path: string): Effect.Effect<string, never, Path.Path> =>
+	Effect.flatMap(Path.Path, (paths) =>
+		Effect.map(paths.toFileUrl(path).pipe(Effect.orDie), (url) => url.href)
+	)
+
+/** The document a pair's refusal names: its URI when it is absolute, else the `file:` URL of its path. */
+const pairDocument = (pair: DocumentPair): Effect.Effect<string, never, Path.Path> =>
+	isDocumentUri(pair.uri) ? Effect.succeed(pair.uri) : fileDocument(pair.path)
+
+/** Refuses with `code` under `document`, its hint the offending path. */
+const refuseAt = Effect.fnUntraced(function* refuseAt(
 	code: keyof typeof messages,
-	pair: DocumentPair
-): Effect.fn.Return<never, LoadRefusal, Path.Path> {
-	const path = yield* Path.Path
-	const document = isDocumentUri(pair.uri)
-		? pair.uri
-		: (yield* path.toFileUrl(pair.path).pipe(Effect.orDie)).href
+	document: string,
+	path: string
+): Effect.fn.Return<never, LoadRefusal> {
 	const diagnostic = yield* makeDiagnostic({
 		code,
 		document,
 		element: "document",
-		hint: pair.path,
+		hint: path,
 		message: messages[code],
 		openapi: "unknown",
 		pointer: "",
@@ -78,10 +99,13 @@ const refusePair = Effect.fnUntraced(function* refusePair(
 	return yield* new LoadRefusal({ diagnostic })
 })
 
-/**
- * The `REF-16/duplicate-uri` refusal for `pair`, whose `uri` is the retrieval URI already in use.
- */
-export const duplicateUri = (pair: DocumentPair) => refusePair("REF-16/duplicate-uri", pair)
+/** Refuses `pair` with `code`, under the document it names (pairDocument). */
+const refusePair = (code: keyof typeof messages, pair: DocumentPair) =>
+	Effect.flatMap(pairDocument(pair), (document) => refuseAt(code, document, pair.path))
+
+/** Refuses a reference-root path with `code`, under its `file:` URL: no URI names it. */
+const refusePath = (code: keyof typeof messages, path: string) =>
+	Effect.flatMap(fileDocument(path), (document) => refuseAt(code, document, path))
 
 const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, LoadRefusal> =>
 	makeDiagnostic({ ...refusal.diagnostic, hint: path }).pipe(
@@ -97,11 +121,18 @@ const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, Load
 const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal, path)
 
 /**
- * The members loaded so far and the entry's retrieval URI, when the caller names it.
+ * The entry the set is made beside: its retrieval URI, and the file it is read from, none when it is read from
+ * standard input.
  */
+export interface SetEntry {
+	readonly document: DocumentUri
+	readonly file: Option.Option<string>
+}
+
+/** The members loaded so far, and the entry by its retrieval URI and the real path of its file. */
 interface Loading {
 	readonly documents: Map<DocumentUri, SetMember>
-	readonly entry: DocumentUri | undefined
+	readonly entry: Readonly<{ document: DocumentUri; real: Option.Option<string> }>
 }
 
 /**
@@ -112,12 +143,30 @@ const sameResource = (uri: string, known: string): boolean =>
 	retrievalBase(uri) === retrievalBase(known)
 
 /**
- * `uri` collides with a member, or spells the entry's URI differently. A member under the entry's
- * exact URI is left to `setMembers`, which accepts it only when it is the entry's own file.
+ * Where a pair stands against the set: the entry itself (its exact URI over the entry's own file, as when
+ * `--ref-root` holds the entry), so no member and never read; a duplicate (any other file under the entry's resource,
+ * any spelling of it, or a resource a member already has), refused; or a new member. The entry is judged here once,
+ * so the set never holds it.
  */
-const isDuplicate = ({ documents, entry }: Loading, uri: DocumentUri): boolean =>
-	(entry !== undefined && uri !== entry && sameResource(uri, entry)) ||
-	Arr.some(Arr.fromIterable(documents.keys()), (known) => sameResource(uri, known))
+const standing = Effect.fnUntraced(function* standing(
+	{ documents, entry }: Loading,
+	uri: DocumentUri,
+	path: string
+): Effect.fn.Return<"duplicate" | "entry" | "member", never, FileSystem.FileSystem> {
+	const fs = yield* FileSystem.FileSystem
+
+	if (sameResource(uri, entry.document)) {
+		const real = yield* Effect.option(fs.realPath(path))
+		const own =
+			uri === entry.document && Option.isSome(entry.real) && Option.contains(real, entry.real.value)
+
+		return own ? "entry" : "duplicate"
+	}
+
+	return Arr.some(Arr.fromIterable(documents.keys()), (known) => sameResource(uri, known))
+		? "duplicate"
+		: "member"
+})
 
 /**
  * How a pair's file is read: as a path the operator named, or as a member a trust boundary
@@ -169,34 +218,33 @@ const loadPair = Effect.fnUntraced(function* loadPair(
 		return yield* refusePair("REF-16/relative-uri", pair)
 	}
 
-	if (isDuplicate(loading, uri.value)) {
-		return yield* duplicateUri(pair)
+	const stands = yield* standing(loading, uri.value, pair.path)
+
+	if (stands === "duplicate") {
+		return yield* refusePair("REF-16/duplicate-uri", pair)
 	}
 
-	const member = yield* readMember(pair, uri.value, read)
+	if (stands === "member") {
+		const member = yield* readMember(pair, uri.value, read)
 
-	loading.documents.set(uri.value, member)
+		loading.documents.set(uri.value, member)
+	}
 
 	return undefined
 })
 
 interface DocumentSetOptions {
-	/**
-	 * The entry document's retrieval URI: a member under the same URI is the entry itself, and a
-	 * member spelling it differently is a duplicate.
-	 */
-	readonly entry?: DocumentUri
-	/**
-	 * A directory whose JSON and YAML files are preloaded (`--ref-root`, design 3.3, P10).
-	 */
-	readonly refRoot?: string
+	/** The entry the set is made beside (SetEntry); the set never holds it. */
+	readonly entry: SetEntry
+	/** A directory whose JSON and YAML files are preloaded (`--ref-root`, design 3.3, P10), or none. */
+	readonly refRoot: Option.Option<string>
 }
 
 const refRootExtensions: ReadonlySet<string> = new Set([".json", ".yaml", ".yml"])
 
-const unreadable = (path: string) => refusePair("REF-16/unreadable-root", { path, uri: "" })
+const unreadable = (path: string) => refusePath("REF-16/unreadable-root", path)
 
-const outsideRoot = (path: string) => refusePair("REF-16/outside-root", { path, uri: "" })
+const outsideRoot = (path: string) => refusePath("REF-16/outside-root", path)
 
 /**
  * Resolves `relative` beneath `root` and returns the real path of the result. The lexical
@@ -380,15 +428,27 @@ export const makeDocumentSet = Effect.fnUntraced(function* makeDocumentSet(
 	pairs: readonly DocumentPair[],
 	options: DocumentSetOptions
 ): Effect.fn.Return<DocumentSet, LoadRefusal, FileSystem.FileSystem | Path.Path | Digest.Digest> {
-	const loading: Loading = { documents: new Map(), entry: options.entry }
+	const fs = yield* FileSystem.FileSystem
+	const real = yield* Option.match(options.entry.file, {
+		onNone: () => Effect.succeedNone,
+		onSome: (file) => Effect.option(fs.realPath(file))
+	})
+	const loading: Loading = {
+		documents: new Map(),
+		entry: { document: options.entry.document, real }
+	}
 
 	for (const pair of pairs) {
 		yield* loadPair(loading, pair, readOperatorPair)
 	}
 
-	if (options.refRoot !== undefined) {
-		yield* preloadRoot(loading, options.refRoot)
-	}
+	yield* Option.match(options.refRoot, {
+		onNone: () => Effect.void,
+		onSome: (root) => preloadRoot(loading, root)
+	})
 
 	return { documents: loading.documents }
 })
+
+/** The set of an entry alone: no other document `$ref` may resolve over. */
+export const entryAlone: DocumentSet = { documents: new Map() }

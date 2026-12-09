@@ -18,6 +18,7 @@ import { Array as Arr, Effect, FileSystem, Option, Order, Path, Record as Rec } 
 import { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
 import {
@@ -1113,6 +1114,7 @@ export const invalidKeyActual = (
 		const diagnostics = yield* generate(
 			{
 				document: entryUri,
+				documents: entryAlone,
 				outDir: path.join(scratch, "out"),
 				source: { _tag: "File", path: spec },
 				strict: false

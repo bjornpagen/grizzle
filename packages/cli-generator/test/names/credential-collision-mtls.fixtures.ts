@@ -151,7 +151,7 @@ export const actualOf = (c: CredentialCase) =>
 		const document = fixedDocumentUri("file:///mtls/openapi.json")
 		const configDocument = fixedDocumentUri("file:///mtls/author-config.json")
 		const config = yield* decodeAuthorConfig(configOf(c), { document: configDocument })
-		const resolution = yield* resolve({ document, line: "3.1", value: documentOf(c) })
+		const resolution = yield* resolve({ members: [], document, line: "3.1", value: documentOf(c) })
 		const { api } = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(api, { config, configDocument, strict: false })
 		const entry = yield* emitEntryFiles(config, plan.certificates)

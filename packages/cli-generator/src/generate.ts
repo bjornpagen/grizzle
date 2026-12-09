@@ -1,3 +1,4 @@
+import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, FileSystem, Option, Order } from "effect"
 import type { Path, PlatformError, Stream, Types } from "effect"
@@ -13,7 +14,6 @@ import { stringLiteral } from "#emit/escape.ts"
 import { emitScaffold } from "#emit/index.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import type { PrinterError } from "#emit/printer.ts"
-import { duplicateUri } from "#load/document-set.ts"
 import type { DocumentSet } from "#load/document-set.ts"
 import { loadBytes } from "#load/index.ts"
 import type { LoadRefusal } from "#load/index.ts"
@@ -26,7 +26,6 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import type { Api, Operation } from "#model/entities.ts"
 import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-section.ts"
-import { retrievalBase } from "#model/uri.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
 import { normalize } from "#normalize/index.ts"
@@ -47,6 +46,7 @@ import type { Resolution, ResolveMember } from "#resolve/index.ts"
 import { versionOf, versionRefusal } from "#validate/dispatch.ts"
 import type { UnsupportedOpenApiVersion } from "#validate/dispatch.ts"
 import { diagnoseDocument } from "#validate/index.ts"
+import type { Diagnosis } from "#validate/index.ts"
 import type { SchemaManifestError, ValidatorError } from "#validate/index.ts"
 import type { InvalidInstanceLocation } from "#validate/locations.ts"
 import { checkFiles, writeFiles } from "#write/index.ts"
@@ -70,10 +70,8 @@ export type SpecSource =
  */
 export interface GenerateInput {
 	readonly document: DocumentUri
-	/**
-	 * The document set (`--document`, `--ref-root`; design 3.3). Absent, the set is the entry alone.
-	 */
-	readonly documents?: DocumentSet
+	/** The document set beside the entry (`--document`, `--ref-root`; design 3.3), empty when the entry is alone. */
+	readonly documents: DocumentSet
 	readonly outDir: string
 	readonly source: SpecSource
 	readonly strict: boolean
@@ -150,19 +148,8 @@ const refused =
 	(diagnostics: readonly Diagnostic[]): GenerateRefused =>
 		new GenerateRefused({ diagnostics, reason })
 
-/**
- * `DOC-02`: an `openapi` value that names no supported line refuses the document, reported like
- * every other document refusal.
- */
-export const versionRefused =
-	(document: DocumentUri) =>
-	(error: UnsupportedOpenApiVersion): Effect.Effect<never, GenerateRefused> =>
-		versionRefusal(error, document).pipe(
-			Effect.flatMap((diagnostic) => Effect.fail(refused("document")([diagnostic])))
-		)
-
-const readSpec = (
-	input: GenerateInput
+export const readSpec = (
+	input: Readonly<{ document: DocumentUri; source: SpecSource }>
 ): Effect.Effect<Uint8Array, LoadRefusal, FileSystem.FileSystem> =>
 	input.source._tag === "File"
 		? readOperatorFile(input.source.path, input.document)
@@ -192,59 +179,119 @@ const readConfig = (
 		)
 	)
 
-/** The set's documents other than the entry, in set order, each with the hash of the bytes it parsed. */
-const memberInputs = (entry: DocumentUri, documents: DocumentSet | undefined) =>
-	Arr.flatMap([...(documents?.documents ?? [])], ([document, member]) =>
-		document === entry ? [] : [{ document, sha256: member.sha256 }]
-	)
+/** The set's documents, in set order, each with the hash of the bytes it parsed: the entry is never one of them. */
+const memberInputs = (documents: DocumentSet) =>
+	Arr.map([...documents.documents], ([document, member]) => ({ document, sha256: member.sha256 }))
 
-/** The real path of `path`, none when it has none. */
-const realPathOf = (path: string) =>
-	Effect.gen(function* real() {
-		const fs = yield* FileSystem.FileSystem
+/** The front end stopped at a document refusal: the diagnostics seen so far, not yet ordered. */
+class FrontRefused extends Data.TaggedError("FrontRefused")<{
+	readonly diagnostics: readonly Diagnostic[]
+}> {}
 
-		return yield* Effect.option(fs.realPath(path))
-	})
+/** Stops the front end with `diagnostics`. */
+const stop = (diagnostics: readonly Diagnostic[]): Effect.Effect<never, FrontRefused> =>
+	Effect.fail(new FrontRefused({ diagnostics }))
+
+/** `DOC-02` for a document whose `openapi` names no supported line, as the front end's refusal. */
+const versionRefusals =
+	(document: DocumentUri) =>
+	(error: UnsupportedOpenApiVersion): Effect.Effect<never, FrontRefused> =>
+		Effect.flatMap(versionRefusal(error, document), (diagnostic) => stop([diagnostic]))
 
 /**
- * The set's documents other than the entry, in set order, each with the line it declares (the
- * entry's when it declares none the generator reads). Retrieval URIs compare in the resolver's
- * normal form. A member under the entry's exact retrieval URI is the entry when it is the same
- * file, as when `--ref-root` holds the entry; any other file under that URI, or any member spelling
- * it differently, is refused as `REF-16/duplicate-uri`, never chosen between.
+ * A document of the set as the resolver reads it: an OpenAPI document, by the line its `openapi` declares, or a
+ * fragment, which declares none and is read under the entry's line. A member whose `openapi` names no supported line is
+ * refused (`DOC-02`), as the entry is, never read under another line.
  */
-export const setMembers = (
-	entry: { readonly document: DocumentUri; readonly source: SpecSource },
-	documents: DocumentSet | undefined
-): Effect.Effect<readonly ResolveMember[], LoadRefusal, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* members() {
-		const found: ResolveMember[] = []
+const memberOf = (document: DocumentUri, value: Json): Effect.Effect<ResolveMember, FrontRefused> =>
+	Option.isNone(declaredOpenapi(value))
+		? Effect.succeed({ document, kind: "fragment", value })
+		: versionOf(value).pipe(
+				Effect.map(({ line }): ResolveMember => ({ document, kind: "openapi", line, value })),
+				Effect.catchTag("UnsupportedOpenApiVersion", versionRefusals(document))
+			)
 
-		for (const [document, member] of documents?.documents ?? []) {
-			if (retrievalBase(document) === retrievalBase(entry.document)) {
-				const duplicate = duplicateUri({ path: member.path, uri: document })
-				const entryPath =
-					entry.source._tag === "File" ? yield* realPathOf(entry.source.path) : Option.none()
-				if (document !== entry.document || Option.isNone(entryPath)) {
-					return yield* duplicate
-				}
+/** A document's validation verdicts, its notices and refusals in the order found. */
+const validatedOf = (diagnosis: Diagnosis): readonly Diagnostic[] => [
+	...diagnosis.notices,
+	...Arr.map(diagnosis.refusals, (refusal) => refusal.diagnostic)
+]
 
-				const memberPath = yield* realPathOf(member.path)
-				if (!Option.contains(memberPath, entryPath.value)) {
-					return yield* duplicate
-				}
-			} else {
-				const version = yield* Effect.option(versionOf(member.value))
-				found.push(
-					Option.isSome(version)
-						? { document, line: version.value.line, value: member.value }
-						: { document, value: member.value }
+/**
+ * What the front end (design 3, stages 1 to 4: load, validate, resolve and check over the document set) leaves: the
+ * diagnostics so far in diagnostic order, and the resolution and its spec-text findings when no document refusal
+ * stopped it. `generate` and `validate` both read it, so the two agree stage for stage.
+ */
+export type FrontEnd =
+	| Readonly<{ kind: "refused"; diagnostics: readonly Diagnostic[] }>
+	| Readonly<{
+			checked: readonly Diagnostic[]
+			diagnostics: readonly Diagnostic[]
+			kind: "resolved"
+			resolution: Resolution
+	  }>
+
+/**
+ * The front end over the entry's bytes and its document set: each member classified (memberOf), the entry and every
+ * OpenAPI member validated, the set resolved and checked. Diagnostics are ordered over the entry, the members in set
+ * order, then `trailing` (the author config, for a generation).
+ */
+export const frontEnd = (
+	document: DocumentUri,
+	bytes: Uint8Array,
+	documents: DocumentSet,
+	trailing: readonly DocumentUri[]
+) => {
+	const order = (diagnostics: readonly Diagnostic[]) =>
+		sortDiagnostics(
+			[document, ...documents.documents.keys(), ...trailing],
+			distinctDiagnostics(diagnostics)
+		)
+
+	return Effect.gen(function* frontStages() {
+		const members = yield* Effect.forEach([...documents.documents], ([uri, member]) =>
+			memberOf(uri, member.value)
+		)
+		const loaded = yield* loadBytes(bytes, { document }).pipe(
+			Effect.catchTag("LoadRefusal", (refusal) => stop([refusal.diagnostic]))
+		)
+		const entry = loaded.value
+		const diagnosis = yield* diagnoseDocument(entry, document).pipe(
+			Effect.catchTag("UnsupportedOpenApiVersion", versionRefusals(document))
+		)
+		const { line } = diagnosis.version
+		const memberDiagnoses = yield* Effect.forEach(
+			Arr.flatMap(members, (member) => (member.kind === "openapi" ? [member] : [])),
+			(member) =>
+				diagnoseDocument(member.value, member.document).pipe(
+					Effect.catchTag("UnsupportedOpenApiVersion", versionRefusals(member.document))
 				)
-			}
+		)
+		const diagnoses = [diagnosis, ...memberDiagnoses]
+		const validated = Arr.flatMap(diagnoses, validatedOf)
+		if (Arr.some(diagnoses, (each) => each.refusals.length > 0)) {
+			return yield* stop(validated)
 		}
 
-		return found
-	})
+		const resolution = yield* resolve({ document, line, members, value: entry }).pipe(
+			Effect.catchTag("ResolveRefusal", (refusal) => stop([...validated, refusal.diagnostic]))
+		)
+		const checked = yield* checkSpecText(resolution)
+		const outside = yield* otherDocumentPathItems(resolution)
+		const early = order([...validated, ...resolution.diagnostics, ...checked, ...outside])
+		if (Arr.some(early, isDocumentRefusal)) {
+			return yield* stop(early)
+		}
+
+		const front: FrontEnd = { checked, diagnostics: early, kind: "resolved", resolution }
+
+		return front
+	}).pipe(
+		Effect.catchTag("FrontRefused", (stopped) =>
+			Effect.succeed<FrontEnd>({ diagnostics: order(stopped.diagnostics), kind: "refused" })
+		)
+	)
+}
 
 const pathItemSite = regex("^/paths/[^/]+$", "u")
 
@@ -474,37 +521,16 @@ const analyze = (
 ) =>
 	Effect.gen(function* analyzeGen() {
 		const { document } = input
-		const members = yield* setMembers(input, input.documents).pipe(
-			Effect.mapError((refusal) => refused("document")([refusal.diagnostic]))
-		)
-		const documents = [document, ...Arr.map(members, (member) => member.document), configDocument]
+		const front = yield* frontEnd(document, bytes, input.documents, [configDocument])
+		if (front.kind === "refused") {
+			return yield* refused("document")(front.diagnostics)
+		}
+
+		const { checked, resolution } = front
+		const documents = [document, ...input.documents.documents.keys(), configDocument]
 		const order = (diagnostics: readonly Diagnostic[]) =>
 			sortDiagnostics(documents, distinctDiagnostics(diagnostics))
-		const loaded = yield* loadBytes(bytes, { document }).pipe(
-			Effect.mapError((refusal) => refused("document")([refusal.diagnostic]))
-		)
-		const diagnosis = yield* diagnoseDocument(loaded.value, document).pipe(
-			Effect.catchTag("UnsupportedOpenApiVersion", versionRefused(document))
-		)
-		const { line } = diagnosis.version
-		const validated = [
-			...diagnosis.notices,
-			...Arr.map(diagnosis.refusals, (entry) => entry.diagnostic)
-		]
-		if (diagnosis.refusals.length > 0) {
-			return yield* refused("document")(order(validated))
-		}
-
-		const resolution = yield* resolve({ document, line, members, value: loaded.value }).pipe(
-			Effect.mapError((refusal) => refused("document")(order([...validated, refusal.diagnostic])))
-		)
-		const checked = yield* checkSpecText(resolution)
-		const outside = yield* otherDocumentPathItems(resolution)
-		const early = [...validated, ...resolution.diagnostics, ...checked, ...outside]
-		if (Arr.some(early, isDocumentRefusal)) {
-			return yield* refused("document")(order(early))
-		}
-
+		const early = front.diagnostics
 		const normalized = yield* normalize(resolution, {
 			checkFindings: checked,
 			config,
@@ -626,7 +652,7 @@ const generation = (
 			diagnostics,
 			inputs: [
 				{ document, sha256: documentSha256 },
-				...memberInputs(document, input.documents),
+				...memberInputs(input.documents),
 				{ document: configDocument, sha256: configSha256 }
 			],
 			nonStandard: nonStandardEntries(api, order),

@@ -247,8 +247,8 @@ export const invalidMediaKeyOnce = property.exhaust(finite(invalidKeySpace), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",
-			original: "\t\tif (diagnosis.refusals.length > 0) {",
-			replacement: "\t\tif (diagnosis.refusals.length <= 0) {",
+			original: "if (Arr.some(diagnoses, (each) => each.refusals.length > 0)) {",
+			replacement: "if (Arr.some(diagnoses, (each) => each.refusals.length <= 0)) {",
 			why: "Generation refuses a document exactly when validation finds nothing to refuse, so a document whose only fault is an invalid content key is refused by validation instead and its MED-24 count is lost; the property fails (CATCH's evidence, mutant cadc46d05f)."
 		}
 	]

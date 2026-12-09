@@ -471,6 +471,7 @@ export const expectedOf = (schema: ItemSchema): Expected => {
 /** The document resolved as the generator resolves it. */
 const resolutionOf = (schema: ItemSchema) =>
 	resolve({
+		members: [],
 		document: fixedDocumentUri("file:///spec/openapi.json"),
 		line: "3.2",
 		value: documentOf(schema)

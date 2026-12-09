@@ -23,6 +23,7 @@ import {
 } from "effect"
 import { Digest } from "effect/crypto"
 import { generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { isObject } from "#model/json-tree.ts"
 import {
@@ -299,6 +300,7 @@ export const packageOf = (
 		const result = yield* generate(
 			{
 				document: fixedDocumentUri("file:///canon/openapi.json"),
+				documents: entryAlone,
 				outDir: out,
 				source: { _tag: "File", path: specPath },
 				strict: false

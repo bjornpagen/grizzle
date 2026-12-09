@@ -8,6 +8,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Order, Path, Stream, String as Str } from "effect"
 import { checkGeneration, generate } from "#generate.ts"
+import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri, isDocumentUri } from "#model/brands.ts"
 import { writeFiles } from "#write/index.ts"
 import type { CheckDifference, WriteRefused } from "#write/index.ts"
@@ -80,6 +81,7 @@ const inputsUnder = (root: string, layout: Layout) =>
 		yield* fs.writeFileString(config, texts.config)
 		const input = {
 			...(yield* specInput(layout, spec, texts.spec)),
+			documents: entryAlone,
 			outDir: path.join(root, layout.out),
 			strict: false
 		}

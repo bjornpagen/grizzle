@@ -100,7 +100,12 @@ export const plannedOf = (chain: ChainCase) =>
 			},
 			{ document: configDocument }
 		)
-		const resolution = yield* resolve({ document, line: "3.1", value: documentOf(chain) })
+		const resolution = yield* resolve({
+			members: [],
+			document,
+			line: "3.1",
+			value: documentOf(chain)
+		})
 		const normalized = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(normalized.api, { config, configDocument, strict: false })
 		const commands = [...plan.root, ...Arr.flatMap(plan.groups, (group) => group.commands)]

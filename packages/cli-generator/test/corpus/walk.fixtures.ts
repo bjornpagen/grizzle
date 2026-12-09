@@ -326,7 +326,7 @@ const documentOf = (sketch: DocumentSketch): Json => {
 
 /** The outline the walker lists for a sketch's document. */
 export const walkedOf = (sketch: DocumentSketch): Effect.Effect<ReadonlyArray<WalkElement>> =>
-	resolve({ document: entry, line: "3.1", value: documentOf(sketch) }).pipe(
+	resolve({ members: [], document: entry, line: "3.1", value: documentOf(sketch) }).pipe(
 		Effect.flatMap((resolution) => walk(resolution)),
 		Effect.orDie
 	)

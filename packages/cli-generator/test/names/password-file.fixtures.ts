@@ -175,7 +175,7 @@ export const plannedOf = (c: SecretCase) =>
 			},
 			{ document: configDocument }
 		)
-		const resolution = yield* resolve({ document, line: c.line, value: documentOf(c) })
+		const resolution = yield* resolve({ members: [], document, line: c.line, value: documentOf(c) })
 		const { api } = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(api, { config, configDocument, strict: false })
 		const output = yield* emitCli({

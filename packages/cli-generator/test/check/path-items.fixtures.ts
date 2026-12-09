@@ -200,7 +200,7 @@ type Stated = Readonly<{ code: string; pointer: string; message: string }>
 
 /** The structure check's diagnostics on a case's document. */
 export const keyDiagnosticsOf = (c: KeysCase) =>
-	resolve({ document: entry, line: c.line, value: keysDocument(c) }).pipe(
+	resolve({ members: [], document: entry, line: c.line, value: keysDocument(c) }).pipe(
 		Effect.flatMap(checkStructure),
 		Effect.map((diagnostics): ReadonlyArray<Stated> =>
 			Arr.map(diagnostics, (diagnostic) => ({
@@ -343,7 +343,7 @@ type Walked = Readonly<{ key: string; use: string; pointer: string }>
 
 /** The path items the checks walk in a case's document. */
 export const walkedOf = (c: ItemsCase) =>
-	resolve({ document: entry, line: c.line, value: itemsDocument(c) }).pipe(
+	resolve({ members: [], document: entry, line: c.line, value: itemsDocument(c) }).pipe(
 		Effect.map((resolution): ReadonlyArray<Walked> =>
 			Arr.map(pathItems(resolution), (item) => ({
 				key: item.key,

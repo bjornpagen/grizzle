@@ -144,6 +144,7 @@ const setOf = (
 ): Readonly<{ value: Json; members: ReadonlyArray<ResolveMember> }> => {
 	const member: ResolveMember = {
 		document: memberUri,
+		kind: "fragment",
 		value: { components: componentsAt(sketch, "member") }
 	}
 	const value: Json = {

@@ -53,7 +53,11 @@ const findings = (
 		document: entry,
 		line: "3.1",
 		members: [
-			{ document: second, value: { components: componentsOf({}, held, site === "second") } }
+			{
+				document: second,
+				kind: "fragment",
+				value: { components: componentsOf({}, held, site === "second") }
+			}
 		],
 		value: {
 			components: componentsOf(own, held, site === "entry"),

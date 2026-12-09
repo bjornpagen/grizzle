@@ -32,15 +32,13 @@ import { defsKey, keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 
 /**
- * A document of the set other than the entry, under its retrieval URI. `line` is the line its base
- * URIs follow, the entry's when absent. A member without an `openapi` field is a fragment: its root
- * may be the target of a reference, and it has no `$self`.
+ * A document of the set other than the entry, under its retrieval URI: an OpenAPI document, whose base URIs follow the
+ * line its `openapi` declares (generate.ts memberOf refuses one that names no supported line), or a fragment, with no
+ * `openapi` field, read under the entry's line: its root may be the target of a reference, and it has no `$self`.
  */
-export interface ResolveMember {
-	readonly document: DocumentUri
-	readonly line?: SpecLine
-	readonly value: Json
-}
+export type ResolveMember =
+	| Readonly<{ document: DocumentUri; kind: "openapi"; line: SpecLine; value: Json }>
+	| Readonly<{ document: DocumentUri; kind: "fragment"; value: Json }>
 
 /**
  * The entry document with the `openapi` line it declares, and the other documents of the set
@@ -49,7 +47,7 @@ export interface ResolveMember {
 interface ResolveInput {
 	readonly document: DocumentUri
 	readonly line: SpecLine
-	readonly members?: readonly ResolveMember[]
+	readonly members: readonly ResolveMember[]
 	readonly value: Json
 }
 
@@ -1482,7 +1480,11 @@ interface Prepared {
 /**
  * A document of the set with its base URI (design 3.3); a fragment has no `$self` to honour.
  */
-const prepare = (input: ResolveMember, line: SpecLine, openapi: boolean): Prepared => {
+const prepare = (
+	input: Readonly<{ document: DocumentUri; value: Json }>,
+	line: SpecLine,
+	openapi: boolean
+): Prepared => {
 	const base = openapi
 		? Option.getOrUndefined(documentBase(line, input.document, input.value))
 		: retrievalBase(input.document)
@@ -1560,8 +1562,10 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 	input: ResolveInput
 ): Effect.fn.Return<Resolution, ResolveRefusal> {
 	const head = prepare(input, input.line, true)
-	const rest = Arr.map(input.members ?? [], (member) =>
-		prepare(member, member.line ?? input.line, stringMember(member.value, "openapi") !== undefined)
+	const rest = Arr.map(input.members, (member) =>
+		member.kind === "openapi"
+			? prepare(member, member.line, true)
+			: prepare(member, input.line, false)
 	)
 	const set = [head, ...rest]
 	const entry = head.member
