@@ -402,6 +402,29 @@ export type EventOfShape<S extends Shape, Row, Outcome> = {
 	readonly [Name in keyof (typeof events)[S]]: EventNamed<S, Name, Row, Outcome>
 }[keyof (typeof events)[S]]
 
+/** The roles of the events a call's value is made of: its items, and the event that makes the value whole. */
+export type ValueRole = Exclude<Role, "error" | "end">
+
+/** The names of shape S's events a value is made of (ValueRole): every event but its error and its end. */
+type ValueEventName<S extends Shape> = {
+	readonly [Name in keyof (typeof events)[S]]: (typeof events)[S][Name] extends {
+		readonly role: ValueRole
+	}
+		? Name
+		: never
+}[keyof (typeof events)[S]]
+
+/** The events of an answer of shape S its value is made of (ValueRole), over its rows Row and a write's Outcome. */
+export type ValueEventOfShape<S extends Shape, Row, Outcome> = {
+	readonly [Name in ValueEventName<S>]: EventNamed<S, Name, Row, Outcome>
+}[ValueEventName<S>]
+
+/** A read's events its value is made of: its reset, upserts, removes and ready. */
+export type ListValueEvent<Row> = ValueEventOfShape<"list", Row, never>
+
+/** A write's event its value is made of: its outcome. */
+export type WriteValueEvent<Outcome> = ValueEventOfShape<"write", never, Outcome>
+
 /** A read's events. */
 export type ListEvent<Row> = EventOfShape<"list", Row, never>
 

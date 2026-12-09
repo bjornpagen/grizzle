@@ -25,13 +25,14 @@ export {
 	callError,
 	type EventDescriptor,
 	events,
-	type ListEvent,
+	type ListValueEvent,
 	type Retry,
 	type Shape,
 	type ShapeFailure,
 	type UnavailableCause,
 	type UnavailableReason,
-	type WriteEvent,
+	type ValueRole,
+	type WriteValueEvent,
 	wireHeader
 } from "#compiler/live/events.ts"
 export {
@@ -46,11 +47,11 @@ export { RowKey } from "#compiler/live/key.ts"
 export { KeyedList } from "#compiler/live/keyed.ts"
 export type {
 	Anchor,
-	EventOf,
 	InputCheck,
 	InputOf,
 	RelationCounts,
 	ShapeOf,
+	ValueEventOf,
 	ValueOf,
 	Window,
 	WriteOutcome

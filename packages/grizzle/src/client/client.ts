@@ -12,11 +12,11 @@ import { memberCalls, type ShapedCalls, type Token } from "#client/call.ts"
 import {
 	type CallError,
 	type CompileError,
-	type EventOf,
 	type InputCheck,
 	routePath,
 	type ShapeOf,
 	trusted,
+	type ValueEventOf,
 	type ValueOf
 } from "#compiler/plan/client.ts"
 import type {
@@ -46,16 +46,13 @@ export interface UrlClientOptions {
 export type ClientOptions<L, E> =
 	LoginReadsToken<L> extends true ? TokenClientOptions<E> : TokenClientOptions<E> | UrlClientOptions
 
-/** An event of a program X's answer that its value is made of: every event but the error and the end. */
-export type ItemOf<X> = Exclude<EventOf<X>, { readonly kind: "error" | "end" }>
-
 /**
  * What a program X's watch yields: its value whole at one committed snapshot, a read's at each `ready` and a write's
  * at its outcome, with the events that made it since the value before, the one that made it whole last.
  */
 export interface Watched<X> {
 	readonly value: ValueOf<X>
-	readonly events: Arr.NonEmptyReadonlyArray<ItemOf<X>>
+	readonly events: Arr.NonEmptyReadonlyArray<ValueEventOf<X>>
 }
 
 /**

@@ -3,7 +3,7 @@
  * events, each chosen by the program's shape.
  */
 import type { Delivering, phantom } from "#compiler/core/phantom.ts"
-import type { EventOfShape, ShapeFailure } from "#compiler/live/events.ts"
+import type { EventOfShape, ShapeFailure, ValueEventOfShape } from "#compiler/live/events.ts"
 import type { ReadState, WriteState } from "#compiler/live/fold.ts"
 import type { RowKey } from "#compiler/live/key.ts"
 import type { KeyedList } from "#compiler/live/keyed.ts"
@@ -454,6 +454,12 @@ export type ValueOf<X> = {
 
 /** A served program's events, by its shape (live/events.ts events). */
 export type EventOf<X> = EventOfShape<ShapeOf<X>, RowOf<X>, OutcomeOf<X>>
+
+/**
+ * The events of a served program X's answer its value is made of (live/events.ts ValueEventOfShape): every event but
+ * its error and its end, which end the answer and carry no part of its value.
+ */
+export type ValueEventOf<X> = ValueEventOfShape<ShapeOf<X>, RowOf<X>, OutcomeOf<X>>
 
 /** A served program's state as its events build it (live/fold.ts fold, foldWrite), by its shape. */
 export type StateOf<X> = {

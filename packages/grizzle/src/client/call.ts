@@ -9,6 +9,7 @@ import * as Rec from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
+import * as Str from "effect/String"
 import { type SseEvent, sseEvents } from "#client/sse.ts"
 import {
 	type CallError,
@@ -19,8 +20,9 @@ import {
 	events,
 	fold,
 	foldWrite,
+	isPlainRecord,
 	type KeyedList,
-	type ListEvent,
+	type ListValueEvent,
 	type MemberWire,
 	opening,
 	type RoleWitness,
@@ -30,12 +32,13 @@ import {
 	slotDecoders,
 	trusted,
 	trustedJson,
-	trustedMember,
+	type ValueRole,
 	type WireJson,
 	type WireOptions,
 	type WireScalar,
-	type WriteEvent,
+	trustedMember,
 	type WriteState,
+	type WriteValueEvent,
 	wireHeader,
 	writeOpening
 } from "#compiler/plan/client.ts"
@@ -67,11 +70,13 @@ export interface Answered<V, Ev> {
 }
 
 /**
- * What arrives of an answer, read from its frames: an event of its value, the error that ends it, its end, or the cut
- * of its exchange, with the words of where it broke.
+ * What arrives of an answer, read from its frames by its events' roles (live/events.ts events): an event of its value,
+ * an item or the one that makes the value whole; the error that ends it; its end; or the cut of its exchange, a
+ * frame that does not read among them, with the words of where it broke.
  */
 type Arrival<Ev> =
-	| { readonly kind: "event"; readonly event: Ev }
+	| { readonly kind: "item"; readonly event: Ev }
+	| { readonly kind: "whole"; readonly event: Ev }
 	| { readonly kind: "failed"; readonly error: CallError }
 	| { readonly kind: "ended" }
 	| { readonly kind: "cut"; readonly message: string }
@@ -83,26 +88,28 @@ type Step<V, Ev> =
 	| { readonly kind: "ended" }
 
 /**
- * How a call of one shape reads its answer: its state before any event, the event kind after which its value is
- * whole, the fold of a batch of events, the value of a state a batch made whole, and what a cut of the exchange means
- * after the state it left.
+ * How a call of one shape reads its answer: its state before any event; the role of the event that makes its value
+ * whole (live/events.ts events), a read's `ready` and a write's one item, its outcome; the fold of a batch of events;
+ * the value of a state a batch made whole; the CallError a lost exchange is, a cut or an end out of place; and whether
+ * its answer is settled by its first value, so that a loss after it ends the call.
  */
 interface Reading<St, V, Ev> {
 	readonly opening: St
-	readonly whole: string
+	readonly whole: ValueRole
 	readonly fold: (state: St, batch: ReadonlyArray<Ev>) => St
 	readonly valueOf: (state: St) => V
-	readonly cut: (state: St, message: string) => Step<V, Ev>
+	readonly lost: (message: string) => CallError
+	readonly settled: boolean
 }
 
 /**
- * A read's reading: whole at `ready`, folded by the live fold. A cut ends a read with `transport`, whatever value it
- * held: a read changed nothing, and the same call may succeed.
+ * A read's reading: whole at `ready`, folded by the live fold. A lost exchange ends a read with `transport`, whatever
+ * value it held: a read changed nothing, and the same call may succeed; a live read is never settled.
  */
 const readReading: Reading<
 	ReadState<object, ShapeFailure<"list">>,
 	KeyedList<object>,
-	ListEvent<object>
+	ListValueEvent<object>
 > = {
 	opening: opening(),
 	whole: "ready",
@@ -113,16 +120,18 @@ const readReading: Reading<
 		}
 		return state.value
 	},
-	cut: (_state, message) => ({ kind: "failed", error: callError("transport", { message }) })
+	lost: (message) => callError("transport", { message }),
+	settled: false
 }
 
 /**
- * A write's reading: whole at its outcome, folded by the write fold. A cut before the outcome is `commitUnknown`, since
- * the client cannot see whether COMMIT was sent; a cut after it ends the call, whose outcome came.
+ * A write's reading: whole at its one item, its outcome, folded by the write fold. A lost exchange before the outcome
+ * is `commitUnknown`, since the client cannot see whether COMMIT was sent; one after it ends the call, whose outcome
+ * came.
  */
-const writeReading: Reading<WriteState<unknown>, unknown, WriteEvent<unknown>> = {
+const writeReading: Reading<WriteState<unknown>, unknown, WriteValueEvent<unknown>> = {
 	opening: writeOpening(),
-	whole: "outcome",
+	whole: "item",
 	fold: foldWrite,
 	valueOf: (state) => {
 		if (state._tag !== "ready") {
@@ -130,10 +139,8 @@ const writeReading: Reading<WriteState<unknown>, unknown, WriteEvent<unknown>> =
 		}
 		return state.value
 	},
-	cut: (state, message) =>
-		state._tag === "ready"
-			? { kind: "ended" }
-			: { kind: "failed", error: callError("commitUnknown", { message }) }
+	lost: (message) => callError("commitUnknown", { message }),
+	settled: true
 }
 
 /** The descriptor of the event `kind` of an answer of shape `shape`: none for a kind the shape has not. */
@@ -153,87 +160,152 @@ const wireOptions: WireOptions = {
 	fold: (option, cases) => Option.match(option, cases)
 }
 
+/** The media type of an answer's body, the event stream's (WHATWG HTML, server-sent events). */
+const eventStream = "text/event-stream"
+
 /**
- * The reader of an answer's frames, the server's own, through the member's slot decoders: an item or `ready` is its
- * event, an `error` its CallError, an `end` the end. Its event is the program's, Ev, as the member's wire form says and
- * the server wrote it: the one site of that trust. A frame of a kind the shape has not is a defect of the server.
+ * The reader of an answer's frames, at the client's boundary, each read once by the event its type names among its
+ * shape's (live/events.ts events), into an arrival by the event's role: an item, the event that makes the value whole
+ * (`whole`), an `error` its CallError, an `end` the end. A frame of a kind the shape has not, whose data is no JSON text
+ * or no JSON object, or that holds no member its event's payload names, is the cut of the exchange, never a defect: the
+ * server never writes one, so a frame that does not read is a broken exchange (a proxy's, a truncation). Each member's
+ * value is the server's own, written by the member's codecs under the wire its digest names, and decoded by them
+ * (live/codec.ts slotDecoders); its event is the program's, Ev, as the member's wire form says and the server wrote it:
+ * the one site of that trust.
  */
 const framesOf = <Ev>(
 	wire: MemberWire,
-	witness: RoleWitness<WireScalar>
+	witness: RoleWitness<WireScalar>,
+	whole: ValueRole
 ): ((frame: SseEvent) => Arrival<Ev>) => {
 	const decoders = slotDecoders(wire, witness, wireOptions)
+	const cut = (message: string): Arrival<Ev> => ({ kind: "cut", message })
 	return (frame) => {
-		const descriptor = Option.getOrThrowWith(descriptorOf(wire.shape, frame.type), () =>
-			defect(`an answer's frame of a kind its shape has not, ${frame.type}`)
-		)
-		const data = trustedJson<{ readonly [member: string]: WireJson }>(frame.data)
-		switch (descriptor.role) {
+		const descriptor = descriptorOf(wire.shape, frame.type)
+		if (Option.isNone(descriptor)) {
+			return cut(`an answer's frame of a kind its shape has not, ${frame.type}`)
+		}
+		const parsed = Result.try(() => trustedJson<WireJson>(frame.data))
+		const data = Result.isSuccess(parsed) ? parsed.success : undefined
+		if (!isPlainRecord(data)) {
+			return cut(`an answer's ${frame.type} frame whose data is no JSON object`)
+		}
+		const payload = Rec.toEntries(descriptor.value.payload)
+		const absent = Arr.findFirst(payload, ([member]) => !Rec.has(data, member))
+		if (Option.isSome(absent)) {
+			return cut(`an answer's ${frame.type} frame holding no ${absent.value[0]}`)
+		}
+		const members = trusted<{ readonly [member: string]: WireJson }>(data)
+		const role = descriptor.value.role
+		switch (role) {
 			case "error":
-				return { kind: "failed", error: decoders.error(trustedMember(data, "error")) }
+				return { kind: "failed", error: decoders.error(trustedMember(members, "error")) }
 			case "end":
 				return { kind: "ended" }
 			case "item":
 			case "ready": {
 				const event: Record<string, unknown> = { _tag: frame.type }
-				for (const [member, slot] of Rec.toEntries(descriptor.payload)) {
-					event[member] = decoders[slot](trustedMember(data, member))
+				for (const [member, slot] of payload) {
+					event[member] = decoders[slot](trustedMember(members, member))
 				}
-				return { kind: "event", event: trusted<Ev>(event) }
+				return { kind: role === whole ? "whole" : "item", event: trusted<Ev>(event) }
 			}
 		}
 	}
 }
 
 /**
- * The batch being read: the state after the batches before it, its events so far, held by this read of the answer
- * alone until its value is whole and the batch is handed on, and whether the answer is over.
+ * The batch being read: open, with the state after the batches before it, whether a value has been whole, and its
+ * events so far, held by this read of the answer alone until its value is whole and the batch is handed on; or over,
+ * once the answer has ended, failed or been cut.
  */
-interface Batch<St, Ev> {
-	readonly state: St
-	readonly pending: Array<Ev>
-	readonly over: boolean
-}
+type Batch<St, Ev> =
+	| {
+			readonly kind: "open"
+			readonly state: St
+			readonly answered: boolean
+			readonly pending: Array<Ev>
+	  }
+	| { readonly kind: "over" }
+
+/**
+ * What a lost exchange is to an answer read by `reading` (Reading lost): its end where its first value settled it,
+ * else its CallError.
+ */
+const lostAt = <St, V, Ev>(
+	reading: Reading<St, V, Ev>,
+	answered: boolean,
+	message: string
+): Step<V, Ev> =>
+	answered && reading.settled ? { kind: "ended" } : { kind: "failed", error: reading.lost(message) }
+
+/** The batch over: nothing more of the answer is read. */
+const over = { kind: "over" } as const
 
 /**
  * The next arrival read into the batch: an event joins it, and the event that makes the value whole folds the batch
- * into one value, once per batch, so a read of n rows copies its value once; an error, an end or a cut ends the answer
- * as the shape reads it.
+ * into one value, once per batch, so a read of n rows copies its value once; an error ends the answer with it; an end
+ * ends it where a value was whole and no event is left unfolded, and is the exchange lost otherwise, as a cut is, an
+ * end before the first value among them, so every answer ends with a value, a CallError or the end after a value.
  */
 const advance =
-	<St, V, Ev extends { readonly _tag: string }>(reading: Reading<St, V, Ev>) =>
+	<St, V, Ev>(reading: Reading<St, V, Ev>) =>
 	(
 		batch: Batch<St, Ev>,
 		arrival: Arrival<Ev>
 	): readonly [Batch<St, Ev>, ReadonlyArray<Step<V, Ev>>] => {
-		if (batch.over) {
+		if (batch.kind === "over") {
 			return [batch, []]
 		}
 		switch (arrival.kind) {
-			case "event": {
+			case "item":
 				batch.pending.push(arrival.event)
-				if (arrival.event._tag !== reading.whole || !Arr.isArrayNonEmpty(batch.pending)) {
-					return [batch, []]
-				}
-				const state = reading.fold(batch.state, batch.pending)
-				const answered = { value: reading.valueOf(state), events: batch.pending }
-				return [{ state, pending: [], over: false }, [{ kind: "answered", answered }]]
+				return [batch, []]
+			case "whole": {
+				const made = Arr.append(batch.pending, arrival.event)
+				const state = reading.fold(batch.state, made)
+				const answered = { value: reading.valueOf(state), events: made }
+				return [
+					{ kind: "open", state, answered: true, pending: [] },
+					[{ kind: "answered", answered }]
+				]
 			}
 			case "failed":
-				return [{ ...batch, over: true }, [{ kind: "failed", error: arrival.error }]]
+				return [over, [{ kind: "failed", error: arrival.error }]]
 			case "ended":
-				return [{ ...batch, over: true }, [{ kind: "ended" }]]
+				return [
+					over,
+					[
+						batch.answered && batch.pending.length === 0
+							? { kind: "ended" }
+							: lostAt(reading, false, "the answer ended before its value was whole")
+					]
+				]
 			case "cut":
-				return [{ ...batch, over: true }, [reading.cut(batch.state, arrival.message)]]
+				return [over, [lostAt(reading, batch.answered, arrival.message)]]
 		}
 	}
 
-/** Why an exchange gave no answer: the request refused, or a status other than the event stream's 200. */
+/**
+ * Why an exchange gave no answer: the request refused, a status other than the event stream's 200, or a body of
+ * another media type than the event stream's.
+ */
 interface Unanswered {
 	readonly message: string
 }
 
-/** The frames of the member's answer to one call, its request sent with `token` and `body`, the input's JSON. */
+/**
+ * Whether a response's Content-Type header names the event stream's media type (RFC 9110 section 8.3.1): its type and
+ * subtype before any parameter, in any case.
+ */
+const isEventStream = (header: string | undefined): boolean =>
+	header !== undefined &&
+	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(header, ";")))) === eventStream
+
+/**
+ * The frames of the member's answer to one call, its request sent with `token` and `body`, the input's JSON, admitted
+ * at the boundary only as the event stream's: a 200 whose body is text/event-stream.
+ */
 const exchange = (
 	member: ClientMember,
 	token: Option.Option<Redacted.Redacted>,
@@ -244,16 +316,18 @@ const exchange = (
 		onSome: (given) => ({ authorization: `Bearer ${Redacted.value(given)}` })
 	})
 	const request = HttpClientRequest.post(member.route, {
-		accept: "text/event-stream",
+		accept: eventStream,
 		headers: { [wireHeader]: member.digest, ...bearer },
 		body: HttpBody.text(jsonText(body), "application/json")
 	})
 	return request.pipe(
 		HttpClient.execute,
 		Effect.map((response) =>
-			response.status === 200
+			response.status === 200 && isEventStream(response.headers["content-type"])
 				? sseEvents(response.stream)
-				: Stream.fail({ message: `the server answered ${response.status}, no event stream` })
+				: Stream.fail({
+						message: `the server answered ${response.status} with a body of ${response.headers["content-type"] ?? "no media type"}, no event stream`
+					})
 		),
 		Stream.unwrap
 	)
@@ -265,7 +339,7 @@ const exchange = (
  * An input the member's wire does not encode (live/codec.ts encodeInput) is the call's `input` CallError, before any
  * request, as the server's door refuses a body its wire does not parse.
  */
-const answer = <St, V, Ev extends { readonly _tag: string }>(
+const answer = <St, V, Ev>(
 	member: ClientMember,
 	reading: Reading<St, V, Ev>,
 	token: Option.Option<Redacted.Redacted>,
@@ -284,12 +358,14 @@ const answer = <St, V, Ev extends { readonly _tag: string }>(
 		)
 	}
 	const halted = (batch: Batch<St, Ev>): ReadonlyArray<Step<V, Ev>> =>
-		batch.over ? [] : [reading.cut(batch.state, "the answer ended before its terminal event")]
+		batch.kind === "over"
+			? []
+			: [lostAt(reading, batch.answered, "the answer ended before its terminal event")]
 	return exchange(member, token, encoded.value).pipe(
-		Stream.map(framesOf<Ev>(member.wire, member.witness)),
+		Stream.map(framesOf<Ev>(member.wire, member.witness, reading.whole)),
 		Stream.orElseSucceed((broken): Arrival<Ev> => ({ kind: "cut", message: broken.message })),
 		Stream.mapAccum(
-			(): Batch<St, Ev> => ({ state: reading.opening, pending: [], over: false }),
+			(): Batch<St, Ev> => ({ kind: "open", state: reading.opening, answered: false, pending: [] }),
 			advance(reading),
 			{ onHalt: halted }
 		),
@@ -322,7 +398,7 @@ export interface ProgramCalls<V, Ev, E> {
 }
 
 /** The operations of a member read by `reading`, each call's token taken first. */
-const callsOf = <St, V, Ev extends { readonly _tag: string }, E>(
+const callsOf = <St, V, Ev, E>(
 	member: ClientMember,
 	reading: Reading<St, V, Ev>,
 	token: Option.Option<Token<E>>
@@ -341,7 +417,7 @@ const callsOf = <St, V, Ev extends { readonly _tag: string }, E>(
 				Stream.runHead,
 				Effect.flatMap((first) =>
 					Option.match(first, {
-						onNone: () => Effect.sync(() => defect("an answer ended before its first value")),
+						onNone: () => Effect.fail(reading.lost("the answer ended before its first value")),
 						onSome: (answered) => Effect.succeed(answered.value)
 					})
 				)
@@ -357,13 +433,13 @@ const callsOf = <St, V, Ev extends { readonly _tag: string }, E>(
 export type ShapedCalls<E> =
 	| {
 			readonly shape: "list"
-			readonly calls: ProgramCalls<KeyedList<object>, ListEvent<object>, E>
+			readonly calls: ProgramCalls<KeyedList<object>, ListValueEvent<object>, E>
 	  }
 	| {
 			readonly shape: "answeredList"
-			readonly calls: Pick<ProgramCalls<KeyedList<object>, ListEvent<object>, E>, "once">
+			readonly calls: Pick<ProgramCalls<KeyedList<object>, ListValueEvent<object>, E>, "once">
 	  }
-	| { readonly shape: "write"; readonly calls: ProgramCalls<unknown, WriteEvent<unknown>, E> }
+	| { readonly shape: "write"; readonly calls: ProgramCalls<unknown, WriteValueEvent<unknown>, E> }
 
 /**
  * A member's operations by its wire form's shape: a read's through the live fold, an answered one's once alone through

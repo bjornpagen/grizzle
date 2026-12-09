@@ -19,7 +19,8 @@ const Session = context("Session", { sub: Id })
 const clerk = role(Shop, "clerk", wholeEntriesOf(Shop))
 const owner = role(Shop, "owner", wholeEntriesOf(Shop), { contexts: [Session] })
 const idle = role(Shop, "idle", wholeEntriesOf(Shop))
-const items = query(clerk).rule((r) => {
+/** The clerk's read, `items`: every item, live. */
+export const clerkItems = query(clerk).rule((r) => {
 	const { id, n } = v(clerk.relations.Item, "item")
 	return r.match(clerk.relations.Item, { id, n }).find({ id, n })
 })
@@ -28,7 +29,7 @@ const owned = query(owner).rule((r) => {
 	return r.match(owner.relations.Item, { id, n }).find({ id, n })
 })
 export const Desk = login(Shop, "desk", [clerk, owner, idle], {
-	workload: [workload(clerk, { items }), workload(owner, { owned })]
+	workload: [workload(clerk, { items: clerkItems }), workload(owner, { owned })]
 })
 
 /** Desk's roles, each by its name, and whether it declares a context of a token's claims. */

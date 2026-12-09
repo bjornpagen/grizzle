@@ -19,7 +19,6 @@ export {
 	DocumentMalformed,
 	DocumentOfAnotherFormat,
 	DocumentOfAnotherLogin,
-	type ItemOf,
 	type ProgramClient,
 	type RoleClient,
 	type TokenClientOptions,
@@ -41,6 +40,7 @@ export {
 	RowKey,
 	type UnavailableCause,
 	type UnavailableReason,
+	type ValueEventOf,
 	Vector,
 	type Window,
 	type WriteOutcome
