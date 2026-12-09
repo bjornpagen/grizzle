@@ -91,8 +91,8 @@ export const aContainmentIntoATargetAWriteChangesIsJudgedAtCommitAndRefusesExact
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\tsideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)\n",
-				replacement: "\tfalse\n",
+				original: "\tif (!targetChanges(d.to)) {\n",
+				replacement: "\tif (true) {\n",
 				why: "A containment into a mutable target is its foreign key again, whose RESTRICT check PostgreSQL plans: A, B and D in T are native; the property fails at its first case."
 			}
 		]
@@ -148,8 +148,8 @@ export const aDeleteOfARowTwentyContainmentsReferenceReadsOneDescentOfEachRefere
 			kills: [
 				{
 					file: "packages/engine/src/laws/model/plan.ts",
-					original: "\tsideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)\n",
-					replacement: "\tfalse\n",
+					original: "\tif (!targetChanges(d.to)) {\n",
+					replacement: "\tif (true) {\n",
 					why: "A containment into a mutable target is its foreign key again: PostgreSQL rechecks the deleted test's key in Test, and counted empty its RESTRICT check ties every path at a row and reads each child's narrower sibling (n, test) whole by a skip scan of n; the property fails at its first state."
 				}
 			]

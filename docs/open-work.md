@@ -127,21 +127,21 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 - **FK-MUTABLE-TARGETS.** Four kinds of containment still land as PostgreSQL foreign keys into a target a write changes
   (neon-r2 laws-model #4), where FOREIGN-KEYS F1 (approved 2026-11-28) holds a native foreign key only where PostgreSQL
-  checks it unplanned, a target no write deletes or re-keys (`laws/model/plan.ts` `targetChanges`): a PERIOD coverage
-  (`Recognizer.#coverage`, always a PeriodForeignKey), a containment with a pred term or a side selected by a computed
-  value (`containmentDischarge`, native whenever `!alike`), a family's predecessor and last axes (`FamilyPlan.axes`,
-  typed `NativeAxis`, into the member, mutable for a mutable owner's copy family), and an owner axis carrying a fold's
-  hidden accumulator (`#ownerCopies`' `native()` fallback). A delete or re-key of such a target runs PostgreSQL's RESTRICT
-  check, its RI query planned by the server and advised by nothing grizzle states (a counted-empty table's 10,463
-  buffers for a read whose bound is 2, metis's Test 7,006 against 100). Fix, one total classification: the discharge
-  is native only for a non-PERIOD containment into an unchanging target and every other is the rows holder's
-  (RuleHolder `rows`), which needs the rule probes over what these sides read and the judge cannot yet: a coverage
-  rule kind (`range_agg(t.range) @> s.range` at each source row's key, and each lost target row's sources rechecked),
-  probes reading a side's law columns (‹p›, ‹s›, ‹pn›, a hidden accumulator) as stored columns, and a pred or computed
-  term negated at its stored law column where the checker refuses the computed value today. Then AxisPlan's
-  predecessor and last are AxisPlan, not NativeAxis, and #coverage's unconditional PeriodForeignKey and #ownerCopies'
-  fallback go. Proof: test/pg/laws/judged-containment's oracle and budget extended to each kind (the budget's
-  Σ (h + 1) pages per written row), and the families and fin suites with the axes judged.
+  checks it unplanned, a target no write deletes or re-keys (`laws/model/plan.ts` `targetChanges`). One function
+  classifies every containment (`containmentDischarge`, its first rung `targetDischarge`, every family axis's too), and
+  each such kind is an arm of `Unjudged`, its discharge's `native` `changing` arm: a PERIOD coverage (`coverage`), a
+  containment with a pred term or a side selected by a computed value (`pred`, `computed`), and a family axis over law
+  columns (`lawColumns`: the predecessor and last axes, `FamilyPlan.axes`, still typed `NativeAxis`, into the member,
+  mutable for a mutable owner's copy family, and an owner axis carrying a fold's hidden accumulator, `#ownerCopies`'
+  `lawColumnsDischarge`). A delete or re-key of such a target runs PostgreSQL's RESTRICT check, its RI query planned by
+  the server and advised by nothing grizzle states (a counted-empty table's 10,463 buffers for a read whose bound is 2,
+  metis's Test 7,006 against 100). Fix, arm by arm until `Unjudged` is gone: each the rows holder's (RuleHolder `rows`),
+  which needs the rule probes over what these sides read and the judge cannot yet: a coverage rule kind
+  (`range_agg(t.range) @> s.range` at each source row's key, and each lost target row's sources rechecked), probes
+  reading a side's law columns (‹p›, ‹s›, ‹pn›, a hidden accumulator) as stored columns, and a pred or computed term
+  negated at its stored law column where the checker refuses the computed value today. Then AxisPlan's predecessor
+  and last are AxisPlan, not NativeAxis. Proof: test/pg/laws/judged-containment's oracle and budget extended to each
+  kind (the budget's Σ (h + 1) pages per written row), and the families and fin suites with the axes judged.
 - **EMPTY-STAGED-SLOTS.** A flight stages every member slot two statements read into a session carrier of its own,
   empty or not (`write/program/slot-carriers.ts` `withStagedSlots`). pantry's publish creates and fills 241 carriers
   in every flight, 900 statements where 418 would do, and their creation costs 0.72 to 0.77 s of server CPU per

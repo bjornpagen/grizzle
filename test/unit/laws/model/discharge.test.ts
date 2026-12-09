@@ -244,8 +244,8 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\tsideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)\n",
-				replacement: "\tfalse\n",
+				original: "\tif (!targetChanges(d.to)) {\n",
+				replacement: "\tif (true) {\n",
 				why: "A containment into a mutable target is discharged as one into an immutable target is: the plain ones into a mutable B are their foreign keys, whose RESTRICT check is PostgreSQL's planned RI query, and the one across units into a mutable D is native; the plain containment's discharge fails where B is mutable."
 			},
 			{

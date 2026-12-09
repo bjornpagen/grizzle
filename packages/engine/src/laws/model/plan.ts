@@ -983,10 +983,34 @@ type ContainmentDetail = Extract<TheoryLaw["detail"], { readonly kind: "containm
  *   but what holds it.
  */
 type ContainmentDischarge =
-	| { readonly kind: "native" }
+	| { readonly kind: "native"; readonly target: "unchanging" }
+	| { readonly kind: "native"; readonly target: "changing"; readonly unjudged: Unjudged }
 	| { readonly kind: "judged"; readonly rule: QueryRule; readonly holder: RuleHolder }
 
-const nativeDischarge: ContainmentDischarge = { kind: "native" }
+/**
+ * What the rows holder's probes cannot yet read of a containment into a target a write changes (`targetDischarge`),
+ * which therefore stays its foreign key, PostgreSQL's RESTRICT check at each write that changes the target its RI query
+ * the server plans (`targetChanges`), against FOREIGN-KEYS F1 (docs/open-work.md FK-MUTABLE-TARGETS): a PERIOD
+ * coverage (`coverage`), which needs a coverage rule kind; a pred term (`pred`) or a side whose selection computes,
+ * casts or branches (`computed`), which need the probes to read the term or the selection at its stored law column;
+ * and a family axis over law columns (`lawColumns`), a predecessor's or last axis's ‹p›, ‹s› and ‹pn›, or an owner
+ * axis carrying a fold's hidden accumulator. Each arm closes as the judge reads it, and with the last the type goes.
+ */
+type Unjudged = "coverage" | "pred" | "computed" | "lawColumns"
+
+/** A containment into a target no write changes: its foreign key, which PostgreSQL checks only at a source row's
+ * write, by its direct probe of the referenced key's index. */
+const unchangingNative: ContainmentDischarge = Object.freeze({
+	kind: "native",
+	target: "unchanging"
+})
+
+/** A containment the probes cannot yet read into a target a write changes (`Unjudged`): its foreign key. */
+const unjudgedNative = (unjudged: Unjudged): ContainmentDischarge => ({
+	kind: "native",
+	target: "changing",
+	unjudged
+})
 
 /**
  * A side of a containment law as the rule judge's probes read it (query.ts RuleSide): its stored relation's one arm,
@@ -1089,6 +1113,10 @@ const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" 
  * The discharge of the scalar containment `d`, the detail of `law` (`ContainmentDischarge`), from what the schema
  * states, in order:
  *
+ * - a coverage, a pairing of ranges, is its PERIOD foreign key (`#coverage`): into a target a write changes as what the
+ *   probes cannot yet read (`targetDischarge`, Unjudged `coverage`), and into any other as PostgreSQL checks it there;
+ * - into a target a write changes, a containment with a pred term or a side whose selection does not read alike is its
+ *   foreign key, what the probes cannot yet read named (`targetDischarge`, Unjudged `pred`, `computed`);
  * - a containment of field terms whose sides read alike in a query and a generated column (`sideReadsAlike`) into a
  *   target a write changes (`targetChanges`) is held by its own row triggers (RuleHolder `rows`), by its probes
  *   (`probedSideOf`), wherever its sides lie: at COMMIT each row a transaction inserted into its source, or updated at a
@@ -1113,8 +1141,9 @@ const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" 
  *   probe of a source row's insert. It adds no law column, its writers keep the isolation a foreign key admits, and its
  *   existence evidence, which every evidence catalog reads (catalog.ts existenceConstraints), holds at every statement
  *   where its key is immediate and at a committed snapshot where it is deferred;
- * - a containment with a pred term, or a side whose selection computes, casts or branches (`readsAlike`), is native:
- *   its law columns compute the term or the selection in a generated column, where a judged query would negate the
+ * - into a target no write changes, a containment with a pred term, or a side whose selection computes, casts or
+ *   branches (`readsAlike`), is native: its law columns compute the term or the selection in a generated column, where
+ *   a judged query would negate the
  *   target at a computed value, which the checker refuses, or evaluate the selection at a query's site, which may
  *   refuse it;
  * - any other containment of field terms, one with a selected side or into a target no key holds apart, is the rule
@@ -1134,9 +1163,12 @@ const containmentDischarge = (
 	relations: ReadonlyMap<string, TheoryRelation>,
 	facts: RegionFacts
 ): ContainmentDischarge => {
-	const changing = changingTargetDischarge(law, d)
+	const changing = targetDischarge(law, d)
 	if (changing !== undefined) {
 		return changing
+	}
+	if (d.pairing.kind === "range") {
+		return unchangingNative
 	}
 	const stated: RuleLaw<LawSide> = {
 		kind: "contained",
@@ -1145,7 +1177,7 @@ const containmentDischarge = (
 	}
 	const alike = sideReadsAlike(d.from) && sideReadsAlike(d.to)
 	if ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {
-		return nativeDischarge
+		return unchangingNative
 	}
 	const whole = wholeRule(
 		stated,
@@ -1155,7 +1187,7 @@ const containmentDischarge = (
 		law.loc
 	)
 	if (whole === undefined) {
-		return nativeDischarge
+		return unchangingNative
 	}
 	return mutableSide(d.from)
 		? { kind: "judged", rule: whole, holder: "judge" }
@@ -1171,17 +1203,37 @@ const probedRuleOf = (law: TheoryLaw, d: ContainmentDetail): QueryRule => ({
 
 /**
  * The first rung of a containment's discharge (`containmentDischarge`), the one every containment meets, a family's
- * axis among them: a containment of field terms whose sides read alike (`sideReadsAlike`) into a target a write changes
- * (`targetChanges`) is held by its own row triggers' probes (RuleHolder `rows`); none for any other, whose foreign key
- * PostgreSQL checks only by its direct probe of a source row's insert.
+ * axis among them: into a target a write changes (`targetChanges`), a containment of field terms whose sides read alike
+ * (`sideReadsAlike`) is held by its own row triggers' probes (RuleHolder `rows`), and any other is its foreign key, what
+ * the probes cannot yet read of it named (`Unjudged`): a coverage, a pred term, a selection that does not read alike.
+ * None into an unchanging target, whose foreign key PostgreSQL checks only by its direct probe of a source row's write.
  */
-const changingTargetDischarge = (
+const targetDischarge = (
 	law: TheoryLaw,
 	d: ContainmentDetail
-): ContainmentDischarge | undefined =>
-	sideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)
+): ContainmentDischarge | undefined => {
+	if (!targetChanges(d.to)) {
+		return undefined
+	}
+	const unjudged: Unjudged | undefined =
+		d.pairing.kind === "range"
+			? "coverage"
+			: [...d.from.terms, ...d.to.terms].some((t) => t.kind === "pred")
+				? "pred"
+				: sideReadsAlike(d.from) && sideReadsAlike(d.to)
+					? undefined
+					: "computed"
+	return unjudged === undefined
 		? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
-		: undefined
+		: unjudgedNative(unjudged)
+}
+
+/**
+ * The discharge of a family axis whose columns are law columns into `target` (`Unjudged` `lawColumns`): its foreign
+ * key either way, into a target a write changes as what the probes cannot yet read.
+ */
+const lawColumnsDischarge = (target: RelationInfo): ContainmentDischarge =>
+	target.mutable ? unjudgedNative("lawColumns") : unchangingNative
 
 /** The handles of each declared key's fields, the primary key's first. */
 const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> =>
@@ -2197,7 +2249,7 @@ class RowConditions {
 /**
  * One axis of a family as planned: the natives either side reads, and how it is held: natively, by its foreign key and
  * the UNIQUE over its target's columns it references, which states every law its pairs state; or judged, its target
- * one a write changes (`changingTargetDischarge`), with no foreign key, UNIQUE or law column of its own: by the
+ * one a write changes (`targetDischarge`), with no foreign key, UNIQUE or law column of its own: by the
  * family's law's rule over the containment of its own pairs, none where every pair it carries is a riding
  * containment's, and each riding containment by its own discharge (`#containment`).
  */
@@ -2748,27 +2800,23 @@ export class Recognizer {
 				}
 			}
 		}
-		switch (d.pairing.kind) {
-			case "range":
-				return done([...this.#coverage(d, d.pairing, loc), ...pins])
-			case "scalar": {
-				const discharge = containmentDischarge(
-					law,
-					d,
-					this.#projectedKeys,
-					this.#relationMap,
-					this.#facts
-				)
-				switch (discharge.kind) {
-					case "native":
-						return done([
-							...this.#scalarContainment(d.from, d.to, "rule", loc, { law: law.id, part: 0 }),
-							...pins
-						])
-					case "judged":
-						return judgedPlan(law, discharge.rule, discharge.holder, pins)
-				}
-			}
+		const discharge = containmentDischarge(
+			law,
+			d,
+			this.#projectedKeys,
+			this.#relationMap,
+			this.#facts
+		)
+		switch (discharge.kind) {
+			case "native":
+				return done([
+					...(d.pairing.kind === "range"
+						? this.#coverage(d, d.pairing, loc)
+						: this.#scalarContainment(d.from, d.to, "rule", loc, { law: law.id, part: 0 })),
+					...pins
+				])
+			case "judged":
+				return judgedPlan(law, discharge.rule, discharge.holder, pins)
 		}
 	}
 
@@ -3367,7 +3415,7 @@ class FamilyPlanner {
 	 * start is above 0, with each copy it carries, contained in its owner's key, a tree's parent's root fields and start,
 	 * with each copy's source, every column a field. No foreign key writes a copy: a write that changes a source its owner
 	 * axis carries writes its members' copies itself, in the statement that changes it (write/family/copies.ts), and a
-	 * tree's are drawn as its nodes are. Where a write changes its target (`changingTargetDischarge`), a mutable owner, or
+	 * tree's are drawn as its nodes are. Where a write changes its target (`targetDischarge`), a mutable owner, or
 	 * one whose copies its own owner axis rewrites in place, the axis is judged, with no foreign key, UNIQUE or law
 	 * column of its own: the family's law holds the containment of the pairs it states itself, its formers' (`ruleOf`),
 	 * by its row probes, and each containment that rides the axis is discharged by itself (`#containment`), as one that
@@ -3411,19 +3459,15 @@ class FamilyPlanner {
 			from: termOf(g.member),
 			to: termOf(g.owner)
 		}))
-		const copied: Array<{
-			readonly from: ResolvedTerm
-			readonly to: ResolvedTerm
-			readonly laws: CarriedPair["laws"]
-		}> = []
-		for (const p of pairs) {
+		/** Each carried pair as a containment of terms states it, none where one copies a law column (`lawColumns`). */
+		const terms = pairs.map((p) => {
 			const from = fieldOf(p.from)
 			const to = fieldOf(p.to)
-			if (from === undefined || to === undefined) {
-				return native()
-			}
-			copied.push({ from: termOf(from), to: termOf(to), laws: p.laws })
-		}
+			return from === undefined || to === undefined
+				? undefined
+				: { from: termOf(from), to: termOf(to), laws: p.laws }
+		})
+		const copied = terms.flatMap((t) => (t === undefined ? [] : [t]))
 		const members: ResolvedSelection =
 			f.shape.kind === "tree" ? this.#members(f.shape.start) : { conjuncts: [] }
 		/** The containment of the group and the copies `carried`. */
@@ -3451,13 +3495,15 @@ class FamilyPlanner {
 				lowers: { kind: "own" }
 			}
 		}
-		if (changingTargetDischarge(this.#law, containmentOf(copied)) === undefined) {
+		const discharge =
+			copied.length < terms.length
+				? lawColumnsDischarge(owner)
+				: (targetDischarge(this.#law, containmentOf(copied)) ?? unchangingNative)
+		if (discharge.kind === "native") {
 			return native()
 		}
 		const own = copied.filter((c) => c.laws.includes(this.#law.id))
-		const ruled = isNonEmpty(own)
-			? changingTargetDischarge(this.#law, containmentOf(own))
-			: undefined
+		const ruled = isNonEmpty(own) ? targetDischarge(this.#law, containmentOf(own)) : undefined
 		const rules: ReadonlyArray<PlannedRule> =
 			ruled?.kind === "judged" ? [{ rule: ruled.rule, holder: ruled.holder, part: ownerPart }] : []
 		/** Each law a carried pair states, by the rule that states every pair it carries, the owner axis's, or none. */
@@ -3481,7 +3527,7 @@ class FamilyPlanner {
 	 * tree's root fields and its parent where its start is above 0, in the owner's key where its count is above 0, every
 	 * side's terms its fields and its selection a comparison with a literal, so it reads alike in a query and a generated
 	 * column. Its target is the owner, whose count an append rewrites in place, so where the owner is mutable a write
-	 * changes it, and the family's law holds the axis by its rule's probes (`changingTargetDischarge`), installing no
+	 * changes it, and the family's law holds the axis by its rule's probes (`targetDischarge`), installing no
 	 * foreign key, no ‹k⁺› and no UNIQUE over it: PostgreSQL's RESTRICT check of an owner's delete or update would be its
 	 * planned RI query. Into an owner no write changes, its holding reference (`#holdingReference`).
 	 */
@@ -3513,7 +3559,7 @@ class FamilyPlanner {
 			pairing: { kind: "scalar" },
 			lowers: { kind: "own" }
 		}
-		const changing = changingTargetDischarge(this.#law, d)
+		const changing = targetDischarge(this.#law, d)
 		return changing?.kind === "judged"
 			? {
 					kind: "judged",

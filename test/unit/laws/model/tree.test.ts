@@ -55,8 +55,8 @@ export const aTreesNativesAre22sTheFamilyOnThreeAxesT0ToT6AndOneCHECKEveryTreeWi
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\t\t\t\t\treturn judgedPlan(law, discharge.rule, discharge.holder, pins)\n",
-				replacement: "\t\t\t\t\t\treturn judgedPlan(law, discharge.rule, discharge.holder, [])\n",
+				original: "\t\t\t\treturn judgedPlan(law, discharge.rule, discharge.holder, pins)\n",
+				replacement: "\t\t\t\treturn judgedPlan(law, discharge.rule, discharge.holder, [])\n",
 				why: "A copy riding an axis its law's probes judge states no base pin (laws/model/plan.ts #containment): a mutable tree's accumulated parent copy has no CHECK holding the root's copy at its start; the mutable accumulated tree's pin count fails."
 			}
 		]
