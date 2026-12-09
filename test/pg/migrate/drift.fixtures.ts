@@ -28,7 +28,7 @@ import {
 	type RenamedDraw,
 	type RenamedPath,
 	versionsOf,
-	walkDrawGen
+	lawfulWalkDrawGen
 } from "#test/support/pg/migrate-gen/support.ts"
 import { apply, directory, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { draftedWalk, fixturesAt, heldAtStep, writeAt } from "#test/support/pg/migrate/walk.ts"
@@ -55,7 +55,7 @@ export const driftSituations: ReadonlyArray<Reached<DriftFeature>> = [
 type Aim = { readonly kind: "any" } | { readonly kind: "fate"; readonly fate: FateKind }
 
 /**
- * A drift case: a walk (walkDrawGen), the step after whose installation the hand change is made (`at`, a pick among the
+ * A drift case: a walk whose every migration applies (lawfulWalkDrawGen), the step after whose installation the hand change is made (`at`, a pick among the
  * walk's migrations), the hand change's picks (its arm, its target, the role it names) and the fate it is aimed at.
  */
 interface DriftCase {
@@ -74,7 +74,7 @@ export const driftCaseSteered: Steered<DriftCase, DriftFeature>["under"] =
 	(steering) => (source) => {
 		const aimed = (situation: Reached<DriftFeature>): boolean =>
 			Option.exists(steering, (pending: Pending<DriftFeature>) => pending.aimed(situation))
-		const draw = source.draw(walkDrawGen)
+		const draw = source.draw(lawfulWalkDrawGen)
 		const at = source.draw(pickGen)
 		const picks = [source.draw(pickGen), source.draw(pickGen), source.draw(pickGen)] as const
 		const aim: Aim = aimed("a change refused")

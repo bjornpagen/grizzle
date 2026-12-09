@@ -10,7 +10,9 @@
  * hold the step (heldAtStep).
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
+import type { MigrateError } from "#adapter/migrate/errors.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { filledSql } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
 import type { ValueFacts } from "#test/support/oracle/gen/facts.ts"
@@ -18,12 +20,14 @@ import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { PropertyFailed } from "#test/support/oracle/runner.ts"
 import {
+	type BrokenLaw,
 	carryWalk,
 	type GenVersion,
 	planOf,
 	type RenamedPath,
 	versionsOf,
-	type Walk
+	type Walk,
+	writesOf
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	carried,
@@ -31,6 +35,8 @@ import {
 	factRowsOf,
 	factSetOf,
 	fixturesOf,
+	migrationRefusedLaws,
+	refusedIn,
 	sameCatalog,
 	storedRowsOf
 } from "#test/support/pg/migrate/support.ts"
@@ -106,11 +112,11 @@ export const freshOf = (v: GenVersion, facts: ValueFacts) =>
 export const writeAt = (w: DraftedWalk, k: number) =>
 	Effect.gen(function* () {
 		const before = versionsOf(w.path)[k]
-		const step = w.walk.steps[k]
-		if (before === undefined || step === undefined) {
+		const facts = writesOf(w.walk)[k]
+		if (before === undefined || facts === undefined) {
 			return yield* Effect.die(new Error(`no step ${k} of the walk`))
 		}
-		yield* written(w.schema, before.version, step.written)
+		yield* written(w.schema, before.version, facts)
 	})
 
 /**
@@ -148,3 +154,106 @@ export const heldAtStep = (w: DraftedWalk, k: number, reader: Parameters<typeof 
 			})
 		})
 	)
+
+/**
+ * Whether `failure`, a migration's refusal, refuses for `law`, a law of `v` (installed in `schema`) the carry model says
+ * the migration breaks: a key's, naming the key of its relation over its fields; a containment's, naming a containment
+ * from its relation (each by the target installation's own law of that relation and those fields); a removed handle's,
+ * PostgreSQL's refusal of the roster domain's in-place validation at the field's table and column (23514), which names
+ * the table and column and no constraint (typecmds.c validateDomainCheckConstraint, errtablecol): a roster's bits
+ * domain, whose CHECK serves no law by design (adapter/witness/keylaw.ts), so no law: a removed code still held is refused
+ * by table and column, as docs/operations.md states of codes.
+ */
+const refusesFor = (
+	v: GenVersion,
+	schema: string,
+	law: BrokenLaw,
+	failure: MigrateError
+): boolean => {
+	const plan = planOf(v, schema)
+	const named = (
+		matches: (d: (typeof plan.installation.laws.theory.laws)[number]["detail"]) => boolean
+	) => {
+		const ids = new Set<string>(
+			Arr.flatMap(plan.installation.laws.theory.laws, (l) => (matches(l.detail) ? [l.id] : []))
+		)
+		return failure.pipe(
+			migrationRefusedLaws,
+			Arr.some((id) => ids.has(id))
+		)
+	}
+	switch (law.kind) {
+		case "key":
+			return named(
+				(d) =>
+					d.kind === "key" &&
+					d.relation === law.relation &&
+					Arr.join(
+						Arr.sort(
+							Arr.map(d.key.fields, (f) => f.name),
+							Str.Order
+						),
+						","
+					) === Arr.join(Arr.sort(law.fields, Str.Order), ",")
+			)
+		case "contained":
+			return named((d) => d.kind === "containment" && d.from.relation === law.relation)
+		case "removedHandle": {
+			const table = plan.tables[law.relation]
+			const column = Option.fromUndefinedOr(table).pipe(
+				Option.flatMap((t) => Arr.findFirst(t.columns, (c) => c.field === law.field))
+			)
+			const reason = failure.reason
+			return (
+				reason._tag === "StatementFailed" &&
+				reason.failure._tag === "ServerError" &&
+				reason.failure.sqlstate === sqlstates.checkViolation &&
+				table !== undefined &&
+				reason.failure.table === table.name.name &&
+				Option.exists(
+					column,
+					(c) => reason.failure._tag === "ServerError" && reason.failure.column === c.column
+				)
+			)
+		}
+	}
+}
+
+/** A broken law as a refusal's report names it. */
+const lawText = (law: BrokenLaw): string => {
+	switch (law.kind) {
+		case "key":
+			return `the key (${Arr.join(law.fields, ", ")}) of ${law.relation}`
+		case "contained":
+			return `the containment from ${law.relation}`
+		case "removedHandle":
+			return `${law.relation}.${law.field} holding a handle its roster removed`
+	}
+}
+
+/**
+ * A migration's refusal held to the carry model's prediction: the migration to `v` drafted as `folder`, installed in
+ * `schema`, is refused in its folder for a law of `laws`, the laws the model says its carry breaks over the rows the
+ * installation holds (refusesFor); a refusal elsewhere, or for none of them, fails the property.
+ */
+export const refusedAs = (p: {
+	readonly v: GenVersion
+	readonly schema: string
+	readonly folder: string
+	readonly laws: Arr.NonEmptyReadonlyArray<BrokenLaw>
+	readonly failure: MigrateError
+	readonly what: string
+}): Effect.Effect<void, PropertyFailed> =>
+	p.failure.pipe(
+		refusedIn,
+		Option.exists((folder) => folder === p.folder)
+	) && Arr.some(p.laws, (law) => refusesFor(p.v, p.schema, law, p.failure))
+		? Effect.void
+		: Effect.fail(
+				new PropertyFailed({
+					report: `${p.what}: the carry breaks ${Arr.join(
+						Arr.map(p.laws, lawText),
+						"; "
+					)} over the rows the installation holds, so its migration ${p.folder} is refused for one of them, but it was refused naming the laws [${p.failure.pipe(migrationRefusedLaws, Arr.join(", "))}]: ${p.failure.message}`
+				})
+			)

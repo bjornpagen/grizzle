@@ -3,7 +3,7 @@
  * every migrate until it is repaired, and each migration either meets it, heals it, or leaves it for the drift check
  * to name (adapter/admission/drift.ts, adapter/migrate/apply.ts).
  *
- * - **Property:** a walk of two to five migrations (migrate-gen/support.ts walkDrawGen), installed and migrated step by
+ * - **Property:** a walk of two to five migrations (migrate-gen/support.ts lawfulWalkDrawGen), installed and migrated step by
  *   step with its facts written before each migration (test/support/pg/migrate/walk.ts). After the installation of a
  *   drawn step, a hand change drawn among what its schema holds (test/support/drift/hand-change.ts): TRUNCATE on a table granted
  *   to a role of the installation, the migration identity's default privilege of it on the schema's tables, an

@@ -187,9 +187,45 @@ export const renamedPaths = property.explore(
 				reason:
 					"the full suite's case 127 at 52c5b953 (seed 0x6589e65d): B moves R1's one reference into R0's key b from its field a to a new q0, every removal a drop, so the draft carries q0 from the row of R0 that a named, 1 (deploy/diff/diff.ts carryOf: a foreign key of one pair, R0 immutable, whose other pairs are none), where the carry model held the reviewer's value, 0",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.1.1.1.0.0.0.1.1.0.1.2.0.1.2.0.0.2.4.0.1.3.0.0.3.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.6.0.pa8.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"a walk writing as drawn (asDrawn): B removes the handle R0's c holds, so the carry model predicts the migration refused for it, and PostgreSQL refuses the roster domain's validation at r_0.c, 23514, which names no constraint: a roster's bits domain, whose CHECK serves no law by design (adapter/witness/keylaw.ts), so the refusal names its table and column and no law",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:3.0.0.0.1.1.1.1.1.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.1.2.4.0.2.1.0.0.0.1.0.0.0.0.1.5.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.d.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"a walk writing as drawn (asDrawn): C's carry gives two rows of R1 one new primary key and leaves their containment unmet, and the migration is refused at the key's unique index (23505), its first statement over them, where the model had named only the containment, the rows it removed for it never meeting the key",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.0.0.1.0.0.0.1.0.1.1.0.1.1.2.0.1.2.0.3.0.1.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.9.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.4.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"a walk writing as drawn (asDrawn): B removes a handle R0's b holds and gives R0 a new primary key two rows agree on once the row of the removed handle is counted as it stands, so the migration is refused at the new key's unique index (23505) before the roster domain validates, where the model had left that row out of the key's images",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: "\t\t\treturn new Set(texts).size !== texts.length\n",
+				replacement: "\t\t\treturn false\n",
+				why: "The carry model names no key its images break, so a migration refused at a key's unique index is refused for none of the laws it predicts (the asDrawn walk kept above, refused 23505)."
+			},
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: '\t\t\t? { kind: "removedHandle", field: bc.name, value }\n',
+				replacement: '\t\t\t? { kind: "value", value }\n',
+				why: "The carry model carries a row whose field holds a handle B's roster removed as it stands, so it predicts the migration applies where PostgreSQL refuses the roster domain's validation (the asDrawn walk kept above)."
+			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:

@@ -1,5 +1,6 @@
 /** What the properties of paths.test.ts read: its spaces, models and helpers. */
 
+import { defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { weighted, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
@@ -35,7 +36,8 @@ import {
 	textRenamedDrawGen,
 	walkDrawGen,
 	lastOf,
-	versionsOf
+	versionsOf,
+	writesOf
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	apply,
@@ -43,6 +45,7 @@ import {
 	drafted,
 	noFurther,
 	openMigrator,
+	refusal,
 	sameCatalog
 } from "#test/support/pg/migrate/support.ts"
 import {
@@ -50,6 +53,7 @@ import {
 	fixturesAt,
 	freshOf,
 	heldAtStep,
+	refusedAs,
 	writeAt,
 	written
 } from "#test/support/pg/migrate/walk.ts"
@@ -64,7 +68,9 @@ const featureNames = [
 	"a relation renamed",
 	"a field renamed",
 	"a field retyped",
-	"a handle removed after an earlier step"
+	"a handle removed after an earlier step",
+	"a migration refused for a law its carry breaks",
+	"the direct migration refused for a law its carry breaks"
 ] as const
 
 export type Feature =
@@ -158,12 +164,28 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 			}
 			yield* apply(m, directory(w.steps, 0), noFurther)
 			yield* fixturesAt(w, 0)
-			for (const k of p.successors.keys()) {
+			for (const k of w.walk.steps.keys()) {
 				yield* writeAt(w, k)
 				yield* apply(m, directory(w.steps, k + 1), noFurther)
 				yield* fixturesAt(w, k + 1)
 				notes.note("a step applied")
 				yield* heldAtStep(w, k, m)
+			}
+			const end = w.walk.end
+			if (end.kind === "refused") {
+				/** (d) the migration whose carry breaks a law over the rows the installation holds is refused, naming it. */
+				const k = w.walk.steps.length
+				yield* writeAt(w, k)
+				const failure = yield* refusal(apply(m, directory(w.steps, k + 1), noFurther))
+				yield* refusedAs({
+					v: defined(p.successors[k], "the refused step's version").version,
+					schema: x,
+					folder: defined(w.steps[k + 1], "the refused step's draft").generated.folder.name,
+					laws: end.laws,
+					failure,
+					what: `(d) step ${k + 1}`
+				})
+				notes.note("a migration refused for a law its carry breaks")
 			}
 
 			/** (c) Y: the first version, then the last directly, its rosters' codes the direct migration's. */
@@ -172,7 +194,20 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 			)
 			yield* apply(m, directory(dy, 0), noFurther)
 			yield* fixturesAt({ ...w, schema: y }, 0)
-			yield* written(y, p.first.version, Arr.headNonEmpty(w.walk.steps).written)
+			yield* written(y, p.first.version, defined(writesOf(w.walk)[0], "the first writes"))
+			if (w.walk.direct.kind === "refused") {
+				const failure = yield* refusal(apply(m, directory(dy, 1), noFurther))
+				yield* refusedAs({
+					v: direct,
+					schema: y,
+					folder: defined(dy[1], "the direct migration's draft").generated.folder.name,
+					laws: w.walk.direct.laws,
+					failure,
+					what: "(d) the first version to the last directly"
+				})
+				notes.note("the direct migration refused for a law its carry breaks")
+				return
+			}
 			yield* apply(m, directory(dy, 1), noFurther)
 			yield* Effect.scoped(
 				Effect.gen(function* () {

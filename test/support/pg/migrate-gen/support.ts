@@ -580,20 +580,24 @@ const stepSketchGen =
 const walkSteps = { min: 2, max: 5 } as const
 
 /** A walk's sketch: its swarm, A, the donor and A's extras, then its steps, the first renaming at least once. */
-const walkSketchGen: Gen<RenamedSketch> = (source) => {
-	const drawn = source.draw(swarm(pathKinds))
-	const a = source.draw(schemaSketchGen(pathLimits))
-	const donor = source.draw(schemaSketchGen(pathLimits))
-	const extras = source.draw(extrasSketchGen)
-	const first = source.draw(stepSketchGen(drawn, 1))
-	const rest = source.draw(
-		array(stepSketchGen(drawn, 0), { min: walkSteps.min - 1, max: walkSteps.max - 1 })
-	)
-	return {
-		path: { swarm: drawn, a, donor, extras, steps: [first, ...rest] },
-		choose: source.draw(boolean)
+const walkSketchGen =
+	(writes: Gen<Writes>): Gen<RenamedSketch> =>
+	(source) => {
+		const drawn = source.draw(swarm(pathKinds))
+		const a = source.draw(schemaSketchGen(pathLimits))
+		const donor = source.draw(schemaSketchGen(pathLimits))
+		const extras = source.draw(extrasSketchGen)
+		const first = source.draw(stepSketchGen(drawn, 1))
+		const rest = source.draw(
+			array(stepSketchGen(drawn, 0), { min: walkSteps.min - 1, max: walkSteps.max - 1 })
+		)
+		const choose = source.draw(boolean)
+		return {
+			path: { swarm: drawn, a, donor, extras, steps: [first, ...rest] },
+			choose,
+			writes: source.draw(writes)
+		}
 	}
-}
 
 /** The letters fresh names take, one for each step a walk may draw (walkSteps): B's `q`, C's `p`, and on down the
  * alphabet. */
@@ -1426,7 +1430,25 @@ export interface RenamedPath {
 	/** The kinds the path's swarm left on. */
 	readonly kinds: ReadonlyArray<PathKind>
 	readonly choose: boolean
+	readonly writes: Writes
 }
+
+/**
+ * What the application writes at each version of a path before its next migration, of the facts the path draws there:
+ * every drawn fact lawful where it is written (an application's write breaking a law is refused, so it commits none of
+ * it), and of those
+ * - `lawfulAlong`: only the ones every later migration carries lawfully, so each migration of the path applies;
+ * - `asDrawn`: all of them, so a migration whose carry would break a law over the rows the installation holds is
+ *   refused naming it (carryWalk's WalkEnd), never a row the application committed lost.
+ */
+type Writes = { readonly kind: "lawfulAlong" } | { readonly kind: "asDrawn" }
+
+const lawfulAlong: Writes = { kind: "lawfulAlong" }
+
+/** A walk's writes: as often lawful along it as as drawn. */
+const writesGen: Gen<Writes> = map(boolean, (drawn): Writes =>
+	drawn ? { kind: "asDrawn" } : lawfulAlong
+)
 
 /** A path's versions in order, the first among them. */
 export const versionsOf = (p: RenamedPath): Arr.NonEmptyReadonlyArray<TracedVersion> => [
@@ -1442,6 +1464,7 @@ export const lastOf = (p: RenamedPath): Successor => Arr.lastNonEmpty(p.successo
 interface RenamedSketch {
 	readonly path: PathSketch
 	readonly choose: boolean
+	readonly writes: Writes
 }
 
 /**
@@ -1482,7 +1505,8 @@ export const renamedSketchGen: Gen<RenamedSketch> = (source) => {
 				{ facts: noFacts, edits: editsC, extraEdits: extraC, renames: renamesC, chained, again }
 			]
 		},
-		choose: source.draw(boolean)
+		choose: source.draw(boolean),
+		writes: lawfulAlong
 	}
 }
 
@@ -1602,7 +1626,8 @@ const installedPath = (
 	successors: Arr.NonEmptyReadonlyArray<StatedSuccessor>,
 	spelling: Spelling,
 	kinds: ReadonlyArray<PathKind>,
-	choose: boolean
+	choose: boolean,
+	writes: Writes
 ): RenamedPath => {
 	const a = continuedCodes([], first.schema)
 	const [, installed] = Arr.mapAccum(successors, a, (before, s): [GenSchema, Successor] => {
@@ -1622,7 +1647,8 @@ const installedPath = (
 		successors: installed,
 		spelling,
 		kinds,
-		choose
+		choose,
+		writes
 	}
 }
 
@@ -1646,7 +1672,7 @@ interface Renaming {
 }
 
 const resolveRenamed =
-	({ path, choose }: RenamedSketch): Gen<RenamedPath> =>
+	({ path, choose, writes }: RenamedSketch): Gen<RenamedPath> =>
 	(source) => {
 		const p = source.draw(resolvePath(path))
 		/**
@@ -1708,7 +1734,8 @@ const resolveRenamed =
 			renamed,
 			p.spelling,
 			p.kinds,
-			choose
+			choose,
+			writes
 		)
 	}
 
@@ -1727,11 +1754,22 @@ export type RenamedDraw =
 	| { readonly kind: "joint"; readonly sketch: JointSketch }
 	| { readonly kind: "stated"; readonly path: StatedRenamedPath }
 
-/** A walk as a suite draws it: two to five migrations, the application writing before each (walkSketchGen). */
-export const walkDrawGen: Gen<RenamedDraw> = map(walkSketchGen, (sketch): RenamedDraw => ({
-	kind: "drawn",
-	sketch
-}))
+/** A walk as a suite draws it: two to five migrations, the application writing before each (walkSketchGen), its writes
+ * as often lawful along it as as drawn, so its end is applied or a migration refused for a law its carry breaks. */
+export const walkDrawGen: Gen<RenamedDraw> = map(
+	walkSketchGen(writesGen),
+	(sketch): RenamedDraw => ({
+		kind: "drawn",
+		sketch
+	})
+)
+
+/** A walk whose writes are lawful along it (`lawfulAlong`), so every migration of it applies: the walk of a property that
+ * models no refusal of a migration's carry. */
+export const lawfulWalkDrawGen: Gen<RenamedDraw> = map(
+	walkSketchGen(constant(lawfulAlong)),
+	(sketch): RenamedDraw => ({ kind: "drawn", sketch })
+)
 
 export const renamedDrawGen: Gen<RenamedDraw> = map(renamedSketchGen, (sketch): RenamedDraw => ({
 	kind: "drawn",
@@ -1784,7 +1822,7 @@ export const holdsTextRelation = (v: GenVersion): boolean =>
 /** A stated renamed path as the suites take it: its codes as its migrations draft them, its kinds none, since a stated
  * path draws no edit. */
 const statedRenamed = (stated: StatedRenamedPath): RenamedPath =>
-	installedPath(stated.first, stated.successors, stated.spelling, [], stated.choose)
+	installedPath(stated.first, stated.successors, stated.spelling, [], stated.choose, lawfulAlong)
 
 /** A renamed path a suite draws, resolved: a drawn sketch resolves its schemas from the case's tape, which under the
  * full data swarm draws nothing, so a kept case replays with no property draws; a joint rename and a stated path are
@@ -2625,6 +2663,9 @@ interface Carry {
 	/** The relation of A each relation of B is carried from, by name: its rows in `expected` are the images of that one's
 	 * rows in `loaded`, position by position. */
 	readonly sources: ReadonlyMap<string, string>
+	/** The laws of B the carry of the facts given, lawful in A, breaks: what its first pass removed a row of A for, none
+	 * where it removed none. A later pass removes what an earlier pass's removals left unlawful, no cause of its own. */
+	readonly broken: ReadonlyArray<BrokenLaw>
 }
 
 /** The column of A's relation `a` that B's field `bc` of `b` is: the field a chosen rename names, else the field of its
@@ -2641,41 +2682,77 @@ const columnWas = (
 	)
 }
 
+/** A row of A as B holds it after the migration: its image; its image whose field `field` still holds a handle B's
+ * roster removed, a hole B's domain refuses once it validates, which no reviewed data step keeps, every statement
+ * before that validation meeting the row as it stands; or none, a field B adds that a containment carries from a row of
+ * its source that is not kept. */
+type CarriedRow =
+	| { readonly kind: "carried"; readonly row: LiteralRow }
+	| { readonly kind: "removedHandle"; readonly field: string; readonly row: LiteralRow }
+	| { readonly kind: "unsourced" }
+
+/** A field of a row of A as B holds it: its value, one that holds a handle B's roster removed, or none. */
+type CarriedValue =
+	| { readonly kind: "value"; readonly value: TypedLiteral }
+	| { readonly kind: "removedHandle"; readonly field: string; readonly value: TypedLiteral }
+	| { readonly kind: "unsourced" }
+
 /**
  * The row of `a` carried into `b`: a field of A at its value, one retyped at the reviewer's, and one `b` adds at
- * `added`'s; none where it holds a handle B's roster removed, a hole B's domain refuses, which no reviewed data step
- * keeps, or where `added` gives none.
+ * `added`'s.
  */
 const carriedRow = (
 	a: GenRelation,
 	b: GenRelation,
 	row: LiteralRow,
 	renames: Renames,
-	added: (field: GenColumn, at: number) => TypedLiteral | undefined
-): LiteralRow | undefined => {
-	const image = Arr.map(b.columns, (bc, i): TypedLiteral | undefined => {
+	added: (field: GenColumn, at: number) => Option.Option<TypedLiteral>
+): CarriedRow => {
+	const image = Arr.map(b.columns, (bc, i): CarriedValue => {
 		const at = columnWas(a, b, bc, renames)
 		if (Option.isNone(at)) {
-			return added(bc, i)
+			return Option.match(added(bc, i), {
+				onNone: () => ({ kind: "unsourced" }),
+				onSome: (value) => ({ kind: "value", value })
+			})
 		}
 		if (!sameType(defined(a.columns[at.value], `column ${at.value} of ${a.name}`), bc)) {
-			return typedDefault(bc.type)
+			return { kind: "value", value: typedDefault(bc.type) }
 		}
 		const value = defined(row[at.value], `the value of a row of ${a.name} at ${at.value}`)
 		const handles = rosterOf(bc.type)?.handles
 		return value.kind === "handle" && handles !== undefined && !handles.includes(value.handle)
-			? undefined
-			: value
+			? { kind: "removedHandle", field: bc.name, value }
+			: { kind: "value", value }
 	})
 	const carried: Array<TypedLiteral> = []
+	let removedHandle: Option.Option<string> = Option.none()
 	for (const v of image) {
-		if (v === undefined) {
-			return undefined
+		switch (v.kind) {
+			case "unsourced":
+				return v
+			case "removedHandle":
+				removedHandle = Option.orElseSome(removedHandle, () => v.field)
+				break
+			case "value":
+				break
 		}
-		carried.push(v)
+		carried.push(v.value)
 	}
-	return carried
+	return Option.match(removedHandle, {
+		onNone: (): CarriedRow => ({ kind: "carried", row: carried }),
+		onSome: (field): CarriedRow => ({ kind: "removedHandle", field, row: carried })
+	})
 }
+
+/**
+ * A law of B a migration's carry breaks over rows A holds lawfully, by its relation of B: a key two images agree on, a
+ * containment an image's target leaves unmet, or a field of an image's that holds a handle its roster removed.
+ */
+export type BrokenLaw =
+	| { readonly kind: "key"; readonly relation: string; readonly fields: ReadonlyArray<string> }
+	| { readonly kind: "contained"; readonly relation: string }
+	| { readonly kind: "removedHandle"; readonly relation: string; readonly field: string }
 
 /** Whether `row` of `relation` names a kept row of its containment's target. */
 const contains = (
@@ -2797,6 +2874,26 @@ const carriedFields = (p: {
 	)
 }
 
+/** The keys and containments of `b` that `images`, every image a carry's pass made, each relation's, break: a key two
+ * images of its relation agree on, a containment an image's target images leave unmet. */
+const brokenOver = (
+	b: GenSchema,
+	images: Readonly<Record<string, ReadonlyArray<LiteralRow>>>
+): ReadonlyArray<BrokenLaw> =>
+	Arr.flatMap(b.relations, (br): ReadonlyArray<BrokenLaw> => {
+		const rows = images[br.name] ?? []
+		const keys = Arr.filter(allKeys(br), (key) => {
+			const texts = Arr.map(rows, (row) => literalRowKey(row, keyIndices(br, key)))
+			return new Set(texts).size !== texts.length
+		})
+		return [
+			...Arr.map(keys, (fields): BrokenLaw => ({ kind: "key", relation: br.name, fields })),
+			...(Arr.every(rows, (row) => contains(b, br, row, images))
+				? []
+				: [{ kind: "contained", relation: br.name } as const])
+		]
+	})
+
 /** The carry model of the header: removes rows of A until every carried form is lawful in B and A is lawful. A
  * chosen rename carries the renamed relation's rows, or the renamed field's values, and the relation of A a rename takes
  * to another name leaves its own name to a relation afresh; any other relation of B carries the rows of A's relation of
@@ -2833,8 +2930,14 @@ export const carry = (
 				? Option.none()
 				: relationOf(a, name)
 	}
-	for (;;) {
+	/** The laws of B the first pass's images break (brokenOver), every one of them a cause: the migration's statements
+	 * meet them in an order of their own, so the model names each. */
+	let broken: ReadonlyArray<BrokenLaw> = []
+	for (let pass = 0; ; pass++) {
 		let removed = false
+		/** Every image the pass carries, each relation's, and each field holding a removed handle. */
+		const images: Record<string, Array<LiteralRow>> = {}
+		const handles: Array<BrokenLaw> = []
 		for (const r of a.relations) {
 			const rows = loaded[r.name] ?? []
 			const kept = Arr.filter(rows, (row) => contains(a, r, row, loaded))
@@ -2849,6 +2952,8 @@ export const carry = (
 			const carried = sourceOf(br.name)
 			const out: Array<LiteralRow> = []
 			expected[br.name] = out
+			const carriedImages: Array<LiteralRow> = []
+			images[br.name] = carriedImages
 			if (Option.isNone(carried)) {
 				continue
 			}
@@ -2860,35 +2965,42 @@ export const carry = (
 			for (const row of rows) {
 				/** A field B adds: the value of the row of its source A's containment named, none where that row is not
 				 * kept, where a containment carries it; else the reviewer's. */
-				const added = (field: GenColumn, at: number): TypedLiteral | undefined =>
+				const added = (field: GenColumn, at: number): Option.Option<TypedLiteral> =>
 					Option.match(
 						Arr.findFirst(drawn, (d) => d.at === at),
 						{
-							onNone: () => typedDefault(field.type),
+							onNone: () => Option.some(typedDefault(field.type)),
 							onSome: (d) => {
 								const key = literalRowKey(row, d.from)
-								return Option.match(
+								return Option.map(
 									Arr.findFirstIndex(
 										loaded[d.source.a] ?? [],
 										(r) => literalRowKey(r, d.to) === key
 									),
-									{
-										onNone: () => undefined,
-										onSome: (i) =>
-											defined(
-												expected[d.source.b]?.[i]?.[d.value],
-												`the value of row ${i} of ${d.source.b} at ${d.value}`
-											)
-									}
+									(i) =>
+										defined(
+											expected[d.source.b]?.[i]?.[d.value],
+											`the value of row ${i} of ${d.source.b} at ${d.value}`
+										)
 								)
 							}
 						}
 					)
-				const image = carriedRow(ar, br, row, renames, added)
-				if (image === undefined) {
-					removed = true
-					continue
+				const carriedImage = carriedRow(ar, br, row, renames, added)
+				switch (carriedImage.kind) {
+					case "removedHandle":
+						removed = true
+						carriedImages.push(carriedImage.row)
+						handles.push({ kind: "removedHandle", relation: br.name, field: carriedImage.field })
+						continue
+					case "unsourced":
+						removed = true
+						continue
+					case "carried":
+						break
 				}
+				const image = carriedImage.row
+				carriedImages.push(image)
 				const conflict = Arr.some(allKeys(br), (key) => {
 					const cols = keyIndices(br, key)
 					const k = literalRowKey(image, cols)
@@ -2903,8 +3015,11 @@ export const carry = (
 			}
 			loaded[ar.name] = keep
 		}
+		if (pass === 0) {
+			broken = [...handles, ...brokenOver(b, images)]
+		}
 		if (!removed) {
-			return { loaded, expected, sources }
+			return { loaded, expected, sources, broken }
 		}
 	}
 }
@@ -2961,25 +3076,49 @@ const keptIn = (
 	}
 }
 
-/** One step of a walked path. */
+/** One step of a walked path whose migration applies. */
 interface WalkStep {
 	/** The facts written at the predecessor's installation before the step's migration: the drawn ones lawful there,
-	 * whose carried forms stay lawful along the rest of the path. */
+	 * and under `lawfulAlong` writes, whose carried forms stay lawful along the rest of the path. */
 	readonly written: ValueFacts
 	/** The facts of the step's version right after its migration, before any later write. */
 	readonly expected: ValueFacts
 }
 
-/** A path walked by the carry model: each step's writes and the rows its migration leaves. */
+/** How a migration ends as the carry model predicts it: applied, or refused for breaking one of `laws` over the rows the
+ * installation holds (the first pass of its carry's causes, carry's `broken`). */
+type Outcome =
+	| { readonly kind: "applied" }
+	| { readonly kind: "refused"; readonly laws: Arr.NonEmptyReadonlyArray<BrokenLaw> }
+
+/** How a walk ends: every migration applied, or the one after the walk's steps refused, `written` what the application
+ * wrote before it. */
+type WalkEnd =
+	| { readonly kind: "applied" }
+	| {
+			readonly kind: "refused"
+			readonly written: ValueFacts
+			readonly laws: Arr.NonEmptyReadonlyArray<BrokenLaw>
+	  }
+
+/** A path walked by the carry model: the migrations that apply, each with its writes and the rows it leaves, how the
+ * walk ends, and how the facts written before the first migration fare migrated straight to the last version. */
 export interface Walk {
-	readonly steps: Arr.NonEmptyReadonlyArray<WalkStep>
+	readonly steps: ReadonlyArray<WalkStep>
+	readonly end: WalkEnd
+	readonly direct: Outcome
 }
 
-/** One pass of the walk over the facts `written`, one a step: the walk, or the rows whose writes must go because some
- * carried form of them is unlawful. */
+/** One pass of the walk over the facts `written`, one a step: the walk, or the rows whose writes must go, each unlawful
+ * where it is written, or, under `lawfulAlong` writes, some carried form of it unlawful. */
 type WalkPass =
 	| { readonly kind: "walked"; readonly walk: Walk }
 	| { readonly kind: "removed"; readonly removed: Arr.NonEmptyReadonlyArray<RowOrigin> }
+
+/** A carry's broken laws, where it removed a row: a removal with no cause in a carry of lawful rows is a defect of the
+ * model. */
+const brokenOf = (broken: ReadonlyArray<BrokenLaw>): Arr.NonEmptyReadonlyArray<BrokenLaw> =>
+	nonEmptyList(broken, "a law the carry of lawful rows breaks")
 
 const walkPass = (
 	p: RenamedPath,
@@ -2990,6 +3129,7 @@ const walkPass = (
 	const steps: Array<WalkStep> = []
 	let held: Held = {}
 	let firstWrites: Held = {}
+	let end: WalkEnd = { kind: "applied" }
 	for (const [k, next] of p.successors.entries()) {
 		const at = defined(versions[k], "a step's predecessor")
 		const given: Held = Rec.fromEntries(
@@ -3009,6 +3149,15 @@ const walkPass = (
 			given,
 			carry(at.version, at.version, factsOfHeld(given), noRenames).loaded
 		)
+		if (Arr.isReadonlyArrayNonEmpty(admitted.dropped)) {
+			return { kind: "removed", removed: Arr.map(admitted.dropped, (h) => h.origin) }
+		}
+		if (k === 0) {
+			firstWrites = admitted.kept
+		}
+		const stepWrites = Rec.map(admitted.kept, (rows) =>
+			Arr.flatMap(rows, (h) => (h.origin.step === k ? [h.row] : []))
+		)
 		const migrated = carry(
 			at.version,
 			next.version,
@@ -3016,19 +3165,14 @@ const walkPass = (
 			renamesOf(at, next)
 		)
 		const carried = keptIn(at.version, admitted.kept, migrated.loaded)
-		const dropped = [...admitted.dropped, ...carried.dropped]
-		if (Arr.isReadonlyArrayNonEmpty(dropped)) {
-			return { kind: "removed", removed: Arr.map(dropped, (h) => h.origin) }
+		if (Arr.isReadonlyArrayNonEmpty(carried.dropped)) {
+			if (p.writes.kind === "lawfulAlong") {
+				return { kind: "removed", removed: Arr.map(carried.dropped, (h) => h.origin) }
+			}
+			end = { kind: "refused", written: stepWrites, laws: brokenOf(migrated.broken) }
+			break
 		}
-		if (k === 0) {
-			firstWrites = admitted.kept
-		}
-		steps.push({
-			written: Rec.map(admitted.kept, (rows) =>
-				Arr.flatMap(rows, (h) => (h.origin.step === k ? [h.row] : []))
-			),
-			expected: migrated.expected
-		})
+		steps.push({ written: stepWrites, expected: migrated.expected })
 		held = Rec.fromEntries(
 			Arr.map([...migrated.sources], ([b, a]) => [
 				b,
@@ -3039,22 +3183,30 @@ const walkPass = (
 			])
 		)
 	}
-	/** The rows written before the first migration, carried straight to the last version, lawful there too. */
-	const direct = keptIn(
+	/** The rows written before the first migration, carried straight to the last version. */
+	const straight = carry(
 		p.first.version,
-		firstWrites,
-		carry(
-			p.first.version,
-			lastOf(p).version,
-			factsOfHeld(firstWrites),
-			renamesOf(p.first, lastOf(p))
-		).loaded
+		lastOf(p).version,
+		factsOfHeld(firstWrites),
+		renamesOf(p.first, lastOf(p))
 	)
-	if (Arr.isReadonlyArrayNonEmpty(direct.dropped)) {
-		return { kind: "removed", removed: Arr.map(direct.dropped, (h) => h.origin) }
+	const direct = keptIn(p.first.version, firstWrites, straight.loaded)
+	if (!Arr.isReadonlyArrayNonEmpty(direct.dropped)) {
+		return { kind: "walked", walk: { steps, end, direct: { kind: "applied" } } }
 	}
-	return { kind: "walked", walk: { steps: nonEmptyList(steps, "a walked step") } }
+	return p.writes.kind === "lawfulAlong"
+		? { kind: "removed", removed: Arr.map(direct.dropped, (h) => h.origin) }
+		: {
+				kind: "walked",
+				walk: { steps, end, direct: { kind: "refused", laws: brokenOf(straight.broken) } }
+			}
 }
+
+/** The facts the application writes before each migration the walk runs, the refused one's among them. */
+export const writesOf = (walk: Walk): ReadonlyArray<ValueFacts> => [
+	...Arr.map(walk.steps, (s) => s.written),
+	...(walk.end.kind === "refused" ? [walk.end.written] : [])
+]
 
 /** The rows a walked path's installation holds as its migration `i` runs, the first version's install being migration
  * 0: those the migration before it left, and those written since. */
@@ -3090,12 +3242,14 @@ const withoutWrites = (
 	)
 
 /**
- * The carry model of a path of several migrations, with facts written before each: removes written rows until every
- * one is lawful where it is written beside the rows the installation holds, every carried form of it is lawful in each
- * later version, and the rows written before the first migration, carried straight to the last version, are lawful
- * there too, each migration's validation being a reviewed data step. `renamesOf` gives each migration's chosen renames.
- * A row that breaks a law anywhere along its carry is removed from the write that made it, and the walk starts over,
- * until no write loses a row.
+ * The carry model of a path of several migrations, with facts written before each, forward only: a row the
+ * installation holds is never removed from the model. Written rows are removed until every one is lawful where it is
+ * written beside the rows the installation holds, and under `lawfulAlong` writes until every carried form of it is
+ * lawful in each later version and the rows written before the first migration, carried straight to the last version,
+ * are lawful there too; under `asDrawn` writes a migration whose carry breaks a law over the rows the installation holds
+ * ends the walk refused, naming it (WalkEnd), and the straight carry likewise (Walk's `direct`). Each migration's
+ * validation is a reviewed data step. `renamesOf` gives each migration's chosen renames. A removed row is removed from
+ * the write that made it, and the walk starts over, until no write loses a row.
  */
 export const carryWalk = (
 	p: RenamedPath,
@@ -3158,14 +3312,21 @@ export const rowsSql = (
 			return []
 		}
 		const from = `${quoteIdent(schema)}.${quoteIdent(table.name.name)}`
-		/** The oracle schema's fields only. */
-		const fields = Arr.filter(table.columns, (c) => Arr.some(r.columns, (x) => x.name === c.field))
 		const cols = Arr.join(
-			Arr.map(fields, (c) => `${quoteIdent(c.column)}::${asText}`),
+			Arr.map(readColumns(table, r), (c) => `${quoteIdent(c.column)}::${asText}`),
 			", "
 		)
 		return [[r.name, `SELECT ${cols} FROM ${from}`] as const]
 	})
+
+type PlannedTable = RealInstallPlan["tables"][string]
+
+/** The columns of `table` a row of `r` is read back by (rowsSql): the oracle schema's fields only, in table order. */
+const readColumns = (
+	table: PlannedTable,
+	r: GenRelation
+): ReadonlyArray<PlannedTable["columns"][number]> =>
+	Arr.filter(table.columns, (c) => Arr.some(r.columns, (x) => x.name === c.field))
 
 const textField = scalarOfSpec({ carrier: "text" })
 const fieldsOfR0 = (fields: ReadonlyArray<string>): Origins =>
