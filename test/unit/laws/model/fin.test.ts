@@ -107,6 +107,19 @@ export const aFamilysNativesAre21sThreeAxesEveryFamilyOfGroupWidth1Or2OrderedOrC
 				original: '\t\t\t\t\t? "immediate"',
 				replacement: '\t\t\t\t\t? "deferred"',
 				why: "An ordered family's predecessor axis deferred (laws/model/plan.ts family axes); the axis table fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original: '\t\t\treturn object.deferrable ? "commit" : "statement"\n',
+				replacement: '\t\t\treturn "statement"\n',
+				why: "A deferrable foreign key counted as refusing at the statement (laws/model/model.ts enforcement): a copy riding a deferred axis is held at every statement, its evidence immediate, though a statement may break it until the COMMIT; the copies' check fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original:
+					"\t\tlatest.set(law, enforcements.indexOf(known) > enforcements.indexOf(at) ? known : at)\n",
+				replacement: "\t\tlatest.set(law, at)\n",
+				why: "A law held when the last object listing it refuses, not the latest (laws/model/model.ts enforcedOf): an accumulated copy's pin, a CHECK listed after its deferred axis, makes the copy held at every statement; the copies' check fails."
 			}
 		]
 	})

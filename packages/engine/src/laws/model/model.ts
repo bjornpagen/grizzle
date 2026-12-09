@@ -478,7 +478,9 @@ export interface LawModel {
 	readonly constraints: ReadonlyArray<TableConstraintLaw>
 	/** Every identity the law model mints beyond ownership's: its laws', its natives' and its law columns'. */
 	readonly identities: ReadonlyArray<Identity<IdentityKind>>
-	/** The laws whose containment evidence holds at every statement (an immediate foreign key or a CHECK). */
+	/** The laws held at every statement (`immediateOf`): each one the installation refuses a state breaking at the
+	 * statement that breaks it, by its keys, CHECKs, domains and immediate foreign keys, no deferrable foreign key or rule
+	 * trigger holding it until the COMMIT. A containment among them gives immediate evidence (theoryEvidence). */
 	readonly immediate: ReadonlySet<LawId>
 	/** The cycles of the foreign key graph its deferral reads (FkCycles), names only: what generate records for a login's
 	 * compile to read. */
@@ -839,23 +841,69 @@ const deferrable = (
 }
 
 /**
- * The laws whose containment evidence holds at every statement: each a plan discharges by an immediate foreign key, a
- * ClosedCheck or a table CHECK of a containment, declared or generated. It reads the plans and the deferral alone.
+ * When an installed object refuses a state breaking a law it lists, earliest first: never on its own (`support`, a law
+ * column or a reverse index, which the objects reading it refuse by), at the statement that breaks it, or at the
+ * COMMIT.
  */
-const immediateOf = (plans: ReadonlyArray<LawPlan>, deferred: Deferral): ReadonlySet<LawId> =>
-	new Set(
-		plans.flatMap((plan) =>
-			plan.natives.some(
-				(n) =>
-					(n.kind === "ForeignKey" && !deferrable(n, deferred)) ||
-					n.kind === "ClosedCheck" ||
-					((n.kind === "TableCheck" || n.kind === "GeneratedCheck") &&
-						plan.law.detail.kind === "containment")
-			)
-				? [plan.law.id]
-				: []
-		)
-	)
+const enforcements = ["support", "statement", "commit"] as const
+
+type Enforcement = (typeof enforcements)[number]
+
+/** When `object` refuses a state breaking a law it lists (`Enforcement`): a key, a CHECK, a domain and an immediate
+ * foreign key at the statement, a deferrable foreign key at the COMMIT. */
+const enforcement = (object: NativeObject): Enforcement => {
+	switch (object.kind) {
+		case "PrimaryKey":
+		case "Unique":
+		case "WithoutOverlaps":
+		case "TableCheck":
+		case "ClosedCheck":
+		case "Domain":
+		case "RosterDomain":
+			return "statement"
+		case "ForeignKey":
+		case "PeriodForeignKey":
+			return object.deferrable ? "commit" : "statement"
+		case "LawColumn":
+		case "ReverseIndex":
+			return "support"
+	}
+}
+
+/**
+ * Each law the model's native objects and rule triggers list, with the latest its installation refuses a state breaking
+ * it at (`Enforcement`): the latest of every object listing it, and the COMMIT where a rule trigger judges it. A law is
+ * held once every object listing it has refused, so one deferrable foreign key beside any number of CHECKs holds it at
+ * the COMMIT alone.
+ */
+const enforcedOf = (
+	natives: ReadonlyArray<NamedNative>,
+	rules: ReadonlyArray<RuleTrigger>
+): ReadonlyMap<LawId, Enforcement> => {
+	const latest = new Map<LawId, Enforcement>()
+	const listed = (law: LawId, at: Enforcement): void => {
+		const known = latest.get(law) ?? at
+		latest.set(law, enforcements.indexOf(known) > enforcements.indexOf(at) ? known : at)
+	}
+	for (const n of natives) {
+		const at = enforcement(n.object)
+		for (const law of n.object.lawIds) {
+			listed(law, at)
+		}
+	}
+	for (const r of rules) {
+		listed(r.law.id, "commit")
+	}
+	return latest
+}
+
+/** The laws held at every statement of a write transaction (`enforcedOf`): each its installation refuses at the latest at
+ * the statement that breaks it. */
+const immediateOf = (
+	natives: ReadonlyArray<NamedNative>,
+	rules: ReadonlyArray<RuleTrigger>
+): ReadonlySet<LawId> =>
+	new Set([...enforcedOf(natives, rules)].flatMap(([law, at]) => (at === "statement" ? [law] : [])))
 
 /** A plan's native object as the specializer materializes it: a declared row check with its predicate lowered into the
  * extension DAG over its relation's row (`ColumnLowering`), a generated CHECK with its predicate lowered there
@@ -1194,7 +1242,6 @@ class Specializer {
 		const fkCycles =
 			this.cycles.kind === "planned" ? fkCyclesOf(fkEdges(plans)) : this.cycles.cycles
 		const deferred = this.#deferral(fkCycles)
-		const immediate = immediateOf(plans, deferred)
 		const held = this.#held(plans)
 
 		/** The extension DAG: each declared and generated CHECK's predicate and each law column's value. */
@@ -1357,6 +1404,7 @@ class Specializer {
 			}
 		}
 		this.#refuseWideRows(natives)
+		const immediate = immediateOf(natives, rules)
 		const evidence = theoryEvidence(this.theory.laws, immediate)
 		return {
 			owned: this.owned,
@@ -1819,11 +1867,7 @@ class Specializer {
 					target: n.target,
 					targetColumns: n.targetColumns.map((c) => this.#column(c)),
 					targetRange: this.#column(n.targetRange),
-					deferrable: deferred.rule({
-						relation: n.relation,
-						target: n.target,
-						targetFields: n.targetColumns.flatMap((c) => (c.kind === "field" ? [c.field] : []))
-					}),
+					deferrable: true,
 					lawIds
 				}
 		}
@@ -2163,8 +2207,9 @@ const specialize = (
  * compiler does not admit (UnsupportedLawFamily), each refused in place of every unrepresentable key met before it
  * (core/canonical.ts metFirst). An unrepresentable key refuses nothing here: the model carries every one it met, its
  * owned schema's and its own (`unrepresentable`), for its reader to refuse all at once. The theory is normalized once and each law
- * it plans planned once: the cycles settle foreign key deferral and so the laws the plans prove immediate (immediateOf),
- * and specialization states the evidence each law gives with that validity context (theoryEvidence). */
+ * it plans planned once: the cycles settle foreign key deferral, the objects' enforcement the laws held at every
+ * statement (immediateOf), and specialization states the evidence each law gives with that validity context
+ * (theoryEvidence). */
 export const compileLaws = (
 	owned: Owned,
 	cycles: CycleSource

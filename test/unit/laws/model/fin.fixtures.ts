@@ -310,7 +310,8 @@ const checkPreds = (model: LawModel, s: Shape): void => {
 
 /**
  * Each copy's containment: it rides its axis, so it plans no native of its own, its law is among the axis foreign
- * key's laws after the family's, and an accumulated copy's law states its base pin on the axis's source.
+ * key's laws after the family's, held at every statement exactly where that foreign key is immediate, and an
+ * accumulated copy's law states its base pin on the axis's source.
  */
 const checkCopies = (model: LawModel, s: Shape): void => {
 	const law = familyLaw(model, { owner: "Owner", count: "n" })
@@ -344,6 +345,21 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 				Arr.contains(loweringOf(model, r), fk),
 				`a riding copy's lowering is its axis's foreign key`
 			)
+			/** Whether the copy is held at every statement: exactly where its axis's foreign key is immediate, whatever
+			 * pin beside it the statement checks, a deferred axis holding the copy at the COMMIT alone. */
+			const immediate = !fk.deferrable
+			assert.equal(
+				model.immediate.has(r),
+				immediate,
+				`a copy on the ${axis} axis is held at every statement exactly when its foreign key is immediate`
+			)
+			for (const e of Arr.filter(model.theory.evidence.containments, (e) => e.law === r)) {
+				assert.equal(
+					e.context,
+					immediate ? "immediate" : "committedSnapshot",
+					`a copy on the ${axis} axis gives its evidence where its foreign key holds it`
+				)
+			}
 			/** The copy a riding law states: the one whose source field its left side carries, the theory holding its
 			 * laws in its statements' order, never the order the shape declares its copies in. */
 			const detail = Option.map(
