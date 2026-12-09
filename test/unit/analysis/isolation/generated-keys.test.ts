@@ -1,6 +1,6 @@
 /**
  * A read at a law column generated from a field binds that field (analysis/isolation/borrows.ts fieldBinding): a
- * selected key's column, `CASE WHEN φ THEN f END` (analysis/isolation/facts.ts GeneratedColumn), holds the row's f
+ * selected key's column, `CASE WHEN φ THEN f END` (analysis/isolation/facts.ts GeneratedLawColumn), holds the row's f
  * wherever it holds a value, so a read binding it to a value that is never NULL reads rows at that f alone, and binds
  * the unit key f holds.
  *
@@ -73,7 +73,9 @@ const attr: RelationFacts = {
 	keys: [["package", "path"]],
 	primary: ["package", "path"],
 	exclusions: [],
-	generated: [{ column: "__package_sel", field: "package", pins: [], pinned: false }],
+	generated: [
+		{ column: "__package_sel", field: "package", reads: ["package"], pins: [], pinned: false }
+	],
 	countedGroups: [],
 	families: [],
 	references: [],

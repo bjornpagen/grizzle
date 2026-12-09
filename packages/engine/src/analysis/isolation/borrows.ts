@@ -1751,7 +1751,7 @@ const bindsSource = (reach: Reach, standing: Standing, choice: Choice, spent: Sp
 
 /**
  * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
- * generated from the field (facts.ts GeneratedColumn): where the column holds a value the row's field holds it, so a
+ * generated from the field (facts.ts GeneratedLawColumn): where the column holds a value the row's field holds it, so a
  * read at `CASE WHEN φ THEN f END = :v` reads rows at f = :v alone. Only a value that is never NULL keys a unit there
  * (fieldAts): a value the call holds, a UNION's of such, or a field of a row another read finds; a proposed row's
  * column and an own source's, which may be NULL where φ fails, key none. None where it binds neither.
@@ -3860,8 +3860,9 @@ const madeRow = (w: WriteFact): MadeRow | undefined =>
  * The row `row` of a write, as the read `site` that finds its rows binds it at `fields` and the fields it binds
  * (memberBorrows' foreign key checks and borrowedAt). The row it removes is the row the read finds. The row it makes
  * holds each field it assigns (MadeRow `sets`) at its assigned value, none where that value is `unbound`, with no law
- * column generated from an assigned field bound to what the read bound it to, since the row holds the assigned values
- * there, not the read's; every other field as the row the read finds holds it. Of the row the read finds, each of
+ * column whose value reads an assigned field (facts.ts GeneratedLawColumn `reads`, its guard's among them) bound to
+ * what the read bound it to, since PostgreSQL computes it again from the row the write makes; every other field as the
+ * row the read finds holds it. Of the row the read finds, each of
  * `fields` the read does not bind is that row's own (ReadBinding `stored` at the read itself, at its place `index`),
  * which the read fixes where it is a point lookup at a key the call holds, a held or learned site; an INSERT finds no
  * row, so the row it makes holds only what it assigns and what its arbitration binds. The read itself, where neither
@@ -3878,7 +3879,7 @@ const writtenRow = (
 	const assigned = new Set([
 		...setFields,
 		...(at.relations.get(site.read.relation)?.generated ?? []).flatMap((g) =>
-			setFields.has(g.field) ? [g.column] : []
+			g.reads.some((f) => setFields.has(f)) ? [g.column] : []
 		)
 	])
 	const kept = (site.read.group?.bound ?? []).filter((b) => !assigned.has(b.field))

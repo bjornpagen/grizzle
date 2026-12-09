@@ -11,7 +11,7 @@ import type {
 	TriggerLaw
 } from "#compiler/analysis/isolation/facts.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { columnKey, type NativeColumn } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -108,7 +108,8 @@ export const derivedUnitRelations = (model: LawModel): ReadonlyArray<string> => 
 /**
  * The law columns of each relation generated from one of its fields, by its declared name (RelationFacts
  * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
- * not, with each field its guard pins (pinOf), and whether every conjunct of its guard pins one (`pinned`).
+ * not, with the written fields its term and guard read (`reads`: a generated field by its generation's, `written`),
+ * each field its guard pins (pinOf), and whether every conjunct of its guard pins one (`pinned`).
  */
 export const generatedColumns = (
 	model: LawModel,
@@ -123,11 +124,24 @@ export const generatedColumns = (
 				e.kind === "column" && o.relation.fields.some((f) => f.name === e.column.name)
 					? [e.column.name]
 					: []
+			/**
+			 * The written fields a read of the row's field `name` reads, as PostgreSQL computes a law column
+			 * (physical/ddl/tables.ts lowerWrittenRow): a generated field's generation's reads, any other field
+			 * itself.
+			 */
+			const written = (name: string): ReadonlyArray<string> => {
+				const f = o.relation.fields.find((field) => field.name === name)
+				if (f === undefined) {
+					return []
+				}
+				return f.writing.kind === "generated" ? f.writing.reads.map((r) => r.name) : [name]
+			}
+			const reads = [...new Set(fieldReads([o.value.term, ...o.value.guard]).flatMap(written))]
 			const conjuncts = o.value.guard.map((g) => pinOf(names, fieldOf, g))
 			const pinned = conjuncts.every(isNonEmpty)
 			return fieldOf(o.value.term).map((field) => [
 				o.relation.name,
-				{ column: o.column, field, pins: conjuncts.flat(), pinned }
+				{ column: o.column, field, reads, pins: conjuncts.flat(), pinned }
 			])
 		})
 	)

@@ -88,6 +88,7 @@ const relations = (k: Key): ReadonlyMap<string, RelationFacts> =>
 								{
 									column: "__t",
 									field: "org",
+									reads: ["org", "series"],
 									pins: [
 										{
 											field: "series",

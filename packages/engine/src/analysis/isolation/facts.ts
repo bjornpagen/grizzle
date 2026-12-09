@@ -98,6 +98,14 @@ export interface FamilyGroup {
 export interface GeneratedLawColumn {
 	readonly column: string
 	readonly field: string
+	/**
+	 * The written fields of the row its value reads, by name, each once in first-read order: `field` and each field φ
+	 * reads, a generated field by the written fields its own generation reads, which PostgreSQL computes the column
+	 * from (physical/ddl/tables.ts lowerWrittenRow). A write that assigns none of them leaves the column as the row it
+	 * updates held it; one that assigns any may change it, NULL to a value or a value to NULL, so the row it makes
+	 * holds the column at no value the read that found the row bound it to (analysis/isolation/borrows.ts writtenRow).
+	 */
+	readonly reads: ReadonlyArray<string>
 	readonly pins: ReadonlyArray<PinnedField>
 	readonly pinned: boolean
 }

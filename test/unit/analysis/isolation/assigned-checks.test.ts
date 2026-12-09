@@ -78,12 +78,13 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 				keys: [["site"]],
 				primary: ["site"],
 				generated: target
-					? [{ column: "__r", field: "site", pins: [], pinned: false }]
+					? [{ column: "__r", field: "site", reads: ["site"], pins: [], pinned: false }]
 					: pinned
 						? [
 								{
 									column: "__n",
 									field: "n",
+									reads: ["n", "site"],
 									pins: [
 										{
 											field: "site",
@@ -108,7 +109,9 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 				...base,
 				keys: [["id"]],
 				primary: ["id"],
-				generated: law ? [{ column: "__g", field: "site", pins: [], pinned: false }] : [],
+				generated: law
+					? [{ column: "__g", field: "site", reads: ["site"], pins: [], pinned: false }]
+					: [],
 				references: [
 					{
 						relation: "Rota",
@@ -305,7 +308,7 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\tsetFields.has(g.field) ? [g.column] : []\n",
+					original: "\t\t\tg.reads.some((f) => setFields.has(f)) ? [g.column] : []\n",
 					replacement: "\t\t\t[]\n",
 					why: "A law column generated from an assigned field keeps the value the found row's read bound it to: the check borrows Site at the stale :old, a key the written row no longer references, and faults nothing."
 				},
