@@ -16,15 +16,7 @@ import {
 	weighted,
 	steeredAt
 } from "@bjornpagen/testing/gen"
-import {
-	Array as Arr,
-	Effect,
-	Number as Num,
-	Option,
-	Predicate,
-	Record as Rec,
-	Result
-} from "effect"
+import { Array as Arr, Effect, Number as Num, Predicate, Record as Rec, Result } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
@@ -86,6 +78,7 @@ import { allenMembershipCaseGen } from "#test/support/oracle/public/aims.ts"
 import { buildMixed, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
 	type CaseSketch,
+	allenSketchGen,
 	caseSketchGen,
 	resolveCase
 } from "#test/support/oracle/public/generate.ts"
@@ -10254,7 +10247,7 @@ const workloadGen =
 			case "drawn":
 				return drawn
 			case "a membership beside an Allen read":
-				return Option.getOrElse(source.draw(allenMembershipCaseGen(drawn)), () => drawn)
+				return source.draw(allenMembershipCaseGen(drawn))
 		}
 	}
 
@@ -10271,7 +10264,7 @@ export const workloadSpace = steeredAt(
 	resolvedOf(recorded(map(caseSketchGen, drawnReads), workloadRegressions)),
 	{
 		"a membership beside an Allen read": resolvedOf(
-			map(caseSketchGen, (program): WorkloadSketch => ({
+			map(allenSketchGen, (program): WorkloadSketch => ({
 				program,
 				reads: "a membership beside an Allen read"
 			}))

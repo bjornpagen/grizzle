@@ -1335,7 +1335,16 @@ const ungatedAt = 2
  * one, the field at ungatedAt prose. What a suite aims at to reach a page seek or an equality lookup of such a text
  * (test/pg/oracle/public/suite.ts aims).
  */
-export const proseSketchGen: Gen<CaseSketch> = (decisions) => {
+/**
+ * A case sketch drawn with its first relation apart, to widen: a planted one, whose hand-built case reads no relation
+ * sketch, resolved as the plain population under a swarm drawn after it. What every sketch that directs its first
+ * relation's fields draws (proseSketchGen, allenSketchGen).
+ */
+const widenedSketch: Gen<{
+	readonly sketch: CaseSketch
+	readonly first: RelationSketch
+	readonly rest: ReadonlyArray<RelationSketch>
+}> = (decisions) => {
 	const drawn = decisions.draw(caseSketchGen)
 	const sketch: CaseSketch =
 		drawn.population === "planted"
@@ -1345,11 +1354,48 @@ export const proseSketchGen: Gen<CaseSketch> = (decisions) => {
 	if (first === undefined) {
 		throw new Error("a case sketch with no relation")
 	}
+	return { sketch, first, rest }
+}
+
+export const proseSketchGen: Gen<CaseSketch> = (decisions) => {
+	const { sketch, first, rest } = decisions.draw(widenedSketch)
 	const fields = Arr.map(indices(Math.max(drawnWidth, first.fields.length)), (i): FieldSketch => {
 		const field = first.fields[i] ?? { name: 0, kind: 0, key: 0 }
 		return i === ungatedAt ? { ...field, kind: prosePick } : field
 	})
 	return { ...sketch, relations: [{ ...first, fields }, ...rest] }
+}
+
+/** The field kind pick that selects range4, an int4 range, which a GiST index of the range serves an Allen read by. */
+const rangePick = pickOf(fieldKinds.indexOf("range4"), fieldKinds.length)
+
+/** The field kind pick the floor of every pick resolves to, a field of no key: what a widened field is drawn as. */
+const outsideKey: FieldSketch = { name: 0, kind: 0, key: 0 }
+
+/**
+ * A case sketch whose case holds a relation that a membership beside an Allen read reads (oracle/public/aims.ts
+ * allenMembershipRead): its first relation widened to one field past ungatedAt, every widened field outside its
+ * primary key, the field at ungatedAt an int4 range and the one after it another field outside the key, and at least
+ * one fact of it, so the read finds the relation, its range, its member field and the value its first fact holds there
+ * by construction, never by a draw. The case sketch drawn, a planted one resolved as the plain population, as
+ * proseSketchGen resolves one. What serving aims at to reach a membership beside an Allen read
+ * (test/pg/physical/serving.fixtures.ts workloadSpace).
+ */
+export const allenSketchGen: Gen<CaseSketch> = (decisions) => {
+	const { sketch, first, rest } = decisions.draw(widenedSketch)
+	const fields = Arr.map(
+		indices(Math.max(drawnWidth, ungatedAt + 2, first.fields.length)),
+		(i): FieldSketch => {
+			const field = first.fields[i] ?? outsideKey
+			return i === ungatedAt
+				? { ...field, kind: rangePick, key: 0 }
+				: i === ungatedAt + 1
+					? { ...field, key: 0 }
+					: field
+		}
+	)
+	const facts = Arr.isReadonlyArrayNonEmpty(first.facts) ? first.facts : [decisions.draw(factGen)]
+	return { ...sketch, relations: [{ ...first, fields, facts }, ...rest] }
 }
 
 const nonEmpty = <A>(items: ReadonlyArray<A>): Arr.NonEmptyReadonlyArray<A> | undefined => {
@@ -1553,7 +1599,7 @@ const drawValue = (type: ScalarType, sketch: ValueSketch, dense: boolean): Typed
 	pickFrom(valuesOf(type, dense), sketch.cls)
 
 /** The value after `literal` among its type's, cyclically: a second arm's constant. A value of none is followed by the first. */
-const nextValue = (type: ScalarType, literal: TypedLiteral): TypedLiteral => {
+export const nextValue = (type: ScalarType, literal: TypedLiteral): TypedLiteral => {
 	const values = valuesOf(type, false)
 	const key = nativeEqualityKey(literal)
 	return Option.match(

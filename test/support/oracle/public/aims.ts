@@ -3,9 +3,10 @@
  * program language (program.ts) over the drawn case's own schema and facts, as a suite's aim draws it (gen.ts aimed).
  */
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr } from "effect"
 import { ALLEN } from "#compiler/allen/mask.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { nextValue } from "#test/support/oracle/public/generate.ts"
 import {
 	type Attachment,
 	type Column,
@@ -77,7 +78,8 @@ const plainRule = <P>(matches: Rule<P>["matches"], head: ReadonlyArray<Var>): Ru
 /**
  * The read of a membership beside an Allen read over `m`: a root of the relation's every fact, its primary key's fields
  * and its range field in its heading, and an attachment of the relation's facts whose range intersects the parent
- * row's range and whose member field is in a set of the drawn value (twice, as r.in states a set of repeats): the
+ * row's range and whose member field is in a set of the drawn value and the one after it among its type's (generate.ts nextValue), two
+ * distinct values, as a set of one value is that value's equality and states no membership: the
  * child's first match reads the parent's own row at its primary key, so its range is the one the level fixes, and its
  * second reads the relation through the Allen relation to it beside the membership, which a GiST index of the range
  * holds by equality where it holds the member field (sql/bind.ts classified `allen`).
@@ -114,7 +116,7 @@ const allenMembershipRead = (m: AllenMembership): ProgramRead => {
 					],
 					[held]
 				),
-				inSets: [{ left: held, values: [value, value] }],
+				inSets: [{ left: held, values: [value, nextValue(member.type, value)] }],
 				allens: [{ left: ranged, mask: intersects, right: fixed }]
 			}
 		],
@@ -154,13 +156,17 @@ const allenMembershipRead = (m: AllenMembership): ProgramRead => {
 /**
  * The case's schema and facts read by one read constructed to reach a membership beside an Allen read
  * (`allenMembershipRead`), over a range field of a relation holding facts and another field outside its primary key,
- * drawn. None where no relation has both. A drawn case reaches it about once in three thousand.
+ * drawn. Its case is one generate.ts allenSketchGen drew, which holds such a relation by construction: a case of none
+ * is a defect of the aim, never a quiet return of the case as drawn, which could never reach its witness.
  */
 export const allenMembershipCaseGen =
-	(c: ProgramCase): Gen<Option.Option<ProgramCase>> =>
+	(c: ProgramCase): Gen<ProgramCase> =>
 	(source) => {
 		const [first, ...rest] = allenMemberships(c)
-		return first === undefined
-			? Option.none()
-			: Option.some({ ...c, reads: [allenMembershipRead(source.draw(element([first, ...rest])))] })
+		if (first === undefined) {
+			throw new Error(
+				"an Allen membership's case of no relation holding facts, a range field and a field outside its key"
+			)
+		}
+		return { ...c, reads: [allenMembershipRead(source.draw(element([first, ...rest])))] }
 	}
