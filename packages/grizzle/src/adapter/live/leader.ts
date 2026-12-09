@@ -140,9 +140,9 @@ export class LeaderFailed extends Data.TaggedError("LeaderFailed")<{
 }
 
 /**
- * A candidacy that ended with no failure of its own, `cause` all there is of its end: a defect of grizzle's, which the
- * same candidacy meets again, or its fiber interrupted. Every end of a candidacy is one of its failures or this, so no
- * end leaves the leadership taken (live/listen.ts leading).
+ * A candidacy that ended with no failure of its own and not by its scope's close alone, `cause` all there is of its
+ * end: a defect of grizzle's, which the same candidacy meets again. Every end of a candidacy but that close is one of
+ * its failures or this, so no end leaves a read waiting on it (live/listen.ts leading).
  */
 export class LeaderDied extends Data.TaggedError("LeaderDied")<{
 	readonly cause: Cause.Cause<never>

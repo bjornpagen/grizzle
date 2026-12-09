@@ -5,8 +5,8 @@ import { type LeaderReason, ReplicationSilent } from "#adapter/live/leader.ts"
 import { type LiveAnswer } from "#adapter/live/subscriptions.ts"
 import { diffList, fold, type ListEvent, opening, type ShapeFailure } from "#compiler/live/index.ts"
 
-/** How a candidacy ends: with a failure of its own, with a defect, or interrupted. */
-export type End = "failure" | "defect" | "interruption"
+/** How a candidacy ends of itself: with a failure of its own, or with a defect. */
+export type End = "failure" | "defect"
 
 /** A row a read holds: its key alone. */
 interface Row {
@@ -35,8 +35,6 @@ export const ended = (end: End): Effect.Effect<never, LeaderReason> => {
 			return Effect.fail(new ReplicationSilent({ millis: 1 }))
 		case "defect":
 			return Effect.die(new Error("a defect the test injects"))
-		case "interruption":
-			return Effect.interrupt
 	}
 }
 
@@ -52,18 +50,16 @@ export interface HeldCandidacy {
 /** The error kind a read waiting on a candidacy that ends as `end` ends with. */
 export const expectedKind = {
 	failure: "unavailable",
-	defect: "failed",
-	interruption: "failed"
+	defect: "failed"
 } as const
 
 export type LeadingFeature =
 	| "a candidacy failing"
 	| "a candidacy dying of a defect"
-	| "a candidacy interrupted"
+	| "a layer released"
 	| "a candidacy started after one died"
 
 export const endNotes: { readonly [E in End]: LeadingFeature } = {
 	failure: "a candidacy failing",
-	defect: "a candidacy dying of a defect",
-	interruption: "a candidacy interrupted"
+	defect: "a candidacy dying of a defect"
 }

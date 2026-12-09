@@ -77,7 +77,17 @@ export interface Leadership {
 	sink: ChangeSink | undefined
 }
 
-/** What a candidacy's end comes to: its failure's reason, or LeaderDied for a defect or an interruption. */
+/**
+ * What a candidacy's end loses its source with: its failure's reason, or LeaderDied for a defect; none for an
+ * interruption alone, which only its scope's close makes, since nothing else interrupts its fiber, and which loses
+ * nothing (live/source.ts ChangeSource): that scope is its layer's, whose own close ends every read of it.
+ */
+const lossOf = (exit: Exit.Exit<never, LeaderReason>): Option.Option<LeaderFailed> =>
+	Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+		? Option.none()
+		: Option.some(new LeaderFailed({ reason: endedBy(exit) }))
+
+/** A candidacy's end as its reason: its failure's, or LeaderDied for a defect. */
 const endedBy = (exit: Exit.Exit<never, LeaderReason>): LeaderReason =>
 	Exit.isSuccess(exit)
 		? exit.value
@@ -91,10 +101,11 @@ const endedBy = (exit: Exit.Exit<never, LeaderReason>): LeaderReason =>
 
 /**
  * `run`, a candidacy, started in `scope` where none runs, and nothing where one does. The leadership is taken from the
- * moment it starts until its fiber ends, by its own exit, which takes it back whatever the end: a failure, a defect or
- * an interruption, each reported to the source the leadership last served as LeaderFailed (endedBy), so every read
- * waiting on it ends with that typed outcome and the next open starts another candidacy. A fiber the scope never runs,
- * one forked into a scope already closing, leaves it taken; that scope's source serves no read again.
+ * moment it starts until its fiber ends, by its own exit, which takes it back whatever the end: a failure or a defect
+ * is reported to the source the leadership last served as LeaderFailed (lossOf), so every read waiting on it ends with
+ * that typed outcome and the next open starts another candidacy; an interruption, the scope's close, reports nothing.
+ * A fiber the scope never runs, one forked into a scope already closing, leaves it taken; that scope's source serves
+ * no read again.
  */
 export const leading = (
 	leadership: Leadership,
@@ -110,7 +121,10 @@ export const leading = (
 			Effect.onExit((exit) =>
 				Effect.sync(() => {
 					leadership.running = false
-					leadership.sink?.lost(new LeaderFailed({ reason: endedBy(exit) }))
+					const loss = lossOf(exit)
+					if (Option.isSome(loss)) {
+						leadership.sink?.lost(loss.value)
+					}
 				})
 			),
 			Effect.exit,
