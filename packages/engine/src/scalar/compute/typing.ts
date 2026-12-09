@@ -98,7 +98,8 @@ import {
 	textOf,
 	textPatterns,
 	typeLabel,
-	wildcardPattern
+	wildcardPattern,
+	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchConfiguration,
@@ -203,7 +204,6 @@ import {
 import { collapseSources } from "#compiler/scalar/regex/whitespace.ts"
 import {
 	type TextLookup,
-	capabilitiesOf,
 	numericOwnLimits,
 	numericValue,
 	searchType,

@@ -10,7 +10,6 @@ import {
 	type ScalarType,
 	type TextInfo,
 	baseOf,
-	capabilitySet,
 	exactDigitsOf,
 	numericBoundOf,
 	numericTypmodOf,
@@ -20,7 +19,8 @@ import {
 	rangeOf,
 	textOf,
 	vectorTypmodOf,
-	isRangeCarrier
+	isRangeCarrier,
+	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
 import {
 	binaryCoercion,
@@ -28,7 +28,7 @@ import {
 	castOf,
 	definedIdOf
 } from "#compiler/scalar/compute/registry.ts"
-import { nativeCapabilities, type PlainCarrier } from "#compiler/scalar/native.ts"
+import type { PlainCarrier } from "#compiler/scalar/native.ts"
 import { exactType, numericValue } from "#compiler/scalar/registry.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 
@@ -156,7 +156,7 @@ export const familyDigits = (t: ScalarType): number | undefined => {
 /** The canonical wildcard text type: what a text literal that meets no term has. */
 export const wildcardText: ScalarType = Object.freeze({
 	carrier: "text",
-	caps: capabilitySet(nativeCapabilities.text),
+	caps: capabilitiesOf("text"),
 	domain: undefined,
 	text: "wildcard"
 })

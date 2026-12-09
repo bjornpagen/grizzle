@@ -10,9 +10,14 @@ import { type MonoidName, monoidNames } from "#compiler/core/writings.ts"
 import { type PgScalarName } from "#compiler/ir/desc.ts"
 import { literalProblem, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { type CombineBuild, combine, type MonoidSpec, monoidSpecs } from "#compiler/ir/monoid.ts"
-import { numericBoundOf, Roster, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	numericBoundOf,
+	Roster,
+	sameScalarType,
+	type ScalarType,
+	capabilitiesOf
+} from "#compiler/ir/scalar.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
-import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"

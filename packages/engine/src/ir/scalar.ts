@@ -708,7 +708,7 @@ export interface TextType {
 /**
  * A closed id: one of the roster's live handles, stored as its code, a smallint under the roster's domain. An ordered
  * roster's closed id is ordered by code, which is the roster's declared order; an unordered roster's has none, which its
- * capabilities state (scalar/native.ts unorderedCodeCapabilities). `only` is the subset of the roster's handles its
+ * capabilities state (unorderedCodeCapabilities). `only` is the subset of the roster's handles its
  * values are, in the roster's order, never every handle; none for every handle (ir/desc.ts FieldDesc). It meets a
  * closed id of its roster whatever either's subset (scalar/compute/types.ts compatible), as a refined text meets text,
  * and a stored column of it is held to its subset by its CHECK (physical/ddl/column-checks.ts).
@@ -733,7 +733,7 @@ interface BitsType {
 }
 
 /**
- * bytea: a value written and read back whole, of the storage capability alone (scalar/registry.ts nativeCapabilities),
+ * bytea: a value written and read back whole, of the storage capability alone (nativeCapabilities),
  * so no key, rule, computation, parameter or filter reads one, and no domain is over one.
  */
 interface BytesType {
@@ -775,7 +775,7 @@ interface VectorType {
  * configuration is its identity as a type, so a query is parsed under the configuration of the document it meets and two
  * documents of two configurations are two types: a generated field's parse of its row's texts (searchDocument), or a
  * field its caller writes from a document a read delivered (tsvector). It is of storage and textSearch alone
- * (scalar/native.ts): written and read back whole as the text PostgreSQL prints, matched and ranked by PostgreSQL, and
+ * (nativeCapabilities): written and read back whole as the text PostgreSQL prints, matched and ranked by PostgreSQL, and
  * nothing more, so no key, rule, comparison, parameter or host computation reads one, and no domain is over one.
  */
 export interface SearchType {
@@ -851,7 +851,7 @@ export interface VariantInfo {
  * equality is the variant's identity (scalar/variant-digest.ts): its tag, then its arm's fields, -0 apart from 0, every
  * NaN one, a text by its bytes; and its order is the tag's code, then the arm's fields in declared order: keys,
  * references, DISTINCT, UNION, GROUP BY and ORDER BY read a variant column as they read any column. It has equality
- * and hashing and no stated order (scalar/native.ts); a completed order breaks ties by it (scalar/registry.ts
+ * and hashing and no stated order (nativeCapabilities); a completed order breaks ties by it (scalar/registry.ts
  * breaksTies). No domain is over one.
  */
 export interface VariantType {
@@ -1078,6 +1078,321 @@ export const equalityIsIdentity = (t: ScalarType): boolean => nonIdentityCarrier
 
 /** The capabilities of a descriptor, a domain's its base's. */
 export const capsOf = (t: ScalarType): CapabilitySet => baseOf(t).caps
+
+/** The native capabilities of each carrier, as const so the type level reads the same table (types/fields). */
+export const nativeCapabilities = {
+	int2: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
+	int4: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"rangeEndpoint",
+		"storage",
+		"sum"
+	],
+	int8: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"rangeEndpoint",
+		"storage",
+		"sum"
+	],
+	numeric: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
+	float4: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
+	float8: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
+	/** No hash operator class and no avg(money). */
+	money: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
+	/** r.min and r.max lower to bool_and and bool_or; there is no min(boolean), sum or avg. */
+	bool: [
+		"boolAgg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	/** PostgreSQL 19 has no min(uuid) or max(uuid). */
+	uuid: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	/** date_ops for B-tree and hash, btree_gist's gist_date_ops, and min and max (date_smaller, date_larger). */
+	date: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
+	/**
+	 * inet's B-tree, hash and GiST classes, network_ops' inet_ops (PostgreSQL 19 makes GiST's inet_ops the default class
+	 * of inet and cidr, and btree_gist 1.9 its own gist_inet_ops no default), min and max (network_smaller,
+	 * network_larger), and the containment operators <<=, <<, >>=, >> and &&, which inet_ops' GiST class serves.
+	 */
+	inet: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"netContainment",
+		"ordering",
+		"storage"
+	],
+	/**
+	 * cidr reads inet's operators and classes through its binary coercion to inet. PostgreSQL has no min or max over
+	 * cidr: inet's would deliver an inet, of another text than the cidr it chose.
+	 */
+	cidr: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"netContainment",
+		"ordering",
+		"storage"
+	],
+	text: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
+	/**
+	 * bytea has equality, a B-tree and a hash class, but grizzle admits storage alone: a bytes value is written and read
+	 * back whole, so no key, rule, computation, parameter or filter reads one.
+	 */
+	bytes: ["storage"],
+	/**
+	 * A digest is bytea of exactly 32 bytes: bytea_ops for B-tree, its hash class, and btree_gist's gist_bytea_ops, which
+	 * compare its bytes. PostgreSQL's min(bytea) and max(bytea) are none of the language's: a digest is an identifier,
+	 * ordered only so a B-tree indexes its keys, so no aggregate takes the least or greatest of digests.
+	 */
+	sha256: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	/** A closed id is its code, a smallint under its roster's domain, ordered by code: int2's classes and order. */
+	code: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
+	/**
+	 * bit has a B-tree class, bit_ops, and a BRIN class, and no hash or GiST class (pg_opclass.dat), and PostgreSQL has
+	 * no min or max over it. Its own algebra is the set algebra: &, |, ~ and bit_count.
+	 */
+	bits: ["equality", "expressionIndex", "mergeableEquality", "setAlgebra", "storage"],
+	/** No min or max over a range; GiST is range_ops, the operator class every Allen atom uses. */
+	range4: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	range8: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	rangeDate: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	/**
+	 * pgvector's B-tree vector_ops gives equality and vector_cmp order; there is no hash or GiST class,
+	 * and its sum and avg are not language aggregates. vectorDistance is cosine_distance over the cosine domain. Its `=`
+	 * merges nothing (vector--0.8.7.sql creates it without MERGES): PostgreSQL makes no equivalence class of a vector
+	 * column it binds, so an order past one still sorts by it (pathkeys.c pathkey_is_redundant), no mergeableEquality.
+	 */
+	vector: ["equality", "ordering", "storage", "vectorDistance"],
+	/**
+	 * tsvector has equality, a B-tree, a GiST and a GIN class, but grizzle admits storage and its full text search alone:
+	 * a search document is read back whole, matched against a query and ranked by PostgreSQL, so no key, rule, comparison,
+	 * parameter or host computation reads one (SearchType).
+	 */
+	tsvector: ["storage", "textSearch"],
+	/**
+	 * Numeric's operations over integers, an exact integer field's (scalar/exact.ts) among them, and no GiST. Its set
+	 * names the operations a term of it takes; a field of it is stored and read back as every value type's field is,
+	 * which no admission reads off a capability (storage marks a type of storage alone, storedOnly).
+	 */
+	exactInteger: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"sum"
+	],
+	/**
+	 * Numeric's over amounts at scale 2, an exact money field's among them, reached through money's STABLE cast: no
+	 * expression index, no avg.
+	 */
+	exactMoney: ["equality", "hashing", "mergeableEquality", "minMax", "ordering", "sum"],
+	/**
+	 * A variant is a domain over a composite (VariantType): record_eq, hash_record and record_cmp read two
+	 * absent attributes as equal, so it compares equal, hashes and indexes as the sum it is, tag then the arm's fields;
+	 * it hashes only where every arm field's type does (variantCapabilities).
+	 * It has no stated order, no aggregate and no GiST class: its record order, the tag's code and then the arm's fields,
+	 * only breaks a completed order's ties (scalar/registry.ts breaksTies).
+	 */
+	variant: ["equality", "hashing", "mergeableEquality", "storage"]
+} as const satisfies { readonly [C in Carrier]: ReadonlyArray<Capability> }
+
+/**
+ * The capabilities of a closed id of an unordered roster (RosterOrder): a closed id's but ordering and
+ * minMax, since its codes are history and no handle comes before another. Its code still compares equal, hashes,
+ * indexes and joins as a smallint's.
+ */
+export const unorderedCodeCapabilities = [
+	"equality",
+	"expressionIndex",
+	"gist",
+	"hashing",
+	"mergeableEquality",
+	"storage"
+] as const satisfies ReadonlyArray<Capability>
+
+/** The capability set of a carrier (nativeCapabilities). */
+export const capabilitiesOf = (carrier: Carrier): CapabilitySet =>
+	capabilitySet(nativeCapabilities[carrier])
+
+/**
+ * A closed id's capabilities, by its roster's order: an ordered roster's are the code carrier's, and an unordered or a
+ * zone roster's have no ordering and no minMax (unorderedCodeCapabilities).
+ */
+export const closedIdCapabilities = (roster: Roster): CapabilitySet => {
+	switch (roster.order) {
+		case "ordered":
+			return capabilitiesOf("code")
+		case "unordered":
+		case "zones":
+			return capabilitySet(unorderedCodeCapabilities)
+	}
+}
+
+/**
+ * A variant's capabilities, by whether every field of every arm hashes: the variant carrier's (nativeCapabilities),
+ * hashing among them only then. A variant is a domain over a composite, and PostgreSQL hashes a composite only where
+ * every attribute's type has a hash function (typcache.c cache_record_field_properties), so an arm's set, a bit string,
+ * which has no hash operator class (pg_opclass.dat), leaves the variant unhashable: a recursive UNION over it raises
+ * 0A000, "could not implement recursive UNION", "All column datatypes must be hashable".
+ */
+export const variantCapabilities = (fieldsHash: boolean): CapabilitySet =>
+	capabilitySet(
+		fieldsHash
+			? nativeCapabilities.variant
+			: nativeCapabilities.variant.filter((c) => c !== "hashing")
+	)
+
+/** Whether every field of every arm of a variant hashes, which its capabilities read (variantCapabilities). */
+export const armFieldsHash = (arms: NonEmptyReadonlyArray<VariantArm>): boolean =>
+	arms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))
 
 /** The text refinement of a text descriptor, a domain's its base's. */
 export const textOf = (t: ScalarType): TextInfo | undefined => {

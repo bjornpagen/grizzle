@@ -43,7 +43,6 @@ import {
 	baseOf,
 	type Capability,
 	type CapabilitySet,
-	capabilitySet,
 	capsOf,
 	type Carrier,
 	type DomainBase,
@@ -73,16 +72,16 @@ import {
 	type ArmField,
 	type VariantInfo,
 	variantOnly,
-	type VariantType
+	type VariantType,
+	armFieldsHash,
+	capabilitiesOf,
+	closedIdCapabilities,
+	variantCapabilities,
+	unorderedCodeCapabilities
 } from "#compiler/ir/scalar.ts"
 import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
 import { minted, mintedRefusal, unnamedIdRefusal } from "#compiler/scalar/minted.ts"
-import { nativeCapabilities, unorderedCodeCapabilities } from "#compiler/scalar/native.ts"
 import { numericMaxIntegerDigits, numericOwnBound } from "#compiler/scalar/values/fault.ts"
-
-/** The capability set of a carrier. */
-export const capabilitiesOf = (carrier: Carrier): CapabilitySet =>
-	capabilitySet(nativeCapabilities[carrier])
 
 export const hasCapability = (t: ScalarType, capability: Capability): boolean =>
 	capsOf(t).includes(capability)
@@ -112,7 +111,7 @@ export const breaksTies = (t: ScalarType): boolean =>
 /**
  * Whether a type is stored only: its capability set is storage alone, so a value of it is written and read back whole
  * and nothing more. No operation reads one, no parameter carries one, and neither PostgreSQL nor grizzle writes a field
- * of one; bytes is such a carrier (nativeCapabilities). Each of those refusals reads it here, off the capability set,
+ * of one; bytes is such a carrier (ir/scalar.ts nativeCapabilities). Each of those refusals reads it here, off the capability set,
  * never off the carrier's name.
  */
 export const storedOnly = (t: ScalarType): boolean => capsOf(t).every((c) => c === "storage")
@@ -925,21 +924,6 @@ const variantAt = (
 	)
 }
 
-/** The capabilities of a variant none of whose arm fields' types hashes: the variant carrier's but hashing. */
-const unhashedVariantCapabilities: CapabilitySet = capabilitySet(
-	nativeCapabilities.variant.filter((c) => c !== "hashing")
-)
-
-/**
- * A variant's capabilities, by whether every field of every arm hashes: the variant carrier's (nativeCapabilities),
- * hashing among them only then. A variant is a domain over a composite, and PostgreSQL hashes a composite only where
- * every attribute's type has a hash function (typcache.c cache_record_field_properties), so an arm's set, a bit string,
- * which has no hash operator class (pg_opclass.dat), leaves the variant unhashable: a recursive UNION over it raises
- * 0A000, "could not implement recursive UNION", "All column datatypes must be hashable".
- */
-const variantCapabilities = (fieldsHash: boolean): CapabilitySet =>
-	fieldsHash ? capabilitiesOf("variant") : unhashedVariantCapabilities
-
 /** The variant type of `name` over `roster` with `arms`, frozen, its keys in the decoder's order (ir/scalar-shape.ts). */
 const variantType = (
 	name: DeclaredName,
@@ -948,9 +932,7 @@ const variantType = (
 ): VariantType =>
 	Object.freeze({
 		carrier: "variant",
-		caps: variantCapabilities(
-			arms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))
-		),
+		caps: variantCapabilities(armFieldsHash(arms)),
 		domain: undefined,
 		variant: Object.freeze({ name, roster, arms: Object.freeze(arms) })
 	})
@@ -968,20 +950,6 @@ export const variantTagType = (variant: VariantInfo): DeclaredType =>
 		roster: variant.roster,
 		only: variantOnly(variant)
 	})
-
-/**
- * A closed id's capabilities, by its roster's order: an ordered roster's are the code carrier's, and an unordered or a
- * zone roster's have no ordering and no minMax (unorderedCodeCapabilities).
- */
-const closedIdCapabilities = (roster: Roster): CapabilitySet => {
-	switch (roster.order) {
-		case "ordered":
-			return capabilitiesOf("code")
-		case "unordered":
-		case "zones":
-			return capabilitySet(unorderedCodeCapabilities)
-	}
-}
 
 /**
  * The roster a closed id or a set names, by the closed relation's name, as its environment holds it: a name of

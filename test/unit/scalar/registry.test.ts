@@ -35,7 +35,8 @@ import {
 	carriers,
 	Roster,
 	sameScalarType,
-	rangeOf
+	rangeOf,
+	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
@@ -43,7 +44,6 @@ import { literalDescFor } from "#compiler/scalar/literal.ts"
 import { int8 } from "#compiler/scalar/pg.ts"
 import {
 	bareEnv,
-	capabilitiesOf,
 	describeField,
 	noRosters,
 	type ScalarEnv,
@@ -138,13 +138,13 @@ export const theCapabilityRegistryGivesEveryDescriptorItsCarriersCapabilitiesAnd
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/registry.ts",
+				file: "packages/engine/src/ir/scalar.ts",
 				original: '\t\tcase "ordered":\n\t\t\treturn capabilitiesOf("code")',
 				replacement: '\t\tcase "ordered":\n\t\t\treturn capabilitiesOf("bits")',
 				why: "A closed id's ScalarType takes the bits carrier's capabilities; the capabilities property fails."
 			},
 			{
-				file: "packages/engine/src/scalar/registry.ts",
+				file: "packages/engine/src/ir/scalar.ts",
 				original:
 					'\t\tcase "unordered":\n\t\tcase "zones":\n\t\t\treturn capabilitySet(unorderedCodeCapabilities)',
 				replacement:

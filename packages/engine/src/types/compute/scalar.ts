@@ -347,7 +347,7 @@ export type HasOrder<A> = HasNoOrder<A> extends true ? false : true
 
 /**
  * An ordered operation's operand A: the refusal of an ordered operation over a closed id of a closed.unordered roster,
- * the engine's (scalar/native.ts unorderedCodeCapabilities), where A has no order (HasOrder), and unknown, no
+ * the engine's (ir/scalar.ts unorderedCodeCapabilities), where A has no order (HasOrder), and unknown, no
  * requirement, otherwise. Its message names what gives the roster an order.
  */
 export type OrderedOperand<A> =

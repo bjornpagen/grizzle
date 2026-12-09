@@ -3,8 +3,7 @@
 import { type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Result } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
-import type { Capability, Carrier } from "#compiler/ir/scalar.ts"
-import { nativeCapabilities } from "#compiler/scalar/native.ts"
+import { type Capability, type Carrier, nativeCapabilities } from "#compiler/ir/scalar.ts"
 import {
 	numericMaxPrecision,
 	numericMaxScale,
@@ -101,7 +100,7 @@ export const exclusions: Readonly<
 	 */
 	bytes: ["equality", "gist", "hashing", "mergeableEquality", "minMax", "ordering"],
 	/**
-	 * A digest is an identifier: two are one or not, and ordered only so a B-tree indexes its keys (scalar/native.ts), so
+	 * A digest is an identifier: two are one or not, and ordered only so a B-tree indexes its keys (ir/scalar.ts nativeCapabilities), so
 	 * no aggregate of the language takes the least or greatest of digests, though PostgreSQL 18 and later have min(bytea)
 	 * and max(bytea).
 	 */
@@ -113,12 +112,12 @@ export const exclusions: Readonly<
 	cidr: ["minMax"],
 	/**
 	 * A search document is read back whole, matched against a query and ranked by PostgreSQL, and that is all
-	 * (scalar/native.ts, ir/scalar.ts SearchType): no key, rule or comparison reads one, so its equality, B-tree and
+	 * (ir/scalar.ts nativeCapabilities, SearchType): no key, rule or comparison reads one, so its equality, B-tree and
 	 * GiST classes are none of the language's.
 	 */
 	tsvector: ["equality", "gist", "mergeableEquality", "ordering"],
 	/**
-	 * A variant has equality and hashing and no stated order (scalar/native.ts, ir/scalar.ts VariantType): its
+	 * A variant has equality and hashing and no stated order (ir/scalar.ts nativeCapabilities, VariantType): its
 	 * composite's B-tree order is the tag's code, then the arm's fields, an order of codes no roster states, so no
 	 * comparison, ORDER BY or least or greatest of the language reads one, and a completed order breaks ties by it
 	 * alone (scalar/registry.ts breaksTies).

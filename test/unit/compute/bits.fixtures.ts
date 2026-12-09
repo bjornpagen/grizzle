@@ -11,7 +11,7 @@ import { ExprId } from "#compiler/core/ids.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
 import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import { builtExpr, OpId, predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { Roster, type ScalarType } from "#compiler/ir/scalar.ts"
+import { Roster, type ScalarType, capabilitiesOf } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import {
 	compiledExpr,
@@ -21,7 +21,6 @@ import {
 } from "#compiler/scalar/compute/evaluate.ts"
 import { definedForm, type NativeFn, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
-import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"

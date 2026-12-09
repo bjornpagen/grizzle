@@ -33,7 +33,7 @@ import type { ParamText } from "#compiler/core/wire.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import {
 	type Carrier,
-	capabilitySet,
+	capabilitiesOf,
 	carriers,
 	Roster,
 	type ScalarType
@@ -75,8 +75,6 @@ export const decoded = (written: Written): Carried => {
 	return { label: written.label, type: type.value, live: written.live }
 }
 
-const caps = capabilitySet(["storage", "equality"])
-
 const int32 = int(int4Min, int4Max)
 const int64 = bigint(int8Min, int8Max)
 
@@ -90,7 +88,7 @@ const numericUnder = (precision: number, scale: number): Written => {
 	const units = 10n ** BigInt(precision)
 	return {
 		label: `numeric(${precision},${scale})`,
-		type: { carrier: "numeric", typmod: { precision, scale }, caps },
+		type: { carrier: "numeric", typmod: { precision, scale }, caps: capabilitiesOf("numeric") },
 		live: map(bigint(1n - units, units - 1n), (count) => Numeric.of(`${count}e${-scale}`))
 	}
 }
@@ -160,18 +158,22 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	int2: [
 		{
 			label: "int2",
-			type: { carrier: "int2", caps },
+			type: { carrier: "int2", caps: capabilitiesOf("int2") },
 			live: int(-32768, 32767)
 		}
 	],
-	int4: [{ label: "int4", type: { carrier: "int4", caps }, live: int32 }],
+	int4: [{ label: "int4", type: { carrier: "int4", caps: capabilitiesOf("int4") }, live: int32 }],
 	int8: [
-		{ label: "int8", type: { carrier: "int8", caps }, live: int64 },
+		{ label: "int8", type: { carrier: "int8", caps: capabilitiesOf("int8") }, live: int64 },
 		{
 			label: "domain over int8",
 			type: {
 				carrier: "int8",
-				domain: { name: "Cents", base: { carrier: "int8", caps }, facts: [] }
+				domain: {
+					name: "Cents",
+					base: { carrier: "int8", caps: capabilitiesOf("int8") },
+					facts: []
+				}
 			},
 			live: int64
 		}
@@ -180,29 +182,39 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	float4: [
 		{
 			label: "float4",
-			type: { carrier: "float4", caps },
+			type: { carrier: "float4", caps: capabilitiesOf("float4") },
 			live: withNonFinite(float(-floatMax, floatMax))
 		}
 	],
 	float8: [
 		{
 			label: "float8",
-			type: { carrier: "float8", caps },
+			type: { carrier: "float8", caps: capabilitiesOf("float8") },
 			live: withNonFinite(double(-Number.MAX_VALUE, Number.MAX_VALUE))
 		}
 	],
 	money: [
-		{ label: "money", type: { carrier: "money", caps }, live: map(int64, (n) => Money.of(n)) }
+		{
+			label: "money",
+			type: { carrier: "money", caps: capabilitiesOf("money") },
+			live: map(int64, (n) => Money.of(n))
+		}
 	],
-	bool: [{ label: "bool", type: { carrier: "bool", caps }, live: boolean }],
-	uuid: [{ label: "uuid", type: { carrier: "uuid", caps }, live: uuid(4) }],
-	date: [{ label: "date", type: { carrier: "date", caps }, live: calendarDates }],
-	inet: [{ label: "inet", type: { carrier: "inet", caps }, live: inetValues }],
-	cidr: [{ label: "cidr", type: { carrier: "cidr", caps }, live: cidrValues }],
+	bool: [{ label: "bool", type: { carrier: "bool", caps: capabilitiesOf("bool") }, live: boolean }],
+	uuid: [{ label: "uuid", type: { carrier: "uuid", caps: capabilitiesOf("uuid") }, live: uuid(4) }],
+	date: [
+		{ label: "date", type: { carrier: "date", caps: capabilitiesOf("date") }, live: calendarDates }
+	],
+	inet: [
+		{ label: "inet", type: { carrier: "inet", caps: capabilitiesOf("inet") }, live: inetValues }
+	],
+	cidr: [
+		{ label: "cidr", type: { carrier: "cidr", caps: capabilitiesOf("cidr") }, live: cidrValues }
+	],
 	text: [
 		{
 			label: "text",
-			type: { carrier: "text", text: "wildcard", caps },
+			type: { carrier: "text", text: "wildcard", caps: capabilitiesOf("text") },
 			live: string(
 				weighted([
 					[1, codePoint(0x20, 0x7e)],
@@ -216,28 +228,28 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	bytes: [
 		{
 			label: "bytes",
-			type: { carrier: "bytes", caps },
+			type: { carrier: "bytes", caps: capabilitiesOf("bytes") },
 			live: map(byteValues({ min: 0, max: 16 }), (b) => Uint8Array.from(b))
 		}
 	],
 	sha256: [
 		{
 			label: "sha256",
-			type: { carrier: "sha256", caps },
+			type: { carrier: "sha256", caps: capabilitiesOf("sha256") },
 			live: map(byteValues({ min: sha256Octets, max: sha256Octets }), (b) => Uint8Array.from(b))
 		}
 	],
 	code: [
 		{
 			label: "code",
-			type: { carrier: "code", roster: kind, caps },
+			type: { carrier: "code", roster: kind, caps: capabilitiesOf("code") },
 			live: element(handles)
 		}
 	],
 	bits: [
 		{
 			label: "bits",
-			type: { carrier: "bits", roster: kind, caps },
+			type: { carrier: "bits", roster: kind, caps: capabilitiesOf("bits") },
 			live: map(
 				array(boolean, { min: 3, max: 3 }),
 				(held): ReadonlySet<string> => new Set(Arr.filter(handles, (_, c) => held[c] === true))
@@ -247,39 +259,59 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	range4: [
 		{
 			label: "int4range",
-			type: { carrier: "range4", range: { endpoint: { carrier: "int4", caps } }, caps },
+			type: {
+				carrier: "range4",
+				range: { endpoint: { carrier: "int4", caps: capabilitiesOf("int4") } },
+				caps: capabilitiesOf("range4")
+			},
 			live: ranges4
 		},
 		{
 			label: "int4range of width 3",
-			type: { carrier: "range4", range: { endpoint: { carrier: "int4", caps }, width: 3n }, caps },
+			type: {
+				carrier: "range4",
+				range: { endpoint: { carrier: "int4", caps: capabilitiesOf("int4") }, width: 3n },
+				caps: capabilitiesOf("range4")
+			},
 			live: map(int(-(2 ** 31), 2 ** 31 - 4), (start) => ({ start, end: start + 3 }))
 		}
 	],
 	range8: [
 		{
 			label: "int8range",
-			type: { carrier: "range8", range: { endpoint: { carrier: "int8", caps } }, caps },
+			type: {
+				carrier: "range8",
+				range: { endpoint: { carrier: "int8", caps: capabilitiesOf("int8") } },
+				caps: capabilitiesOf("range8")
+			},
 			live: ranges8
 		},
 		{
 			label: "int8range of width 1",
-			type: { carrier: "range8", range: { endpoint: { carrier: "int8", caps }, width: 1n }, caps },
+			type: {
+				carrier: "range8",
+				range: { endpoint: { carrier: "int8", caps: capabilitiesOf("int8") }, width: 1n },
+				caps: capabilitiesOf("range8")
+			},
 			live: map(bigint(int8Min, int8Max - 1n), (start) => ({ start, end: start + 1n }))
 		}
 	],
 	rangeDate: [
 		{
 			label: "daterange",
-			type: { carrier: "rangeDate", range: { endpoint: { carrier: "date", caps } }, caps },
+			type: {
+				carrier: "rangeDate",
+				range: { endpoint: { carrier: "date", caps: capabilitiesOf("date") } },
+				caps: capabilitiesOf("rangeDate")
+			},
 			live: dateRanges
 		},
 		{
 			label: "daterange of width 1",
 			type: {
 				carrier: "rangeDate",
-				range: { endpoint: { carrier: "date", caps }, width: 1n },
-				caps
+				range: { endpoint: { carrier: "date", caps: capabilitiesOf("date") }, width: 1n },
+				caps: capabilitiesOf("rangeDate")
 			},
 			live: map(int(0, 3_652_057), (start) => ({ start: dateAt(start), end: dateAt(start + 1) }))
 		}
@@ -287,7 +319,7 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	vector: [
 		{
 			label: "vector(3)",
-			type: { carrier: "vector", typmod: { dims: 3 }, caps },
+			type: { carrier: "vector", typmod: { dims: 3 }, caps: capabilitiesOf("vector") },
 			live: map(
 				(source) =>
 					[
@@ -302,14 +334,14 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 	exactInteger: [
 		{
 			label: "exact integer of 40 digits",
-			type: { carrier: "exactInteger", caps, digits: 40 },
+			type: { carrier: "exactInteger", caps: capabilitiesOf("exactInteger"), digits: 40 },
 			live: bigint(1n - 10n ** 40n, 10n ** 40n - 1n)
 		}
 	],
 	exactMoney: [
 		{
 			label: "exact money of 30 digits",
-			type: { carrier: "exactMoney", caps, digits: 30 },
+			type: { carrier: "exactMoney", caps: capabilitiesOf("exactMoney"), digits: 30 },
 			live: map(bigint(1n - 10n ** 32n, 10n ** 32n - 1n), (n) => Money.exact(n))
 		}
 	],
@@ -318,7 +350,7 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 			label: "variant of Kind",
 			type: {
 				carrier: "variant",
-				caps,
+				caps: capabilitiesOf("variant"),
 				variant: {
 					name: "Pick",
 					roster: kind,
@@ -326,14 +358,19 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 						{
 							handle: "Manual",
 							fields: [
-								{ name: "n", type: { carrier: "int4", caps } },
-								{ name: "x", type: { carrier: "float8", caps } }
+								{ name: "n", type: { carrier: "int4", caps: capabilitiesOf("int4") } },
+								{ name: "x", type: { carrier: "float8", caps: capabilitiesOf("float8") } }
 							]
 						},
 						{ handle: "Automatic", fields: [] },
 						{
 							handle: "Ünïcode",
-							fields: [{ name: "t", type: { carrier: "text", text: "wildcard", caps } }]
+							fields: [
+								{
+									name: "t",
+									type: { carrier: "text", text: "wildcard", caps: capabilitiesOf("text") }
+								}
+							]
 						}
 					]
 				}

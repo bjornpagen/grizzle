@@ -49,7 +49,8 @@ import {
 	rangeOf,
 	type TextInfo,
 	type TextLanguage,
-	textOf
+	textOf,
+	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
 import { str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -59,7 +60,6 @@ import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { bool, float4, float8, int2, int4, int8, money, numeric } from "#compiler/scalar/pg.ts"
 import {
 	bareEnv,
-	capabilitiesOf,
 	describeField,
 	numericValue,
 	type ScalarEnv,

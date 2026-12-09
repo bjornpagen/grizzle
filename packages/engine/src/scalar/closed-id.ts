@@ -258,7 +258,7 @@ export const closedIdParts = (
  *
  * The field's values are C's handles, stored as their codes, a smallint under the roster's domain. An ordered roster's
  * closed id is ordered by its declared order, which is comparison order; an unordered roster's has no order, so its
- * type lacks ordering and minMax (scalar/registry.ts closedIdCapabilities). A closedId keeps its particular roster
+ * type lacks ordering and minMax (ir/scalar.ts closedIdCapabilities). A closedId keeps its particular roster
  * identity: two rosters with equal handles are different types. The descriptor holds the closed
  * relation itself as `roster`, and its Description names the roster by the closed relation's name, which ownership
  * resolves, and the subset it holds, `only`, where it holds no more than some of the handles: the column delivers those,

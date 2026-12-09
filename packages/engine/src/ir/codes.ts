@@ -41,7 +41,7 @@ const noHandleRenames: HandleRenames = new Map()
  *   codes, and which the evaluator reads (scalar/compute/evaluate.ts), a domain literal's check and the optimizer's
  *   folding among its callers. An ordered roster's declared order is its codes' order, since a declaration out of it
  *   is refused (ir/cells.ts rosterCodes); an unordered roster's closed ids have no order of the language
- *   (scalar/native.ts unorderedCodeCapabilities), so the evaluator reads only equality of them, which every rank gives
+ *   (ir/scalar.ts unorderedCodeCapabilities), so the evaluator reads only equality of them, which every rank gives
  *   alike.
  */
 export interface HandleOrder {

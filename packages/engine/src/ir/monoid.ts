@@ -202,7 +202,7 @@ const leastInteger =
  *   a sum of money is a numeric or a bigint of its minor units.
  * - or and twos: a set, each plane's identity the empty set.
  * - max: the carriers with a least value: natural's 0, an integer type's minimum, money's, and an ordered roster's
- *   closed id's first handle, which holds its least code. An unordered roster's closed id has none (scalar/native.ts
+ *   closed id's first handle, which holds its least code. An unordered roster's closed id has none (ir/scalar.ts
  *   unorderedCodeCapabilities), since no handle comes before another, and an empty roster's has no value at all.
  * - concat: text, refined or not; an accumulator's start, the empty text, is of its language.
  */

@@ -1,5 +1,5 @@
 /**
- * A variant's hashing capability on PostgreSQL 19: grizzle's type of a variant (scalar/registry.ts variantCapabilities)
+ * A variant's hashing capability on PostgreSQL 19: grizzle's type of a variant (ir/scalar.ts variantCapabilities)
  * and the capabilities its Description declares (declaredCapabilities) hold hashing exactly where PostgreSQL implements a
  * recursive UNION over the composite the variant is stored as, a domain over its tag and its arms' fields, which it
  * does only where every attribute's type has a hash function. A set's arm field, a bit string of no hash operator class,
@@ -78,10 +78,10 @@ export const aVariantHashesExactlyWherePostgreSQLImplementsARecursiveUnionOverTh
 		],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/registry.ts",
+				file: "packages/engine/src/ir/scalar.ts",
 				original:
-					'\t\t\tarms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))',
-				replacement: "\t\t\ttrue",
+					'\tarms.every((arm) => arm.fields.every((f) => capsOf(f.type).includes("hashing")))',
+				replacement: "\ttrue",
 				why: "A variant with a set's arm field holds hashing, where PostgreSQL implements no recursive UNION over it."
 			},
 			{

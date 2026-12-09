@@ -194,9 +194,11 @@ export const descriptorIdentityBuildsEveryDescriptorsDescriptionThroughItsDecode
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar-shape.ts",
-				original: '\tif (t.bound !== undefined && carrier !== "numeric") {',
-				replacement: '\tif (t.bound === undefined && carrier !== "numeric") {',
-				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar-shape.ts:444 in narrow: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original:
+					'\t\t\tif (t.bound !== undefined) {\n\t\t\t\treturn "numeric(p, s) carries its typmod, never a computed bound"\n',
+				replacement:
+					'\t\t\tif (t.bound === undefined) {\n\t\t\t\treturn "numeric(p, s) carries its typmod, never a computed bound"\n',
+				why: "A numeric(p, s) descriptor is refused as carrying a computed bound, and a computed numeric is decoded beside one: the property fails (restated from lane CATCH's operator mutant on the decoder's numeric rule)."
 			}
 		]
 	})
