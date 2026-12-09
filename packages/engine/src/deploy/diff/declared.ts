@@ -57,6 +57,7 @@ import {
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
 import {
+	type DeclaredRelation,
 	type DeploySnapshot,
 	levelSchemaOf,
 	type SnapshotContent,
@@ -145,13 +146,10 @@ const declared = (name: string): DeclaredName => {
 const relationName = (name: string): DeclaredName | undefined =>
 	isCanonicalName(name) ? undefined : declared(name)
 
-/** A stored relation's record or a roster's, never a derived relation's, which holds no data to rename. */
-type Held = Exclude<SnapshotRelation, { readonly kind: "derived" }>
-
 const heldIn = (
 	relations: Readonly<Record<string, SnapshotRelation>>,
 	name: string
-): Held | undefined => {
+): DeclaredRelation | undefined => {
 	const r = relations[name]
 	return r === undefined || r.kind === "derived" ? undefined : r
 }
@@ -195,7 +193,7 @@ class AlikeNames {
 const heldAlike = (
 	relations: Readonly<Record<string, SnapshotRelation>>,
 	name: string
-): Held | undefined => {
+): DeclaredRelation | undefined => {
 	const own = heldIn(relations, name)
 	if (own !== undefined) {
 		return own
@@ -1345,7 +1343,7 @@ const holderOf = (
 	snapshot: Pick<DeploySnapshot, "levels"> & {
 		readonly manifest: { readonly objects: ReadonlyArray<AnyObject> }
 	},
-	r: Held
+	r: DeclaredRelation
 ): ObjectName => {
 	const name: ObjectName = { schema: levelSchemaOf(snapshot, r), name: r.ident }
 	const found = snapshot.manifest.objects.some((o) => {
@@ -1375,7 +1373,7 @@ const renamedSnapshot = (
 	/** Each renamed relation, and each dropped one whose name a rename takes, renamed aside whole. */
 	const takenNames = new Set([...renamed.values()].map((to) => heldIn(after, to)?.ident))
 	const movers = Object.entries(before).flatMap(
-		([name, r]): ReadonlyArray<readonly [string, Held]> => {
+		([name, r]): ReadonlyArray<readonly [string, DeclaredRelation]> => {
 			const held = heldIn(before, name)
 			return held !== undefined &&
 				(renamed.has(name) || (takenNames.has(r.ident) && !renamed.has(name)))
@@ -1682,7 +1680,10 @@ const columnRenames = (
 		}
 		/** Its table in its level's schema, under the name a rename of its relation gave it. */
 		const table: ObjectName = { schema: levelSchemaOf(previous, was), name: now.ident }
-		const columnOf = (r: Held & { readonly kind: "relation" }, field: string): ColumnIdent => {
+		const columnOf = (
+			r: DeclaredRelation & { readonly kind: "relation" },
+			field: string
+		): ColumnIdent => {
 			const f = r.fields.find((x) => x.name === field)
 			if (f === undefined) {
 				defect(`the relation's record holds the field ${field} a rename names`)

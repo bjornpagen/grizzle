@@ -98,29 +98,16 @@ export interface SnapshotField {
 	readonly writing: SnapshotWriting
 }
 
-interface SnapshotRelationOf<K extends "relation" | "closed" | "derived"> {
-	readonly kind: K
-	/** The table, roster domain or stored table identifier. */
-	readonly ident: RelationIdent
-	readonly mutable: boolean
-	/** The schema level that declares it, and a derived relation's level over what it reads. */
-	readonly level: number
-}
-
-/** A stored relation's heading in declared order, its primary key, and the attribute numbers its table has used: one
- * per column it was created with and per column added since, its dropped ones included, which PostgreSQL never reuses
- * and counts against tableMaxColumns. */
-interface SnapshotHeading {
-	readonly fields: ReadonlyArray<SnapshotField>
-	readonly primaryKey: ReadonlyArray<string>
-	readonly attnums: number
-}
-
 /**
- * A relation of the snapshot's theory, by kind: a stored relation with its heading; a roster, by its domain, with its
- * codes; a derived relation, whose fields are its view's columns, which its stored table object records, with
- * its meaning (physical/derived/meaning.ts definitionMeanings), by which a draft creates its view again exactly when what it
- * means changes (deploy/diff/diff.ts viewDropsOf).
+ * A relation of the snapshot's theory, by kind, each arm with exactly its own members, every one by its installed
+ * identifier (`ident`): a stored relation by its table, whether it is mutable (`mutable(R)` inside a unit), the schema
+ * level that declares it, its heading in declared order, its primary key, and the attribute numbers its table has used,
+ * one per column it was created with and per column added since, its dropped ones included, which PostgreSQL never
+ * reuses and counts against tableMaxColumns; a roster, closed by definition, by its domain, with the level that declares
+ * it and its codes; a stored derived relation by its table, whose fields are its view's columns, which its stored table
+ * object records, with its meaning (physical/derived/meaning.ts definitionMeanings), by which a draft creates its view
+ * again exactly when what it means changes (deploy/diff/diff.ts viewDropsOf). Neither a roster nor a derived relation
+ * is ever mutable, so neither arm states it.
  *
  * A roster's codes are code c at position c, each the live handle it names or the hole a removed handle left, and their
  * length is the next code, so no separate counter can disagree with them. A closed relation of any other arity has no
@@ -128,9 +115,25 @@ interface SnapshotHeading {
  * and the migration's checks the manifest and the laws record.
  */
 export type SnapshotRelation =
-	| (SnapshotRelationOf<"relation"> & SnapshotHeading)
-	| (SnapshotRelationOf<"closed"> & { readonly codes: RosterCodes })
-	| (SnapshotRelationOf<"derived"> & { readonly meaning: string })
+	| {
+			readonly kind: "relation"
+			readonly ident: RelationIdent
+			readonly mutable: boolean
+			readonly level: number
+			readonly fields: ReadonlyArray<SnapshotField>
+			readonly primaryKey: ReadonlyArray<string>
+			readonly attnums: number
+	  }
+	| {
+			readonly kind: "closed"
+			readonly ident: RelationIdent
+			readonly level: number
+			readonly codes: RosterCodes
+	  }
+	| { readonly kind: "derived"; readonly ident: RelationIdent; readonly meaning: string }
+
+/** A relation record a level declares, whose table or roster domain stands in that level's schema (levelSchemaOf). */
+export type DeclaredRelation = Extract<SnapshotRelation, { readonly level: number }>
 
 /** A law of the snapshot's theory by how it is enforced: natively, by its shape alone; a law that reads closed
  * relations only, once by the migration that installs them, with the digest of the violation query that migration
@@ -169,14 +172,14 @@ export interface SnapshotLevel {
 }
 
 /**
- * The PostgreSQL schema a relation record's table or roster domain stands in: its declaring level's (SnapshotRelation
- * `level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every level above it
- * installs its relations in a schema of its own. The draft's renames (deploy/diff/declared.ts) and the lock count
- * (deploy/locks/demand.ts) each read it here, beside the record, which loads nothing of the compiler.
+ * The PostgreSQL schema a declared relation record's table or roster domain stands in (DeclaredRelation): its
+ * declaring level's (`level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every
+ * level above it installs its relations in a schema of its own. The draft's renames (deploy/diff/declared.ts) and the
+ * lock count (deploy/locks/demand.ts) each read it here, beside the record, which loads nothing of the compiler.
  */
 export const levelSchemaOf = (
 	snapshot: Pick<DeploySnapshot, "levels">,
-	r: Exclude<SnapshotRelation, { readonly kind: "derived" }>
+	r: DeclaredRelation
 ): string =>
 	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
 		.schema

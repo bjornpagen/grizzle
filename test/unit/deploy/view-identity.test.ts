@@ -165,8 +165,8 @@ export const aChangeOfAViewsMeaningCreatesExactlyThatViewAgainAndPopulatesIt = p
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
-				original: '\t\tcase "derived":\n\t\t\treturn { ...of, meaning: r.meaning }',
-				replacement: '\t\tcase "derived":\n\t\t\treturn of',
+				original: "\t\t\treturn { kind: r.kind, ident: r.ident, meaning: r.meaning }",
+				replacement: "\t\t\treturn { kind: r.kind, ident: r.ident }",
 				why: "The snapshot's files record no stored relation's meaning, so every draft over a committed snapshot drops and creates every stored table again and fills it over every row."
 			},
 			{

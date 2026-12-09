@@ -302,7 +302,6 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 						{
 							kind: "closed",
 							ident: o.ident,
-							mutable: false,
 							level: o.level,
 							codes: codecOf(installation.names.codes, o.roster).codes
 						}
@@ -324,8 +323,6 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 							{
 								kind: "derived",
 								ident: c.subject.ident,
-								mutable: false,
-								level: c.subject.level,
 								meaning: defined(
 									meanings.get(c.subject.name),
 									"every stored derived relation's meaning"
@@ -1311,28 +1308,30 @@ const codesForm = (codes: RosterCodes): FormOf<never> =>
 		slot.kind === "live" ? { kind: slot.kind, handle: slot.handle } : { kind: slot.kind }
 	)
 
-/** What every relation's record of the theory states: its kind, ident, mutability and level. */
-const relationHead = (r: SnapshotRelation): SnapshotForm => ({
+/** A roster's record without its codes, which snapshot.json holds (rostersForm): its kind, domain and level. */
+const rosterHead = (r: Extract<SnapshotRelation, { readonly kind: "closed" }>): SnapshotForm => ({
 	kind: r.kind,
 	ident: r.ident,
-	mutable: r.mutable,
 	level: r.level
 })
 
+/** A relation's record (SnapshotRelation), each arm's members alone. */
 const relationForm = (r: SnapshotRelation): SnapshotForm => {
-	const of = relationHead(r)
 	switch (r.kind) {
 		case "derived":
-			return { ...of, meaning: r.meaning }
+			return { kind: r.kind, ident: r.ident, meaning: r.meaning }
 		case "relation":
 			return {
-				...of,
+				kind: r.kind,
+				ident: r.ident,
+				mutable: r.mutable,
+				level: r.level,
 				fields: r.fields.map(fieldForm),
 				primaryKey: r.primaryKey,
 				attnums: r.attnums
 			}
 		case "closed":
-			return { ...of, codes: codesForm(r.codes) }
+			return { ...rosterHead(r), codes: codesForm(r.codes) }
 	}
 }
 
@@ -1355,7 +1354,7 @@ const valuesForm = <V>(
 /** A relation's record as manifest.json writes it: a roster's without its codes, which snapshot.json holds
  * (rostersForm), any other's whole. */
 const laidOutRelationForm = (r: SnapshotRelation): SnapshotForm =>
-	r.kind === "closed" ? relationHead(r) : relationForm(r)
+	r.kind === "closed" ? rosterHead(r) : relationForm(r)
 
 /** The theory's form, each relation's record written by `relation`. */
 const theoryForm = (
