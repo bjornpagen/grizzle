@@ -1412,7 +1412,10 @@ const draftContentTypes = (
 interface DraftedHeader {
 	readonly boolean: boolean
 	readonly header: string
+	/** How the header's value is written: a style's text, or content's document; one flag gives one form. */
+	readonly form: "content" | "style"
 	readonly media: string[]
+	readonly notes: readonly FoldNote[]
 	readonly part: string
 	readonly pointer: string
 	readonly rule: string
@@ -1458,22 +1461,38 @@ const draftPartHeaders = (
 
 				const rule = found.value
 				for (const header of rule.headers) {
+					const at = `${rule.origin.pointer}/headers/${escapeToken(header.name)}`
+					const hint = headerHint(site, flag.pointer, at)
 					const folded = foldKebab(header.name)
 					if (Result.isFailure(folded)) {
+						context.collector.report(
+							operation,
+							code("RQB-03", "empty-name"),
+							"Request body",
+							`The multipart part header ${header.name} folds to no flag name.`,
+							{ hint, pointer: at }
+						)
 						continue
 					}
 
 					const name = `${flag.name}-${folded.success.name}`
-					const at = `${rule.origin.pointer}/headers/${escapeToken(header.name)}`
 					const { pointer } = alternative.origin
-					const owner: Owner = {
-						field: flag.pointer,
-						hint: headerHint(site, flag.pointer, at),
-						kind: "body",
-						pointer
-					}
+					const owner: Owner = { field: flag.pointer, hint, kind: "body", pointer }
+					const boolean =
+						header.serialization.kind === "style" &&
+						!header.serialization.objectValued &&
+						(yield* Effect.fromResult(
+							isBooleanSchema(context.defs, context.booleans, header.schema.key)
+						).pipe(Effect.orDie))
+					const form = header.serialization.kind
 					const known = drafted.get(name)
-					if (known !== undefined && known.part === flag.pointer && known.header === header.name) {
+					if (
+						known !== undefined &&
+						known.part === flag.pointer &&
+						known.header === header.name &&
+						known.boolean === boolean &&
+						known.form === form
+					) {
 						known.media.push(alternative.mediaType)
 						continue
 					}
@@ -1483,20 +1502,16 @@ const draftPartHeaders = (
 						continue
 					}
 
-					const boolean =
-						header.serialization.kind === "style" &&
-						!header.serialization.objectValued &&
-						(yield* Effect.fromResult(
-							isBooleanSchema(context.defs, context.booleans, header.schema.key)
-						).pipe(Effect.orDie))
 					if (boolean) {
 						addOwner(owners, `no-${name}`, owner)
 					}
 
 					drafted.set(name, {
 						boolean,
+						form,
 						header: header.name,
 						media: [alternative.mediaType],
+						notes: folded.success.notes,
 						part: flag.pointer,
 						pointer,
 						rule: at
@@ -1508,7 +1523,7 @@ const draftPartHeaders = (
 		return Arr.map([...drafted], ([name, option]): DraftFlag => ({
 			boolean: option.boolean,
 			name,
-			notes: [],
+			notes: option.notes,
 			pointer: option.pointer,
 			source: {
 				_tag: "PartOption",
