@@ -227,9 +227,8 @@ export const aWriteOfAUnitsRowsAtTheirFamilyOwnersKeyBorrowsTheUnitAtTheKeysALoo
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\t\t(p) => site.under.kind === "unit" && p.unit === site.under.unit && heldAt(site, p)\n',
-				replacement: '\t\t(p) => site.under.kind === "unit" && p === at.units.get(site.relation)\n',
+				original: "\t\t(p) => sameLock(p.lock, site.under) && heldAt(site, p)\n",
+				replacement: "\t\t(p) => p.fields === at.units.get(site.relation)?.fields\n",
 				why: "A held lookup's own unit read for its under: the lookup of Hold under Root borrows Root at no key, Seat's place standing for it."
 			}
 		]

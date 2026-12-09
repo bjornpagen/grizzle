@@ -220,17 +220,16 @@ const ownerPlace = (at: BorrowInstallation, family: FamilyGroup): ReadonlyArray<
 }
 
 /**
- * The units a served write of `relation`'s rows holds exclusively at the written row's fields: its own unit's place,
- * each owner's (ownerPlaces) and each group's (groupPlaces).
+ * The places a served write of `relation`'s rows holds exclusively at the written row's fields (KeyPlace): its own
+ * unit's, each owner's (ownerPlaces) and each group's (groupPlaces), a declared unit's or a derived unit's, every one a
+ * lock each writer of those rows takes there, so a law's row held at one is held at any.
  */
-const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> => {
+const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<KeyPlace> => {
 	const own = at.units.get(relation)
 	return [
-		...(own === undefined ? [] : [own]),
-		...ownerPlaces(at, relation),
-		...groupPlaces(at, relation).flatMap((p): ReadonlyArray<UnitPlace> =>
-			p.lock.kind === "unit" ? [{ unit: p.lock.unit, fields: p.fields }] : []
-		)
+		...(own === undefined ? [] : [unitKey(own)]),
+		...ownerPlaces(at, relation).map(unitKey),
+		...groupPlaces(at, relation)
 	]
 }
 
@@ -1981,7 +1980,7 @@ const keyShape = (
 					relation,
 					keys,
 					columns,
-					under: { kind: "unit", unit: place.unit }
+					under: place.lock
 				})
 			}
 		}
@@ -2371,7 +2370,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			taken.add(lookup)
 			const under = heldPlace(at, lookup)
-			take(unitKey(under).lock, "shared", { kind: "bound", keys: siteUnder(lookup, under) })
+			take(under.lock, "shared", { kind: "bound", keys: siteUnder(lookup, under) })
 		}
 	}
 	/** The unit keys a statement's reads of a relation bind, for its writes of that relation. */
@@ -2639,7 +2638,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					sameLock(s.under, lock) &&
 					s.columns.length === own.fields.length &&
 					s.columns.every((c, i) => c === own.fields[i]?.field)
-				return itself && heldAt(s, owner) ? [{ kind: "bound", keys: siteUnder(s, owner) }] : []
+				return itself && heldAt(s, unitKey(owner))
+					? [{ kind: "bound", keys: siteUnder(s, unitKey(owner)) }]
+					: []
 			}
 			if (s.kind !== "bound") {
 				return []
@@ -3039,7 +3040,7 @@ type HeldSite = Extract<KeySite, { readonly kind: "held" }>
  * at two places of their member, each at its own group, and the lookup holds the row at the one whose group it binds,
  * or at each where it binds both.
  */
-const heldAt = (site: HeldSite, place: UnitPlace): boolean =>
+const heldAt = (site: HeldSite, place: KeyPlace): boolean =>
 	place.fields.every((f) => site.keys[0].some((k) => k.field === f.field))
 
 /**
@@ -3048,9 +3049,9 @@ const heldAt = (site: HeldSite, place: UnitPlace): boolean =>
  * holds it. A lookup is held under a unit only at a place whose whole key it binds (lookupSite; a read of a family's
  * owner data at its own unit's place, ownerDataSites), so there is one.
  */
-const heldPlace = (at: BorrowInstallation, site: HeldSite): UnitPlace => {
+const heldPlace = (at: BorrowInstallation, site: HeldSite): KeyPlace => {
 	const place = writtenPlaces(at, site.relation).find(
-		(p) => site.under.kind === "unit" && p.unit === site.under.unit && heldAt(site, p)
+		(p) => sameLock(p.lock, site.under) && heldAt(site, p)
 	)
 	if (place === undefined) {
 		return defect(
@@ -3064,7 +3065,7 @@ const heldPlace = (at: BorrowInstallation, site: HeldSite): UnitPlace => {
  * The keys of `under` a held site's lookup binds (distinctKeys): at each of its keys, each of its unit's key fields with
  * the lookup's source for it.
  */
-const siteUnder = (site: HeldSite, under: UnitPlace): KeyTuples =>
+const siteUnder = (site: HeldSite, under: KeyPlace): KeyTuples =>
 	distinctKeys(
 		mapNonEmpty(site.keys, (key) =>
 			mapNonEmpty(under.fields, (f) => {
@@ -3626,7 +3627,7 @@ const witnessAt = (
 		writtenPlaces(at, o.relation).some((place) =>
 			homes.some(
 				(home) =>
-					place.unit === home.unit &&
+					sameLock(place.lock, home.lock) &&
 					place.fields.every((f, i) => {
 						const c = o.fields.get(f.field)
 						const w = home.fields[i]
@@ -4043,8 +4044,8 @@ const pinnedField = (key: string): string => `pinned ${key}`
  * `to`, its target's place, at the key the write holds: both of one unit, and each of the unit's key fields the target
  * holds at a field the key references from the field the written relation holds that same key field at.
  */
-const heldCheck = (from: UnitPlace, r: CarriedReference, to: UnitPlace): boolean =>
-	from.unit === to.unit &&
+const heldCheck = (from: KeyPlace, r: CarriedReference, to: KeyPlace): boolean =>
+	sameLock(from.lock, to.lock) &&
 	to.fields.every((f) => {
 		const held = from.fields.find((e) => e.key === f.key)
 		return held !== undefined && r.pairs.some((p) => p.to === f.field && p.from === held.field)

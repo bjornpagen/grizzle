@@ -143,9 +143,8 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\t\t(p) => site.under.kind === "unit" && p.unit === site.under.unit && heldAt(site, p)\n',
-				replacement: '\t\t(p) => site.under.kind === "unit" && p.unit === site.under.unit\n',
+				original: "\t\t(p) => sameLock(p.lock, site.under) && heldAt(site, p)\n",
+				replacement: "\t\t(p) => sameLock(p.lock, site.under)\n",
 				why: "A held lookup's shared borrow of the unit it is held under takes the first place of that unit its relation sits at, though two families of one owner put the owner's unit at two, each at its own group: the kept case of 2026-12-02 dies on the internal error that a held site's lookup binds its unit's whole key."
 			}
 		]

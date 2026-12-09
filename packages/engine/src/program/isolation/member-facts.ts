@@ -362,7 +362,6 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 			relations.set([table.schema, table.name], named.relation)
 		}
 	}
-	/** Every law column the law model adds to a relation's table, by its identifier, which the facts name it by. */
 	for (const n of artifacts.laws.natives) {
 		if (n.namespace === "column") {
 			columns.set([n.object.relation.name, n.object.column], {

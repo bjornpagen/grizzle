@@ -210,9 +210,8 @@ export const aPutMovingAMemberOfTwoCountedFamiliesOfOneOwnerBorrowsEachOldOwnerA
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\t\t(p) => site.under.kind === "unit" && p.unit === site.under.unit && heldAt(site, p)\n',
-				replacement: '\t\t(p) => site.under.kind === "unit" && p.unit === site.under.unit\n',
+				original: "\t\t(p) => sameLock(p.lock, site.under) && heldAt(site, p)\n",
+				replacement: "\t\t(p) => sameLock(p.lock, site.under)\n",
 				why: "A lookup held under an owner's unit is matched to that unit's first place among its relation's, though two families of one owner put it at two places of the member, each at its own group: the move of a member of two counted families of one owner, apart, takes the owner's unit at the first family's group for the members its second family's group holds, whose key their lookup does not bind, and dies on the internal error that a held site's lookup binds its unit's whole key."
 			}
 		]
