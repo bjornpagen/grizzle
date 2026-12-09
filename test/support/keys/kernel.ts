@@ -2298,10 +2298,76 @@ const copiedThrough = <T>(
 	const inner = new Map<FieldName, T>()
 	for (const [column, field] of at) {
 		const o = Arr.findFirst(node.out, (x) => x.name === column).pipe(Option.getOrUndefined)
-		if (o?.expr.kind !== "column" || o.expr.column.node !== node.input.id) {
+		if (o === undefined) {
 			return undefined
 		}
-		inner.set(o.expr.column.name, field)
+		const value = comparedValue(o.expr)
+		const read =
+			value.kind === "column" && value.column.node === node.input.id
+				? value.column.name
+				: namedColumnOf(node.input, o.expr)
+		if (read === undefined) {
+			return undefined
+		}
+		inner.set(read, field)
 	}
 	return inner
+}
+
+/**
+ * The column of `node` a region below it fixes to the named value `e`, a parameter or a column outside it, by an
+ * occurrence's constant on the field the occurrence binds that column at: the column holds the value in every row,
+ * the field's value, which a projection propagating the value reads in place of the column (lower/optimize/propagate).
+ * Through the nodes that keep their input's rows.
+ */
+const namedColumnOf = (node: RelNode, e: ScalarExpr): FieldName | undefined => {
+	switch (node.kind) {
+		case "Filter":
+		case "Step":
+		case "Take":
+			return namedColumnOf(node.input, e)
+		case "SemiJoin":
+		case "AntiJoin":
+			return namedColumnOf(node.left, e)
+		case "MatchRegion": {
+			const named = (k: ScalarExpr): boolean =>
+				(e.kind === "param" && k.kind === "param" && k.param === e.param) ||
+				(e.kind === "column" &&
+					k.kind === "column" &&
+					k.column.node === e.column.node &&
+					k.column.name === e.column.name)
+			for (const o of node.occurrences) {
+				for (const k of o.constants) {
+					const bound = named(k.expr)
+						? Arr.findFirst(o.bindings, (b) => b.column === k.column).pipe(Option.getOrUndefined)
+						: undefined
+					if (bound !== undefined && Arr.some(node.heading, (h) => h.name === bound.var.name)) {
+						return bound.var.name
+					}
+				}
+			}
+			return undefined
+		}
+		case "ApproximateNearest":
+		case "Attach":
+		case "Base":
+		case "Call":
+		case "Closed":
+		case "Context":
+		case "Delta":
+		case "Difference":
+		case "Forbid":
+		case "Group":
+		case "InputSet":
+		case "Intersect":
+		case "OrderedResult":
+		case "OrderedSetAggregate":
+		case "Produce":
+		case "ProjectSet":
+		case "Recursive":
+		case "SelfRef":
+		case "Union":
+		case "Window":
+			return undefined
+	}
 }

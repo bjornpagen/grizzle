@@ -3747,12 +3747,28 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 			}
 		}
 	}
+	/**
+	 * The rows an output of one named value, a parameter or an outer column, is read from: those of each input column
+	 * fixed to that name, whose value the output holds in every row, so its scan's field is the output's (a projection
+	 * constant propagation made of a column fixed to its name, lower/optimize/propagate, reads the same row).
+	 */
+	const namedProvenance = (c: FieldName): ReadonlyArray<Provenance> => {
+		const out = node.out.find((o) => o.name === c)
+		const name = out === undefined ? undefined : namedOf(valueAt(out.expr, new Set([inputId])))
+		return name === undefined
+			? []
+			: input.columns.flatMap((col) =>
+					(fixedNames(input, col) ?? []).some((v) => fixedEqual(v.name, name))
+						? provenanceOf(input, col)
+						: []
+				)
+	}
 	return finish(subject, deps, {
 		exactlyOne: input.card === "one",
 		/** A computed output is read from no fact. */
 		provenance: (c) => {
 			const col = copyOf.get(c)
-			return col === undefined ? [] : provenanceOf(input, col)
+			return col === undefined ? namedProvenance(c) : provenanceOf(input, col)
 		},
 		context: input.context,
 		discriminant: [],
@@ -4052,15 +4068,6 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 					continue
 				}
 				const pairs = at.flatMap((e) => (e === undefined ? [] : [{ column: e[0], field: e[1] }]))
-				if (
-					pairs.some(
-						(e) =>
-							(fixedNames(a, e.column) ?? []).length > 0 ||
-							(fixedNames(b, e.column) ?? []).length > 0
-					)
-				) {
-					continue
-				}
 				for (const [other, theirs] of readOf(b)) {
 					const t = theirs.first.source
 					if (
@@ -4187,7 +4194,8 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	 * with the telling columns: a union key holds a key of every arm, and the least sets holding one listed key of each
 	 * are where the minimization starts, keeping the columns of its classes every arm proves; the dependencies every arm
 	 * derives (above) give the rest of the keys their factors choose among. Arms keyed alike give each listed key once.
-	 * Then the whole heading: minimizing it from the end finds a key holding a key of each arm beside other separations.
+	 * Then the columns each arm reads a declared key of one stored relation's row at (keyedSeparation), and the whole
+	 * heading: minimizing it from the end finds a key holding a key of each arm beside other separations.
 	 */
 	const candidates: ReadonlyArray<ReadonlyArray<FieldName>> = [
 		...arms
@@ -4206,6 +4214,25 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 				[[]]
 			)
 			.map((cs) => [...cs, ...(telling?.columns ?? [])]),
+		...arms.flatMap((a) => {
+			const reads = new Map<
+				OccurrenceId,
+				{ first: Provenance; at: Array<[FieldName, FieldName]> }
+			>()
+			for (const column of all) {
+				for (const v of provenanceOf(a, column)) {
+					reads.getOrInsertComputed(v.scan, () => ({ first: v, at: [] })).at.push([column, v.field])
+				}
+			}
+			return [...reads.values()].flatMap(({ first, at }) =>
+				first.source.kind === "stored"
+					? first.keys.flatMap((key) => {
+							const cols = key.map((f) => at.find(([, g]) => g === f)?.[0])
+							return cols.every((c) => c !== undefined) ? [inHeading(cols)] : []
+						})
+					: []
+			)
+		}),
 		all
 	]
 	/** The union proof of `cs`: every arm proves it, and every two arms are told apart on it. */
