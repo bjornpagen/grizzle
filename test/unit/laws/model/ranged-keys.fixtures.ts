@@ -98,7 +98,11 @@ export const rangedSchemaOf = (keys: ReadonlyArray<RangedKey>) => {
 	return schema("RangedKeys", [R, ...Arr.flatten(sources)], statements, [])
 }
 
-/** A fact of R the oracle reads: its compared scalars, its kind, and its range `during`, a half-open [lower, upper). */
+/**
+ * A fact of R the oracle reads: the scalars a unique object may compare, kind among them where a reference into the
+ * facts of kind 1 lands on a superkey that fixes it (laws/model/plan.ts fixedTargetOf), its kind, and its range
+ * `during`, a half-open [lower, upper).
+ */
 interface RangedFact {
 	readonly scalars: Readonly<Record<string, number>>
 	readonly kind: number
@@ -120,7 +124,7 @@ const rangedFacts: ReadonlyArray<RangedFact> = Arr.flatMap([1, 2], (id) =>
 						[2, 4],
 						[3, 5]
 					] as const,
-					(during) => ({ scalars: { id, a, b }, kind, during })
+					(during) => ({ scalars: { id, a, b, kind }, kind, during })
 				)
 			)
 		)
@@ -133,7 +137,7 @@ const factPairs: ReadonlyArray<readonly [RangedFact, RangedFact]> = Arr.flatMap(
 	(x, i) => Arr.map(Arr.drop(rangedFacts, i + 1), (y) => [x, y] as const)
 )
 
-/** A fact's value at a field a unique object of R compares: its id, a or b. */
+/** A fact's value at a field a unique object of R compares: its id, a, b or kind. */
 const scalarOf = (x: RangedFact, f: LawField): number =>
 	defined(x.scalars[f.name], `R's scalar ${f.name}, a field its unique objects compare`)
 

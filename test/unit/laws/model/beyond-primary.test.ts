@@ -126,7 +126,16 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 			kind: "second-implementation",
 			name: "the decision restated, two guards compared by encoding both; a containment immediate exactly when it is into K"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/beyond-primary.test.ts#theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnceByGuardsCanonicalTextsAndThePlansImmediateLaws:-:2.3.2.0.1.1.1.2.2.0.1.1.1.2.1.0.2.0"
+				),
+				reason:
+					"T keyed over (b, a) and over (a, b) of its flagged facts of kind 1, one key in two orders, the second implied by the first, and an S contained in the first: guarded at the selection's earliest field (laws/model/plan.ts guardTerm), the key and the reference's target are one column set; guarded at each side's first term, the two guard b and a and install two UNIQUEs that hold each other. Since b178d293 the reference into an implied key ties with its superkey and takes it, so the steered case for two orders no longer met this, and the guardTerm kill survived; this case, from the rotating stream (seed 0x5bbc1f2a, case 196), kills it again",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
@@ -221,6 +230,14 @@ export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFa
 				reason:
 					"R keyed by id, by a and by (id, during WITHOUT OVERLAPS): its primary key holds apart every two facts the range key does, but the law model found no object implies a range object, so a write probed the range key's index beyond the primary key for nothing (Neon laws.2-r2 #5, red before its fix, green at it)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/beyond-primary.test.ts#theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFactsNoOtherDoesARangeKeyAKeyImpliesNone:-:0.0.1.0.0.1.0.1.1.0.1"
+				),
+				reason:
+					"R keyed by a and by a over its facts of kind 1, which key (a) implies, the second referenced: since b178d293 the reference takes the superkey (a, kind), a UNIQUE comparing kind, where the implied key's guarded UNIQUE cost the same, and the oracle, whose facts held id, a and b alone, died reading kind (ranged-keys.fixtures.ts scalarOf)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [

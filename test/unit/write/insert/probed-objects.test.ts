@@ -127,6 +127,14 @@ export const anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUn
 			},
 			{
 				token: ReplayToken(
+					"test/unit/write/insert/probed-objects.test.ts#anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUnseenOccupantIsMetWhereTheGateHoldsEveryConflict:-:0.0.1.0.0.1.0.1.1.0.1"
+				),
+				reason:
+					"R keyed by a and by a over its facts of kind 1, which key (a) implies, the second referenced: since b178d293 the reference takes the superkey (a, kind), a UNIQUE comparing kind, and the oracle's facts held id, a and b alone (ranged-keys.fixtures.ts scalarOf)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/write/insert/probed-objects.test.ts#anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUnseenOccupantIsMetWhereTheGateHoldsEveryConflict:-:0.1.1.0.0.1.0.1.2.1"
 				),
 				reason:
