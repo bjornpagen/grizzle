@@ -386,8 +386,8 @@ export const aLevelStatesOnceAMembershipOrAnEqualityTwoPathsStateButASubLinkOrAV
 				},
 				{
 					file: "packages/engine/src/sql/identity.ts",
-					original: "\t\t\treturn alias === undefined ? v : { ...v, alias: places.get(alias) }\n",
-					replacement: "\t\t\treturn v\n",
+					original: "\t\t\t\treturn alias === undefined ? source : { ...source, alias }\n",
+					replacement: "\t\t\t\treturn source\n",
 					why: "A membership's identity reads its rows' aliases as they are written: each statement of one, its rows read under an alias of its own, is a membership apart, and the property fails."
 				},
 				{

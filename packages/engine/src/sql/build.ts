@@ -12,6 +12,7 @@ import type {
 	TypeRef,
 	TypeSchema
 } from "#compiler/core/literal.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import type {
 	QualifiedFunctionRef,
 	AccessTag,
@@ -892,11 +893,25 @@ export const grouped = (c: OperandCore, groupBy: ReadonlyArray<Expr>): SetCore =
  */
 const exprTexts = new WeakMap<Expr, string>()
 
-/** An expression's structural text: two expressions of one text are one expression. */
-export const exprText = (e: Expr): string =>
-	exprTexts.getOrInsertComputed(e, (x) =>
-		JSON.stringify(x, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v))
-	)
+/**
+ * A value's structural text: its JSON, every field of every object whatever its kind, each object's fields in the order
+ * of their names and a bigint its digits and `n`, so two values of one structure are one text whichever order their
+ * builders wrote each object's fields in, and two that differ in any field two. The AST holds no field apart from its
+ * structure (no source location), so the text drops none.
+ */
+export const structuralText = (value: unknown): string =>
+	JSON.stringify(value, (_, v: unknown) => {
+		if (typeof v === "bigint") {
+			return `${v}n`
+		}
+		if (typeof v !== "object" || v === null || Array.isArray(v)) {
+			return v
+		}
+		return Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => compareStrings(a, b)))
+	})
+
+/** An expression's structural text (`structuralText`): two expressions of one text are one expression. */
+export const exprText = (e: Expr): string => exprTexts.getOrInsertComputed(e, structuralText)
 
 /**
  * Each of `conjuncts` once, the first of each text (`exprText`), in order: AND holds one conjunct twice as once, but

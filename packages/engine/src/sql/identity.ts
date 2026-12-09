@@ -3,35 +3,27 @@
  * are one, and the core a builder restricts by memberships, each once.
  */
 
-import type { Among, FromSource, SelectCore } from "#compiler/sql/ast.ts"
-import { exprText } from "#compiler/sql/build.ts"
+import type { Among, Select, SelectCore } from "#compiler/sql/ast.ts"
+import { exprText, structuralText } from "#compiler/sql/build.ts"
+import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
 
-/** Each kind of FROM source (sql/ast.ts FromSource), every one of which declares the alias its level reads it under. */
-const fromSourceKinds: Readonly<Record<FromSource["kind"], true>> = {
-	table: true,
-	read: true,
-	probe: true,
-	cte: true,
-	transition: true,
-	enclosing: true,
-	derived: true,
-	function: true,
-	arrays: true,
-	values: true,
-	context: true
+/**
+ * The aliases the FROM sources of `rows` declare (sql/ast.ts FromSource), at any depth, each its place among them, `#0`
+ * on, in the order the walk meets them (sql/transform.ts Transform).
+ */
+const declaredPlaces = (rows: Select): ReadonlyMap<string, string> => {
+	const places = new Map<string, string>()
+	transformSelect(rows, {
+		...identityHooks,
+		fromSource: (source) => {
+			if (source.alias !== undefined && !places.has(source.alias)) {
+				places.set(source.alias, `#${places.size}`)
+			}
+			return source
+		}
+	})
+	return places
 }
-
-/** The alias `v` declares where it is a FROM source (sql/ast.ts FromSource), undefined for any other value. */
-const declaredAlias = (v: unknown): string | undefined =>
-	typeof v === "object" &&
-	v !== null &&
-	"kind" in v &&
-	typeof v.kind === "string" &&
-	Object.hasOwn(fromSourceKinds, v.kind) &&
-	"alias" in v &&
-	typeof v.alias === "string"
-		? v.alias
-		: undefined
 
 /** Each membership's identity (`amongIdentity`), written once per membership, which no pass alters. */
 const amongIdentities = new WeakMap<Among, string>()
@@ -45,29 +37,22 @@ const amongIdentities = new WeakMap<Among, string>()
  */
 export const amongIdentity = (among: Among): string =>
 	amongIdentities.getOrInsertComputed(among, (a) => {
-		const places = new Map<string, string>()
-		JSON.stringify(a.rows, (_, v: unknown) => {
-			const alias = declaredAlias(v)
-			if (alias !== undefined && !places.has(alias)) {
-				places.set(alias, `#${places.size}`)
+		const places = declaredPlaces(a.rows)
+		const rows = transformSelect(a.rows, {
+			...identityHooks,
+			expr: (e) => {
+				if (e.kind !== "column" || e.table === undefined) {
+					return e
+				}
+				const table = places.get(e.table)
+				return table === undefined ? e : { ...e, table }
+			},
+			fromSource: (source) => {
+				const alias = source.alias === undefined ? undefined : places.get(source.alias)
+				return alias === undefined ? source : { ...source, alias }
 			}
-			return typeof v === "bigint" ? `${v}n` : v
 		})
-		const rows = JSON.stringify(a.rows, (_, v: unknown) => {
-			if (typeof v === "bigint") {
-				return `${v}n`
-			}
-			if (typeof v !== "object" || v === null || !("kind" in v)) {
-				return v
-			}
-			if (v.kind === "column" && "table" in v && typeof v.table === "string") {
-				const place = places.get(v.table)
-				return place === undefined ? v : { ...v, table: place }
-			}
-			const alias = declaredAlias(v)
-			return alias === undefined ? v : { ...v, alias: places.get(alias) }
-		})
-		return JSON.stringify([a.columns.map((c) => [exprText(c.expr), c.schema ?? null]), rows])
+		return structuralText([a.columns.map((c) => [exprText(c.expr), c.schema ?? null]), rows])
 	})
 
 /**
