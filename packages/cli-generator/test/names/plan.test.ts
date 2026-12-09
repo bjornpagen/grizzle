@@ -24,7 +24,7 @@ import {
 
 /**
  * A drawn API's plan keeps every law. Its budget replaces 49 example cases (plan 45, reserved 4): 49 independent cases,
- * and up to 32 steered while one of its 16 situations is unreached, each reached by its own aimed arm.
+ * and up to 34 steered while one of its 17 situations is unreached, each reached by its own aimed arm.
  */
 export const namePlan = property.explore(planSpace, {
 	needs: {},
@@ -44,6 +44,7 @@ export const namePlan = property.explore(planSpace, {
 		"an unmatched override",
 		"a multipart body's schema import",
 		"a body schema named as a module's binding",
+		"a parent's namespace suffixed",
 		"a positional and a boolean flag"
 	],
 	check: (_, k: Case<Feature>) => (c) =>
@@ -64,10 +65,24 @@ export const namePlan = property.explore(planSpace, {
 			reason:
 				"a group's command whose identifier folds to `group`, the command its module exports: it is suffixed, as the group module holds the name, where the laws held the name for no module and called the suffix one for nothing (found by the push gate's rotating stream at TEST_SEED=3990536058)",
 			since: "2026-11-19"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/names/plan.test.ts#namePlan:-:2.0.0.0.0.1.0.0.1.b.0.0.0.0.0.1.0.1.1.0.1.0.0.1.1.2.0.0"
+			),
+			reason:
+				"a command tagged `imports`, a child of `users`, before a `users` command whose JSON body is the schema `Users`: the users namespace was suffixed past that domain name, and its TAG-02/renamed notice was reported at the first use of the group's chain, the imports command's tag, under no command of the group (main d3a46e84, R2-CG-NORM's census)",
+			since: "2026-12-09"
 		}
 	],
-	budget: { floor: 13, steered: 32 },
+	budget: { floor: 13, steered: 34 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/names/index.ts",
+			original: "\t\t\tfirst.set(own.value, candidate)",
+			replacement: "{}",
+			why: "A group's first use is the first operation of its chain, so a parent's renamed namespace is noticed at its child's command and tag, under none of its own commands; the property fails on a parent's namespace suffixed (neon-r2 R2-CG-NORM's census red)."
+		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
 			original: "new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...foreign]),",

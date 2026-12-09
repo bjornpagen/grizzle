@@ -573,7 +573,9 @@ const caseGen =
 		const skips = Arr.filter(pickIds(), (id) => !Arr.contains(renamed, id))
 		return {
 			operations: ops,
-			parents: s.draw(element([[], [["users", "things"]], [["imports", "users"]]] as const)),
+			parents: s.draw(
+				element([[], [["users", "things"]], [["imports", "users"]], [["users", "schema"]]] as const)
+			),
 			renames: Arr.map(
 				renamed,
 				(id) => [id, s.draw(element(["fetch", "update", "list-all"]))] as const
@@ -609,6 +611,7 @@ export type Feature =
 	| "an unmatched override"
 	| "a multipart body's schema import"
 	| "a body schema named as a module's binding"
+	| "a parent's namespace suffixed"
 	| "a positional and a boolean flag"
 
 export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
@@ -662,6 +665,16 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 				)
 			),
 			"a body schema named as a module's binding"
+		),
+		...when(
+			Arr.some(
+				plan.groups,
+				(g) =>
+					g.namespace !== pascalOf(g.name) &&
+					Arr.isReadonlyArrayNonEmpty(g.commands) &&
+					Arr.some(plan.groups, (child) => child.parent === g.tag)
+			),
+			"a parent's namespace suffixed"
 		),
 		...when(
 			Arr.some(
@@ -798,6 +811,10 @@ export const planSpace: Steered<PlanCase, Feature> = steeredAt(
 				])
 			),
 			parents: [["users", "things"]]
+		}),
+		"a parent's namespace suffixed": (s) => ({
+			...s.draw(fixed([get("users-list", "/u", ["users"]), get("list-schema", "/s", ["schema"])])),
+			parents: [["users", "schema"]]
 		}),
 		"a positional and a boolean flag": fixed([
 			{

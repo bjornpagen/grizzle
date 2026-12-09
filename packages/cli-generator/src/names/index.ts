@@ -597,14 +597,25 @@ const groupOperations = (
 }
 
 /**
- * The group nodes of the candidates in first-use order, each with the first candidate whose chain
- * holds it.
+ * The group nodes of the candidates in first-use order (design 8.3: the first candidate whose chain holds a node places
+ * it), each with its first use: the first candidate it holds, whose tag pointer names the node's own tag, else (a
+ * parent no operation names directly) the first candidate whose chain passes through it. A node's notices and
+ * collisions are reported there, so none names a child's tag for its parent.
  */
 const firstUses = <C extends Candidate>(candidates: readonly C[]): ReadonlyMap<GroupNode, C> => {
 	const first = new Map<GroupNode, C>()
 	for (const candidate of candidates) {
 		for (const node of candidate.chain) {
 			first.getOrInsert(node, candidate)
+		}
+	}
+
+	const owned = new Set<GroupNode>()
+	for (const candidate of candidates) {
+		const own = Arr.last(candidate.chain)
+		if (Option.isSome(own) && !owned.has(own.value)) {
+			owned.add(own.value)
+			first.set(own.value, candidate)
 		}
 	}
 
