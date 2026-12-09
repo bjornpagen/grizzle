@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 79b05b9d: 287 fixed, 40 wrong, 59 open.
+the tables below read the last such line of each finding at main 2f29503f: 293 fixed, 40 wrong, 53 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -162,8 +162,8 @@ the tables below read the last such line of each finding at main 79b05b9d: 287 f
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 1 | 1 | 0 |
-| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 7 | 0 | 1 |
-| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 8 | 0 | 1 |
+| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 8 | 0 | 0 |
+| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 9 | 0 | 0 |
 | [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 4 | 2 | 2 |
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
@@ -171,7 +171,7 @@ the tables below read the last such line of each finding at main 79b05b9d: 287 f
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 2 | 1 | 1 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 4 | 1 | 0 |
 | [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
-| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 11 | 0 | 1 |
+| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 12 | 0 | 0 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 7 | 0 | 0 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
@@ -180,8 +180,8 @@ the tables below read the last such line of each finding at main 79b05b9d: 287 f
 | [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 4 | 1 | 0 |
 | [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 2 | 0 | 0 |
 | [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
-| [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
-| [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 5 | 0 | 4 |
+| [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 2 | 0 | 1 |
+| [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 6 | 0 | 3 |
 | [tc-gate1-r3](tc-gate1-r3.md) | N-TC-WORKSPACE | 3 | 1 | 2 | 0 | 3 | 0 | 0 |
 | [tc-gate1.2](tc-gate1.2.md) | N-TC-WORKSPACE | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [tc-gate1.3](tc-gate1.3.md) | N-TC-WORKSPACE | 7 | 3 | 4 | 0 | 7 | 0 | 0 |
@@ -229,15 +229,15 @@ the tables below read the last such line of each finding at main 79b05b9d: 287 f
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 7 | 3 | 1 |
-| N-LAWS-REPR | laws.3 | 12 | 11 | 0 | 1 |
+| N-LAWS-REPR | laws.3 | 12 | 12 | 0 | 0 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 7 | 0 | 0 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 22 | 11 | 0 |
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 27 | 4 | 0 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
-| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 16 | 1 | 2 |
-| N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
+| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 18 | 1 | 0 |
+| N-SQL | sql.1, sql.2 | 12 | 8 | 0 | 4 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 23 | 2 | 0 |
 | N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
@@ -284,7 +284,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [theory-rest.5#1](theory-rest.5.md) | Discarded admitted() Result leaves dangling import digests, then a level-read ICE | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 2 | fixed bddd0860 |
 | [write-runtime.1#1](write-runtime.1.md) | Share draw misorders cross-family references among grouped slots | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 2 | fixed b8043b8d |
 | [cligen.1#1](cligen.1.md) | fieldSchema duplicates flatten walker and misses allOf int64 | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 2 | open |
-| [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | N-SQL | large | 2 | open |
+| [sql.1#2](sql.1.md) | readsSet treats CTE, function, array and VALUES sources as sets | ACCEPTED | S-LOWER | N-SQL | large | 2 | fixed e52340bb |
 | [tests-support.1-r2#1](tests-support.1-r2.md) | judgedStatementsIn flattens probe guards: guards unmeasured, guarded probes always measured | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
 | [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
 | [checker.1#3](checker.1.md) | importedKey delimiter joins can collide two different bind maps | ACCEPTED | S-LOWER | N-CHECKER | small | 3 | fixed 8a611af3 |
@@ -306,7 +306,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | N-DOCS | small | 3 | fixed 9a22d871 |
 | [served.1#1](served.1.md) | access.md privilege matrix treats insert role-wide, contradicting per-entry grants | ACCEPTED | S-PLAN | N-DOCS | small | 3 | fixed 9a22d871 |
 | [sql.2#1](sql.2.md) | Transform never rewrites the domain of an arrays/columns check | ACCEPTED | S-LOWER | N-SQL | small | 3 | fixed b4b1f328 |
-| [sql.2#5](sql.2.md) | Visit order rides object key order; insert rebuild reorders keys | ACCEPTED | S-LOWER | N-SQL | small | 3 | open |
+| [sql.2#5](sql.2.md) | Visit order rides object key order; insert rebuild reorders keys | ACCEPTED | S-LOWER | N-SQL | small | 3 | fixed e4299b88 |
 | [tc-gate1-r3#2](tc-gate1-r3.md) | core-lint silent-rule check collapses scopes, mishandles extends, crashes on JSONC | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | fixed b04a94b |
 | [tc-gate1-r3#3](tc-gate1-r3.md) | Secondary tsconfig.*.json files escape the tsconfig gate entirely | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | fixed ceee135 |
 | [tc-gate1.2#1](tc-gate1.2.md) | Lossy diagnostic-name matching passes misspelled Effect diagnostics; impossible suggestion | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | fixed ceee135 |
@@ -437,7 +437,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed 308f0e4d |
 | [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
-| [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed 5246fc3f |
 | [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
 | [sql.2#2](sql.2.md) | onConflict ignores a constraint-named conflict target | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed b4b1f328 |
 | [sql.2#6](sql.2.md) | constraint computes constraintName twice; replaceConstant has an unreachable check | ACCEPTED | S-LOWER | N-SQL | small | 4 | fixed b4b1f328 |
@@ -571,10 +571,10 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
 | [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | N-DIFF | large | 4 | open |
 | [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | open |
-| [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | open |
-| [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | open |
+| [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
+| [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
 | [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | open |
-| [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | open |
+| [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | fixed cd0bf415 |
 | [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 7b3b3f6e |
 | [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | fixed 4a85de99 |
 | [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed cc64c258 |
