@@ -213,11 +213,12 @@ const plain = (type: TypeRef): ColumnPgTypes => ({ own: type, base: type, identi
 const vector: TypeRef = namedType(vectorTypes("vector_ext"), "vector", [])
 
 /**
- * T(a, b, f, v, d, e, m, g) keyed by a: a and b of many values, integers, f of few (a roster's handle, a smallint), v a
+ * T(a, b, f, v, d, e, m, g, x) keyed by a: a and b of many values, integers, f of few (a roster's handle, a smallint), v a
  * vector, of many, which pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound),
  * e of many, of the domain `app.e_domain` over integer (`eDomain`), m of many, of the domain `app.m_money` over money
  * (`mMoney`), whose 8 bytes a B-tree entry holds, and g of many, a double precision, whose equality is no identity
- * (-0 = 0); S(k, w) keyed by k, both integers.
+ * (-0 = 0), and x of many, a text of no byte bound, which a hash class serves and no B-tree entry holds (BindColumn
+ * `bytes` unbounded), of no digest; S(k, w) keyed by k, both integers.
  */
 const tTable: BindTable = {
 	relation: "T",
@@ -291,6 +292,17 @@ const tTable: BindTable = {
 				types: { own: types.double, base: types.double, identity: false },
 				holds: "many",
 				fixesOrder: true
+			}
+		],
+		[
+			"x",
+			{
+				kind: "text",
+				column: { kind: "field", field: "x" },
+				types: plain(types.text),
+				holds: "many",
+				fixesOrder: true,
+				bytes: "unbounded"
 			}
 		]
 	]),
@@ -3128,19 +3140,29 @@ export const armSeeks: Arr.NonEmptyReadonlyArray<ArmSeek> = [
 	"key"
 ]
 
-/** An arm of `soughtStatement`'s OR: e's equality with its placeholder (`equal`), or e above it (`above`). */
-export type SoughtArm = "equal" | "above"
+/**
+ * An arm of `soughtStatement`'s OR: e's equality with its placeholder (`equal`), e above it (`above`), or x's equality
+ * with it (`text`), a text of no byte bound and no digest, which no lookup beside the seek's equalities binds, they
+ * holding no key (requests.ts undigestedTexts): qti-pie's upkeep of MatchedTitle, LangValue read at its package, path
+ * and start beside an OR binding its value.
+ */
+export type SoughtArm = "equal" | "above" | "text"
 
-export const soughtArms: Arr.NonEmptyReadonlyArray<SoughtArm> = ["equal", "above"]
+export const soughtArms: Arr.NonEmptyReadonlyArray<SoughtArm> = ["equal", "above", "text"]
 
 /** T's OR of e's `arms`, the first at $1, the second at $3. */
 const soughtCondition = (arms: readonly [SoughtArm, SoughtArm]): Expr =>
 	or(
-		Arr.map([arms[0], arms[1]] as const, (arm, at) =>
-			arm === "equal"
-				? eq(col("t", "e"), param(1 + 2 * at, types.integer))
-				: binary(">", col("t", "e"), param(1 + 2 * at, types.integer))
-		)
+		Arr.map([arms[0], arms[1]] as const, (arm, at) => {
+			switch (arm) {
+				case "equal":
+					return eq(col("t", "e"), param(1 + 2 * at, types.integer))
+				case "above":
+					return binary(">", col("t", "e"), param(1 + 2 * at, types.integer))
+				case "text":
+					return eq(col("t", "x"), param(1 + 2 * at, types.text))
+			}
+		})
 	)
 
 /** The seek `seek` states, as written (`written`), or as the equality it binds as. */

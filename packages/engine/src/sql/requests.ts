@@ -477,6 +477,29 @@ export const boundComputedKeys = <K extends ComputedKey, T>(
 }
 
 /**
+ * The texts of no byte bound a lookup binds by equality that leave it no index (docs/limits.md "Keys and indexes"):
+ * each of `equalities` of no byte bound (`unbounded`) whose digest none of them binds (`digested`), where the others
+ * bind no key of its relation (`keyed`); none where every such text's digest is bound, so the lookup seeks the digest
+ * and rechecks the text, or the others bind a key, so it reads one row and filters the text. The one rule the index
+ * engine refuses a request by (physical/indexes/engine.ts refusedUndigested) and the binder reads an OR's arms by
+ * (sql/bind.ts Binder `#armed`), its lookups the arms' own.
+ */
+export const undigestedTexts = <K>(
+	equalities: ReadonlyArray<K>,
+	of: {
+		readonly unbounded: (k: K) => boolean
+		readonly digested: (k: K) => boolean
+		readonly keyed: (others: ReadonlyArray<K>) => boolean
+	}
+): ReadonlyArray<K> => {
+	const unbounded = equalities.filter(of.unbounded)
+	const undigested = unbounded.filter((k) => !of.digested(k))
+	return undigested.length === 0 || of.keyed(equalities.filter((e) => !unbounded.includes(e)))
+		? []
+		: undigested
+}
+
+/**
  * Whether an index can hold the value an equality binds, a stored column's or a computed key's: where a B-tree entry
  * holds the value alone (`entry`), or where a hash class serves its type (`hashed`, `unhashedType`), a hash index on it
  * holding its 4-byte hash code. An equality of a value neither holds binds nothing, a stored column's and a computed

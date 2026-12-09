@@ -117,7 +117,8 @@ import {
 	type IndexKey,
 	type KeyTerm,
 	keyTermText,
-	rangeSubtype
+	rangeSubtype,
+	undigestedTexts
 } from "#compiler/sql/requests.ts"
 import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
@@ -331,24 +332,24 @@ const refusedUndigested = (
 ): boolean => {
 	const { keys, roles } = stated
 	const equalities = keys.filter((_, at) => roles[at] === "equality")
-	const unbounded = equalities.filter((k) => {
-		const field = k.column.kind === "computed" ? undefined : o.field(readColumn(k.column))
-		return (
-			field !== undefined &&
-			field.desc.kind !== "bytea" &&
-			baseOf(field.type).carrier === "text" &&
-			keyDatum(stated.relation, k) === undefined
-		)
-	})
 	const digests = o.digests
-	const undigested = unbounded.filter((k) => {
-		const digest = digests.get(keyTermText(k.column))
-		return digest === undefined || !equalities.some((e) => keyTermText(e.column) === digest)
+	const undigested = undigestedTexts(equalities, {
+		unbounded: (k) => {
+			const field = k.column.kind === "computed" ? undefined : o.field(readColumn(k.column))
+			return (
+				field !== undefined &&
+				field.desc.kind !== "bytea" &&
+				baseOf(field.type).carrier === "text" &&
+				keyDatum(stated.relation, k) === undefined
+			)
+		},
+		digested: (k) => {
+			const digest = digests.get(keyTermText(k.column))
+			return digest !== undefined && equalities.some((e) => keyTermText(e.column) === digest)
+		},
+		keyed: (others) => keyed(others.map((e) => e.column))
 	})
-	if (
-		!isNonEmpty(undigested) ||
-		keyed(equalities.filter((e) => !unbounded.some((u) => sameKey(u, e))).map((e) => e.column))
-	) {
+	if (!isNonEmpty(undigested)) {
 		return false
 	}
 	const fields = keys.map((k) => keyTermText(k.column))

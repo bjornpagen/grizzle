@@ -131,7 +131,16 @@ const columnOf = (
 	if (field.desc.kind === "bytea") {
 		return { kind: "bytes", column, types: pg, holds, fixesOrder }
 	}
-	return { kind: carrier === "text" ? "text" : "scalar", column, types: pg, holds, fixesOrder }
+	return carrier === "text"
+		? {
+				kind: "text",
+				column,
+				types: pg,
+				holds,
+				fixesOrder,
+				bytes: datum === undefined ? "unbounded" : "bounded"
+			}
+		: { kind: "scalar", column, types: pg, holds, fixesOrder }
 }
 
 /**
@@ -447,7 +456,8 @@ const catalogOver = (
  * The ledger's head of the installation in `schema` as the binding reads it (physical/ddl/ledger.ts
  * ledgerHeadTableName, deploy/ledger/ledger.ts headTable), the one bookkeeping table an installed routine reads: the
  * snapshot guard's one read of its one row, whole. Its columns as every table's are (`columnOf`): its key and whether
- * its folder is complete, booleans, each of few values; the folder's name, a text; its target, a digest's bytes; each
+ * its folder is complete, booleans, each of few values; the folder's name, a text of at most a file name's bytes
+ * (deploy/ledger/ledger.ts fileNameDomainDdl); its target, a digest's bytes; each
  * of the types its CREATE TABLE declares it by (physical/ddl/ledger.ts ledgerHeadType), whose equality, a boolean's, a
  * text's and a byte string's, is identity.
  */
@@ -456,16 +466,15 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 		c: LedgerHeadColumn,
 		kind: "scalar" | "text",
 		holds: "few" | "many"
-	): readonly [string, BindColumn] => [
-		c,
-		{
-			kind,
+	): readonly [string, BindColumn] => {
+		const shared = {
 			column: { kind: "field", field: c },
 			types: { ...ledgerHeadType(schema, c), identity: true },
 			holds,
 			fixesOrder: true
-		}
-	]
+		} as const
+		return [c, kind === "text" ? { kind, ...shared, bytes: "bounded" } : { kind, ...shared }]
+	}
 	return new Map([
 		[
 			nameKey({ schema, name: ledgerHeadTableName }),

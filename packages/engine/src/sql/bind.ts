@@ -202,6 +202,7 @@ import {
 	type RowExpression,
 	rowCondition,
 	rowFunction,
+	undigestedTexts,
 	unhashedType,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
@@ -246,9 +247,10 @@ type Holds = "many" | "few"
  *   class serves, so no B-tree keys it: a scalar's, a set's bit string, which a key counts at the most codes a roster
  *   numbers; a vector's past one entry, whose distance HNSW serves all the same. Its equality binds nothing, a filter
  *   beside the read's other bindings, or of the read whole (docs/limits.md "Keys and indexes").
- * A text of no byte bound is a text's like any other: a read binding one asks for it, and the index engine decides what
- * serves the request or refuses it (physical/indexes/engine.ts refusedUndigested), the one place of the rule of what
- * serves a value no B-tree entry holds and a hash class serves.
+ * A text of no byte bound (`bytes` unbounded) is a text's like any other: a read binding one asks for it, and the index
+ * engine decides what serves the request or refuses it (physical/indexes/engine.ts refusedUndigested), by the one rule
+ * of what serves a value no B-tree entry holds and a hash class serves (requests.ts undigestedTexts), which an OR's arm
+ * is read by too (Binder `#armed`).
  * A B-tree's column states whether an `=` binding it fixes an order past it (`fixesOrder`, its type's mergeableEquality,
  * ir/scalar.ts capabilities): PostgreSQL holds a column a mergejoinable `=` binds to a value in an equivalence class with
  * the value and drops it from every index order past it (pathkeys.c pathkey_is_redundant), and keeps a vector's, whose
@@ -259,11 +261,24 @@ type Holds = "many" | "few"
  */
 export type BindColumn =
 	| {
-			readonly kind: "scalar" | "text" | "network" | "bytes"
+			readonly kind: "scalar" | "network" | "bytes"
 			readonly column: IndexColumn
 			readonly types: ColumnPgTypes
 			readonly holds: Holds
 			readonly fixesOrder: boolean
+	  }
+	| {
+			/**
+			 * A text, its bytes within a B-tree entry's (`bounded`) or of no byte bound (`unbounded`), which a hash class
+			 * serves and no B-tree entry holds, so a lookup binding it by equality is the index engine's to serve by its
+			 * digest or refuse (requests.ts undigestedTexts).
+			 */
+			readonly kind: "text"
+			readonly column: IndexColumn
+			readonly types: ColumnPgTypes
+			readonly holds: Holds
+			readonly fixesOrder: boolean
+			readonly bytes: "bounded" | "unbounded"
 	  }
 	| {
 			readonly kind: "vector"
@@ -1532,6 +1547,45 @@ const wholly =
 	(conjuncts: ReadonlyArray<Expr>) =>
 	(access: OneAccess): access is Served =>
 		throughIndex(access) && conjuncts.every((c) => answered(access).includes(c))
+
+/**
+ * Whether the index engine serves the lookup `access` asks (requests.ts undigestedTexts): no text of no byte bound it
+ * binds by equality is left undigested where its other equalities bind no key of `table`. An OR's arm whose lookup it
+ * would refuse is no arm its OR is read by (Binder `#armed`): the OR stays the filter it is.
+ */
+const representable = (table: BindTable, access: Served): boolean => {
+	const equal = boundEqualities(access)
+	return !isNonEmpty(
+		undigestedTexts(equal, {
+			unbounded: (c) => {
+				const column = table.columns.get(c)
+				return column?.kind === "text" && column.bytes === "unbounded"
+			},
+			digested: (c) => {
+				const digest = table.digests.get(c)
+				return digest !== undefined && equal.includes(digest.column)
+			},
+			keyed: (others) => holdsKey(table, new Set(others))
+		})
+	)
+}
+
+/** The columns a read's `access` binds by equality, the lookup's own: its bindings, a row's columns; none of a search. */
+const boundEqualities = (access: Served): ReadonlyArray<string> => {
+	switch (access.kind) {
+		case "seek":
+		case "ordered":
+		case "range":
+		case "allen":
+			return columnsOf(access.eq)
+		case "row":
+			return access.columns
+		case "nearest":
+		case "network":
+		case "search":
+			return []
+	}
+}
 
 /**
  * The conjuncts one search of a read's `access` answers (OneAccess): its index's conditions (`accessConjuncts`), and an
@@ -7596,6 +7650,7 @@ class Binder {
 					)
 				]
 					.filter(wholly(conjuncts))
+					.filter((reached) => representable(table, reached))
 					.map((reached) => ({ conjuncts: arm, stated, access: reached }))
 			})
 			return isNonEmpty(served) && served.length === arms.length

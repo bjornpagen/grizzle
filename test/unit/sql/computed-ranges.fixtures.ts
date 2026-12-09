@@ -68,7 +68,8 @@ const rTable: BindTable = {
 				column: { kind: "field", field: "n" },
 				types: { own: types.text, base: types.text, identity: true },
 				holds: "many",
-				fixesOrder: true
+				fixesOrder: true,
+				bytes: "bounded"
 			}
 		],
 		[

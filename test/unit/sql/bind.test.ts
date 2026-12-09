@@ -2911,12 +2911,16 @@ const armSeekSituation = {
  * alone reads the OR again in a filter of every row its equalities find (S-ATTACH-M fz2-find1: an Index Only Scan by
  * `tick_0 = ANY ('{1,1,1}')`, its filter the OR of an Allen mask's arms, about 22 rows filtered a probe). A membership
  * of one placeholder or one literal written twice is that value's equality (sql/build.ts isIn), the seek the arms stand
- * beside. A key lookup, which finds one row at most, keeps its OR a filter. Over T read at b = $5, b IN ($5, $5) or
- * b IN (0, 0) beside an OR of two arms, each e = $n or e > $n: T's items are an index scan of each arm binding b and e;
- * at a = $5 one index scan of a; and a row of T, each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in
- * exactly one seek where the read holds it, and in none else.
+ * beside. A key lookup, which finds one row at most, keeps its OR a filter, and so does a seek one of whose arms binds a
+ * text of no byte bound and no digest, whose lookup beside the seek's equalities, which hold no key, the index engine
+ * refuses (requests.ts undigestedTexts): qti-pie's upkeep of MatchedTitle, LangValue read at its package, path and
+ * start beside an OR binding its value, which 892a195c refused as UnrepresentableKey. Over T read at b = $5,
+ * b IN ($5, $5) or b IN (0, 0) beside an OR of two arms, each e = $n, e > $n or x = $n, x such a text: T's items are an
+ * index scan of each arm binding b and e where no arm binds x, one index scan of b where one does; at a = $5 one index
+ * scan of a; and a row of T, each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in exactly one seek where
+ * the read holds it, and in none else.
  *
- * The box is exhausted: its 16 seeks and ordered pairs of arms.
+ * The box is exhausted: its 36 seeks and ordered pairs of arms.
  */
 export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualitiesBesideEach =
 	property.exhaust(
@@ -2933,13 +2937,24 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 				"a seek at an equality of a column of many values, no key",
 				"a seek at a membership of one placeholder written twice",
 				"a seek at a membership of one literal written twice",
-				"a key lookup"
+				"a key lookup",
+				"an arm binding a text of no byte bound, its OR a filter"
 			],
 			check:
-				(_, c: Case<(typeof armSeekSituation)[keyof typeof armSeekSituation]>) =>
+				(
+					_,
+					c: Case<
+						| (typeof armSeekSituation)[keyof typeof armSeekSituation]
+						| "an arm binding a text of no byte bound, its OR a filter"
+					>
+				) =>
 				([seek, arms]) =>
 					Effect.sync(() => {
 						c.note(armSeekSituation[seek])
+						const texted = arms.includes("text")
+						if (texted && seek !== "key") {
+							c.note("an arm binding a text of no byte bound, its OR a filter")
+						}
 						const bound = bindSelect(soughtStatement(seek, arms), new AdviceScope(), catalog)
 						const printed = printStatement(bound.statement)
 						const items = Arr.flatMap(bound.plan.levels, scannedItems)
@@ -2960,11 +2975,13 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 							reads,
 							seek === "key"
 								? [{ kind: "index", bound: ["a"] }]
-								: [
-										{ kind: "index", bound: ["b", "e"] },
-										{ kind: "index", bound: ["b", "e"] }
-									],
-							`T's read ${seek === "key" ? "is its key's lookup" : "is a UNION ALL of its arms"}\n${printed}`
+								: texted
+									? [{ kind: "index", bound: ["b"] }]
+									: [
+											{ kind: "index", bound: ["b", "e"] },
+											{ kind: "index", bound: ["b", "e"] }
+										],
+							`T's read ${seek === "key" ? "is its key's lookup" : texted ? "is one seek, its OR a filter" : "is a UNION ALL of its arms"}\n${printed}`
 						)
 						const seeks = seeksOf(bound.statement)
 						const condition = soughtHeld(seek, arms)
@@ -2988,7 +3005,7 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 				kind: "postgresql",
 				name: "PostgreSQL 19's match of an index path to each arm of an OR (indxpath.c generate_bitmap_or_paths) and its IN list of one value (parse_expr.c transformAExprIn)"
 			},
-			box: "T read at b = $5, b IN ($5, $5), b IN (0, 0) or a = $5 beside an OR of two arms, each e = $n or e > $n",
+			box: "T read at b = $5, b IN ($5, $5), b IN (0, 0) or a = $5 beside an OR of two arms, each e = $n, e > $n or x = $n",
 			kept: [],
 			kills: [
 				{
@@ -3004,6 +3021,12 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 						"\t\t\treturn access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()\n",
 					replacement: "\t\t\treturn besideEach()\n",
 					why: "A key lookup offers its arms: T read at a = $5 beside e = $1 OR e > $3 is two seeks of a's key, each reading the one row at a = $5 again, where one lookup finds it."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t\t\t.filter((reached) => representable(table, reached))\n",
+					replacement: "",
+					why: "An arm whose lookup binds a text of no byte bound is read: T read at b = $5 beside x = $1 OR e > $3 is a seek of b and x, whose lookup the index engine refuses as UnrepresentableKey (undigestedText), b no key, where the OR stays the filter it was (qti-pie's upkeep of MatchedTitle at 892a195c)."
 				},
 				{
 					file: "packages/engine/src/sql/build.ts",
