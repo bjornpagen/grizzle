@@ -279,8 +279,8 @@ Every JSON file the generator or the corpus tools write uses this layout. The fo
   plus a final newline, with top-level keys in this order: `name`, `version`, `private`,
   `description`, `license`, `bin`, `files`, `type`, `imports`, `exports`, `scripts`, `dependencies`,
   `devDependencies`, `engines`, `packageManager`. The dependency maps, `bin` and `engines` are
-  sorted by key, as the formatter sorts them (measured). Other maps keep the generator's order. A
-  top-level key outside this list is refused.
+  sorted by key, as the formatter sorts them (measured). Other maps keep the generator's order. The
+  manifest's type holds only these keys, so no other can be printed.
 
 ## Decisions for the Mind
 

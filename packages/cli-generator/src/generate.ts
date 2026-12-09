@@ -11,7 +11,6 @@ import { emitDomainSchemas } from "#emit/domain.ts"
 import type { DomainEmitError } from "#emit/domain.ts"
 import { stringLiteral } from "#emit/escape.ts"
 import { emitScaffold } from "#emit/index.ts"
-import { PackageEmitError } from "#emit/package.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import type { PrinterError } from "#emit/printer.ts"
 import { duplicateUri } from "#load/document-set.ts"
@@ -129,7 +128,6 @@ export type GenerateError =
 	| GenerateRefused
 	| InvalidInstanceLocation
 	| NormalizeError
-	| PackageEmitError
 	| PrinterError
 	| RunLockHeld
 	| RunLockUnavailable

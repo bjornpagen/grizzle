@@ -167,7 +167,6 @@ export class PrinterError extends Data.TaggedError("PrinterError")<{
 		| "unsupported-expression"
 		| "unsupported-member"
 		| "unsupported-new"
-		| "unsupported-package-json"
 		| "unsupported-plus"
 	readonly subject: string
 }> {}
@@ -1517,7 +1516,8 @@ const renderJson: RenderJson = (value, place) => {
 export const printJson = (value: Json): string =>
 	`${renderJson(value, { column: 0, indent: 0, tail: 0 })}\n`
 
-const packageKeys: readonly string[] = [
+/** The top-level keys a `package.json` may hold, in the order `docs/printer.md` prints them. */
+const packageKeys = [
 	"name",
 	"version",
 	"private",
@@ -1533,9 +1533,10 @@ const packageKeys: readonly string[] = [
 	"devDependencies",
 	"engines",
 	"packageManager"
-]
+] as const
 
-const knownPackageKeys: ReadonlySet<string> = new Set(packageKeys)
+/** A package manifest: a value for some of the documented top-level keys, and no other key. */
+export type PackageManifest = { readonly [Key in (typeof packageKeys)[number]]?: Json }
 
 /**
  * The maps the formatter sorts by key inside `package.json` (measured): the dependency maps, `bin` and `engines`.
@@ -1552,17 +1553,14 @@ const sortedMap = (value: Json): Json =>
 		? value
 		: Record.fromEntries(Arr.sort(Record.toEntries(value), byJsonKey))
 
-const unsupportedPackageJson = (subject: string) =>
-	Effect.fail(new PrinterError({ reason: "unsupported-package-json", subject }))
-
 /**
  * The manifest's members in the `docs/printer.md` key order, its dependency maps, `bin` and `engines`
  * sorted by key.
  */
-const orderedManifest = (manifest: JsonObject): JsonObject =>
+const orderedManifest = (manifest: PackageManifest): JsonObject =>
 	Record.fromEntries(
 		Arr.flatMap(packageKeys, (key) =>
-			Option.match(Record.get<string, Json>(manifest, key), {
+			Option.match(Option.fromUndefinedOr(manifest[key]), {
 				onNone: () => [],
 				onSome: (value) => [[key, sortedKeys.has(key) ? sortedMap(value) : value] as const]
 			})
@@ -1572,19 +1570,7 @@ const orderedManifest = (manifest: JsonObject): JsonObject =>
 /**
  * Prints `package.json` in the layout the formatter keeps for it: `JSON.stringify(value, null, 2)`
  * plus a final newline, top-level keys in the `docs/printer.md` order, the dependency maps, `bin`
- * and `engines` sorted by key. Fails on a top-level key outside that order.
+ * and `engines` sorted by key.
  */
-export const printPackageJson = (manifest: Json): Effect.Effect<string, PrinterError> => {
-	if (isJsonScalar(manifest) || isJsonArray(manifest)) {
-		return unsupportedPackageJson("root")
-	}
-
-	return Option.match(
-		Arr.findFirst(Record.keys<string, Json>(manifest), (key) => !knownPackageKeys.has(key)),
-		{
-			onNone: () =>
-				Effect.succeed(`${Formatter.formatJson(orderedManifest(manifest), { space: 2 })}\n`),
-			onSome: unsupportedPackageJson
-		}
-	)
-}
+export const printPackageJson = (manifest: PackageManifest): string =>
+	`${Formatter.formatJson(orderedManifest(manifest), { space: 2 })}\n`

@@ -2,7 +2,7 @@ import { Array as Arr, Effect, Order, Record } from "effect"
 import type { FileSystem, Path } from "effect"
 import { emitEntryFiles } from "#emit/entry.ts"
 import { emitPackageFiles } from "#emit/package.ts"
-import type { EmittedFile, PackageEmitError } from "#emit/package.ts"
+import type { EmittedFile } from "#emit/package.ts"
 import type { PrinterError } from "#emit/printer.ts"
 import { emitReadme } from "#emit/readme.ts"
 import type { ReadmeInput } from "#emit/readme.ts"
@@ -18,19 +18,17 @@ const byPath = Order.mapInput(Order.String, (file: EmittedFile) => file.path)
  */
 export const emitScaffold = (
 	input: ReadmeInput
-): Effect.Effect<
-	readonly EmittedFile[],
-	PackageEmitError | PrinterError,
-	FileSystem.FileSystem | Path.Path
-> =>
+): Effect.Effect<readonly EmittedFile[], PrinterError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* emit() {
-		const packageFiles = yield* emitPackageFiles(input.config)
-		const entryFiles = yield* emitEntryFiles(input.config, input.api.securitySchemes)
+		const entryFiles = yield* emitEntryFiles(input.config, input.plan.certificates)
 		const sources = yield* runtimeSources
 		const runtime = Arr.map(Record.toEntries(sources), ([key, content]) => ({
 			content,
 			path: `src/${key}`
 		}))
 
-		return Arr.sort([...packageFiles, ...entryFiles, emitReadme(input), ...runtime], byPath)
+		return Arr.sort(
+			[...emitPackageFiles(input.config), ...entryFiles, emitReadme(input), ...runtime],
+			byPath
+		)
 	})

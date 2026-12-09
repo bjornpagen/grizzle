@@ -9,7 +9,7 @@
  * planted construct outside the subset is refused with that construct's reason. A JSON value prints to text that reads
  * back as the value with its keys sorted and its objects broken, and a package manifest prints with its top-level keys
  * in the documented order, its dependency maps sorted and every array and object broken; the formatter leaves both
- * unchanged, and a manifest with a key outside the order is refused.
+ * unchanged.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -29,8 +29,8 @@ import {
 	jsonFeatures,
 	jsonGen,
 	layoutFindings,
-	manifestCaseGen,
 	type ManifestFeature,
+	manifestGen,
 	manifestFeatures,
 	manifestTree,
 	moduleFeatures,
@@ -361,52 +361,38 @@ export const printedJson = property.explore(jsonGen(3), {
 
 /**
  * A manifest prints with its keys in the documented order, every array and object broken, which the formatter
- * keeps; a key outside the order is refused. Its budget is the count its suite stated
+ * keeps; a key outside the order is not expressible. Its budget is the count its suite stated
  * before the conversion: 200 independent cases, and up to 600 steered while a situation is unreached.
  */
-export const printedManifest = property.explore(manifestCaseGen, {
+export const printedManifest = property.explore(manifestGen, {
 	needs: {},
 	situations: [
 		"keys reordered",
 		"a map sorted by key",
 		"a map kept in its order",
-		"an empty map",
-		"a key outside the order",
-		"a root that is no object"
+		"an empty map"
 	] satisfies ReadonlyArray<Reached<ManifestFeature>>,
-	check: (_resources, k: Case<ManifestFeature>) => (drawnCase) =>
-		drawnCase.kind === "refused"
-			? Effect.map(Effect.exit(printPackageJson(drawnCase.manifest)), (exit) => {
-					k.note(drawnCase.feature)
-					assert.deepEqual(
-						refusalOf(exit, true),
-						Option.some({
-							reason: "unsupported-package-json" as const,
-							subject: Option.some(drawnCase.subject)
-						})
-					)
-				})
-			: Effect.gen(function* () {
-					const { manifest } = drawnCase
-					const text = yield* printPackageJson(manifest)
-					const formatter = yield* formatted("package.json", text)
-					const tree = yield* syntaxOf("/package-json.ts", `(${text})`, (file) => ({
-						read: readJsonFile(file),
-						shapes: shapesOf(file)
-					}))
-					k.noteAll(manifestFeatures(manifest))
-					const got = {
-						formatter,
-						read: tree.read,
-						unbroken: Arr.filter(tree.shapes, (shape) => !shape.empty && !shape.broken)
-					}
-					const want: typeof got = {
-						formatter: { code: text, errors: [] },
-						read: Result.succeed(manifestTree(manifest)),
-						unbroken: []
-					}
-					assert.deepEqual(got, want)
-				}),
+	check: (_resources, k: Case<ManifestFeature>) => (manifest) =>
+		Effect.gen(function* () {
+			const text = printPackageJson(manifest)
+			const formatter = yield* formatted("package.json", text)
+			const tree = yield* syntaxOf("/package-json.ts", `(${text})`, (file) => ({
+				read: readJsonFile(file),
+				shapes: shapesOf(file)
+			}))
+			k.noteAll(manifestFeatures(manifest))
+			const got = {
+				formatter,
+				read: tree.read,
+				unbroken: Arr.filter(tree.shapes, (shape) => !shape.empty && !shape.broken)
+			}
+			const want: typeof got = {
+				formatter: { code: text, errors: [] },
+				read: Result.succeed(manifestTree(manifest)),
+				unbroken: []
+			}
+			assert.deepEqual(got, want)
+		}),
 	oracle: {
 		kind: "specification",
 		name: "the manifest's documented key order and sorted maps, and oxfmt's fixed point"
@@ -420,14 +406,6 @@ export const printedManifest = property.explore(manifestCaseGen, {
 				"onSome: (value) => [[key, sortedKeys.has(key) ? sortedMap(value) : value] as const]",
 			replacement: "onSome: (value) => [[key, value] as const]",
 			why: "The manifest's dependency maps, `bin` and `engines` print in the order they were written, not sorted by key, so the formatter would reorder them; the property fails."
-		},
-		{
-			file: "packages/cli-generator/src/emit/printer.ts",
-			original:
-				"Arr.findFirst(Record.keys<string, Json>(manifest), (key) => !knownPackageKeys.has(key)),",
-			replacement:
-				"Arr.findFirst(Record.keys<string, Json>(manifest), (key) => false && !knownPackageKeys.has(key)),",
-			why: "A top-level key outside the documented order is no longer refused: it is dropped from the printed manifest; the property fails."
 		}
 	]
 })

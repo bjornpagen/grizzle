@@ -123,6 +123,7 @@ import type {
 	Import,
 	MemberName,
 	Module,
+	PackageManifest,
 	Param,
 	Statement,
 	TypeExpr
@@ -2162,7 +2163,7 @@ export const jsonGen = (depth: number): Gen<Json> =>
 			])
 
 /** The top-level keys of a manifest, in the order docs/printer.md gives them. */
-const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<string> = [
+const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<keyof PackageManifest> = [
 	"name",
 	"version",
 	"private",
@@ -2179,6 +2180,9 @@ const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<string> = [
 	"engines",
 	"packageManager"
 ]
+
+/** The documented keys, as plain strings a drawn manifest's keys are looked up in. */
+const keyOrder: ReadonlyArray<string> = PACKAGE_KEYS
 
 /** The maps the formatter sorts by key inside a manifest. */
 const SORTED_KEYS: ReadonlyArray<string> = ["bin", "dependencies", "devDependencies", "engines"]
@@ -2231,7 +2235,7 @@ const packageValue = (key: string): Gen<Json> =>
 	)
 
 /** A manifest of documented keys in a drawn order, each with a value of its kind. */
-const manifestGen: Gen<Record.ReadonlyRecord<string, Json>> = (s) =>
+export const manifestGen: Gen<PackageManifest> = (s) =>
 	Record.fromEntries(
 		Arr.map(
 			s.draw(shuffled(PACKAGE_KEYS, { min: 0, max: PACKAGE_KEYS.length })),
@@ -2240,12 +2244,12 @@ const manifestGen: Gen<Record.ReadonlyRecord<string, Json>> = (s) =>
 	)
 
 /** A manifest's members in the documented order, its dependency maps sorted, every other map as drawn. */
-export const manifestTree = (manifest: Record.ReadonlyRecord<string, Json>): Tree => ({
+export const manifestTree = (manifest: PackageManifest): Tree => ({
 	kind: "object",
 	members: Arr.getSomes(
 		Arr.map(PACKAGE_KEYS, (key) =>
 			Option.map(
-				Record.get<string, Json>(manifest, key),
+				Option.fromUndefinedOr(manifest[key]),
 				(value) =>
 					[
 						key,
@@ -2261,54 +2265,6 @@ export type ManifestFeature =
 	| "a map sorted by key"
 	| "a map kept in its order"
 	| "an empty map"
-	| "a key outside the order"
-	| "a root that is no object"
-
-/** A manifest as drawn, or one with a planted fault: a key outside the order, or a root that is no object. */
-type ManifestCase =
-	| Readonly<{ kind: "printed"; manifest: Record.ReadonlyRecord<string, Json> }>
-	| Readonly<{ kind: "refused"; manifest: Json; subject: string; feature: ManifestFeature }>
-
-const UNKNOWN_KEYS: Arr.NonEmptyReadonlyArray<string> = [
-	"author",
-	"keywords",
-	"main",
-	"zzz",
-	"Name"
-]
-
-export const manifestCaseGen: Gen<ManifestCase> = weighted<ManifestCase>([
-	[6, (s) => ({ kind: "printed", manifest: s.draw(manifestGen) })],
-	[
-		2,
-		(s) => {
-			const entries = Record.toEntries<string, Json>(s.draw(manifestGen))
-			const key = s.draw(element(UNKNOWN_KEYS))
-			const at = s.draw(int(0, entries.length))
-			return {
-				kind: "refused",
-				manifest: Record.fromEntries([
-					...Arr.take(entries, at),
-					[key, s.draw(stringValue)] as const,
-					...Arr.drop(entries, at)
-				]),
-				subject: key,
-				feature: "a key outside the order"
-			}
-		}
-	],
-	[
-		1,
-		(s) => ({
-			kind: "refused",
-			manifest: s.draw(
-				oneOf<Json>([jsonScalar, (t) => t.draw(array(jsonScalar, { min: 0, max: 3 }))])
-			),
-			subject: "root",
-			feature: "a root that is no object"
-		})
-	]
-])
 
 /** The value of JSON text parsed as a parenthesized TypeScript expression, which JSON text always is. */
 export const readJsonFile = (file: SourceFile): Read<Tree> =>
@@ -2416,12 +2372,14 @@ const whenManifest = (holds: boolean, feature: ManifestFeature): ReadonlyArray<M
 const unsorted = (keys: ReadonlyArray<string>): boolean =>
 	Arr.some(Arr.zip(keys, Arr.drop(keys, 1)), ([before, after]) => Order.String(before, after) > 0)
 
-export const manifestFeatures = (
-	manifest: Record.ReadonlyRecord<string, Json>
-): ReadonlyArray<ManifestFeature> => {
-	const keys = Record.keys<string, Json>(manifest)
+export const manifestFeatures = (manifest: PackageManifest): ReadonlyArray<ManifestFeature> => {
+	const entries = Arr.filter(
+		Record.toEntries<string, Json | undefined>(manifest),
+		(entry): entry is [string, Json] => entry[1] !== undefined
+	)
+	const keys = Arr.map(entries, ([key]) => key)
 	const maps = Arr.getSomes(
-		Arr.map(Record.toEntries<string, Json>(manifest), ([key, value]) =>
+		Arr.map(entries, ([key, value]) =>
 			isJsonObject(value)
 				? Option.some([key, Record.keys<string, Json>(value)] as const)
 				: Option.none()
@@ -2431,7 +2389,7 @@ export const manifestFeatures = (
 		...whenManifest(
 			!Arr.every(
 				Arr.zip(keys, Arr.drop(keys, 1)),
-				([before, after]) => PACKAGE_KEYS.indexOf(before) < PACKAGE_KEYS.indexOf(after)
+				([before, after]) => keyOrder.indexOf(before) < keyOrder.indexOf(after)
 			),
 			"keys reordered"
 		),

@@ -22,9 +22,9 @@ import {
 } from "#emit/printer.ts"
 import type { Expr, Import, Module, Param, PrinterError, Statement } from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
-import type { SecurityScheme } from "#model/entities.ts"
 import { fixedIdentifier } from "#names/fold.ts"
 import { envPrefixOf } from "#names/plan.ts"
+import type { PlannedCertificate } from "#names/plan.ts"
 
 /** A named import: of values (`named`) or of types alone (`namedTypes`). */
 const namedImport =
@@ -299,6 +299,69 @@ const clientCertificateStatements = (): readonly Statement[] => {
 }
 
 /**
+ * How `bin.ts` sends a hop: over the plain pair alone, or also over the certified pair, which a package builds exactly
+ * when a planned command uses a `mutualTLS` scheme (the plan's certificates), never for a scheme no command uses.
+ */
+type Transport = { readonly _tag: "Plain" } | { readonly _tag: "Certified" }
+
+const transportOf = (certificates: readonly PlannedCertificate[]): Transport =>
+	Arr.isReadonlyArrayNonEmpty(certificates) ? { _tag: "Certified" } : { _tag: "Plain" }
+
+/** What a transport adds to `bin.ts`: its certified clients, its layer's wrapping, imports and statements. */
+interface TransportParts {
+	readonly certified: Expr
+	readonly layer: (clients: Expr) => Expr
+	readonly provided: (layer: Expr) => Expr
+	readonly effectNames: readonly string[]
+	readonly beforeMain: readonly Import[]
+	readonly afterMain: readonly Import[]
+	readonly statements: readonly Statement[]
+}
+
+/**
+ * A certified transport reads its certificate files at start-up, so its layer renders a failure itself
+ * (`Output.finalCatch`) and needs the platform and the run's credentials; a plain one needs neither.
+ */
+const transportParts = (config: AuthorConfig, transport: Transport): TransportParts => {
+	switch (transport._tag) {
+		case "Plain":
+			return {
+				certified: path("Effect.succeedNone"),
+				layer: (clients) => clients,
+				provided: (layer) => layer,
+				effectNames: ["Effect", "Layer", "References"],
+				beforeMain: [],
+				afterMain: [],
+				statements: []
+			}
+		case "Certified":
+			return {
+				certified: path("certified"),
+				layer: (clients) =>
+					piped(
+						clients,
+						fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
+					),
+				provided: (layer) =>
+					piped(
+						layer,
+						fn(
+							"Layer.provide",
+							fn("Layer.mergeAll", path("NodeServices.layer"), path("Redact.runCredentialsLayer"))
+						)
+					),
+				effectNames: ["Effect", "FileSystem", "Layer", "Match", "Option", "References", "Stream"],
+				beforeMain: [
+					named("./api/security.ts", ["security"]),
+					named("./domain/errors.ts", ["UsageError"])
+				],
+				afterMain: [namespace("./runtime/auth.ts", "Auth")],
+				statements: clientCertificateStatements()
+			}
+	}
+}
+
+/**
  * `bin.ts` (design 4.1, 4.3): the only emitted module that names the platform, Node. It imports
  * each platform module it uses from that module's own path, never `@effect/platform-node`'s index,
  * which loads every platform module (its Redis client's 647 modules among them) before any command
@@ -315,7 +378,8 @@ const clientCertificateStatements = (): readonly Statement[] => {
  * effect default but `--wizard`, help and version without `-h`/`-v`), logs to stderr and no trace
  * propagation. `runMain` reports no error: the final catch already rendered it.
  */
-const binModule = (config: AuthorConfig, mutualTls: boolean): Module => {
+const binModule = (config: AuthorConfig, transport: Transport): Module => {
+	const parts = transportParts(config, transport)
 	const pool = (constructor: string) =>
 		arrow(
 			[
@@ -367,29 +431,13 @@ const binModule = (config: AuthorConfig, mutualTls: boolean): Module => {
 	const clients = fn(
 		"Effect.all",
 		obj([
-			["certified", mutualTls ? path("certified") : path("Effect.succeedNone")],
+			["certified", parts.certified],
 			["plain", fn("pathClients", obj([]), obj([]))]
 		])
 	)
-	const transportLayer = fn(
-		"Layer.effect",
-		path("Client.Transport"),
-		mutualTls
-			? piped(
-					clients,
-					fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
-				)
-			: clients
+	const transportLayer = parts.provided(
+		fn("Layer.effect", path("Client.Transport"), parts.layer(clients))
 	)
-	const transport = mutualTls
-		? piped(
-				transportLayer,
-				fn(
-					"Layer.provide",
-					fn("Layer.mergeAll", path("NodeServices.layer"), path("Redact.runCredentialsLayer"))
-				)
-			)
-		: transportLayer
 	const clientPolicy = fn(
 		"Layer.succeed",
 		path("Output.ClientPolicy"),
@@ -418,19 +466,12 @@ const binModule = (config: AuthorConfig, mutualTls: boolean): Module => {
 			namespace("@effect/platform-node/NodeServices", "NodeServices"),
 			named("@effect/platform-node/Undici", ["Agent", "EnvHttpProxyAgent"]),
 			namedTypes("@effect/platform-node/Undici", ["Dispatcher"]),
-			named(
-				"effect",
-				mutualTls
-					? ["Effect", "FileSystem", "Layer", "Match", "Option", "References", "Stream"]
-					: ["Effect", "Layer", "References"]
-			),
+			named("effect", parts.effectNames),
 			named("effect/cli", ["CliConfig", "CliOutput"]),
 			named("effect/http", ["HttpClient"]),
-			...(mutualTls
-				? [named("./api/security.ts", ["security"]), named("./domain/errors.ts", ["UsageError"])]
-				: []),
+			...parts.beforeMain,
 			named("./main.ts", ["run"]),
-			...(mutualTls ? [namespace("./runtime/auth.ts", "Auth")] : []),
+			...parts.afterMain,
 			namespace("./runtime/client.ts", "Client"),
 			namespace("./runtime/output.ts", "Output"),
 			namespace("./runtime/redact.ts", "Redact")
@@ -441,8 +482,8 @@ const binModule = (config: AuthorConfig, mutualTls: boolean): Module => {
 			constant("environment", pool("EnvHttpProxyAgent")),
 			constant("clientOver", clientOver),
 			constant("pathClients", pathClients),
-			...(mutualTls ? clientCertificateStatements() : []),
-			constant("transport", transport),
+			...parts.statements,
+			constant("transport", transportLayer),
 			constant("clientPolicy", clientPolicy),
 			constant("entry", entry),
 			{
@@ -460,20 +501,15 @@ const binModule = (config: AuthorConfig, mutualTls: boolean): Module => {
 /**
  * Emits the generated package's `src/bin.ts` and `src/main.ts` (design 4.1, 4.3), sorted by path.
  * The package version is the `--version` text and the `User-Agent` version; the bin name is the
- * `User-Agent` name. Both print as escaped string literals. `securitySchemes` are the model's
- * declared schemes: a `mutualTLS` one among them makes `bin.ts` provide the client certificate.
+ * `User-Agent` name. Both print as escaped string literals. `certificates` are the plan's: a
+ * command using a `mutualTLS` scheme makes `bin.ts` provide the client certificate.
  */
 export const emitEntryFiles = (
 	config: AuthorConfig,
-	securitySchemes: readonly SecurityScheme[]
+	certificates: readonly PlannedCertificate[]
 ): Effect.Effect<readonly EmittedFile[], PrinterError> =>
 	Effect.all([
-		printModule(
-			binModule(
-				config,
-				Arr.some(securitySchemes, (scheme) => scheme.kind.type === "mutualTls")
-			)
-		),
+		printModule(binModule(config, transportOf(certificates))),
 		printModule(mainModule(config))
 	]).pipe(
 		Effect.map(([bin, main]) => [

@@ -158,7 +158,6 @@ export const failureLine = (error: LineFailure): string =>
 		CliEmitError: withSubject,
 		PrinterError: withSubject,
 		DomainEmitError: withReason,
-		PackageEmitError: withReason,
 		SchemaManifestError: withReason,
 		BodyNotReadable: tagAlone,
 		InvalidInstanceLocation: tagAlone,

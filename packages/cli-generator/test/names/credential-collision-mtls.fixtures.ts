@@ -8,6 +8,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
 	array,
+	boolean,
 	constant,
 	element,
 	type Gen,
@@ -18,6 +19,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
+import { emitEntryFiles } from "#emit/entry.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { planNames } from "#names/index.ts"
@@ -31,9 +33,13 @@ type Kind = "bearer" | "basic" | "apiKey" | "mutualTLS"
 /** One scheme: its name and kind, and the environment name the author config gives it, if any. */
 type Scheme = Readonly<{ name: string; kind: Kind; env: Option.Option<string> }>
 
-/** One case: the schemes (each used by its own operation), the env prefix, and config overrides naming no scheme. */
+/**
+ * One case: the schemes (each used by its own operation), whether a spare mutual TLS scheme no operation uses is
+ * declared beside them, the env prefix, and config overrides naming no scheme.
+ */
 type CredentialCase = Readonly<{
 	schemes: ReadonlyArray<Scheme>
+	spare: boolean
 	prefix: Option.Option<string>
 	strays: ReadonlyArray<string>
 }>
@@ -76,9 +82,10 @@ const operationOf = (index: number): string => `use${"abcdefghijklmnop"[index] ?
 
 const documentOf = (c: CredentialCase): Json => ({
 	components: {
-		securitySchemes: Record.fromEntries(
-			Arr.map(c.schemes, (scheme) => [scheme.name, schemeJson(scheme.kind)] as const)
-		)
+		securitySchemes: Record.fromEntries([
+			...Arr.map(c.schemes, (scheme) => [scheme.name, schemeJson(scheme.kind)] as const),
+			...(c.spare ? [["spare", schemeJson("mutualTLS")] as const] : [])
+		])
 	},
 	info: { title: "Credentials", version: "1.0.0" },
 	openapi: "3.1.1",
@@ -121,13 +128,17 @@ const configOf = (c: CredentialCase): Json => ({
 			})
 })
 
-/** What the plan answers: the commands it plans, its diagnostics, and the token credentials of the schemes it keeps. */
+/**
+ * What the plan answers: the commands it plans, its diagnostics, the token credentials of the schemes it keeps, and
+ * whether the package's `bin.ts` builds the client-certificate pipeline.
+ */
 type Answer = Readonly<{
 	commands: ReadonlyArray<string>
 	diagnostics: ReadonlyArray<
 		readonly [code: string, scope: string, severity: string, pointer: string]
 	>
 	credentials: ReadonlyArray<readonly [scheme: string, env: string, flag: string]>
+	certified: boolean
 }>
 
 const diagnosticOrder = Order.combineAll<Answer["diagnostics"][number]>([
@@ -143,6 +154,7 @@ export const actualOf = (c: CredentialCase) =>
 		const resolution = yield* resolve({ document, line: "3.1", value: documentOf(c) })
 		const { api } = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(api, { config, configDocument, strict: false })
+		const entry = yield* emitEntryFiles(config, plan.certificates)
 		const kept = new Set(Arr.map(expectedKept(c), (s) => s.name))
 		const answer: Answer = {
 			commands: Arr.sort(
@@ -163,6 +175,11 @@ export const actualOf = (c: CredentialCase) =>
 						: []
 				),
 				Order.mapInput(Order.String, (entry: readonly [string, string, string]) => entry[0])
+			),
+			certified: Arr.some(
+				entry,
+				(file) =>
+					file.path === "src/bin.ts" && Str.includes("Auth.clientCertificatePaths")(file.content)
 			)
 		}
 		return answer
@@ -249,7 +266,8 @@ const expectedKept = (c: CredentialCase): ReadonlyArray<Scheme> =>
 	Arr.filter(c.schemes, (scheme) => namesOf(c, scheme).slug !== "" && !clashes(c, scheme))
 
 /**
- * Design 4.4's answer: an operation using a scheme whose name folds to nothing is refused SSC-01/empty-name; one using a
+ * Design 4.4's answer, and design 7.4's transport: `bin.ts` presents a client certificate exactly when a kept operation
+ * uses a mutual TLS scheme, never for a scheme no command uses. Design 4.4's answer: an operation using a scheme whose name folds to nothing is refused SSC-01/empty-name; one using a
  * scheme whose names collide is refused SSC-01/credential-collision; the rest are commands; a token scheme kept gets
  * `<PREFIX>_<SLUG>` (or its configured env) and `--<slug>-file`; an override naming no scheme is CFG-1/unmatched-override.
  */
@@ -286,7 +304,8 @@ export const expectedOf = (c: CredentialCase): Answer => {
 				return names.tag === "token" ? [[scheme.name, names.env, names.flag] as const] : []
 			}),
 			Order.mapInput(Order.String, (entry: readonly [string, string, string]) => entry[0])
-		)
+		),
+		certified: Arr.some(kept, (scheme) => scheme.kind === "mutualTLS")
 	}
 }
 
@@ -301,6 +320,7 @@ export type Feature =
 	| "a configured env"
 	| "an override naming no scheme"
 	| "the prefix from the bin name"
+	| "a certificate scheme no command uses"
 
 export const featuresOf = (c: CredentialCase): ReadonlyArray<Feature> => {
 	const all = Arr.map(c.schemes, (s) => [s, namesOf(c, s)] as const)
@@ -359,7 +379,11 @@ export const featuresOf = (c: CredentialCase): ReadonlyArray<Feature> => {
 			"a configured env"
 		),
 		...when(Arr.isReadonlyArrayNonEmpty(c.strays), "an override naming no scheme"),
-		...when(Option.isNone(c.prefix), "the prefix from the bin name")
+		...when(Option.isNone(c.prefix), "the prefix from the bin name"),
+		...when(
+			c.spare && !Arr.some(kept, (s) => s.kind === "mutualTLS"),
+			"a certificate scheme no command uses"
+		)
 	]
 }
 
@@ -394,6 +418,7 @@ const caseGen =
 	): Gen<CredentialCase> =>
 	(s) => ({
 		schemes: s.draw(schemesGen(names, kind)),
+		spare: s.draw(boolean),
 		prefix: s.draw(prefix),
 		strays: s.draw(strays)
 	})
@@ -445,6 +470,7 @@ export const credentialSpace: Steered<CredentialCase, Feature> = steeredAtList(a
 					env: Option.none()
 				}
 			],
+			spare: false,
 			prefix: Option.some("MT"),
 			strays: []
 		})
@@ -467,6 +493,7 @@ export const credentialSpace: Steered<CredentialCase, Feature> = steeredAtList(a
 		"a configured env",
 		(s) => ({
 			schemes: [{ name: "apiKey", kind: "apiKey", env: Option.some("MT_TOKEN") }],
+			spare: false,
 			prefix: Option.some("MT"),
 			strays: s.draw(noStrays)
 		})
@@ -478,5 +505,16 @@ export const credentialSpace: Steered<CredentialCase, Feature> = steeredAtList(a
 	[
 		"the prefix from the bin name",
 		caseGen(constant(["partner"]), kindGen, constant(Option.none()), noStrays)
+	],
+	[
+		"a certificate scheme no command uses",
+		(s) => ({
+			schemes: [
+				{ name: "partner", kind: s.draw(element<Kind>(["bearer", "apiKey"])), env: Option.none() }
+			],
+			spare: true,
+			prefix: Option.some("MT"),
+			strays: []
+		})
 	]
 ])

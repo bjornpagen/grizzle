@@ -36,7 +36,6 @@ export const failureLines = property.explore(failureSpace, {
 		"the ApiEmitError line",
 		"the CliEmitError line",
 		"the DomainEmitError line",
-		"the PackageEmitError line",
 		"the SchemaManifestError line",
 		"the InvalidInstanceLocation line",
 		"the SchemaImportDefect line",

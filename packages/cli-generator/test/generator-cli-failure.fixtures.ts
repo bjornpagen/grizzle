@@ -21,7 +21,6 @@ import { Array as Arr, Option, PlatformError, Record, String as Str } from "effe
 import { ApiEmitError } from "#emit/api.ts"
 import { CliEmitError } from "#emit/cli.ts"
 import { DomainEmitError } from "#emit/domain.ts"
-import { PackageEmitError } from "#emit/package.ts"
 import { PrinterError } from "#emit/printer.ts"
 import type { failureLine } from "#main.ts"
 import { SchemaImportDefect } from "#normalize/schemas.ts"
@@ -194,7 +193,6 @@ export const failureSpace: Space<FailureCase> = oneOf([
 				reason: source.draw(element(["identifier-mismatch", "unresolved-reference"] as const))
 			})
 		),
-	() => reasonAlone(new PackageEmitError({ reason: "unprintable-package" })),
 	(source) =>
 		reasonAlone(
 			new SchemaManifestError({

@@ -6,7 +6,9 @@
  * `--<slug>-file`, and a mutual TLS scheme `<PREFIX>_<SLUG>_CERT`, `_KEY` and `_CA`; an operation using a scheme whose
  * names another credential, a runtime setting (`BASE_URL`, `TIMEOUT`, `IDLE_TIMEOUT`, `ERROR_FORMAT`) or a reserved flag
  * also takes is refused SSC-01/credential-collision, one using a scheme folding to nothing SSC-01/empty-name, and every
- * other operation is a command; an override naming no scheme is a CFG-1/unmatched-override notice.
+ * other operation is a command; an override naming no scheme is a CFG-1/unmatched-override notice. The package's
+ * `bin.ts` builds the client-certificate pipeline exactly when a command uses a mutual TLS scheme, never for one
+ * declared and used by no command.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -21,7 +23,7 @@ import {
 
 /**
  * A drawn set of schemes is planned as design 4.4's credential names say. Its budget replaces 9 example cases
- * (credential-collision-mtls 4, plan's credentials 5): 9 independent cases, and up to 26 steered while one of its 13
+ * (credential-collision-mtls 4, plan's credentials 5): 9 independent cases, and up to 28 steered while one of its 14
  * situations is unreached, each reached by its own aimed arm.
  */
 export const schemeCredentials = property.explore(credentialSpace, {
@@ -39,7 +41,8 @@ export const schemeCredentials = property.explore(credentialSpace, {
 		"a name folding to nothing",
 		"a configured env",
 		"an override naming no scheme",
-		"the prefix from the bin name"
+		"the prefix from the bin name",
+		"a certificate scheme no command uses"
 	],
 	check: (_, k: Case<Feature>) => (c) =>
 		Effect.gen(function* () {
@@ -52,8 +55,15 @@ export const schemeCredentials = property.explore(credentialSpace, {
 		name: "design 4.4's token and certificate names, their collisions, empty names and unmatched overrides"
 	},
 	kept: [],
-	budget: { floor: 3, steered: 26 },
+	budget: { floor: 3, steered: 28 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/emit/entry.ts",
+			original:
+				'Arr.isReadonlyArrayNonEmpty(certificates) ? { _tag: "Certified" } : { _tag: "Plain" }',
+			replacement: '{ _tag: "Certified" }',
+			why: "bin.ts builds the client-certificate pipeline whatever the plan holds, so a package whose mutual TLS scheme no command uses (declared beside a token scheme, or refused for a collision) reads certificate files over a security table that holds none; the property fails (neon-r2 cg-emit#5)."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original: "\t\tif (declared === undefined) {",
