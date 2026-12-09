@@ -100,6 +100,7 @@ import {
 	generatedColumnValue,
 	type FieldColumn,
 	generationOf,
+	type KeyShape,
 	isRangeField,
 	keyTuple,
 	type LawColumnRef,
@@ -212,6 +213,7 @@ export type NamedNative =
 			>
 			readonly owner: RelationIdent
 			readonly described: RecordedLaw
+			readonly role: ConstraintRole
 	  }
 	| {
 			readonly object: NativeOf<"LawColumn">
@@ -223,6 +225,21 @@ export type NamedNative =
 			readonly owner: RelationIdent
 	  }
 	| { readonly object: NativeOf<"ReverseIndex">; readonly namespace: "unnamed" }
+
+/**
+ * What a constraint native is to its relation's declared keys, decided once where it is named (`#name`): a declared
+ * candidate key's own object, its UNIQUE over the key's set or its WITHOUT OVERLAPS, with the key (`candidate`), named
+ * by the identity ownership named the key by; or none of them (`other`): a primary key's, which its relation holds
+ * (NamedPrimaryKey), a key's over a projected side, a CHECK or a foreign key.
+ */
+export type ConstraintRole = { readonly kind: "candidate"; readonly key: KeyShape } | OtherRole
+
+/** A constraint native that is no declared candidate key's own object (ConstraintRole). */
+interface OtherRole {
+	readonly kind: "other"
+}
+
+const otherRole: OtherRole = Object.freeze({ kind: "other" })
 
 /** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryNative =
@@ -239,6 +256,7 @@ export interface NamedPrimaryKey {
 	readonly named: Identity<"primaryKey">
 	readonly owner: RelationIdent
 	readonly described: RecordedLaw
+	readonly role: OtherRole
 }
 
 /** An ordinary relation with its primary key as installed. */
@@ -296,7 +314,8 @@ const namedPrimaryKey = (object: PrimaryNative, described: RecordedLaw): NamedPr
 	named: object.kind === "PrimaryKey" ? object.named : object.key.named,
 	namespace: "constraint",
 	owner: object.relation.ident,
-	described
+	described,
+	role: otherRole
 })
 
 /** A law a constraint discharges, with the description its violation reports. */
@@ -1992,16 +2011,18 @@ class Specializer {
 		switch (key.kind) {
 			case "primary":
 				return key
-			case "unique": {
+			case "candidate":
+				return key
+			case "projected": {
 				const range = this.#column(key.range)
 				const scalars = key.scalars.map((c) => this.#column(c))
 				return {
-					kind: "unique",
+					kind: "projected",
 					scalars,
 					range,
-					named:
-						key.named ??
-						this.#named(identity.key(relation.name, this.#keyNames(relation, [...scalars, range])))
+					named: this.#named(
+						identity.key(relation.name, this.#keyNames(relation, [...scalars, range]))
+					)
 				}
 			}
 		}
@@ -2014,13 +2035,15 @@ class Specializer {
 			on: NativeOf<ConstraintNativeKind>,
 			named: Identity<
 				"primaryKey" | "key" | "derivedKey" | "check" | "generatedCheck" | "foreignKey"
-			>
+			>,
+			role: ConstraintRole
 		): NamedNative => ({
 			object: on,
 			named,
 			namespace: "constraint",
 			owner: on.relation.ident,
-			described
+			described,
+			role
 		})
 		const side = (relation: LawRelation, fields: ReadonlyArray<KeyColumnName>): KeySide => ({
 			relation: relation.name,
@@ -2031,37 +2054,48 @@ class Specializer {
 			from: KeySide,
 			to: KeySide,
 			form: "period" | "scalar"
-		): NamedNative => constraint(on, this.#named(identity.foreignKey(from, to, form)))
+		): NamedNative => constraint(on, this.#named(identity.foreignKey(from, to, form)), otherRole)
 		switch (object.kind) {
 			case "PrimaryKey":
-				return constraint(object, object.named)
+				return constraint(object, object.named, otherRole)
 			case "Unique": {
 				/** A UNIQUE over a declared candidate key's set is that key's. A stored derived relation's UNIQUE is over a key
 				 * its definition proves none of (analysis/theory/laws.ts `#key`: a key it proves is no law), so it is never one
 				 * of the relation's keys, each of which its table holds already (physical/derived/objects.ts). */
 				const relation = object.relation
 				const k = declaredKeyOf(relation, scalarKeySet(relation.name, object.columns))
-				const held = k !== undefined && k !== relation.primary
-				return constraint(
-					object,
-					held
-						? k.named
-						: this.#named(identity.key(relation.name, this.#keyNames(relation, object.columns)))
-				)
+				return k === undefined || k === relation.primary
+					? constraint(
+							object,
+							this.#named(identity.key(relation.name, this.#keyNames(relation, object.columns))),
+							otherRole
+						)
+					: constraint(object, k.named, { kind: "candidate", key: k })
 			}
 			case "WithoutOverlaps":
-				return constraint(object, object.key.named)
+				switch (object.key.kind) {
+					case "primary":
+					case "projected":
+						return constraint(object, object.key.named, otherRole)
+					case "candidate":
+						return constraint(object, object.key.declared.named, {
+							kind: "candidate",
+							key: object.key.declared
+						})
+				}
 			case "TableCheck":
 				return constraint(
 					object,
 					object.check.kind === "declared"
 						? object.check.named
-						: this.#named(identity.generatedCheck(object.relation.name, reported))
+						: this.#named(identity.generatedCheck(object.relation.name, reported)),
+					otherRole
 				)
 			case "ClosedCheck":
 				return constraint(
 					object,
-					this.#named(identity.generatedCheck(object.relation.name, reported))
+					this.#named(identity.generatedCheck(object.relation.name, reported)),
+					otherRole
 				)
 			case "ForeignKey":
 				return foreignKey(

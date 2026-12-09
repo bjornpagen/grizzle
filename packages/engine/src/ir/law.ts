@@ -1089,8 +1089,10 @@ type TableCheckOrigin =
 /**
  * A range key: its scalar columns, compared for equality before its range, which it compares by overlap, and the
  * identity its constraint is named by. A primary key's are its own fields, ownership's primary key identity naming it,
- * with one scalar at least, since PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601). A candidate
- * key may have none, and reads law columns where it is over a selected side, named by its key identity.
+ * with one scalar at least, since PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601). A declared
+ * candidate key's (`candidate`) are its own fields too, with none needed before its range, the key itself beside them,
+ * which ownership named. A key over a projected side's (`projected`) may read law columns where it is over a selected
+ * side, named by its key identity at the naming door: it is no key of its relation.
  */
 export type RangeKeySpec =
 	| {
@@ -1100,7 +1102,13 @@ export type RangeKeySpec =
 			readonly named: Identity<"primaryKey">
 	  }
 	| {
-			readonly kind: "unique"
+			readonly kind: "candidate"
+			readonly scalars: ReadonlyArray<FieldColumn>
+			readonly range: FieldColumn<RangeField>
+			readonly declared: NamedKey<RangeKey<ReadonlyArray<LawField>>, "key">
+	  }
+	| {
+			readonly kind: "projected"
 			readonly scalars: ReadonlyArray<NativeColumn>
 			readonly range: NativeRangeColumn
 			readonly named: Identity<"key">

@@ -643,17 +643,16 @@ export type PlannedReverse =
 	| { readonly method: "hash"; readonly columns: readonly [PlannedColumn] }
 
 /**
- * A range key as planned (ir/law.ts RangeKeySpec): a primary key's, as the native holds it, or a candidate key's, its
- * columns law columns where it is over a selected side, named by the identity ownership named it by; a key over a
- * projected side has none, the naming door naming it by its columns.
+ * A range key as planned (ir/law.ts RangeKeySpec): a primary key's or a declared candidate key's, as the native holds
+ * it, over its own fields; or a key over a projected side's, its columns law columns where it is over a selected side,
+ * which has no identity of its own: the naming door names it by its columns.
  */
 export type PlannedRangeKey =
-	| Extract<RangeKeySpec, { readonly kind: "primary" }>
+	| Extract<RangeKeySpec, { readonly kind: "primary" | "candidate" }>
 	| {
-			readonly kind: "unique"
+			readonly kind: "projected"
 			readonly scalars: ReadonlyArray<PlannedColumn>
 			readonly range: PlannedRangeColumn
-			readonly named: Identity<"key"> | undefined
 	  }
 
 /** The law column natives a list of planned columns reads, each once. */
@@ -2627,10 +2626,10 @@ export class Recognizer {
 				kind: "WithoutOverlaps",
 				relation: rel,
 				key: {
-					kind: "unique",
-					scalars: key.scalars.map(fieldColumn),
+					kind: "candidate",
+					scalars: key.scalars.map((f) => fieldColumn(f)),
 					range: fieldColumn(key.range),
-					named: key.named
+					declared: key
 				}
 			}
 		]
@@ -2661,7 +2660,7 @@ export class Recognizer {
 			{
 				kind: "WithoutOverlaps",
 				relation,
-				key: { kind: "unique", scalars, range: rangeColumn, named: undefined }
+				key: { kind: "projected", scalars, range: rangeColumn }
 			}
 		]
 	}

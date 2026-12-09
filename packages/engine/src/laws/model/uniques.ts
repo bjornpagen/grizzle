@@ -14,9 +14,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	lawColumnGuard,
-	declaredKeyOf,
 	isRangeField,
-	relationKeys,
 	type LawField,
 	type LawRelation,
 	type NativeColumn,
@@ -25,8 +23,7 @@ import {
 	type NativeRangeColumn,
 	type RangeField,
 	type RelationInfo,
-	type RowGuard,
-	scalarKeySet
+	type RowGuard
 } from "#compiler/ir/law.ts"
 import type { KeyedRelation, NamedNative, NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -347,10 +344,12 @@ const unnamedUnique: UniqueClass = Object.freeze({ kind: "unnamed" })
 const placedUnique = (placed: Placed): UniqueClass => ({ kind: "placed", placed })
 
 /**
- * What a named native of a relation at `loc` is among its unique objects (UniqueClass): an ordinary relation's UNIQUE, a
- * declared candidate key's own where its set is one, and a range key's WITHOUT OVERLAPS, a declared one a key of its
- * relation, each placed, or unnamed where it forms no unique object; none for a primary key, a stored relation's UNIQUE
- * or any other kind.
+ * What a named native of a relation at `loc` is among its unique objects (UniqueClass): an ordinary relation's UNIQUE
+ * and a range key's WITHOUT OVERLAPS, each placed, or unnamed where it forms no unique object; none for a primary key,
+ * a stored relation's UNIQUE or any other kind. A declared candidate key's own object, as its naming decided
+ * (model.ts ConstraintRole), is a key of its relation: its UNIQUE over the key's fields in key order, its WITHOUT
+ * OVERLAPS over every fact, as a declared key over fields is; any other UNIQUE is generated, and a WITHOUT OVERLAPS
+ * over a projected side holds apart only its side's rows.
  */
 const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): UniqueClass => {
 	if (n.namespace !== "constraint") {
@@ -372,20 +371,20 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 					? unnamedUnique
 					: placedUnique({ relation: o.relation, role: "other", object })
 			}
-			/** A UNIQUE over a declared candidate key's set is that key's (model.ts nativeIdentity); any other is
-			 * generated. */
-			const declared = declaredKeyOf(o.relation, scalarKeySet(o.relation.name, o.columns))
-			return declared === undefined || declared === o.relation.primary
-				? placedUnique({
+			switch (n.role.kind) {
+				case "candidate":
+					return placedUnique({
+						relation: o.relation,
+						role: "key",
+						object: { ...named, kind: "key", equal: n.role.key.fields }
+					})
+				case "other":
+					return placedUnique({
 						relation: o.relation,
 						role: "other",
 						object: { ...named, kind: "key", equal: fields }
 					})
-				: placedUnique({
-						relation: o.relation,
-						role: "key",
-						object: { ...named, kind: "key", equal: declared.fields }
-					})
+			}
 		}
 		case "WithoutOverlaps": {
 			if (o.key.kind === "primary") {
@@ -395,11 +394,16 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 			if (object === undefined) {
 				return unnamedUnique
 			}
-			/** A declared range key is a key of its relation; one over a projected side holds apart only its side's rows. */
-			const declared = relationKeys(o.relation).some((k) => k.named === o.key.named)
-			return declared && overEveryFact(object)
-				? placedUnique({ relation: o.relation, role: "key", object })
-				: placedUnique({ relation: o.relation, role: "other", object })
+			switch (n.role.kind) {
+				case "candidate":
+					return overEveryFact(object)
+						? placedUnique({ relation: o.relation, role: "key", object })
+						: defect(
+								`a declared range key of ${o.relation.name} (${named.name}) over every fact, which its fields are`
+							)
+				case "other":
+					return placedUnique({ relation: o.relation, role: "other", object })
+			}
 		}
 		case "TableCheck":
 		case "ClosedCheck":
