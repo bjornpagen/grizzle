@@ -48,23 +48,39 @@ export interface WorldAnalysis {
 	readonly query: WorldQuery
 	/** The definition's heading: the view's columns, in canonical order, each a declared name of the view. */
 	readonly heading: NonEmptyReadonlyArray<DeclaredColumn>
-	/** The keys, narrowest first, each with its proof; the first is the primary one. */
-	readonly keys: NonEmptyReadonlyArray<InheritedKey<DeclaredColumn>>
 	/** The relations of the base the definition reads, sorted. */
 	readonly reads: ReadonlyArray<string>
 	/** The contexts the definition matches, by declared name, sorted. */
 	readonly contexts: ReadonlyArray<string>
-	/** The view as a Base over it reads it: the definition's heading and its keys, each resting on the definition's
-	 * proof, which the checker stamps on every Base over it. */
+	/** The view as a Base over it reads it: the definition's heading and its keys (`worldKeys`), narrowest first, each
+	 * resting on the definition's proof, which the checker stamps on every Base over it. */
 	readonly read: ViewRead
 }
 
-/** The whole heading as the one key of a definition of one heading group; undefined for several groups. */
-const wholeHeadingKey = (
+/**
+ * The keys of a definition whose root proves `inherited` and is read whole as `whole`, over its declared heading
+ * `heading`: the inherited ones where there are any; else the whole heading, the one key of rows of one heading group,
+ * a set; else none for rows told apart as a set's members alone (logical/props.ts Distinctness), two of which may be
+ * natively equal, as a live derived relation over the definition has none; undefined for rows of several heading
+ * groups, which no view holds.
+ */
+const worldKeys = (
+	inherited: ReadonlyArray<InheritedKey<DeclaredColumn>>,
 	whole: WholeKey,
 	heading: NonEmptyReadonlyArray<DeclaredColumn>
-): NonEmptyReadonlyArray<InheritedKey<DeclaredColumn>> | undefined =>
-	whole.kind === "set" ? [{ columns: heading, proof: whole.key, root: whole.key }] : undefined
+): ReadonlyArray<InheritedKey<DeclaredColumn>> | undefined => {
+	if (isNonEmpty(inherited)) {
+		return inherited
+	}
+	switch (whole.kind) {
+		case "set":
+			return [{ columns: heading, proof: whole.key, root: whole.key }]
+		case "members":
+			return []
+		case "groups":
+			return undefined
+	}
+}
 
 /**
  * The analysis of one query entry over its base's checked schema.
@@ -78,10 +94,11 @@ const wholeHeadingKey = (
  * keys (logical/annotate.ts queryEvidence), and reads:
  *
  * - its heading, the view's columns in canonical order;
- * - its keys: the root's minimal candidate keys (analysis/logical/derived.ts inheritedKeys), narrowest first, or the
- *   whole heading when nothing narrower is proven, since a query is a set. A view's keys rest on its definition's
- *   evidence and no index states them, so no key is refused for its B-tree entry, and a definition of at most one
- *   fact is keyed by its first column;
+ * - its keys (`worldKeys`): the root's minimal candidate keys (analysis/logical/derived.ts inheritedKeys), narrowest
+ *   first, or the whole heading when nothing narrower is proven, since a query is a set, or none for rows two of which
+ *   may be apart in a float zero's sign alone, which no key holds of, as a derived relation over the definition has
+ *   none. A view's keys rest on its definition's evidence and no index states them, so no key is refused for its
+ *   B-tree entry, and a definition of at most one fact is keyed by its first column;
  * - what it reads: the stored, closed and derived relations of the base its Bases and Closed sources name, and the
  *   contexts it matches;
  * - the view as a Base over it reads it (`read`): its heading and its keys, and the dependencies its columns hold over
@@ -112,9 +129,11 @@ export const analyzeWorld = (
 	}
 	const { checked, root, analyzed, heading, declared } = definition.value
 	const props = defined(analyzed.props.get(root), "a definition's root, kept")
-	const inherited = inheritedKeys(root, declared, props.keys, props.prove, () => true)
-	/** A definition of one heading group is a set, so its whole heading is always a key. */
-	const keys = isNonEmpty(inherited) ? inherited : wholeHeadingKey(props.whole(), declared)
+	const keys = worldKeys(
+		inheritedKeys(root, declared, props.keys, props.prove, () => true),
+		props.whole(),
+		declared
+	)
 	if (keys === undefined) {
 		return Result.err(
 			ruleRefused(
@@ -141,7 +160,6 @@ export const analyzeWorld = (
 		loc: entry.loc,
 		query: worldQuery({ ...checked, dag: analyzed.dag }),
 		heading: declared,
-		keys,
 		reads: [...reads].toSorted(compareStrings),
 		contexts: [...contexts].toSorted(compareStrings),
 		read: definitionRead(base.containments, root, heading, keys)

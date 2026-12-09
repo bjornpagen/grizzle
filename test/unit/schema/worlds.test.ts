@@ -24,7 +24,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { decodeDesc } from "#compiler/ir/desc.ts"
@@ -302,8 +302,23 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 			kind: "second-implementation",
 			name: "the program's lowering of the same definition"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/schema/worlds.test.ts#queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryAndLowersAQueryReadingIt:-:0.1.3.0.0.8.0.1.1.2.0.0.0.0.1.0.0.0.0.1.2.0.0.0.0.3.0.0.0.0"
+				),
+				reason:
+					"one relation of uuid, uuid and f8 and L1a, a take of one of an aggregate over two of its matches grouped by its float alone: its rows are told apart as a set's members alone (logical/props.ts Distinctness), so it proves no key, and analyzeWorld refused it as a union of several heading groups while the program lowered it (the coordinator's red at main a746e5a0, latent since 58ee6f9cf)",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/derived/world.ts",
+				original: '\t\tcase "members":\n\t\t\treturn []\n',
+				replacement: '\t\tcase "members":\n\t\t\treturn undefined\n',
+				why: "analyzeWorld refuses a query entry whose rows are told apart as a set's members alone as a union of several heading groups (analysis/derived/world.ts worldKeys): the kept case's L1a, which the program lowers, is refused as a query entry."
+			},
 			{
 				file: "packages/text/src/regex/parse.ts",
 				original:
