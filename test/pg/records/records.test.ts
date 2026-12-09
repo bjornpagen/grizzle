@@ -17,7 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rcd } from "effect"
-import { recordsFacts } from "#compiler/public/schema.ts"
+import { recordsFacts } from "#adapter/public/records-facts.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	itemFacts,

@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import { rowOptions } from "#adapter/engine.ts"
+import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import {

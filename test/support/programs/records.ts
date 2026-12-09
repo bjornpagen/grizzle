@@ -6,10 +6,10 @@ export { ChangeSet } from "#compiler/public/changeset.ts"
 
 export { query, v } from "#compiler/public/query.ts"
 export type { HeadOf, ImmediateHeadOf } from "#compiler/public/query.ts"
+export { recordsFacts } from "#adapter/public/records-facts.ts"
 export {
 	login,
 	records,
-	recordsFacts,
 	recordsQuery,
 	role,
 	schema,

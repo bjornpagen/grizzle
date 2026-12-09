@@ -4,7 +4,7 @@
  * so a row has one text whether its query's value or its served form is at hand. It loads no compiler: the form and the
  * rosters it names are data.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { handleList, handleText, specText } from "#compiler/codec/scalar.ts"
 import {
@@ -130,7 +130,7 @@ const fieldText = (
 						return children(value)
 					}
 				case "option":
-					return (value) => children(options.held(value))
+					return (value) => children(defined(options.read(value), "a delivered row's Option"))
 				case "one":
 					return (value) => children([value])
 			}

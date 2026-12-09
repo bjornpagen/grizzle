@@ -5,7 +5,9 @@
  * a served login's recordedOf (packages/grizzle adapter/public/records.ts) insert one row's facts alike, and a process
  * that serves a login builds them with no records value, query or schema at hand. It loads no compiler.
  */
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { frozenRecordOf, isList, isRecord } from "#compiler/core/record.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 
 /**
  * How an attachment's relation holds its child's records: as an array at its place, nested in its parent's fact at its
@@ -62,19 +64,18 @@ const factRecord = (fact: RecordsFact): Readonly<Record<string, unknown>> =>
 		)
 	])
 
-/** An Option a found row holds, read by its tag: its value, or none. */
-const optionValue = (
+/**
+ * How a records' insert reads an Option a found row holds, by the shell's vocabulary (core/decoder.ts OptionVocabulary
+ * `read`): the values it holds, a Some's one and none of a None; none at all where the value is no Option.
+ */
+type OptionRead = (value: unknown) => ReadonlyArray<unknown> | undefined
+
+/** An Option a found row holds, read by `read`: the values it holds; refused where it is no Option. */
+const optionValues = (
 	value: unknown,
+	read: OptionRead,
 	refuse: RecordsRefusal
-): { readonly some: true; readonly value: unknown } | { readonly some: false } => {
-	if (isRecord(value) && value["_tag"] === "Some") {
-		return { some: true, value: value["value"] }
-	}
-	if (isRecord(value) && value["_tag"] === "None") {
-		return { some: false }
-	}
-	return refuse("an Option of the attachment's records")
-}
+): ReadonlyArray<unknown> => read(value) ?? refuse("an Option of the attachment's records")
 
 /** A found row of a holder, refused where it is no record. */
 const rowRecord = (row: unknown, refuse: RecordsRefusal): Readonly<Record<string, unknown>> =>
@@ -95,13 +96,14 @@ const attachmentFacts = (
 	holder: RecordsHolder,
 	key: ReadonlyArray<unknown>,
 	row: Readonly<Record<string, unknown>>,
+	read: OptionRead,
 	refuse: RecordsRefusal
 ): AttachmentFacts => {
 	const nested: Array<readonly [string, ReadonlyArray<RecordsFact>]> = []
 	const apart: Array<readonly [string, RecordsFact]> = []
 	const stateApart = (a: RecordsAttachment, value: unknown): void => {
 		const child = rowRecord(value, refuse)
-		const below = attachmentFacts(a.holder, key, child, refuse)
+		const below = attachmentFacts(a.holder, key, child, read, refuse)
 		apart.push([
 			a.holder.relation,
 			{
@@ -127,7 +129,7 @@ const attachmentFacts = (
 					a.name,
 					value.map((member, i): RecordsFact => {
 						const child = rowRecord(member, refuse)
-						const below = attachmentFacts(a.holder, [...key, BigInt(i)], child, refuse)
+						const below = attachmentFacts(a.holder, [...key, BigInt(i)], child, read, refuse)
 						for (const entry of below.apart) {
 							apart.push(entry)
 						}
@@ -141,9 +143,8 @@ const attachmentFacts = (
 			}
 			case "option":
 			case "arm": {
-				const option = optionValue(value, refuse)
-				if (option.some) {
-					stateApart(a, option.value)
+				for (const held of optionValues(value, read, refuse)) {
+					stateApart(a, held)
 				}
 				break
 			}
@@ -159,29 +160,24 @@ const attachmentFacts = (
  * The insert of found rows into the records `layout` lays out, each row beside its owner's values (`[owner, row]`; one
  * owner's several rows share it), at the type `I` its caller states: under the root's name each row's fact, its owner's
  * values then its stored columns with each array's members nested at its count, and under each apart relation's name
- * its facts. A row or an Option that is none of the records' query's is refused by `refuse`.
+ * its facts, each Option a row holds read by `read`, the shell's. A row or an Option that is none of the records'
+ * query's is refused by `refuse`. The insert is `I` by
+ * construction, which no TypeScript type ties to the layout: it holds a list of facts under every relation the layout
+ * names, the root's and each apart relation's, each laid out as the caller's records type states it
+ * (types/schema/records.ts RecordsInsert), so it passes the one trust door as that type.
  */
 export const recordsFacts =
-	<I>(layout: RecordsLayout, refuse: RecordsRefusal) =>
+	<I>(layout: RecordsLayout, read: OptionRead, refuse: RecordsRefusal) =>
 	(entries: Iterable<readonly [unknown, unknown]>): I => {
-		/**
-		 * The one site of the fact "an insert recordsFacts builds is its caller's I": a list of facts under every relation
-		 * the layout names, the root's and each apart relation's, which the caller's records type states
-		 * (types/schema/records.ts RecordsInsert) and no TypeScript type ties to the layout, read off the insert itself.
-		 */
-		const holdsLayout = (
-			insert: Readonly<Record<string, unknown>>
-		): insert is Readonly<Record<string, unknown>> & I =>
-			[layout.root.relation, ...layout.apart].every((name) => isList(insert[name]))
 		const { root } = layout
 		const apart = new Map<string, Array<RecordsFact>>(layout.apart.map((name) => [name, []]))
 		const facts = Array.from(entries, ([owner, delivered]): RecordsFact => {
 			const values = isRecord(owner) ? owner : refuse("an owner's values, a record of its fields")
 			const key = root.key.map((k) => values[k])
 			const row = rowRecord(delivered, refuse)
-			const below = attachmentFacts(root, key, row, refuse)
+			const below = attachmentFacts(root, key, row, read, refuse)
 			for (const [name, fact] of below.apart) {
-				apart.get(name)?.push(fact)
+				defined(apart.get(name), `the apart relation ${name}, one the records lay out`).push(fact)
 			}
 			return {
 				fields: [
@@ -191,13 +187,11 @@ export const recordsFacts =
 				nested: below.nested
 			}
 		})
-		const insert: Readonly<Record<string, unknown>> = frozenRecordOf(
-			[[root.relation, facts] as const, ...apart].map(
-				([name, relationFacts]) => [name, Object.freeze(relationFacts.map(factRecord))] as const
+		return trusted<I>(
+			frozenRecordOf(
+				[[root.relation, facts] as const, ...apart].map(
+					([name, relationFacts]) => [name, Object.freeze(relationFacts.map(factRecord))] as const
+				)
 			)
 		)
-		if (!holdsLayout(insert)) {
-			return refuse("an insert of every relation the records lay out")
-		}
-		return insert
 	}

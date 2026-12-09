@@ -1,5 +1,6 @@
 import type { Result } from "effect"
-import { rowOptions, toResult } from "#adapter/engine.ts"
+import { toResult } from "#adapter/engine.ts"
+import { rowOptions } from "#adapter/options.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import {
 	type FactsDecoder,

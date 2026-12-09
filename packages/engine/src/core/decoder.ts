@@ -311,15 +311,16 @@ export interface Delivered<A> {
 }
 
 /**
- * How delivered rows spell an Option: the shell's constructors of Effect's Option, passed where it binds a decoder, and
- * its reading of one back (`held`: a Some's one value, none of a None), so the engine builds and reads the public row's
- * Option values without a runtime dependency on Effect. `held` reads an Option a decoder built, a delivered row's
- * (program/text.ts rowTextOver), so any other value there is a defect.
+ * How rows spell an Option: the shell's constructors of Effect's Option, passed where it binds a decoder, and its
+ * reading of a value as one (`read`: a Some's one value, none of a None, none at all where the value is no Option), so
+ * the engine builds and reads the public row's Option values without a runtime dependency on Effect. A delivered row's
+ * Option is one a decoder built (program/text.ts rowTextOver), so a value there that is none is a defect; a found row
+ * a records' insert reads is its caller's, which refuses it (runtime/records.ts recordsFacts).
  */
 export interface OptionVocabulary {
 	readonly some: <A>(value: A) => Option.Some<A>
 	readonly none: Option.None<never>
-	readonly held: (option: unknown) => ReadonlyArray<unknown>
+	readonly read: (value: unknown) => ReadonlyArray<unknown> | undefined
 }
 
 /**

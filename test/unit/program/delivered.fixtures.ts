@@ -5,7 +5,7 @@ import { assert, deepEquals, defined, unorderedEqual } from "@bjornpagen/testing
 import { constant, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Result as Answered, Array as Arr, Formatter, Option, String as Str } from "effect"
-import { rowOptions } from "#adapter/engine.ts"
+import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import type { AttachmentLayout, BindContext, Layout } from "#compiler/core/decoder.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"

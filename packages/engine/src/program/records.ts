@@ -50,7 +50,8 @@ import {
 	type Delivery,
 	decoderOf,
 	formFields,
-	headingsOf
+	headingsOf,
+	type OptionVocabulary
 } from "#compiler/core/decoder.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
 import { parseDerivedName, type HeldName } from "#compiler/core/identity.ts"
@@ -852,15 +853,20 @@ const layoutOf = (state: RecordsState): RecordsLayout => ({
 export const recordsFactsOver = <L, R extends AnyRecords>(
 	_level: L,
 	records: R,
+	options: Pick<OptionVocabulary, "read">,
 	extra: ReadonlyArray<unknown>
 ): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) => {
 	const label = "recordsFacts"
 	if (extra.length > 0) {
 		throw malformed(label, "recordsFacts(level, records): two arguments")
 	}
-	return recordsFacts<RecordsInsert<L, R>>(layoutOf(stateOf(records, label)), (what) => {
-		throw malformed(label, what)
-	})
+	return recordsFacts<RecordsInsert<L, R>>(
+		layoutOf(stateOf(records, label)),
+		options.read,
+		(what) => {
+			throw malformed(label, what)
+		}
+	)
 }
 
 /** Each roster a code or set column of `form` names, at any depth of its attachments, into `names`. */

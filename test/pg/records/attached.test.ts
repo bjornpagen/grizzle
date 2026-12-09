@@ -112,8 +112,9 @@ export const aQuerysRecordsReadBackExactlyTheRowsTheQueryDelivered = property.ex
 			},
 			{
 				file: "packages/engine/src/runtime/records.ts",
-				original: "\t\t\t\tif (option.some) {\n\t\t\t\t\tstateApart(a, option.value)\n",
-				replacement: "\t\t\t\tif (option.some) {\n",
+				original:
+					"\t\t\t\tfor (const held of optionValues(value, read, refuse)) {\n\t\t\t\t\tstateApart(a, held)\n",
+				replacement: "\t\t\t\tfor (const held of optionValues(value, read, refuse)) {\n",
 				why: "An option's child is never inserted (runtime/records.ts attachmentFacts), so a blurb reads back None where the query delivered Some."
 			},
 			{

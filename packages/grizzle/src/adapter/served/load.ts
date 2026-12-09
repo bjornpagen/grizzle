@@ -5,13 +5,14 @@ import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads, HostCall } from "#adapter/apply/run.ts"
 import { faultAt } from "#adapter/connection/config.ts"
 import { contextOver, type TypedContext } from "#adapter/db/claims.ts"
-import { rowOptions, toResult } from "#adapter/engine.ts"
+import { toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
 	type CallInputRefused,
 	DbConfigRefused,
 	ServedLoginRefused
 } from "#adapter/errors/failures.ts"
+import { rowOptions } from "#adapter/options.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { type ParamCodecs, paramCodecs } from "#adapter/reader/relations.ts"

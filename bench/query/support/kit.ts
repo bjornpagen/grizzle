@@ -14,8 +14,8 @@ import {
 	Result,
 	type Scope
 } from "effect"
-import { rowOptions } from "#adapter/engine.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
+import { rowOptions } from "#adapter/options.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { programFlight, readProgram } from "#adapter/reader/run.ts"

@@ -9,7 +9,9 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import { rowOptions, toResult } from "#adapter/engine.ts"
+import { toResult } from "#adapter/engine.ts"
+import { rowOptions } from "#adapter/options.ts"
+import { recordsFacts } from "#adapter/public/records-facts.ts"
 import { type Recorded, recordedOf } from "#adapter/public/records.ts"
 import { type DecoderForm, type FieldForm, formFields } from "#compiler/core/decoder.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
@@ -18,7 +20,6 @@ import { workload } from "#compiler/program/workload/value.ts"
 import {
 	login,
 	records,
-	recordsFacts,
 	recordsQuery,
 	role,
 	schema,

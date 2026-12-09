@@ -1,3 +1,4 @@
+import type { OptionVocabulary } from "#compiler/core/decoder.ts"
 import {
 	recordPathsOf,
 	recordsBuilder,
@@ -88,7 +89,6 @@ export type {
 	AnyRecords,
 	GeneratedRecords,
 	NoRecordNames,
-	OwnerFacts,
 	OwnerParams,
 	RecordedQuery,
 	RecordFields,
@@ -96,7 +96,6 @@ export type {
 	RecordOwner,
 	RecordPaths,
 	Records,
-	RecordsInsert,
 	RecordsQuery,
 	StoredField,
 	StoredFieldsOf
@@ -293,14 +292,18 @@ export const recordsQuery = <L, R extends AnyRecords>(
 ): RecordsQuery<L, R> => recordsQueryOver<L, R>(level, stored, extra)
 
 /**
- * recordsFacts(level, records)(entries): the insert of found rows into the records `stored`, which `level` lists, each
+ * recordsFacts over the Options `options` reads, the shell's (core/decoder.ts OptionVocabulary `read`):
+ * recordsFacts(level, records)(entries), the insert of found rows into the records `stored`, which `level` lists, each
  * row beside its owner's values (`[owner, row]`; one owner's several rows share it), as `ChangeSet.insertAll` takes it:
  * under the root's name each row's fact, its owner's values then its columns, each array's members nested at its count,
- * and under each other attachment's relation its facts (program/records.ts).
+ * and under each other attachment's relation its facts (program/records.ts). The authoring entry binds it to Effect's
+ * Option (packages/grizzle adapter/public/records-facts.ts recordsFacts).
  */
-export const recordsFacts = <L, R extends AnyRecords>(
-	level: L,
-	stored: R,
-	...extra: ReadonlyArray<never>
-): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) =>
-	recordsFactsOver<L, R>(level, stored, extra)
+export const recordsFactsReading =
+	(options: Pick<OptionVocabulary, "read">) =>
+	<L, R extends AnyRecords>(
+		level: L,
+		stored: R,
+		...extra: ReadonlyArray<never>
+	): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) =>
+		recordsFactsOver<L, R>(level, stored, options, extra)
