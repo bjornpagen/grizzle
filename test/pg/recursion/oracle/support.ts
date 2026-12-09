@@ -292,11 +292,13 @@ export const rebuiltAs =
 export const told = (o: OracleOutcome): boolean => !o.comparison.equal
 
 /**
- * The feedback UNION ALL counterexample shape: the same distinct rows on both sides, the right repeating some states and the
- * left none (a repeated endpoint state, never a changed value), rows compared as values (compare.ts canonicalRows).
+ * The feedback UNION ALL counterexample shape: both runs read whole, the same distinct rows on both sides, the right
+ * repeating some states and the left none (a repeated endpoint state, never a changed value), rows compared as values
+ * (compare.ts canonicalRows).
  */
 export const repeatsStates = (o: OracleOutcome): boolean => {
 	if (
+		o.comparison.past.length > 0 ||
 		o.comparison.structural.length > 0 ||
 		repeatsOn(o.comparison, "left") > 0 ||
 		repeatsOn(o.comparison, "right") === 0
@@ -315,11 +317,16 @@ export const repeatsStates = (o: OracleOutcome): boolean => {
 }
 
 /**
- * The erased edge identity counterexample shape: the same groups, every differing count smaller on the right (parallel edges
- * merged), and no repeated row on either side, rows compared as values (compare.ts canonicalRows).
+ * The erased edge identity counterexample shape: both runs read whole, the same groups, every differing count smaller on
+ * the right (parallel edges merged), and no repeated row on either side, rows compared as values (compare.ts
+ * canonicalRows).
  */
 export const undercounts = (o: OracleOutcome, countColumn: string): boolean => {
-	if (o.comparison.structural.length > 0 || o.comparison.repeated.length > 0) {
+	if (
+		o.comparison.past.length > 0 ||
+		o.comparison.structural.length > 0 ||
+		o.comparison.repeated.length > 0
+	) {
 		return false
 	}
 	return Arr.every(o.left.run.statements, (st, i) => {

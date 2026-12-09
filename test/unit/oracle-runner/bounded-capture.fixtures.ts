@@ -2,12 +2,15 @@
 
 import { array, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { capabilitySet, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { PartDivision } from "#compiler/lower/parts.ts"
 import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
 import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import { nativeCapabilities, plainType } from "#compiler/scalar/native.ts"
+import type { Run } from "#test/support/oracle/compare.ts"
 import type { QueryRunner } from "#test/support/oracle/install/capture.ts"
+import type { Sent } from "#test/support/oracle/runner.ts"
 
 /** A one-part program's one column: an int4, each delivered row one result row, or a bytes value, one per chunk. */
 export type Column = "int4" | "bytes"
@@ -144,3 +147,18 @@ export const answeringSession = (capture: BoundedCapture): QueryRunner => {
 			})
 	}
 }
+
+/** A capture of a one-part program of `column` as a run of `name`, its extent the capture's. */
+export const runOfSent = (name: string, column: Column, sent: Sent): Run => ({
+	name,
+	extent: sent.extent,
+	statements: Arr.map(sent.parts, (part) => ({
+		label: part.labeled.label,
+		columns: ["v"],
+		parentKeyWidth: 0,
+		types: [columnType(column)],
+		codes: emptyCodebook,
+		unstated: { kind: "none" },
+		rows: part.rows
+	}))
+})

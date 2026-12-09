@@ -18,8 +18,8 @@
  * - the reference side of the oracle discriminates (the conservative gate only ever shows it agreeing): the I1 mutant
  *   (a DISTINCT dropped from a projection that keeps no key) is told apart from the brute-force reference evaluator by
  *   its population's floor cases, by a comparison and never by its own second reading, and the shrunk case is the one
- *   the report prints, with the repeated row on the mutant's side, a row the reference has missing on it, and no
- *   structural difference.
+ *   the report prints, with the repeated row on the mutant's side, a row the reference has missing on it, no
+ *   structural difference, and no run but the mutant's read past the reference's rows.
  *
  * Oracle: the specification of each mutant's counterexample, judged on the shrunk kill; and the reference evaluator.
  *
@@ -97,6 +97,10 @@ export const invalid = property.exhaust(finite(word(killSearches)), {
 							run.result.report
 						)
 						assert.deepEqual(outcome.comparison.structural, [])
+						assert.ok(
+							Arr.every(outcome.comparison.past, (p) => p.side === outcome.left.run.name),
+							run.result.report
+						)
 						assert.ok(repeatsOn(outcome.comparison, "left") > 0)
 						assert.equal(repeatsOn(outcome.comparison, "right"), 0)
 						c.note(killedFeature(search))

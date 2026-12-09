@@ -185,13 +185,11 @@ interface StatementDiff {
 }
 
 /**
- * A structural difference of two runs: a statement one run lacks, a run read past the rows its comparison admits
- * (Extent past), a statement the two deliver under different headings, or a column both type and type differently.
- * Printed only by printComparison.
+ * A structural difference of two runs: a statement one run lacks, a statement the two deliver under different
+ * headings, or a column both type and type differently. Printed only by printComparison.
  */
 export type StructuralDifference =
 	| { readonly kind: "missing"; readonly side: string; readonly label: string }
-	| { readonly kind: "past"; readonly side: string; readonly admitted: number }
 	| {
 			readonly kind: "heading"
 			readonly label: string
@@ -217,9 +215,20 @@ export interface StatementRepeat {
 	readonly count: number
 }
 
+/** A run read past the rows its comparison admits (Extent past): its side, and the delivered rows admitted. */
+export interface PastRun {
+	readonly side: string
+	readonly admitted: number
+}
+
 export interface Comparison {
-	/** Whether the runs agree: one structure, the same rows in every statement, and neither run repeating a row. */
+	/**
+	 * Whether the runs agree: each read whole, one structure, the same rows in every statement, and neither run
+	 * repeating a row.
+	 */
 	readonly equal: boolean
+	/** Each run read past the rows its comparison admits, which no admitted answer holds. */
+	readonly past: ReadonlyArray<PastRun>
 	readonly structural: ReadonlyArray<StructuralDifference>
 	readonly diffs: ReadonlyArray<StatementDiff>
 	/** Every row a statement of either run repeated: a statement delivers a set, so any repeat makes the runs unequal. */
@@ -425,13 +434,13 @@ export const readRun = (run: Run): ReadRun => ({
 	statements: Arr.map(run.statements, readStatement)
 })
 
-/** A run read past the rows its comparison admits, as a structural difference: none for a whole run. */
-const pastOf = (run: ReadRun): ReadonlyArray<StructuralDifference> => {
+/** A run read past the rows its comparison admits: none for a whole run. */
+const pastOf = (run: ReadRun): ReadonlyArray<PastRun> => {
 	switch (run.extent.kind) {
 		case "whole":
 			return []
 		case "past":
-			return [{ kind: "past", side: run.name, admitted: run.extent.admitted }]
+			return [{ side: run.name, admitted: run.extent.admitted }]
 	}
 }
 
@@ -469,7 +478,8 @@ const repeatsIn = (side: RunSide, read: ReadStatement): ReadonlyArray<StatementR
  * baseline read once is compared with each of many runs while only that run's rows are read.
  */
 export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
-	const structural: Array<StructuralDifference> = [...pastOf(left), ...pastOf(right)]
+	const past = [...pastOf(left), ...pastOf(right)]
+	const structural: Array<StructuralDifference> = []
 	const diffs: Array<StatementDiff> = []
 	const rightByLabel = new Map(Arr.map(right.statements, (s) => [s.statement.label, s]))
 	const leftLabels = new Set(Arr.map(left.statements, (s) => s.statement.label))
@@ -523,7 +533,9 @@ export const compareRead = (left: ReadRun, right: ReadRun): Comparison => {
 		...Arr.flatMap(right.statements, (s) => repeatsIn("right", s))
 	]
 	return {
-		equal: structural.length === 0 && diffs.length === 0 && repeated.length === 0,
+		equal:
+			past.length === 0 && structural.length === 0 && diffs.length === 0 && repeated.length === 0,
+		past,
 		structural,
 		diffs,
 		repeated
@@ -541,8 +553,6 @@ const printStructural = (d: StructuralDifference, leftName: string, rightName: s
 	switch (d.kind) {
 		case "missing":
 			return `${d.side} has no statement ${d.label}`
-		case "past":
-			return `${d.side} delivered more than the ${d.admitted} rows its comparison admits, read no further`
 		case "heading":
 			return `${d.label}: ${leftName} delivers (${Arr.join(d.left, ", ")}), ${rightName} (${Arr.join(d.right, ", ")})`
 		case "type": {
@@ -558,6 +568,11 @@ export const printComparison = (c: Comparison, leftName: string, rightName: stri
 		return `${leftName} and ${rightName} agree`
 	}
 	const lines = [`${leftName} and ${rightName} differ:`]
+	for (const p of c.past) {
+		lines.push(
+			`  ${p.side} delivered more than the ${p.admitted} rows its comparison admits, read no further`
+		)
+	}
 	for (const s of c.structural) {
 		lines.push(`  structure: ${printStructural(s, leftName, rightName)}`)
 	}

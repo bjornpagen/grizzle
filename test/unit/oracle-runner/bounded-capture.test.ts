@@ -9,21 +9,25 @@
  * The property explores answers of up to four delivered rows, an int4's or a bytes value's in up to three chunks, the
  * result rows sent in a drawn order, under up to four admitted rows. The oracle is the answer itself: a capture of an
  * answer of no more delivered rows than admitted holds the whole of it, each delivered row once with its value; one
- * past them is past, holding more delivered rows than admitted, each one of the answer's with its value. Features:
- * whole, past, each with a value in chunks.
+ * past them is past, holding more delivered rows than admitted, each one of the answer's with its value, and as a run
+ * it agrees with no run, itself included, its comparison listing it past (compare.ts Comparison past), so no
+ * comparison passes a run that delivered more than the reference; a whole one is listed past by none. Features: whole,
+ * past, each with a value in chunks.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, each, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { compareRuns } from "#test/support/oracle/compare.ts"
 import { sentRows } from "#test/support/oracle/runner.ts"
 import {
 	answeringSession,
 	boundedCaptureGen,
 	type CaptureSituation,
 	deliveredText,
-	programOf
+	programOf,
+	runOfSent
 } from "#test/unit/oracle-runner/bounded-capture.fixtures.ts"
 
 /** A bounded capture counts delivered rows, so it reads an answer whole or past its admitted rows, a chunked one too. */
@@ -47,6 +51,8 @@ export const aBoundedCaptureCountsDeliveredRowsSoItReadsAnAnswerWholeOrPastItsAd
 				const texts = Arr.map(rows, (row) => Arr.join(row, ","))
 				const answer = Arr.map(capture.chunks, (_, ord) => deliveredText(capture.column, ord))
 				const chunked = Arr.some(capture.chunks, (k) => k > 1)
+				const run = runOfSent("side", capture.column, sent)
+				const comparison = compareRuns(run, run)
 				switch (sent.extent.kind) {
 					case "whole":
 						c.note(chunked ? "chunked read whole" : "whole")
@@ -56,6 +62,7 @@ export const aBoundedCaptureCountsDeliveredRowsSoItReadsAnAnswerWholeOrPastItsAd
 							"an over-delivery read whole"
 						)
 						assertThat(texts, setOf(answer))
+						assert.deepEqual(comparison.past, [])
 						return
 					case "past":
 						c.note(chunked ? "chunked past the admitted count" : "past")
@@ -71,6 +78,15 @@ export const aBoundedCaptureCountsDeliveredRowsSoItReadsAnAnswerWholeOrPastItsAd
 							`${rows.length} rows past ${capture.admitted}`
 						)
 						assertThat(texts, each(oneOf(answer)))
+						assert.equal(
+							comparison.equal,
+							false,
+							"a run read past its admitted rows agrees with itself"
+						)
+						assert.deepEqual(comparison.past, [
+							{ side: "side", admitted: capture.admitted },
+							{ side: "side", admitted: capture.admitted }
+						])
 						return
 				}
 			}),
@@ -92,6 +108,12 @@ export const aBoundedCaptureCountsDeliveredRowsSoItReadsAnAnswerWholeOrPastItsAd
 				original: "assembled(delivery, begunRows(delivery, outputRows(run)))",
 				replacement: "assembled(delivery, outputRows(run))",
 				why: "a prefix's chunks assembled whole, a delivered row's chunk read without its chunk 0 among them."
+			},
+			{
+				file: "test/support/oracle/compare.ts",
+				original: "past.length === 0 && structural.length === 0 && diffs.length === 0",
+				replacement: "structural.length === 0 && diffs.length === 0",
+				why: "a comparison equal though a run was read past its admitted rows, the over-delivery passed as agreement."
 			}
 		]
 	})
