@@ -671,6 +671,22 @@ snapshot taken as it starts, once the borrow's locks are held, where REPEATABLE 
 snapshot their first query took, before them. A writer that must be ordered against served calls is a served call, a
 ChangeSet of a login's workload.
 
+**A direct writer and a served call can deadlock at a row both write.** Where a direct transaction writes rows a stored
+relation's upkeep reads, its judge borrows their unit ([Derived tables](schema.md#derived-tables)) where it runs, at
+COMMIT or, after `SET CONSTRAINTS ALL IMMEDIATE`, at the end of each statement: after the rows the transaction wrote,
+which a concurrent write at one of their keys waits on until the transaction ends. A served call borrows before it
+writes. So a served call that borrows the unit and then writes at a key the direct transaction wrote waits on that
+transaction, whose judge waits on the call's borrow, and PostgreSQL refuses one of them with 40P01. The call's refusal
+is `transient`, `Deadlock`, and changes nothing, and the call run again meets the row the direct transaction
+committed; the direct transaction's refusal rolls it back. This is by design, and no earlier borrow is offered: the
+judge run at the end of a statement already borrows after the statement's rows, and closes the same cycle. Only a
+borrow before each row would precede them, and it would hold the unit from the transaction's first write of it until
+the transaction ends, across every round trip of its session, so a psql transaction left open would stall every
+served write of the unit; it would take the transaction's units in the order it writes them, not the order of their
+ids, and so could deadlock with a served call that borrows two of them; and it would cost every write of the unit's
+relations a row trigger, a served write's included, which holds the borrow already. A writer that must never so meet
+a served call is a served call.
+
 **Referencing content another role writes.** A ChangeSet that inserts rows referencing content another role maintains
 (an author edits questions, a learner's answer names a question) reads that content in its foreign key checks. Content
 that only ever gains rows, written by roles that state `insert` on it, needs nothing more: each check finds a row that
