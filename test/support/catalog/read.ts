@@ -29,6 +29,8 @@ export interface CatalogGrant {
 	/** A role name, or PUBLIC. */
 	readonly grantee: string
 	readonly privilege: string
+	/** Whether the grantee holds it WITH GRANT OPTION (aclexplode's is_grantable). */
+	readonly grantable: boolean
 }
 
 export interface CatalogType {
@@ -205,6 +207,15 @@ interface CatalogTrigger {
 	/** pg_trigger.tgenabled: O, D, R, A. */
 	readonly enabled: TgEnabled
 	readonly function: string
+	/** The schema of the function it runs. */
+	readonly functionSchema: string
+	/** The columns of its UPDATE OF (pg_trigger.tgattr), by name, sorted; none for a trigger of no such list. */
+	readonly columns: ReadonlyArray<string>
+	/** Whether it has a WHEN (pg_trigger.tgqual). */
+	readonly qualified: boolean
+	/** Whether it references an old and a new transition table (pg_trigger.tgoldtable, tgnewtable). */
+	readonly oldTable: boolean
+	readonly newTable: boolean
 	/**
 	 * pg_trigger.tgtype: its level (1, a row trigger), timing (2, BEFORE; 64, INSTEAD OF) and events (4 INSERT, 8
 	 * DELETE, 16 UPDATE, 32 TRUNCATE) as bits.
@@ -305,7 +316,11 @@ export interface Catalog {
 	readonly triggers: ReadonlyArray<CatalogTrigger>
 	readonly statistics: ReadonlyArray<CatalogStatistics>
 	readonly policies: ReadonlyArray<CatalogPolicy>
-	/** Every role whose name starts with `<schema>__`: the logins and the worlds' roles. */
+	/**
+	 * Every role whose name starts with `<schema>__`, the logins and the worlds' roles, and the installation's roles the
+	 * naming door mints from its root (core/identity.ts identity.functionOwner, identity.liveSource): its function owner
+	 * and its decoder login.
+	 */
 	readonly roles: ReadonlyArray<CatalogRole>
 	/** Every schema whose name starts with `<schema>__`: the worlds' schemas. */
 	readonly worlds: ReadonlyArray<CatalogWorld>
@@ -342,7 +357,7 @@ export type InstalledCatalog =
 
 /** The grants of an ACL column with its catalog kind and owner, NULL read as acldefault. */
 const grants = (acl: string, kind: string, owner: string) =>
-	`(SELECT COALESCE(json_agg(json_build_object('grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END, 'privilege', a.privilege_type) ORDER BY 1, a.privilege_type), '[]'::json) FROM pg_catalog.aclexplode(COALESCE(${acl}, pg_catalog.acldefault('${kind}', ${owner}))) AS a)`
+	`(SELECT COALESCE(json_agg(json_build_object('grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END, 'privilege', a.privilege_type, 'grantable', a.is_grantable) ORDER BY 1, a.privilege_type), '[]'::json) FROM pg_catalog.aclexplode(COALESCE(${acl}, pg_catalog.acldefault('${kind}', ${owner}))) AS a)`
 
 const typeJson = (oid: string, typmod: string) =>
 	`(SELECT json_build_object('schema', tn.nspname::text, 'name', ty.typname::text, 'typmod', ${typmod}, 'formatted', pg_catalog.format_type(ty.oid, ${typmod})) FROM pg_catalog.pg_type ty JOIN pg_catalog.pg_namespace tn ON tn.oid = ty.typnamespace WHERE ty.oid = ${oid})`
@@ -403,7 +418,8 @@ const queries = {
 		'columnGrants', (SELECT COALESCE(json_agg(json_build_object(
 			'column', a.attname::text,
 			'grantee', CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee)::text END,
-			'privilege', g.privilege_type
+			'privilege', g.privilege_type,
+			'grantable', g.is_grantable
 		) ORDER BY a.attname::text, CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(g.grantee)::text END, g.privilege_type), '[]'::json)
 		FROM pg_catalog.pg_attribute a CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) AS g
 		WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL)
@@ -446,11 +462,13 @@ const queries = {
 	FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY($1::text[])`,
 	triggers: `SELECT COALESCE(json_agg(json_build_object(
 		'table', c.relname::text, 'name', g.tgname::text, 'internal', g.tgisinternal, 'enabled', g.tgenabled::text,
-		'function', p.proname::text, 'type', g.tgtype, 'constraint', g.tgconstraint <> 0, 'deferrable', g.tgdeferrable, 'deferred', g.tginitdeferred,
+		'function', p.proname::text, 'functionSchema', pn.nspname::text, 'type', g.tgtype,
+		'columns', (SELECT COALESCE(json_agg(a.attname::text ORDER BY a.attname::text COLLATE "C"), '[]'::json) FROM unnest(g.tgattr::int2[]) AS k(attnum) JOIN pg_catalog.pg_attribute a ON a.attrelid = g.tgrelid AND a.attnum = k.attnum),
+		'qualified', g.tgqual IS NOT NULL, 'oldTable', g.tgoldtable IS NOT NULL, 'newTable', g.tgnewtable IS NOT NULL, 'constraint', g.tgconstraint <> 0, 'deferrable', g.tgdeferrable, 'deferred', g.tginitdeferred,
 		'definition', pg_catalog.pg_get_triggerdef(g.oid)
 	) ORDER BY c.relname, g.tgname), '[]'::json)::text
 	FROM pg_catalog.pg_trigger g JOIN pg_catalog.pg_class c ON c.oid = g.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid WHERE n.nspname = ANY($1::text[])`,
+	JOIN pg_catalog.pg_proc p ON p.oid = g.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace WHERE n.nspname = ANY($1::text[])`,
 	statistics: `SELECT COALESCE(json_agg(json_build_object(
 		'name', s.stxname::text, 'table', c.relname::text,
 		'columns', (SELECT COALESCE(json_agg(a.attname::text ORDER BY a.attname::text COLLATE "C"), '[]'::json) FROM unnest(s.stxkeys::int2[]) AS k(attnum) JOIN pg_catalog.pg_attribute a ON a.attrelid = s.stxrelid AND a.attnum = k.attnum),
@@ -480,18 +498,18 @@ const queries = {
 		'members', (SELECT COALESCE(json_agg(json_build_object('role', x.role, 'inherit', x.inherit, 'set', x.set, 'admin', x.admin) ORDER BY x.role COLLATE "C"), '[]'::json) FROM (SELECT u.rolname::text AS role, bool_or(m.inherit_option) AS inherit, bool_or(m.set_option) AS set, bool_or(m.admin_option) AS admin FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles u ON u.oid = m.member WHERE m.roleid = r.oid AND m.member IS DISTINCT FROM (SELECT n.nspowner FROM pg_catalog.pg_namespace AS n WHERE n.nspname = ($1::text[])[1]) GROUP BY u.rolname) AS x),
 		'inherits', (WITH RECURSIVE h(oid) AS (SELECT m.roleid FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid AND m.inherit_option UNION SELECT m.roleid FROM pg_catalog.pg_auth_members m JOIN h ON m.member = h.oid WHERE m.inherit_option) SELECT COALESCE(json_agg(pg_catalog.pg_get_userbyid(h.oid)::text ORDER BY pg_catalog.pg_get_userbyid(h.oid)::text COLLATE "C"), '[]'::json) FROM h WHERE h.oid <> r.oid)
 	) ORDER BY r.rolname), '[]'::json)::text
-	FROM pg_catalog.pg_roles r WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(r.rolname::text, l.s || '__'))`,
+	FROM pg_catalog.pg_roles r WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(r.rolname::text, l.s || '__')) OR r.rolname = ANY($2::text[])`,
 	worlds: `${viewSchemas}
 	FROM pg_catalog.pg_namespace n WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(n.nspname::text, l.s || '__'))`,
 	wholes: `${viewSchemas}
 	FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($2::text[])`,
-	foreignGrants: `SELECT COALESCE(json_agg(json_build_object('schema', n.nspname::text, 'grantee', r.rolname::text, 'privilege', a.privilege_type) ORDER BY n.nspname, r.rolname, a.privilege_type), '[]'::json)::text
+	foreignGrants: `SELECT COALESCE(json_agg(json_build_object('schema', n.nspname::text, 'grantee', r.rolname::text, 'privilege', a.privilege_type, 'grantable', a.is_grantable) ORDER BY n.nspname, r.rolname, a.privilege_type), '[]'::json)::text
 	FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) AS a
 	JOIN pg_catalog.pg_roles r ON r.oid = a.grantee
 	WHERE EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(r.rolname::text, l.s || '__')) AND NOT (n.nspname = ANY($1::text[])) AND NOT (n.nspname = ANY($2::text[])) AND NOT EXISTS (SELECT FROM unnest($1::text[]) AS l(s) WHERE starts_with(n.nspname::text, l.s || '__'))`,
 	defaultAcls: `SELECT COALESCE(json_agg(json_build_object(
 		'role', pg_catalog.pg_get_userbyid(d.defaclrole)::text, 'schema', n.nspname::text, 'objectType', d.defaclobjtype::text,
-		'grants', (SELECT COALESCE(json_agg(json_build_object('grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END, 'privilege', a.privilege_type) ORDER BY 1, a.privilege_type), '[]'::json) FROM pg_catalog.aclexplode(d.defaclacl) AS a)
+		'grants', (SELECT COALESCE(json_agg(json_build_object('grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END, 'privilege', a.privilege_type, 'grantable', a.is_grantable) ORDER BY 1, a.privilege_type), '[]'::json) FROM pg_catalog.aclexplode(d.defaclacl) AS a)
 	) ORDER BY pg_catalog.pg_get_userbyid(d.defaclrole)::text, COALESCE(n.nspname::text, ''), d.defaclobjtype), '[]'::json)::text
 	FROM pg_catalog.pg_default_acl d LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
 	WHERE d.defaclnamespace = 0 OR n.nspname = ANY($1::text[])`,
@@ -672,7 +690,10 @@ export const readCatalogWith = <E>(
 			triggers: read(queries.triggers),
 			statistics: read(queries.statistics),
 			policies: read(queries.policies),
-			roles: read(queries.roles),
+			roles: documentText(run, [
+				schemas,
+				Arr.map([identity.functionOwner(schema), identity.liveSource(schema)], identifierOf)
+			])(queries.roles),
 			worlds: read(queries.worlds),
 			wholes: readWithWholes(queries.wholes),
 			foreignGrants: readWithWholes(queries.foreignGrants),

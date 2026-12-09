@@ -14,7 +14,7 @@ import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { roleSeesWhole } from "#compiler/schema/own.ts"
-import type { CreateDomain, Expr, GuardFiring, SqlStatement } from "#compiler/sql/ast.ts"
+import type { CreateDomain, Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
 import { declaredSearchPath } from "#compiler/sql/print.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
@@ -22,9 +22,11 @@ import { type Catalog, type CatalogColumn, readCatalog } from "#test/support/cat
 import {
 	type ErasureExpectation,
 	type ErasureProblem,
+	type ExpectedTrigger,
 	type InstalledFunction,
+	type InstalledTable,
 	type StatedShape,
-	type InstalledTrigger,
+	tgtype,
 	verifyErasure
 } from "#test/support/catalog/verify.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -89,18 +91,6 @@ const rowTypeOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =
 
 /** A declared volatility as pg_proc.provolatile spells it. */
 const provolatile = { IMMUTABLE: "i", STABLE: "s", VOLATILE: "v" } as const
-
-/** The name of an immutability guard's trigger that fires on `on`. */
-const immutableTriggerOf =
-	(on: GuardFiring) =>
-	(s: SqlStatement | RecordedStatement): Option.Option<string> =>
-		s.kind === "createImmutableGuardTrigger" && s.on === on ? Option.some(s.name) : Option.none()
-
-const ruleTriggerOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createConstraintTrigger" ? Option.some(s.name) : Option.none()
-
-const captureTriggerOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createTransitionTrigger" ? Option.some(s.name) : Option.none()
 
 const rowSecureOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "alterTable" && Arr.some(s.actions, (a) => a.kind === "enableRowSecurity")
@@ -332,12 +322,6 @@ export const installedScope = (
 	/** Each function the manifest's objects of `kind` create, as `what`. */
 	const functionsOf = (kind: PhysicalKind, what: InstalledFunction) =>
 		Arr.map([...created(snapshot, kind, functionOf)], (name) => [name, what] as const)
-	/** Each trigger the manifest's objects of `kind` create, as `what`. */
-	const triggersOf = (
-		kind: PhysicalKind,
-		name: (s: RecordedStatement) => Option.Option<string>,
-		what: InstalledTrigger
-	) => Arr.map([...created(snapshot, kind, name)], (trigger) => [trigger, what] as const)
 	/** The bookkeeping tables, each of which the snapshot's ledger objects create (deploy/ledger/ledger.ts
 	 * bookkeepingTables). */
 	const bookkeeping = new Set(Arr.map(bookkeepingTables, (b) => b.name))
@@ -418,36 +402,53 @@ export const installedScope = (
 			}
 		})
 	)
+	const mutable = new Set<string>(
+		Arr.flatMap(relations, (r) => (r.kind === "relation" && r.mutable ? [r.ident] : []))
+	)
+	/** Each family's successor column on its member's table (InstalledTable `successors`). */
+	const successors = Map.groupBy(
+		Arr.flatMap(installation.laws.families, (f): ReadonlyArray<readonly [string, string]> =>
+			f.shape.kind !== "tree" && f.owner.mutable
+				? [[installation.names.relation(f.member.name).name, f.next]]
+				: []
+		),
+		([table]) => table
+	)
+	/** The heads of places (InstalledTable `head`, `released`). */
+	const released = new Set(
+		Arr.flatMap(Rec.toEntries(snapshot.theory.relations), ([name, r]) =>
+			r.kind === "relation"
+				? Arr.flatMap(r.fields, (f) =>
+						f.writing.kind === "place"
+							? [installation.names.head({ kind: "field", relation: name, field: f.name }).name]
+							: []
+					)
+				: []
+		)
+	)
+	/** Each table the manifest's objects of `kind` create, as `what`. */
+	const tablesOf = (
+		kind: PhysicalKind,
+		name: (s: RecordedStatement) => Option.Option<string>,
+		what: (table: string) => InstalledTable
+	) => Arr.map([...created(snapshot, kind, name)], (table) => [table, what(table)] as const)
 	return {
 		erasure: {
-			tables: created(snapshot, "table", tableOf),
-			mutable: new Set(
-				Arr.flatMap(relations, (r) => (r.kind === "relation" && r.mutable ? [r.ident] : []))
-			),
-			successors: new Set(
-				Arr.flatMap(installation.laws.families, (f) =>
-					f.shape.kind !== "tree" && f.owner.mutable
-						? [`${installation.names.relation(f.member.name).name}.${f.next}`]
-						: []
-				)
-			),
-			storedTables: created(snapshot, "storedTable", storedTableOf),
-			bookkeeping,
-			heads: created(snapshot, "head", tableOf),
-			releasedHeads: new Set(
-				Arr.flatMap(Rec.toEntries(snapshot.theory.relations), ([name, r]) =>
-					r.kind === "relation"
-						? Arr.flatMap(r.fields, (f) =>
-								f.writing.kind === "place"
-									? [installation.names.head({ kind: "field", relation: name, field: f.name }).name]
-									: []
-							)
-						: []
-				)
-			),
-			foundings: created(snapshot, "founding", tableOf),
-			judgeLogs: created(snapshot, "ruleLog", judgeLogOf),
-			ledger: ledgerTableName,
+			tables: installedTables([
+				...tablesOf("table", tableOf, (table) => ({
+					kind: "authored",
+					mutable: mutable.has(table),
+					successors: new Set(Arr.map(successors.get(table) ?? [], ([, column]) => column))
+				})),
+				...tablesOf("storedTable", storedTableOf, () => ({ kind: "stored" })),
+				...tablesOf("ledger", tableOf, (table) =>
+					table === ledgerTableName ? { kind: "ledger" } : { kind: "bookkeeping" }
+				),
+				...tablesOf("head", tableOf, (table) => ({ kind: "head", released: released.has(table) })),
+				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
+				...tablesOf("ruleLog", judgeLogOf, () => ({ kind: "judgeLog" })),
+				...tablesOf("liveSecret", liveSecretOf, () => ({ kind: "liveSecret" }))
+			]),
 			functions: new Map<string, InstalledFunction>([
 				...functionsOf("refusalFunction", { kind: "refusal" }),
 				...functionsOf("borrowFunction", { kind: "borrow" }),
@@ -485,13 +486,7 @@ export const installedScope = (
 						: []
 				)
 			]),
-			triggers: new Map<string, InstalledTrigger>([
-				...triggersOf("immutableTrigger", immutableTriggerOf("rows"), "immutable rows"),
-				...triggersOf("immutableTrigger", immutableTriggerOf("truncate"), "immutable truncate"),
-				...triggersOf("lawTrigger", ruleTriggerOf, "rule"),
-				...triggersOf("ruleLog", ruleTriggerOf, "rule"),
-				...triggersOf("lawTrigger", captureTriggerOf, "capture")
-			]),
+			triggers: expectedTriggers(snapshot),
 			rowSecure: created(snapshot, "rowSecurity", rowSecureOf),
 			logins: new Map(
 				Arr.map(
@@ -512,10 +507,6 @@ export const installedScope = (
 					([view, held]) => [view, new Set(Arr.map(held, ([, role]) => role))] as const
 				)
 			),
-			closedConstants: Arr.some(
-				Rec.values(installation.owned.relations),
-				(r) => r.kind === "closedRelation"
-			),
 			closedTypes: new Map(Arr.map(scoped, (s) => [s.scope.role, s.scope.closedTypes] as const)),
 			liveSource: liveSourceOf(snapshot),
 			functionOwner: Arr.head([...created(snapshot, "functionOwner", roleOf)]),
@@ -525,16 +516,17 @@ export const installedScope = (
 	}
 }
 
+/** The live secret's table, by its CREATE TABLE ... AS. */
+const liveSecretOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
+	s.kind === "createLiveSecret" ? Option.some(s.table.name) : Option.none()
+
 /**
- * The live source a snapshot installs (physical/ddl/live.ts): its secret's table, by its CREATE TABLE ... AS, its
- * decoder login, by its CREATE ROLE, and its publication, by its CREATE PUBLICATION; none where its manifest holds
- * none of them.
+ * The live source a snapshot installs (physical/ddl/live.ts): its decoder login, by its CREATE ROLE, and its
+ * publication, by its CREATE PUBLICATION, beside its secret's table (InstalledTable `liveSecret`); none where its
+ * manifest holds none of them, and a manifest holding some of the three and not all is grizzle's defect.
  */
 const liveSourceOf = (snapshot: DeploySnapshot): ErasureExpectation["liveSource"] => {
-	const secret = Arr.findFirst(
-		Arr.flatMap(snapshot.manifest.objects, (o) => (o.kind === "liveSecret" ? o.ddl : [])),
-		(s) => (s.kind === "createLiveSecret" ? Option.some(s.table.name) : Option.none())
-	)
+	const secret = Arr.head([...created(snapshot, "liveSecret", liveSecretOf)])
 	const decoder = Arr.findFirst(
 		Arr.flatMap(snapshot.manifest.objects, (o) => (o.kind === "decoder" ? o.ddl : [])),
 		(s) => (s.kind === "createRole" ? Option.some(s.name) : Option.none())
@@ -543,14 +535,93 @@ const liveSourceOf = (snapshot: DeploySnapshot): ErasureExpectation["liveSource"
 		Arr.flatMap(snapshot.manifest.objects, (o) => (o.kind === "publication" ? o.ddl : [])),
 		(s) => (s.kind === "createPublication" ? Option.some(s.name) : Option.none())
 	)
-	return Option.isSome(secret) && Option.isSome(decoder) && Option.isSome(publication)
-		? {
-				kind: "source",
-				secret: secret.value,
-				decoder: decoder.value,
-				publication: publication.value
+	if (Option.isSome(decoder) && Option.isSome(publication)) {
+		assert.ok(Option.isSome(secret), "a live source's manifest creates its secret")
+		return { kind: "source", decoder: decoder.value, publication: publication.value }
+	}
+	assert.ok(
+		Option.isNone(secret) && Option.isNone(decoder) && Option.isNone(publication),
+		"a manifest creates a live source's secret, decoder and publication together"
+	)
+	return { kind: "none" }
+}
+
+/** Each of `entries` by its table's name, which no two name: a table the installation creates is one kind of table. */
+const installedTables = (
+	entries: ReadonlyArray<readonly [string, InstalledTable]>
+): ReadonlyMap<string, InstalledTable> => {
+	const out = new Map<string, InstalledTable>()
+	for (const [name, table] of entries) {
+		assert.ok(!out.has(name), `the installation creates its table ${name} as one kind of table`)
+		out.set(name, table)
+	}
+	return out
+}
+
+/** The trigger a CREATE states (verify.ts ExpectedTrigger), by its table and its name; none for any other statement. */
+const triggerOf = (
+	s: SqlStatement | RecordedStatement
+): Option.Option<readonly [readonly [string, string], ExpectedTrigger]> => {
+	if (s.kind === "createImmutableGuardTrigger") {
+		return Option.some([
+			[s.table.name, s.name],
+			{
+				kind: s.on === "rows" ? "immutable rows" : "immutable truncate",
+				type:
+					s.on === "rows"
+						? tgtype.row + tgtype.before + tgtype.delete + tgtype.update
+						: tgtype.before + tgtype.truncate,
+				function: s.function,
+				columns: [],
+				qualified: false
 			}
-		: { kind: "none" }
+		])
+	}
+	if (s.kind === "createConstraintTrigger") {
+		const row: number = tgtype.row
+		return Option.some([
+			[s.table.name, s.name],
+			{
+				kind: "constraint",
+				type: Arr.reduce(s.events, row, (bits, e) => bits | tgtype[e.kind]),
+				function: s.function,
+				columns: Arr.sort(
+					Arr.flatMap(s.events, (e) => (e.kind === "update" ? e.columns : [])),
+					Order.String
+				),
+				qualified: s.when !== undefined
+			}
+		])
+	}
+	if (s.kind === "createTransitionTrigger") {
+		return Option.some([
+			[s.table.name, s.name],
+			{
+				kind: "transition",
+				type: tgtype[s.event],
+				function: s.function,
+				columns: [],
+				qualified: false
+			}
+		])
+	}
+	return Option.none()
+}
+
+/** Every trigger a snapshot's manifest creates, by its table and its name, each once. */
+const expectedTriggers = (
+	snapshot: DeploySnapshot
+): TupleMap<readonly [string, string], ExpectedTrigger> => {
+	const out = new TupleMap<readonly [string, string], ExpectedTrigger>()
+	for (const o of snapshot.manifest.objects) {
+		for (const s of o.ddl) {
+			for (const [key, trigger] of Option.toArray(triggerOf(s))) {
+				assert.ok(!out.has(key), `the installation creates trigger ${key[1]} on ${key[0]} once`)
+				out.set(key, trigger)
+			}
+		}
+	}
+	return out
 }
 
 /**

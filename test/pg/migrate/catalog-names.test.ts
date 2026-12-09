@@ -93,6 +93,37 @@ export const catalogNames = property.exhaust(finite(caseGen), {
 			original: "\t\t\treturn inCatalog(name)",
 			replacement: "\t\t\treturn quoteIdent(name)",
 			why: "The printer spells every pg_catalog type it should qualify bare, so the installation's own type of that name answers under the installation-first path."
+		},
+		{
+			file: "packages/engine/src/deploy/snapshot/build.ts",
+			original: "\tinstallation.worlds.map((l) => l.role)\n",
+			replacement:
+				"\tinstallation.worlds.flatMap((l) => [l.role, ...l.roles.map((r) => r.role)])\n",
+			why: "The ledger's SELECT goes to every world role beside its logins, a privilege on a bookkeeping table no role may hold, which the checker passed while it judged the ledger's grants as an authored table's (neon-r2 h-judge#b2)."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/immutable.ts",
+			original: "\t\tif (relation.mutable) {\n",
+			replacement: "\t\tif (relation.mutable && !relation.mutable) {\n",
+			why: "Every relation's table takes the immutability guards, the mutable holder's among them, so its puts and deletes are refused; the checker passed it while it read a guard by its name alone, never by the table it stands on (neon-r2 h-judge#b10)."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: `\t\t\tclauses.line(\`REFERENCING \${transitionReferences[statement.event]}\`)\n`,
+			replacement: '\t\t\tclauses.line("")\n',
+			why: "A stored relation's captures reference no transition table, so the first write they capture fails; the checker passed them while it read a capture's level alone, never its transition tables (neon-r2 h-judge#b10)."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: `\${statement.barrier ? " WITH (security_barrier)" : ""} AS\``,
+			replacement: `\${statement.barrier ? " WITH (security_barrier)" : " WITH (security_invoker)"} AS\``,
+			why: "A whole view reads its relation as its reader, who holds no privilege on the table, so every read through it fails with 42501; the checker passed it while it read a view's security_barrier alone among its options (neon-r2 h-judge#b11)."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: `\t\t\t\t\`GRANT \${statement.privileges.join(", ")} ON \${printGrantOn(statement.on)} TO \${statement.to.map(printGrantee).join(", ")}\`\n`,
+			replacement: `\t\t\t\t\`GRANT \${statement.privileges.join(", ")} ON \${printGrantOn(statement.on)} TO \${statement.to.map(printGrantee).join(", ")} WITH GRANT OPTION\`\n`,
+			why: "Every grant to a login or a role is WITH GRANT OPTION, so a world's role may grant what it holds to any role; the checker passed it while it read no grant's option (neon-r2 h-judge#b11)."
 		}
 	]
 })

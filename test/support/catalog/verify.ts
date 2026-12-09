@@ -1,3 +1,5 @@
+import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Equal, Option, Order, String as Str } from "effect"
 import type {
@@ -75,60 +77,59 @@ export interface StatedShape {
 }
 
 /**
- * What a trigger of the installation is: one of the two immutability guards an immutable relation's table carries (physical/ddl/immutable.ts), of its rows or of a TRUNCATE, a rule over a
- * query's deferred constraint trigger on a table its query reads, or the set judge's capture of one event on such a
- * table, a statement trigger with transition tables (physical/ddl/rules.ts judged).
+ * What a trigger of the installation is: one of the two immutability guards an immutable relation's table carries
+ * (physical/ddl/immutable.ts), of its rows or of a TRUNCATE, a constraint trigger deferred to COMMIT (a rule over a
+ * query's on a table its query reads, the judge's arm on its log, a sealed unit's or a clock's guard), or a statement
+ * trigger with transition tables (the set judge's capture of one event on a table a query reads, a seal's or a
+ * clock's insert test).
  */
-const installedTriggers = ["immutable rows", "immutable truncate", "rule", "capture"] as const
+type TriggerKind = "immutable rows" | "immutable truncate" | "constraint" | "transition"
 
-export type InstalledTrigger = (typeof installedTriggers)[number]
+/**
+ * A trigger of the installation as its CREATE states it, what the catalog holds of it (read.ts CatalogTrigger) beyond
+ * its kind's shape (verify.ts triggerPosture) but its WHEN's text, which the drift check holds to the snapshot's: its
+ * kind, its pg_trigger.tgtype exactly (its level, timing and events), the function it runs, by schema and name, the
+ * columns of an UPDATE OF (tgattr, by name, sorted), and whether it has a WHEN (tgqual).
+ */
+export interface ExpectedTrigger {
+	readonly kind: TriggerKind
+	readonly type: number
+	readonly function: { readonly schema: string; readonly name: string }
+	readonly columns: ReadonlyArray<string>
+	readonly qualified: boolean
+}
+
+/**
+ * What a table of the installation is, by the object that creates it, which decides who may hold what on it: an
+ * authored relation's (`mutable`, the only kind a non-owner role may UPDATE whole; `successors`, each family's
+ * successor column ‹s› on it as a member, a family of a mutable owner but a tree: the one column of an immutable
+ * relation a non-owner role may UPDATE, which its family statements set on the member an append follows,
+ * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its views
+ * read as their owner; the migrations ledger, which every login reads and the live source publishes; another of
+ * grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written
+ * by its stamp function, a place's (`released`) by the deletes of its whole groups too, a role that deletes from the
+ * place's relation holding SELECT and DELETE on it (write/insert/stamp.ts placeReleases); a sealed unit's founding
+ * table (physical/ddl/seal.ts), written by its root's founding stamp and read by its members' seal guards; the rule
+ * judge's log's (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or
+ * the live source's secret (physical/ddl/live.ts), which the decoder login alone reads.
+ */
+export type InstalledTable =
+	| {
+			readonly kind: "authored"
+			readonly mutable: boolean
+			readonly successors: ReadonlySet<string>
+	  }
+	| { readonly kind: "stored" }
+	| { readonly kind: "ledger" }
+	| { readonly kind: "bookkeeping" }
+	| { readonly kind: "head"; readonly released: boolean }
+	| { readonly kind: "founding" }
+	| { readonly kind: "judgeLog" }
+	| { readonly kind: "liveSecret" }
 
 export interface ErasureExpectation {
-	/** The authored stored relations' table names. */
-	readonly tables: ReadonlySet<string>
-	/** The table names of the mutable relations: the only ones a non-owner role may UPDATE whole. */
-	readonly mutable: ReadonlySet<string>
-	/**
-	 * Each family's successor column ‹s› on its member, a family of a mutable owner but a tree, as `<table>.<column>`:
-	 * the one column of an immutable relation a non-owner role may UPDATE, which its family statements set on the
-	 * member an append follows (physical/ddl/roles.ts seamHolds).
-	 */
-	readonly successors: ReadonlySet<string>
-	/**
-	 * The stored derived relations' tables, which only the rule judge's upkeep writes and no world's role holds a
-	 * privilege on: its views read them as their owner.
-	 */
-	readonly storedTables: ReadonlySet<string>
-	/**
-	 * grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables): the tables beside the authored ones,
-	 * on which no login holds a privilege but the ledger's SELECT.
-	 */
-	readonly bookkeeping: ReadonlySet<string>
-	/**
-	 * The heads' tables (physical/ddl/stamps.ts): beside the authored ones, written by their
-	 * stamp functions and a place's by the deletes of its whole groups alone, on which no role and no login holds any
-	 * other privilege.
-	 */
-	readonly heads: ReadonlySet<string>
-	/**
-	 * The heads of places among them, on each of which a role that deletes from the place's relation holds SELECT and
-	 * DELETE, deleting the heads of the groups its deletes remove (write/insert/stamp.ts placeReleases).
-	 */
-	readonly releasedHeads: ReadonlySet<string>
-	/**
-	 * The sealed units' founding tables (physical/ddl/seal.ts): beside the authored ones, written
-	 * by their roots' founding stamps and read by their members' seal guards alone, on which no role and no login holds a
-	 * privilege.
-	 */
-	readonly foundings: ReadonlySet<string>
-	/**
-	 * The rule judge's log's tables (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeLog): beside the authored ones,
-	 * written and read by the judge's captures and the judge alone, as their definer, on which no
-	 * role and no login holds a privilege.
-	 */
-	readonly judgeLogs: ReadonlySet<string>
-	/** The migrations ledger's table, a bookkeeping table, which every login reads and the live source publishes. */
-	readonly ledger: string
+	/** Every table the installation creates, by its name, as what it is: the only tables it holds. */
+	readonly tables: ReadonlyMap<string, InstalledTable>
 	/** Every function the installation includes, by its name, as what it is. */
 	readonly functions: ReadonlyMap<string, InstalledFunction>
 	/**
@@ -139,8 +140,8 @@ export interface ErasureExpectation {
 	readonly functionOwner: Option.Option<string>
 	/** The row types of its declared functions' headings, by name: the only composite types of the schema. */
 	readonly rowTypes: ReadonlySet<string>
-	/** Every trigger the installation includes but PostgreSQL's internal ones, by its name, as what it is. */
-	readonly triggers: ReadonlyMap<string, InstalledTrigger>
+	/** Every trigger the installation includes but PostgreSQL's internal ones, by its table and its name. */
+	readonly triggers: ReadonlyTupleMap<readonly [string, string], ExpectedTrigger>
 	/** The tables some world's entry narrows: the only ones with row security, and the only ones with policies. */
 	readonly rowSecure: ReadonlySet<string>
 	/** Each login, by its PostgreSQL role. */
@@ -156,26 +157,19 @@ export interface ErasureExpectation {
 	 */
 	readonly wholeViews: ReadonlyMap<string, ReadonlySet<string>>
 	/**
-	 * Whether the schema declares a closed relation, whose constants (each `__constant_<digest>`, named by its content)
-	 * the installation holds besides the rosters'.
-	 */
-	readonly closedConstants: boolean
-	/**
 	 * Each world role's whole closed relations' types, by its PostgreSQL role: each roster it holds whole, its roster's
 	 * domain, which its reads of the roster's handles are typed by and no view or table of it shows (domainUsers).
 	 */
 	readonly closedTypes: ReadonlyMap<string, ReadonlyArray<TypeName>>
 	/**
-	 * The installation's live source (physical/ddl/live.ts): none, or its secret's table, which the decoder login alone
-	 * reads, the decoder login, which holds USAGE on the schema and SELECT on the secret and nothing else, and its
-	 * publication, the one publication of a table of the installation, which publishes its footprint tables and, where
-	 * the ledger stands, the ledger.
+	 * The installation's live source (physical/ddl/live.ts): none, or its decoder login, which holds USAGE on the schema
+	 * and SELECT on the secret (InstalledTable `liveSecret`) and nothing else, and its publication, the one publication
+	 * of a table of the installation, which publishes its footprint tables and, where the ledger stands, the ledger.
 	 */
 	readonly liveSource:
 		| { readonly kind: "none" }
 		| {
 				readonly kind: "source"
-				readonly secret: string
 				readonly decoder: string
 				readonly publication: string
 		  }
@@ -207,6 +201,13 @@ type MembershipSide = "memberOf" | "members"
  */
 export type ErasureProblem =
 	| { readonly kind: "publicHolds"; readonly object: CatalogObject; readonly privilege: string }
+	| {
+			/** A grant to a role but the owner WITH GRANT OPTION, which lets the role pass the privilege on. */
+			readonly kind: "grantOption"
+			readonly object: CatalogObject
+			readonly grantee: string
+			readonly privilege: string
+	  }
 	| {
 			readonly kind: "loginHolds"
 			readonly object: CatalogObject
@@ -263,10 +264,19 @@ export type ErasureProblem =
 	  }
 	| { readonly kind: "foreignFunction"; readonly function: string }
 	| { readonly kind: "triggerDisabled"; readonly trigger: string; readonly table: string }
-	| { readonly kind: "malformedGuard"; readonly table: string }
 	| { readonly kind: "foreignTrigger"; readonly trigger: string; readonly table: string }
-	| { readonly kind: "malformedCapture"; readonly trigger: string; readonly table: string }
-	| { readonly kind: "malformedRuleTrigger"; readonly trigger: string; readonly table: string }
+	| {
+			readonly kind: "guardMissing"
+			readonly table: string
+			readonly guard: "immutable rows" | "immutable truncate"
+	  }
+	| {
+			/** A trigger installed otherwise than its CREATE states (ExpectedTrigger): `reason` names the fact. */
+			readonly kind: "malformedTrigger"
+			readonly trigger: string
+			readonly table: string
+			readonly reason: string
+	  }
 	| { readonly kind: "enumLabels"; readonly count: number }
 	| {
 			/** A constant installed otherwise than as one: a function of arguments, VOLATILE or STABLE, SECURITY DEFINER,
@@ -331,7 +341,8 @@ export type ErasureProblem =
 	  }
 	| { readonly kind: "loginDatabaseSetting"; readonly role: string; readonly setting: string }
 	| { readonly kind: "worldRoleLogsIn"; readonly role: string }
-	| { readonly kind: "worldRoleSetting"; readonly role: string; readonly setting: string }
+	| { readonly kind: "functionOwnerLogsIn"; readonly role: string }
+	| { readonly kind: "roleSetting"; readonly role: string; readonly setting: string }
 	| { readonly kind: "undeclaredRole"; readonly role: string }
 	| { readonly kind: "inheritsOwner"; readonly role: string }
 	| {
@@ -357,8 +368,14 @@ export type ErasureProblem =
 			readonly relation: string
 			readonly relkind: string
 	  }
-	| { readonly kind: "barrierMissing"; readonly world: string; readonly view: string }
-	| { readonly kind: "barrierUnneeded"; readonly world: string; readonly view: string }
+	| {
+			/** A view whose reloptions are not exactly its kind's: a query entry's security_barrier alone, a whole view's
+			 * none. */
+			readonly kind: "viewOptions"
+			readonly world: string
+			readonly view: string
+			readonly options: ReadonlyArray<string>
+	  }
 	| { readonly kind: "worldMissing"; readonly role: string }
 	| { readonly kind: "worldViewUndeclared"; readonly world: string; readonly view: string }
 	| { readonly kind: "wholeViewUndeclared"; readonly view: string }
@@ -380,21 +397,6 @@ export type ErasureProblem =
 /** The problem, unless the rule holds. */
 const unless = (holds: boolean, problem: ErasureProblem): ReadonlyArray<ErasureProblem> =>
 	holds ? [] : [problem]
-
-/**
- * pg_trigger.tgtype of each immutability guard: of the rows, row level (1), BEFORE (2), DELETE (8) and UPDATE (16); of
- * a TRUNCATE, statement level, BEFORE (2) and TRUNCATE (32).
- */
-const immutableTriggerTypes = {
-	"immutable rows": 1 + 2 + 8 + 16,
-	"immutable truncate": 2 + 32
-} as const
-
-/** pg_trigger.tgtype's row-level bit, which a rule's trigger sets. */
-const ruleTriggerLevel = 1
-
-/** pg_trigger.tgtype's BEFORE and INSTEAD OF bits, neither of which a rule's AFTER trigger sets. */
-const beforeOrInstead = 2 + 64
 
 const allowed = {
 	table: new Set(["SELECT", "INSERT", "DELETE", "UPDATE"]),
@@ -422,13 +424,19 @@ interface HeldGrant extends CatalogGrant {
 }
 
 const on = (object: CatalogObject, grants: ReadonlyArray<CatalogGrant>): ReadonlyArray<HeldGrant> =>
-	Arr.map(grants, (g) => ({ object, grantee: g.grantee, privilege: g.privilege }))
+	Arr.map(grants, (g) => ({
+		object,
+		grantee: g.grantee,
+		privilege: g.privilege,
+		grantable: g.grantable
+	}))
 
 const columnGrants = (t: Table): ReadonlyArray<HeldGrant> =>
 	Arr.map(t.columnGrants, (g) => ({
 		object: { kind: "column", relation: t.name, column: g.column },
 		grantee: g.grantee,
-		privilege: g.privilege
+		privilege: g.privilege,
+		grantable: g.grantable
 	}))
 
 /**
@@ -456,6 +464,8 @@ interface Judging {
 	readonly owner: string
 	/** Every world's role the expectation declares. */
 	readonly worldRoles: ReadonlySet<string>
+	/** Every role the expectation declares, as what it is. */
+	readonly roles: ReadonlyMap<string, DeclaredRole>
 }
 
 /**
@@ -546,34 +556,48 @@ const loginLacks = (
 		)
 	)
 
-/**
- * What one catalog relation is to the installation: a table it expects (an authored relation's, a stored derived
- * relation's, a head's, a sealed unit's founding table or the migrations ledger) or one it does not, or a relation of a
- * kind grizzle never installs, a materialized view among them.
- */
-const standingProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
-	if (t.kind !== "r") {
-		return [{ kind: "foreignRelation", relation: t.name, relkind: t.kind }]
-	}
-	if (
-		!j.expect.tables.has(t.name) &&
-		!j.expect.storedTables.has(t.name) &&
-		!j.expect.bookkeeping.has(t.name) &&
-		!j.expect.heads.has(t.name) &&
-		!j.expect.foundings.has(t.name) &&
-		!j.expect.judgeLogs.has(t.name) &&
-		!isSecret(j, t)
-	) {
-		return [{ kind: "unexpectedTable", table: t.name }]
-	}
-	return []
-}
+/** What `t` is to the installation, none for a relation it does not create (InstalledTable). */
+const tableOf = (j: Judging, t: Table): Option.Option<InstalledTable> =>
+	t.kind === "r" ? Option.fromUndefinedOr(j.expect.tables.get(t.name)) : Option.none()
 
 /**
- * What a non-owner's grant on a relation or a column of it confers: no TRUNCATE, UPDATE only when mutable or of a
- * family's successor column (ErasureExpectation `successors`).
+ * What a world role may hold on a table, and on a column of it, by what the table is (InstalledTable), the one reading
+ * of a world's grants on a relation: a table's privileges on an authored relation's; SELECT and DELETE on a place's
+ * head's, and nothing on its columns; nothing on any other, which only grizzle's own functions, its migrations or the
+ * judge write and only the owner, its views, the logins (the ledger) or the decoder (the secret) read.
  */
-const conferredProblems = (j: Judging, t: Table, g: HeldGrant): ReadonlyArray<ErasureProblem> => {
+const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
+	switch (table.kind) {
+		case "authored":
+			return { table: allowed.table, column: allowed.column }
+		case "head":
+			return table.released
+				? { table: allowed.releasedHead, column: allowed.none }
+				: { table: allowed.none, column: allowed.none }
+		case "stored":
+		case "ledger":
+		case "bookkeeping":
+		case "founding":
+		case "judgeLog":
+		case "liveSecret":
+			return { table: allowed.none, column: allowed.none }
+	}
+}
+
+/** What a login may hold on a table: SELECT on the ledger, which Db.open's admission locks, nothing on any other. */
+const loginPrivileges = (table: InstalledTable): ReadonlySet<string> =>
+	table.kind === "ledger" ? allowed.ledger : allowed.none
+
+/**
+ * What a non-owner's grant on a table or a column of it confers: no TRUNCATE, UPDATE only on an authored mutable
+ * relation's or of a family's successor column of an authored relation (InstalledTable `successors`).
+ */
+const conferredProblems = (
+	j: Judging,
+	t: Table,
+	table: InstalledTable,
+	g: HeldGrant
+): ReadonlyArray<ErasureProblem> => {
 	if (g.grantee === j.owner) {
 		return []
 	}
@@ -582,9 +606,8 @@ const conferredProblems = (j: Judging, t: Table, g: HeldGrant): ReadonlyArray<Er
 	}
 	if (g.privilege === "UPDATE") {
 		return unless(
-			j.expect.mutable.has(t.name) ||
-				(g.object.kind === "column" &&
-					j.expect.successors.has(`${g.object.relation}.${g.object.column}`)),
+			table.kind === "authored" &&
+				(table.mutable || (g.object.kind === "column" && table.successors.has(g.object.column))),
 			{
 				kind: "immutableUpdate",
 				object: g.object,
@@ -595,13 +618,9 @@ const conferredProblems = (j: Judging, t: Table, g: HeldGrant): ReadonlyArray<Er
 	return []
 }
 
-/** Whether `t` is the live source's secret table. */
-const isSecret = (j: Judging, t: Table): boolean =>
-	j.expect.liveSource.kind === "source" && t.kind === "r" && t.name === j.expect.liveSource.secret
-
-/** Whether `g` is the decoder login's SELECT on the secret, its one grant on a relation. */
-const decoderReads = (j: Judging, t: Table, g: HeldGrant): boolean =>
-	isSecret(j, t) &&
+/** Whether `g` is the decoder login's SELECT on the live secret, its one grant on a relation. */
+const decoderReads = (j: Judging, table: InstalledTable, g: HeldGrant): boolean =>
+	table.kind === "liveSecret" &&
 	j.expect.liveSource.kind === "source" &&
 	g.grantee === j.expect.liveSource.decoder &&
 	g.privilege === "SELECT"
@@ -613,36 +632,31 @@ interface WorldPrivileges {
 }
 
 /**
- * What a world role may hold on `t`, the one reading of a world's grants on a relation: nothing on the secret, a
- * clock's head's table, a sealed unit's founding table or a stored derived relation's table, which only the judge's
- * upkeep writes and the world's views read as their owner; SELECT and DELETE on a place's head's table; a table's
- * privileges otherwise.
+ * One catalog relation: a relation of a kind grizzle never installs, a materialized view among them, or a table it does
+ * not create, each drift in itself, reported once as such and never judged as a grizzle table; or a table it creates,
+ * judged by what it is (InstalledTable).
  */
-const worldPrivileges = (j: Judging, t: Table): WorldPrivileges => {
-	if (j.expect.releasedHeads.has(t.name)) {
-		return { table: allowed.releasedHead, column: allowed.column }
+const tableProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
+	if (t.kind !== "r") {
+		return [{ kind: "foreignRelation", relation: t.name, relkind: t.kind }]
 	}
-	if (
-		isSecret(j, t) ||
-		j.expect.heads.has(t.name) ||
-		j.expect.foundings.has(t.name) ||
-		j.expect.judgeLogs.has(t.name) ||
-		j.expect.storedTables.has(t.name)
-	) {
-		return { table: allowed.none, column: allowed.none }
-	}
-	return { table: allowed.table, column: allowed.column }
+	return Option.match(tableOf(j, t), {
+		onNone: (): ReadonlyArray<ErasureProblem> => [{ kind: "unexpectedTable", table: t.name }],
+		onSome: (table) => installedTableProblems(j, t, table)
+	})
 }
 
-const tableProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
+const installedTableProblems = (
+	j: Judging,
+	t: Table,
+	table: InstalledTable
+): ReadonlyArray<ErasureProblem> => {
 	const relation: CatalogObject = { kind: "relation", name: t.name }
-	const ledger = t.kind === "r" && t.name === j.expect.ledger
 	const held = on(relation, t.grants)
-	const own = Arr.filter(held, (g) => !decoderReads(j, t, g))
+	const own = Arr.filter(held, (g) => !decoderReads(j, table, g))
 	const columns = columnGrants(t)
-	const world = worldPrivileges(j, t)
+	const world = worldPrivileges(table)
 	return [
-		...standingProblems(j, t),
 		...unless(t.owner === j.owner, { kind: "misowned", object: relation, owner: t.owner }),
 		...unless(
 			t.rowSecurity === j.expect.rowSecure.has(t.name),
@@ -651,21 +665,25 @@ const tableProblems = (j: Judging, t: Table): ReadonlyArray<ErasureProblem> => {
 				: { kind: "rowSecurityMissing", table: t.name }
 		),
 		...unless(!t.forceRowSecurity, { kind: "rowSecurityForced", table: t.name }),
-		...grantProblems(j, own, world.table, ledger ? allowed.ledger : allowed.none),
+		...grantProblems(j, own, world.table, loginPrivileges(table)),
 		...grantProblems(j, columns, world.column, allowed.none),
-		...(ledger ? loginLacks(j, relation, t.grants, "SELECT") : []),
-		...unless(!isSecret(j, t) || Arr.some(held, (g) => decoderReads(j, t, g)), {
+		...(table.kind === "ledger" ? loginLacks(j, relation, t.grants, "SELECT") : []),
+		...unless(table.kind !== "liveSecret" || Arr.some(held, (g) => decoderReads(j, table, g)), {
 			kind: "decoderLacks",
 			object: relation,
 			privilege: "SELECT"
 		}),
-		...Arr.flatMap([...own, ...columns], (g) => conferredProblems(j, t, g))
+		...Arr.flatMap([...own, ...columns], (g) => conferredProblems(j, t, table, g))
 	]
 }
 
-/** Whether `p` is the migrations ledger, in the root's schema. */
-const isLedger = (j: Judging, p: CatalogPublishedTable): boolean =>
-	p.schema === j.catalog.schema && p.table === j.expect.ledger
+/** Whether `p` publishes a table of the installation, one of its level schemas' (read.ts publishedTables), whose kind
+ * `published` admits. */
+const publishesOf = (
+	j: Judging,
+	p: CatalogPublishedTable,
+	published: (table: InstalledTable) => boolean
+): boolean => Option.exists(Option.fromUndefinedOr(j.expect.tables.get(p.table)), published)
 
 /**
  * What the database's publications publish of the installation: only the live source's publication publishes a table
@@ -677,7 +695,11 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	const sourcePublishes = (p: CatalogPublishedTable): boolean =>
 		source.kind === "source" &&
 		p.publication === source.publication &&
-		(j.expect.tables.has(p.table) || j.expect.storedTables.has(p.table) || isLedger(j, p))
+		publishesOf(
+			j,
+			p,
+			(table) => table.kind === "authored" || table.kind === "stored" || table.kind === "ledger"
+		)
 	const stranger = Arr.flatMap(j.catalog.publishedTables, (p) =>
 		unless(sourcePublishes(p), {
 			kind: "strangerPublished",
@@ -688,9 +710,8 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	if (source.kind === "none") {
 		return stranger
 	}
-	const ledgerStands = Arr.some(
-		j.catalog.tables,
-		(t) => t.kind === "r" && t.name === j.expect.ledger
+	const ledgerStands = Arr.some(j.catalog.tables, (t) =>
+		Option.exists(tableOf(j, t), (table) => table.kind === "ledger")
 	)
 	return [
 		...stranger,
@@ -698,7 +719,9 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 			!ledgerStands ||
 				Arr.some(
 					j.catalog.publishedTables,
-					(p) => p.publication === source.publication && isLedger(j, p)
+					(p) =>
+						p.publication === source.publication &&
+						publishesOf(j, p, (table) => table.kind === "ledger")
 				),
 			{ kind: "ledgerUnpublished", publication: source.publication }
 		)
@@ -734,12 +757,7 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		...installed,
 		...unless(f.volatility === "v", { kind: "volatility", function: f.name, required: "VOLATILE" })
 	]
-	const declared = j.expect.functions.get(f.name)
-	const expected: InstalledFunction | undefined =
-		declared ??
-		(j.expect.closedConstants && Str.startsWith("__constant_")(f.name)
-			? { kind: "closedConstant", declared: false, tables: [] }
-			: undefined)
+	const expected = j.expect.functions.get(f.name)
 	if (expected === undefined) {
 		return [
 			...definer,
@@ -869,6 +887,7 @@ const constantShapeProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem>
 		unless(holds, { kind: "constantShape", function: f.name, reason })
 	return [
 		...shape(f.owner === j.owner, `owned by ${f.owner}`),
+		...shape(f.language === "sql", `of language ${f.language}, not sql`),
 		...shape(f.args === "", `of arguments (${f.args})`),
 		...shape(f.volatility === "i", `of volatility ${f.volatility}`),
 		...shape(!f.securityDefiner, "SECURITY DEFINER"),
@@ -1090,11 +1109,104 @@ const rosterDomainProblems = (j: Judging): ReadonlyArray<ErasureProblem> =>
 				})
 	)
 
+/** pg_trigger.tgtype's bits: a row trigger, BEFORE, its events, and INSTEAD OF. */
+export const tgtype = {
+	row: 1,
+	before: 2,
+	insert: 4,
+	delete: 8,
+	update: 16,
+	truncate: 32,
+	instead: 64
+} as const
+
+/** The transition tables a statement trigger AFTER one event references, as PostgreSQL allows them: an INSERT's new
+ * rows, a DELETE's old rows, an UPDATE's both (sql/print.ts transitionReferences). */
+const transitionsOf = {
+	insert: { old: false, new: true },
+	update: { old: true, new: true },
+	delete: { old: true, new: false }
+} as const
+
+/** The one event of `type` among an INSERT, an UPDATE and a DELETE, none for a type of no such event or of two. */
+const singleEvent = (type: number): Option.Option<keyof typeof transitionsOf> => {
+	const events = Arr.filter(
+		["insert", "update", "delete"] as const,
+		(e) => (type & tgtype[e]) !== 0
+	)
+	return events.length === 1 && (type & tgtype.truncate) === 0 ? Arr.head(events) : Option.none()
+}
+
 /**
- * Every trigger is enabled, and is PostgreSQL's internal foreign-key trigger, an immutability guard, a rule over a
- * query's trigger: a row constraint trigger AFTER its events, DEFERRABLE INITIALLY
- * DEFERRED, running a rule function, or a rule capture: a statement trigger AFTER its event, no constraint, running a
- * rule function. No other trigger exists.
+ * What a trigger of each kind is, whatever its CREATE states: an immutability guard, a BEFORE trigger of its rows'
+ * UPDATE and DELETE or of a TRUNCATE, on an authored immutable relation's table alone, no constraint; a constraint
+ * trigger, a row trigger AFTER its events, DEFERRABLE INITIALLY DEFERRED, of no transition table; a transition
+ * trigger, a statement trigger AFTER one event, referencing exactly that event's transition tables (`transitionsOf`),
+ * no constraint and no WHEN. The reason each departure is, none for a trigger of its kind.
+ */
+const triggerPosture = (j: Judging, t: Trigger, kind: TriggerKind): ReadonlyArray<string> => {
+	const after = (t.type & (tgtype.before | tgtype.instead)) === 0
+	const row = (t.type & tgtype.row) !== 0
+	const deferred = t.constraint && t.deferrable && t.deferred
+	const unconstrained = !t.constraint && !t.deferrable && !t.deferred
+	const noTransitions = !t.oldTable && !t.newTable
+	const reasons = (held: ReadonlyArray<readonly [boolean, string]>): ReadonlyArray<string> =>
+		Arr.flatMap(held, ([holds, reason]) => (holds ? [] : [reason]))
+	switch (kind) {
+		case "immutable rows":
+		case "immutable truncate":
+			return reasons([
+				[
+					t.type ===
+						(kind === "immutable rows"
+							? tgtype.row + tgtype.before + tgtype.delete + tgtype.update
+							: tgtype.before + tgtype.truncate),
+					`a guard of tgtype ${t.type}`
+				],
+				[
+					Option.exists(
+						Option.fromUndefinedOr(j.expect.tables.get(t.table)),
+						(table) => table.kind === "authored" && !table.mutable
+					),
+					"a guard on a table of no immutable authored relation"
+				],
+				[
+					unconstrained && noTransitions,
+					"a guard that is a constraint or references transition tables"
+				]
+			])
+		case "constraint":
+			return reasons([
+				[
+					row && after,
+					`a constraint trigger of tgtype ${t.type}, not a row trigger AFTER its events`
+				],
+				[deferred, "a constraint trigger not DEFERRABLE INITIALLY DEFERRED"],
+				[noTransitions, "a constraint trigger referencing transition tables"]
+			])
+		case "transition":
+			return reasons([
+				[
+					!row && after,
+					`a transition trigger of tgtype ${t.type}, not a statement trigger AFTER its event`
+				],
+				[
+					Option.exists(
+						singleEvent(t.type),
+						(e) => t.oldTable === transitionsOf[e].old && t.newTable === transitionsOf[e].new
+					),
+					"a transition trigger not of one event referencing exactly that event's transition tables"
+				],
+				[unconstrained && !t.qualified, "a transition trigger that is a constraint or has a WHEN"]
+			])
+	}
+}
+
+/**
+ * Every trigger is enabled, and is PostgreSQL's internal foreign-key trigger or one the installation creates on its
+ * table under its name (ErasureExpectation `triggers`), of its kind's shape (`triggerPosture`) and as its CREATE states
+ * it (ExpectedTrigger): its tgtype, its function, its UPDATE OF columns and whether it has a WHEN. No other trigger
+ * exists.
  */
 const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> => {
 	const enabled = unless(t.enabled === "O", {
@@ -1105,46 +1217,60 @@ const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> 
 	if (t.internal) {
 		return enabled
 	}
-	const expected = j.expect.triggers.get(t.name)
-	if (expected === "rule") {
-		return [
-			...enabled,
-			...unless(
-				t.constraint &&
-					t.deferrable &&
-					t.deferred &&
-					(t.type & ruleTriggerLevel) === ruleTriggerLevel &&
-					(t.type & beforeOrInstead) === 0 &&
-					j.expect.functions.get(t.function)?.kind === "rule",
-				{ kind: "malformedRuleTrigger", trigger: t.name, table: t.table }
-			)
-		]
+	const expected = j.expect.triggers.get([t.table, t.name])
+	if (expected === undefined) {
+		return [...enabled, { kind: "foreignTrigger", trigger: t.name, table: t.table }]
 	}
-	if (expected === "capture") {
-		return [
-			...enabled,
-			...unless(
-				!t.constraint &&
-					(t.type & ruleTriggerLevel) === 0 &&
-					(t.type & beforeOrInstead) === 0 &&
-					j.expect.functions.get(t.function)?.kind === "rule",
-				{ kind: "malformedCapture", trigger: t.name, table: t.table }
-			)
-		]
-	}
-	if (expected === "immutable rows" || expected === "immutable truncate") {
-		return [
-			...enabled,
-			...unless(
-				!t.constraint &&
-					t.type === immutableTriggerTypes[expected] &&
-					j.expect.functions.get(t.function)?.kind === "immutableGuard",
-				{ kind: "malformedGuard", table: t.table }
-			)
-		]
-	}
-	return [...enabled, { kind: "foreignTrigger", trigger: t.name, table: t.table }]
+	const stated = (holds: boolean, reason: string): ReadonlyArray<string> => (holds ? [] : [reason])
+	return [
+		...enabled,
+		...Arr.map(
+			[
+				...triggerPosture(j, t, expected.kind),
+				...stated(t.type === expected.type, `of tgtype ${t.type}, not ${expected.type}`),
+				...stated(
+					t.functionSchema === expected.function.schema && t.function === expected.function.name,
+					`running ${t.functionSchema}.${t.function}, not ${expected.function.schema}.${expected.function.name}`
+				),
+				...stated(
+					Arr.makeEquivalence(Str.Equivalence)(t.columns, expected.columns),
+					`of UPDATE OF (${Arr.join(t.columns, ", ")}), not (${Arr.join(expected.columns, ", ")})`
+				),
+				...stated(t.qualified === expected.qualified, t.qualified ? "with a WHEN" : "with no WHEN")
+			],
+			(reason): ErasureProblem => ({
+				kind: "malformedTrigger",
+				trigger: t.name,
+				table: t.table,
+				reason
+			})
+		)
+	]
 }
+
+/**
+ * Every authored immutable relation's table carries both its guards (physical/ddl/immutable.ts addImmutableGuards): a
+ * table without them takes any UPDATE, DELETE or TRUNCATE of a fact the laws read as never removed.
+ */
+const guardMissing = (j: Judging): ReadonlyArray<ErasureProblem> =>
+	Arr.flatMap(j.catalog.tables, (t) =>
+		Option.exists(tableOf(j, t), (table) => table.kind === "authored" && !table.mutable)
+			? Arr.flatMap(["immutable rows", "immutable truncate"] as const, (kind) =>
+					unless(
+						Arr.some(
+							j.catalog.triggers,
+							(g) =>
+								g.table === t.name &&
+								Option.exists(
+									Option.fromUndefinedOr(j.expect.triggers.get([g.table, g.name])),
+									(e) => e.kind === kind
+								)
+						),
+						{ kind: "guardMissing", table: t.name, guard: kind }
+					)
+				)
+			: []
+	)
 
 /**
  * Every policy is on a table with row security, where it is not inert, and is a permissive FOR ALL policy of the one
@@ -1224,53 +1350,142 @@ const inheritanceProblems = (
 		)
 	])
 
+/**
+ * What a role of the installation is: a login, of its worlds' roles; a world's role, of the logins that SET ROLE to it;
+ * the function owner; or the live source's decoder login.
+ */
+type DeclaredRole =
+	| { readonly kind: "login"; readonly roles: ReadonlySet<string> }
+	| { readonly kind: "world"; readonly logins: ReadonlySet<string> }
+	| { readonly kind: "functionOwner" }
+	| { readonly kind: "decoder" }
+
+/** Every role the expectation declares, by its PostgreSQL role (DeclaredRole). */
+const declaredRoles = (expect: ErasureExpectation): ReadonlyMap<string, DeclaredRole> => {
+	const out = new Map<string, DeclaredRole>()
+	const declare = (name: string, role: DeclaredRole): void => {
+		assert.ok(!out.has(name), `the installation declares its role ${name} once`)
+		out.set(name, role)
+	}
+	for (const [login, { roles }] of expect.logins) {
+		declare(login, { kind: "login", roles })
+	}
+	const worlds = new Set(Arr.flatMap([...expect.logins.values()], (login) => [...login.roles]))
+	for (const world of worlds) {
+		declare(world, {
+			kind: "world",
+			logins: new Set(
+				Arr.flatMap([...expect.logins], ([login, { roles }]) => (roles.has(world) ? [login] : []))
+			)
+		})
+	}
+	for (const owner of Option.toArray(expect.functionOwner)) {
+		declare(owner, { kind: "functionOwner" })
+	}
+	if (expect.liveSource.kind === "source") {
+		declare(expect.liveSource.decoder, { kind: "decoder" })
+	}
+	return out
+}
+
+/** Each setting `r` stores, for every database or this one alone, as one no such role stores. */
+const settingProblems = (r: Role, settings: ReadonlyArray<string>): ReadonlyArray<ErasureProblem> =>
+	Arr.map(settings, (setting): ErasureProblem => ({ kind: "roleSetting", role: r.name, setting }))
+
+/**
+ * A role of the catalog against what the installation declares it (DeclaredRole), none elevated: a login logs in,
+ * inherits nothing by default, stores no setting for this database alone (its defaults are installed.ts's), and is a
+ * member of exactly its worlds' roles; a world's role and the function owner cannot log in, a world's role has exactly
+ * its logins as members, the function owner none; the decoder login logs in, inherits nothing, and is a member of no
+ * role and has none; neither of the last three stores any setting. A role the installation does not declare is
+ * undeclared.
+ */
 const roleProblems = (
 	j: Judging,
 	held: ReadonlyArray<HeldGrant>,
 	r: Role
 ): ReadonlyArray<ErasureProblem> => {
+	const declared = j.roles.get(r.name)
+	/** No elevated attribute but the decoder login's replication right, which its listeners decode by (sql/catalog.ts
+	 * ReplicationGrant: the REPLICATION attribute, or a membership in rds_replication, inherited and never SET). */
 	const elevated = unless(
-		!(r.superuser || r.createRole || r.createDb || r.replication || r.bypassRls),
+		!(
+			r.superuser ||
+			r.createRole ||
+			r.createDb ||
+			(r.replication && declared?.kind !== "decoder") ||
+			r.bypassRls
+		),
 		{
 			kind: "elevated",
 			role: r.name
 		}
 	)
-	const login = j.expect.logins.get(r.name)
-	if (login !== undefined) {
-		return [
-			...elevated,
-			...unless(r.login, { kind: "loginCannotLogIn", role: r.name }),
-			...unless(!r.inherit, { kind: "loginInherits", role: r.name }),
-			...membershipProblems(r.name, "memberOf", r.memberOf, login.roles, noSetRole),
-			...membershipProblems(r.name, "members", r.members, new Set(), inert),
-			...Arr.map(r.databaseConfig, (setting): ErasureProblem => ({
-				kind: "loginDatabaseSetting",
-				role: r.name,
-				setting
-			})),
-			...inheritanceProblems(j, held, r)
-		]
-	}
-	if (!j.worldRoles.has(r.name)) {
+	if (declared === undefined) {
 		return [...elevated, { kind: "undeclaredRole", role: r.name }]
 	}
-	const logins = new Set(
-		Arr.flatMap([...j.expect.logins], ([login, { roles }]) => (roles.has(r.name) ? [login] : []))
-	)
-	return [
-		...elevated,
-		...unless(!r.login, { kind: "worldRoleLogsIn", role: r.name }),
-		...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
-		...membershipProblems(r.name, "members", r.members, logins, inert),
-		...Arr.map([...r.config, ...r.databaseConfig], (setting): ErasureProblem => ({
-			kind: "worldRoleSetting",
-			role: r.name,
-			setting
-		})),
-		...inheritanceProblems(j, held, r)
-	]
+	const inherited = inheritanceProblems(j, held, r)
+	switch (declared.kind) {
+		case "login":
+			return [
+				...elevated,
+				...unless(r.login, { kind: "loginCannotLogIn", role: r.name }),
+				...unless(!r.inherit, { kind: "loginInherits", role: r.name }),
+				...membershipProblems(r.name, "memberOf", r.memberOf, declared.roles, noSetRole),
+				...membershipProblems(r.name, "members", r.members, new Set(), inert),
+				...Arr.map(r.databaseConfig, (setting): ErasureProblem => ({
+					kind: "loginDatabaseSetting",
+					role: r.name,
+					setting
+				})),
+				...inherited
+			]
+		case "world":
+			return [
+				...elevated,
+				...unless(!r.login, { kind: "worldRoleLogsIn", role: r.name }),
+				...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
+				...membershipProblems(r.name, "members", r.members, declared.logins, inert),
+				...settingProblems(r, [...r.config, ...r.databaseConfig]),
+				...inherited
+			]
+		case "functionOwner":
+			return [
+				...elevated,
+				...unless(!r.login, { kind: "functionOwnerLogsIn", role: r.name }),
+				...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
+				...membershipProblems(r.name, "members", r.members, new Set(), inert),
+				...settingProblems(r, [...r.config, ...r.databaseConfig]),
+				...inherited
+			]
+		case "decoder":
+			return [
+				...elevated,
+				...unless(r.login, { kind: "loginCannotLogIn", role: r.name }),
+				...unless(!r.inherit, { kind: "loginInherits", role: r.name }),
+				...membershipProblems(r.name, "memberOf", r.memberOf, new Set(), noSetRole),
+				...membershipProblems(r.name, "members", r.members, new Set(), inert),
+				...settingProblems(r, [...r.config, ...r.databaseConfig]),
+				...inherited
+			]
+	}
 }
+
+/** A query entry's view's reloptions, as pg_class.reloptions spells them: security_barrier alone. */
+const barrierOptions: ReadonlyArray<string> = ["security_barrier=true"]
+
+/** A view's reloptions are exactly `options`: a query entry's view's barrierOptions, a whole view's none. */
+const viewOptionProblems = (
+	w: World,
+	v: World["relations"][number],
+	options: ReadonlyArray<string>
+): ReadonlyArray<ErasureProblem> =>
+	unless(Arr.makeEquivalence(Str.Equivalence)(v.options, options), {
+		kind: "viewOptions",
+		world: w.name,
+		view: v.name,
+		options: v.options
+	})
 
 const worldViewProblems = (
 	j: Judging,
@@ -1289,11 +1504,7 @@ const worldViewProblems = (
 			relkind: v.kind
 		}),
 		...unless(v.owner === j.owner, { kind: "misowned", object, owner: v.owner }),
-		...unless(Arr.contains(v.options, "security_barrier=true"), {
-			kind: "barrierMissing",
-			world: w.name,
-			view: v.name
-		}),
+		...viewOptionProblems(w, v, barrierOptions),
 		...Arr.flatMap(v.grants, (g) =>
 			unless(g.grantee === j.owner || (g.grantee === w.name && g.privilege === "SELECT"), {
 				kind: "strayWorldGrant",
@@ -1389,11 +1600,7 @@ const wholeProblems = (j: Judging, w: World): ReadonlyArray<ErasureProblem> => {
 					relkind: v.kind
 				}),
 				...unless(v.owner === j.owner, { kind: "misowned", object: view, owner: v.owner }),
-				...unless(!Arr.contains(v.options, "security_barrier=true"), {
-					kind: "barrierUnneeded",
-					world: w.name,
-					view: v.name
-				}),
+				...viewOptionProblems(w, v, []),
 				...granted(view, v.grants, "SELECT", readersOf(v.name))
 			]
 		})
@@ -1437,34 +1644,42 @@ const defaultAclProblems = (j: Judging): ReadonlyArray<ErasureProblem> => [
  * (installed.ts installedScope, by the manifest's object kinds) or from the naming door (declared.ts), never from a list
  * of names here:
  *
- * - only authored tables, the migrations ledger and the live source's secret exist, plus the tables of declared
- *   stored derived relations; no materialized view, plain view, foreign table, sequence (grizzle mints no ids,
+ * - only the tables the installation creates exist, each as what it is (InstalledTable): authored relations', stored
+ *   derived relations', the migrations ledger and grizzle's other bookkeeping tables, heads, sealed units' foundings,
+ *   the rule judge's log and the live source's secret; no materialized view, plain view, foreign table, sequence (grizzle mints no ids,
  *   10a0cd919), or other type beyond domains and row types, and no pg_enum row: a roster is a smallint domain;
  * - the only functions are the refusal function, the borrow function and the snapshot guard, owned by the owner,
  *   SECURITY DEFINER, VOLATILE, with `search_path = pg_catalog, pg_temp`; the
  *   worlds' functions (each writable query entry's filter function and key and unique probes), owned by the owner,
  *   SECURITY DEFINER, STABLE, with the same search_path; and the constants, each named by its content's digest, a SQL function of no
  *   argument, IMMUTABLE, owned by the owner, neither SECURITY DEFINER nor carrying a SET clause: a roster's names
- *   constant, the live-codes constant derived from it, and a closed relation's constants. EXECUTE goes to no one on
+ *   constant, the live-codes constant derived from it, and a closed relation's constants, each one the installation
+ *   creates (installed.ts constantsOf), a function of a constant's name it does not create foreign. EXECUTE goes to no one on
  *   a law function, to world roles alone on the refusal function and the borrow function, to exactly the logins on the snapshot guard,
  *   which every Db transaction calls as its login, to the one role whose entry it serves on a world's function, and on
  *   a constant to exactly the world
  *   roles that call it as invokers: through a domain whose CHECK reads it that a column or a closed relation it uses is
  *   typed by (domainUsers), a view that decodes through it, or another constant derived from it;
  * - a roster's domain and a set's domain each have one CHECK, which calls exactly their constant;
- * - the only triggers are the immutability guards, the rules' and PostgreSQL's internal foreign-key triggers, enabled;
+ * - the only triggers are PostgreSQL's internal foreign-key triggers and those the installation creates, each on its
+ *   table (ExpectedTrigger), enabled and of its kind's shape (triggerPosture): the immutability guards, on an
+ *   immutable authored relation's table alone, which carries both; the constraint triggers, row triggers AFTER their
+ *   events, deferred; the transition triggers, statement triggers AFTER one event, referencing exactly its transition
+ *   tables; each of the tgtype, function, UPDATE OF columns and WHEN its CREATE states;
  * - a table the installation does not expect is drift in itself, reported once as such, never judged as a grizzle
  *   table;
- * - the grant shape: PUBLIC holds nothing on any schema object; a login holds exactly USAGE on the schema, SELECT on the
+ * - the grant shape: PUBLIC holds nothing on any schema object, and no grantee but the owner holds a privilege WITH
+ *   GRANT OPTION; a login holds exactly USAGE on the schema, SELECT on the
  *   migrations ledger and EXECUTE on the snapshot guard, which Db.open's admission and every Db transaction take as the
  *   login; the live
  *   source's decoder login holds exactly USAGE on the schema and SELECT on the live secret, which its listeners and its
  *   leader read; and every other grant is the owner's or a world's role's; no role but the owner holds UPDATE, of the
  *   table or of a column, on an immutable relation (immutable by default is pinned) but a family's successor column
- *   its member's writers set (ErasureExpectation `successors`), or TRUNCATE on any relation
+ *   its member's writers set (InstalledTable `successors`), or TRUNCATE on any relation
  *   (TRUNCATE fires no row trigger and would bypass the laws); a table grants only SELECT, INSERT, DELETE and UPDATE,
- *   a column SELECT, INSERT and UPDATE, and a stored derived relation's table nothing to any world's role, since only
- *   the judge's upkeep writes it and the world's views read it as their owner (worldPrivileges); the schema grants
+ *   a column SELECT, INSERT and UPDATE, a place's head SELECT and DELETE and its columns nothing, and every other table,
+ *   a stored derived relation's, the ledger, a bookkeeping table, a head, a founding, the judge's log and the secret,
+ *   nothing to any world's role (worldPrivileges); the schema grants
  *   USAGE, and a domain nothing to anyone but its owner: PostgreSQL checks a type's USAGE only where a statement creates
  *   an object of it, and a role creates none of a domain, its carriers holding their values' session types
  *   (ir/physical.ts sessionTypeRef);
@@ -1473,14 +1688,15 @@ const defaultAclProblems = (j: Judging): ReadonlyArray<ErasureProblem> => [
  *   and WITH CHECK are one predicate, `true` for a role whose entry holds every row; a table every world writes whole
  *   has neither, its grants alone deciding its writes;
  * - every world `<schema>__<role>` is the schema of a role holding a query entry, owned by the owner, that holds only
- *   its query entries' views, each owned by the owner and security_barrier, and grants USAGE on itself and SELECT on
+ *   its query entries' views, each owned by the owner and of the one option security_barrier, and grants USAGE on itself and SELECT on
  *   its views to its own role alone; a schema of a role holding none stands nowhere;
  * - every level's schema of whole views, `__<level>`, is owned by the owner and holds only the whole views of its
- *   relations some world role holds whole, each plain (it hides nothing) and owned by the owner, granting SELECT on
+ *   relations some world role holds whole, each plain (it hides nothing: no option) and owned by the owner, granting SELECT on
  *   each to exactly the roles holding its relation whole and USAGE on itself to exactly the roles holding one of its
  *   views, so a role reads exactly the relations it holds;
- * - every declared login and world role is installed, and none holds an elevated attribute (SUPERUSER, CREATEDB,
- *   CREATEROLE, REPLICATION, BYPASSRLS); every login logs in, inherits nothing by default, stores no setting for this
+ * - every declared login and world role, the function owner and the decoder login is installed, and none holds an
+ *   elevated attribute (SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS) but the decoder its replication right
+ *   (DeclaredRole, roleProblems); every login logs in, inherits nothing by default, stores no setting for this
  *   database alone, is a member of exactly its own worlds' roles, each WITH INHERIT FALSE, SET TRUE and no ADMIN, and
  *   has no member; every world role cannot log in, stores no setting (SET ROLE applies none), is a member of no role,
  *   and has exactly its logins as members, with those options, the owner's membership aside, which PostgreSQL grants
@@ -1500,11 +1716,11 @@ export const verifyErasure = (
 		catalog,
 		expect,
 		owner: catalog.owner,
-		worldRoles: new Set(Arr.flatMap([...expect.logins.values()], (login) => [...login.roles]))
+		worldRoles: new Set(Arr.flatMap([...expect.logins.values()], (login) => [...login.roles])),
+		roles: declaredRoles(expect)
 	}
 	const schema: CatalogObject = { kind: "schema", name: catalog.schema }
 	const held = heldGrants(catalog)
-	const declaredRoles = new Set([...expect.logins.keys(), ...j.worldRoles])
 	const schemaHeld = on(schema, catalog.schemaGrants)
 	const decoderUses = (g: HeldGrant): boolean =>
 		expect.liveSource.kind === "source" &&
@@ -1541,13 +1757,22 @@ export const verifyErasure = (
 		]),
 		...Arr.flatMap(catalog.functions, (f) => functionProblems(j, f)),
 		...Arr.flatMap(catalog.triggers, (t) => triggerProblems(j, t)),
+		...guardMissing(j),
 		...rosterDomainProblems(j),
 		...Arr.flatMap(catalog.policies, (p) => policyProblems(j, p)),
 		...Arr.flatMap(catalog.otherTypes, (type): ReadonlyArray<ErasureProblem> =>
 			unless(j.expect.rowTypes.has(type), { kind: "foreignType", type })
 		),
 		...Arr.flatMap(catalog.roles, (r) => roleProblems(j, held, r)),
-		...Arr.flatMap([...declaredRoles], (role) =>
+		...Arr.flatMap(held, (g) =>
+			unless(g.grantee === j.owner || !g.grantable, {
+				kind: "grantOption",
+				object: g.object,
+				grantee: g.grantee,
+				privilege: g.privilege
+			})
+		),
+		...Arr.flatMap([...j.roles.keys()], (role) =>
 			unless(
 				Arr.some(catalog.roles, (r) => r.name === role),
 				{ kind: "roleMissing", role }

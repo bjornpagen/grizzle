@@ -16,6 +16,7 @@ import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
 import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -208,7 +209,9 @@ export const freshCatalog = (planned: VersionPlanner): FreshCatalog =>
 
 /**
  * The catalog image of `plan`'s fresh-install script, run under the name it was planned under, which its caller holds
- * (freshCatalog).
+ * (freshCatalog), and its decoder login given the replication right as `grizzle migrate` gives it once the script
+ * committed (adapter/migrate/live.ts grantReplicationRight), the REPLICATION attribute, which no script states: the
+ * catalog a fresh install reaches.
  */
 export const freshImage = (
 	plan: RealInstallPlan
@@ -216,6 +219,13 @@ export const freshImage = (
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		yield* transaction(substrate.admin, filledSql(plan.drafted, substrate.database))
+		for (const o of plan.installation.manifest.objects) {
+			for (const s of o.kind === "decoder" ? o.ddl : []) {
+				if (s.kind === "createRole") {
+					yield* substrate.superuser(`ALTER ROLE ${quoteIdent(s.name)} REPLICATION`)
+				}
+			}
+		}
 		return yield* catalogImage(plan.installation)
 	})
 

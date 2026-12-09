@@ -507,7 +507,7 @@ const catalogLists: Lists<Catalog> = {
 		grants: grantList,
 		calls: names
 	}),
-	triggers: set([(t) => t.table, (t) => t.name, (t) => t.definition], {}),
+	triggers: set([(t) => t.table, (t) => t.name, (t) => t.definition], { columns: names }),
 	statistics: set([(s) => s.name], { columns: names, kinds: names }),
 	policies: set([(p) => p.table, (p) => p.name], { roles: names }),
 	roles: set([(r) => r.name], {
