@@ -20,8 +20,8 @@
  * child, since an upkeep borrows the units it rewrites and no other.
  *
  * A call is a served write, whose statements borrow its child's unit as they run, or a direct transaction of its role,
- * its one INSERT, which borrows nothing (docs/errors-and-concurrency.md "Direct SQL"): its judge's borrow, taken before
- * its upkeeps read, alone orders its upkeeps against a served call of its child, which it then waits on.
+ * its one INSERT, which borrows nothing (docs/errors-and-concurrency.md "READ COMMITTED writes"): its judge's borrow,
+ * taken before its upkeeps read, alone orders its upkeeps against a served call of its child, which it then waits on.
  *
  * Features: an answer and its key committed by two calls at once, two answers of one sitting committed by two calls at
  * once, a call judged at its statement, one judged at its COMMIT, served calls of one child ended together, children

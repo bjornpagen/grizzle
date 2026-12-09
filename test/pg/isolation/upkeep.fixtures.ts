@@ -202,9 +202,9 @@ interface Fact {
  * One call of a race: the member it calls, `answer` or `key`, at its child and item; who writes it (`served`, the
  * member's served write, its statements borrowing the child's unit as they run; or `direct`, a direct transaction of
  * the member's role, its one INSERT of the row, a row the child holds already inserting nothing, as the served write's,
- * which borrows nothing, so its judge's borrow alone orders its upkeeps
- * against another writer of the child: docs/errors-and-concurrency.md "Direct SQL"); when its judge runs (`atCommit`,
- * at COMMIT; or `atStatement`, a transaction of the role, admitted on a table every writer of which runs READ COMMITTED,
+ * which borrows nothing, so its judge's borrow alone orders its upkeeps against another writer of the child:
+ * docs/errors-and-concurrency.md "READ COMMITTED writes"); when its judge runs (`atCommit`, at COMMIT; or
+ * `atStatement`, a transaction of the role, admitted on a table every writer of which runs READ COMMITTED,
  * that sends SET CONSTRAINTS ALL IMMEDIATE first, so its judge runs at the end of its statement, inside its
  * transaction); and how its session ends once its statements are through.
  */
@@ -280,8 +280,8 @@ const ordersOf = (n: number): Gen<Pick<UpkeepRace, "starts" | "ends" | "ending">
  * The races drawn: two or three calls, each a direct one only where no other call of the race writes its row. A
  * direct transaction and a served call inserting one row deadlock, and PostgreSQL refuses one of them (40P01): the
  * served call borrows the child first and then waits on the direct one's row at its key, whose COMMIT's judge borrows
- * the child after it (docs/errors-and-concurrency.md "Direct SQL": no borrow orders a direct writer), which no race of
- * this box asserts.
+ * the child after it (docs/errors-and-concurrency.md "READ COMMITTED writes": no borrow orders a direct writer), which
+ * no race of this box asserts.
  */
 const upkeepRaces: Gen<UpkeepRace> = (s) => {
 	const drawn = nonEmptyList(s.draw(array(callGen, { min: 2, max: 3 })), "a race's calls")
