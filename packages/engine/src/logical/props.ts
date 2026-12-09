@@ -9,7 +9,7 @@ import {
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
@@ -461,7 +461,11 @@ export const storedKeyPremise = (relation: string, fields: KeySet, primary: bool
 
 /** The premise of a derived relation's inherited key: the unique index of the table `table` holds its rows in, which
  * the naming door names. */
-export const derivedKeyPremise = (relation: string, table: string, fields: KeySet): Premise => ({
+export const derivedKeyPremise = (
+	relation: string,
+	table: Identity<"view">,
+	fields: KeySet
+): Premise => ({
 	kind: "constraint",
 	constraint: identifierOf(identity.derivedKey(relation, table, fields)),
 	constraintKind: "uniqueIndex"

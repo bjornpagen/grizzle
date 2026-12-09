@@ -7,8 +7,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { unsupported } from "#compiler/core/errors.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
-import type { ColumnIdent, ConstraintName, LawId } from "#compiler/core/ids.ts"
+import { type Identity, identifierOf } from "#compiler/core/identity.ts"
+import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
@@ -31,7 +31,10 @@ import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 /** The installed constraint or unique index name of a unique object, and the law its violation reports, with its
  * description. */
 interface Named {
-	readonly name: ConstraintName
+	/** The object's identity, its installed name's (identifierOf), which a probe over it is named by. */
+	readonly named: Identity<
+		"primaryKey" | "key" | "derivedKey" | "check" | "generatedCheck" | "foreignKey"
+	>
 	readonly law: LawId
 	readonly described: RecordedLaw
 }
@@ -265,7 +268,7 @@ const projected = (
 	const [first, ...rest] = c.within
 	if (first === undefined) {
 		defect(
-			`a UNIQUE over law columns of ${relation.name} (${named.name}), under their guards, which the law model planned`
+			`a UNIQUE over law columns of ${relation.name} (${identifierOf(named.named)}), under their guards, which the law model planned`
 		)
 	}
 	return { ...named, kind: "guarded", equal: c.equal, within: [first, ...rest], reach: c.reach }
@@ -319,7 +322,7 @@ const rangeObject = (
 		throw new Refusal(
 			unsupported(
 				loc,
-				`a range-alone key over a selected side of ${relation.name} (${named.name}), whose selection a write's probe and pair check do not read`
+				`a range-alone key over a selected side of ${relation.name} (${identifierOf(named.named)}), whose selection a write's probe and pair check do not read`
 			)
 		)
 	}
@@ -360,7 +363,7 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 		return noUnique
 	}
 	const o = n.object
-	const named = { name: identifierOf(n.named), law: o.lawIds[0], described: n.described }
+	const named = { named: n.named, law: o.lawIds[0], described: n.described }
 	switch (o.kind) {
 		case "PrimaryKey":
 			return noUnique
@@ -403,7 +406,7 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 					return overEveryFact(object)
 						? placedUnique({ relation: o.relation, role: "key", object })
 						: defect(
-								`a declared range key of ${o.relation.name} (${named.name}) over every fact, which its fields are`
+								`a declared range key of ${o.relation.name} (${identifierOf(named.named)}) over every fact, which its fields are`
 							)
 				case "other":
 					return placedUnique({ relation: o.relation, role: "other", object })
@@ -484,7 +487,7 @@ const beyondPrimary = (uniques: UniqueObjects): ReadonlyArray<UniqueObject> =>
  * range, with the law its violation reports. */
 const primaryObject = (pk: NamedPrimaryKey): PrimaryKeyObject => {
 	const o = pk.object
-	const named = { name: identifierOf(pk.named), law: o.lawIds[0], described: pk.described }
+	const named = { named: pk.named, law: o.lawIds[0], described: pk.described }
 	if (o.kind === "PrimaryKey") {
 		return { ...named, kind: "key", equal: o.columns }
 	}

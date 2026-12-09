@@ -271,7 +271,7 @@ const viewObjects = (
 	/** The name the primary key is minted by at the naming door, whose index PostgreSQL names after it: a proven key's,
 	 * the one name every evidence catalog gives that key's index (laws/model/catalog.ts derivedEvidence, its `index`), or the
 	 * superkey's. */
-	const primaryName = b.name(identity.derivedKey(name, a.ident, primary.named))
+	const primaryName = b.name(identity.derivedKey(name, a.table, primary.named))
 	const primaryIndex = primary.kind === "proven" ? primary.key.index : primaryName
 	const primaryPlan: KeyPlan = {
 		constraint: primaryIndex,
@@ -281,7 +281,7 @@ const viewObjects = (
 	/** Every other key, planned: each proven secondary key, named at the naming door as every evidence catalog names
 	 * the view's key (laws/model/catalog.ts derivedEvidence), then each declared UNIQUE. */
 	const provenPlans = secondary.map((k): IndexPlan => {
-		const named = identity.derivedKey(name, a.ident, k.fields)
+		const named = identity.derivedKey(name, a.table, k.fields)
 		const constraint = b.name(named)
 		return {
 			named,

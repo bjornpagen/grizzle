@@ -205,7 +205,7 @@ const artifactObjects = (model: LawModel): ArtifactObjects => {
 			const regex = structuralRegex(c.type)
 			return regex === undefined
 				? []
-				: [{ regex, table: a.ident, column: identifierOf(identity.column(c.name)) }]
+				: [{ regex, table: identifierOf(a.table), column: identifierOf(identity.column(c.name)) }]
 		})
 	)
 	const returned = (t: FunctionTypeDesc, loc: SourceLoc): ReadonlyArray<ScalarType> => {

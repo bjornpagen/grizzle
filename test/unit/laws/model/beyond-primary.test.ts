@@ -39,6 +39,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -83,8 +84,8 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 				for (const [name, laws] of model.relations) {
 					const expected = restated(laws.uniques)
 					assert.deepEqual(
-						Arr.map(laws.beyond, (u) => u.name),
-						Arr.map(expected, (u) => u.name),
+						Arr.map(laws.beyond, (u) => identifierOf(u.named)),
+						Arr.map(expected, (u) => identifierOf(u.named)),
 						`${name}'s objects beyond its primary key`
 					)
 					const { others } = laws.uniques
@@ -182,10 +183,10 @@ export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFa
 				for (const u of others) {
 					assert.ok(
 						Arr.every(guardReads(u), (reads) => Arr.join(reads, ",") === "kind"),
-						`${u.name}'s guards each read kind, R's one selection`
+						`${identifierOf(u.named)}'s guards each read kind, R's one selection`
 					)
 					if (u.kind === "range") {
-						assert.equal<string>(u.range.name, "during", `${u.name}'s range`)
+						assert.equal<string>(u.range.name, "during", `${identifierOf(u.named)}'s range`)
 					}
 				}
 				for (const u of others) {
@@ -194,7 +195,7 @@ export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFa
 					if (probed) {
 						assert.ok(
 							!heldBy(u, rest),
-							`${u.name}, beyond R's primary key, holds two facts apart no other probed object does`
+							`${identifierOf(u.named)}, beyond R's primary key, holds two facts apart no other probed object does`
 						)
 						if (u.kind === "range") {
 							k.note("a range key beyond the primary key")
@@ -203,7 +204,7 @@ export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFa
 					}
 					assert.ok(
 						heldBy(u, rest),
-						`every two facts ${u.name} holds apart, an object no write probes, a probed object holds apart`
+						`every two facts ${identifierOf(u.named)} holds apart, an object no write probes, a probed object holds apart`
 					)
 					const implier = Arr.findFirst(rest, (w) => heldBy(u, [w]))
 					if (u.kind === "range" && Option.isSome(implier)) {

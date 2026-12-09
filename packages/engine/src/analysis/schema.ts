@@ -1379,7 +1379,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				return {
 					name: named?.name ?? canonicalName(digest),
 					loc: named?.loc ?? at.loc,
-					ident: identifierOf(identity.view(digest)),
+					table: identity.view(digest),
 					level: named?.desc.level ?? at.level,
 					reads: named?.reads ?? reads,
 					query: named?.desc.query ?? query

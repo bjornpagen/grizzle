@@ -26,6 +26,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import { relationUniques, unseenAt } from "#compiler/write/insert/unique.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -72,22 +73,22 @@ export const anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUn
 				for (const o of u.beside) {
 					assert.ok(
 						Arr.every(guardReads(o), (reads) => Arr.join(reads, ",") === "kind"),
-						`${o.name}'s guards each read kind, R's one selection`
+						`${identifierOf(o.named)}'s guards each read kind, R's one selection`
 					)
 				}
 				for (const o of [u.arbiter, ...u.beside]) {
 					assert.ok(
 						heldBy(o, gated),
-						`every two facts ${o.name} holds apart, the arbiter or an object the insert probes holds apart`
+						`every two facts ${identifierOf(o.named)} holds apart, the arbiter or an object the insert probes holds apart`
 					)
 					assert.ok(
 						heldBy(o, probed),
-						`every two facts ${o.name} holds apart, a query entry's probe holds apart`
+						`every two facts ${identifierOf(o.named)} holds apart, a query entry's probe holds apart`
 					)
 					assert.equal(
-						Arr.contains(unseen, o.name),
+						Arr.contains(unseen, identifierOf(o.named)),
 						heldBy(o, gated),
-						`a violation at ${o.name} is an unseen occupant exactly where the gate holds its every conflict`
+						`a violation at ${identifierOf(o.named)} is an unseen occupant exactly where the gate holds its every conflict`
 					)
 					const implier = Arr.findFirst(gated, (g) => g !== o && heldBy(o, [g]))
 					if (Option.isSome(implier) && !Arr.some(gated, (g) => g === o)) {
@@ -145,8 +146,9 @@ export const anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUn
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/unique.ts",
-				original: "\t\tgated.some((g) => g.name === o.name || objectSubsumes(g, o))\n",
-				replacement: "\t\tgated.some((g) => g.name === o.name)\n",
+				original:
+					"\t\tgated.some((g) => identifierOf(g.named) === identifierOf(o.named) || objectSubsumes(g, o))\n",
+				replacement: "\t\tgated.some((g) => identifierOf(g.named) === identifierOf(o.named))\n",
 				why: "write/insert/unique.ts unseenAt names no object a gated one implies: a concurrent commit's 23505 at a key the gate holds every conflict of reads as that key's law."
 			},
 			{

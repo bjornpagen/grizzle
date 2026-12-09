@@ -909,7 +909,8 @@ const writePlan = (
 	/** A probe by its identity of its parameters (write/insert/unique.ts probeIdentity, probeParams), each at its base
 	 * type, true where a fact of T outside the entry meets them at its object (renderProbes). */
 	const probe = (probed: OutsideProbe): WorldFunction => {
-		const what = probed.kind === "key" ? "the keys" : `the unique object ${probed.object.name}`
+		const what =
+			probed.kind === "key" ? "the keys" : `the unique object ${identifierOf(probed.object.named)}`
 		const allocated = fieldColumns(probeParams(probed), (f, i) => ({
 			column: column(f),
 			type: baseTypeRef(b.names, f.type),

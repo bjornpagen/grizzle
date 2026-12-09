@@ -1142,7 +1142,7 @@ const namesOver = (installation: Installation, schema: string): Names => {
 				identifierOf(
 					identity.derivedKey(
 						view.name,
-						installation.checked.canonicalOf(view.name).subject.ident,
+						installation.checked.canonicalOf(view.name).subject.table,
 						fields
 					)
 				),

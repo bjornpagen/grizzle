@@ -71,7 +71,7 @@ import { countedOf, type DeltaBound, type UpkeepBound } from "#compiler/analysis
 import type { CompileError, LiveReason } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { type RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
+import { StoredRelationName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { InferredQuery, InferredRule, QueryDesc } from "#compiler/ir/desc.ts"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
@@ -262,7 +262,7 @@ const keptHolding = (
 	return Object.freeze({
 		kind: "stored",
 		analysis: analyzed.value,
-		relation: storedRelationOf(analyzed.value, subject.ident, subject.level, unit, (relation) => {
+		relation: storedRelationOf(analyzed.value, subject.level, unit, (relation) => {
 			const known = input.known.get(relation)
 			return known === undefined ? noDigests : known.digests
 		}),
@@ -485,12 +485,11 @@ export const storedSecondaryKeys = (
  * A stored derived relation as the theory reads it (ir/law.ts StoredDerivedRelation): its analysis `a`'s heading as its
  * fields, each named as its table's column (physical/ddl/names.ts viewColumn) and written by its upkeep alone; its
  * primary key led by its unit (`storedPrimaryKey`), and every other proven key, each named by its index; its table
- * `ident`, its level and its admitted unit; and the digests its definition's head carries by lineage from the relations
+ * its table's identifier, its level and its admitted unit; and the digests its definition's head carries by lineage from the relations
  * it reads, each relation's by `relationDigests` (ir/law.ts StoredRelationOf `digests`), a text of its heading with its digest field.
  */
 const storedRelationOf = (
 	a: DerivedRelationAnalysis,
-	ident: RelationIdent,
 	level: number,
 	unit: StoredHolding,
 	relationDigests: (relation: string) => ReadonlyMap<FieldName, FieldName>
@@ -524,19 +523,19 @@ const storedRelationOf = (
 	return Object.freeze({
 		kind: "stored",
 		name: StoredRelationName(a.name),
-		ident,
+		ident: identifierOf(a.table),
 		fields,
 		heading: fields,
 		digests,
 		primary: {
 			kind: "scalar" as const,
 			fields: mapNonEmpty(primaryKey, field),
-			named: identity.derivedKey(a.name, a.ident, primary.named)
+			named: identity.derivedKey(a.name, a.table, primary.named)
 		},
 		candidates: secondary.map((k) => ({
 			kind: "scalar" as const,
 			fields: mapNonEmpty(k.fields, field),
-			named: identity.derivedKey(a.name, a.ident, k.fields)
+			named: identity.derivedKey(a.name, a.table, k.fields)
 		})),
 		level,
 		loc: a.loc,

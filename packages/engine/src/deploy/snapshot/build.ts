@@ -330,7 +330,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 							c.subject.name,
 							{
 								kind: "derived",
-								ident: c.subject.ident,
+								ident: identifierOf(c.subject.table),
 								meaning: defined(
 									meanings.get(c.subject.name),
 									"every stored derived relation's meaning"

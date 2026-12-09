@@ -343,8 +343,7 @@ const viewColumn = (field: string): Identity<"column"> => {
  * filter function and each of its probes, by their argument types: a filter function's T's fields the membership reads,
  * a probe's its parameters (write/insert/unique.ts probeParams), each at its base type. A probe is named by its identity
  * (`probe`, write/insert/unique.ts probeIdentity), the one the installation creates it by; a key probe is also named by
- * its key's fields (`keyProbe`) and a unique probe by its object's installed name (`uniqueProbe`), which is that
- * identity. */
+ * its key's fields (`keyProbe`), which is that identity. */
 export interface WorldNames {
 	readonly role: string
 	readonly view: (relation: string) => { readonly schema: string; readonly name: RelationIdent }
@@ -353,11 +352,6 @@ export interface WorldNames {
 	readonly keyProbe: (
 		entry: string,
 		key: ReadonlyArray<string>,
-		args: ReadonlyArray<TypeRef>
-	) => FunctionName
-	readonly uniqueProbe: (
-		entry: string,
-		object: ConstraintName,
 		args: ReadonlyArray<TypeRef>
 	) => FunctionName
 }
@@ -404,11 +398,6 @@ export const worldNames = (named: NamedRole, names: InstallNames): WorldNames =>
 		keyProbe: (entry, key, args) => ({
 			schema,
 			name: identifierOf(identity.keyProbe(theory, entry, key)),
-			args
-		}),
-		uniqueProbe: (entry, object, args) => ({
-			schema,
-			name: identifierOf(identity.uniqueProbe(theory, entry, object)),
 			args
 		})
 	}

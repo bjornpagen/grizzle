@@ -70,7 +70,7 @@ export const alphaEquivalentSubQueriesNamedOrNotInstallOneTableTheLiveReaderRead
 					return assert.fail("one stored canonical relation")
 				}
 				assert.equal(
-					only.holding.analysis.ident,
+					identifierOf(only.holding.analysis.table),
 					identifierOf(identity.view(only.digest)),
 					"its table is named by its form"
 				)
@@ -120,8 +120,8 @@ export const alphaEquivalentSubQueriesNamedOrNotInstallOneTableTheLiveReaderRead
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\t\tident: identifierOf(identity.view(digest)),\n",
-				replacement: "\t\t\t\tident: identifierOf(identity.view(named?.name ?? digest)),\n",
+				original: "\t\t\t\t\ttable: identity.view(digest),\n",
+				replacement: "\t\t\t\t\ttable: identity.view(named?.name ?? digest),\n",
 				why: "A table named by its relation's name, not its form: a renamed relation is a new table and its definition's change keeps the old one."
 			},
 			{

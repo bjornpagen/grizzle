@@ -2005,7 +2005,7 @@ export const identity = Object.freeze({
 	 */
 	derivedKey: (
 		view: string,
-		table: string,
+		table: Identity<"view">,
 		fields: ReadonlyArray<string>
 	): Identity<"derivedKey"> =>
 		mint(
@@ -2141,13 +2141,17 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/** A writable query entry's unique probe over one unique object of the relation it writes that no key subsumes, by
-	 * the object's installed name. */
-	uniqueProbe: (role: Identity<"role">, entry: string, object: string): Identity<"uniqueProbe"> =>
+	 * the object's identity. */
+	uniqueProbe: (
+		role: Identity<"role">,
+		entry: string,
+		object: Identity<IdentityKind>
+	): Identity<"uniqueProbe"> =>
 		mint(
 			"uniqueProbe",
 			[role, entry, object],
 			[...role.segments, ...nameSegments(entry), "unique"],
-			`unique probe of ${object} of ${entry} of ${role.display}`,
+			`unique probe of ${object.display} of ${entry} of ${role.display}`,
 			hashed
 		),
 	/** A role's row security policy on a table it writes, its role's name: a role writes a table through at most one

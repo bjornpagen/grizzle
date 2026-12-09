@@ -4,7 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { type Identity, identity } from "#compiler/core/identity.ts"
+import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import { fieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
@@ -102,7 +102,7 @@ export const probeIdentity = (
 ): Identity<"keyProbe" | "uniqueProbe"> =>
 	probe.kind === "key"
 		? identity.keyProbe(role, entry, fieldNames(keyWitness(probe.object)))
-		: identity.uniqueProbe(role, entry, probe.object.name)
+		: identity.uniqueProbe(role, entry, probe.object.named)
 
 /** An object a statement probes, and who refuses two requested facts of one enumerated input that it cannot both hold:
  * the host, before any SQL (normalize.ts hostPaired), which compares the values of every declared key whose fields it
@@ -253,9 +253,9 @@ export const unseenAt = (
 		...uniques.checks.map((c) => c.object)
 	]
 	const covered = uniques.beside.filter((o) =>
-		gated.some((g) => g.name === o.name || objectSubsumes(g, o))
+		gated.some((g) => identifierOf(g.named) === identifierOf(o.named) || objectSubsumes(g, o))
 	)
-	return Object.freeze([...new Set([...gated, ...covered].map((o) => o.name))])
+	return Object.freeze([...new Set([...gated, ...covered].map((o) => identifierOf(o.named)))])
 }
 
 /** A unique object as a role holding its relation's fields alone reaches it: a guarded one at its compared fields and

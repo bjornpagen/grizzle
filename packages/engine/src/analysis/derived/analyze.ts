@@ -23,10 +23,11 @@ import { declaredFieldName, statedFieldName } from "#compiler/core/field-name.ts
 import {
 	type DeclaredName,
 	DeclaredNamespace,
+	type Identity,
 	identifierOf,
 	identity
 } from "#compiler/core/identity.ts"
-import type { ConstraintName, RelationIdent } from "#compiler/core/ids.ts"
+import type { ConstraintName } from "#compiler/core/ids.ts"
 import { labeledChildLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { candidateKeyFields, type FieldDesc, type QueryDesc } from "#compiler/ir/desc.ts"
 import {
@@ -60,8 +61,8 @@ import { attachesHeading } from "#compiler/schema/walk.ts"
 
 export interface DerivedRelationAnalysis {
 	readonly name: string
-	/** Its stored table's identifier, its canonical form's (DerivedSubject). */
-	readonly ident: RelationIdent
+	/** Its stored table's identity, its canonical form's (DerivedSubject, core/identity.ts identity.view). */
+	readonly table: Identity<"view">
 	/** The derived level: 1 over base relations, n + 1 over a level-n derived relation. */
 	readonly level: number
 	/** The stored, closed and derived relations the definition reads, sorted. */
@@ -107,7 +108,7 @@ interface DerivedKey extends DerivedKeyLayout {
  */
 const viewKeysOf = (
 	relation: string,
-	table: string,
+	table: Identity<"view">,
 	keys: ReadonlyArray<DerivedKey>
 ): ReadonlyArray<ViewKey> =>
 	keys.map((k) => ({
@@ -131,7 +132,7 @@ export type OwnedDerived = Extract<OwnedRelation, { readonly kind: "derived" }>
 export interface DerivedSubject {
 	readonly name: string
 	readonly loc: SourceLoc
-	readonly ident: RelationIdent
+	readonly table: Identity<"view">
 	readonly level: number
 	readonly reads: ReadonlyArray<string>
 	readonly query: QueryDesc
@@ -568,7 +569,7 @@ export const analyzeDerivedRelation = (
 				index: identifierOf(
 					identity.derivedKey(
 						name,
-						subject.ident,
+						subject.table,
 						mapNonEmpty(key.columns, (c) => c.name)
 					)
 				),
@@ -581,7 +582,7 @@ export const analyzeDerivedRelation = (
 	})
 	return Result.ok({
 		name,
-		ident: subject.ident,
+		table: subject.table,
 		level: subject.level,
 		reads: subject.reads,
 		loc,
@@ -592,7 +593,7 @@ export const analyzeDerivedRelation = (
 		card: props.card,
 		read: {
 			heading,
-			keys: viewKeysOf(name, subject.ident, keys),
+			keys: viewKeysOf(name, subject.table, keys),
 			determined: definition.read.determined,
 			unit: definition.read.unit
 		}

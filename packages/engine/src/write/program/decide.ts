@@ -1101,8 +1101,8 @@ const witnessUniques = (relation: WrittenRelation): ReadonlyArray<WitnessUnique>
 	const out: Array<WitnessUnique> = []
 	for (const u of [...relation.uniques.keys, ...relation.uniques.others]) {
 		const fields = witnessFields(u)
-		if (isNonEmpty(fields) && !out.some((o) => o.name === u.name)) {
-			out.push({ name: u.name, fields: mapNonEmpty(fields, (f) => f.name) })
+		if (isNonEmpty(fields) && !out.some((o) => o.name === identifierOf(u.named))) {
+			out.push({ name: identifierOf(u.named), fields: mapNonEmpty(fields, (f) => f.name) })
 		}
 	}
 	return out
