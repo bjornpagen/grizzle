@@ -154,7 +154,7 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					"test/unit/physical/upkeep-size.test.ts#aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem:-:3.1.1.0"
 				),
 				reason:
-					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here D's INSERT held 7,335 nodes where over one named derivation it holds 143, and Small's judge 7,292 where 78; and its fill, its record and its re-check's refill spelled them in place, forward_branch_rule's fill 354 KB and its record 2.08 MB: here D's fill and record held 646 nodes and its refill 665, where 32 and 51; and a role's world view over them spelled them in place too, W's view 331 nodes reading N where 17",
+					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here, each import read in place, D's upkeep holds 3,828 nodes where over one named derivation it holds 76 a statement, and Small's judge 251 and 3,668 where 35 and 37; and its fill, its record and its re-check's refill spelled them in place, forward_branch_rule's fill 354 KB and its record 2.08 MB: here D's fill and record held 646 nodes and its refill 665, where 32 and 51; and a role's world view over them spelled them in place too, W's view 331 nodes reading N where 17",
 				since: "2026-11-26"
 			},
 			{
@@ -172,7 +172,7 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 				original:
 					"\t\treturn c !== undefined && this.#tables(c.subject.name) ? c.subject.name : undefined",
 				replacement: "\t\treturn undefined",
-				why: "No import is a stored relation to any reading, as before: an upkeep and the judge spell every stored derivation beneath them in place, so D's upkeep over four imported levels of fan two holds 676, 586 and 7,335 nodes where over one named derivation it holds 161, 107 and 143, and Small's judge 486 and 7,292 where 71 and 78; the property fails."
+				why: "No import is a stored relation to any reading, as before: an upkeep and the judge spell every stored derivation beneath them in place, so D's upkeep over four imported levels of fan two holds one statement of 3,828 nodes where over one named derivation it holds two of 76, and Small's judge 251 and 3,668 where 35 and 37; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",

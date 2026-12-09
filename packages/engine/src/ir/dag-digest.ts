@@ -367,9 +367,14 @@ export const derivationForm = (node: TableNode): object => {
 /**
  * A node of a normal form as a canonical relation's identity reads it (analysis/derived/canonical.ts): its own fields
  * (digestedFields) with no key a relation claims, a Base's primary key and further keys and every node's logical keys,
- * and its metadata its own (ownMeta), so the form is its rows' definition alone. A key is a fact proven of the rows,
- * never part of what they are: a key added to a relation a stored canonical relation reads leaves its form, and so its
- * table, as they were, its key indexes migrated and no row filled again.
+ * and its metadata its own (ownMeta). A key is a fact proven of the rows, never part of what they are: a key added to a
+ * relation a stored canonical relation reads leaves the form of a definition that states no order, and so its table, as
+ * they were, its key indexes migrated and no row filled again. A checked DAG that states an order or a merge is
+ * completed under the logical analysis (check/complete.ts completeStated): its nodes keep the cardinality and evidence
+ * context the analysis claims, and each stated order its completion, which rests on the keys and decides the rows a
+ * take keeps. So a key added can change the form of a definition that orders a take, and its table is filled again: a
+ * take of three of T's facts at `b` five, by `at`, is completed by `at` and `doc`, and by nothing once T's key of `b`
+ * leaves it one fact at most.
  */
 const rowsNode = (node: TableNode): object => {
 	const { logicalKeys: _claimed, ...meta } = ownMeta(node.meta)
