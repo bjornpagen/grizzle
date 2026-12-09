@@ -1261,8 +1261,8 @@ interface FreshGeneratedNull extends GeneratedNull {
 }
 
 /** A fact of a slot inserting an owner (binding.ts OwnerSlot) as a fact of the owner: a query entry's in its target's
- * words (witness.ts targetFact), which leaves out the counts and ends it carries beside its head, the fill's to draw;
- * one stated in the owner's own words is its own. */
+ * words (witness.ts targetFact), which leaves out the counts and ends it carries beside its head, the fill's to draw
+ * and the slot's family part to take back (OwnerSlot `family`); one stated in the owner's own words is its own. */
 const ownerFact = (stated: StatedIn, fact: Fact): Fact =>
 	stated.kind === "entry" ? targetFact(stated.entry, fact) : fact
 
@@ -1469,8 +1469,15 @@ const freshOwners = (
 					: Result.err(refusal)
 			}
 			const { inserting, nested } = defined(owners.get(owner), `the fresh owner ${owner}`)
-			for (const { slot, stated } of inserting) {
+			for (const { slot, stated, family } of inserting) {
 				const current = normal.slot(slot)
+				/** The columns the fill draws among those the slot carries beside what its facts state (OwnerSlot `family`), in
+				 * the owner's own words, each by its name and its position among the owner's columns: the only fields the fill
+				 * writes back, so a field its facts state, by whatever name, keeps the value they state it at. */
+				const carried = family.flatMap((c) => {
+					const at = drawnAt.get(fieldColumnKey(c))
+					return at === undefined ? [] : [[c.name, at] as const]
+				})
 				const filledFacts = new Map<Fact, Fact>()
 				for (const fact of current.facts) {
 					const row: CellRow = {
@@ -1488,14 +1495,10 @@ const freshOwners = (
 					const drawn = filled.value.values
 					filledFacts.set(
 						fact,
-						Object.freeze(
-							Object.fromEntries(
-								Object.entries(fact).map(([name, v]) => {
-									const at = drawnAt.get(fieldColumnKey({ name }))
-									return [name, at === undefined ? v : drawn[at]] as const
-								})
-							)
-						)
+						Object.freeze({
+							...fact,
+							...Object.fromEntries(carried.map(([name, at]) => [name, drawn[at]] as const))
+						})
 					)
 				}
 				slotsOut.set(

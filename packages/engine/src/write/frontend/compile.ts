@@ -295,6 +295,16 @@ export interface SlotFacts {
 /** Facts stated in their written relation's own words. */
 const statedInRelation: StatedIn = Object.freeze({ kind: "relation" })
 
+/** The columns of their written relation the fields `heading` of facts stated in `stated` hold, by key, in the
+ * relation's own words: a field of the relation's own by itself, and a query entry's head field by the target field its
+ * head binds it to (runtime/write/witness.ts targetFact), whatever the field's own name, so every column a source holds
+ * is named as the columns it is compared to are (`SentSource`); none for a field the head binds to none. */
+const heldColumns = (stated: StatedIn, heading: Heading): ReadonlyArray<ColumnKey> =>
+	heading.flatMap((c) => {
+		const field = stated.kind === "relation" ? c.name : stated.entry.head.get(c.name)
+		return field === undefined ? [] : [fieldColumnKey({ name: field })]
+	})
+
 /** What a slot of facts that nest no member states beside their key and caller's fields: nothing. */
 const noneWalked: ReadonlySet<ColumnKey> = new Set()
 
@@ -343,9 +353,10 @@ export interface StratumLayout {
 	readonly layout: NestedLayout
 }
 
-/** A source of a relation's rows its stratum inserts or puts as the host sends it (schedule.ts HeldSource): the column
- * keys it holds, and the fields its rows leave out that the statement that writes them takes: those a stamp fills
- * (ir/instant.ts Stamped), and those its query entry fixes to a claim (SlotGroup `claimed`). */
+/** A source of a relation's rows its stratum inserts or puts as the host sends it (schedule.ts HeldSource): the columns
+ * of the relation it holds, by key, in the relation's own words whatever words its facts are stated in (`heldColumns`),
+ * and the fields its rows leave out that the statement that writes them takes: those a stamp fills (ir/instant.ts
+ * Stamped), and those its query entry fixes to a claim (SlotGroup `claimed`). */
 interface SentSource {
 	readonly source: HeldSource
 	readonly holds: ReadonlyArray<ColumnKey>
@@ -2961,13 +2972,14 @@ const compile = (
 
 	/**
 	 * The sources of the rows of `relation` that `stratum` inserts or puts (`RowsOf`), each as the host sends it: a slot
-	 * that writes them, holding its stated fields (insert/input.ts RelationInput), never the counts and ends it carries at
-	 * their starts, which a put of a stored owner leaves as stored; and the stratum's nested rows of them, holding their
-	 * sent layout (runtime/write/nesting.ts sentLayout). Each with the fields its rows leave out that a stamp fills, which
-	 * the statement that writes them takes: a family edit's slot its edit's, an action's slot its action's (ActionInfo
-	 * `stamps`), a nested insert's own slot and the nested rows their nesting's; and a slot's through a query entry those
-	 * it fixes to a claim (SlotGroup `claimed`), which the statement takes too. The one reading of what each source of a
-	 * stratum's rows holds: an owner copy's (`ownerReadingOf`) and a fresh fill's (`freshFillOf`).
+	 * that writes them, holding the columns its stated fields write (insert/input.ts RelationInput, `heldColumns`), never
+	 * the counts and ends it carries at their starts, which a put of a stored owner leaves as stored; and the stratum's
+	 * nested rows of them, holding their sent layout (runtime/write/nesting.ts sentLayout). Each with the fields its rows
+	 * leave out that a stamp fills, which the statement that writes them takes: a family edit's slot its edit's, an
+	 * action's slot its action's (ActionInfo `stamps`), a nested insert's own slot and the nested rows their nesting's;
+	 * and a slot's through a query entry those it fixes to a claim (SlotGroup `claimed`), which the statement takes too.
+	 * The one reading of what each source of a stratum's rows holds: an owner copy's (`ownerReadingOf`) and a fresh
+	 * fill's (`freshFillOf`).
 	 */
 	const rowsOf = (stratum: StratumAt, relation: StoredRelationName): RowsOf => {
 		const edited = new Map(
@@ -2995,7 +3007,7 @@ const compile = (
 				? g.inputs.flatMap((input) =>
 						writingSlots(input).map((slot): SentSource => ({
 							source: { kind: "slot", slot: slot.slot },
-							holds: slot.input.stated.map((c) => fieldColumnKey(c)),
+							holds: heldColumns(g.facts.stated, slot.input.stated),
 							stamps:
 								edited.get(slot.slot) ??
 								acted.get(slot.slot) ??

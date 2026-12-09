@@ -207,7 +207,7 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 					Arr.flatMap(g.inputs, (input: EnumeratedInput) =>
 						(input.kind === "single" && input.act.op !== "delete" && input.starts.length > 0) ||
 						input.kind === "nested"
-							? [{ slot: input.slot.slot, stated: g.facts.stated }]
+							? [{ slot: input.slot.slot, stated: g.facts.stated, family: input.slot.input.family }]
 							: []
 					)
 			)

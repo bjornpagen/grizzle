@@ -122,11 +122,15 @@ export type NestedOwner =
 	| { readonly kind: "none" }
 	| { readonly kind: "at"; readonly position: FillAt }
 
-/** A slot whose facts insert an owner, with the words they are stated in (write/frontend/compile.ts StatedIn), which
- * the host reads them back into rows of the owner by: a query entry's head, its fields under the fields they write. */
+/** A slot whose facts insert an owner: the words they are stated in (write/frontend/compile.ts StatedIn), which the
+ * host reads them into rows of the owner by, a query entry's head its fields under the fields they write; and the
+ * counts and ends they carry beside what they state, in the owner's own words whatever words state the rest (insert/
+ * input.ts RelationInput `family`), which the host draws and writes back into them, so no field a fact states, by
+ * whatever name, is ever taken for a column the fill draws. */
 export interface OwnerSlot {
 	readonly slot: ParamId
 	readonly stated: StatedIn
+	readonly family: ReadonlyArray<HeadingColumn>
 }
 
 /** An owner a stratum's appends may count: the slots whose facts insert it, and where the stratum's nested writes
