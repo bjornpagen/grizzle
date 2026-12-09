@@ -34,6 +34,8 @@ const Claim = relation("Claim", { doc: int4, start: int4 }, ["doc", "start"])
  * - `link`: the node a link of it names, in the document the link names, which leaves it;
  * - `other document`: a node of another document at the same place, which leaves it;
  * - `a fixed document`: a child whose document the step states as a literal, which leaves it;
+ * - `swapped`: a child whose place takes the node's document and whose document takes the child's number, which moves
+ *   the unit from the row's document to its node, where self reads it at the document, and so leaves it;
  * - `derived child`: the child through a derived relation of the node's parent links within its document, which
  *   carries it: stored where the document is a unit, which it is local to, and live otherwise;
  * - `derived link`: the node through a live derived relation of the links, which leaves it. A rule reads a live one
@@ -46,6 +48,7 @@ export type Step =
 	| "link"
 	| "other document"
 	| "a fixed document"
+	| "swapped"
 	| "derived child"
 	| "derived link"
 
@@ -54,6 +57,7 @@ const steps = [
 	"link",
 	"other document",
 	"a fixed document",
+	"swapped",
 	"derived child",
 	"derived link"
 ] as const satisfies ReadonlyArray<Step>
@@ -165,6 +169,10 @@ export const walkSchemaOf = (c: WalkCase) => {
 				return fed
 					.match(Node, { doc: s.doc, parent: s.node, start: n.start })
 					.find({ doc: 1, node: n.start })
+			case "swapped":
+				return fed
+					.match(Node, { doc: s.doc, parent: s.node, start: n.start })
+					.find({ doc: n.start, node: s.doc })
 			case "derived child":
 				return fed
 					.match(Within, { doc: s.doc, from: s.node, to: w.to })

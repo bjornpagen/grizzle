@@ -57,6 +57,7 @@ export const aRuleOverARecursionCompilesExactlyWhereEveryStepCarriesItsUnitFromS
 			"refused stepping link",
 			"refused stepping other document",
 			"refused stepping a fixed document",
+			"refused stepping swapped",
 			"refused stepping derived child",
 			"refused stepping derived link",
 			"refused seeded at a fixed document",
@@ -111,9 +112,9 @@ export const aRuleOverARecursionCompilesExactlyWhereEveryStepCarriesItsUnitFromS
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t\treturn h?.kind === "var" && h.var === unit[j]',
-				replacement: "\t\t\treturn true",
-				why: "A step whose head delivers another document admitted; a walk along a link compiles."
+				original: "\tplaces.every((p, j) => p.every((f) => step.places[j]?.includes(f) === true))",
+				replacement: "\tplaces.every(() => true)",
+				why: "A step whose head delivers the unit at another field than self holds it admitted: the swapped walk, the node's document moved to its place, compiles."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",

@@ -513,9 +513,8 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original:
-					'\t\tif (delivered.kind === "at" && new Set(delivered.fields).size < delivered.fields.length) {\n\t\t\tcontinue\n\t\t}\n',
-				replacement: "",
+				original: "\t\t\tnew Set(delivered.places.flat()).size < delivered.places.flat().length\n",
+				replacement: "\t\t\tfalse\n",
 				why: "A unit whose places one variable binds twice is kept at that width, its key a field twice over, where the document alone is its unit."
 			}
 		]

@@ -73,6 +73,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	combineAll,
 	type Comparator,
+	compareBooleans,
 	compareNumbers,
 	compareStrings,
 	listOrder,
@@ -153,8 +154,8 @@ interface Walk {
 	readonly reads: Array<RelationRead>
 	/** Every occurrence of a unit's holder the walk meets, with the conditions on its own row (`RegionRead`). */
 	readonly regions: Array<RegionRead>
-	/** The fields of the row of the recursion whose step the walk reads, where it reads one, that hold its unit. */
-	readonly self: ReadonlyArray<string> | undefined
+	/** The places of the row of the recursion whose step the walk reads, where it reads one, that hold its unit. */
+	readonly self: ReadonlyArray<Place> | undefined
 	/** How it reads a declared function's call (`CallAdmission`). */
 	readonly calls: CallAdmission
 	/** Each rule the walk meets that binds a unit, with the variables it binds it at (`HiddenUnit`). */
@@ -199,9 +200,23 @@ const varAt = (
 	return e?.kind === "var" ? e.var : undefined
 }
 
-/** The head field `rule` delivers the variable `v` at, the first in its head's order, where it delivers it. */
-const headFieldOf = (rule: InferredRule, v: string): string | undefined =>
-	Object.entries(rule.head).find(([, h]) => h.kind === "var" && h.var === v)?.[0]
+/**
+ * Every head field `rule` delivers one of the variables `vs` at, in name order, none where it delivers none: a set,
+ * whatever order its head states its fields in, as each fact holds one value at all of them.
+ */
+const headFieldsOf = (rule: InferredRule, vs: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Object.entries(rule.head)
+		.flatMap(([field, h]) => (h.kind === "var" && vs.includes(h.var) ? [field] : []))
+		.toSorted(compareStrings)
+
+/** Every sequence holding one member of each of `sets` in its place: none where one of them is empty. */
+const everyChoice = (
+	sets: ReadonlyArray<ReadonlyArray<string>>
+): ReadonlyArray<ReadonlyArray<string>> =>
+	sets.reduce<ReadonlyArray<ReadonlyArray<string>>>(
+		(chosen, set) => chosen.flatMap((prefix) => set.map((x) => [...prefix, x])),
+		[[]]
+	)
 
 /**
  * Why a call of `fn` with `args` is no unit-local read under `w` (`CallAdmission`), none where it is one. A rule's walk
@@ -272,10 +287,10 @@ const ruleRooted = (
 	return {
 		root: rooted.root,
 		required: rooted.required && !aggregates,
-		of: (v) => {
-			const field = headFieldOf(r, v)
-			return field === undefined ? undefined : rooted.of(field)
-		}
+		of: (v) =>
+			headFieldsOf(r, [v])
+				.map((field) => rooted.of(field))
+				.find((held) => held !== undefined)
 	}
 }
 
@@ -314,22 +329,24 @@ const lacking = (condition: UnitLocality["condition"], detail: string): NotLocal
 
 /**
  * How a query delivers the units of its facts to a rule that matches or negates it: `none`, it reads no stored relation,
- * so its facts are the same at every state; `at` its head fields, every fact within the unit those fields hold; or
- * `hidden`, every fact within one unit, which no head field holds, so a rule that reads it with any other unit's facts
- * cannot keep the two in one unit.
+ * so its facts are the same at every state; `at` its head fields, every fact within the unit its places hold (`Place`);
+ * or `hidden`, every fact within one unit, which no head field holds, so a rule that reads it with any other unit's
+ * facts cannot keep the two in one unit.
  */
 type Delivered =
 	| { readonly kind: "none" }
-	| { readonly kind: "at"; readonly fields: ReadonlyArray<string> }
+	| { readonly kind: "at"; readonly places: ReadonlyArray<Place> }
 	| { readonly kind: "hidden" }
+
+/**
+ * Where a query delivers one position of its unit's key: every head field that holds it in each fact, a set in name
+ * order, so a rule whose head names its unit's variable at two fields delivers it at both, and a union of rules
+ * delivers it at the fields every rule delivers it at (`joinedDelivery`), whatever order a head states its fields in.
+ */
+type Place = NonEmptyReadonlyArray<string>
 
 const noUnit: Delivered = { kind: "none" }
 const hiddenUnit: Delivered = { kind: "hidden" }
-
-/** Whether two deliveries are one. */
-const sameDelivery = (a: Delivered, b: Delivered): boolean =>
-	a.kind === b.kind && (a.kind !== "at" || (b.kind === "at" && sameOrder(a.fields, b.fields)))
-
 /** A query as the deciding walk found it unit-local: its decision (Decided), and how it delivers its facts' units. */
 interface Walked {
 	readonly decided: Decided
@@ -370,7 +387,7 @@ type DecidedStage =
 	| {
 			readonly kind: "recursive"
 			readonly stage: Extract<InferredStage, { readonly kind: "recursive" }>
-			readonly fields: ReadonlyArray<string>
+			readonly places: ReadonlyArray<Place>
 			readonly base: NonEmptyReadonlyArray<DecidedRule>
 			readonly rec: NonEmptyReadonlyArray<DecidedRule>
 	  }
@@ -392,34 +409,55 @@ interface Import {
 	readonly decided: Decided
 }
 
-/** The variables `bindings` binds `fields` to, in order, where each is a variable; `read` names the match. */
+/**
+ * The variables `bindings` binds each of `places` to (`Place`), in order: at each, every variable it binds a field of
+ * the place to, in name order, one value in each fact the source gives; where it binds no field of a place to a
+ * variable, the match reads beyond one unit, as `read` names it.
+ */
 const varsAt = (
 	bindings: Readonly<Record<string, InferredExpr>>,
-	fields: ReadonlyArray<string>,
+	places: ReadonlyArray<Place>,
 	read: string
-): ReadonlyArray<string> | NotLocal => {
-	const out: Array<string> = []
-	for (const f of fields) {
-		const e = bindings[f]
-		if (e?.kind !== "var") {
+): ReadonlyArray<Place> | NotLocal => {
+	const out: Array<Place> = []
+	for (const place of places) {
+		const vars = [
+			...new Set(
+				place.flatMap((f) => {
+					const e = bindings[f]
+					return e?.kind === "var" ? [e.var] : []
+				})
+			)
+		].toSorted(compareStrings)
+		if (!isNonEmpty(vars)) {
+			const f = headNonEmpty(place)
+			const e = bindings[f]
 			return lacking(
 				"split",
 				`${read} binds its unit field ${f} to ${e === undefined ? "nothing" : "no variable"}, so it reads beyond one unit`
 			)
 		}
-		out.push(e.var)
+		out.push(vars)
 	}
 	return out
 }
 
+/** Whether the places of variables `vars` hold the unit `unit` binds, each its variable at that position among them. */
+const holdsUnit = (vars: ReadonlyArray<Place>, unit: ReadonlyArray<string>): boolean =>
+	vars.length === unit.length && unit.every((v, j) => vars[j]?.includes(v) === true)
+
+/** Each field of `fields` a place of its own (`Place`): a stored relation's unit fields, each one position of its key. */
+const placesOf = (fields: ReadonlyArray<string>): ReadonlyArray<Place> => fields.map((f) => [f])
+
 /**
  * The unit a source gives the rule that matches or negates it: `none`, a closed relation or a query that reads no
- * stored relation; `vars`, the rule's variables a stored relation's leading key fields, or an imported query's head
- * fields that deliver its unit, are bound to; or `hidden`, an imported query whose head delivers no unit.
+ * stored relation; `vars`, at each position of the unit's key the rule's variables a stored relation's leading key
+ * field, or the fields of an imported query's place that delivers it (`Place`), are bound to, one value in each fact;
+ * or `hidden`, an imported query whose head delivers no unit.
  */
 type SourceUnit =
 	| { readonly kind: "none" }
-	| { readonly kind: "vars"; readonly vars: ReadonlyArray<string> }
+	| { readonly kind: "vars"; readonly vars: ReadonlyArray<Place> }
 	| { readonly kind: "hidden" }
 
 /**
@@ -739,7 +777,7 @@ const sourceUnit = (
 								)
 							}
 			})
-			const vars = varsAt(bindings, fields, `a match of ${source.name}`)
+			const vars = varsAt(bindings, placesOf(fields), `a match of ${source.name}`)
 			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported: undefined }
 		}
 		case "query": {
@@ -762,7 +800,7 @@ const sourceUnit = (
 				case "hidden":
 					return { unit: { kind: "hidden" }, imported }
 				case "at": {
-					const vars = varsAt(bindings, delivered.fields, "a match of a query it imports")
+					const vars = varsAt(bindings, delivered.places, "a match of a query it imports")
 					return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported }
 				}
 			}
@@ -848,7 +886,7 @@ const walkedExpr = (
 		}
 		const correlated =
 			read.unit.kind === "none" ||
-			(read.unit.kind === "vars" && unit !== undefined && sameOrder(read.unit.vars, unit))
+			(read.unit.kind === "vars" && unit !== undefined && holdsUnit(read.unit.vars, unit))
 		if (!correlated) {
 			const what = e.source.kind === "relation" ? `of ${e.source.name}` : "of a query"
 			return e.kind === "absent"
@@ -881,12 +919,48 @@ interface WalkedRule {
 	readonly delivered: Delivered
 }
 
-/** A rule's body as the deciding walk found it (`walkedRule`): the unit its sources bind, whether one hides it, and the
- * queries it reads. */
+/** A rule's body as the deciding walk found it (`walkedRule`): the unit its sources bind (`BoundUnit`), none where they
+ * bind none, whether one hides it, and the queries it reads. */
 interface RuleBody {
-	readonly unit: NonEmptyReadonlyArray<string> | undefined
+	readonly bound: BoundUnit | undefined
 	readonly hidden: boolean
 	readonly imports: ReadonlyMap<InferredMatch | InferredExpr, Import>
+}
+
+/**
+ * The unit a rule's sources bind (`boundUnit`): at each position of its key, the one variable every source that gives
+ * variables binds it to, the first in name order where several are, which the restricting pass reads the unit at
+ * (DecidedRule `unit`); and every variable some source binds it to (`held`), the common one first, each one value with it in each fact, since
+ * the source that binds it binds that variable too, the variables the rule's head may deliver it at.
+ */
+interface BoundUnit {
+	readonly unit: NonEmptyReadonlyArray<string>
+	readonly held: ReadonlyArray<Place>
+}
+
+/**
+ * The unit the sources whose variables are `vars` bind (`BoundUnit`), each the variables of one source at each
+ * position; none where no source binds one, and not unit-local where at some position no variable is every source's.
+ */
+const boundUnit = (vars: ReadonlyArray<ReadonlyArray<Place>>): BoundUnit | undefined | NotLocal => {
+	const [first, ...rest] = vars
+	if (first === undefined) {
+		return undefined
+	}
+	const unit: Array<string> = []
+	const held: Array<Place> = []
+	for (const [j, place] of first.entries()) {
+		const others = rest.map((v) =>
+			defined(v[j], "a source's variables at each position of the unit's key")
+		)
+		const common = place.find((x) => others.every((o) => o.includes(x)))
+		if (common === undefined) {
+			return lacking("split", "a rule's matches bind their unit fields to different variables")
+		}
+		unit.push(common)
+		held.push([common, ...new Set([...place, ...others.flat()].filter((x) => x !== common))])
+	}
+	return isNonEmpty(unit) ? { unit, held } : undefined
 }
 
 /**
@@ -929,11 +1003,11 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 				: "a rule reads a query whose head hides its unit beside another read of a unit"
 		)
 	}
-	const vars = bearing.flatMap((u) => (u.kind === "vars" && isNonEmpty(u.vars) ? [u.vars] : []))
-	const [unit] = vars
-	if (unit !== undefined && !vars.every((v) => sameOrder(v, unit))) {
-		return lacking("split", "a rule's matches bind their unit fields to different variables")
+	const bound = boundUnit(bearing.flatMap((u) => (u.kind === "vars" ? [u.vars] : [])))
+	if (bound instanceof NotLocal) {
+		return bound
 	}
+	const unit = bound?.unit
 	w.bodies.push({
 		members: own,
 		rule: r,
@@ -943,7 +1017,7 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 		)
 	})
 	const lacks = walkedExprs(r.where, unit, at, imports, w)
-	return lacks ?? { unit, hidden, imports }
+	return lacks ?? { bound, hidden, imports }
 }
 
 /**
@@ -965,17 +1039,18 @@ const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal 
 	if (body instanceof NotLocal) {
 		return body
 	}
-	const { unit, imports } = body
-	const decided: DecidedRule = { rule: r, unit, imports }
-	if (unit === undefined) {
+	const { bound, imports } = body
+	const decided: DecidedRule = { rule: r, unit: bound?.unit, imports }
+	if (bound === undefined) {
 		return { decided, delivered: body.hidden ? hiddenUnit : noUnit }
 	}
-	w.ruleUnits.set(r, unit)
-	const fields = unit.flatMap((v) => {
-		const field = headFieldOf(r, v)
-		return field === undefined ? [] : [field]
+	w.ruleUnits.set(r, bound.unit)
+	const places = bound.held.flatMap((vs) => {
+		const fields = headFieldsOf(r, vs)
+		return isNonEmpty(fields) ? [fields] : []
 	})
-	const delivered: Delivered = fields.length === unit.length ? { kind: "at", fields } : hiddenUnit
+	const delivered: Delivered =
+		places.length === bound.held.length ? { kind: "at", places } : hiddenUnit
 	if (aggregates && delivered.kind !== "at") {
 		return lacking("aggregate", "an aggregate's groups do not hold the unit")
 	}
@@ -1095,17 +1170,24 @@ interface WalkedStage {
 }
 
 /**
- * How a union of facts delivered as `a` and as `b` delivers them: alike where they are one delivery; hidden where both
- * hold their facts within units, but not at the same fields; and not unit-local where one reads no unit and the other
- * does, whose facts no unit holds.
+ * How a union of facts delivered as `a` and as `b` delivers them: at each place the fields both deliver it at, every
+ * fact of the union holding the unit there (`Place`); hidden where both hold their facts within units, but at some
+ * position at no field alike; and not unit-local where one reads no unit and the other does, whose facts no unit holds.
  */
 const joinedDelivery = (a: Delivered, b: Delivered): Delivered | NotLocal => {
-	if (sameDelivery(a, b)) {
-		return a
+	if (a.kind === "none" || b.kind === "none") {
+		return a.kind === b.kind
+			? a
+			: lacking("split", "a union's rule reads no stored relation beside one that reads a unit")
 	}
-	return a.kind === "none" || b.kind === "none"
-		? lacking("split", "a union's rule reads no stored relation beside one that reads a unit")
-		: hiddenUnit
+	if (a.kind === "hidden" || b.kind === "hidden" || a.places.length !== b.places.length) {
+		return hiddenUnit
+	}
+	const places = a.places.flatMap((p, j) => {
+		const both = p.filter((f) => b.places[j]?.includes(f) === true)
+		return isNonEmpty(both) ? [both] : []
+	})
+	return places.length === a.places.length ? { kind: "at", places } : hiddenUnit
 }
 
 /** Rules of one stage walked, and how the union of their facts delivers its units (`joinedDelivery`). */
@@ -1176,8 +1258,8 @@ const unitLocalRecursion = (
 	if (delivered?.kind !== "at") {
 		return lacking("recursion", "a recursion's seeds deliver no unit at its row's fields")
 	}
-	const fields = delivered.fields
-	const stepWalk: Walk = { ...w, self: fields }
+	const places = delivered.places
+	const stepWalk: Walk = { ...w, self: places }
 	for (const r of st.recursive.rec) {
 		if (read.has(r)) {
 			continue
@@ -1186,7 +1268,7 @@ const unitLocalRecursion = (
 		if (step instanceof NotLocal) {
 			return step
 		}
-		if (!carries(step.decided, fields)) {
+		if (!carries(step.delivered, places)) {
 			return lacking(
 				"recursion",
 				"a recursion's step does not carry the unit from self into its head"
@@ -1200,7 +1282,7 @@ const unitLocalRecursion = (
 		stage: {
 			kind: "recursive",
 			stage: st,
-			fields,
+			places,
 			base: mapNonEmpty(st.recursive.base, decidedOf),
 			rec: mapNonEmpty(st.recursive.rec, decidedOf)
 		},
@@ -1227,18 +1309,14 @@ const typedSeed = (r: InferredRule, row: Readonly<Record<string, FieldDesc>>): I
 	)
 })
 
-/** Whether a walked step carries its recursion's unit: its head delivers its unit's variables at exactly `fields`. */
-const carries = (step: DecidedRule, fields: ReadonlyArray<string>): boolean => {
-	const unit = step.unit
-	return (
-		unit !== undefined &&
-		unit.length === fields.length &&
-		fields.every((f, j) => {
-			const h = step.rule.head[f]
-			return h?.kind === "var" && h.var === unit[j]
-		})
-	)
-}
+/**
+ * Whether a walked step, delivering as `step`, carries its recursion's unit: its head delivers its unit at every field
+ * of each of `places`, the places self holds it at, so every row it adds holds the unit there as its seeds' rows do.
+ */
+const carries = (step: Delivered, places: ReadonlyArray<Place>): boolean =>
+	step.kind === "at" &&
+	step.places.length === places.length &&
+	places.every((p, j) => p.every((f) => step.places[j]?.includes(f) === true))
 
 /** A stage walked, its decision and how it delivers its facts' units. */
 interface WalkedQueryStage {
@@ -1436,7 +1514,7 @@ const restrictedRecursion = (
 		case "bound":
 			return recursion
 		case "region": {
-			const unit = s.fields.map((_, j): VarDesc => ({
+			const unit = s.places.map((_, j): VarDesc => ({
 				id: recursionUnitVar(j),
 				origin: undefined,
 				loc: st.loc
@@ -2673,7 +2751,8 @@ export const withUnitHeads = <L, R extends Refs>(
  * The ways `rule`'s head determines the variable `v`, which it hides: each relation it matches that binds `v` at a field
  * and every field of one of its keys, its primary key or another, to a variable its head delivers, so at one head the
  * relation holds one row and `v` one value; each the relation, that field, the key and the head fields delivering its
- * fields, as one text, so two rules that determine `v` alike determine it at one head to one value.
+ * fields, as one text, so two rules that determine `v` alike determine it at one head to one value. A match that binds
+ * `v` at several fields, or a head that delivers a key field's variable at several, determines it at each of them.
  */
 const determinations = (
 	rule: InferredRule,
@@ -2683,17 +2762,23 @@ const determinations = (
 	const out = new Set<string>()
 	for (const m of rule.matches) {
 		const r = m.source.kind === "relation" ? relations.get(m.source.name) : undefined
-		const at = Object.entries(m.bindings).find(([, e]) => e.kind === "var" && e.var === v)?.[0]
-		if (r === undefined || at === undefined) {
+		if (r === undefined) {
 			continue
 		}
+		const ats = Object.entries(m.bindings).flatMap(([field, e]) =>
+			e.kind === "var" && e.var === v ? [field] : []
+		)
 		for (const key of relationKeyNames(r)) {
-			const heads = key.map((f) => {
-				const e = m.bindings[f]
-				return e?.kind === "var" ? headFieldOf(rule, e.var) : undefined
-			})
-			if (heads.every((h) => h !== undefined)) {
-				out.add(canonicalTextOf([r.name, at, key, heads]))
+			const heads = everyChoice(
+				key.map((f) => {
+					const e = m.bindings[f]
+					return e?.kind === "var" ? headFieldsOf(rule, [e.var]) : []
+				})
+			)
+			for (const at of ats) {
+				for (const head of heads) {
+					out.add(canonicalTextOf([r.name, at, key, head]))
+				}
 			}
 		}
 	}
@@ -2850,16 +2935,22 @@ export const storedUnit = (
 			continue
 		}
 		const delivered = found.delivered
-		if (delivered.kind === "at" && new Set(delivered.fields).size < delivered.fields.length) {
+		if (
+			delivered.kind === "at" &&
+			new Set(delivered.places.flat()).size < delivered.places.flat().length
+		) {
 			continue
 		}
-		if (delivered.kind === "at" && isNonEmpty(delivered.fields)) {
+		if (delivered.kind === "at" && isNonEmpty(delivered.places)) {
 			const membership = membershipOf(found.unit, units.memberOf)
 			if (membership.kind === "outside") {
 				return membership.lacks
 			}
 			const { member } = membership
-			const fields = mapNonEmpty(delivered.fields, statedFieldName)
+			const holder = headNonEmpty(found.unit.holders).fields
+			const fields = mapNonEmpty(delivered.places, (place, j) =>
+				statedFieldName(headNonEmpty(placeOrdered(place, holder[j])))
+			)
 			const declared = Object.freeze({
 				unit: member.unit,
 				fields: mapNonEmpty(member.fields, (_, j) =>
@@ -2888,6 +2979,19 @@ export const storedUnit = (
 		}
 	}
 	defect("a stored relation's definition decided at some width from its widest to one")
+}
+
+/**
+ * The fields of `place` in the order a stored relation's admission reads them (`storedUnit`), the first its table's
+ * unit field there: the field the unit's holders name at that position, `named`, first where the head delivers it there,
+ * then the rest in name order, so a head that names its unit's variable at several fields keeps the holders' own name,
+ * whatever order it states its fields in.
+ */
+const placeOrdered = (place: Place, named: string | undefined): Place => {
+	const [first, ...rest] = place.toSorted(
+		combineAll([mapInput(compareBooleans, (f: string) => f !== named), compareStrings])
+	)
+	return [defined(first, "a place's first field"), ...rest]
 }
 
 /**
@@ -2963,8 +3067,9 @@ const unreachedReference = (
 				if (own.has([unit, ...vars])) {
 					return true
 				}
-				const fields = vars.map((v) => headFieldOf(rule, v))
-				return allDefined(fields) && given(unit, fields)
+				return everyChoice(vars.map((v) => headFieldsOf(rule, [v]))).some((fields) =>
+					given(unit, fields)
+				)
 			}
 			const readAt = (
 				source: InferredSource,
@@ -3093,9 +3198,10 @@ const headReach = (
 		const atHead = (ownRules(query.stage) ?? []).map((rule) => {
 			const out = new TupleSet<ReadonlyArray<string>>()
 			for (const [unit, ...vars] of reachedIn(rule)) {
-				const fields = vars.map((v) => headFieldOf(rule, v))
-				if (unit !== undefined && allDefined(fields)) {
-					out.add([unit, ...fields])
+				for (const fields of everyChoice(vars.map((v) => headFieldsOf(rule, [v])))) {
+					if (unit !== undefined) {
+						out.add([unit, ...fields])
+					}
 				}
 			}
 			return out

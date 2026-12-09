@@ -151,8 +151,8 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\t\treturn allDefined(fields) && given(unit, fields)\n",
-				replacement: "\t\t\t\treturn false\n",
+				original: "\t\t\t\t\tgiven(unit, fields)\n",
+				replacement: "\t\t\t\t\tfalse\n",
 				why: "A reference-only import read at a key its reader reaches taken as unreached: the credit over a copy of Item's rows, a query of the content read in place at the attempt's package and item, live."
 			},
 			{
