@@ -159,6 +159,28 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										})),
 										`${stored.label}: the derived relation's marks`
 									)
+									const only = yield* listedRows(db.workload.stretchedOnly.once(read))
+									assert.deepEqual(
+										ordered(only, (r) => [r.child, r.number]),
+										Arr.flatMap(sittings, ([child, number]) =>
+											extended([child, number]) ? [{ child, number }] : []
+										),
+										`${stored.label}: the derived relation read at its mark true`
+									)
+									const un = yield* listedRows(db.workload.unstretched.once(read))
+									assert.deepEqual(
+										ordered(un, (r) => [r.child, r.number]),
+										Arr.flatMap(sittings, ([child, number]) =>
+											extended([child, number]) ? [] : [{ child, number }]
+										),
+										`${stored.label}: the derived relation read at its mark false`
+									)
+									const bare = yield* listedRows(db.workload.sittingsOnly.once(read))
+									assert.deepEqual(
+										ordered(bare, (r) => [r.child, r.number]),
+										Arr.map(sittings, ([child, number]) => ({ child, number })),
+										`${stored.label}: the derived relation read by no reader of its mark`
+									)
 								}).pipe(withLayer(served.layer))
 								yield* owner.query(
 									`INSERT INTO ${names.table(at.Extended)} (${names.column(at.Extended, "child")}, ${names.column(at.Extended, "number")}) SELECT ${names.column(at.Sitting, "child")}, ${names.column(at.Sitting, "number")} FROM ${names.table(at.Sitting)} ON CONFLICT DO NOTHING`,

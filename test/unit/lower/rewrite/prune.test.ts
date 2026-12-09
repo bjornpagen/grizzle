@@ -26,7 +26,7 @@
 
 import { assert, contains, defined, lacks } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, finite, subarray } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, subarray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
@@ -349,3 +349,61 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 			]
 		}
 	)
+
+/** Whether a pruned query delivers a posting's mark, whether some posting holds its account. */
+type MarkFeature = "the mark delivered" | "the mark read by no reader"
+
+/**
+ * A mark join whose mark no reader demands is its left side: the prune redirects its readers to the left, so no
+ * probe runs for a mark nothing reads, and one whose mark a reader demands stays; each delivers what the original
+ * does, by the reference evaluator, over every database of the candidate postings.
+ */
+export const aMarkJoinWhoseMarkNoReaderDemandsIsItsLeftSideAndOneAReaderReadsStays =
+	property.exhaust(finite(boolean), {
+		needs: {},
+		situations: ["the mark delivered", "the mark read by no reader"] satisfies ReadonlyArray<
+			Reached<MarkFeature>
+		>,
+		check: (_, c: Case<MarkFeature>) => (delivered) =>
+			Effect.sync(() => {
+				const q = new Q()
+				const bind = { id: "id", account: "account", amount: "amount" }
+				const left = q.region([{ source: q.base(Posting, conservativeMeta), bind, constants: {} }])
+				const right = q.region([{ source: q.base(Posting, conservativeMeta), bind, constants: {} }])
+				const marked = q.mark(left, right, [["account", "account"]], "held")
+				const ran = pruned(
+					q.build(
+						q.project(
+							marked,
+							delivered
+								? [
+										["id", "id"],
+										["held", "held"]
+									]
+								: [["id", "id"]],
+							conservativeMeta
+						)
+					).dag,
+					[Posting],
+					postings
+				)
+				c.note(delivered ? "the mark delivered" : "the mark read by no reader")
+				const marks = Arr.filter(topoOrder(ran.query.dag), (n) => n.kind === "MarkJoin")
+				assert.equal(marks.length, delivered ? 1 : 0, "the mark joins the pruned query holds")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a mark join stands where a reader reads its mark, and is its left side where none does"
+		},
+		box: "a mark of each posting by its account over every posting, projected with and without its mark",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/prune/index.ts",
+				original: '\t\tif (node.kind === "MarkJoin" && !demanded.has(node.mark)) {\n',
+				replacement:
+					'\t\tif (node.kind === "MarkJoin" && demanded.has(node.mark) && !demanded.has(node.mark)) {\n',
+				why: "A mark join whose mark no reader demands stays: its probe runs for every row though nothing reads it."
+			}
+		]
+	})

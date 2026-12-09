@@ -549,3 +549,95 @@ export const normalizationGivesTheRegionTheFiltersEvidenceWhenEveryConjunctBecom
 			]
 		}
 	)
+
+/** Which value a reader holds a posting's mark at, and which reader: a filter, or a region's constant over a copy. */
+type MarkHeld =
+	| "the mark held true"
+	| "the mark held false"
+	| "a filter holds it"
+	| "a region holds it"
+
+/**
+ * A reader that holds a mark join's mark at one value, a filter or a region whose occurrence of a projection copying
+ * the mark fixes the copy to a literal (a derived relation's mark matched at `{ extended: true }`), reads the semi-join
+ * of its sides where the value is true and the anti-join where it is false (simplify.mark), no mark join left, each
+ * delivering what the original does by the reference evaluator over every database of the candidate postings.
+ */
+export const aReaderHoldingAMarkAtOneValueReadsTheSemiJoinOrTheAntiJoinOfItsSides =
+	property.exhaust(
+		finite((source) => [source.draw(boolean), source.draw(boolean) ? "filter" : "region"] as const),
+		{
+			needs: {},
+			situations: [
+				"the mark held true",
+				"the mark held false",
+				"a filter holds it",
+				"a region holds it"
+			] satisfies ReadonlyArray<Reached<MarkHeld>>,
+			check:
+				(_, c: Case<MarkHeld>) =>
+				([value, reader]) =>
+					Effect.sync(() => {
+						const q = new Q()
+						const bind = { id: "id", account: "account", amount: "amount" }
+						const left = q.region([
+							{ source: q.base(Posting, conservativeMeta), bind, constants: {} }
+						])
+						const right = q.region([
+							{
+								source: q.base(Posting, conservativeMeta),
+								bind: { account: "account" },
+								constants: {}
+							}
+						])
+						const marked = q.mark(left, right, [["account", "account"]], "held")
+						const held = q.lit({ kind: "bool", value }, T.bool)
+						const read =
+							reader === "filter"
+								? q.filter(marked, q.op("booleq", [q.col(marked, "held"), held], T.bool))
+								: q.region([
+										{
+											source: q.project(
+												marked,
+												[
+													["id", "id"],
+													["held", "held"]
+												],
+												conservativeMeta
+											),
+											bind: { id: "id" },
+											constants: { held }
+										}
+									])
+						const ran = simplified(q.build(read).dag)
+						c.note(value ? "the mark held true" : "the mark held false")
+						c.note(reader === "filter" ? "a filter holds it" : "a region holds it")
+						assert.equal(nodesOf(ran.query.dag, "MarkJoin").length, 0, "no mark join is left")
+						assert.equal(
+							nodesOf(ran.query.dag, value ? "SemiJoin" : "AntiJoin").length,
+							1,
+							"the mark join read as its test"
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "a mark a reader holds at true is the semi-join, at false the anti-join, delivering alike"
+			},
+			box: "a mark of each posting by its account over every posting, held at either value by a filter or a region",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/simplify/rules.ts",
+					original: "\t\treturn failsAt(false) ? true : failsAt(true) ? false : undefined\n",
+					replacement: "\t\treturn undefined\n",
+					why: "A filter holding a mark at one value leaves the mark join: every left row is probed and its mark compared above, where a semi- or anti-join is the plan."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/simplify/rules.ts",
+					original: "\t\t? only.value.value\n",
+					replacement: "\t\t? undefined\n",
+					why: "A region fixing a copied mark to a literal leaves the mark join: a derived relation's mark matched at a value probes every row."
+				}
+			]
+		}
+	)

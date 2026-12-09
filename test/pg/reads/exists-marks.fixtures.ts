@@ -89,13 +89,40 @@ export const marksAt = (name: string) => {
 			.where(Logic.not(r.exists(Extended, { child, number })))
 			.find({ child, number })
 	})
+	/** The stretched sittings, read through the derived relation at its mark true. */
+	const stretchedOnly = query(base).rule((r) => {
+		const { child, number } = v(Stretch, "stretch")
+		return r.match(Stretch, { child, number, extended: true }).find({ child, number })
+	})
+	/** The sittings not stretched, read through the derived relation at its mark false. */
+	const unstretched = query(base).rule((r) => {
+		const { child, number } = v(Stretch, "stretch")
+		return r.match(Stretch, { child, number, extended: false }).find({ child, number })
+	})
+	/** Each sitting, read through the derived relation, its mark read by nothing. */
+	const sittingsOnly = query(base).rule((r) => {
+		const { child, number } = v(Stretch, "stretch")
+		return r.match(Stretch, { child, number }).find({ child, number })
+	})
 	const reader = role(base, "reader", wholeEntriesOf(base), {})
 	return {
 		Sitting,
 		Extended,
 		Note,
 		login: login(base, "marks", [reader], {
-			workload: [workload(reader, { marked, picked, anyNote, kept, dropped, stretched })]
+			workload: [
+				workload(reader, {
+					marked,
+					picked,
+					anyNote,
+					kept,
+					dropped,
+					stretched,
+					stretchedOnly,
+					unstretched,
+					sittingsOnly
+				})
+			]
 		}),
 		reader,
 		base

@@ -231,7 +231,13 @@ const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
 		if (pinnedNodes.has(cell.id)) {
 			continue
 		}
-		const next = pruned(cell, node, d.demanded(cell))
+		const demanded = d.demanded(cell)
+		if (node.kind === "MarkJoin" && !demanded.has(node.mark)) {
+			ed.redirect(cell, node.left)
+			changed.push(cell.id)
+			continue
+		}
+		const next = pruned(cell, node, demanded)
 		if (next !== undefined) {
 			ed.set(cell, { ...next, meta: restrictMeta(node.meta, next.heading) })
 			changed.push(cell.id)
@@ -267,7 +273,8 @@ const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
  * - a projection drops its undemanded outputs, and a group its undemanded aggregates, never a key: a group's key and
  *   its whole bound tuple B are its contribution identity, which demand analysis keeps demanded;
  * - a filter, a navigation's step, a semi-join or an anti-join takes its (left) input's narrowed heading, a step's
- *   rows being its input's, unchanged;
+ *   rows being its input's, unchanged; a mark join its left's beside its mark, and a mark join whose mark no reader
+ *   demands is its left side, every reader of it reading the left, so no probe runs for a mark nothing reads;
  * - a single-heading union's arms are narrowed to its demanded columns and its literal discriminant; an arm that keeps
  *   wider columns for another reader is read through a projection onto exactly those;
  * - in the last prune (`lastPrune`), a scan of a stored relation and a delta are narrowed to the columns their

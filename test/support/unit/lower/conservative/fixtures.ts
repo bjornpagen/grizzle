@@ -476,6 +476,34 @@ export class Q {
 		return this.#join("AntiJoin", left, right, on)
 	}
 
+	/** Every left row beside `mark`, whether a right row is natively equal to it at each pair of `on`. */
+	mark(
+		left: RelNode,
+		right: RelNode,
+		on: ReadonlyArray<readonly [string, string]>,
+		mark: string
+	): RelNode {
+		const name = statedFieldName(mark)
+		return this.b.node({
+			kind: "MarkJoin",
+			left,
+			right: defined(
+				semiJoinRight(builtSides, left, right),
+				"a fixture's mark join's right side reads nothing of its left"
+			),
+			on: pairConjuncts(
+				(spec) => this.b.expr(spec),
+				left,
+				right,
+				Arr.map(on, ([l, r]) => ({ left: statedFieldName(l), right: statedFieldName(r) }))
+			),
+			mark: name,
+			heading: [...left.heading, { name, type: plainType("bool") }],
+			loc: undefined,
+			meta: conservativeMeta
+		})
+	}
+
 	/**
 	 * A semi- or anti-join whose condition is the native equality of each pair's columns (logical/join-condition.ts).
 	 */

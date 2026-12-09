@@ -75,6 +75,7 @@ type RewriteRule =
 	| "simplify.identityProjection"
 	| "simplify.equality"
 	| "simplify.allen"
+	| "simplify.mark"
 	| "graph.seedPushdown.filter"
 	| "graph.seedPushdown.constant"
 	| "graph.seedPushdown.region"

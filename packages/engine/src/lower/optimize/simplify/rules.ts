@@ -19,7 +19,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import { baseOf, sameScalarType } from "#compiler/ir/scalar.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
-import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
+import { DagEditor, restrictMeta } from "#compiler/lower/optimize/demand/editor.ts"
 import {
 	certifyLocal,
 	type Potential,
@@ -45,7 +45,8 @@ const simplifyRules = {
 	mergeProjections: "simplify.mergeProjections",
 	identityProjection: "simplify.identityProjection",
 	equality: "simplify.equality",
-	allen: "simplify.allen"
+	allen: "simplify.allen",
+	mark: "simplify.mark"
 } as const
 
 const isEmptyRelation = (node: EditNode): boolean =>
@@ -157,6 +158,118 @@ export const allenNormalForm = (cx: RewriteCx): void => {
 			certifyLocal(cx, simplifyRules.allen, [node.input.id], node.heading, [cell.id])
 			cx.editor.set(cell, { ...node, pred })
 		}
+	}
+}
+
+/**
+ * The value the one reader of a mark join `cell` (exclusive) holds its mark at, where it holds one: a filter whose
+ * predicate fails wherever the mark is false holds it true, one that fails wherever it is true holds it false, each
+ * predicate folded once at each value (boolean.ts foldBoolean), so `.where(flag)`, its negation and a conjunction
+ * holding either read alike; a projection that copies the mark under a column, itself read by one region alone whose
+ * occurrence of it fixes that column to a literal, at the literal, a derived relation's mark read at
+ * `{ extended: true }`. None for any other reader.
+ */
+const markHeld = (
+	cx: RewriteCx,
+	cell: Cell,
+	join: KindOver<"MarkJoin", EditRefs>
+): boolean | undefined => {
+	const [reader, ...more] = cx.cells.readers(cell)
+	if (
+		reader === undefined ||
+		more.length > 0 ||
+		!exclusive(cx, cell) ||
+		cx.cells.feedback.has(reader)
+	) {
+		return undefined
+	}
+	const node = reader.current
+	if (node.kind === "Filter") {
+		const failsAt = (value: boolean): boolean => {
+			const folded = foldBoolean(cx.editor, node.pred, (ref) =>
+				ref.node === cell.id && ref.name === join.mark ? { kind: "bool", value } : undefined
+			)
+			return folded.kind === "value" && !folded.value
+		}
+		return failsAt(false) ? true : failsAt(true) ? false : undefined
+	}
+	if (node.kind !== "ProjectSet") {
+		return undefined
+	}
+	const copy = node.out.find(
+		(o) =>
+			o.expr.kind === "column" && o.expr.column.node === cell.id && o.expr.column.name === join.mark
+	)
+	const [region, ...others] = cx.cells.readers(reader)
+	const regionNode = region?.current
+	if (
+		copy === undefined ||
+		others.length > 0 ||
+		regionNode?.kind !== "MatchRegion" ||
+		!exclusive(cx, reader)
+	) {
+		return undefined
+	}
+	const fixed = regionNode.occurrences
+		.filter((o) => o.source === reader)
+		.flatMap((o) => o.constants.filter((c) => c.column === copy.name))
+		.map((c) => c.expr)
+	const [only, ...rest] = fixed
+	return only?.kind === "literal" && only.value.kind === "bool" && rest.length === 0
+		? only.value.value
+		: undefined
+}
+
+/**
+ * simplify.mark, once over every mark join: one whose one reader holds its mark at one value (markHeld) keeps only the
+ * rows some right row meets where the value is true, the semi-join of its sides, and only the rows none meets where it
+ * is false, the anti-join; the mark is then that value in every row it keeps, a projection of the test's rows beside it
+ * as a literal, which the reader reads in the join's place (DagEditor redirect) and folding then decides. A semi-join
+ * and an anti-join are plans PostgreSQL reorders and hashes, where a mark computed in a subquery and compared above is a
+ * probe of every left row. It adds a node, so it is a traversal of its own before the rewrite pass (index.ts), whose
+ * potential no rule raises; no mark join stands where it replaced one.
+ */
+export const markFilters = (cx: RewriteCx): void => {
+	const ed = cx.editor
+	for (const cell of cx.cells.order) {
+		const join = cell.current
+		if (join.kind !== "MarkJoin" || cx.cells.feedback.has(cell)) {
+			continue
+		}
+		const kept = markHeld(cx, cell, join)
+		if (kept === undefined) {
+			continue
+		}
+		const left = join.left.current.heading
+		const sides = { left: join.left, on: join.on, heading: left, loc: join.loc }
+		const meta = restrictMeta(join.meta, left)
+		const test = ed.add(
+			kept
+				? { kind: "SemiJoin", ...sides, right: join.right, meta }
+				: { kind: "AntiJoin", ...sides, right: join.right, meta }
+		)
+		const projected = ed.add({
+			kind: "ProjectSet",
+			input: test,
+			out: join.heading.map((c) => ({
+				name: c.name,
+				expr:
+					c.name === join.mark
+						? ed.expr({
+								kind: "literal",
+								value: { kind: "bool", value: kept },
+								args: [],
+								type: c.type,
+								nonNull: "literal"
+							})
+						: ed.column(test, c)
+			})),
+			heading: join.heading,
+			meta: join.meta,
+			loc: join.loc
+		})
+		certifyLocal(cx, simplifyRules.mark, [cell.id], join.heading, [projected.id])
+		ed.redirect(cell, projected)
 	}
 }
 
