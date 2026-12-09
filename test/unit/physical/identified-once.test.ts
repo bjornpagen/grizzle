@@ -29,6 +29,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { plannedCapture } from "#compiler/physical/ddl/rules.ts"
 import { type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -82,7 +83,7 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 					c.note(feature)
 				}
 				const [graph, counted] = yield* callCounts(
-					Effect.sync(() => plannedGraph(statements)),
+					Effect.sync(() => plannedGraph(statements, { deltas: [], capture: plannedCapture })),
 					sites
 				)
 				const slots: Array<readonly [number, string]> = []
@@ -174,8 +175,9 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\t\tmet.push(branch.conditionRun)\n",
-				replacement: "",
+				original:
+					"\t\t\tmet.push(branch.conditionRun)\n\t\t\tconst holds = decided(branch.condition, event)\n",
+				replacement: "\t\t\tconst holds = decided(branch.condition, event)\n",
 				why: "A walk plans no branch's condition, which PL/pgSQL plans at each test of it."
 			}
 		]

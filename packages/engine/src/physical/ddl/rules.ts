@@ -103,6 +103,11 @@ import {
 } from "#compiler/physical/ddl/deltas.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
+import {
+	deltaTypeKey,
+	type PlannedDelta,
+	type PlannedJudge
+} from "#compiler/physical/planned/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	ConflictAction,
@@ -171,6 +176,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
@@ -1230,11 +1236,21 @@ export const addRules = (
 	 */
 	readonly requesters: ReadonlyMap<NameKey, Requester>
 	readonly checks: ReadonlyMap<LawId, EveryRowCheck>
+	/** What the planned graph decides the judge's and its captures' tests by (physical/planned/graph.ts PlannedJudge):
+	 * each judged table's delta arrays, a side's each, and the variables a capture reads its slot and head into. */
+	readonly judge: PlannedJudge
 } => {
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
 	/** The rules the set judge holds (plan.ts RuleHolder `judge`); each other is its own row triggers' (`rowProbe`). */
 	const judgeHeld = b.model.rules.filter((rule) => rule.holder === "judge")
 	const tables = judgedTables(b, judgeHeld)
+	const plannedDeltas = tables.flatMap((t) =>
+		t.sides.map((s): PlannedDelta => ({
+			type: defined(deltaTypeKey(deltaArrayType(b.schema, s.delta)), "a delta's array type, named"),
+			table: printObjectName(b.names.relation(t.relation.name)),
+			side: s.side
+		}))
+	)
 	/**
 	 * Each side of each table the rules their own row triggers hold read there (`rowProbe`, RuleTable touches), once by
 	 * its delta, with the reasons of every rule that reads it, each once: the deltas a row trigger's event fills, its row
@@ -2842,7 +2858,7 @@ export const addRules = (
 			defect("a part of the judge over a delta, where no table is judged")
 		}
 		addJudge(b, [], [], [...tablesOf(judgeHeld)])
-		return { requesters, checks }
+		return { requesters, checks, judge: { deltas: plannedDeltas, capture: plannedCapture } }
 	}
 	/**
 	 * Each judged table's tag (`JudgeLog`): its dense ordinal among the judged tables in its relation's name order, the
@@ -3626,7 +3642,7 @@ export const addRules = (
 	for (const event of events) {
 		b.name(identity.captureTrigger(event))
 	}
-	return { requesters, checks }
+	return { requesters, checks, judge: { deltas: plannedDeltas, capture: plannedCapture } }
 }
 
 /**
@@ -4120,6 +4136,13 @@ const addJudge = (
  * judgeLogColumns).
  */
 const captureNames = { slot: "__slot", head: "__head", row: "__row", locks: "__locks" } as const
+
+/** The variables a capture reads its slot and its transaction's head into, as the planned graph decides its tests of
+ * them (physical/planned/graph.ts PlannedJudge `capture`). */
+export const plannedCapture: PlannedJudge["capture"] = {
+	slot: captureNames.slot,
+	head: captureNames.head
+}
 
 /**
  * What a capture of one table logs beside its sides' rows (`logged`): its table's tag, and, where it holds a stored

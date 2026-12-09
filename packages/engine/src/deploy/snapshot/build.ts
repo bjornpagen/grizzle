@@ -117,6 +117,7 @@ import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	type PlannedGraph,
+	type PlannedHolds,
 	type PlannedReach,
 	plannedGraph
 } from "#compiler/physical/planned/graph.ts"
@@ -977,7 +978,7 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	tables: snapshotTablesOf(installation),
 	live: liveSourceOf(installation),
 	params: installation.installedParams,
-	planned: plannedGraph(installation.statements),
+	planned: plannedGraph(installation.statements, installation.judge),
 	indexSet: installation.indexSet,
 	borrows: installation.borrows,
 	roles: installation.worlds.flatMap((w) => w.roles.map((r) => ({ login: w.name, role: r.name })))
@@ -1660,8 +1661,25 @@ const reachForm = (r: PlannedReach): SnapshotForm => ({
 			w.event.kind === "update"
 				? { kind: w.event.kind, columns: w.event.columns }
 				: { kind: w.event.kind }
-	}))
+	})),
+	guarded: r.guarded.map((g) => ({ when: holdsForm(g.when), reach: g.reach }))
 })
+
+/** The JSON form of a test of the judge's deltas (physical/planned/graph.ts PlannedHolds), its members in their fixed
+ * order. */
+const holdsForm = (h: PlannedHolds): SnapshotForm => {
+	switch (h.kind) {
+		case "rows":
+			return { kind: h.kind, table: h.table, side: h.side }
+		case "firing":
+			return { kind: h.kind, atLeast: h.atLeast }
+		case "and":
+		case "or":
+			return { kind: h.kind, of: h.of.map(holdsForm) }
+		case "not":
+			return { kind: h.kind, of: holdsForm(h.of) }
+	}
+}
 
 /**
  * The JSON form of the installation's planned queries (physical/planned/graph.ts PlannedGraph): each reach of its table,
@@ -1688,6 +1706,7 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): RecordOf<S> => ({
 					event: t.event,
 					columns: t.columns,
 					fires: t.fires,
+					capture: t.capture,
 					reach: t.reach
 				}))
 			})

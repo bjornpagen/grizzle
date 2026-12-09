@@ -68,11 +68,22 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 						] as const) {
 							const entries = outcomes[made.outcome]
 							/**
-							 * A read that succeeds executes exactly what its bound counts, first or warm: every query its
-							 * bodies reach runs on every call. A write's bound is held as an upper bound: a rule judge's and
-							 * a capture's bodies branch on the rows a call wrote, every branch of which the bound counts.
+							 * A call that succeeds executes exactly what its bound counts where its bound decides every
+							 * branch it reaches: a read's, first or warm; a write's of one member and no rule over a query,
+							 * its captures' log chaining decided by their firings (program/planned.ts Walk `may`), first or
+							 * warm; and a session's first lawful insert of one member under a rule over a query, its
+							 * judge's tests decided by the deltas its writes fill. Every other call is held to its bound
+							 * as an upper bound: a checked join's put, delete and repeated insert branch on the rows the
+							 * judge reads, a join's upkeeps on the rows of more than one member, and a call of several
+							 * members sends one of the forms its bound counts.
 							 */
-							const exact = call.kind === "read" && made.outcome === "succeeds"
+							const checked = s.join.kind === "join" && s.join.checked
+							const exact =
+								made.outcome === "succeeds" &&
+								(call.kind === "read" ||
+									(s.members.length === 1 &&
+										(!checked ||
+											(call.program === "insertAll" && which === "a session's first call"))))
 							const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
 							const total = Num.sumAll(made.entries.values())
 							assert.ok(
@@ -112,6 +123,18 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
 			},
 			{
+				file: "packages/engine/src/program/planned.ts",
+				original: "\t\t\tif (this.may(guarded.when) !== false) {\n",
+				replacement: "\t\t\tif (this.may(guarded.when) === true) {\n",
+				why: "A branch the judge's deltas guard is walked only where its test surely holds, which no write makes it: the judge's parts and probes and the captures' logging leave the bound, and a write of a judged table makes more entries as the owner than its bound."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: "\t\t\t\treturn firing >= when.atLeast\n",
+				replacement: "\t\t\t\treturn true\n",
+				why: "A capture's every place among its transaction's firings is one it reaches: its log chaining's branches for a second and a later firing are counted for a call that fires it once, past the exact count of a write of one member over a stored join."
+			},
+			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original: "const executed = (e: Expr): boolean => holdsSubquery(e)\n",
 				replacement: "const executed = (_: Expr): boolean => true\n",
@@ -137,15 +160,15 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\t\twalk.reach(sealReach, "login", false, sealReach)\n',
+				original: '\t\t\tw.reach(sealReach, "login", false, sealReach)\n',
 				replacement: "",
 				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past a session's first call's bound."
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\twalk.reach(prologueReach, "role", false, prologueReach)\n',
+				original: '\t\tw.reach(prologueReach, "role", false, prologueReach)\n',
 				replacement:
-					'\tif (of === "first") {\n\t\twalk.reach(prologueReach, "role", false, prologueReach)\n\t}\n',
+					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach)\n\t\t}\n',
 				why: "A warm call's prologue plans nothing: the claims entry's check of the session's secret and its setting of the claims, which every transaction runs, are two entries as the installation's owner past the warm bound, the hot path's budget."
 			}
 		]

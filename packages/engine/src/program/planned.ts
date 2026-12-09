@@ -34,6 +34,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { compareStrings } from "#compiler/core/order.ts"
 import type {
 	PlannedGraph,
+	PlannedHolds,
 	PlannedReach,
 	PlannedReachKey,
 	PlannedTrigger
@@ -229,7 +230,8 @@ const plannedOf = (r: Reach): PlannedReach => ({
 	calls: [...r.calls],
 	reads: [...r.relations],
 	types: [...r.types],
-	writes: r.writes
+	writes: r.writes,
+	guarded: []
 })
 
 /**
@@ -237,6 +239,18 @@ const plannedOf = (r: Reach): PlannedReach => ({
  * user, its level and its number in the graph, the queries of each user and level apart; and each declared function it
  * calls. Each reach is walked once for each user and level it runs at.
  */
+/** A judged table's side as a walk knows it (Walk `filled`): the table's printed name and the side. */
+const sideKey = (table: string, side: "added" | "removed"): string => `${side}\u0000${table}`
+
+/**
+ * The places among a transaction's firings a capture's tests tell apart (PlannedHolds `firing`): its first, its
+ * second, and its third, which every later one runs alike.
+ *
+ * @formatConstant the capture's log chaining's three cases (physical/ddl/rules.ts): the slot inserted, the slot found
+ *   without a head, the head found
+ */
+const captureSteps = 3
+
 class Walk {
 	readonly entries: {
 		readonly [U in PlannedUser]: { readonly top: Set<number>; readonly nested: Set<number> }
@@ -257,12 +271,67 @@ class Walk {
 		owner: { top: [], nested: [] }
 	}
 	readonly declared = new Set<string>()
+	/**
+	 * Each judged table's side a write the walk met may fill (`filled`), by `sideKey`: both of a written table's, whatever
+	 * its event, since a capture nets a removed row into a nettable table's added delta at a negative count
+	 * (physical/ddl/rules.ts), so the sides that hold no row are those of the tables no write reaches.
+	 */
+	readonly filled = new Set<string>()
+	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
+	firings = 0
 	readonly #graph: PlannedGraph
+	/** The sides that may hold rows as the walk decides the judge's tests (`may`): every side, or those of a walk before. */
+	readonly #holding: ReadonlySet<string> | "every side"
+	/** The captures' firings the call may make as the walk decides their tests (`may`): those of a walk before, or none
+	 * known, every place among them possible. */
+	readonly #firings: number | "any"
 	/** Each reach walked, by its key or, for a call's own statements', itself, with each user and level it ran at. */
 	readonly #walked = new Map<PlannedReach | PlannedReachKey, Set<string>>()
 
-	constructor(graph: PlannedGraph) {
+	constructor(
+		graph: PlannedGraph,
+		holding: ReadonlySet<string> | "every side",
+		firings: number | "any"
+	) {
 		this.#graph = graph
+		this.#holding = holding
+		this.#firings = firings
+	}
+
+	/**
+	 * Whether `when` may hold of some run of its body in the call (PlannedHolds), three-valued: false where it cannot, a
+	 * delta of a side no write of the call fills holding no row, a capture's place among the call's firings none of them
+	 * takes; undefined where it may. A capture's body runs once a firing, so its test holds where it holds at some firing
+	 * of the call's, the third and every later one alike (PlannedHolds `firing`).
+	 */
+	may(when: PlannedHolds): boolean | undefined {
+		const last = this.#firings === "any" ? captureSteps : Math.min(this.#firings, captureSteps)
+		const at = Array.from({ length: Math.max(last, 1) }, (_, k) => this.#mayAt(when, k + 1))
+		return at.includes(true) ? true : at.every((h) => h === false) ? false : undefined
+	}
+
+	/** Whether `when` may hold at the `firing`th firing of a capture (`may`). */
+	#mayAt(when: PlannedHolds, firing: number): boolean | undefined {
+		switch (when.kind) {
+			case "firing":
+				return firing >= when.atLeast
+			case "rows":
+				return this.#holding === "every side" || this.#holding.has(sideKey(when.table, when.side))
+					? undefined
+					: false
+			case "not": {
+				const of = this.#mayAt(when.of, firing)
+				return of === undefined ? undefined : !of
+			}
+			case "and": {
+				const of = when.of.map((h) => this.#mayAt(h, firing))
+				return of.includes(false) ? false : of.every((h) => h === true) ? true : undefined
+			}
+			case "or": {
+				const of = when.of.map((h) => this.#mayAt(h, firing))
+				return of.includes(true) ? true : of.every((h) => h === false) ? false : undefined
+			}
+		}
 	}
 
 	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`), walked as `reach` walks it. */
@@ -318,6 +387,11 @@ class Walk {
 		for (const write of reach.writes) {
 			this.write(write.relation, write.event, user)
 		}
+		for (const guarded of reach.guarded) {
+			if (this.may(guarded.when) !== false) {
+				this.keyed(guarded.reach, user, top)
+			}
+		}
 	}
 
 	/** A call of the function `name` by `caller`: none where the installation installs no such function, a builtin's. */
@@ -339,6 +413,8 @@ class Walk {
 
 	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
 	write(relation: string, event: WriteEvent, writer: PlannedUser): void {
+		this.filled.add(sideKey(relation, "added"))
+		this.filled.add(sideKey(relation, "removed"))
 		const planned = this.#graph.relations[relation]
 		if (planned === undefined) {
 			return
@@ -347,6 +423,9 @@ class Walk {
 			this.keyed(planned.row, writer, false)
 		}
 		for (const trigger of planned.triggers) {
+			if (fires(trigger, event) && trigger.capture) {
+				this.firings += 1
+			}
 			if (fires(trigger, event)) {
 				this.keyed(trigger.reach, "owner", trigger.fires === "deferred")
 			}
@@ -375,15 +454,36 @@ const entriesOf = (
 ):
 	| { readonly kind: "entries"; readonly entries: PlannedOutcomes }
 	| Extract<PlannedQueries, { readonly kind: "declared" }> => {
-	const walk = new Walk(graph)
-	if (of === "first") {
-		const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
-		walk.reach(sealReach, "login", false, sealReach)
+	/** The walk of the call under the sides `holding` may hold rows (Walk `may`). */
+	const walkUnder = (
+		holding: ReadonlySet<string> | "every side",
+		firings: number | "any"
+	): Walk => {
+		const w = new Walk(graph, holding, firings)
+		if (of === "first") {
+			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+			w.reach(sealReach, "login", false, sealReach)
+		}
+		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
+		w.reach(prologueReach, "role", false, prologueReach)
+		const callReach = plannedOf(call.reach)
+		w.reach(callReach, "role", false, callReach)
+		return w
 	}
-	const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
-	walk.reach(prologueReach, "role", false, prologueReach)
-	const callReach = plannedOf(call.reach)
-	walk.reach(callReach, "role", false, callReach)
+	/**
+	 * The walk under the sides its own writes fill, its fixed point from every side: each walk under the sides the walk
+	 * before filled fills a subset of them, since a guard that may not hold under fewer sides reaches no write it did not
+	 * reach under more, so the sides shrink to the call's own, the judge's upkeeps' writes closed over among them.
+	 */
+	let walk = walkUnder("every side", "any")
+	for (;;) {
+		const next = walkUnder(walk.filled, walk.firings)
+		if (next.filled.size === walk.filled.size && next.firings === walk.firings) {
+			walk = next
+			break
+		}
+		walk = next
+	}
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
 	if (first !== undefined) {
 		return { kind: "declared", functions: [first, ...rest] }

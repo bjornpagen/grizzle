@@ -37,7 +37,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf, unwrap } from "#compiler/core/canonical.ts"
 import { type ContentKey, contentCensus, contentDigest } from "#compiler/core/identity.ts"
-import type { LiteralValue } from "#compiler/core/literal.ts"
+import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import {
@@ -84,7 +84,48 @@ export interface PlannedReach {
 	readonly reads: ReadonlyArray<string>
 	readonly types: ReadonlyArray<string>
 	readonly writes: ReadonlyArray<PlannedWrite>
+	/**
+	 * What it reaches only where a test of the rule judge's deltas may hold (`when`): the body of a branch of an IF
+	 * whose every condition is such a test (`holdsOf`), the way a trigger's IF on TG_OP is decided by its event, which
+	 * a call's walk takes or leaves by the deltas its writes may fill (program/planned.ts).
+	 */
+	readonly guarded: ReadonlyArray<{ readonly when: PlannedHolds; readonly reach: PlannedReachKey }>
 }
+
+/**
+ * A rule judge's delta array as the graph reads it (physical/ddl/rules.ts addRules): the printed name of its array's
+ * element type (physical/ddl/deltas.ts deltaArrayType), one a judged table's side, and the table and side whose rows
+ * it holds, the table by its printed name as a write names it (PlannedWrite `relation`).
+ */
+export interface PlannedDelta {
+	readonly type: string
+	readonly table: string
+	readonly side: "added" | "removed"
+}
+
+/**
+ * What the graph decides the rule judge's and its captures' tests by (physical/ddl/rules.ts addRules): its delta arrays
+ * (PlannedDelta), and the variables a capture reads its slot and its transaction's head into, whose tests its firing's
+ * place among the transaction's decides (PlannedHolds `firing`).
+ */
+export interface PlannedJudge {
+	readonly deltas: ReadonlyArray<PlannedDelta>
+	readonly capture: { readonly slot: string; readonly head: string }
+}
+
+/**
+ * A test of the judge's deltas as a call decides it: that a delta of `table` on `side` holds a row (deltas.ts
+ * holdsRows, `cardinality(<array>) > 0`), which it may only where the call's writes reach the table; that a rule
+ * capture's firing is at least the `atLeast`th of its transaction's, from 1 (physical/ddl/rules.ts, the capture's log
+ * chaining): its first firing inserts the transaction's slot, its second finds the slot of no head and makes one,
+ * every later one finds the head, so a call's walk takes a branch some firing among the call's reaches; and their
+ * conjunction, disjunction and negation.
+ */
+export type PlannedHolds =
+	| { readonly kind: "rows"; readonly table: string; readonly side: "added" | "removed" }
+	| { readonly kind: "firing"; readonly atLeast: number }
+	| { readonly kind: "and" | "or"; readonly of: ReadonlyArray<PlannedHolds> }
+	| { readonly kind: "not"; readonly of: PlannedHolds }
 
 /** A write a piece makes: its relation's printed name, and the event it fires there (sql/reach.ts WriteEvent). */
 export interface PlannedWrite {
@@ -127,6 +168,8 @@ export interface PlannedTrigger {
 	readonly event: PlannedEventKind
 	readonly columns: ReadonlyArray<string>
 	readonly fires: "immediate" | "deferred"
+	/** Whether it is a rule capture (TriggerShape `capture`), whose firings a call counts (PlannedHolds `firing`). */
+	readonly capture: boolean
 	readonly reach: PlannedReachKey
 }
 
@@ -303,13 +346,23 @@ const decided = (condition: Expr, event: PlannedEventKind | undefined): boolean 
 	return condition.right.value.value === tgOp[event]
 }
 
-/** A body's or a constant's walk: the identities of the queries it plans and what they reach. */
+/** A body's or a constant's walk: the identities of the queries it plans and what they reach, and what it reaches
+ * only where a test of the judge's deltas may hold (PlannedReach `guarded`). */
 interface Walked {
 	readonly identities: ReadonlyArray<string>
 	/** Each RAISE's options' identities, by RAISE (PlannedReach `raises`). */
 	readonly raises: ReadonlyArray<ReadonlyArray<string>>
 	readonly reach: Reach
+	readonly guarded: ReadonlyArray<{ readonly when: PlannedHolds; readonly walked: Walked }>
 }
+
+/** A walk of nothing guarded: `identities` and `reach` alone. */
+const unguarded = (identities: ReadonlyArray<string>, reach: Reach): Walked => ({
+	identities,
+	raises: [],
+	reach,
+	guarded: []
+})
 
 /** One query's identity: its parts' canonical text's digest. */
 const identityOf = (parts: ReadonlyArray<unknown>): string => sha256Hex(canonicalTextOf(parts))
@@ -356,15 +409,101 @@ interface Run {
 	readonly reach: Reach
 }
 
-/** An IF of a body: each branch's condition, the run of its condition's query (conditionRun) and its body; its ELSE. */
+/** An IF of a body: each branch's condition, the test of the judge's deltas it is where it is one (`holdsOf`), the run
+ * of its condition's query (conditionRun) and its body; its ELSE. */
 interface Branching {
 	readonly kind: "if"
 	readonly branches: ReadonlyArray<{
 		readonly condition: Expr
+		readonly holds: PlannedHolds | undefined
 		readonly conditionRun: Run
 		readonly body: Outline
 	}>
 	readonly else: Outline
+}
+
+/**
+ * The firing a capture's test of its slot or its transaction's head decides (PlannedHolds `firing`), `num_nonnulls(x)
+ * > 0` of the head, which only a third or later firing finds, and `num_nonnulls(x) = 0` of the slot, which only the
+ * second finds, the first having inserted it and every later one finding it; none for any other test.
+ */
+const firingOf = (
+	condition: Extract<Expr, { readonly kind: "binary" }>,
+	capture: PlannedJudge["capture"]
+): PlannedHolds | undefined => {
+	const tested = condition.left
+	if (
+		tested.kind !== "call" ||
+		tested.fn.kind !== "builtin" ||
+		tested.fn.name !== "num_nonnulls" ||
+		condition.right.kind !== "literal" ||
+		condition.right.value.kind !== "int" ||
+		condition.right.value.value !== 0n
+	) {
+		return undefined
+	}
+	const [x] = tested.args
+	const name = x?.kind === "plVar" ? x.name : undefined
+	if (name === capture.head && condition.op === ">") {
+		return { kind: "firing", atLeast: 3 }
+	}
+	if (name === capture.slot && condition.op === "=") {
+		return {
+			kind: "and",
+			of: [
+				{ kind: "firing", atLeast: 2 },
+				{ kind: "not", of: { kind: "firing", atLeast: 3 } }
+			]
+		}
+	}
+	return undefined
+}
+
+/** The key a delta array's type is known by (PlannedDelta `type`): its element type's schema and name; none for a type
+ * of no array or no name. */
+export const deltaTypeKey = (type: TypeRef): string | undefined =>
+	type.kind === "named" && type.array ? `${type.schema}.${type.name}` : undefined
+
+/**
+ * The test of the judge's deltas `condition` is (PlannedHolds), where every variable it tests is a delta array of
+ * `deltas`, by its name: `cardinality(<array>) > 0` (physical/ddl/deltas.ts holdsRows), and AND, OR and NOT of such
+ * tests; none for any other condition.
+ */
+const holdsOf = (
+	condition: Expr,
+	deltas: ReadonlyMap<string, PlannedDelta>,
+	capture: PlannedJudge["capture"] | undefined
+): PlannedHolds | undefined => {
+	if (condition.kind === "and" || condition.kind === "or") {
+		const of = condition.args.map((a) => holdsOf(a, deltas, capture))
+		return of.every((h) => h !== undefined) ? { kind: condition.kind, of } : undefined
+	}
+	if (condition.kind === "not") {
+		const of = holdsOf(condition.expr, deltas, capture)
+		return of === undefined ? undefined : { kind: "not", of }
+	}
+	if (condition.kind !== "binary") {
+		return undefined
+	}
+	const placed = capture === undefined ? undefined : firingOf(condition, capture)
+	if (placed !== undefined) {
+		return placed
+	}
+	const counted = condition.left
+	if (
+		condition.op !== ">" ||
+		condition.right.kind !== "literal" ||
+		condition.right.value.kind !== "int" ||
+		condition.right.value.value !== 0n ||
+		counted.kind !== "call" ||
+		counted.fn.kind !== "builtin" ||
+		counted.fn.name !== "cardinality"
+	) {
+		return undefined
+	}
+	const [array] = counted.args
+	const delta = array?.kind === "plVar" ? deltas.get(array.name) : undefined
+	return delta === undefined ? undefined : { kind: "rows", table: delta.table, side: delta.side }
 }
 
 /**
@@ -379,8 +518,23 @@ type Outline = ReadonlyArray<Run | Branching>
  * the operand in, in the order it parses the body (pl_gram.y make_case `__Case__Variable_%d__`), whatever event a
  * trigger runs the body for.
  */
-const outlineOf = (fn: PlFunction): Outline => {
+const outlineOf = (
+	fn: PlFunction,
+	deltas: ReadonlyMap<string, PlannedDelta>,
+	capture: PlannedJudge["capture"] | undefined
+): Outline => {
 	const printed = printedFunction(fn)
+	/** Each of its parameters and variables that holds a judge's delta array, by its name (PlannedDelta). */
+	const deltaVariables = new Map(
+		[
+			...printed.params.map((p) => [p.name, p.type] as const),
+			...printed.body.declare.map((d) => [d.name, d.type] as const)
+		].flatMap(([name, type]) => {
+			const key = deltaTypeKey(type)
+			const delta = key === undefined ? undefined : deltas.get(key)
+			return delta === undefined ? [] : [[name, delta] as const]
+		})
+	)
 	const frame = [
 		printed.returns === "trigger",
 		printed.params.map((p) => p.type),
@@ -443,6 +597,7 @@ const outlineOf = (fn: PlFunction): Outline => {
 						kind: "if",
 						branches: s.branches.map((branch) => ({
 							condition: branch.condition,
+							holds: holdsOf(branch.condition, deltaVariables, capture),
 							conditionRun: {
 								kind: "run",
 								queries: executed(branch.condition)
@@ -560,6 +715,7 @@ const walkOutline = (
 	table: string | undefined
 ): Walked => {
 	const met: Array<Run> = []
+	const guarded: Array<{ readonly when: PlannedHolds; readonly walked: Walked }> = []
 	const walk = (steps: Outline): void => {
 		for (const step of steps) {
 			if (step.kind === "run") {
@@ -569,7 +725,36 @@ const walkOutline = (
 			}
 		}
 	}
+	/**
+	 * An IF whose every condition tests the judge's deltas (`holdsOf`): each branch's body guarded by its condition and
+	 * the negation of every condition before it, the ELSE by the negation of them all, so a call takes the bodies whose
+	 * guard its writes may make hold (PlannedReach `guarded`).
+	 */
+	const decidedByDeltas = (step: Branching): boolean => {
+		const tests = step.branches.map((b) => b.holds)
+		if (!tests.every((h) => h !== undefined)) {
+			return false
+		}
+		const negated: Array<PlannedHolds> = []
+		for (const [at, branch] of step.branches.entries()) {
+			met.push(branch.conditionRun)
+			const holds = defined(tests[at], "a branch's test of the judge's deltas")
+			guarded.push({
+				when: { kind: "and", of: [...negated, holds] },
+				walked: walkOutline(branch.body, event, table)
+			})
+			negated.push({ kind: "not", of: holds })
+		}
+		guarded.push({
+			when: { kind: "and", of: negated },
+			walked: walkOutline(step.else, event, table)
+		})
+		return true
+	}
 	const branching = (step: Branching): void => {
+		if (decidedByDeltas(step)) {
+			return
+		}
 		for (const branch of step.branches) {
 			met.push(branch.conditionRun)
 			const holds = decided(branch.condition, event)
@@ -588,7 +773,8 @@ const walkOutline = (
 		raises: met.flatMap((run) =>
 			run.raises.map((options) => options.map((q) => q.identity(table)))
 		),
-		reach: joined(met.map((run) => run.reach))
+		reach: joined(met.map((run) => run.reach)),
+		guarded
 	}
 }
 
@@ -599,7 +785,7 @@ const walkOutline = (
 const walkConstant = (c: CreateConstant): Walked => {
 	const reach = new ReachOf().expr(c.body).reach()
 	if (c.language === "sql" || c.body.kind === "param") {
-		return { identities: [], raises: [], reach }
+		return unguarded([], reach)
 	}
 	const { value } = canonicalPiece((t) => t.expr(c.body))
 	return {
@@ -607,7 +793,8 @@ const walkConstant = (c: CreateConstant): Walked => {
 			identityOf(["plpgsql", "expr", ["frame", [false, c.params.map((p) => p.type), []]], value])
 		],
 		raises: [],
-		reach
+		reach,
+		guarded: []
 	}
 }
 
@@ -650,6 +837,7 @@ interface WalkedTrigger {
 	readonly event: PlannedEventKind
 	readonly columns: ReadonlyArray<string>
 	readonly fires: PlannedTrigger["fires"]
+	readonly capture: boolean
 	readonly walked: Walked
 }
 
@@ -875,11 +1063,8 @@ const referenceTriggers = (
 	const sides = [child, fkColumns, parent, pkColumns]
 	const temporal = fk.columns.some((c) => c.period)
 	const fires = fk.deferrable === "INITIALLY DEFERRED" ? "deferred" : "immediate"
-	const plain = (identities: ReadonlyArray<string>): Walked => ({
-		identities,
-		raises: [],
-		reach: { calls: new Set(), relations: new Set(), types: new Set(), writes: [] }
-	})
+	const plain = (identities: ReadonlyArray<string>): Walked =>
+		unguarded(identities, { calls: new Set(), relations: new Set(), types: new Set(), writes: [] })
 	const check = plain(temporal ? [identityOf(["ri", "check", ...sides])] : [])
 	const noAction = plain(
 		temporal
@@ -890,23 +1075,31 @@ const referenceTriggers = (
 				]
 	)
 	return [
-		{ table: child, trigger: { event: "insert", columns: [], fires, walked: check } },
+		{
+			table: child,
+			trigger: { event: "insert", columns: [], fires, capture: false, walked: check }
+		},
 		{
 			table: child,
 			trigger: {
 				event: "update",
 				columns: assignedThrough(childShape, fkColumns),
 				fires,
+				capture: false,
 				walked: check
 			}
 		},
-		{ table: parent, trigger: { event: "delete", columns: [], fires, walked: noAction } },
+		{
+			table: parent,
+			trigger: { event: "delete", columns: [], fires, capture: false, walked: noAction }
+		},
 		{
 			table: parent,
 			trigger: {
 				event: "update",
 				columns: assignedThrough(parentShape, pkColumns),
 				fires,
+				capture: false,
 				walked: noAction
 			}
 		}
@@ -914,7 +1107,11 @@ const referenceTriggers = (
 }
 
 /** The planned graph of an installation's statements (see the header). */
-export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGraph => {
+export const plannedGraph = (
+	statements: ReadonlyArray<SqlStatement>,
+	judge: PlannedJudge
+): PlannedGraph => {
+	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
 	const indexed = new Indexed()
 	for (const s of statements) {
 		indexed.statement(s)
@@ -924,15 +1121,19 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 		{ readonly kind: "definer" | "invoker"; readonly walked: Walked }
 	>()
 	const outlines = new Map<string, Outline>()
+	/** The functions a rule capture runs, whose tests of its slot and head its firing decides (PlannedJudge `capture`). */
+	const captured = new Set(
+		indexed.triggers.flatMap((t) => (t.kind === "capture" ? [printObjectName(t.function)] : []))
+	)
 	for (const [name, fn] of indexed.plFunctions) {
-		const outline = outlineOf(fn)
+		const outline = outlineOf(fn, deltaTypes, captured.has(name) ? judge.capture : undefined)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
 			functions.set(name, { kind: "definer", walked: walkOutline(outline, undefined, undefined) })
 		}
 	}
 	for (const [name, reach] of indexed.sqlFunctions) {
-		functions.set(name, { kind: "definer", walked: { identities: [], raises: [], reach } })
+		functions.set(name, { kind: "definer", walked: unguarded([], reach) })
 	}
 	for (const [name, walked] of indexed.constants) {
 		functions.set(name, { kind: "invoker", walked })
@@ -956,6 +1157,7 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 				event,
 				columns: assignedThrough(indexed.tables.get(shape.table), columns),
 				fires: firesOf(shape.kind),
+				capture: shape.kind === "capture",
 				walked: walkOutline(outline, event, shape.table)
 			})
 		}
@@ -1006,7 +1208,8 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 	}
 	const identities = (walked: Walked): ReadonlyArray<string> => [
 		...walked.identities,
-		...walked.raises.flat()
+		...walked.raises.flat(),
+		...walked.guarded.flatMap((g) => identities(g.walked))
 	]
 	const numbered = numbering([
 		...[...functions.values()].flatMap((f) => identities(f.walked)),
@@ -1024,7 +1227,8 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 			calls: [...walked.reach.calls].toSorted(compareStrings),
 			reads: [...walked.reach.relations].toSorted(compareStrings),
 			types: [...walked.reach.types].toSorted(compareStrings),
-			writes: uniqueWrites(walked.reach.writes)
+			writes: uniqueWrites(walked.reach.writes),
+			guarded: walked.guarded.map((g) => ({ when: g.when, reach: planned(g.walked) }))
 		}
 		const canonical = canonicalTextOf(["planned-reach", reach])
 		const key = reachKey(canonical)
@@ -1035,7 +1239,7 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 		return key
 	}
 	const reached = (reach: Reach | undefined): PlannedReachKey =>
-		planned({ identities: [], raises: [], reach: reach ?? new ReachOf().reach() })
+		planned(unguarded([], reach ?? new ReachOf().reach()))
 	const relationNames = new Set([
 		...indexed.tables.keys(),
 		...indexed.reads.keys(),
@@ -1065,6 +1269,7 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 							event: t.event,
 							columns: t.columns,
 							fires: t.fires,
+							capture: t.capture,
 							reach: planned(t.walked)
 						}))
 					}

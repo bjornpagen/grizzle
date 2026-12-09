@@ -83,6 +83,7 @@ import {
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
 import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
+import type { PlannedJudge } from "#compiler/physical/planned/graph.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
@@ -147,6 +148,9 @@ export interface Installation extends InstallPlan {
 	/** Every keyed table it creates (physical/ddl/context.ts KeyedTable), a head's and the sealed sessions', by the name
 	 * its requests read it by: the table a request on one of them reads, which no relation's installed name is. */
 	readonly keyedTables: ReadonlyArray<KeyedTable>
+	/** What its planned graph decides the rule judge's and its captures' tests by (physical/ddl/rules.ts addRules
+	 * `judge`, physical/planned/graph.ts PlannedJudge). */
+	readonly judge: PlannedJudge
 	/**
 	 * What a statement bound against the installation reads of it (sql/bind.ts ReadCatalog): each stored table, its keys
 	 * and the columns a B-tree holds, each role's view; the one catalog its routines are bound over, and a migration's
@@ -639,6 +643,7 @@ export const installationOfPlan = (
 			borrows,
 			live,
 			ruleChecks: rules.checks,
+			judge: rules.judge,
 			programAccess,
 			recheck
 		}
