@@ -191,6 +191,8 @@ Call `tests-oracle.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ADAPTED** (S-TEST, small, P4). inputText throws on a pattern literal (test/support/oracle/runner.ts:661) because TypedLiteral includes the pattern kind (packages/engine/src/ir/expr.ts:343), which no case value holds. Type case parameter and fact values in test support as Exclude<TypedLiteral, {kind: 'pattern'}> so the arm disappears; splitting the engine's IR literal type is a separate engine decision. At `test/support/oracle/runner.ts:661`.
 
+> **Status:** fixed with f9efa5a2 — a case's values are parsed once where they enter a harness (runner.ts caseValue, at slotValue and at the harnesses that bind values themselves): every TypedLiteral kind but a pattern is the value it binds (CaseValue), and a pattern is refused as PatternInCase naming its spelling; inputText takes a CaseValue, its throw deleted. The fixtures build TypedLiteral as before, so the type split stays at the boundary rather than across them. Witness: test/unit/oracle-runner/case-value.test.ts.
+
 10. **`OracleFailure` abuses `side` for setup phases, misclassifies pre-execution failures as `"execute"`, checks `part.fused` after running SQL, and repeats bare phase strings (`test/support/oracle/runner.ts`: `failure`, `executeFailure`, `runProgram`, `runNamed`)**
     - **Why it matters:** Violates SKILL.md #1, #2, and #5:
       - `executeFailure` passes `refusal.stage` (`"setup"`, `"install"`, `"facts"`, `"facts stored otherwise"`) into `OracleFailure.side`, mixing setup stages with lowering/reference side names in one untyped `string`.
