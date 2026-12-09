@@ -32,6 +32,7 @@ import {
 import { observationsOf, runScripted } from "#test/support/flight/run.ts"
 import { runAlone } from "#test/support/pg.ts"
 import { until } from "#test/support/pg/adapter/support.ts"
+import { sealSession } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
 import { clearRows, tablesGroup } from "#test/support/substrate/replace.ts"
 import { freshSchema, Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -104,7 +105,7 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 										role: s.owner.role,
 										password: s.owner.password
 									})
-									const session = tapped.session
+									const session = yield* sealSession(tapped.session, raw)
 									const backend = yield* runAlone(
 										session,
 										oneShotStatement(testSql("SELECT pg_catalog.pg_backend_pid()::text"), [])

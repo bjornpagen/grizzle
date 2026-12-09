@@ -16,6 +16,7 @@ import {
 	substrateLogin,
 	until
 } from "#test/support/pg/adapter/support.ts"
+import { sealText } from "#test/support/session-seal.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -28,8 +29,8 @@ export type SocketPath = "an owner's session" | "a login's lease"
 export const socketPaths: Gen<SocketPath> = (source) =>
 	source.draw(element<SocketPath>(["an owner's session", "a login's lease"]))
 
-/** A session over `path` for `role`, on the member's socket, for the scope. */
-const sessionOver = (path: SocketPath, role: string) =>
+/** A session over `path` for `role`, on the member's socket, for the scope, a lease's sealed by `schema`'s seal. */
+const sessionOver = (path: SocketPath, role: string, schema: string) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const connection = parsedConnection(clusterSocketConnection(s.cluster, s.database), role)
@@ -38,7 +39,12 @@ const sessionOver = (path: SocketPath, role: string) =>
 				return yield* connectSession({ ...connection, controls: servedSession })
 			case "a login's lease":
 				return yield* Effect.flatMap(
-					makePool({ connection, session: servedSession, bounds: { max: 1 } }),
+					makePool({
+						connection,
+						session: servedSession,
+						bounds: { max: 1 },
+						seal: sealText(schema)
+					}),
 					(pool) => pool.lease
 				)
 		}
@@ -82,7 +88,7 @@ export const runOverSocket = (path: SocketPath, c: Case<SocketPath>) =>
 			"a session over the member's Unix socket and its CancelRequest",
 			2
 		)
-		const session = yield* sessionOver(path, login.role)
+		const session = yield* sessionOver(path, login.role, schema)
 		const facts = yield* connectionFacts(session)
 		yield* s.cluster.budget.hold(facts.pid)
 		assert.deepEqual(

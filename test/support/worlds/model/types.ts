@@ -437,12 +437,13 @@ export type RoleRef =
 	| { readonly kind: "nonexistent"; readonly name: string }
 	| { readonly kind: "owner" }
 
-export type SettingScope = "transaction" | "session"
-
-/** What a direct writer sets `grizzle.claims` to. */
+/**
+ * What a direct writer enters as its transaction's claims, under its session's seal (packages/engine/src/physical/ddl/
+ * session.ts): its claims hold for the transaction alone.
+ */
 export type ClaimsSetting =
-	| { readonly kind: "facts"; readonly facts: ContextFacts; readonly scope: SettingScope }
-	| { readonly kind: "malformed"; readonly text: string; readonly scope: SettingScope }
+	| { readonly kind: "facts"; readonly facts: ContextFacts }
+	| { readonly kind: "malformed"; readonly text: string }
 
 /**
  * How a read of a context refuses a hand-set claim (packages/engine/src/sql/print.ts contextClaims): with a SQLSTATE
@@ -486,7 +487,7 @@ export type ClaimsRead =
 	  }
 	| { readonly kind: "unreadable" }
 
-/** The claims a direct writer sets as it begins: none, or a setting, sent as `grizzle.claims`. */
+/** The claims a direct writer enters as it begins: none, or a setting, entered under its session's seal. */
 export type ClaimsStart =
 	| { readonly kind: "none" }
 	| { readonly kind: "set"; readonly setting: ClaimsSetting }
@@ -991,7 +992,7 @@ export interface DbSessionState {
 
 /**
  * Who a direct writer begins its transaction as and the claims it sets, the README's direct-writer shape in one move:
- * its login or one of its login's roles (SET ROLE), and `grizzle.claims` or none, sent right after BEGIN
+ * its login or one of its login's roles (SET ROLE), and its claims' entry or none, sent right after BEGIN
  * (startStatements), so the facts inside, outside and hidden from a role's world, and a login's statements under claims
  * it holds, are one statement away.
  */
@@ -1152,7 +1153,7 @@ export interface InvariantViolation {
 export type InvalidKind =
 	| `token:${TokenWild}`
 	| `token:stale:${StaleSource}`
-	| `claims:${ClaimsSetting["kind"]}:${SettingScope}`
+	| `claims:${ClaimsSetting["kind"]}`
 	| `role:${Exclude<RoleRef["kind"], "own">}`
 	| "fact:law-broken"
 	| "fact:outside-world"

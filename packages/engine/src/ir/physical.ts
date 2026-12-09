@@ -215,6 +215,11 @@ export interface PhysicalNames {
 	 */
 	readonly refusal: QualifiedFunctionRef
 	/**
+	 * The installation's claims reader (physical/ddl/session.ts), which a context source reads its transaction's claims
+	 * through (sql/print.ts claimsDocument).
+	 */
+	readonly claimsReader: QualifiedFunctionRef
+	/**
 	 * The text columns a B-tree holds the suffix key of (sql/suffix.ts StoredColumns), whose every suffix test a
 	 * statement reads as its key's range (seekingSuffixes): a judged read's own seeks' (physical/ddl/rules.ts), none for
 	 * any other statement, which no suffix key serves.

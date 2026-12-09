@@ -153,7 +153,18 @@ export const sqlstates = {
 	 * plan every statement of the transaction without the advice it carries. The same call on the same database meets it
 	 * again until the database loads the library.
 	 */
-	grizzleAdviceUnloaded: brand("55Z04")
+	grizzleAdviceUnloaded: brand("55Z04"),
+	/**
+	 * grizzle's own, of class 55, which the session seal raises (physical/ddl/session.ts): the session is sealed already,
+	 * so a seal now would hand its secret to another than its first holder.
+	 */
+	grizzleSessionSealed: brand("55Z05"),
+	/**
+	 * grizzle's own, of class 28 (invalid authorization specification), which the claims entry raises
+	 * (physical/ddl/session.ts): no seal of the installation's sealed the session, or the key is not its secret, so
+	 * whoever states the claims is not who sealed the session.
+	 */
+	grizzleClaimsRefused: brand("28Z01")
 } as const
 
 /**

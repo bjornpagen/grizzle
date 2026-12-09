@@ -660,12 +660,12 @@ const constraintOf = (name: string | undefined): ReportedConstraint =>
  * is the held-back query's. The session's stand-up of the write (adapter/apply/stand-up.ts), a transaction of its own
  * that carries none of the program's statements, runs as it is.
  */
-const observedSession = (
-	session: Session,
+const observedSession = <S extends Session>(
+	session: S,
 	attribute: (query: WireQuery) => Attributed,
 	log: Array<Noted>,
 	beforeCommit: BeforeCommit
-): Session => {
+): S => {
 	const note = (query: WireQuery | undefined, answer: Answer): void => {
 		if (log.length > 0 || answer._tag !== "refused" || query === undefined) {
 			return
@@ -1012,11 +1012,11 @@ const observedArtifact = (
  * state the attempt finds, and leave nothing. Every other flight is sent as it is, the session's stand-up of the write
  * among them (adapter/apply/stand-up.ts), which commits its session objects.
  */
-const explainingSession = (
-	session: Session,
+const explainingSession = <S extends Session>(
+	session: S,
 	texts: ReadonlySet<string>,
 	plans: Array<string>
-): Session => ({
+): S => ({
 	...session,
 	send: (pipeline, onAnswer, onEnd, onCut) => {
 		const last = pipeline[pipeline.length - 1]

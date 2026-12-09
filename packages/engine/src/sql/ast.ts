@@ -297,6 +297,11 @@ export const builtinFunctions = {
 	to_regprocedure: { reach: "row", volatility: "STABLE" },
 	pg_get_userbyid: { reach: "row", volatility: "STABLE" },
 	pg_my_temp_schema: { reach: "row", volatility: "STABLE" },
+	gen_random_uuid: { reach: "row", volatility: "VOLATILE" },
+	uuid_send: { reach: "row", volatility: "IMMUTABLE" },
+	pg_backend_pid: { reach: "row", volatility: "STABLE" },
+	pg_stat_get_activity: { reach: "set", volatility: "STABLE" },
+	transaction_timestamp: { reach: "row", volatility: "STABLE" },
 	to_tsvector: { reach: "row", volatility: "STABLE" },
 	setweight: { reach: "row", volatility: "IMMUTABLE" },
 	websearch_to_tsquery: { reach: "row", volatility: "STABLE" },
@@ -1137,12 +1142,14 @@ export const levelConditions = (from: ReadonlyArray<FromItem>): ReadonlyArray<Ex
 	)
 
 /**
- * A context's one fact, read from the session's claims (sql/print.ts printContextSource): one row when the claims hold
+ * A context's one fact, read from the transaction's claims through `reader`, the installation's claims reader
+ * (sql/print.ts printContextSource): one row when the claims hold
  * a member for `context` holding exactly the source's fields, each column its field's claim, the member's JSON string
  * at the field's key, read by the column's type and collated as the column is; no row when they hold no member for it;
- * and refused through `refusal`, the installation's refusal function, when the setting is no claims document, the
+ * and refused through `refusal`, the installation's refusal function, when the transaction entered no claims document
+ * or one that is none, the
  * member holds any other keys, or a claim is no value of the type it is judged by (ContextColumn `judged`). Every
- * claim the statement reads at the source is a column reference to it, so the source reads the setting and judges the
+ * claim the statement reads at the source is a column reference to it, so the source reads the claims and judges the
  * member once, however many columns are read.
  */
 export interface ContextSource {
@@ -1154,6 +1161,8 @@ export interface ContextSource {
 	 */
 	readonly columns: NonEmptyReadonlyArray<ContextColumn>
 	readonly refusal: QualifiedFunctionRef
+	/** The installation's claims reader (physical/ddl/session.ts), which the source reads the claims document through. */
+	readonly reader: QualifiedFunctionRef
 	/**
 	 * The alias of the claims document's one row inside the source, the one item of the source's own level, which
 	 * PostgreSQL plans apart under the source's alias (sql/print.ts printContextSource): an alias of the statement's, so
@@ -2632,8 +2641,10 @@ export interface FunctionParam {
  *   as a column of a relation the body reads. PostgreSQL parses this body under the creating session's path, not the
  *   function's, so only its absolute names make it mean one thing.
  *
- * `parallel` is the function's parallel safety: SAFE prints PARALLEL SAFE; UNSAFE, PostgreSQL's own default, prints no
- * clause. Only the refusal function is SAFE, so a statement that reads the claims still plans in parallel. It declares a
+ * `parallel` is the function's parallel safety: SAFE prints PARALLEL SAFE; RESTRICTED prints PARALLEL RESTRICTED;
+ * UNSAFE, PostgreSQL's own default, prints no clause. The refusal function is SAFE and the claims reader, which reads
+ * its session's temporary table, RESTRICTED, so a statement that reads the claims still plans in parallel, its leader
+ * reading them (physical/ddl/session.ts). It declares a
  * property of the function, as its volatility does, never a planner directive.
  *
  * `advice` is the plan advice its statements are planned under (sql/advice.ts), every plan and replan of them, printed
@@ -2648,7 +2659,7 @@ export type CreateFunction =
 			readonly language: "plpgsql"
 			readonly name: ObjectName
 			readonly volatility: "VOLATILE"
-			readonly parallel: "SAFE" | "UNSAFE"
+			readonly parallel: "SAFE" | "RESTRICTED" | "UNSAFE"
 			readonly security: "DEFINER"
 			readonly body: PlBlock
 			readonly advice: Advice
@@ -2656,6 +2667,7 @@ export type CreateFunction =
 			| { readonly returns: "trigger"; readonly params: readonly [] }
 			| { readonly returns: "boolean"; readonly params: ReadonlyArray<FunctionParam> }
 			| { readonly returns: "void"; readonly params: ReadonlyArray<FunctionParam> }
+			| { readonly returns: "uuid" | "text"; readonly params: ReadonlyArray<FunctionParam> }
 			| { readonly returns: SetOf; readonly params: ReadonlyArray<FunctionParam> }
 	  ))
 	| {

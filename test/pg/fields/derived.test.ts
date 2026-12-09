@@ -197,7 +197,10 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 							)
 							const deskLogin = yield* substrate.login(desk.role)
 							const writer = yield* substrate.session({
-								...worldSession({ login: deskLogin, role: writerRole.role }, claimsOfNoFact),
+								...worldSession(
+									{ login: deskLogin, role: writerRole.role, installation: last.names.schema },
+									claimsOfNoFact
+								),
 								label: "writer"
 							})
 							const sys: System = { ...installing, writer }

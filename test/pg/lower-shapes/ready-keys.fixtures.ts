@@ -36,6 +36,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { indexesRead, plainIndexesOf } from "#test/support/read-indexes.ts"
+import { sealedEntrySql } from "#test/support/session-seal.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /** A Clerk user, as metis's ClerkUser. */
@@ -748,7 +749,7 @@ const filled = (
 			c.state
 		)
 		yield* run([
-			`SELECT pg_catalog.set_config('grizzle.claims', '{"Session":{"sub":"user_1"}}', true)`
+			sealedEntrySql(installed.names.claimsReader.schema, '{"Session":{"sub":"user_1"}}')
 		])
 		/** A read's statement, with its parameters (paramsOf): its run under its advice, and its rows. */
 		const reading = (read: Read) =>

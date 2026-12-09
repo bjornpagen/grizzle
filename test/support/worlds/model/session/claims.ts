@@ -276,9 +276,9 @@ const memberText = (context: ContextSpec, codes: HandleCodes, fact: HostFact): s
 	)}}`
 
 /**
- * The text of the `grizzle.claims` setting for a session's facts: a JSON object with one member per context that has a
+ * The text of a transaction's claims document for a session's facts: a JSON object with one member per context that has a
  * fact, each a JSON object of its fields' texts as JSON strings (a closed id's its handle's code in `codes`), contexts
- * and fields in code-unit order. The one text a Db sets for its facts and a direct writer sets for a `facts` setting.
+ * and fields in code-unit order. The one text a Db enters for its facts and a direct writer enters for a `facts` setting.
  */
 export const claimsText = (
 	contexts: ReadonlyArray<ContextSpec>,

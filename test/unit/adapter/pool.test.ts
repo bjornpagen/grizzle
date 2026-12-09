@@ -42,6 +42,7 @@ import { Array as Arr, Effect, Exit, Fiber, Formatter, Scheduler, Scope } from "
 import pgDriver from "pg"
 import { makePool, type PoolState } from "#adapter/wire/pool.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { noPassword } from "#test/support/pg.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { pickFrom } from "#test/support/pick.ts"
@@ -95,7 +96,8 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								"fake"
 							),
 							session: servedSession,
-							bounds: { max }
+							bounds: { max },
+							seal: scriptedSeal
 						}),
 						poolScope
 					)

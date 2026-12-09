@@ -15,14 +15,13 @@ import type {
 	DirectSessionState,
 	FieldDomain,
 	ModelState,
-	HandleCodes,
-	SettingScope
+	HandleCodes
 } from "#test/support/worlds/model/types.ts"
 
 /**
- * Texts `grizzle.claims` may be set to that no Db sets: not JSON, not an object, a context that is no object, a field of
- * the wrong type or missing, an unknown context, an extra field, a lone surrogate escaped, a duplicate key, and a huge
- * text. A Db's setting is `{ "<Context>": { "<field>": "<text>" } }`; the model reads each as PostgreSQL does
+ * Texts a direct writer may enter as its claims that no Db enters: not JSON, not an object, a context that is no
+ * object, a field of the wrong type or missing, an unknown context, an extra field, a lone surrogate escaped, a
+ * duplicate key, and a huge text. A Db's document is `{ "<Context>": { "<field>": "<text>" } }`; the model reads each as PostgreSQL does
  * (model/session/direct.ts textRead).
  */
 export const malformedTexts = (
@@ -136,8 +135,7 @@ export const refusedClaimSettings = (
 							c.name === target.name && f.name === planted.name ? refused : valid(f.domain)
 						])
 					])
-				),
-				scope: "transaction"
+				)
 			}))
 		)
 	)
@@ -157,13 +155,11 @@ const readBy = (state: ModelState, current: DirectCurrent): ReadonlyArray<Contex
 /** Who a direct writer currently is: its login, or a role it set. */
 type DirectCurrent = DirectSessionState["current"]
 
-const scopes: Arr.NonEmptyReadonlyArray<SettingScope> = ["transaction", "session"]
-
 /**
- * What a direct writer under its current role (or still as its login) sets `grizzle.claims` to: live, a real user's facts
- * of its role's contexts, all or some of them, for the transaction; stale, another user's facts (values the reality does not hold) or facts set for
- * the whole session, outliving the transaction; wild, a malformed text at either scope, a claims document one of
- * whose claims its field's type refuses (refusedClaimSettings), or facts of a context the role does not read.
+ * What a direct writer under its current role (or still as its login) enters as its transaction's claims: live, a real
+ * user's facts of its role's contexts, all or some of them; stale, another user's facts (values the reality does not
+ * hold); wild, a malformed text, a claims document one of whose claims its field's type refuses (refusedClaimSettings),
+ * or facts of a context the role does not read.
  */
 export const claimsArms = (
 	state: ModelState,
@@ -190,52 +186,40 @@ export const claimsArms = (
 						Arr.filter(Record.toEntries(facts), ([context]) =>
 							Arr.some(read, (c, i) => c.name === context && kept[i] === true)
 						)
-					),
-			scope: "transaction"
+					)
 		}
 	}
 	const [firstText, ...moreTexts] = malformedTexts([...read, ...state.install.base.contexts])
-	const stale: ReadonlyArray<Variant<ClaimsSetting>> = [
-		{
-			invalid: "claims:facts:session",
-			gen: map(liveFactsGen(state, read), (facts): ClaimsSetting => ({
-				kind: "facts",
-				facts,
-				scope: "session"
-			}))
-		},
-		...(read.length === 0
+	const stale: ReadonlyArray<Variant<ClaimsSetting>> =
+		read.length === 0
 			? []
 			: [
 					{
-						invalid: "claims:facts:transaction" as const,
+						invalid: "claims:facts" as const,
 						gen: map(absentFactsGen(state, read), (facts): ClaimsSetting => ({
 							kind: "facts",
-							facts,
-							scope: "transaction"
+							facts
 						}))
 					}
-				])
-	]
+				]
 	const [firstRefused, ...moreRefused] = refusedClaimSettings(
 		state.install.base,
 		read,
 		state.names.codes
 	)
 	const wild: ReadonlyArray<Variant<ClaimsSetting>> = [
-		...Arr.map(scopes, (scope): Variant<ClaimsSetting> => ({
-			invalid: `claims:malformed:${scope}`,
+		{
+			invalid: "claims:malformed",
 			gen: map(element([firstText, ...moreTexts]), (text): ClaimsSetting => ({
 				kind: "malformed",
-				text,
-				scope
+				text
 			}))
-		})),
+		},
 		...(firstRefused === undefined
 			? []
 			: [
 					{
-						invalid: "claims:malformed:transaction" as const,
+						invalid: "claims:malformed" as const,
 						gen: element([firstRefused, ...moreRefused])
 					}
 				]),
@@ -243,11 +227,10 @@ export const claimsArms = (
 			? []
 			: [
 					{
-						invalid: "claims:facts:transaction" as const,
+						invalid: "claims:facts" as const,
 						gen: map(liveFactsGen(state, unread), (facts): ClaimsSetting => ({
 							kind: "facts",
-							facts,
-							scope: "transaction"
+							facts
 						}))
 					}
 				])

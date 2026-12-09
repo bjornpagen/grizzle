@@ -1,6 +1,9 @@
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
+import type { SessionSecret } from "#adapter/wire/session.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
+import { claimsReaderName } from "#compiler/physical/ddl/session.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type PgErrorFields, reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
@@ -35,6 +38,10 @@ export interface DirectSession {
 	readonly scope: Scope.Closeable
 	/** What each statement it prepared reads, by name. */
 	readonly prepared: Map<string, Reads>
+	/** Its seal's secret, which it sealed its session by as its login before its first BEGIN (physical/ddl/session.ts). */
+	readonly secret: SessionSecret
+	/** The installation's schema, whose session functions it was sealed by and reads its claims through. */
+	readonly installation: string
 }
 
 /** What the executor reads a direct writer's refusals by: the installation's laws and names. */
@@ -248,7 +255,7 @@ export const runDirect = (
 	statement: DirectStatement
 ): Effect.Effect<Seen> =>
 	Effect.gen(function* () {
-		const direct = yield* directSql(names, session.prepared, statement)
+		const direct = yield* directSql(names, session, statement)
 		const ran = yield* Effect.result(session.writer.run(direct.sql))
 		if (ran._tag === "Failure") {
 			const error = ran.failure
@@ -305,14 +312,15 @@ export const endDirect = (
 	})
 
 /**
- * current_user, the claims setting and whether the statement runs inside an explicit transaction: the probe of a direct
+ * current_user, the transaction's claims (the installation's claims reader, `''` where it entered none) and whether the
+ * statement runs inside an explicit transaction: the probe of a direct
  * writer's connection, whose psql sends it as a simple Query, which sets its statement timestamp once and starts an
  * implicit transaction at it. A pooled connection's statements run on the extended protocol, where the two timestamps
  * always differ, so its probe reads ReadyForQuery's status instead (pool.ts probePool). psql prints every cell as the
  * server's output text, so the probe names no type for a session's search_path to resolve.
  */
-const probeSql =
-	"SELECT current_user, coalesce(pg_catalog.current_setting('grizzle.claims', true), ''), pg_catalog.statement_timestamp() <> pg_catalog.transaction_timestamp()"
+const probeSql = (installation: string): string =>
+	`SELECT current_user, coalesce(${quoteIdent(installation)}.${quoteIdent(claimsReaderName)}(), ''), pg_catalog.statement_timestamp() <> pg_catalog.transaction_timestamp()`
 
 /**
  * What a direct writer's connection carries: an aborted transaction refuses the read (25P02); otherwise the read runs
@@ -321,7 +329,7 @@ const probeSql =
  */
 export const probeDirect = (session: DirectSession): Effect.Effect<Probe> =>
 	Effect.gen(function* () {
-		const read = yield* Effect.result(session.writer.run(probeSql))
+		const read = yield* Effect.result(session.writer.run(probeSql(session.installation)))
 		if (read._tag === "Failure") {
 			const error = read.failure
 			return error._tag === "PsqlStatementError" && error.fields.code === "25P02"

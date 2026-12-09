@@ -19,7 +19,7 @@ import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { programFlight, readProgram } from "#adapter/reader/run.ts"
 import { type FlightFailure, type Prologue, readFrame, runFramed } from "#adapter/wire/batch.ts"
-import { connectSession, type Session } from "#adapter/wire/session.ts"
+import { connectSession, type SealedSession } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import type { ExplainOptions, MalformedPlan, PlanMode } from "#bench/harness/explain.ts"
 import { type GateCheck, equivalence } from "#bench/harness/gate.ts"
@@ -81,6 +81,7 @@ import { renamed } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { clusterConnection, parsedConnection, SqlError } from "#test/support/pg.ts"
+import { sealSession } from "#test/support/session-seal.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
@@ -531,7 +532,7 @@ export const optimizedPartAst = (compiled: Compiled, part: DeliveredPart): Selec
 type Artifact = "optimized" | "conservative"
 
 export interface Runtime {
-	readonly session: Session
+	readonly session: SealedSession
 	/**
 	 * What the session's framed transactions begin with: the fence at the installation's snapshot, then the role's
 	 * installed name and no claims.
@@ -582,8 +583,9 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 		fixture.installed.snapshot.fingerprint
 	)
 	const recorded: Array<VariantStatement> = []
-	const recording: Session = {
-		...session,
+	const sealed = yield* Effect.orDie(sealSession(session, fixture.installed.schema))
+	const recording: SealedSession = {
+		...sealed,
 		send: (pipeline, onAnswer, onEnd, onCut) => {
 			runtime.flights++
 			appendAll(

@@ -532,6 +532,7 @@ export const physicalKinds = [
 	"head",
 	"headStamp",
 	"snapshotGuard",
+	"sessionFunction",
 	"storedTable",
 	"uniqueIndex",
 	"index",

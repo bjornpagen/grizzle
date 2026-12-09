@@ -271,7 +271,11 @@ export const oracleWorld = (
 	Effect.gen(function* () {
 		const sole = soleWorldOf(installation)
 		const s = yield* Substrate
-		return { login: yield* s.login(sole.login), role: sole.role }
+		return {
+			login: yield* s.login(sole.login),
+			role: sole.role,
+			installation: installation.names.schema
+		}
 	})
 
 /**
@@ -289,6 +293,7 @@ export const templateOracleWorld = (
 			role: sole.login,
 			password: Redacted.make(templatePassword(binding.cluster, sole.login))
 		},
-		role: sole.role
+		role: sole.role,
+		installation: installation.names.schema
 	}
 }

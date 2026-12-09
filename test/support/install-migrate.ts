@@ -393,7 +393,11 @@ const installedAt = (input: InstalledParts, binding: TemplateBinding): Installed
 		for (const login of Rec.values(plan.logins)) {
 			const r = login.roles[role.name]
 			if (r !== undefined) {
-				return { login: credentialsOf(login.role), role: r.role }
+				return {
+					login: credentialsOf(login.role),
+					role: r.role,
+					installation: plan.installation.names.schema
+				}
 			}
 		}
 		throw new Error(`no role ${role.name} in ${plan.declared}`)

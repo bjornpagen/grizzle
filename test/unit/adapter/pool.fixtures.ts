@@ -18,6 +18,7 @@ import { Array as Arr, Clock, Duration, Effect, Exit, Result, type Scope } from 
 import type { PgSocket } from "#adapter/types/driver.ts"
 import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import type { Session } from "#adapter/wire/session.ts"
+import { scriptedSecret } from "#test/support/flight/scripted.ts"
 import { memoryEndpoint, memoryTransport, tlsMaterial } from "#test/support/memory-tls.ts"
 import { pickGen } from "#test/support/pick.ts"
 type Refusal = "refused" | "no key"
@@ -300,10 +301,10 @@ const textColumn = (name: string): Buffer =>
 	])
 
 /**
- * The answer to the one statement a pool sends on a session, the read of its reap window from `settings`, on the extended protocol:
- * ParseComplete, BindComplete, its row's description and its row, CommandComplete and ReadyForQuery.
+ * The answer to one statement of one row of text cells `cells`, on the extended protocol: ParseComplete, BindComplete,
+ * its row's description and its row, CommandComplete and ReadyForQuery.
  */
-export const reapWindowAnswerOf = (settings: ReadonlyArray<string>): Buffer =>
+const rowAnswerOf = (settings: ReadonlyArray<string>): Buffer =>
 	Buffer.concat([
 		frame("1", Buffer.alloc(0)),
 		frame("2", Buffer.alloc(0)),
@@ -324,8 +325,21 @@ export const reapWindowAnswerOf = (settings: ReadonlyArray<string>): Buffer =>
 		readyForQuery
 	])
 
+/** The answer to the read of a session's reap window from `settings` (rowAnswerOf), a pool's probe of it among them. */
+export const reapWindowAnswerOf = (settings: ReadonlyArray<string>): Buffer => rowAnswerOf(settings)
+
 /** The answer to the read of a reap window with the fake server's settings (reapSettings). */
 export const reapWindowAnswer = reapWindowAnswerOf(reapSettings)
+
+/** The answer to a session's seal (adapter wire/pool.ts firstRead): its one row, the scripted secret. */
+const sealAnswer = rowAnswerOf([scriptedSecret])
+
+/**
+ * What a fake server answers the `n`th Sync of a connection with, from 1: a session's first lease sends the read of its
+ * reap window and its seal, each ending in its own Sync, so the second is the seal's; every other is a read of the
+ * window (`window`), a probe's among them.
+ */
+export const syncAnswer = (window: Buffer, n: number): Buffer => (n === 2 ? sealAnswer : window)
 
 /** The Sync message's type, S, which ends each statement pg sends on the extended protocol. */
 const sync = 0x53
@@ -411,6 +425,7 @@ export class FakeServer {
 
 	#serve(secure: TLSSocket): void {
 		let read = Buffer.alloc(0)
+		let syncs = 0
 		let started = false
 		let hungUp = false
 		const connection: FakeConnection = {
@@ -442,7 +457,8 @@ export class FakeServer {
 					connection.hangUp()
 					return
 				} else if (type === sync && secure.writable) {
-					secure.write(reapWindowAnswer)
+					syncs += 1
+					secure.write(syncAnswer(reapWindowAnswer, syncs))
 				}
 			}
 		}

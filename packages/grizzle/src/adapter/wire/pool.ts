@@ -54,6 +54,7 @@ import { Array as Arr, Clock, Deferred, Effect, Exit, Option, Result } from "eff
 import type { Context, Scope } from "effect"
 import {
 	type AcquireRefusal,
+	ConnectionClosed,
 	LayerReleased,
 	NoCancelKey,
 	type ServerError
@@ -61,7 +62,13 @@ import {
 import { ownServices } from "#adapter/services.ts"
 import type { PgClient, PgPool, PgPoolClient, PgSocket } from "#adapter/types/driver.ts"
 import type { PoolBounds } from "#adapter/types/layer.ts"
-import { type ApartFailure, oneShotStatement, rowsAlone } from "#adapter/wire/batch.ts"
+import {
+	type ApartFailure,
+	oneShotStatement,
+	rowsAlone,
+	runApart,
+	sentAnswer
+} from "#adapter/wire/batch.ts"
 import { type ReapWindow, reapWindowRow } from "#adapter/wire/reap.ts"
 import {
 	type AttemptServices,
@@ -70,11 +77,15 @@ import {
 	destroyWire,
 	type Handshakes,
 	type LoginConnection,
+	type SealedSession,
 	type Session,
+	type SessionSecret,
 	type SessionSpec,
+	sessionSecret,
 	sessionClient,
 	terminated
 } from "#adapter/wire/session.ts"
+import type { EmittedText, OutputRows } from "#compiler/plan/common.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
@@ -98,9 +109,8 @@ const silentFor = (taken: Taken): Effect.Effect<number> =>
 		Math.max(Number(now.monotonic - taken.monotonic) / nanosPerMillisecond, now.wall - taken.wall)
 	)
 
-/** A session's reap window, read from its server, and the moment a lease last took it. */
-interface Reaping {
-	readonly window: ReapWindow
+/** A session's reap window, read from its server, its seal's secret (firstRead), and the moment a lease last took it. */
+interface Reaping extends Opened {
 	readonly taken: Taken
 }
 
@@ -114,12 +124,55 @@ interface Reaping {
 const readWindow = (
 	session: Session
 ): Effect.Effect<Option.Option<ReapWindow>, ApartFailure | ServerError> =>
-	Effect.map(rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])), (rows) => {
-		const [row, ...rest] = rows
-		return row === undefined || rest.length > 0
-			? Option.none()
-			: Option.fromUndefinedOr(reapWindowRow(row))
-	})
+	Effect.map(rowsAlone(session, oneShotStatement(session.controls.reapWindow, [])), windowOf)
+
+/** The one row of a read of the reap window as its window, or none (readWindow). */
+const windowOf = (rows: OutputRows): Option.Option<ReapWindow> => {
+	const [row, ...rest] = rows
+	return row === undefined || rest.length > 0
+		? Option.none()
+		: Option.fromUndefinedOr(reapWindowRow(row))
+}
+
+/** What a session's first lease reads of it (firstRead): its reap window and its seal's secret. */
+interface Opened {
+	readonly window: ReapWindow
+	readonly secret: SessionSecret
+}
+
+/**
+ * A session's first lease's read: its reap window and its seal (engine physical/ddl/session.ts), in one flight, before
+ * any statement of a caller's, so the session is sealed by its pool before any SQL of anyone else's runs on it, and its
+ * secret is the pool's alone. None where the server answers anything but the window's one row and the seal's one row of
+ * one nonempty text, which the lease refuses as a defect (leaseWith).
+ */
+const firstRead = (
+	session: Session,
+	seal: EmittedText
+): Effect.Effect<Option.Option<Opened>, ApartFailure | ServerError> =>
+	Effect.flatMap(
+		runApart(session, [
+			oneShotStatement(session.controls.reapWindow, []),
+			oneShotStatement(seal, [])
+		]),
+		(answers) =>
+			Effect.map(
+				Effect.all([
+					Effect.fromResult(sentAnswer(answers, 0)),
+					Effect.fromResult(sentAnswer(answers, 1))
+				]),
+				([window, sealed]) => {
+					const [row, ...rest] = sealed.rows
+					const secret = row?.[0]
+					return rest.length > 0 || row?.length !== 1 || secret === undefined || secret === ""
+						? Option.none()
+						: Option.map(windowOf(window.rows), (w): Opened => ({
+								window: w,
+								secret: sessionSecret(secret)
+							}))
+				}
+			)
+	)
 
 /**
  * What one lease's ask for a client came to, once pg answered it: pg's client, held for the lease with its permit; or
@@ -242,6 +295,8 @@ interface PoolConfig {
 	readonly session: ServedSession
 	/** The pool's bounds (DbConfig.pool). */
 	readonly bounds: PoolBounds
+	/** The seal every session of the pool is sealed by at its first lease (served/forms.ts ServedPrologue seal). */
+	readonly seal: EmittedText
 }
 
 /**
@@ -261,10 +316,12 @@ export interface PoolState {
 
 export interface SessionPool {
 	readonly role: string
+	/** The seal its sessions are sealed by at their first lease (PoolConfig seal). */
+	readonly seal: EmittedText
 	/** pg's Pool, holding the pool's bounds. */
 	readonly native: PgPool
-	/** A session for the scope. */
-	readonly lease: Effect.Effect<Session, AcquireRefusal, Scope.Scope>
+	/** A session for the scope, sealed by the pool at its first lease (firstRead), with its seal's secret. */
+	readonly lease: Effect.Effect<SealedSession, AcquireRefusal, Scope.Scope>
 	/** Open connections: leased, idle, or still being established. */
 	readonly size: Effect.Effect<number>
 	/** The pool's permits and its waiting leases, read in one step (PoolState). */
@@ -314,7 +371,10 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		const sessions = new WeakMap<PgClient, Session>()
 		const wires = new Map<PgClient, PgSocket>()
 		const handshakes: Handshakes = new WeakSet()
-		/** Each session's reap window and the moment a lease last took it, from its first lease on (see the header's Reap). */
+		/**
+		 * Each session's reap window, its seal's secret, what every Db transaction on it enters its claims with, and the
+		 * moment a lease last took it, from its first lease on (see the header's Reap, and firstRead).
+		 */
 		const reaping = new WeakMap<Session, Reaping>()
 		const native = new spec.driver.Pool({
 			Client: sessionClient(spec, attemptServices, handshakes, {
@@ -540,7 +600,9 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		 * lease withdraws its ask in one step, without interruption, so a client that arrived for it goes back with its
 		 * permit, and a leased client is always released.
 		 */
-		const leaseWith = (replacements: number): Effect.Effect<Session, AcquireRefusal, Scope.Scope> =>
+		const leaseWith = (
+			replacements: number
+		): Effect.Effect<SealedSession, AcquireRefusal, Scope.Scope> =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
 					if (native.ending) {
@@ -566,11 +628,19 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					const known = reaping.get(session)
 					const due = known === undefined || (yield* silentFor(known.taken)) >= known.window
 					if (due && session.state() === "open") {
-						const read = yield* Effect.exit(restore(readWindow(session)))
+						const read = yield* Effect.exit(
+							restore(
+								known === undefined
+									? firstRead(session, config.seal)
+									: Effect.map(readWindow(session), (window) =>
+											Option.map(window, (w): Opened => ({ window: w, secret: known.secret }))
+										)
+							)
+						)
 						if (Exit.isSuccess(read) && Option.isSome(read.value)) {
-							reaping.set(session, { window: read.value.value, taken: yield* takenNow })
+							reaping.set(session, { ...read.value.value, taken: yield* takenNow })
 							if ("attach" in bounds) {
-								native.options.idleTimeoutMillis = read.value.value
+								native.options.idleTimeoutMillis = read.value.value.window
 							}
 						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
 							yield* untaken(asked, client)
@@ -579,7 +649,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 							yield* untaken(asked, client)
 							return yield* Effect.sync(() =>
 								defect(
-									"a pooled session's server answered the read of its reap window with no window"
+									"a pooled session's server answered the read of its reap window with no window, or its seal with no secret"
 								)
 							)
 						}
@@ -589,18 +659,21 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						return yield* restore(leaseWith(replacements - 1))
 					}
 					const reaped = reaping.get(session)
-					if (reaped !== undefined) {
-						reaping.set(session, { window: reaped.window, taken: yield* takenNow })
+					if (reaped === undefined) {
+						yield* untaken(asked, client)
+						return yield* new ConnectionClosed()
 					}
+					reaping.set(session, { ...reaped, taken: yield* takenNow })
 					handed.delete(asked)
 					leased.add(client)
 					yield* Effect.addFinalizer(() => release(client, session))
-					return session
+					return { ...session, secret: reaped.secret }
 				})
 			)
 
 		return {
 			role: spec.role,
+			seal: config.seal,
 			native,
 			lease: leaseWith(bounds.max),
 			size: Effect.sync(() => native.totalCount),

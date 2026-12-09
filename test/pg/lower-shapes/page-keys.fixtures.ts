@@ -78,6 +78,7 @@ import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
+import { sealedEntrySql } from "#test/support/session-seal.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
 import { outputRows, textsOfParams } from "#test/support/wire.ts"
@@ -1623,7 +1624,10 @@ const opened = (clone: RolledBack<Generated>) => {
 			`INSERT INTO ${names.table(ClerkAccount)} VALUES ('user_staff', 'staff')`,
 			`INSERT INTO ${names.table(Grant)} VALUES ('staff', ${String(names.code(Capability, "teacher"))})`,
 			`INSERT INTO ${names.table(QueueWorker)} VALUES (1, 1), (1, 2)`,
-			`SELECT pg_catalog.set_config('grizzle.claims', '{"Session":{"sub":"user_staff"}}', true)`
+			sealedEntrySql(
+				clone.value.installed.names.claimsReader.schema,
+				'{"Session":{"sub":"user_staff"}}'
+			)
 		],
 		(sql) => clone.connection.query(sql, []),
 		{ discard: true }

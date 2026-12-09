@@ -11,7 +11,9 @@ import type {
 /**
  * What a function of the installation is, by the object that installs it, which decides how it is installed and who
  * may execute it: a world's function (a writable query entry's filter function, key probe or unique probe), the
- * refusal function, the borrow function, the snapshot guard, a rule over a query's trigger function, a head's stamp
+ * refusal function, the borrow function, the snapshot guard, the session seal (physical/ddl/session.ts), which every
+ * login executes and no role, the claims entry and reader (`claims`), which every login and world role execute, a rule
+ * over a query's trigger function, a head's stamp
  * function (physical/ddl/stamps.ts), or a constant: a
  * roster's names constant, which only a view's decoded closed id reads; a roster's live-codes constant, read by the
  * CHECK of each of `domains`, its roster's domain and its sets' where a set is typed over it; or a closed relation's or
@@ -33,6 +35,8 @@ export type InstalledFunction =
 	| { readonly kind: "refusal" }
 	| { readonly kind: "borrow" }
 	| { readonly kind: "snapshotGuard" }
+	| { readonly kind: "sessionSeal" }
+	| { readonly kind: "claims" }
 	| { readonly kind: "immutableGuard" }
 	| { readonly kind: "rule" }
 	| { readonly kind: "stamp" }
@@ -705,7 +709,8 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
  * A SECURITY DEFINER function grizzle installs, owned by the owner, its search_path fixed: a world's function is STABLE
  * and executable by one role; every other is VOLATILE, and is the refusal function, a retirable
  * unit's hold or retirement, the borrow function or a head's stamp function (EXECUTE to world roles alone), the
- * snapshot guard (EXECUTE to every login and no role), or a law function (EXECUTE to no one). A function the installation does not include is
+ * snapshot guard and the session seal (EXECUTE to every login and no role), the claims entry and reader (EXECUTE to every
+ * login and world role), or a law function (EXECUTE to no one). A function the installation does not include is
  * foreign, and judged as one that grants EXECUTE to no one.
  */
 const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
@@ -787,9 +792,16 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		case "stamp":
 			return [...definer, ...grantProblems(j, held, allowed.function, allowed.none)]
 		case "snapshotGuard":
+		case "sessionSeal":
 			return [
 				...definer,
 				...grantProblems(j, held, allowed.none, allowed.function),
+				...loginLacks(j, object, f.grants, "EXECUTE")
+			]
+		case "claims":
+			return [
+				...definer,
+				...grantProblems(j, held, allowed.function, allowed.function),
 				...loginLacks(j, object, f.grants, "EXECUTE")
 			]
 		case "immutableGuard":

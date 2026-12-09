@@ -23,6 +23,7 @@ import {
 	parsedTarget,
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
+import { sealSession } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 import { shopV1 } from "#test/support/unit/deploy/schemas.ts"
@@ -185,7 +186,8 @@ export const runCase = (x: AdviceCase) =>
 					),
 					[]
 				)
-				const ran = yield* Effect.result(runFramed(tapped.session, frame, [statement]))
+				const sealed = yield* Effect.orDie(sealSession(tapped.session, raw))
+				const ran = yield* Effect.result(runFramed(sealed, frame, [statement]))
 				const rows = yield* s.admin.queryValues(`SELECT count(*)::text FROM ${table}`, [])
 				const read: Ran = {
 					outcome: Result.isSuccess(ran) ? "ran" : ran.failure._tag,

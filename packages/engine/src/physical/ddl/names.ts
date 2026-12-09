@@ -35,6 +35,7 @@ import type { NamedNative } from "#compiler/laws/model/model.ts"
 import { type RosterConstants, rosterConstants } from "#compiler/physical/ddl/constants.ts"
 import { volatilityClause } from "#compiler/physical/ddl/functions.ts"
 import { libraryRef } from "#compiler/physical/ddl/library.ts"
+import { claimsReaderRef } from "#compiler/physical/ddl/session.ts"
 import { closedIndexOf, type ClosedTable } from "#compiler/runtime/write/fill.ts"
 import {
 	type Owned,
@@ -470,6 +471,7 @@ export const roleReadNames = (
 	closedRelations: names.closedRelations,
 	closedIndex: names.closedIndex,
 	refusal: names.refusal,
+	claimsReader: names.claimsReader,
 	declaredFunction: names.declaredFunction,
 	suffixed: names.suffixed
 })
@@ -719,6 +721,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		vectorSchema: vectorTypes(input.vectorSchema),
 		installed: new Set(levels.map(identifierOf)),
 		refusal: refusalRef(schema),
+		claimsReader: claimsReaderRef(schema),
 		declaredFunction: (name) => {
 			const fn = owned.functions[name] ?? missing(`physical: no declared function ${name}`)
 			const level = levels[fn.level] ?? missing(`physical: no installed level for function ${name}`)

@@ -2181,6 +2181,18 @@ export const identity = Object.freeze({
 			"the migrations ledger's head's key",
 			readable("__ledger_head_pk")
 		),
+	/** The sealed sessions' table (physical/ddl/session.ts), one row a backend a seal sealed, keyed by its pid. */
+	sessions: (): Identity<"sessions"> =>
+		mint("sessions", [], ["sessions"], "the sealed sessions", readable("__sessions")),
+	/** The sealed sessions' table's primary key. */
+	sessionsKey: (): Identity<"sessionsKey"> =>
+		mint(
+			"sessionsKey",
+			[],
+			["sessions", "pk"],
+			"the sealed sessions' key",
+			readable("__sessions_pk")
+		),
 	/** The migrations ledger's head's CHECK, which holds it to its one row. */
 	ledgerHeadCheck: (): Identity<"ledgerHeadCheck"> =>
 		mint(
@@ -2340,6 +2352,30 @@ export const identity = Object.freeze({
 			"the snapshot guard function",
 			readable("__snapshot_guard")
 		),
+	/**
+	 * The function a session is sealed by, once, at its pool's first lease of it (physical/ddl/session.ts): the session's
+	 * secret, which only the sealer holds and every Db transaction's claims are entered with.
+	 */
+	sessionSeal: (): Identity<"sessionSeal"> =>
+		mint(
+			"sessionSeal",
+			[],
+			["seal", "session"],
+			"the session seal function",
+			readable("__seal_session")
+		),
+	/** The function a transaction's claims are entered by, under its session's secret (physical/ddl/session.ts). */
+	claimsEntry: (): Identity<"claimsEntry"> =>
+		mint(
+			"claimsEntry",
+			[],
+			["enter", "claims"],
+			"the claims entry function",
+			readable("__enter_claims")
+		),
+	/** The function every statement reads its transaction's entered claims through (physical/ddl/session.ts). */
+	claimsReader: (): Identity<"claimsReader"> =>
+		mint("claimsReader", [], ["claims"], "the claims reader function", readable("__claims")),
 	/**
 	 * The deferred constraint trigger a rule of a law is held by on every table it reads, `part` the part of the law it
 	 * judges: one name for the rule, which PostgreSQL scopes to each table's triggers and constraints.

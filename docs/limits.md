@@ -13,7 +13,7 @@ grizzle fits applications that own their data end to end, with rules worth decla
 - **No nullable columns, outer joins, window functions, SKIP LOCKED or raw SQL at run time.** A query is written in grizzle's query language or not at all.
 - **No interactive transactions and no retries.** A transaction is one call; you run a `transient` call again yourself.
 - **No PgBouncer, no LISTEN/NOTIFY and no browser connections.** A browser cannot reach PostgreSQL directly; a server runs `verify`.
-- **The login is the trust boundary.** Anyone with its password can act as any of its roles, with any claims.
+- **The login is the trust boundary.** Anyone with its password can act as any of its roles, with any claims, in a session it seals itself; no SQL changes the claims of a session another sealed.
 - **Relations are closed by default**: their facts are inserted, never changed or deleted. `mutable(T)` inside a unit opens one to puts and deletes.
 - **Stored derived tables are kept at COMMIT**, by the rule judge, for every writer: no job refreshes them.
 - **Migrations are downtime.** No `Db` call runs while a migration is being applied.

@@ -13,6 +13,7 @@ import {
 	rowsOn,
 	substrateLogin
 } from "#test/support/pg/adapter/support.ts"
+import { sealText } from "#test/support/session-seal.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Whose session a case opens: a login's, leased from a Db's pool; an owner's; or an owner's listening one. */
@@ -45,7 +46,7 @@ const sessionOf = (kind: GenericPlansFeature) =>
 		const schema = yield* s.schema(freshSchema)
 		if (kind === "a login's pool session") {
 			const login = yield* substrateLogin(schema, "pooled", roleDefaults)
-			const pool = yield* poolFor(login, defaultPool)
+			const pool = yield* poolFor(login, { ...defaultPool, seal: sealText(schema) })
 			return yield* pool.lease
 		}
 		const owner = yield* substrateLogin(schema, "owner", [])

@@ -869,6 +869,7 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 			case "founding":
 			case "ruleLog":
 			case "snapshotGuard":
+			case "sessionFunction":
 			case "ruleJudge":
 			case "lawFunction":
 			case "immutableGuard":

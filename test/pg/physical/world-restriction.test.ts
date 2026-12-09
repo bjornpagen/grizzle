@@ -43,6 +43,7 @@ import {
 } from "#test/pg/physical/world-restriction.fixtures.ts"
 import { caseTransaction, servedRead, servedRun } from "#test/support/advice.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import { sealedEntrySql } from "#test/support/session-seal.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A world view whose body holds a WITH, read at its key, reads the body's table at the key. */
@@ -68,9 +69,13 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 						`INSERT INTO ${visits} (no, owner, v) SELECT n, CASE WHEN n % 2 = 1 THEN '${signedIn}' ELSE '${ownerOf(2)}' END, n * 10 FROM generate_series(1, ${String(numbers)}) AS n(n)`,
 						[]
 					)
-					yield* connection.query("SELECT pg_catalog.set_config('grizzle.claims', $1, true)", [
-						`{"Session":{"sub":"${signedIn}","barred":"${String(barred)}"}}`
-					])
+					yield* connection.query(
+						sealedEntrySql(
+							installed.names.claimsReader.schema,
+							`{"Session":{"sub":"${signedIn}","barred":"${String(barred)}"}}`
+						),
+						[]
+					)
 					const read = yield* servedRead(
 						installed,
 						built.login.roles.visitor,

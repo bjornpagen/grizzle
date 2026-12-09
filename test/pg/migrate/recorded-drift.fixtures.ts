@@ -54,6 +54,7 @@ export const editedKinds = [
 	"refusalFunction",
 	"borrowFunction",
 	"snapshotGuard",
+	"sessionFunction",
 	"immutableGuard"
 ] as const
 type EditedKind = (typeof editedKinds)[number]

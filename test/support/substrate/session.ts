@@ -23,6 +23,8 @@ export interface Credentials {
 export interface SubstrateWorld {
 	readonly login: Credentials
 	readonly role: string
+	/** The installation's schema, which holds the session functions a direct writer seals and enters claims by. */
+	readonly installation: string
 }
 
 /** The migration identity and database owner (Rules), whose password is the initialised cluster's. */
@@ -77,6 +79,12 @@ export interface RawSession {
 	/** COMMIT, failing with TransactionRolledBack when PostgreSQL answers it with ROLLBACK (an aborted transaction). */
 	readonly commit: Effect.Effect<void, SqlError | TransactionRolledBack>
 	readonly rollback: Effect.Effect<void, SqlError>
+	/**
+	 * The entry of the claims of the world role the session took on, under its seal, in the transaction it is in
+	 * (substrate.ts TakenRole): what `begin` and `beginSnapshot` send right after BEGIN, for a caller that begins its
+	 * transaction by a BEGIN of its own; nothing for a session of no claims.
+	 */
+	readonly enterClaims: Effect.Effect<void, SqlError>
 }
 
 /**
@@ -84,7 +92,10 @@ export interface RawSession {
  * what a case on a rolled-back transaction (substrate.ts Substrate.rolledBack) gets, whose one transaction the case
  * cannot end, and what a helper that only runs statements takes, so a raw session serves it too.
  */
-export type CaseSession = Omit<RawSession, "begin" | "beginSnapshot" | "commit" | "rollback">
+export type CaseSession = Omit<
+	RawSession,
+	"begin" | "beginSnapshot" | "commit" | "rollback" | "enterClaims"
+>
 
 /** A substrate connection: the database, the login and the session's name in reports. */
 interface SessionOptions {
@@ -148,6 +159,7 @@ export const openSession = Effect.fnUntraced(function* (
 		pipeline: pinned.pipeline,
 		begin: Effect.asVoid(query(beginReadCommitted, [])),
 		beginSnapshot: Effect.asVoid(query(beginSnapshot, [])),
+		enterClaims: Effect.void,
 		commit: Effect.flatMap(query("COMMIT", []), (result) =>
 			result.command === "COMMIT"
 				? Effect.void

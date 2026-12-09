@@ -8,7 +8,7 @@ import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "
 import { dbChangeFrame } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import { type PreparedStatement, runFramed } from "#adapter/wire/batch.ts"
-import type { Session } from "#adapter/wire/session.ts"
+import type { SealedSession } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import {
 	attemptLabel,
@@ -308,7 +308,7 @@ export const runAdmitted = (
 				...db.ctx,
 				pool: {
 					...db.ctx.pool,
-					lease: Effect.map(db.ctx.pool.lease, (session): Session => ({
+					lease: Effect.map(db.ctx.pool.lease, (session): SealedSession => ({
 						...session,
 						send: (pipeline, onAnswer, onEnd, onCut) => {
 							flights.push(Arr.flatMap(pipeline, (q) => (q._tag === "prepared" ? [q] : [])))

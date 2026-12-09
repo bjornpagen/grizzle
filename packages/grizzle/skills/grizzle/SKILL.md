@@ -1094,11 +1094,13 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   naming the field: filter the owner by the fields its caller writes. A tree's table is keyed by its root fields and
   its drawn start, so no query entry writes it. A family's members are written from an array or a `Stream`, never from
   a query or through a query entry.
-- A direct SQL writer logs in as a login's role, runs `SET ROLE` to `roleNameOf(role, connection)` for one of its roles, reads
-  the role's views in `schemaNameOf(role)`, and, for a role that declares contexts, sets the claims in the
-  transaction:
-  `SELECT set_config('grizzle.claims', '{"Session":{"sub":"user_123"}}', true)`. A login holder can set any claims:
-  the login is the boundary, so give each trust domain its own. A writer states every field of every row it inserts:
+- A direct SQL writer logs in as a login's role, seals the session once, first (`SELECT <schema>.__seal_session()`,
+  which returns its secret), runs `SET ROLE` to `roleNameOf(role, connection)` for one of its roles, reads the role's
+  views in `schemaNameOf(role)`, and, for a role that declares contexts, enters the claims in each transaction:
+  `SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`. No SQL of a sealed session states
+  its claims, so a tool that runs SQL it does not trust seals the session and enters its claims itself; a login holder
+  can still seal a session of its own and enter any claims there: the login is the boundary, so give each trust domain
+  its own. A writer states every field of every row it inserts:
   grizzle mints no ids, and no column has a default that draws one.
 - Every installed object is named from what it is. Declared names are snake_case: the schema, tables, derived
   relations, rosters, domains, columns, row checks and a role's views keep their converted names, a domain's CHECK

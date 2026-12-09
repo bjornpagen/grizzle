@@ -199,6 +199,7 @@ const observed = (
 		const db = yield* Effect.orDie(openServedDb(installed, role, {}))
 		const pool = yield* poolFor(installed.as(b.world.server), {
 			...defaultPool,
+			seal: db.ctx.pool.seal,
 			transport: { kind: "given", transport: tap.transport },
 			pool: { max: 1 }
 		})

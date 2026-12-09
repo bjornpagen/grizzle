@@ -16,13 +16,12 @@ import {
 	setRole
 } from "#test/schedules/worlds/support.ts"
 import type { RaceSession } from "#test/support/schedules/worlds.ts"
-import type { DirectStatement, SettingScope } from "#test/support/worlds/model/types.ts"
+import type { DirectStatement } from "#test/support/worlds/model/types.ts"
 
 interface Case {
 	readonly pool: 1 | 2
 	readonly end: "commit" | "rollback"
 	readonly claimed: "own" | "another"
-	readonly scope: SettingScope
 	readonly reads: "writes blind" | "reads its shares first"
 	readonly stored: 0 | 1
 	readonly words: number
@@ -37,12 +36,6 @@ export const caseGen: Gen<Case> = (source) => ({
 			[1, constant("another")]
 		])
 	),
-	scope: source.draw(
-		weighted<Case["scope"]>([
-			[3, constant("transaction")],
-			[1, constant("session")]
-		])
-	),
 	reads: source.draw(element<Case["reads"]>(["writes blind", "reads its shares first"])),
 	stored: source.draw(element<Case["stored"]>([0, 1])),
 	words: source.draw(int(0, 9))
@@ -50,7 +43,7 @@ export const caseGen: Gen<Case> = (source) => ({
 
 /**
  * Direct writers with hand-set claims racing grizzle writes: dan logs in as the login `web`, sets the role `member`
- * and sets `grizzle.claims` by hand, for the transaction or the session, claiming himself or another subject, reads
+ * and enters his transaction's claims by hand under his session's seal, claiming himself or another subject, reads
  * his shares when the case says so, and inserts his share of a document straight into the Share table, where row
  * security admits it only when the claims make it his. ann shares the same document through her Db meanwhile, and,
  * under the documents base's one-share variant, the document holds at most one share (`key(on(Share, "doc"))`), eve's
@@ -75,8 +68,7 @@ export const race = (c: Case): DrawnRace => {
 				kind: "set-claims",
 				setting: {
 					kind: "facts",
-					facts: { Session: { sub: c.claimed === "own" ? "u_dan" : "u_mallory" } },
-					scope: c.scope
+					facts: { Session: { sub: c.claimed === "own" ? "u_dan" : "u_mallory" } }
 				}
 			},
 			...reads,

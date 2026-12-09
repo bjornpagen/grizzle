@@ -203,7 +203,7 @@
 			{
 				"name": "committed-physical",
 				"patterns": [
-					"packages/engine/src/physical/ddl/{definer,immutable,ledger,startup}.ts",
+					"packages/engine/src/physical/ddl/{definer,immutable,ledger,session,startup}.ts",
 					"packages/engine/src/physical/indexes/coverage.ts",
 					"packages/engine/src/physical/obligations/graph.ts"
 				]

@@ -664,7 +664,7 @@ relation is such a rule, held by its own row trigger's probes, which borrow noth
 ([Rules over queries](schema.md#rules-over-queries)): a direct delete of a document beside a served insertion of a
 note on it can commit with the note standing, at READ COMMITTED where both judges read before either commits, and at
 REPEATABLE READ or SERIALIZABLE wherever the call commits between the direct transaction's snapshot, which its first
-query takes, the claims' `set_config` among them, and its commit. SERIALIZABLE orders it against no served call, since
+query takes, the claims' entry among them, and its commit. SERIALIZABLE orders it against no served call, since
 PostgreSQL's serializable checks see only SERIALIZABLE transactions and every served write runs READ COMMITTED. No
 borrow is offered to a direct writer: a borrow orders only the READ COMMITTED statements after it, each reading at a
 snapshot taken as it starts, once the borrow's locks are held, where REPEATABLE READ and SERIALIZABLE read at the

@@ -74,6 +74,11 @@ export interface PsqlWriter {
 		PsqlStatementError | PsqlProcessError | TransactionRolledBack
 	>
 	readonly rollback: Effect.Effect<void, PsqlStatementError | PsqlProcessError>
+	/**
+	 * The entry of the claims of the world role the writer took on, under its seal, in the transaction it is in
+	 * (substrate.ts TakenRole), as `begin` and `beginSnapshot` send it; nothing for a writer of no claims.
+	 */
+	readonly enterClaims: Effect.Effect<void, PsqlStatementError | PsqlProcessError>
 }
 
 interface PsqlOptions {
@@ -946,6 +951,7 @@ export const openPsql = Effect.fnUntraced(function* (
 		run,
 		begin: Effect.asVoid(run(beginReadCommitted)),
 		beginSnapshot: Effect.asVoid(run(beginSnapshot)),
+		enterClaims: Effect.void,
 		commit,
 		rollback: Effect.asVoid(run("ROLLBACK"))
 	}

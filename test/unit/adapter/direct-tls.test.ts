@@ -40,6 +40,7 @@ import type { DbConnection } from "#adapter/types/layer.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { policyServer } from "#test/support/memory-tls.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import {
@@ -413,7 +414,12 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 										}
 									}
 								: { max: 2 }
-						const pool = yield* makePool({ connection, session: servedSession, bounds })
+						const pool = yield* makePool({
+							connection,
+							session: servedSession,
+							bounds,
+							seal: scriptedSeal
+						})
 						assert.equal(server.accepted.length, 0, "nothing connects before a lease")
 						yield* Effect.scoped(pool.lease)
 						if (kind === "kept") {
@@ -449,7 +455,7 @@ export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindo
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/wire/pool.ts",
-					original: "\t\t\t\t\t\t\t\tnative.options.idleTimeoutMillis = read.value.value\n",
+					original: "\t\t\t\t\t\t\t\tnative.options.idleTimeoutMillis = read.value.value.window\n",
 					replacement: "",
 					why: "A closing pool never closes its idle session: pg is never told the server's window."
 				},

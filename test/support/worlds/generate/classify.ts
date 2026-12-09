@@ -111,7 +111,7 @@ const statementKinds = (
 		case "set-session-authorization":
 			return roleKinds(statement.role)
 		case "set-claims":
-			return [`claims:${statement.setting.kind}:${statement.setting.scope}`]
+			return [`claims:${statement.setting.kind}`]
 		case "insert":
 		case "insert-on-conflict": {
 			const s = state.sessions[session]
@@ -141,9 +141,7 @@ const statementKinds = (
 
 /** The claims a direct writer's start sets (DirectStart), as the statement setting them is classified. */
 const startKinds = (start: DirectStart): ReadonlyArray<InvalidKind> =>
-	start.claims.kind === "set"
-		? [`claims:${start.claims.setting.kind}:${start.claims.setting.scope}`]
-		: []
+	start.claims.kind === "set" ? [`claims:${start.claims.setting.kind}`] : []
 
 /**
  * Whether a direct action follows a refusal: its session's transaction is aborted. A statement or a COMMIT there does;

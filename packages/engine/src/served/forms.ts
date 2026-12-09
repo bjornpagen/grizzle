@@ -135,10 +135,13 @@ export interface ServedTable {
 export type ServedTables = Readonly<Record<string, Readonly<Record<string, ServedTable>>>>
 
 /**
- * The prologue texts of the installation's ledger (deploy/ledger/ledger.ts LedgerStatements fence and enter), each
- * named (core/prepared.ts): every Db transaction sends both.
+ * The prologue texts of the installation's ledger (deploy/ledger/ledger.ts LedgerStatements seal, fence and enter): the
+ * seal, which a pool sends once, at a session's first lease, unnamed, and returns the session's secret
+ * (physical/ddl/session.ts); and the fence and the entry, each named (core/prepared.ts), which every Db transaction
+ * sends, the entry with that secret.
  */
 export interface ServedPrologue {
+	readonly seal: EmittedText
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
 }

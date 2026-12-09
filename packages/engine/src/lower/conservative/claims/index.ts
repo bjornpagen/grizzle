@@ -81,6 +81,7 @@ export const contextSourceOf = (
 		judged: judgedType(cx, c.type)
 	})),
 	refusal: cx.names.refusal,
+	reader: cx.names.claimsReader,
 	inner: cx.relationAlias(origin),
 	alias: cx.relationAlias(origin)
 })

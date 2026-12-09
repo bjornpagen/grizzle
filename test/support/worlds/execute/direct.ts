@@ -7,8 +7,10 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import type { SessionSecret } from "#adapter/wire/session.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { type Codebook, codeNames } from "#compiler/ir/codes.ts"
+import { claimsEntryName } from "#compiler/physical/ddl/session.ts"
 import type { Expr, InsertTarget, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -84,6 +86,8 @@ export interface DirectNames {
 	readonly codes: Codebook
 	/** The base's contexts, whose fields' types a facts setting's claims are spelled by. */
 	readonly contexts: ReadonlyArray<ContextSpec>
+	/** The installation's schema, which holds the session functions a writer seals and enters its claims by. */
+	readonly installation: string
 }
 
 /** What a statement reads back: nothing, or rows of the fields named, each read by its domain. */
@@ -434,7 +438,7 @@ export const beginSql = (isolation: Isolation): string =>
 /** The SQL of one direct statement, and what it reads back. */
 export const directSql = (
 	names: DirectNames,
-	prepared: Map<string, Reads>,
+	session: { readonly prepared: Map<string, Reads>; readonly secret: SessionSecret },
 	statement: DirectStatement
 ): Effect.Effect<DirectSql> =>
 	Effect.gen(function* () {
@@ -463,15 +467,11 @@ export const directSql = (
 								qualifiedCall(
 									{
 										kind: "qualified",
-										schema: "pg_catalog",
-										name: "set_config",
+										schema: names.installation,
+										name: claimsEntryName,
 										volatility: "VOLATILE"
 									},
-									[
-										lit.text("grizzle.claims", types.text),
-										lit.text(text, types.text),
-										lit.bool(setting.scope === "transaction")
-									]
+									[lit.text(session.secret, types.uuid), lit.text(text, types.text)]
 								)
 							)
 						],
@@ -495,13 +495,13 @@ export const directSql = (
 					read.kind === "view"
 						? yield* viewSql(names, read.role, read.relation, { kind: "none" })
 						: yield* tableSql(names, read.relation, { kind: "none" })
-				prepared.set(statement.name, body.reads)
+				session.prepared.set(statement.name, body.reads)
 				return { sql: `PREPARE ${quoteIdent(statement.name)} AS ${body.sql}`, reads: none }
 			}
 			case "execute-prepared":
 				return {
 					sql: `EXECUTE ${quoteIdent(statement.name)}`,
-					reads: prepared.get(statement.name) ?? none
+					reads: session.prepared.get(statement.name) ?? none
 				}
 			case "insert":
 				return yield* insertSql(names, statement.relation, statement.fact)

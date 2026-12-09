@@ -579,7 +579,11 @@ export const servedFileOf = (
 			level: levelChain(login.base).length - 1,
 			role,
 			schema,
-			prologue: { fence: prepared(ledger.fence.text), enter: prepared(ledger.enter.text) },
+			prologue: {
+				seal: ledger.seal.text,
+				fence: prepared(ledger.fence.text),
+				enter: prepared(ledger.enter.text)
+			},
 			session: servedSession,
 			live: servesRead(compiled.footprints) ? servedLiveOf(root, source) : { kind: "none" },
 			rosters: new Map(

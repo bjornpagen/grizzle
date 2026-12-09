@@ -56,7 +56,9 @@ import {
 	controlText,
 	type TxControl,
 	type WireQuery,
-	type Session
+	type SealedSession,
+	type Session,
+	type SessionSecret
 } from "#adapter/wire/session.ts"
 import type { BindFrame } from "#compiler/plan/change.ts"
 import type {
@@ -195,10 +197,12 @@ export interface Prologue {
 }
 
 /**
- * The prologue's two statements' texts, its schema's ledger statements (deploy/ledger/ledger.ts fence and enter), each
- * named where generate serves its login: every Db transaction sends both.
+ * The prologue's texts, its schema's ledger statements (deploy/ledger/ledger.ts seal, fence and enter): the seal, which
+ * the login's pool sends once at each session's first lease (wire/pool.ts firstRead), and the fence and the entry, each
+ * named where generate serves its login, which every Db transaction sends.
  */
 export interface PrologueStatements {
+	readonly seal: EmittedText
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
 }
@@ -360,14 +364,16 @@ const asLogin: Principal<never, never> = {
 }
 
 /**
- * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction: the Db's
- * snapshot, role and claims, and the transaction's advice.
+ * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
+ * session sealed under `secret`: the Db's snapshot, the secret and the Db's claims, which the entry enters under it, the
+ * Db's role, and the transaction's advice.
  */
-export const enterOf = (frame: Frame): PreparedStatement =>
+export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
 	preparedStatement(frame.prologue.enter, [
 		textParam(frame.prologue.snapshot),
-		textParam(frame.prologue.role),
+		textParam(secret),
 		textParam(frame.prologue.claims),
+		textParam(frame.prologue.role),
 		textParam(frame.advice)
 	])
 
@@ -385,11 +391,12 @@ const unadvisedAt = (step: FenceStep, failure: ServerError): boolean =>
  * (fenceReason) StaleSnapshot, any other PrologueRefused.
  */
 const asDb = (
+	sealed: SealedSession,
 	frame: Frame
 ): Principal<FenceStep, PrologueRefused | StaleSnapshot | AdviceUnloaded> => ({
 	prologue: [
 		{ statement: frame.prologue.fence, step: "lock" },
-		{ statement: enterOf(frame), step: "guard" }
+		{ statement: enterOf(sealed.secret, frame), step: "guard" }
 	],
 	immediate: frame.immediate,
 	refused: (step, failure) =>
@@ -1664,14 +1671,14 @@ export const bindOverrun = (
  * before anything is sent (bindOverrun).
  */
 export const runFramed = <F extends Frame>(
-	session: Session,
+	session: SealedSession,
 	frame: F,
 	statements: FramedStatements<F>
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> =>
 	Effect.suspend((): Effect.Effect<ReadonlyArray<BatchOutcome>, FlightFailure> => {
 		const overrun = bindOverrun(statements, session.messageMaxBytes)
 		return overrun === undefined
-			? runEntered(session, asDb(frame), statements, frame)
+			? runEntered(session, asDb(session, frame), statements, frame)
 			: Effect.fail(overrun)
 	})
 
@@ -1702,7 +1709,7 @@ export interface FlightBatch<A> {
  * rolls the transaction back alone, then fails the call with it: every flight it sent before commits nothing.
  */
 export const runFramedFlights = <A, E>(
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	next: () => Effect.Effect<FlightBatch<A> | undefined, E>,
 	read: (batch: A, outcomes: ReadonlyArray<BatchOutcome>) => void,
@@ -1710,7 +1717,7 @@ export const runFramedFlights = <A, E>(
 ): Effect.Effect<FlightsAnswer<A>, E | ConnectionLost> =>
 	onSession(session, (restore) =>
 		Effect.gen(function* () {
-			const principal = asDb(frame)
+			const principal = asDb(session, frame)
 			/**
 			 * The transaction rolled back alone (endAlone): a failure decided the call, so nothing of its flights commits,
 			 * whichever failed, the server's refusal of a flight or `next`'s own, which the server never saw, where its frame's

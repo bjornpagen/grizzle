@@ -36,6 +36,7 @@ import {
 	substrateLogin,
 	until
 } from "#test/support/pg/adapter/support.ts"
+import { sealText } from "#test/support/session-seal.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { freshSchema, Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -62,6 +63,7 @@ export const adapterSessionPoolsReleaseWaitsForAnIdleSessionsBackendToExitUntilT
 						const pool = yield* Scope.provide(
 							poolFor(login, {
 								...defaultPool,
+								seal: sealText(schema),
 								pool: { max: 1 }
 							}),
 							layerScope
@@ -154,6 +156,7 @@ export const adapterSessionPoolsReleaseReturnsOnceNoBackendOfItsIdleSessionsIsLe
 						const pool = yield* Scope.provide(
 							poolFor(login, {
 								...defaultPool,
+								seal: sealText(schema),
 								pool: { max: k.sessions }
 							}),
 							layerScope

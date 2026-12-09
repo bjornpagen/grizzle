@@ -8,15 +8,20 @@ import {
 	type Answer,
 	type CancelEnd,
 	type WireQuery,
+	type SealedSession,
 	type Session,
 	type SessionEvent,
+	type SessionSecret,
 	type SessionState,
+	sessionSecret,
 	sessionTransitions,
 	type TxControl
 } from "#adapter/wire/session.ts"
 import { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import type { EmittedText } from "#compiler/sql/ast.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
+import { testSql } from "#test/support/sql.ts"
 import { outputRows } from "#test/support/wire.ts"
 
 export type Rows = ReadonlyArray<ReadonlyArray<string>>
@@ -96,7 +101,13 @@ export interface SentFlight {
 	readonly made: ReadonlyArray<Answer | undefined>
 }
 
-export interface ScriptedSession extends Session {
+/** The secret every scripted session holds as sealed: no scripted server reads it. */
+export const scriptedSecret: SessionSecret = sessionSecret("00000000-0000-4000-8000-000000000001")
+
+/** The seal every scripted pool states: no scripted server runs it. */
+export const scriptedSeal: EmittedText = testSql("SELECT 'the scripted seal'::text")
+
+export interface ScriptedSession extends SealedSession {
 	/** Every flight sent, in order. */
 	readonly flights: () => ReadonlyArray<SentFlight>
 	/** Every statement a committed transaction ran, or that committed alone, in commit order. */
@@ -545,6 +556,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 
 	return {
 		role: scriptedRole,
+		secret: scriptedSecret,
 		controls: servedSession,
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,
@@ -586,6 +598,7 @@ const unused = (member: string): Effect.Effect<never> =>
 /** A session pool whose members are the overrides, every other one dying when used. */
 export const scriptedPool = (overrides: Partial<SessionPool>): SessionPool => ({
 	role: "main",
+	seal: scriptedSeal,
 	native: new Pool({ max: 1 }),
 	lease: unused("lease"),
 	size: Effect.succeed(0),

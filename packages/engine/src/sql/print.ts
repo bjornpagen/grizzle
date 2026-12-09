@@ -456,7 +456,10 @@ export const printStartupOptions = (settings: NonEmptyReadonlyArray<StartupSetti
 export const textArrayLiteral = (elements: ReadonlyArray<string>): string =>
 	`{${elements.map((e) => `"${e.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(",")}}`
 
-/** The setting a Db's transactions hold their claims in, which the prologue sets (deploy/ledger/ledger.ts enter). */
+/**
+ * The setting a transaction's claims stand in behind their tag, which its claims' entry sets (physical/ddl/session.ts),
+ * and the constraint name a refusal of them carries (refuseClaims).
+ */
 export const claimsSettingName = "grizzle.claims"
 
 /**
@@ -512,17 +515,19 @@ const refuseClaims = (refusal: QualifiedFunctionRef, fault: ClaimsFault): string
 const claimsMisshapen = `'strict $.* ? (@.type() != "object" || exists (@.* ? (@.type() != "string")))'${castTo("jsonpath")}`
 
 /**
- * The session's claims document as a one-row query of one column, "j": the setting as jsonb where it is a JSON object
- * without a repeated key at any depth that jsonb reads; refused through `refusal` as no claims document where it is any
- * other text, invalid JSON included; and refused as absent where it holds no text, NULL before a transaction set it in
- * the session and `''` once that transaction ended (`NULL <> ''` is no match, so both take the outer ELSE). An absent
- * setting is no empty document: a caller that set no claims, by hand or through raw SQL, reads no world of no facts, so
- * every Db's transaction sets its claims, `{}` where it has no fact (adapter/db/claims.ts). Its members' shape is
+ * The transaction's claims document as a one-row query of one column, "j", read through the source's claims reader
+ * (physical/ddl/session.ts), which returns what the transaction's prologue entered under its session's secret: as
+ * jsonb where it is a JSON object without a repeated key at any depth that jsonb reads; refused through the source's
+ * refusal function as no claims document where it is any other text, invalid JSON included; and refused as absent
+ * where no seal sealed the session, the reader's NULL, where the setting holds no document the session's secret tags
+ * at the transaction's start, none entered among them, the reader's `''`, or where it entered `''` (`NULL <> ''` is no
+ * match, so each takes the outer ELSE). Absent claims are no empty document: a transaction that entered no claims reads no world of no facts,
+ * so every Db's transaction enters its claims, `{}` where it has no fact (adapter/db/claims.ts). Its members' shape is
  * judged where it is read (contextClaims), over the jsonb it parsed once. pg_input_is_valid reads its type's name as
  * text, so the name is pg_catalog's, qualified.
  */
-const claimsDocument = (refusal: QualifiedFunctionRef): string =>
-	`SELECT CASE WHEN "k"."s" <> ''${castTo("text")} THEN CASE WHEN "k"."s" IS JSON OBJECT WITH UNIQUE KEYS AND ${inCatalog("pg_input_is_valid")}("k"."s", ${quoteString(inCatalog("jsonb"))}${castTo("text")}) THEN "k"."s"${castTo("jsonb")} ELSE ${inCatalog("to_jsonb")}(${refuseClaims(refusal, { kind: "malformed" })}) END ELSE ${inCatalog("to_jsonb")}(${refuseClaims(refusal, { kind: "absent" })}) END AS "j" FROM (SELECT ${inCatalog("current_setting")}(${quoteString(claimsSettingName)}${castTo("text")}, true) AS "s") AS "k"`
+const claimsDocument = (source: ContextSource): string =>
+	`SELECT CASE WHEN "k"."s" <> ''${castTo("text")} THEN CASE WHEN "k"."s" IS JSON OBJECT WITH UNIQUE KEYS AND ${inCatalog("pg_input_is_valid")}("k"."s", ${quoteString(inCatalog("jsonb"))}${castTo("text")}) THEN "k"."s"${castTo("jsonb")} ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) END ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "absent" })}) END AS "j" FROM (SELECT ${printFunctionName(source.reader)}() AS "s") AS "k"`
 
 /** A claim of a context source in the claims document `document`: its JSON string at `field`, cast to `type`. */
 const claimRead = (document: string, source: ContextSource, field: string, type: TypeRef): string =>
@@ -537,7 +542,8 @@ const claimRead = (document: string, source: ContextSource, field: string, type:
  * refuses raises that error (22P02, 22003, 23514) wherever the context is read, whichever columns the source's
  * readers read (a read of a string is never NULL, so num_nonnulls counts every field); and refused where the member
  * holds any other keys. It reads no column of the statement, so PostgreSQL computes it once per statement as an
- * InitPlan, reading the setting once: when it is first read, or, under a parallel plan, before the workers start.
+ * InitPlan, calling the claims reader once: when it is first read, or, under a parallel plan, in the leader before the
+ * workers start.
  */
 const contextClaims = (source: ContextSource): string => {
 	const context = `${quoteString(source.context)}${castTo("text")}`
@@ -547,7 +553,7 @@ const contextClaims = (source: ContextSource): string => {
 		.map((c) => claimRead(`"d"."j"`, source, c.field, c.judged))
 		.join(", ")
 	const readable = `${member} ?& ${keys} AND (${member} - ${keys}) = '{}'${castTo("jsonb")} AND ${inCatalog("num_nonnulls")}(${reads}) = ${source.columns.length}`
-	return `(SELECT CASE WHEN ${inCatalog("jsonb_path_exists")}("d"."j", ${claimsMisshapen}) THEN ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) WHEN NOT ("d"."j" ? ${context}) OR (${readable}) THEN "d"."j" ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "member", context: source.context })}) END FROM (${claimsDocument(source.refusal)}) AS "d")`
+	return `(SELECT CASE WHEN ${inCatalog("jsonb_path_exists")}("d"."j", ${claimsMisshapen}) THEN ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) WHEN NOT ("d"."j" ? ${context}) OR (${readable}) THEN "d"."j" ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "member", context: source.context })}) END FROM (${claimsDocument(source)}) AS "d")`
 }
 
 /**
@@ -2364,8 +2370,16 @@ const rowsClause = (
 }
 
 /** A function's parallel safety as its clause, after its volatility: none for UNSAFE, PostgreSQL's own default. */
-const parallelClause = (parallel: CreateFunction["parallel"]): string =>
-	parallel === "SAFE" ? " PARALLEL SAFE" : ""
+const parallelClause = (parallel: CreateFunction["parallel"]): string => {
+	switch (parallel) {
+		case "SAFE":
+			return " PARALLEL SAFE"
+		case "RESTRICTED":
+			return " PARALLEL RESTRICTED"
+		case "UNSAFE":
+			return ""
+	}
+}
 
 /**
  * A routine's advice as its SET clause, after its search_path's (sql/ast.ts CreateFunction `advice`, the text of a

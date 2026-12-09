@@ -31,7 +31,7 @@ import { textsOfParams } from "#test/support/wire.ts"
 import {
 	type Answer,
 	controlText,
-	type Session,
+	type SealedSession,
 	type TxControl,
 	type WireQuery
 } from "#adapter/wire/session.ts"
@@ -56,7 +56,13 @@ import {
 import type { EmittedText, SqlStatement } from "#compiler/sql/ast.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
-import type { Delivered, Rows, SentFlight } from "#test/support/flight/scripted.ts"
+import {
+	type Delivered,
+	type Rows,
+	scriptedSecret,
+	type SentFlight
+} from "#test/support/flight/scripted.ts"
+import { sessionFunctionsSql } from "#test/support/session-seal.ts"
 
 /** What a statement does on the server (scripted.ts): its label is its identity in the case. */
 export type Planned =
@@ -165,7 +171,8 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		alone(`GRANT SELECT ON ${ledger} TO ${role}`),
 		alone(
 			`GRANT EXECUTE ON FUNCTION ${quoteIdent(schema)}.${quoteIdent(snapshotGuardName)}(text) TO ${role}`
-		)
+		),
+		...Arr.map(sessionFunctionsSql(schema, [grantee]), alone)
 	]
 }
 
@@ -174,13 +181,17 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
  * (pool/registry.ts).
  */
 export const ledgerPrologue = (
-	ledger: Pick<LedgerStatements, "fence" | "enter">,
+	ledger: Pick<LedgerStatements, "seal" | "fence" | "enter">,
 	role: string,
 	claims: string,
 	snapshot: SchemaFingerprint
 ): Prologue =>
 	prologueOf(
-		{ fence: prepared(ledger.fence.text), enter: prepared(ledger.enter.text) },
+		{
+			seal: ledger.seal.text,
+			fence: prepared(ledger.fence.text),
+			enter: prepared(ledger.enter.text)
+		},
 		role,
 		claims,
 		snapshot
@@ -395,7 +406,9 @@ const framedSlot = (frame: Transaction, slot: Slot): Framed => {
 			return {
 				kind: "prologue",
 				params: textsOfParams(
-					slot.step === "lock" ? flightPrologue.fence.params : enterOf(frames.read).params
+					slot.step === "lock"
+						? flightPrologue.fence.params
+						: enterOf(scriptedSecret, frames.read).params
 				)
 			}
 		case "end":
@@ -601,7 +614,7 @@ const alongsideValue = (ran: Alongside<undefined, never>): Value => {
  * whose statements a served login sends named; statements alongside a transaction are admission's, sent one-shot.
  */
 export const callOf = (
-	session: Session,
+	session: SealedSession,
 	call: Call,
 	sent: CallStatements,
 	prologue: Prologue

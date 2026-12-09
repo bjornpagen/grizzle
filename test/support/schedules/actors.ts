@@ -13,6 +13,7 @@ import type { Credentials, RawSession, SubstrateWorld } from "#test/support/subs
 
 import {
 	claimsOfNoFact,
+	type SessionClaims,
 	rolePsql,
 	roleSession,
 	type SubstrateShape,
@@ -110,6 +111,8 @@ interface ActorParts<E> {
 		sql: string
 	) => Effect.Effect<{ readonly rows: TextRows; readonly rowCount: number }, E>
 	readonly begin: Effect.Effect<void, E>
+	/** The entry of its world role's claims in the transaction a BeginAs began (RawSession enterClaims). */
+	readonly enterClaims: Effect.Effect<void, E>
 	readonly commit: Effect.Effect<void, E | TransactionRolledBack>
 	readonly rollback: Effect.Effect<void, E>
 }
@@ -131,7 +134,7 @@ const directActor = <E>(parts: ActorParts<E>): DirectActor => ({
 			case "Begin":
 				return settle(Effect.as(parts.begin, done))
 			case "BeginAs":
-				return settle(Effect.as(parts.sql(action.sql), done))
+				return settle(Effect.as(Effect.andThen(parts.sql(action.sql), parts.enterClaims), done))
 			case "Commit":
 				return settle(Effect.as(parts.commit, done))
 			case "Rollback":
@@ -152,6 +155,7 @@ const rawActor = (name: string, session: RawSession): DirectActor =>
 				rowCount: answer.rowCount
 			})),
 		begin: session.begin,
+		enterClaims: session.enterClaims,
 		commit: session.commit,
 		rollback: session.rollback
 	})
@@ -164,6 +168,7 @@ const psqlActor = (name: string, writer: PsqlWriter): DirectActor =>
 		pid: writer.backend.pid,
 		sql: (text) => writer.run(text),
 		begin: writer.begin,
+		enterClaims: writer.enterClaims,
 		commit: writer.commit,
 		rollback: writer.rollback
 	})
@@ -174,8 +179,30 @@ const psqlActor = (name: string, writer: PsqlWriter): DirectActor =>
  */
 interface ActorSpec {
 	readonly kind: "raw" | "psql"
-	readonly as: Credentials | SubstrateWorld
+	readonly as: Credentials | SubstrateWorld | ClaimedWorld
 }
+
+/** A world an actor takes on holding `claims` in each transaction it begins (substrate.ts SessionClaims). */
+interface ClaimedWorld {
+	readonly world: SubstrateWorld
+	readonly claims: SessionClaims
+}
+
+/** The session options of an actor logged in as `as`, labelled `name`. */
+const sessionAs = (as: ActorSpec["as"]) =>
+	"world" in as
+		? worldSession(as.world, as.claims)
+		: "login" in as
+			? worldSession(as, claimsOfNoFact)
+			: roleSession(as)
+
+/** The psql options of an actor logged in as `as`. */
+const psqlAs = (as: ActorSpec["as"]) =>
+	"world" in as
+		? worldPsql(as.world, as.claims)
+		: "login" in as
+			? worldPsql(as, claimsOfNoFact)
+			: rolePsql(as)
 
 /**
  * Opens one direct actor per spec in the current scope, raw sessions (substrate.session) and psql writers
@@ -209,14 +236,14 @@ const openActor = (
 	spec.kind === "raw"
 		? Effect.map(
 				substrate.session({
-					...("login" in spec.as ? worldSession(spec.as, claimsOfNoFact) : roleSession(spec.as)),
+					...sessionAs(spec.as),
 					label: name
 				}),
 				(session) => rawActor(name, session)
 			)
 		: Effect.map(
 				substrate.psql({
-					...("login" in spec.as ? worldPsql(spec.as, claimsOfNoFact) : rolePsql(spec.as)),
+					...psqlAs(spec.as),
 					label: name
 				}),
 				(writer) => psqlActor(name, writer)

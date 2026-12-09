@@ -63,7 +63,6 @@ import type {
 	InstallSpec,
 	MigrationHow,
 	ModelState,
-	SettingScope,
 	Token,
 	HostValue,
 	WorldFeature
@@ -380,16 +379,14 @@ const directPlanGen =
 						kind: "set",
 						setting: {
 							kind: "facts",
-							facts: inner.draw(handClaimsGen(install)),
-							scope: inner.draw(element<SettingScope>(["transaction", "session"]))
+							facts: inner.draw(handClaimsGen(install))
 						}
 					}),
 					(inner) => ({
 						kind: "set",
 						setting: {
 							kind: "malformed",
-							text: inner.draw(element(malformedTexts(install.base.contexts))),
-							scope: inner.draw(element<SettingScope>(["transaction", "session"]))
+							text: inner.draw(element(malformedTexts(install.base.contexts)))
 						}
 					})
 				])
@@ -555,7 +552,7 @@ const tenantClaim: HostFact = { org: constructedOrg, seats: 0 }
 const tenantFacts: ContextFacts = { Tenant: tenantClaim }
 const tenantClaims: ClaimsStart = {
 	kind: "set",
-	setting: { kind: "facts", facts: tenantFacts, scope: "transaction" }
+	setting: { kind: "facts", facts: tenantFacts }
 }
 
 /**

@@ -129,6 +129,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	head: onTable("any reason"),
 	headStamp: { after: ["schema", "table", "head"], justified: "any reason" },
 	snapshotGuard: inSchema,
+	sessionFunction: inSchema,
 	storedTable: onTable("any reason"),
 	uniqueIndex: onTable("a law or a program"),
 	index: onTable("a law or a program"),

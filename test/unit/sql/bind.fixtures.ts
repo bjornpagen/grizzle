@@ -512,6 +512,7 @@ const contextSource: FromSource = {
 	context: "Session",
 	columns: [{ field: "sub", column: columnDefinition("c1", types.integer), judged: types.integer }],
 	refusal: { kind: "qualified", schema: "app", name: "refuse", volatility: "VOLATILE" },
+	reader: { kind: "qualified", schema: "app", name: "claims", volatility: "VOLATILE" },
 	inner: "m",
 	alias: "x"
 }

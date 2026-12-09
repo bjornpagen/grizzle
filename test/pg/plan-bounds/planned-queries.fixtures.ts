@@ -323,7 +323,11 @@ export const measured = (
 		for (const call of callsOf(s, stored)) {
 			const entries = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const pool = yield* poolFor(installed.as(login), { ...defaultPool, pool: { max: 1 } })
+					const pool = yield* poolFor(installed.as(login), {
+						...defaultPool,
+						seal: db.ctx.pool.seal,
+						pool: { max: 1 }
+					})
 					const ctx = { ...db.ctx, pool }
 					yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
 					const calls = memberCalls(ctx, member(loaded, call.program))

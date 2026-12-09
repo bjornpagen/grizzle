@@ -446,11 +446,11 @@ const sendsImmediate = (query: WireQuery | undefined, immediate: WriteImmediate)
  * one it failed for, PostgreSQL refusing every query after it for it, and a refusal at COMMIT where it is its COMMIT's
  * or `immediate`'s (sendsImmediate).
  */
-const loggedSession = (
-	session: Session,
+const loggedSession = <S extends Session>(
+	session: S,
 	log: Array<Flight>,
 	immediate: WriteImmediate
-): Session => ({
+): S => ({
 	...session,
 	send: (pipeline, onAnswer, onEnd, onCut) => {
 		const last = pipeline[pipeline.length - 1]

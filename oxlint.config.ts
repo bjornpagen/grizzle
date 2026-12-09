@@ -24,6 +24,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/dev/old-names.dictionary.ts",
 	"test/types/schema/variant-subset.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",
+	"test/pg/served/sealed-claims.dictionary.ts",
 	"test/pg/lower-conservative/vocabulary.dictionary.ts",
 	"test/pg/scalar/registry.dictionary.ts",
 	"test/pg/oracle/mutants/invalid.dictionary.ts",

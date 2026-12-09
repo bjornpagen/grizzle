@@ -598,7 +598,8 @@ const atKey = (fact: HostFact, key: HostFact): boolean =>
 
 /**
  * The statements a direct writer's start sends after its BEGIN (DirectStart): SET ROLE to the role it begins as, none as
- * its login; then, when it sets claims, `grizzle.claims`.
+ * its login; then, when it holds claims, their entry under its session's seal: each entry replaces the transaction's
+ * claims, and its claims end with it (physical/ddl/session.ts).
  */
 export const startStatements = (start: DirectStart): ReadonlyArray<DirectStatement> => {
 	const role: ReadonlyArray<DirectStatement> =
@@ -987,7 +988,7 @@ export const directBranches = (
 		)
 	/**
 	 * What a plan that reads no faulty claim makes of a query entry's arms, under the facts the claims hold (docs/access.md "The
-	 * claims setting": a plan's judgment of a row is what it reads of it): the rows it returns, and whether every plan
+	 * claims": a plan's judgment of a row is what it reads of it): the rows it returns, and whether every plan
 	 * reads a faulty claim, so the view answers only with its refusal. An arm reading a faulty context in a match, a
 	 * comparison or its head (boundContexts) returns no row: every row it returns reads the claim, and a plan reaches
 	 * none without it only by dropping it first. An arm reading faulty contexts only in negations returns each row

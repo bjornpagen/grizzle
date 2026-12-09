@@ -9,7 +9,8 @@ import {
 	frame,
 	int32,
 	readyForQuery,
-	reapWindowAnswer
+	reapWindowAnswer,
+	syncAnswer
 } from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
@@ -80,6 +81,8 @@ export interface Accepted {
 	readonly url: string
 	first: Option.Option<First>
 	passwordMessages: number
+	/** The Syncs it sent, each answered by syncAnswer. */
+	syncs: number
 	closed: boolean
 	key: Option.Option<{ readonly processId: number; readonly secretKey: number }>
 }
@@ -120,6 +123,7 @@ export class WebSocketServer {
 			url,
 			first: Option.none(),
 			passwordMessages: 0,
+			syncs: 0,
 			closed: false,
 			key: Option.none()
 		}
@@ -140,7 +144,8 @@ export class WebSocketServer {
 		} else if (type === terminate) {
 			socket.serverClose()
 		} else if (type === sync) {
-			socket.deliver(reapWindowAnswer)
+			accepted.syncs += 1
+			socket.deliver(syncAnswer(reapWindowAnswer, accepted.syncs))
 		}
 	}
 

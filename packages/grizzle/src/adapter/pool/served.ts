@@ -387,7 +387,8 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	const pool = yield* makePool({
 		connection: loginConnection(config, login.role),
 		session: login.session,
-		bounds: config.pool
+		bounds: config.pool,
+		seal: login.prologue.seal
 	})
 	const subscriptions = yield* liveSubscriptions<L>(login)
 	return { login, pool, token: config.token, subscriptions }

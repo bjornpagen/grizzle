@@ -1,15 +1,3 @@
-/**
- * A role's entry that reads a context, read by hand as a direct reader reads it (absent-claims.fixtures.ts): a claims
- * setting that holds no claims document is refused, never read as a document of no fact.
- *
- * README, "Direct SQL access": a reader that sets no claims, or sets them to the empty text, or reads after the
- * transaction its claims were set for has ended, meets the context source's refusal of an absent setting (sql/print.ts
- * claimsDocument): SQLSTATE 22P02, the constraint `grizzle.claims`, the DETAIL `c-` (write/refusal.ts). A document of no
- * fact reads no seat, and one naming ann's subject reads hers. A case seats ann's seat, logs in as the login, takes on
- * the role in a transaction, sets the setting as the case says, and counts MySeat's rows.
- *
- * Oracle: the setting's meaning restated (outcomeOf).
- */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -17,6 +5,19 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Option, Result } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
+/**
+ * A role's entry that reads a context, read by hand as a direct reader reads it (absent-claims.fixtures.ts): a claims
+ * setting that holds no claims document is refused, never read as a document of no fact.
+ *
+ * docs/access.md, "Direct SQL access": a reader that enters no claims, or enters the empty text, or reads after the
+ * transaction its claims were entered for has ended, meets the context source's refusal of absent claims (sql/print.ts
+ * claimsDocument): SQLSTATE 22P02, the constraint `grizzle.claims`, the DETAIL `c-` (write/refusal.ts). A document of no
+ * fact reads no seat, and one naming ann's subject reads hers. A case seats ann's seat, logs in as the login, seals its
+ * session, takes on the role in a transaction, enters the claims as the case says, and counts MySeat's rows.
+ *
+ * Oracle: the setting's meaning restated (outcomeOf).
+ */
+import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { claimsSettingName } from "#compiler/sql/print.ts"
 import { claimSettings } from "#test/pg/served/absent-claims.dictionary.ts"
 import {
@@ -29,8 +30,13 @@ import {
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
-/** The statement that sets the claims setting to its one parameter for the transaction. */
-const setClaims = "SELECT pg_catalog.set_config('grizzle.claims', $1, true)"
+/** The statement that enters the transaction's claims, its second parameter, under the session's secret, its first. */
+const setClaims = (schema: string): string =>
+	`SELECT ${quoteIdent(schema)}.${quoteIdent(claimsEntryName)}($1::pg_catalog.uuid, $2::pg_catalog.text)`
+
+/** The statement that seals the session, its one row's text the secret. */
+const seal = (schema: string): string =>
+	`SELECT ${quoteIdent(schema)}.${quoteIdent(sessionSealName)}()::pg_catalog.text`
 
 /** The claims setting's name as the refusal names its constraint. */
 const settingName: string = claimsSettingName
@@ -68,22 +74,25 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 									role: Option.none(),
 									label: "claims reader"
 								})
+								const schema = installed.names.claimsReader.schema
+								const [sealed] = yield* reader.values(seal(schema), [])
+								const secret = String(defined(sealed?.[0], "the reader's seal"))
 								if (setting === "emptied by its transaction's end") {
 									yield* reader.begin
-									yield* reader.query(setClaims, ['{"Session":{"sub":"u_ann"}}'])
+									yield* reader.query(setClaims(schema), [secret, '{"Session":{"sub":"u_ann"}}'])
 									yield* reader.commit
 								}
 								yield* reader.begin
 								yield* reader.query(`SET LOCAL ROLE ${quoteIdent(holder)}`, [])
 								switch (setting) {
 									case "set to the empty text":
-										yield* reader.query(setClaims, [""])
+										yield* reader.query(setClaims(schema), [secret, ""])
 										break
 									case "a document of no fact":
-										yield* reader.query(setClaims, ["{}"])
+										yield* reader.query(setClaims(schema), [secret, "{}"])
 										break
 									case "a document naming ann":
-										yield* reader.query(setClaims, ['{"Session":{"sub":"u_ann"}}'])
+										yield* reader.query(setClaims(schema), [secret, '{"Session":{"sub":"u_ann"}}'])
 										break
 									case "never set":
 									case "emptied by its transaction's end":
@@ -132,7 +141,7 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\${inCatalog("to_jsonb")}(\${refuseClaims(refusal, { kind: "absent" })}) END AS "j"`,
+				original: `\${inCatalog("to_jsonb")}(\${refuseClaims(source.refusal, { kind: "absent" })}) END AS "j"`,
 				replacement: `'{}'\${castTo("jsonb")} END AS "j"`,
 				why: "An absent setting is read as the empty claims document (sql/print.ts claimsDocument), so a reader that set no claims reads no seat and is refused nothing; the property fails."
 			}

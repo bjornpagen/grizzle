@@ -13,7 +13,13 @@ import {
 	type ServerProfile,
 	tlsMaterial
 } from "#test/support/memory-tls.ts"
-import { authenticationOk, frame, int32, readyForQuery } from "#test/unit/adapter/pool.fixtures.ts"
+import {
+	authenticationOk,
+	frame,
+	int32,
+	readyForQuery,
+	syncAnswer
+} from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
  * The servers the TLS policy meets: one that meets it, and one that lacks each of its parts in turn, each with what the
@@ -127,6 +133,8 @@ export const expectedDummy = Buffer.concat([Buffer.from("p", "latin1"), int32(5)
 /** One connection the server accepted: every typed p message the client sent it, whole, and whether it closed. */
 interface Accepted {
 	readonly passwords: Array<Buffer>
+	/** The Syncs it sent, each answered by syncAnswer. */
+	syncs: number
 	startup: boolean
 	closed: boolean
 }
@@ -181,7 +189,7 @@ export class DirectServer {
 	}
 
 	#serve(secure: TLSSocket, authentication: Authentication): void {
-		const accepted: Accepted = { passwords: [], startup: false, closed: false }
+		const accepted: Accepted = { passwords: [], syncs: 0, startup: false, closed: false }
 		this.accepted.push(accepted)
 		let read = Buffer.alloc(0)
 		const take = (): void => {
@@ -253,7 +261,8 @@ export class DirectServer {
 		} else if (type === 0x58) {
 			secure.end()
 		} else if (type === 0x53) {
-			secure.write(this.#reap)
+			accepted.syncs += 1
+			secure.write(syncAnswer(this.#reap, accepted.syncs))
 		}
 	}
 }

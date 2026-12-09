@@ -135,6 +135,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 				| "refusalFunction"
 				| "borrowFunction"
 				| "snapshotGuard"
+				| "sessionFunction"
 				| "ruleJudge"
 				| "lawFunction"
 				| "immutableGuard"
@@ -388,6 +389,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 		case "refusalFunction":
 		case "borrowFunction":
 		case "snapshotGuard":
+		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard": {
@@ -600,6 +602,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "borrowFunction":
 		case "headStamp":
 		case "snapshotGuard":
+		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard":
@@ -726,6 +729,7 @@ export const builtOver = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "snapshotGuard":
+		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard":
@@ -837,6 +841,7 @@ const objectParts = <O extends AnyObject>(
 		case "refusalFunction":
 		case "borrowFunction":
 		case "snapshotGuard":
+		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard":

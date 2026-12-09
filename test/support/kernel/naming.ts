@@ -16,6 +16,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { claimsReaderRef } from "#compiler/physical/ddl/session.ts"
 import {
 	installationsOf,
 	type Owned,
@@ -258,6 +259,7 @@ export const productionNames = (
 		closedRelations: new Map(),
 		closedIndex: new Map(),
 		refusal: refusalRef(schema),
+		claimsReader: claimsReaderRef(schema),
 		spellings: installedSpellings(codes.spellings, [])
 	}
 	return names

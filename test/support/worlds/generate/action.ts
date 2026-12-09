@@ -437,7 +437,7 @@ const projectionOf = (fact: HostFact, fields: ReadonlyArray<string>): HostFact =
  * The statements of a direct writer's open transaction, stratified. Live: every statement with live arguments, and as
  * the login, half the time SET ROLE to one
  * of its roles; a stratum per role reference kind of SET ROLE and SET SESSION AUTHORIZATION, and per claims kind of
- * setting `grizzle.claims`. Every write and table read names a base relation.
+ * entering claims. Every write and table read names a base relation.
  */
 const statementStrata = (state: ModelState, session: number): Strata<DirectStatement> => {
 	const s = state.sessions[session]

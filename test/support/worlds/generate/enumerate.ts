@@ -725,8 +725,7 @@ const directStarts = (
 ): ReadonlyArray<DirectStart> => {
 	/** A login's setting sent with its BEGIN: facts it holds of some context, or malformed claims, for the transaction. */
 	const loginSends = (setting: ClaimsSetting): boolean =>
-		setting.scope === "transaction" &&
-		(setting.kind === "malformed" || !Rec.isEmptyRecord(setting.facts))
+		setting.kind === "malformed" || !Rec.isEmptyRecord(setting.facts)
 	return [
 		...Arr.flatMap(
 			directClaims(state, Option.none(), scoped),
@@ -743,10 +742,9 @@ const directStarts = (
 					Arr.findFirst(state.install.roles, (r) => r.name === role),
 					scoped
 				),
-				(setting): ReadonlyArray<DirectStart> =>
-					setting.scope === "transaction"
-						? [{ current: { kind: "role", role }, claims: { kind: "set", setting } }]
-						: []
+				(setting): ReadonlyArray<DirectStart> => [
+					{ current: { kind: "role", role }, claims: { kind: "set", setting } }
+				]
 			)
 		])
 	]
@@ -971,8 +969,7 @@ interface ClaimSite {
 
 /**
  * The claims settings a direct writer tries in the box, each once: each choice of its role's claims (another user's
- * among them) for the transaction, each other context its role reads alone, the first also for the session, malformed
- * claims at each scope, a claims document one of whose claims its field refuses (refusedClaimSettings, over every
+ * among them), each other context its role reads alone, malformed claims, a claims document one of whose claims its field refuses (refusedClaimSettings, over every
  * context the role reads, past the box's scope too, so each field's refusal is a start), and a context its role does
  * not read; as its login, empty claims besides.
  */
@@ -1026,13 +1023,11 @@ const directClaims = (
 						eachChoice(c.fields, (f) => valuesFor(f.domain, scoped)),
 						(fact): ClaimsSetting => ({
 							kind: "facts",
-							facts: { [c.name]: fact },
-							scope: "transaction"
+							facts: { [c.name]: fact }
 						})
 					)
 			)
 	})
-	const [first] = facts
 	/**
 	 * Every context the role reads, the box's and those past its scoped alike: a context outside them all is one it does
 	 * not read. The box's contexts alone would name a context past its scoped, which `alone` already sets.
@@ -1045,13 +1040,9 @@ const directClaims = (
 	)
 	const unread = Arr.filter(state.install.base.contexts, (c) => !read.has(c.name)).slice(0, 1)
 	return [
-		...Arr.map(facts, (f): ClaimsSetting => ({ kind: "facts", facts: f, scope: "transaction" })),
+		...Arr.map(facts, (f): ClaimsSetting => ({ kind: "facts", facts: f })),
 		...alone,
-		...(first === undefined
-			? []
-			: [{ kind: "facts" as const, facts: first, scope: "session" as const }]),
-		{ kind: "malformed", text: "{", scope: "transaction" },
-		{ kind: "malformed", text: "{", scope: "session" },
+		{ kind: "malformed", text: "{" },
 		...Option.match(role, {
 			onNone: (): ReadonlyArray<ClaimsSetting> => [],
 			onSome: (r) =>
@@ -1067,12 +1058,9 @@ const directClaims = (
 				[c.name]: Rec.fromEntries(
 					Arr.map(c.fields, (f) => [f.name, valuesFor(f.domain, scoped)[0]] as const)
 				)
-			},
-			scope: "transaction"
+			}
 		})),
-		...(Option.isNone(box)
-			? [{ kind: "facts" as const, facts: {}, scope: "transaction" as const }]
-			: [])
+		...(Option.isNone(box) ? [{ kind: "facts" as const, facts: {} }] : [])
 	]
 }
 

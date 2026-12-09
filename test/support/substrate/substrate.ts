@@ -38,6 +38,7 @@ import {
 	liveSlotOf
 } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
+import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { advisoryKey } from "#compiler/sql/catalog.ts"
 import { InitializedCluster, lentPlace, lentVariable } from "#test/support/cluster.ts"
 import { pgCluster, pgPin } from "#test/support/env.ts"
@@ -127,26 +128,35 @@ type SessionLogin =
  * A raw session's login and name. Every raw session verifies the cluster's CA certificate for the local host.
  */
 /**
- * The claims a direct writer of a world role holds as it begins (sql/print.ts claimsDocument): none, the setting never
- * set, which every read of a claim refuses (22P02, DETAIL c-), as a writer that forgot them meets; or a claims document,
- * `{}` for one of no fact, set for the session.
+ * The claims a direct writer of a world role holds in each transaction it begins (sql/print.ts claimsDocument): none,
+ * no entry, which every read of a claim refuses (22P02, DETAIL c-), as a writer that forgot them meets; or a claims
+ * document, `{}` for one of no fact, entered under its session's seal right after each BEGIN (physical/ddl/session.ts).
+ * A statement outside a transaction it began holds none.
  */
-type SessionClaims =
+export type SessionClaims =
 	| { readonly kind: "none" }
 	| { readonly kind: "document"; readonly text: string }
 
 /** The claims document of no fact: a direct writer that reads no context's fact, or one that holds none. */
 export const claimsOfNoFact: SessionClaims = { kind: "document", text: "{}" }
 
-/** A world role a session takes on: its name, and the claims it holds as it begins (SessionClaims). */
+/**
+ * A world role a session takes on: its name, the installation's schema, whose seal the session is sealed by as its login
+ * before it takes the role on, and the claims each of its transactions holds (SessionClaims).
+ */
 interface TakenRole {
 	readonly name: string
+	readonly installation: string
 	readonly claims: SessionClaims
 }
 
-/** The statement that sets a session's claims to `text`, for the session (set_config's `false`). */
-const claimsStatement = (text: string): string =>
-	`SELECT pg_catalog.set_config('grizzle.claims', ${quoteString(text)}, false)`
+/** The seal of the session functions in `installation`, as its one row's text. */
+const sealStatement = (installation: string): string =>
+	`SELECT ${quoteIdent(installation)}.${quoteIdent(sessionSealName)}()::pg_catalog.text`
+
+/** The entry of `text` under the session's `secret` (physical/ddl/session.ts). */
+const entryStatement = (installation: string, secret: string, text: string): string =>
+	`SELECT ${quoteIdent(installation)}.${quoteIdent(claimsEntryName)}(${quoteString(secret)}::pg_catalog.uuid, ${quoteString(text)}::pg_catalog.text)`
 
 interface ConnectOptions {
 	readonly as: SessionLogin
@@ -179,7 +189,7 @@ export const ownerSession = (): ConnectOptions => ({
  */
 export const worldSession = (world: SubstrateWorld, claims: SessionClaims): ConnectOptions => ({
 	...roleSession(world.login),
-	role: Option.some({ name: world.role, claims }),
+	role: Option.some({ name: world.role, installation: world.installation, claims }),
 	label: world.role
 })
 
@@ -213,7 +223,7 @@ export const rolePsql = (credentials: Credentials): PsqlConnectOptions => ({
  */
 export const worldPsql = (world: SubstrateWorld, claims: SessionClaims): PsqlConnectOptions => ({
 	...rolePsql(world.login),
-	role: Option.some({ name: world.role, claims }),
+	role: Option.some({ name: world.role, installation: world.installation, claims }),
 	label: world.role
 })
 
@@ -566,14 +576,26 @@ const psqlWriter = (
 			})
 			started.backend = Option.some(writer.backend)
 			yield* cluster.budget.hold(writer.backend.pid)
-			if (Option.isSome(options.role)) {
-				yield* Effect.orDie(writer.run(`SET ROLE ${quoteIdent(options.role.value.name)}`))
-				const claims = options.role.value.claims
-				if (claims.kind === "document") {
-					yield* Effect.orDie(writer.run(claimsStatement(claims.text)))
-				}
+			if (Option.isNone(options.role)) {
+				return writer
 			}
-			return writer
+			const taken = options.role.value
+			const sealed = yield* Effect.orDie(writer.run(sealStatement(taken.installation)))
+			const secret = String(sealed.rows[0]?.[0])
+			yield* Effect.orDie(writer.run(`SET ROLE ${quoteIdent(taken.name)}`))
+			const claims = taken.claims
+			if (claims.kind === "none") {
+				return writer
+			}
+			const enterClaims = Effect.asVoid(
+				writer.run(entryStatement(taken.installation, secret, claims.text))
+			)
+			return {
+				...writer,
+				begin: Effect.andThen(writer.begin, enterClaims),
+				beginSnapshot: Effect.andThen(writer.beginSnapshot, enterClaims),
+				enterClaims
+			}
 		})
 	)
 
@@ -827,14 +849,26 @@ const build = Effect.fnUntraced(function* (
 				label: options.label
 			})
 			yield* cluster.budget.hold(raw.pid)
-			if (Option.isSome(options.role)) {
-				yield* raw.query(`SET ROLE ${quoteIdent(options.role.value.name)}`, [])
-				const claims = options.role.value.claims
-				if (claims.kind === "document") {
-					yield* raw.query(claimsStatement(claims.text), [])
-				}
+			if (Option.isNone(options.role)) {
+				return raw
 			}
-			return raw
+			const taken = options.role.value
+			const [sealed] = yield* raw.values(sealStatement(taken.installation), [])
+			const secret = String(sealed?.[0])
+			yield* raw.query(`SET ROLE ${quoteIdent(taken.name)}`, [])
+			const claims = taken.claims
+			if (claims.kind === "none") {
+				return raw
+			}
+			const enterClaims = Effect.asVoid(
+				raw.query(entryStatement(taken.installation, secret, claims.text), [])
+			)
+			return {
+				...raw,
+				begin: Effect.andThen(raw.begin, enterClaims),
+				beginSnapshot: Effect.andThen(raw.beginSnapshot, enterClaims),
+				enterClaims
+			}
 		})
 
 	const psql = (options: PsqlConnectOptions) =>

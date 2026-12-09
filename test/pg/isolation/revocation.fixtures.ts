@@ -30,12 +30,7 @@ import {
 } from "#test/pg/isolation/support/race.ts"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
 import { openActors, textOfValue } from "#test/support/schedules/actors.ts"
-import {
-	every,
-	everyRelation,
-	exploreEnv,
-	relationsFootprint
-} from "#test/support/schedules/interleave.ts"
+import { every, everyRelation, exploreEnv } from "#test/support/schedules/interleave.ts"
 import { type Explained, type RaceTxn, runSerialRace } from "#test/support/schedules/serial.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -175,15 +170,10 @@ const staffParams = (member: StaffMember): ParamMap =>
 			: { coach: kim, child: ada, tag: tagged }
 
 /**
- * The statement that sets the coach's claims for its transaction alone (set_config's `true`), as a Db's prologue sets
- * them: kim's Session.
- */
-const coachClaims = `SELECT pg_catalog.set_config('grizzle.claims', '{"Session":{"sub":"${kim}"}}', true)`
-
-/**
  * Runs `race` over `s` through the one concurrency driver and its serial reference (schedules/serial.ts runSerialRace),
  * each call a direct transaction of a session of its own, logged in as its role's world, begun READ COMMITTED as its
- * served write is (race.ts writeBegin), the coach's claims set for its transaction as its Db's prologue sets them, then
+ * served write is (race.ts writeBegin), the coach's claims entered for its transaction as its Db's prologue enters
+ * them (its actor's claims, kim's Session), then
  * its statements as its served write's one flight sends them (race.ts callStatements), then committed; every
  * interleaving of the two from kim's grant of ada stored, and the tag where the race stores it, judged by the calls run
  * alone in an order that respects real time, which must show each call's every answer and leave every relation's rows
@@ -199,7 +189,13 @@ export const runRevocation = (
 			const substrate = yield* Substrate
 			const worldOf = (r: string) => s.installed.world(defined(s.shape.roles[r], r))
 			const actors = yield* openActors(substrate, {
-				coach: { kind: "raw", as: worldOf("coach") },
+				coach: {
+					kind: "raw",
+					as: {
+						world: worldOf("coach"),
+						claims: { kind: "document", text: `{"Session":{"sub":"${kim}"}}` }
+					}
+				},
 				staff: { kind: "raw", as: worldOf("staff") }
 			})
 			const env = yield* exploreEnv(substrate)
@@ -219,10 +215,7 @@ export const runRevocation = (
 				kind: "direct",
 				session: "coach",
 				begin: writeBegin(s),
-				statements: [
-					{ sql: coachClaims, footprint: relationsFootprint([]) },
-					...Arr.map(noteStatements, (sql) => ({ sql, footprint: everyRelation }))
-				],
+				statements: Arr.map(noteStatements, (sql) => ({ sql, footprint: everyRelation })),
 				end: "commit"
 			}
 			const staffTxn: RaceTxn<never> = {

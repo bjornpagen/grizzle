@@ -115,6 +115,7 @@ import {
 	servedChanges,
 	Zed
 } from "#test/support/schedules/write/support.ts"
+import { sealText } from "#test/support/session-seal.ts"
 import type { PsqlProcessError, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate, type TextRows } from "#test/support/substrate/substrate.ts"
 import { type FrontendMessage, makeTap } from "#test/support/wire-tap.ts"
@@ -2374,6 +2375,7 @@ export const runInserterAlone = (
 		const tap = makeTap(s.cluster)
 		const pool = yield* poolFor(o.rig.installed.as(o.rig.worlds.server), {
 			...defaultPool,
+			seal: sealText(o.rig.installed.names.claimsReader.schema),
 			transport: { kind: "given", transport: tap.transport },
 			pool: { max: 1 },
 			session: servedSession

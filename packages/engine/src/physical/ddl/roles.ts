@@ -89,6 +89,11 @@ import {
 	type RoleViewName,
 	roleView
 } from "#compiler/physical/ddl/names.ts"
+import {
+	claimsEntryFunction,
+	claimsReaderFunction,
+	sessionSealFunction
+} from "#compiler/physical/ddl/session.ts"
 import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import type { RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
@@ -1767,7 +1772,7 @@ const addRole = (
 			)
 		}
 	}
-	after.push(b.refusal)
+	after.push(b.refusal, b.session.entry, b.session.reader)
 	if (carried !== undefined) {
 		columnDomains(b, carried.columns, use)
 	}
@@ -1790,6 +1795,12 @@ const addRole = (
 	appendAll(privileges, grants)
 	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [refusalFunction(b.schema)] }))
 	privileges.push(grant(["EXECUTE"], { kind: "FUNCTION", names: [borrowFunction(b.schema)] }))
+	privileges.push(
+		grant(["EXECUTE"], {
+			kind: "FUNCTION",
+			names: [claimsEntryFunction(b.schema), claimsReaderFunction(b.schema)]
+		})
+	)
 	const executes = roleExecutes(
 		b,
 		use,
@@ -1889,14 +1900,22 @@ const addLogin = (
 				{
 					kind: "grant",
 					privileges: ["EXECUTE"],
-					on: { kind: "FUNCTION", names: [snapshotGuardFunction(b.schema)] },
+					on: {
+						kind: "FUNCTION",
+						names: [
+							snapshotGuardFunction(b.schema),
+							sessionSealFunction(b.schema),
+							claimsEntryFunction(b.schema),
+							claimsReaderFunction(b.schema)
+						]
+					},
 					to
 				}
 			],
 			reasons: why,
 			phase: "publish"
 		},
-		[roleObject, b.schemaNode, b.snapshotGuard]
+		[roleObject, b.schemaNode, b.snapshotGuard, b.session.seal, b.session.entry, b.session.reader]
 	)
 	const outcomes = [...roles]
 		.toSorted((x, y) => compareStrings(x.checked.world.role.name, y.checked.world.role.name))

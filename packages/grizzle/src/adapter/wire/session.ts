@@ -97,6 +97,7 @@ import {
 	TLSSocket
 } from "node:tls"
 import * as Arr from "effect/Array"
+import * as Brand from "effect/Brand"
 import * as Cause from "effect/Cause"
 import type * as Context from "effect/Context"
 import * as Data from "effect/Data"
@@ -876,6 +877,24 @@ export const sessionTransitions: {
 }
 
 /** One connected client in pipeline mode, with what grizzle keeps beside it. */
+/**
+ * A login session's secret, which its seal returned to the pool that sealed it, at its first lease (engine
+ * physical/ddl/session.ts; wire/pool.ts firstRead): the one thing that states the claims of a transaction on it. No
+ * other holder has it, and no SQL of the session reads it.
+ */
+export type SessionSecret = string & Brand.Brand<"SessionSecret">
+
+/** The secret a seal returned. */
+export const sessionSecret = Brand.nominal<SessionSecret>()
+
+/**
+ * A login session as its pool leases it, sealed: the session with its seal's secret, which every Db transaction's
+ * prologue on it enters its claims with (wire/batch.ts enterOf). A session no pool sealed is no Db's.
+ */
+export interface SealedSession extends Session {
+	readonly secret: SessionSecret
+}
+
 export interface Session {
 	/** The login role the session logged in as, which its statements run as unless a prologue enters another. */
 	readonly role: string

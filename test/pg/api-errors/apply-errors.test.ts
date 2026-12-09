@@ -67,6 +67,7 @@ import { tappedPool } from "#test/pg/api-errors/support.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
+import { sealText } from "#test/support/session-seal.ts"
 import { tableState } from "#test/support/substrate/state.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -97,7 +98,10 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 							Effect.gen(function* () {
 								const { ctx, load } = yield* openServedDb(o.installed, o.server.roles.app, {})
 								const members = yield* load(programs)
-								const { pool, tap } = yield* tappedPool(o.installed.as(o.server))
+								const { pool, tap } = yield* tappedPool(
+									o.installed.as(o.server),
+									sealText(o.installed.names.claimsReader.schema)
+								)
 								const tapped = { ...ctx, pool }
 
 								const value = c.value.kind === "refused" ? c.value.value : passed(c.value)
@@ -235,7 +239,10 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 							Effect.gen(function* () {
 								const { ctx, load } = yield* openServedDb(o.installed, o.server.roles.app, {})
 								const members = yield* load(programs)
-								const { pool, tap } = yield* tappedPool(o.installed.as(o.server))
+								const { pool, tap } = yield* tappedPool(
+									o.installed.as(o.server),
+									sealText(o.installed.names.claimsReader.schema)
+								)
 								const mark = tap.mark()
 								const change = member(members, c.form)
 								assertVariant(change, "kind", "change", "a ChangeSet loads as a change member")

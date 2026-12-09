@@ -78,6 +78,7 @@ export const oneFlight = <C extends ServedDbContext>(
 		const origin = tap.mark()
 		const pool = yield* poolFor(credentials, {
 			...defaultPool,
+			seal: context.pool.seal,
 			transport: { kind: "given", transport: tap.transport },
 			pool: { max: 1 }
 		})

@@ -31,6 +31,7 @@ import type {
 	ServedLogin,
 	ServedRole
 } from "#adapter/types/layer.ts"
+import { sessionSecret } from "#adapter/wire/session.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -38,6 +39,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { codebookOf, noWorkload, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
+import { sessionSealName } from "#compiler/physical/ddl/session.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { login as loginBuilder } from "#compiler/program/workload/login.ts"
 import { type OwnedRole, ownRole } from "#compiler/schema/own.ts"
@@ -1162,6 +1164,7 @@ const worldOver = (
 		const directNames = (): DirectNames => {
 			const v = state.current
 			return {
+				installation: v.installation.names.schema,
 				table: (relation) => get(v.plan.tables, relation, "installed table"),
 				domain: (relation, field) => domainOf(v.spec.base, relation, field),
 				view: (role, relation) =>
@@ -1249,6 +1252,12 @@ const worldOver = (
 						sessionScope
 					)
 				)
+				const installation = state.current.installation.names.schema
+				const sealed = yield* Effect.orDie(
+					writer.run(
+						`SELECT ${quoteIdent(installation)}.${quoteIdent(sessionSealName)}()::pg_catalog.text`
+					)
+				)
 				yield* Effect.orDie(writer.run(beginSql(isolation)))
 				return {
 					kind: "direct",
@@ -1256,7 +1265,9 @@ const worldOver = (
 					writer,
 					pid: writer.backend.pid,
 					scope: sessionScope,
-					prepared: new Map()
+					prepared: new Map(),
+					secret: sessionSecret(String(sealed.rows[0]?.[0])),
+					installation
 				}
 			})
 
@@ -1712,7 +1723,7 @@ const worldOver = (
 				if (session.kind === "direct") {
 					return yield* probeDirect(session)
 				}
-				return yield* probePool(session.ctx.pool)
+				return yield* probePool(session.ctx.pool, state.current.installation.names.schema)
 			})
 
 		const readAll = substrate.superuserRead((rows) =>

@@ -11,6 +11,7 @@ import type { PhysicalKind } from "#compiler/ir/products.ts"
 import { ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
 import { roleView } from "#compiler/physical/ddl/names.ts"
 import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
+import { sessionSealName } from "#compiler/physical/ddl/session.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { roleSeesWhole } from "#compiler/schema/own.ts"
 import type { CreateDomain, Expr, GuardFiring, SqlStatement } from "#compiler/sql/ast.ts"
@@ -454,6 +455,13 @@ export const installedScope = (
 				...functionsOf("lawFunction", { kind: "rule" }),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
 				...functionsOf("snapshotGuard", { kind: "snapshotGuard" }),
+				...Arr.map(
+					[...created(snapshot, "sessionFunction", functionOf)],
+					(name): readonly [string, InstalledFunction] => [
+						name,
+						name === sessionSealName ? { kind: "sessionSeal" } : { kind: "claims" }
+					]
+				),
 				...functionsOf("worldFunction", { kind: "world" }),
 				...functionsOf("headStamp", { kind: "stamp" }),
 				...constantsOf(installation),

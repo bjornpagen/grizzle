@@ -80,7 +80,7 @@ export const act = (action: Action): RaceOp => ({ kind: "act", action, blocked: 
 /** A direct writer's hand-set claims, for the transaction only. */
 export const claimsOf = (facts: ContextFacts): DirectStatement => ({
 	kind: "set-claims",
-	setting: { kind: "facts", facts, scope: "transaction" }
+	setting: { kind: "facts", facts }
 })
 
 export const setRole = (role: string): DirectStatement => ({

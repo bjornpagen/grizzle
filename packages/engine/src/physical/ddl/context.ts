@@ -32,6 +32,7 @@ import {
 	type RowFunction,
 	type RowScope
 } from "#compiler/physical/ddl/row-functions.ts"
+import { claimsEntryDdl, claimsReaderDdl, sessionSealDdl } from "#compiler/physical/ddl/session.ts"
 import {
 	type Before,
 	enforcement,
@@ -320,6 +321,15 @@ export class InstallBuilder {
 	readonly library: ReadonlyArray<LibraryFn>
 	/** The snapshot guard every Db transaction and Db.open call behind the ledger's fence. */
 	readonly snapshotGuard: Node<"setup">
+	/**
+	 * The session's functions (physical/ddl/session.ts): the seal every login's session is sealed by, the entry every Db
+	 * transaction enters its claims by, and the reader every statement reads them through.
+	 */
+	readonly session: {
+		readonly seal: Node<"setup">
+		readonly entry: Node<"setup">
+		readonly reader: Node<"setup">
+	}
 	/** The digest domain every SHA-256 digest column is typed by (ir/physical.ts PhysicalNames digestDomain). */
 	readonly digestDomain: Node<"setup">
 	readonly #named: Array<Identity<IdentityKind>> = []
@@ -427,6 +437,40 @@ export class InstallBuilder {
 			},
 			[this.schemaNode]
 		)
+		const sessionFunction = (
+			named: Identity<"sessionSeal" | "claimsEntry" | "claimsReader">,
+			ddl: ObjectSpec<"setup">["ddl"],
+			of: string
+		): Node<"setup"> => {
+			this.name(named)
+			return this.add(
+				{
+					kind: "sessionFunction",
+					ident: this.qualified("function", named),
+					ddl,
+					reasons: [enforcement(`${of} of schema ${input.owned.name}`)],
+					phase: "setup"
+				},
+				[this.schemaNode]
+			)
+		}
+		this.session = {
+			seal: sessionFunction(
+				identity.sessionSeal(),
+				sessionSealDdl(this.schema),
+				"the seal of every session"
+			),
+			entry: sessionFunction(
+				identity.claimsEntry(),
+				claimsEntryDdl(this.schema),
+				"the claims every Db transaction enters"
+			),
+			reader: sessionFunction(
+				identity.claimsReader(),
+				claimsReaderDdl(this.schema),
+				"the claims every statement reads"
+			)
+		}
 		const digestNamed = identity.digestDomain()
 		this.name(digestNamed)
 		this.name(identity.domainCheck(digestNamed))

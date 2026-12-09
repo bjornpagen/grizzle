@@ -25,6 +25,12 @@ import {
 	proofsTableName,
 	snapshotGuardName
 } from "#compiler/physical/ddl/ledger.ts"
+import {
+	claimsEntryName,
+	sessionSealName,
+	sessionsTable,
+	sessionsTableName
+} from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
 	ColumnDef,
@@ -67,7 +73,7 @@ import {
 import { costChosen, emit } from "#compiler/sql/emit.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
-import { adviceSettingName, claimsSettingName } from "#compiler/sql/print.ts"
+import { adviceSettingName } from "#compiler/sql/print.ts"
 
 /** The folder row's file. */
 const folderFile = "meta.json"
@@ -373,6 +379,14 @@ const proofsTable = (schema: string): CreateTable => ({
 export const proofsIdent = (schema: string): string =>
 	qualifiedIdent("table", schema, proofsTableName)
 
+/** The sealed sessions' table as an object of a snapshot manifest (physical/ddl/session.ts sessionsTable). */
+const sessionsObject = (schema: string): PhysicalObject<SqlStatement> =>
+	bookkeepingObject(
+		qualifiedIdent("table", schema, sessionsTableName),
+		sessionsTable(schema),
+		"the sealed sessions"
+	)
+
 /** The drift check's proofs as an object of a snapshot manifest, created in Setup right after the ledger. */
 const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
@@ -445,8 +459,8 @@ export interface BookkeepingTable {
 
 /**
  * grizzle's bookkeeping tables, the deployment's own beside an installation's tables, which no schema declares and only
- * a migration makes: the migrations ledger, its head, then the drift check's proofs, each created in Setup right after
- * the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
+ * a migration makes: the migrations ledger, its head, the drift check's proofs, then the sealed sessions
+ * (physical/ddl/session.ts), each created in Setup right after the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
  * targetState), and whatever reads an installation's catalog sets each aside by it, so a bookkeeping table is one
  * entry here. What the ledger alone is (every login reads it, the live source publishes it) is the ledger's.
  */
@@ -465,6 +479,11 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 		name: proofsTableName,
 		table: proofsTable,
 		object: proofsObject
+	},
+	{
+		name: sessionsTableName,
+		table: sessionsTable,
+		object: sessionsObject
 	}
 ]
 
@@ -596,9 +615,14 @@ export interface LedgerStatements {
 	/** Admission's check: the guard of $1, the snapshot's fingerprint. */
 	readonly guard: EmittedSql
 	/**
+	 * A login session's seal, once, before its first transaction (physical/ddl/session.ts): one row, the session's secret,
+	 * which every Db transaction on it enters its claims with.
+	 */
+	readonly seal: EmittedSql
+	/**
 	 * A Db transaction's prologue statement, the first that takes its snapshot: the guard of $1, the Db's snapshot
-	 * fingerprint, then the role $2, the claims setting $3 and the plan advice $4 of everything the transaction sends,
-	 * each local to the transaction.
+	 * fingerprint, the entry of the claims document $3 under the session's secret $2, then the role $4 and the plan advice
+	 * $5 of everything the transaction sends, each local to the transaction.
 	 */
 	readonly enter: EmittedSql
 }
@@ -778,9 +802,15 @@ const guardCall = (schema: string): Expr =>
 const localSetting = (name: string, index: number): Expr =>
 	call("set_config", [lit.text(name, types.text), param(index, types.text), lit.bool(true)])
 
+/** The call of `schema`'s session function `name` with `args`, as the login runs it. */
+const sessionCall = (schema: string, name: string, args: ReadonlyArray<Expr>): Expr =>
+	qualifiedCall({ kind: "qualified", schema, name, volatility: "VOLATILE" }, args)
+
 /**
- * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, then the
- * role, the claims setting and the plan advice (sql/print.ts adviceSettingName), each local to the transaction. The
+ * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, the
+ * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and the plan
+ * advice (sql/print.ts adviceSettingName), each local to the transaction. PostgreSQL evaluates a target list in its
+ * order, so the entry runs before the role is taken on, as the login, which alone holds EXECUTE on it. The
  * advice is the transaction's, every statement and unit it may send joined (sql/advice.ts transactionAdvice), set by every
  * transaction before its first statement, so each plan and replan of each of them, a prepared statement's cached for
  * the session included, is made under it in whichever transaction PostgreSQL makes it.
@@ -790,9 +820,12 @@ export const enterQuery = (schema: string): Select =>
 		"oneRow",
 		[
 			targetAs(guardCall(schema), "c1"),
-			targetAs(localSetting("role", 2), "c2"),
-			targetAs(localSetting(claimsSettingName, 3), "c3"),
-			targetAs(localSetting(adviceSettingName, 4), "c4")
+			targetAs(
+				sessionCall(schema, claimsEntryName, [param(2, types.uuid), param(3, types.text)]),
+				"c2"
+			),
+			targetAs(localSetting("role", 4), "c3"),
+			targetAs(localSetting(adviceSettingName, 5), "c4")
 		],
 		[],
 		undefined
@@ -826,6 +859,14 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 				provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
 			),
 			guard: emitted(provedSelect("oneRow", [targetAs(guardCall(schema), "c1")], [], undefined)),
+			seal: emitted(
+				provedSelect(
+					"oneRow",
+					[targetAs(sessionCall(schema, sessionSealName, []), "c1")],
+					[],
+					undefined
+				)
+			),
 			enter: emitted(enter)
 		}
 	})

@@ -30,6 +30,7 @@ import { type AcquireRefusal, PasswordAsked, WebSocketFailed } from "#adapter/er
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
+import { scriptedSeal } from "#test/support/flight/scripted.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import {
 	type Accepted,
@@ -82,7 +83,7 @@ const attemptOver = (
 			return connectSession({ ...connection, controls: servedSession })
 		case "a Db's lease":
 			return Effect.flatMap(
-				makePool({ connection, session: servedSession, bounds: { max: 1 } }),
+				makePool({ connection, session: servedSession, bounds: { max: 1 }, seal: scriptedSeal }),
 				(pool) => pool.lease
 			)
 	}

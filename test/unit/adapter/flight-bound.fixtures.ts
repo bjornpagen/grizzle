@@ -42,6 +42,7 @@ import type { Param } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { flightPrologue } from "#test/support/flight/model.ts"
+import { scriptedSecret } from "#test/support/flight/scripted.ts"
 import { tlsMaterial } from "#test/support/memory-tls.ts"
 import { noPassword } from "#test/support/pg.ts"
 import { parsedConnection } from "#test/support/pg.ts"
@@ -468,7 +469,7 @@ export const boundCallOf = (
 		case "framed":
 			return Effect.asVoid(
 				runFramed(
-					session,
+					{ ...session, secret: scriptedSecret },
 					writeFrame(flightPrologue, nothingImmediate, noAdvice),
 					Arr.map(c.first, servedOfSpec)
 				)

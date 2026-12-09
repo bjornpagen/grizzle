@@ -9,7 +9,8 @@ import {
 	frame,
 	int32,
 	readyForQuery,
-	reapWindowAnswer
+	reapWindowAnswer,
+	syncAnswer
 } from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
@@ -74,6 +75,8 @@ type First =
 interface Accepted {
 	first: Option.Option<First>
 	passwordSent: boolean
+	/** The Syncs it sent, each answered by syncAnswer. */
+	syncs: number
 	closed: boolean
 	/** The BackendKeyData the server sent it, where it answered its startup ready. */
 	key: Option.Option<{ readonly processId: number; readonly secretKey: number }>
@@ -167,6 +170,7 @@ export class UnixSocketServer {
 		const accepted: Accepted = {
 			first: Option.none(),
 			passwordSent: false,
+			syncs: 0,
 			closed: false,
 			key: Option.none()
 		}
@@ -266,7 +270,8 @@ export class UnixSocketServer {
 		} else if (type === terminate) {
 			socket.end()
 		} else if (type === sync) {
-			socket.write(reapWindowAnswer)
+			accepted.syncs += 1
+			socket.write(syncAnswer(reapWindowAnswer, accepted.syncs))
 		}
 	}
 }

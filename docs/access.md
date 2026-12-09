@@ -243,10 +243,13 @@ A login's CLI is `acme-app <role> <program>`: its input's members are flags, or 
 ## Direct SQL access
 
 psql, scripts and other services may write grizzle's tables directly, under the same rules and roles as the app. Log in
-as a login's role, `roleNameOf(login, connection)`, `SET ROLE` to one of its roles, `roleNameOf(role, connection)`, set the claims in the
-transaction for a role that declares contexts
-(`SELECT set_config('grizzle.claims', '{"Session":{"sub":"user_123"}}', true)`), and write, READ COMMITTED or at any
-level the session states ([Direct SQL](errors-and-concurrency.md#read-committed-writes)). The
+as a login's role, `roleNameOf(login, connection)`, seal the session once, before anything else runs on it
+(`SELECT <schema>.__seal_session()`, which returns the session's secret, once), `SET ROLE` to one of its roles,
+`roleNameOf(role, connection)`, enter the claims in each transaction for a role that declares contexts
+(`SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`, `<schema>` the installation's,
+`schemaNameOf` of its root level), and write, READ COMMITTED or at any level the session states
+([Direct SQL](errors-and-concurrency.md#read-committed-writes)). Send the secret as a bound parameter, never inside a
+query text another statement of the session could read back from pg_stat_activity ([The claims](#the-claims)). The
 schema's tables are in `schemaNameOf(schema)`; a role reads a table it holds whole through the table's whole view, under
 the table's name in `wholeSchemaNameOf(schema)` of the schema that declares it, which every role holding it whole reads,
 and its query entries' views in `schemaNameOf(role)`.
@@ -261,7 +264,9 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | 42501               | `SET ROLE` to another login's role or the owner; `SET SESSION AUTHORIZATION` to anyone but the login; a call of another role's filter or probe function |
 | 22023               | `SET ROLE` or `SET SESSION AUTHORIZATION` to a role that does not exist                                                                                      |
 | 23502               | a NULL in a column, such as one an INSERT leaves out that is not generated (every column a writer supplies is NOT NULL, a family's hidden ones included); a generated field whose term has no value at the row, a closed read at a key its relation holds no row at; each reported by its table and column alone |
-| 22P02, 22003, 23514 | a `grizzle.claims` setting PostgreSQL cannot read, where a statement reads it (below)                                                                         |
+| 22P02, 22003, 23514 | claims PostgreSQL cannot read, or none entered in the transaction, or a document no tag of the session's secret vouches for, where a statement reads them ([The claims](#the-claims))                            |
+| 28Z01               | an entry of claims under a key that is not the session's secret, or in a session no seal sealed ([The claims](#the-claims)) |
+| 55Z05               | a seal of a session sealed already ([The claims](#the-claims))                                                                                              |
 | 23514               | a row check, a family's CHECK or a rule over a closed relation, each named by its rule; a value its domain or pattern refuses, or a code or set its roster's domain refuses, as the statement casts it, before row-level security and the row's constraints |
 | 23514               | a clock stated at an instant its transaction did not stamp at its scope's key: an INSERT at the statement's end (`__clocked`), an UPDATE that moves one at COMMIT (`__clock_moved`); stamp first, `SELECT * FROM <schema>.<stamp>(ARRAY[<key>], <microseconds>)`, which `grizzle names` lists, and state the `__instant` it returns ([Instants](reads-and-writes.md#instants)) |
 | 23505               | at the statement: a duplicate key, over a table or over a side of one, an exact repeat included; or a key a concurrent transaction committed after this one's snapshot, which is retryable |
@@ -280,12 +285,36 @@ family or tree and a tree's owner key a refill rewrites); any key on a cycle of 
 statements, a family's owner key among them, as a containment from an owner into its members closes one; and any
 other whose target has a field that is not one of the columns it references.
 
-### The claims setting
+### The claims
 
-The claims setting is readable exactly when it has the shape a `Db` writes: a JSON object with no key repeated
-at any depth whose every member is an object of JSON strings, `{}` where it holds no fact. A setting that holds no
-document, never set in the session or empty (as a transaction's own setting is once it ends), is 22P02 with
-constraint `grizzle.claims` and DETAIL `c-`, never read as a document of no fact. Anything else, non-JSON text
+A session's claims are its sealer's alone. Any SQL of a session sets any setting, and returns to its login by
+`RESET ROLE` whatever role it took, so no setting alone can hold a claim. Three functions of the installation's schema,
+each running as the installation's owner, hold them over a table only the owner reads or writes, `__sessions`, one row
+a backend:
+
+- **`__seal_session()`** seals the session, once: it writes the backend's row, keyed by its pid and holding its start
+  and a random secret, and returns the secret. A second seal of the same backend is refused (55Z05), whatever its SQL
+  did meanwhile. A pool seals each session as it first leases it, before any statement of yours runs on it. A seal
+  writes a row, so it runs outside a READ ONLY transaction.
+- **`__enter_claims(secret, document)`** enters the transaction's claims under the session's secret: refused (28Z01)
+  where the key is not the secret of the backend's row, none where no seal sealed it. It sets `grizzle.claims`, for the
+  transaction, to the document after a tag, a SHA-256 over the secret and the transaction's start, which no one without
+  the secret computes. Every `Db` transaction's prologue enters its claims so, the one check of its key.
+- **`__claims()`** returns the transaction's claims document where the setting's tag is the one the session's secret
+  gives it at the transaction's start, and no claims otherwise. Every statement that reads a context reads it once,
+  however many rows it reads: one read of the backend's row by its key.
+
+So no SQL of a sealed session states its claims: a document it sets, by `set_config`, inside `query_to_xml`, by a
+`DO` block's `SET LOCAL` or in a statement's own CTE, carries no tag of the secret's; a tag it keeps from the entered
+claims vouches for no other document; claims it keeps from one transaction carry that transaction's start and are no
+claims in the next; an entry without the secret and a second seal are refused. Whoever seals a session, a pool or a
+direct writer, is who states its claims; a direct writer that runs SQL it does not trust on a session seals it first
+and keeps the secret out of that SQL's reach.
+
+The claims are readable exactly when they have the shape a `Db` enters: a JSON object with no key repeated
+at any depth whose every member is an object of JSON strings, `{}` where it holds no fact. A transaction that entered
+none, entered the empty text, or holds a document no tag of its session's secret vouches for, is 22P02 with constraint `grizzle.claims` and DETAIL `c-` where a statement reads them,
+never read as a document of no fact. Anything else, non-JSON text
 included, is 22P02 with constraint `grizzle.claims` and DETAIL `c[]`. A context's member holding other keys than exactly its fields
 is 22P02 with DETAIL `c["<Context>"]`; a member of a context the statement does not read is never judged. Each claim
 is then cast to its field's type, a closed id's claim being its handle's code: one its type refuses (not a uuid, an
@@ -304,27 +333,40 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   `-0` is a spelling of `0`: grizzle reads it as `0`, no query result depends on the spelling stored, and `[-0,1]` and
   `[0,1]` in a vector key field collide (23505).
 - **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger, and EXECUTE on the snapshot
-  guard, the lock and the check that every `Db` transaction takes.
+  guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
+  reader ([The claims](#the-claims)).
 - **The owner and superusers bypass** every rule and role, and the owner is reserved for migrations.
 
 ## Security model
 
-- **The login is the boundary.** Whoever holds a login's password can open any of its roles with any claims: a claim
-  is what `verify` returned, and PostgreSQL cannot check a token's signature. The web login can be any user of the web
+- **The login is the boundary.** Whoever holds a login's password can seal a session of its own and open any of its
+  roles there with any claims: a claim is what `verify` returned, and PostgreSQL cannot check a token's signature. A
+  session someone else sealed is not theirs to restate: its claims are its sealer's ([The claims](#the-claims)). The web login can be any user of the web
   app, but it never reaches `PostViews`, which only another login's role writes. Give each trust domain its own login.
 - **A role's scope is its programs' meaning.** Every read a role's programs make of a member of a unit its claims bind
   reads the claimed keys' rows alone, and every write of one refuses a fact outside them, in the compiled statements
   themselves ([The scope of a role](#the-scope-of-a-role)). No view or policy of its own holds it: a raw SQL session as the role
   reads what its entries give it, every row of a table it holds whole, as a password holder could anyway by setting any
   claims.
+- **A session's claims are its sealer's.** Its pool seals each session as it first leases it and keeps the secret, and
+  every transaction enters its claims under it, so no SQL a session runs states or changes them
+  ([The claims](#the-claims)).
+- **A login's sessions are one another's.** Any SQL of a session acts as its login once it returns to it, as
+  `RESET ROLE` or `set_config('role', 'none', true)` does, in a read-only transaction too, and PostgreSQL 19 lets a
+  role read the statement text of every backend of a role it has the privileges of, and cancel or terminate it
+  (`pg_stat_activity`, `pg_cancel_backend`, `pg_terminate_backend`: REL_19_0 pgstatfuncs.c HAS_PGSTAT_PERMISSIONS,
+  signalfuncs.c pg_signal_backend), whatever the login is granted. A `Db` binds every value it sends, its claims and
+  its session's secret among them, so another session's text shows `$n`, never them; and a backend another session
+  of the login ends rolls its transaction back whole. So SQL you do not trust, an agent's tool among it, runs under a
+  login of its own, never one an application's pool shares: its worst is to read and end its own login's sessions.
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields. A present
   claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate
   among them) is refused at stage `token`, on the host. A claim's pattern or domain is PostgreSQL's to judge, by the
   field's domain, where a statement reads the claim: a claim it refuses fails that call with the server's
-  `ServerError`. The transaction's setting holds the decoded claims, one member per context that has a row,
-  `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's fields as JSON strings. It never holds the
-  token, and it ends with the transaction.
+  `ServerError`. The transaction's entered claims hold the decoded claims, one member per context that has a row,
+  `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's fields as JSON strings. They never hold the
+  token, and they end with the transaction.
 - **PostgreSQL enforces every role.** A role holds no privilege on a table it does not write, and reads through views: a
   table it holds whole through the table's one whole view, in its schema's schema of whole views, which PostgreSQL lets
   exactly the roles holding the table whole read, by its own grants, and each query entry through a view of its own, in
@@ -396,6 +438,7 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
     constant, a set's live constant), from the domains of its columns, from every CHECK, generated field, default and
     index of a table it writes, a cast into a domain inside them included, and from its policies and its views; and
     the closed constants its queries read.
+- EXECUTE on the claims entry and the claims reader ([The claims](#the-claims)), never on the seal.
 - EXECUTE on the stand-up of each table it writes that a rule over a query reads, which makes the rule judge's
   temporary tables of the session, as the judge's own definer ([Rules over queries](schema.md#rules-over-queries)).
 - Nothing else: no TRUNCATE, no sequence, and no other role's view or function.

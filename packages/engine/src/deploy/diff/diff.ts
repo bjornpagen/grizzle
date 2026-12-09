@@ -366,6 +366,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	head: 14,
 	headStamp: 11,
 	snapshotGuard: 11,
+	sessionFunction: 11,
 	lawFunction: 11,
 	immutableGuard: 11,
 	declaredFunction: 11,
@@ -2220,6 +2221,7 @@ class Differ {
 			case "refusalFunction":
 			case "borrowFunction":
 			case "snapshotGuard":
+			case "sessionFunction":
 				if (before === undefined || !sameRecord(before, o)) {
 					this.sql("setup", o.ddl)
 				}
@@ -3914,6 +3916,7 @@ class Differ {
 			case "refusalFunction":
 			case "borrowFunction":
 			case "snapshotGuard":
+			case "sessionFunction":
 			case "lawFunction":
 			case "immutableGuard":
 				drop(
@@ -5084,6 +5087,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "refusalFunction":
 		case "borrowFunction":
 		case "snapshotGuard":
+		case "sessionFunction":
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard":

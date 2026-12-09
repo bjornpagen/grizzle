@@ -3,6 +3,8 @@ import { Pool, type PoolClient } from "pg"
 import type { PgPool } from "#adapter/types/driver.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { SessionPool } from "#adapter/wire/pool.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import { claimsReaderName } from "#compiler/physical/ddl/session.ts"
 import { runAlone } from "#test/support/pg.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { Probe } from "#test/support/worlds/model/types.ts"
@@ -100,15 +102,16 @@ export const heldBackend = (
 const aborted: Probe = { transaction: "aborted" }
 
 /**
- * current_user, the claims setting and the backend of a pooled connection. Whether it is inside a transaction is not
+ * current_user, the transaction's claims (the installation's claims reader, `''` where none are entered) and the backend
+ * of a pooled connection. Whether it is inside a transaction is not
  * among them: its statements run on the extended protocol, where Parse, or the Bind of a parsed statement, starts the
  * implicit transaction at its own statement timestamp and Execute sets another (PostgreSQL 19 postgres.c PostgresMain,
  * xact.c StartTransaction), so statement_timestamp() and transaction_timestamp() differ inside an explicit transaction
  * and outside one alike. Every cell answers as the server's output text, so the probe names no type for a session's
  * search_path to resolve.
  */
-const pooledSql =
-	"SELECT current_user, coalesce(pg_catalog.current_setting('grizzle.claims', true), ''), pg_catalog.pg_backend_pid()"
+const pooledSql = (installation: string): string =>
+	`SELECT current_user, coalesce(${quoteIdent(installation)}.${quoteIdent(claimsReaderName)}(), ''), pg_catalog.pg_backend_pid()`
 
 /**
  * What an idle pooled connection carries between transactions, read on a session leased as a Db's transactions lease
@@ -121,7 +124,7 @@ const pooledSql =
  * outcome is a defect of the run: an open session's pool always leases, and its connection answers the read. The
  * session goes back to the pool as it was found.
  */
-export const probePool = (pool: SessionPool): Effect.Effect<Probe> =>
+export const probePool = (pool: SessionPool, installation: string): Effect.Effect<Probe> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const native = pool.native
@@ -151,7 +154,9 @@ export const probePool = (pool: SessionPool): Effect.Effect<Probe> =>
 				yield* Effect.yieldNow
 				status = client.getTransactionStatus()
 			}
-			const read = yield* Effect.result(runAlone(session, oneShotStatement(testSql(pooledSql), [])))
+			const read = yield* Effect.result(
+				runAlone(session, oneShotStatement(testSql(pooledSql(installation)), []))
+			)
 			if (status === "E") {
 				return Result.isFailure(read) &&
 					read.failure._tag === "BatchRefused" &&

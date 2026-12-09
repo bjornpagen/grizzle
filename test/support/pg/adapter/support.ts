@@ -8,7 +8,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import type { ServedSession } from "#compiler/served/forms.ts"
-import type { RoleSetting } from "#compiler/sql/ast.ts"
+import type { EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
 import { printRoleSetting } from "#compiler/sql/print.ts"
 import {
 	clusterConnection,
@@ -17,6 +17,7 @@ import {
 	runAlone,
 	type SqlError
 } from "#test/support/pg.ts"
+import { sessionFunctionsSql } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -38,7 +39,8 @@ type RoleDefaultSetting = (typeof roleDefaultSettings)[number]
 
 /**
  * Creates the login `<schema>__<name>` with a random password and the given role defaults (an installed login's by
- * default).
+ * default), and the session functions in `schema` (test/support/session-seal.ts) for it, its privileges held by the
+ * owner, as an installation's owner adopts each login it makes, so the seal reads the login's backends' starts.
  */
 export const substrateLogin = (
 	schema: string,
@@ -53,6 +55,13 @@ export const substrateLogin = (
 				`ALTER ROLE ${quoteIdent(credentials.role)} SET ${printRoleSetting(setting)}`,
 				[]
 			)
+		}
+		yield* s.admin.query(
+			`GRANT ${quoteIdent(credentials.role)} TO CURRENT_USER WITH INHERIT TRUE, SET FALSE`,
+			[]
+		)
+		for (const statement of sessionFunctionsSql(schema, [credentials.role])) {
+			yield* s.admin.query(statement, [])
 		}
 		return credentials
 	})
@@ -76,13 +85,18 @@ interface PoolOptions {
 		| { readonly kind: "given"; readonly transport: DirectTlsTransport }
 	/** The startup options and control texts every session sends: a served file's, or ones a test plants. */
 	readonly session: ServedSession
+	/**
+	 * The seal every session is sealed by at its first lease: an installation's (test/support/session-seal.ts sealText
+	 * of its schema), or the one substrateLogin installs in its schema.
+	 */
+	readonly seal: EmittedText
 }
 
 /**
  * The adapter's own pool for the local cluster: the cluster's transport, the credentials' password, the test pool's
- * bounds and the served session texts. A test spreads it and overrides what it means.
+ * bounds and the served session texts. A test spreads it, states the seal of its schema, and overrides what it means.
  */
-export const defaultPool: PoolOptions = {
+export const defaultPool: Omit<PoolOptions, "seal"> = {
 	password: { kind: "credentials" },
 	pool: clusterPool,
 	transport: { kind: "cluster" },
@@ -114,7 +128,8 @@ export const poolFor = (
 				credentials.role
 			),
 			session: options.session,
-			bounds: options.pool
+			bounds: options.pool,
+			seal: options.seal
 		})
 	})
 

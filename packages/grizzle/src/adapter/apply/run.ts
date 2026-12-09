@@ -63,7 +63,7 @@ import {
 	runFramed,
 	runFramedFlights
 } from "#adapter/wire/batch.ts"
-import type { Session } from "#adapter/wire/session.ts"
+import type { SealedSession, Session } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import type { Unmatched } from "#adapter/witness/index.ts"
 import type {
@@ -390,7 +390,7 @@ const commitRefusal = <R>(
  * closed owner's group that holds stored members among them (write/family/additions.ts joinedArms).
  */
 const unmatchedWitness = (
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	statements: ReadonlyArray<BatchStatement>,
 	unmatched: Unmatched
@@ -648,7 +648,7 @@ const readBackRows = (
  * they are bound, so a call whose values no transport carries is refused before any SQL.
  */
 export const runWrite = <R>(
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
 	inputs: BoundInputs,
@@ -884,7 +884,7 @@ const addCounts = (
  *   commits nothing.
  */
 export const runWriteShares = <R>(
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
 	drawn: SharedCall,
@@ -973,7 +973,7 @@ interface SentShare {
  * it is made: each share bound on the host (hostInputs) only as its batch is drawn, its statements cut into executions
  * within PostgreSQL's default work_mem (bind.ts batchedExecutions), and a share the host's laws refuse ShareRejected.
  */
-const shareFlights = (session: Session, entry: WriteEntry, drawn: SharedCall) => {
+const shareFlights = (session: SealedSession, entry: WriteEntry, drawn: SharedCall) => {
 	const batched: Transport = { ...sessionTransport(session), batching: writeBatching }
 	const shares = drawn.shares[Symbol.iterator]()
 	return (): Effect.Effect<FlightBatch<SentShare> | undefined, InputFailure | ShareRejected> =>
@@ -1005,7 +1005,7 @@ const shareFlights = (session: Session, entry: WriteEntry, drawn: SharedCall) =>
  * refused fails the call as the write's own flights would.
  */
 const sharesAgain = (
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
 	drawn: SharedCall,
@@ -1046,7 +1046,7 @@ const sharesAgain = (
  * `unreproduced`.
  */
 const unmatchedShares = (
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
 	drawn: SharedCall,
@@ -1070,7 +1070,7 @@ const unmatchedShares = (
  * share's stated rows, as runWriteShares judges a share's refusal.
  */
 const hiddenShares = (
-	session: Session,
+	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
 	drawn: SharedCall
