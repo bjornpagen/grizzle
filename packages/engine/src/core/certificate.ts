@@ -329,11 +329,19 @@ export interface JoinedField {
 	readonly occurrence: string
 }
 
-/** A change member by its place in the installation: its login's name, its role's, and its own, as an error names it. */
+/**
+ * A change by what it is of its role: a member of the login's workloads, by its name, or a ChangeSet compiled now
+ * through the role (a Db's apply of a value no workload holds), which is no workload's and has no name.
+ */
+export type MemberName =
+	| { readonly kind: "workload"; readonly name: string }
+	| { readonly kind: "compiledNow" }
+
+/** A change by its place in the installation: its login's name, its role's, and what it is of the role (MemberName). */
 export interface MemberAt {
 	readonly login: string
 	readonly role: string
-	readonly member: string
+	readonly member: MemberName
 }
 
 /** A change member generate refuses (core/errors.ts BorrowRefused): where it is, and every site of it no borrow proves. */

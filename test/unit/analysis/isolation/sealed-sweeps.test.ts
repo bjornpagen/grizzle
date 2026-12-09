@@ -29,7 +29,7 @@ import type {
 	ReadFact,
 	RelationFacts
 } from "#compiler/analysis/isolation/facts.ts"
-import type { ReadMode, WrittenBy } from "#compiler/core/certificate.ts"
+import type { MemberName, ReadMode, WrittenBy } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { refusedMembers } from "#compiler/program/isolation/certification.ts"
 
@@ -39,6 +39,10 @@ interface Case {
 	/** Who founds Package: a publisher member reading Lesson alone, one reading Listed too, or direct SQL. */
 	readonly founder: "quiet" | "reading" | "direct"
 }
+
+/** A case's member's name: every member of a case is a workload's. */
+const workloadName = (member: MemberName): string =>
+	member.kind === "workload" ? member.name : assert.fail("a member of the case's workload")
 
 const caseGen: Gen<Case> = (s) => ({
 	sealed: s.draw(boolean),
@@ -186,12 +190,12 @@ const proofOf = (member: MemberFacts, at: ReturnType<typeof installationOf>) => 
 const refusalOf = (c: Case): ReadonlyArray<string> | undefined => {
 	const at = installationOf(c)
 	const members = [
-		{ at: { login: "app", role: "lister", member: "list" }, facts: proofOf(lister, at) },
+		{ at: { login: "app", role: "lister", member: { kind: "workload", name: "list" } }, facts: proofOf(lister, at) },
 		...(c.founder === "direct"
 			? []
 			: [
 					{
-						at: { login: "app", role: "publisher", member: "publish" },
+						at: { login: "app", role: "publisher", member: { kind: "workload", name: "publish" } },
 						facts: proofOf(publisherOf(c.founder === "reading"), at)
 					}
 				])
@@ -201,10 +205,10 @@ const refusalOf = (c: Case): ReadonlyArray<string> | undefined => {
 		? Arr.flatMap(refused, ({ member, faults }) =>
 				Arr.map(faults, (f) =>
 					f.kind === "key"
-						? `${member.member}: key ${f.relation} at ${f.unit}, missing ${Arr.join(f.missing, ",")}`
+						? `${workloadName(member.member)}: key ${f.relation} at ${f.unit}, missing ${Arr.join(f.missing, ",")}`
 						: f.kind === "sweep"
-							? `${member.member}: sweep ${f.relation} at ${f.unit}, ${f.founder.member} reads ${f.edge}`
-							: `${member.member}: ${f.kind} ${f.relation}`
+							? `${workloadName(member.member)}: sweep ${f.relation} at ${f.unit}, ${workloadName(f.founder.member)} reads ${f.edge}`
+							: `${workloadName(member.member)}: ${f.kind} ${f.relation}`
 				)
 			)
 		: undefined

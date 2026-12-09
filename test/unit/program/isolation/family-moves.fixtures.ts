@@ -404,4 +404,7 @@ export const isOldOwner =
 
 /** Whether the proof's borrows take their locks in an order with no cycle (lockOrder). */
 export const acyclic = (proof: MemberBorrows): boolean =>
-	lockOrder([{ at: { login: "", role: "", member: "" }, borrows: proof.borrows }], []).ok
+	lockOrder(
+		[{ at: { login: "", role: "", member: { kind: "workload", name: "" } }, borrows: proof.borrows }],
+		[]
+	).ok

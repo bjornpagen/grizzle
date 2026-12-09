@@ -81,7 +81,7 @@ export const certification = <S extends ParamSource>(
 		[...roles].flatMap(([role, served]) =>
 			[...served.members].flatMap(([member, variants]) =>
 				variantsEntries(variants).map((entry) => ({
-					at: { login, role, member } satisfies MemberAt,
+					at: { login, role, member: { kind: "workload", name: member } } satisfies MemberAt,
 					facts: entry.compiled.locks
 				}))
 			)

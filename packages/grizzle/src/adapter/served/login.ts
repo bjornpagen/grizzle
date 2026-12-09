@@ -764,7 +764,7 @@ export const loginRoles = (
 					Arr.flatMap([...compiled], ([role, changes]) =>
 						Arr.flatMap([...changes.members], ([member, variants]) =>
 							Arr.map(variantsEntries(variants), (entry) => ({
-								at: { login: login.desc.name, role, member },
+								at: { login: login.desc.name, role, member: { kind: "workload", name: member } },
 								borrows: entry.compiled.locks.borrows
 							}))
 						)

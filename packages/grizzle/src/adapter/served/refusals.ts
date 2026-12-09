@@ -72,29 +72,40 @@ export const keyLawsData = (input: KeyLawInput): ServedKeyLaws => ({
 	)
 })
 
-/** The query entries a role's artifacts write through whose targets are among `written`, and the relations among them
- * it writes whole held to its claims, by their targets, each under the name its refusals name: none for reality. */
+/**
+ * The query entries a role's artifacts write through whose targets are among `written`, and the relations among them
+ * it writes whole held to its claims, by their targets, each under the name its refusals name: none for reality, and
+ * none for a whole write of a relation every row of which the role's world holds, which no precheck refuses.
+ */
 const writtenEntries = (
 	artifacts: Pick<SchemaArtifacts, "world">,
 	written: ReadonlySet<string>
 ): ServedRefusals["entries"] => {
 	const world = artifacts.world
-	if (world.kind !== "role") {
-		return new Map()
+	switch (world.kind) {
+		case "reality":
+			return new Map()
+		case "role": {
+			const checked = world.checked
+			return new Map(
+				Arr.flatMap([...checked.world.writes.values()], (e) => {
+					if (!written.has(e.target.name)) {
+						return []
+					}
+					switch (e.kind) {
+						case "rows":
+							return [[e.target.name, entryKeyOf(e.writable)] as const]
+						case "whole": {
+							const membership = checked.claimsMembership(e.target.name)
+							return membership === undefined
+								? []
+								: [[e.target.name, claimsKeyOf(membership)] as const]
+						}
+					}
+				})
+			)
+		}
 	}
-	const checked = world.checked
-	return new Map(
-		Arr.flatMap([...checked.world.writes.values()], (e) => {
-			if (!written.has(e.target.name)) {
-				return []
-			}
-			if (e.kind === "rows") {
-				return [[e.target.name, entryKeyOf(e.writable)] as const]
-			}
-			const membership = checked.claimsMembership(e.target.name)
-			return membership === undefined ? [] : [[e.target.name, claimsKeyOf(membership)] as const]
-		})
-	)
 }
 
 /**
@@ -157,9 +168,15 @@ export const installationRefusals = (
 		},
 		[],
 		new Set(
-			Arr.flatMap(Rec.values(artifacts.laws.theory.relations), (r) =>
-				r.kind === "closed" ? [] : [r.name]
-			)
+			Arr.flatMap(Rec.values(artifacts.laws.theory.relations), (r) => {
+				switch (r.kind) {
+					case "relation":
+					case "stored":
+						return [r.name]
+					case "closed":
+						return []
+				}
+			})
 		)
 	)
 

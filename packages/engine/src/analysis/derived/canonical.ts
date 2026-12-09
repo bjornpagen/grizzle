@@ -36,6 +36,26 @@ export interface CanonicalRelation {
 }
 
 /**
+ * The relations whose tables statements over the relations `footprint` can read: each of the footprint, and each
+ * canonical relation of `canonical` whose holders, the ordinary relations its definition reads at any depth, all lie in
+ * it. The lowering reads a stored canonical relation's table wherever its form stands in a statement (ir/derived.ts
+ * servedDag), an anonymous import's and a derived relation's definition spelled in place among them, and a form the
+ * statements hold reads only relations they name, so its holders are the footprint's.
+ */
+export const readableOver = (
+	canonical: ReadonlyMap<DagDigest, CanonicalRelation>,
+	footprint: ReadonlySet<string>
+): ReadonlySet<string> => {
+	const out = new Set(footprint)
+	for (const c of canonical.values()) {
+		if (c.holders.every((holder) => footprint.has(holder))) {
+			out.add(c.subject.name)
+		}
+	}
+	return out
+}
+
+/**
  * The name of a canonical relation no derived relation's definition is: its form's digest under a lead no declared name
  * takes, so it names one relation of the schema and no other, a stored one's upkeep and key indexes among its readers.
  */

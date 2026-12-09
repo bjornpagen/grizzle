@@ -4,7 +4,7 @@
  * relation's own table, named by the relation, the analyzed plan's root returning the rows the read answers. The stored
  * relation is a derived relation's, Kept's, or the canonical relation of a query a program imports and no declared name
  * names (analysis/derived/canonical.ts), whose table the served file named only for a relation of the login's
- * footprint, so the decoder refused it (adapter/served/project.ts readableOf). An index of a stored relation's table the
+ * footprint, so the decoder refused it (analysis/derived/canonical.ts readableOver). An index of a stored relation's table the
  * served file did not name refused each explain at its decode, as "statement 0 answered rows grizzle cannot read": the
  * snapshot gathered no index of a stored table's object, which adds its primary key itself (deploy/snapshot/build.ts
  * snapshotTablesOf). An explain by a served file naming no table is refused, and its refusal names the table it could
@@ -173,7 +173,7 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 				},
 				{
 					file: "packages/grizzle/src/adapter/served/project.ts",
-					original: "readableOf(first.artifacts.checked.canonical, compiled.footprint)",
+					original: "readableOver(first.artifacts.checked.canonical, compiled.footprint)",
 					replacement: "compiled.footprint",
 					why: "The served file names the tables of the login's footprint alone, its declared relations, so the canonical relation the imported query is stored as has no table in it and small's explain refuses at its decode."
 				},

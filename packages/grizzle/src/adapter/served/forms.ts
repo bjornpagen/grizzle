@@ -34,7 +34,9 @@ import {
 	type WriteNames,
 	writeAdvice,
 	type LockOrder,
-	type MemberAt
+	type MemberAt,
+	type MemberName,
+	memberNameText
 } from "#compiler/plan/change.ts"
 import {
 	type BindContext,
@@ -294,8 +296,8 @@ export interface CompiledProgram {
 	readonly program: CompiledWrite
 }
 
-/** The member a ChangeSet compiled now through a role is named as in its borrow refusals: it is no workload's. */
-const changeMember = "(a ChangeSet compiled now)"
+/** What a ChangeSet compiled now through a role is of the role: no workload's member (MemberName `compiledNow`). */
+const compiledNow: MemberName = { kind: "compiledNow" }
 
 /**
  * `entry`, compiled now through a role, refused where a site of it no borrow proves (BorrowRefused), a read of a sealed
@@ -327,7 +329,7 @@ const provedEntry = <S extends ParamSource>(
  */
 export const roleLocks = (role: RoleContext): LockPlan => ({
 	installation: role.borrows.installation,
-	facts: (artifact) => compiledFacts(changeMember, artifact, role.borrows.names)
+	facts: (artifact) => compiledFacts(memberNameText(compiledNow), artifact, role.borrows.names)
 })
 
 /**
@@ -350,7 +352,7 @@ const writeEntry = (
 					provedEntry(compiled, role.borrows.order, {
 						login: role.borrows.login,
 						role: role.role.name,
-						member: changeMember
+						member: compiledNow
 					})
 			)
 		),

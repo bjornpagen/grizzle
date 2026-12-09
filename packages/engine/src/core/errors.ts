@@ -49,6 +49,8 @@ import type {
 	BorrowFault,
 	BorrowLock,
 	JoinedField,
+	MemberAt,
+	MemberName,
 	OrderEdge,
 	RefusedMember
 } from "#compiler/core/certificate.ts"
@@ -1156,7 +1158,7 @@ const fieldsText = (
 
 /** A refused change member (core/certificate.ts RefusedMember): where it is, then every site of it no borrow proves. */
 const refusedMemberText = ({ member, faults }: RefusedMember): string =>
-	`change member ${member.member} of login ${member.login}, role ${member.role}, runs READ COMMITTED with sites no borrow proves: ${faults.map(borrowFaultText).join("; ")}`
+	`${memberAtText(member)} runs READ COMMITTED with sites no borrow proves: ${faults.map(borrowFaultText).join("; ")}`
 
 /** What one unproven site of a member is (core/certificate.ts BorrowFault), its statement first, and its one fix. */
 const borrowFaultText = (fault: BorrowFault): string => {
@@ -1192,13 +1194,13 @@ const borrowFaultText = (fault: BorrowFault): string => {
 		case "check":
 			return `${at}: a foreign key check of a row of ${fault.relation}, in unit ${fault.unit}, which a role changes, at referencing fields the call binds to none of its values, so no borrow of the unit holds the row the check reads: bind the referencing fields to the call's parameters, input or context`
 		case "sweep":
-			return `${at}: a read of sealed unit ${fault.unit}'s rows at no key of it, which change member ${fault.founder.member} of login ${fault.founder.login}, role ${fault.founder.role}, founds while it reads ${fault.edge}, which this member writes, so a founding the read misses follows the call in no serial order: bind the unit's key, or found the unit with no read of ${fault.edge}`
+			return `${at}: a read of sealed unit ${fault.unit}'s rows at no key of it, which ${memberAtText(fault.founder)} founds while it reads ${fault.edge}, which this member writes, so a founding the read misses follows the call in no serial order: bind the unit's key, or found the unit with no read of ${fault.edge}`
 	}
 }
 
 /** The lock order's cycle (LockOrderCycle), each edge by the member that needs it. */
 const lockCycleText = (cycle: NonEmptyReadonlyArray<OrderEdge>): string =>
-	`the installation's borrows need their locks in an order that cycles: ${cycle.map((e) => `${lockText(e.from)} before ${lockText(e.to)} (${e.by.login}.${e.by.role}.${e.by.member}, borrowed in flight, then at the judge)`).join(", then ")}; so two calls could each wait on a lock the other holds: hold one of these keys under another unit`
+	`the installation's borrows need their locks in an order that cycles: ${cycle.map((e) => `${lockText(e.from)} before ${lockText(e.to)} (${memberAtText(e.by)}, borrowed in flight, then at the judge)`).join(", then ")}; so two calls could each wait on a lock the other holds: hold one of these keys under another unit`
 
 /** The sentence a reason states after its tag and location. */
 export const compileReasonText = (reason: CompileReason): string => {

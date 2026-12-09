@@ -62,7 +62,7 @@ const membersOf = (shape: Shape): ReadonlyArray<MemberAt> =>
 		Array.from({ length: count }, (_, m) => ({
 			login: `app${l}`,
 			role: `writer${l}`,
-			member: `add${m}`
+			member: { kind: "workload", name: `add${m}` }
 		}))
 	)
 

@@ -67,6 +67,7 @@ export {
 	readingWithin
 } from "#compiler/physical/install/plan.ts"
 export { installationsOf } from "#compiler/schema/own.ts"
+export { readableOver } from "#compiler/analysis/derived/canonical.ts"
 export { footprintOf, type RoleProgram, servedImportsOf } from "#compiler/schema/reach.ts"
 export { type RefusedProgram, refusedProgram } from "#compiler/served/unserved.ts"
 export {

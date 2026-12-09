@@ -226,7 +226,12 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 				)
 				const text = isNonEmpty(faults)
 					? borrowRefused(
-							[{ member: { login: "seen", role: "member", member: "act" }, faults }],
+							[
+								{
+									member: { login: "seen", role: "member", member: { kind: "workload", name: "act" } },
+									faults
+								}
+							],
 							"direct-writers"
 						).message
 					: ""

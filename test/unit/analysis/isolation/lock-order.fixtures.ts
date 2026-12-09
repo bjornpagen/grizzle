@@ -64,7 +64,7 @@ export type Drawn = ReadonlyArray<{
 
 export const drawnGen: Gen<Drawn> = (s) =>
 	Array.from({ length: s.draw(int(1, 3)) }, (_, i) => ({
-		at: { login: "l", role: "r", member: `m${i}` },
+		at: { login: "l", role: "r", member: { kind: "workload", name: `m${i}` } },
 		borrows: Array.from({ length: s.draw(int(0, 3)) }, () => s.draw(borrowGen))
 	}))
 
@@ -131,7 +131,7 @@ export const expectedOf = (d: Drawn): Expected => {
 					continue
 				}
 				features.add("a flight lock before a judge lock")
-				const e = { from: lockName(first.lock), to: lockName(then.lock), by: at.member }
+				const e = { from: lockName(first.lock), to: lockName(then.lock), by: memberNameText(at.member) }
 				edges.getOrInsert(`${e.from}|${e.to}`, e)
 			}
 		}
@@ -160,5 +160,5 @@ export const expectedOf = (d: Drawn): Expected => {
 export const statedOf = (e: OrderEdge): StatedEdge => ({
 	from: lockName(e.from),
 	to: lockName(e.to),
-	by: e.by.member
+	by: memberNameText(e.by.member)
 })

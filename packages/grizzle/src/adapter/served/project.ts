@@ -73,6 +73,7 @@ import {
 	type UnsourcedLogin,
 	type RefusedProgram,
 	refusedProgram
+	readableOver,
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -102,28 +103,8 @@ export interface CompiledServed {
 }
 
 /**
- * The relations whose tables a login's statements can read, over its footprint `footprint`: each relation of the
- * footprint, and each canonical relation of its installation (analysis/derived/canonical.ts) whose holders, the
- * ordinary relations its definition reads at any depth, all lie in the footprint. The lowering reads a stored canonical
- * relation's table wherever its form stands in a statement (ir/derived.ts servedDag), an anonymous import's and a
- * derived relation's definition spelled in place among them, and a form the statements hold reads only relations they
- * name, so its holders are the footprint's.
- */
-const readableOf = (
-	canonical: SchemaArtifacts["checked"]["canonical"],
-	footprint: ReadonlySet<string>
-): ReadonlySet<string> => {
-	const out = new Set(footprint)
-	for (const c of canonical.values()) {
-		if (Arr.every(c.holders, (holder) => footprint.has(holder))) {
-			out.add(c.subject.name)
-		}
-	}
-	return out
-}
-
-/**
- * The installed tables of the relations in `readable` (deploy/snapshot/types.ts SnapshotTables, readableOf), each with
+ * The installed tables of the relations in `readable` (deploy/snapshot/types.ts SnapshotTables, engine
+ * analysis/derived/canonical.ts readableOver), each with
  * the name of every index PostgreSQL holds on it, in code-unit order, by schema and name (ServedTables): what an explain
  * of the login's members names a plan by. The planner may scan any of a readable table's indexes, whatever level's law
  * or access asked for it, and no table outside them: a relation the statements name, read through a role's views,
@@ -574,7 +555,7 @@ export const servedFileOf = (
 			above: servedAbove(lawsAbove(snapshot)),
 			tables: tablesOf(
 				snapshot.derived.tables,
-				readableOf(first.artifacts.checked.canonical, compiled.footprint)
+				readableOver(first.artifacts.checked.canonical, compiled.footprint)
 			),
 			roles,
 			records: compiled.records
