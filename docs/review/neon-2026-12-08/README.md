@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 2f29503f: 293 fixed, 40 wrong, 53 open.
+the tables below read the last such line of each finding at main 5a9b01c2: 294 fixed, 40 wrong, 52 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -210,7 +210,7 @@ the tables below read the last such line of each finding at main 2f29503f: 293 f
 | [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 7 | 1 | 0 |
 | [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 4 | 0 | 2 |
 | [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 4 | 0 | 4 |
-| [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 4 | 1 | 1 |
+| [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 5 | 1 | 0 |
 | [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
 | [write-runtime.1](write-runtime.1.md) | N-WRITE-RUNTIME | 2 | 0 | 2 | 0 | 1 | 1 | 0 |
 | [write-runtime.4](write-runtime.4.md) | N-WRITE-RUNTIME | 7 | 4 | 2 | 1 | 6 | 1 | 0 |
@@ -220,7 +220,7 @@ the tables below read the last such line of each finding at main 2f29503f: 293 f
 | Lane | Calls | Findings | Fixed | Wrong | Open |
 |---|---|---|---|---|---|
 | N-BORROWS | borrows.4, seals.2-r2 | 8 | 6 | 2 | 0 |
-| N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 12 | 1 | 7 |
+| N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 13 | 1 | 6 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
@@ -553,7 +553,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [theory-rest.5#7](theory-rest.5.md) | Generated leaves re-typed; within rebuilds closedReads from scratch | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 298c320b |
 | [theory-rest.5#8](theory-rest.5.md) | #declaredPredicates types predicate-less domain bases and re-lowers nested predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
 | [theory-rest.6#1](theory-rest.6.md) | checkedRoleOver module-global role cache; unchecked base and role mismatch | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 298c320b |
-| [theory-rest.6#3](theory-rest.6.md) | Redundant DerivedAnalysis wrapper with dual relations and order | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.6#3](theory-rest.6.md) | Redundant DerivedAnalysis wrapper with dual relations and order | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 737bd930 |
 | [theory-rest.6#6](theory-rest.6.md) | Stateless admits boolean wrapper discards the admitted literal | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
 | [write-plan.4#3](write-plan.4.md) | StatementSharing mixes lifetimes; held shares split from fills | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed da2c0783 |
 | [write-plan.4#4](write-plan.4.md) | compileAt fills the bound map after planning; its doc misstates why | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed ec38d5cf |
