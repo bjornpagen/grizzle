@@ -12,7 +12,7 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
 const rangeKey = Symbol("Range")
 /** A lease's budget, bounded, so a reading plus it fits a bigint under its guard. */
-const Range = domain<typeof rangeKey>()("Range", int8, (d) =>
+const Range = domain(rangeKey, "Range", int8, (d) =>
 	Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)])
 )
 export const toRange = mintOf(rangeKey)

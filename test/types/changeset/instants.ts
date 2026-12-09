@@ -121,7 +121,7 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	},
 	{
 		what: "a domain named instant",
-		statement: 'domain<typeof probeKey>()("instant", int8)',
+		statement: 'domain(probeKey, "instant", int8)',
 		verdict: {
 			kind: "refusal",
 			refusal: "a domain's name is apart from natural and instant, grizzle's own types"
@@ -129,7 +129,7 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	},
 	{
 		what: "a domain over an instant",
-		statement: 'domain<typeof probeKey>()("Stamp", instant)',
+		statement: 'domain(probeKey, "Stamp", instant)',
 		verdict: { kind: "refusal", refusal: inputRefusal }
 	},
 	{

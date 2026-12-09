@@ -59,7 +59,7 @@ const projectFiles = (imports: string): Readonly<Record<string, string>> => ({
 export const centsKey = Symbol("Cents")
 
 /** An amount: any int8 from 0 to 2^62. */
-export const Cents = g.domain<typeof centsKey>()("Cents", g.int8, (c) => g.Num.within(c, 0n, 2n ** 62n))
+export const Cents = g.domain(centsKey, "Cents", g.int8, (c) => g.Num.within(c, 0n, 2n ** 62n))
 `,
 	"parsers.ts": `import * as gDomain from "@bjornpagen/grizzle/domain"
 import { Cents, centsKey } from "./domains.ts"

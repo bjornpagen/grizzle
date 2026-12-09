@@ -35,15 +35,15 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 const instantKey = Symbol("Instant")
 /** An instant, and the instants on either side of 2100-01-01 in milliseconds since the epoch. */
-const Instant = domain<typeof instantKey>()("Instant", int8)
+const Instant = domain(instantKey, "Instant", int8)
 
 const year2100 = 4_102_444_800_000n
 
 const before2100Key = Symbol("Before2100")
-const Before2100 = domain<typeof before2100Key>()("Before2100", int8, (x) => Logic.le(x, year2100))
+const Before2100 = domain(before2100Key, "Before2100", int8, (x) => Logic.le(x, year2100))
 
 const after2100Key = Symbol("After2100")
-const After2100 = domain<typeof after2100Key>()("After2100", int8, (x) => Logic.ge(x, year2100))
+const After2100 = domain(after2100Key, "After2100", int8, (x) => Logic.ge(x, year2100))
 
 /**
  * The rows a stamp wants, each under the batch it was wanted in, the unit Batch: `stamp` reads every row of one batch,

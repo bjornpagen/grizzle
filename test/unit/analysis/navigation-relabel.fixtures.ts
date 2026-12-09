@@ -43,7 +43,7 @@ export type Reached =
 
 const placingKey = Symbol("Placing")
 /** A place in a sitting's order: a whole number from 1, a domain over bigint as qti-pie's `natural` is. */
-const Placing = domain<typeof placingKey>()("Placing", int8, (x) => Logic.ge(x, 1n))
+const Placing = domain(placingKey, "Placing", int8, (x) => Logic.ge(x, 1n))
 
 const Presented = relation("Presented", { child: int4, stage: int4, path: int4, at: int8 }, [
 	"child",

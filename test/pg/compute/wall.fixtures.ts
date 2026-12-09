@@ -349,7 +349,7 @@ const millisKey = Symbol("Millis")
  */
 const wallSchema = (name: string, roster: Arr.NonEmptyReadonlyArray<string>) => {
 	const Zone = closed.zones("Zone", roster)
-	const Millis = domain<typeof millisKey>()("Millis", int8, (x) =>
+	const Millis = domain(millisKey, "Millis", int8, (x) =>
 		Logic.and([
 			Logic.ge(x, clockReadingRange.millis.low),
 			Logic.le(x, clockReadingRange.millis.high)

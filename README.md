@@ -416,8 +416,8 @@ export const tokenless =
 const microsKey = Symbol("Micros")
 const millisKey = Symbol("Millis")
 /** Millionths of a dollar, never negative; milliseconds since the epoch. */
-const Micros = g.domain<typeof microsKey>()("Micros", g.int8, (m) => g.Logic.ge(m, 0n))
-const Millis = g.domain<typeof millisKey>()("Millis", g.int8)
+const Micros = g.domain(microsKey, "Micros", g.int8, (m) => g.Logic.ge(m, 0n))
+const Millis = g.domain(millisKey, "Millis", g.int8)
 const RequestId = g.str.regex("^req_[0-9A-Za-z]{1,64}$")
 const Workspace = g.str.regex("^ws_[0-9a-z]{1,32}$")
 const Model = g.str.regex("^[a-z0-9.-]{1,64}$")
@@ -547,7 +547,7 @@ export const folderSizes = g.query(Drive).rule((r) => {
 ```ts
 const minuteKey = Symbol("Minute")
 /** Minutes since the epoch. */
-const Minute = g.domain<typeof minuteKey>()("Minute", g.int8)
+const Minute = g.domain(minuteKey, "Minute", g.int8)
 const RoomName = g.str.regex("^[A-Za-z0-9 -]{1,64}$")
 
 export const Room = g.relation("Room", { name: RoomName }, ["name"])

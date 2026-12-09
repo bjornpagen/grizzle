@@ -185,11 +185,7 @@ const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
 	declaredOf("int8range", range(int8, undefined)),
 	declaredOf("vector(3)", vector(3)),
 	declaredOf("vector(16)", vector(16)),
-	domainOf(
-		"domain Cents",
-		domain<typeof centsKey>()("Cents", int8, undefined, undefined),
-		centsKey
-	),
+	domainOf("domain Cents", domain(centsKey, "Cents", int8, undefined, undefined), centsKey),
 	declaredOf("date", date),
 	declaredOf("daterange", range(date, undefined)),
 	declaredOf("unordered closed id", closedId(Mark)),

@@ -17,7 +17,7 @@ import { installationNamesOf, installationOf } from "#test/support/kernel/naming
 
 const Region = closed.ordered("Region", ["North", "South"])
 const seatsKey = Symbol("Seats")
-const Seats = domain<typeof seatsKey>()("Seats", int4, (x) => Logic.le(x, 500))
+const Seats = domain(seatsKey, "Seats", int4, (x) => Logic.le(x, 500))
 export const toSeats = mintOf(seatsKey)
 const code = str.regex("^.{1,20}$", "su")
 export const Club = relation(

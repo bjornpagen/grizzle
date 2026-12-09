@@ -42,7 +42,7 @@ export const shapeGen: Gen<Shape> = (s) =>
 
 const sKey = Symbol("S")
 /** A sitting, the unit's key. */
-const S = domain<typeof sKey>()("S", int8, (s) => Num.within(s, 0n, 2n ** 62n))
+const S = domain(sKey, "S", int8, (s) => Num.within(s, 0n, 2n ** 62n))
 
 /** A window of a sitting, `n` its number in it, keyed by both, with the number of the one before it, `prior`, and the
  * `a` that one holds, `held`: each a word, so its installed column is its name, which an index's key and a read's

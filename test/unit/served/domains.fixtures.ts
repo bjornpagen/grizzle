@@ -93,11 +93,11 @@ const Word = str.bytes(64, str.regex("^.*$", "su"))
 
 const countKey = Symbol("Count")
 /** A domain the functions' results carry: grizzle's exact integer of QTI's range, edullm's QtiInteger. */
-const Count = domain<typeof countKey>()("Count", numeric(613, 0))
+const Count = domain(countKey, "Count", numeric(613, 0))
 
 const rankKey = Symbol("Rank")
 /** A domain only a query declares, the target of its checked cast. */
-const Rank = domain<typeof rankKey>()("Rank", int4)
+const Rank = domain(rankKey, "Rank", int4)
 
 /**
  * The case's login: Item(item), the items a function is called at; Doc(doc, list), lists of tokens; Out(item, value),

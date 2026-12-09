@@ -29,7 +29,7 @@ import { requesting } from "#test/support/unit/physical/fixtures.ts"
 const planKey = Symbol("Plan")
 
 /** A doc's plan: a domain over int4, a fixed-width integer. */
-const Plan = domain<typeof planKey>()("Plan", int4)
+const Plan = domain(planKey, "Plan", int4)
 
 /** Each doc, keyed by its id, with its org's id and its plan. */
 const Doc = relation("Doc", { id: Id, org: Id, plan: Plan }, ["id"])

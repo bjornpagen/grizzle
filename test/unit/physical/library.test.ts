@@ -54,7 +54,8 @@ const text = str.regex("^.*$", "su")
 
 const unfragmentedKey = Symbol("Unfragmented")
 /** An href no fragment ends: its target against the empty reference is itself. */
-const Unfragmented = domain<typeof unfragmentedKey>()(
+const Unfragmented = domain(
+	unfragmentedKey,
 	"Unfragmented",
 	text,
 	(v) => Logic.eq(Text.resolveReference(v, ""), v),

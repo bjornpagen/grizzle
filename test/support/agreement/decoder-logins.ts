@@ -23,7 +23,7 @@ const instantKey = Symbol("Instant")
  * A clocked read's instant: a checked domain over bigint, milliseconds, never negative, whose domain the clocked
  * read's statement casts the clock's reading to; a field of Due types by it, so Shelf installs that domain.
  */
-const Instant = domain<typeof instantKey>()("Instant", int8, (m) => Logic.ge(m, 0n))
+const Instant = domain(instantKey, "Instant", int8, (m) => Logic.ge(m, 0n))
 const toInstant = mintOf(instantKey)
 
 const Item = relation("Item", { id: Id }, ["id"])

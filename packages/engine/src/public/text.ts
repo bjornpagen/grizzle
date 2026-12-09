@@ -95,7 +95,7 @@ export const lexical = (type: Field<unknown, ParseSql, unknown>): RegexText<stri
  * worst alignment padding. `fields` are every other column of the index: a key's other fields, declared or over a
  * selection; for a family axis that carries the text, its group fields, its natural index, its natural successor, the
  * other values it carries and a tree's `end`. A text field whose domain bounds it there,
- * `g.domain<typeof keyTextKey>()("KeyText", g.str.regex("^.*$", "su"), (v) => g.Logic.le(g.Text.octetLength(v),
+ * `g.domain(keyTextKey, "KeyText", g.str.regex("^.*$", "su"), (v) => g.Logic.le(g.Text.octetLength(v),
  * g.keyTextBytes(fields)))`, sits in any of them. A field of a relation is read as its declared type
  * (schema/relation.ts describeDeclared), a drawn index or a generated field among them. It throws CompileError
  * (UnrepresentableKey) naming every fault at once: more fields than an index holds beside a text, and each field of no

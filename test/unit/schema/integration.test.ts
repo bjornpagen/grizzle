@@ -127,11 +127,9 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 									return checkBuilder("bad", Account, (r: LooseRow) => r.eq(r.kind, "c"))
 								case "two domains meeting": {
 									/** A domain's name is one literal by its type: the other identity is written here. */
-									const Pair = relation(
-										"Pair",
-										{ a: Cents, b: domain<typeof otherKey>()("Other", int8) },
-										["a"]
-									)
+									const Pair = relation("Pair", { a: Cents, b: domain(otherKey, "Other", int8) }, [
+										"a"
+									])
 									return checkBuilder("mixed", Pair, (r: SamePairRow) =>
 										Logic.ge(Num.add(r.a, r.b), 0n)
 									)

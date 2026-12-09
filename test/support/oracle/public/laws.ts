@@ -155,8 +155,8 @@ export const lawsOf = (s: ProgramSchema, built: BuiltSchema, level: LawLevel): L
 	)
 	const kindName = fresh("LawKind", taken)
 	const Kind = closedBuilder(kindName, live, level.order, [])
-	const Count = domain<typeof countKey>()("LawCount", int4, (x) => Logic.ge(x, level.least[0]))
-	const Tally = domain<typeof tallyKey>()("LawTally", int4, (x) => Logic.ge(x, level.least[1]))
+	const Count = domain(countKey, "LawCount", int4, (x) => Logic.ge(x, level.least[0]))
+	const Tally = domain(tallyKey, "LawTally", int4, (x) => Logic.ge(x, level.least[1]))
 	const holderName = fresh("LawHolder", taken)
 	const holderFields = { id: Id, code: closedId(Kind), marks: bit(Kind), count: Count }
 	const Holder =

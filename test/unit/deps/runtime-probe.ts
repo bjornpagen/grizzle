@@ -326,11 +326,7 @@ const { relation, schema }: Readonly<typeof import("#compiler/public/schema.ts")
 	await import("#compiler/public/schema.ts")
 const { compileTemplate, testCompile } = await import("#test/support/compile.ts")
 const flagIdKey = Symbol("FlagId")
-const Flagged = relation(
-	"Flagged",
-	{ id: domain<typeof flagIdKey>()("FlagId", uuid), flag: bool },
-	["id"]
-)
+const Flagged = relation("Flagged", { id: domain(flagIdKey, "FlagId", uuid), flag: bool }, ["id"])
 const Flags = schema("Flags", [Flagged], [])
 /** The query compiled, or the probe fails. */
 const compiles = (q: unknown): void => {

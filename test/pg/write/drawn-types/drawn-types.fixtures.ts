@@ -52,29 +52,29 @@ const checkMost = { Small: 3, Whole: 3, Big: 3, Wide: 2147483647 } as const
 
 const smallKey = Symbol("DrawnSmall")
 /** A count from 0 to 3 over each integer width, which a family of four members passes. */
-const Small = domain<typeof smallKey>()(domainOf.Small, int2, (n) =>
+const Small = domain(smallKey, domainOf.Small, int2, (n) =>
 	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Small)])
 )
 export const toSmall = mintOf(smallKey)
 const wholeKey = Symbol("DrawnWhole")
-const Whole = domain<typeof wholeKey>()(domainOf.Whole, int4, (n) =>
+const Whole = domain(wholeKey, domainOf.Whole, int4, (n) =>
 	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Whole)])
 )
 export const toWhole = mintOf(wholeKey)
 const bigKey = Symbol("DrawnBig")
-const Big = domain<typeof bigKey>()(domainOf.Big, int8, (n) =>
+const Big = domain(bigKey, domainOf.Big, int8, (n) =>
 	Logic.and([Logic.ge(n, 0n), Logic.le(n, BigInt(checkMost.Big))])
 )
 export const toBig = mintOf(bigKey)
 const wideKey = Symbol("DrawnWide")
 /** metis's test number: every int4 from 0, its bound its carrier's. */
-const Wide = domain<typeof wideKey>()(domainOf.Wide, int4, (n) =>
+const Wide = domain(wideKey, domainOf.Wide, int4, (n) =>
 	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Wide)])
 )
 export const toWide = mintOf(wideKey)
 const tallKey = Symbol("DrawnTall")
 /** A count over int2 bounded by its carrier alone, 32767, which no CHECK states. */
-const Tall = domain<typeof tallKey>()(domainOf.Tall, int2, (n) => Logic.ge(n, 0))
+const Tall = domain(tallKey, domainOf.Tall, int2, (n) => Logic.ge(n, 0))
 export const toTall = mintOf(tallKey)
 
 /**

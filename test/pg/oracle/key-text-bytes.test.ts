@@ -88,7 +88,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 			Effect.provideServiceEffect(
 				Effect.gen(function* () {
 					const budget = keyTextBytes(Arr.map(c.companions, fieldOf))
-					const KeyText = domain<typeof keyTextKey>()("KeyText", str.regex("^.*$", "su"), (v) =>
+					const KeyText = domain(keyTextKey, "KeyText", str.regex("^.*$", "su"), (v) =>
 						Logic.le(Text.octetLength(v), budget)
 					)
 					const names = [...Arr.map(indices(c.companions.length), (i) => `c${i}`), "t"]

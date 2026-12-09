@@ -75,7 +75,7 @@ import { Id } from "#test/support/ids.ts"
 export const Tone = closed.ordered("Tone", ["low", "mid", "high"])
 export const Shade = closed.ordered("Shade", ["low", "dark"])
 const centsKey = Symbol("Cents")
-export const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.ge(x, 0n), {
+export const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n), {
 	proves: ["nonnegative"]
 })
 export const toCents = mintOf(centsKey)

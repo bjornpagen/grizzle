@@ -14,8 +14,8 @@ key names the same row in every database that holds it, a replica, a restore and
   32 bytes as they are (`Sha256`): equal bytes are one row, whoever stores them.
 - **A published thing is its name and version.** A package is `(name, version)`, a QTI item its QTI identifier.
 - **An outside system's id is that system's, by name.** A bare `uuid` field is a type error,
-  `say whose id this is: domain<typeof key>()("ClerkUserId", uuid)`, and from JavaScript a `CompileError` with the
-  same text: `domain<typeof clerkUserKey>()("ClerkUserId", uuid)` is a Clerk user's id, its own type, so a Clerk user
+  `say whose id this is: domain(key, "ClerkUserId", uuid)`, and from JavaScript a `CompileError` with the
+  same text: `domain(clerkUserKey, "ClerkUserId", uuid)` is a Clerk user's id, its own type, so a Clerk user
   is never written where a Stripe customer belongs.
 - **Its time is an instant on the database's clock, never bits inside an id.** When a row was written is a field of its
   own that the database writes, and a fact that happens again later is keyed by its child and that instant. A UUIDv7's
@@ -86,7 +86,7 @@ schema.
 
 | Field                                              | PostgreSQL                                                          | TypeScript                                                             |
 | -------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `domain<typeof key>()("ClerkUserId", uuid)`        | uuid, behind its domain; a bare `uuid` column is refused          | `Marked<Uuid, typeof key>`, made by `mintOf(key)`; `Uuid.parse` reads a string |
+| `domain(key, "ClerkUserId", uuid)`        | uuid, behind its domain; a bare `uuid` column is refused          | `Marked<Uuid, typeof key>`, made by `mintOf(key)`; `Uuid.parse` reads a string |
 | `sha256`                                           | bytea, behind the digest domain that checks 32 bytes                | `Sha256`, a SHA-256 digest's 32 bytes, `Sha256.ofBytes` or `ofText`    |
 | `int2`, `int4`                                     | smallint, integer                                                   | `number`                                                               |
 | `int8`                                             | bigint                                                              | `bigint`                                                               |
@@ -111,7 +111,7 @@ schema.
 | `closedId(X)`, for `X = closed.ordered("X", [...])` or `closed.unordered("X", [...])` | smallint, behind the roster's domain | the union of its names |
 | `closedId(X, { only: [...] })`, `closedId(X, { except: [...] })` | smallint, behind the roster's domain and a CHECK of the subset's codes | the union of the subset's names |
 | `bit(X)`, a set of `X`'s handles                   | bit(n), behind a domain that holds only live handles                | `Bit<typeof X>`, a `ReadonlySet` of its names; `Bit.of(X, [...])`      |
-| `domain<typeof key>()(name, base, check?)`         | a domain with that CHECK                                            | the base type under the key, `Marked<base, typeof key>`                |
+| `domain(key, name, base, check?)`         | a domain with that CHECK                                            | the base type under the key, `Marked<base, typeof key>`                |
 | `range(T, width?)`, T `int4`, `int8` or `date`     | int4range, int8range or daterange                                   | `{ start, end }`, start included, end excluded                         |
 | `vector(n)`                                        | pgvector's vector(n)                                                | `Vector`, a Float32Array                                               |
 | `searchDocument(configuration, [w, text], ...)`, generated | tsvector, a STORED generated column                            | `SearchDocument`, the text PostgreSQL prints for it                    |
@@ -135,7 +135,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
 
 - **Network types.** `inet` is an address with its network's mask, `cidr` a network, IPv4 and IPv6 alike, PostgreSQL's own. A value is any text PostgreSQL's inet_in or cidr_in reads, and its host value the one text inet_out or cidr_out prints of it, so `"1.2.3.4/32"` is the inet `"1.2.3.4"`, `"10/8"` the cidr `"10.0.0.0/8"`, and a cidr with a bit set right of its mask, `"10.1.2.3/8"`, is an `EncodingFailure` (`cidrHostBits`), as PostgreSQL refuses it. grizzle reads every text as PostgreSQL 19 does, quirks included, so a value means one thing on the host and in the database: `Inet.parse(text)` and `Cidr.parse(text)` read a text, such as a request's address from an edge's header, into the value, a `Result`. Both compare, order (IPv4 before IPv6, then network_cmp's order), hash, stand in a key or an index, and are a context's field; an inet has `min` and `max`, and a cidr none, since PostgreSQL has neither. Their containment is `Net`'s ([Scalar terms](reads-and-writes.md#scalar-terms)).
 - **A domain's values are its consumer's.** Its host type is its base's under a key the declaring module holds:
-  `const centsKey = Symbol("Cents")`, then `domain<typeof centsKey>()("Cents", int8, (c) => Logic.ge(c, 0n))`,
+  `const centsKey = Symbol("Cents")`, then `domain(centsKey, "Cents", int8, (c) => Logic.ge(c, 0n))`,
   whose values are `Marked<bigint, typeof centsKey>`. Only the key's mint makes one, `const toCents = mintOf(centsKey)`,
   then `toCents(500n)`, without checking it; the domain makes none. Where the key lives, and whether it is exported,
   decides who makes values: a module that grades keeps its key, exports its grading function and its type,
@@ -558,7 +558,7 @@ Rules are declared in a schema's list, beside its tables. A box office:
 import * as g from "@bjornpagen/grizzle"
 
 const centsKey = Symbol("Cents")
-const Cents = g.domain<typeof centsKey>()("Cents", g.int8, (c) => g.Logic.ge(c, 0n))
+const Cents = g.domain(centsKey, "Cents", g.int8, (c) => g.Logic.ge(c, 0n))
 /** A show's production code, and a ticket's barcode, as the box office prints them. */
 const ShowCode = g.str.regex("^[A-Z0-9]{2,12}$")
 const Barcode = g.str.regex("^[0-9]{12}$")
@@ -1027,7 +1027,7 @@ A family is a rule over rows the caller writes: each owner's members, counted by
 
 A family's count and an ordered family's index are of one type: `drawn(natural)`, or `drawn(c, key)` for c a domain
 over an integer under its key, `drawn(TestNumber, testNumberKey)` of
-`domain<typeof testNumberKey>()("TestNumber", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483647)]))`, which
+`domain(testNumberKey, "TestNumber", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483647)]))`, which
 stores them in c's column, an int4 here, so a field of c elsewhere is contained in the indexes and they in it. An index
 and a count of two types are refused when the schema compiles (`an ordered family's index is of its count's type`), and
 `drawn` of any other type is a type error. A count past c's bound is `refused` on c's domain: past its CHECK by the
@@ -1251,7 +1251,7 @@ among a schema's statements declares one:
 ```ts
 /** An assignment's number, a sitting's key: a domain of its own, so no other number leads a key with it. */
 const assignmentNoKey = Symbol("AssignmentNo")
-const AssignmentNo = g.domain<typeof assignmentNoKey>()("AssignmentNo", g.int8, (n) =>
+const AssignmentNo = g.domain(assignmentNoKey, "AssignmentNo", g.int8, (n) =>
 	g.Logic.ge(n, 0n)
 )
 
@@ -1363,7 +1363,7 @@ export const Numbers = g.schema(
   wrap other work in.
 - **Its numbers' type.** `R`'s primary key is its one field, `natural` or a domain over an integer, exactly the types
   `drawn` takes ([Families](#families)): a test's number kept in an int4,
-  `domain<typeof testNumberKey>()("TestNumber", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483646)]))`, keys its series as
+  `domain(testNumberKey, "TestNumber", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483646)]))`, keys its series as
   itself, and a number past its bound is refused by the domain's own CHECK. Any other key, a second field or a type
   of no integer carrier, is refused where `series(R)` is stated.
 - `R` is immutable: its numbers only grow by appends.

@@ -40,7 +40,7 @@ export type Feature =
 
 const stageKey = Symbol("Stage")
 /** A sitting's stage, a domain over int8, as qti-pie's SittingKey is. */
-const Stage = domain<typeof stageKey>()("Stage", int8, (s) => Logic.ge(s, 0n))
+const Stage = domain(stageKey, "Stage", int8, (s) => Logic.ge(s, 0n))
 
 const Assignment = relation("Assignment", { child: int4, number: natural }, ["child", "number"])
 const Budget = relation("Budget", { child: int4, stage: Stage, remaining: int8 }, [

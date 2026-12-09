@@ -61,7 +61,7 @@ const boxCases: ReadonlyArray<StoredKindsCase> = [
 	},
 	{
 		what: "a domain over a search document",
-		statement: 'domain<typeof probeKey>()("Doc", tsvector("english"))',
+		statement: 'domain(probeKey, "Doc", tsvector("english"))',
 		verdict: { kind: "refusal", refusal: searchRefusal }
 	},
 	{

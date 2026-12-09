@@ -45,16 +45,16 @@ import { Cents, centsKey, Instant, toCents } from "#test/support/fixtures/api/do
 import { Id } from "#test/support/ids.ts"
 
 const rateKey = Symbol("Rate")
-export const Rate = domain<typeof rateKey>()("Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))
+export const Rate = domain(rateKey, "Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))
 export const toRate = mintOf(rateKey)
 const microsKey = Symbol("Micros")
-export const Micros = domain<typeof microsKey>()("Micros", int8, (x) => Logic.ge(x, 0n))
+export const Micros = domain(microsKey, "Micros", int8, (x) => Logic.ge(x, 0n))
 const weekKey = Symbol("Week")
-export const Week = domain<typeof weekKey>()("Week", int8)
+export const Week = domain(weekKey, "Week", int8)
 const einKey = Symbol("Ein")
-export const Ein = domain<typeof einKey>()("Ein", str.regex("^[0-9]{2}-[0-9]{7}$"))
+export const Ein = domain(einKey, "Ein", str.regex("^[0-9]{2}-[0-9]{7}$"))
 const legalNameKey = Symbol("LegalName")
-export const LegalName = domain<typeof legalNameKey>()("LegalName", str.regex("^.+$", "su"), (x) =>
+export const LegalName = domain(legalNameKey, "LegalName", str.regex("^.+$", "su"), (x) =>
 	Logic.le(Text.charLength(x), 300)
 )
 

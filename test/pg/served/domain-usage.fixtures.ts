@@ -51,7 +51,7 @@ const wordsKey = Symbol("Words")
  */
 const builtOf = (name: string) => {
 	const Tier = closed.ordered("Tier", ["Free", "Pro"])
-	const Words = domain<typeof wordsKey>()("Words", int4, (x) => Logic.ge(x, 0))
+	const Words = domain(wordsKey, "Words", int4, (x) => Logic.ge(x, 0))
 	const Note = relation(
 		"Note",
 		{ k: int4, n: Words, tier: closedId(Tier, undefined), tags: bit(Tier) },

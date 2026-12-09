@@ -35,7 +35,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 
 const instantKey = Symbol("Instant")
-const Instant = domain<typeof instantKey>()("Instant", int8)
+const Instant = domain(instantKey, "Instant", int8)
 
 const Step = relation("Step", { id: int4 }, ["id"])
 

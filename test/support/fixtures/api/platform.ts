@@ -42,21 +42,21 @@ import { paged, workload } from "#compiler/public/workload.ts"
 import { Id, type IdValue } from "#test/support/ids.ts"
 
 const instantKey = Symbol("Instant")
-export const Instant = domain<typeof instantKey>()("Instant", int8)
+export const Instant = domain(instantKey, "Instant", int8)
 export const toInstant = mintOf(instantKey)
 const microsKey = Symbol("Micros")
-export const Micros = domain<typeof microsKey>()("Micros", int8, (x) => Logic.ge(x, 0n))
+export const Micros = domain(microsKey, "Micros", int8, (x) => Logic.ge(x, 0n))
 export const toMicros = mintOf(microsKey)
 const tokensKey = Symbol("Tokens")
-export const Tokens = domain<typeof tokensKey>()("Tokens", int8, (x) => Logic.ge(x, 0n))
+export const Tokens = domain(tokensKey, "Tokens", int8, (x) => Logic.ge(x, 0n))
 export const toTokens = mintOf(tokensKey)
 const rateKey = Symbol("Rate")
-export const Rate = domain<typeof rateKey>()("Rate", int8, (x) => Logic.ge(x, 0n))
+export const Rate = domain(rateKey, "Rate", int8, (x) => Logic.ge(x, 0n))
 export const toRate = mintOf(rateKey)
 const dayNoKey = Symbol("DayNo")
-export const DayNo = domain<typeof dayNoKey>()("DayNo", int4)
+export const DayNo = domain(dayNoKey, "DayNo", int4)
 const monthNoKey = Symbol("MonthNo")
-export const MonthNo = domain<typeof monthNoKey>()("MonthNo", int4)
+export const MonthNo = domain(monthNoKey, "MonthNo", int4)
 export const toMonthNo = mintOf(monthNoKey)
 
 const TokenKind = closed.ordered("TokenKind", [

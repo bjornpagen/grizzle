@@ -285,7 +285,7 @@ const countName = "Count"
 
 const countKey = Symbol("Count")
 /** The domain every count field is typed by: an integer above zero. */
-const Count = domain<typeof countKey>()(countName, int4, (x) => Logic.gt(x, 0))
+const Count = domain(countKey, countName, int4, (x) => Logic.gt(x, 0))
 
 /**
  * The world built through the public builders under the declared name `name`: its schema and its login `desk`, whose

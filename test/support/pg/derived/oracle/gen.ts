@@ -210,7 +210,7 @@ const condColumn = "p"
 
 const Color = closed("Color", ["red", "green", "blue"], "ordered", [])
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.ge(x, 0n))
+const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n))
 const Word = str.regex("^[a-z]{0,4}$")
 
 const descriptor = (k: BaseKind): FieldBase => {

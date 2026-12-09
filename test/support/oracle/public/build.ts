@@ -97,7 +97,7 @@ type RelationValue = Relation<
 
 const tickKey = Symbol("Tick")
 /** The domain a tick field declares: one value, so every relation's tick field is one domain. */
-const tick = domain<typeof tickKey>()("Tick", int8)
+const tick = domain(tickKey, "Tick", int8)
 
 const descriptor = (kind: FieldKind, roster: RosterValue): FieldBase => {
 	switch (kind) {

@@ -76,7 +76,7 @@ import type { Substrate } from "#test/support/substrate/substrate.ts"
 
 const Kind = closed.ordered("Kind", ["Open", "Done", "Held"])
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.ge(x, 0n))
+const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n))
 const Entry = relation(
 	"Entry",
 	{

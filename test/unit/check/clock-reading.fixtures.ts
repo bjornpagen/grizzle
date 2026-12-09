@@ -59,13 +59,13 @@ const dueKey = Symbol("Due")
 const instantKey = Symbol("DenInstant")
 /** The case's schema and its clocked write's ChangeSet, built as a JavaScript caller builds them. */
 export const deadlineOf = (d: Deadline) => {
-	const Instant = domain<typeof instantKey>()("DenInstant", int8)
+	const Instant = domain(instantKey, "DenInstant", int8)
 	const Due =
 		d.due === "unbounded"
-			? domain<typeof dueKey>()("Due", int8)
-			: domain<typeof dueKey>()("Due", int8, (t) => Logic.le(t, 10n ** 16n))
+			? domain(dueKey, "Due", int8)
+			: domain(dueKey, "Due", int8, (t) => Logic.le(t, 10n ** 16n))
 	const bound = 10n ** BigInt(d.exponent)
-	const Delay = domain<typeof delayKey>()("Delay", int8, (t) =>
+	const Delay = domain(delayKey, "Delay", int8, (t) =>
 		Logic.and([Logic.ge(t, 0n), Logic.le(t, bound)])
 	)
 	const Step = relation("Step", { step: int4, at: Instant, delay: Delay, due: Due }, ["step"])

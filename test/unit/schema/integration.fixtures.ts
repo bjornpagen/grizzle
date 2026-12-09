@@ -8,7 +8,7 @@ import { str } from "#compiler/public/text.ts"
 const Slug = str.regex("^[a-z]{1,20}$")
 
 const centsKey = Symbol("Cents")
-export const Cents = domain<typeof centsKey>()("Cents", int8, (v) => Logic.ge(v, 0n))
+export const Cents = domain(centsKey, "Cents", int8, (v) => Logic.ge(v, 0n))
 
 export const Kind = closed.ordered("Kind", ["a", "b"])
 

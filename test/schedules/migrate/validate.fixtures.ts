@@ -76,7 +76,7 @@ const rateKey = Symbol("Rate")
  * each version's pattern a domain of its own.
  */
 const domains = (tightened: boolean) => {
-	const Rate = domain<typeof rateKey>()("Rate", int4, (v) => Logic.le(v, tightened ? 100 : 1000))
+	const Rate = domain(rateKey, "Rate", int4, (v) => Logic.le(v, tightened ? 100 : 1000))
 	const code = tightened ? str.regex("^[a-z]{0,3}$") : str.regex("^[a-z]{0,7}$")
 	const Worker = relation("Worker", { id: int4, name: label }, ["id"])
 	const Assignment = relation(

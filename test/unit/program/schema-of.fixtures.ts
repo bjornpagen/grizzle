@@ -18,7 +18,7 @@ const handleKey = Symbol("Handle")
  * A sitting's key as qti-pie declares it (its ledger's keys.ts SittingKey), the domain metis's essay binding reads a
  * sitting's stage by: any nonnegative bigint, its base int8.
  */
-const SittingKey = domain<typeof sittingKeyKey>()("SittingKey", int8, (k) =>
+const SittingKey = domain(sittingKeyKey, "SittingKey", int8, (k) =>
 	Num.within(k, 0n, 2n ** 63n - 1n)
 )
 
@@ -26,7 +26,7 @@ const SittingKey = domain<typeof sittingKeyKey>()("SittingKey", int8, (k) =>
  * A handle: a text of one to eight lowercase letters, its base's pattern, and of at most four characters, its own
  * predicate, so a value is refused by either level of its domain.
  */
-const Handle = domain<typeof handleKey>()("Handle", str.regex("^[a-z]{1,8}$"), (v) =>
+const Handle = domain(handleKey, "Handle", str.regex("^[a-z]{1,8}$"), (v) =>
 	Logic.le(Text.charLength(v), 4)
 )
 

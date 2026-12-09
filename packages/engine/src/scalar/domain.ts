@@ -1,5 +1,6 @@
 import { admitHostKey } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
+import { hostColumn } from "#compiler/core/decoder.ts"
 import { malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { admitDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -13,6 +14,7 @@ import { naturalName, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { heldPredicate, registerTerm, type TermCarrier } from "#compiler/scalar/compute/term.ts"
 
 import {
+	defineField,
 	domainType,
 	type Described,
 	describeFieldOrThrow,
@@ -104,21 +106,7 @@ interface DomainParts {
 }
 
 /**
- * The first call of a caller's domain, `domain<typeof key>()`, as a JavaScript caller makes it: its one argument is
- * its key's type, a type argument, so it takes no value, and a value there, the spelling `domain(name, base)` of a domain
- * that minted its own values, is refused naming the one spelling.
- */
-export const admitDomainCall = (first: ReadonlyArray<unknown>): void => {
-	if (first.length > 0) {
-		throw malformedDescription(
-			captureLoc("domain", []),
-			"domain<typeof key>()(name, base), domain<typeof key>()(name, base, predicate) or domain<typeof key>()(name, base, predicate, { proves }): the type of its key is the first call's type argument, and the first call takes no value"
-		)
-	}
-}
-
-/**
- * domain<typeof key>()(name, base, predicate?): a nominal domain over a base descriptor, and the runtime protocol of scalar
+ * domain(key, name, base, predicate?): a nominal domain over a base descriptor, and the runtime protocol of scalar
  * terms and predicates the predicate is built from.
  *
  * A domain is a nominal identity over its base, with an optional total predicate over one value, and it always
@@ -146,36 +134,52 @@ export const admitDomainCall = (first: ReadonlyArray<unknown>): void => {
  * the row checks build terms and predicates and register them by identity in compute/term.ts's one registry,
  * and read them with `termExpr` and `predicateExpr`, which consult that registry and never a value's members, so a
  * scalar expression over a domain's value is compared as any term is:
- * `domain<typeof bodyKey>()("Body", text, (v) => Logic.le(Text.charLength(v), 2000))`, and a copy of a term is no term. A parameter
+ * `domain(bodyKey, "Body", text, (v) => Logic.le(Text.charLength(v), 2000))`, and a copy of a term is no term. A parameter
  * (r.param) is any value with a string `param` member and no `expr`; it adopts the type it meets.
  *
- * The admission core of domain: a JavaScript caller can pass anything in every position. `rest` is what follows the
- * base: none or an undefined predicate is domain<typeof key>()(name, base), one predicate, which buildPredicate checks is a
- * callback, domain<typeof key>()(name, base, predicate), the facts it proves after it, domain<typeof key>()(name, base,
+ * The admission core of domain: a JavaScript caller can pass anything in every position. The key is a value of its
+ * module's own, never a type alone (domainField), so a module that does not hold it declares no domain under it.
+ * `rest` is what follows the base: none or an undefined predicate is domain(key, name, base), one predicate, which buildPredicate checks is a
+ * callback, domain(key, name, base, predicate), the facts it proves after it, domain(key, name, base,
  * predicate, { proves }), and more are refused. The predicate is read once, here.
  */
 /**
- * A caller's domain's admission (public/fields.ts domain): domainParts', its name apart from natural and instant,
- * the builtins' own (scalar/natural.ts, scalar/instant.ts), so every domain of another name is its consumer's
- * (isOwnedName).
+ * A caller's domain (public/fields.ts domain), its descriptor: its key admitted as mintOf admits one (core/brand.ts
+ * admitHostKey), a value of its module's own, which the descriptor never holds; its name apart from natural and
+ * instant, the builtins' own (scalar/natural.ts, scalar/instant.ts), so every domain of another name is its consumer's
+ * (isOwnedName); the rest domainParts'. Its members are the caller's name and base and the predicate built, and its
+ * column the base's, read as the host type H, the base's under the key (core/decoder.ts hostColumn).
  */
-export const callerDomainParts = (
-	name: unknown,
-	base: unknown,
+export const domainField = <const Name extends string, B extends { readonly sql: SqlTag }, H>(
+	key: unknown,
+	name: Name,
+	base: B,
 	rest: ReadonlyArray<unknown>
-): DomainParts => {
+) => {
+	admitHostKey(key, "domain key")
 	if (name === naturalName || name === instantName) {
 		throw ruleRefused(
 			captureLoc(`domain ${name}`, []),
 			"a domain's name is apart from natural and instant, grizzle's own types"
 		)
 	}
-	return domainParts(name, base, rest)
+	const parts = domainParts(name, base, rest)
+	const column = hostColumn<unknown, H>(parts.base.column)
+	return defineField(
+		{},
+		base.sql,
+		parts.desc,
+		parts.predicate === undefined
+			? { name, base, column }
+			: { name, base, predicate: parts.predicate, column },
+		parts.loc,
+		parts.env
+	)
 }
 
 /**
  * Whether a domain of this name is a consumer's, whose values only its consumer's key makes: any name but natural's
- * and instant's, which no caller's domain takes (callerDomainParts).
+ * and instant's, which no caller's domain takes (domainField).
  */
 const isOwnedName = (name: string): boolean => name !== naturalName && name !== instantName
 
@@ -262,7 +266,7 @@ export const domainParts = (
 	if (extra.length > 0) {
 		throw malformedDescription(
 			captureLoc(`domain ${domain}`, []),
-			"domain<typeof key>()(name, base), domain<typeof key>()(name, base, predicate) or domain<typeof key>()(name, base, predicate, { proves })"
+			"domain(key, name, base), domain(key, name, base, predicate) or domain(key, name, base, predicate, { proves })"
 		)
 	}
 	const described = describeFieldOrThrow(base, SourceLoc(`domain ${domain} base`, []))

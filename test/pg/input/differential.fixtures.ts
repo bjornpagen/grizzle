@@ -54,10 +54,10 @@ const Slug = str.regex("^[a-z]{1,8}$", "u")
 const Tag = str.regex("^#[0-9]{1,3}$", "u")
 
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.between(x, 0n, 10_000n))
+const Cents = domain(centsKey, "Cents", int8, (x) => Logic.between(x, 0n, 10_000n))
 
 const rateKey = Symbol("Rate")
-const Rate = domain<typeof rateKey>()("Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))
+const Rate = domain(rateKey, "Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))
 
 const Article = relation("Article", { id: Id, slug: Slug }, ["id"])
 

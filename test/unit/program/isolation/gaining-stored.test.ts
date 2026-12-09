@@ -53,7 +53,7 @@ const caseGen: Gen<Case> = (s) => ({
 
 const stageKey = Symbol("Stage")
 /** A sitting's stage, a domain over int8, as qti-pie's SittingKey is. */
-const Stage = domain<typeof stageKey>()("Stage", int8, (s) => Logic.ge(s, 0n))
+const Stage = domain(stageKey, "Stage", int8, (s) => Logic.ge(s, 0n))
 
 const Assignment = relation("Assignment", { child: int4, number: natural }, ["number"])
 const Form = relation("Form", { child: int4, number: natural, path: int4 }, ["child", "number"])

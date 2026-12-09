@@ -34,14 +34,12 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 const learnerIdKey = Symbol("LearnerId")
-const LearnerId = domain<typeof learnerIdKey>()("LearnerId", int4)
+const LearnerId = domain(learnerIdKey, "LearnerId", int4)
 const momentKey = Symbol("Moment")
 /** Microseconds on the database's clock, a window's ends; a reading is one below the top, so it ends a window too. */
-const Moment = domain<typeof momentKey>()("Moment", int8, (t) => Num.within(t, 0n, 2n ** 62n))
+const Moment = domain(momentKey, "Moment", int8, (t) => Num.within(t, 0n, 2n ** 62n))
 const readingKey = Symbol("Reading")
-const Reading = domain<typeof readingKey>()("Reading", int8, (t) =>
-	Num.within(t, 0n, 2n ** 62n - 1n)
-)
+const Reading = domain(readingKey, "Reading", int8, (t) => Num.within(t, 0n, 2n ** 62n - 1n))
 
 /** A learner's presence in a stage: one window per stretch of readings no more than 3 s apart (docs/reads-and-writes.md "A window a put
  * extends"). */

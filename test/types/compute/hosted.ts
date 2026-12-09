@@ -187,7 +187,7 @@ const statementOf = (c: HostedCase, index: number): string => {
 		case "check":
 			return `check("C${index}", Cell, (r) => ${compared(`r.${field}`)})`
 		case "domain":
-			return `domain<typeof probeKey>()("K${index}", ${familyBase[family]}, (c) => ${compared("c")}, undefined)`
+			return `domain(probeKey, "K${index}", ${familyBase[family]}, (c) => ${compared("c")}, undefined)`
 		case "generated":
 			return `relation.generated("G${index}", { id: Id, ${field}: ${familyBase[family]} }, ["id"], (r) => ({ g: generated(${stored}, ${term(`r.${field}`)}) }))`
 		case "derivedCheck":

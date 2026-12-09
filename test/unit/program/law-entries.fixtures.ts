@@ -145,7 +145,7 @@ const cataloguedOf = (
 	const text = declaredAs(c.text, regexField(cataloguedPattern.source, [cataloguedPattern.flags]))
 	const units = declaredAs(
 		c.domain,
-		domain<typeof domainKey>()(cataloguedDomain, int8, (u) => Logic.ge(u, 0n))
+		domain(domainKey, cataloguedDomain, int8, (u) => Logic.ge(u, 0n))
 	)
 	const count = declaredAs(c.natural, natural)
 	const joined = declaredAs(

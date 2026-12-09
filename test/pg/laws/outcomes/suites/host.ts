@@ -63,7 +63,7 @@ const Rate = closed.relation(
 	]
 )
 const unitsKey = Symbol("Units")
-const Units = domain<typeof unitsKey>()("Units", int4, (x) => Logic.le(x, 1000))
+const Units = domain(unitsKey, "Units", int4, (x) => Logic.le(x, 1000))
 const toUnits = mintOf(unitsKey)
 /** The pattern an account's code and its alias share, so one domain types both columns, each field its own law. */
 const codeSource = "^[a-z]{1,8}$"

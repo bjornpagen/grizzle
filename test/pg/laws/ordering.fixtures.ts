@@ -23,7 +23,7 @@ import { firstRefusalOf, refusalOf } from "#test/support/substrate.ts"
 
 const secondsKey = Symbol("Seconds")
 /** A point of a sitting's timeline, whole seconds. */
-const Seconds = domain<typeof secondsKey>()("Seconds", int8)
+const Seconds = domain(secondsKey, "Seconds", int8)
 const toSeconds = mintOf(secondsKey)
 
 /** A sitting's start, at most one. */

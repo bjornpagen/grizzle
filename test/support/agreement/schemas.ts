@@ -2919,6 +2919,9 @@ const keyName = (name: string): string => (poolNames.has(name) ? `${name}Key` : 
 /** The type of a domain's key, as the program states it: the tests' Id's (test/support/ids.ts IdKey), else `keyName`'s. */
 const keyText = (name: string): string => (name === idName ? "Fi.IdKey" : `typeof ${keyName(name)}`)
 
+/** A domain's key, as the program passes it to `Fi.domain`: the tests' Id's (test/support/ids.ts idKey), else `keyName`. */
+const keyValue = (name: string): string => (name === idName ? "Fi.idKey" : keyName(name))
+
 /** The host type of a scalar type as the engine compiles it (ir/scalar.ts ScalarType), as TypeScript. */
 const hostOfScalar = (t: ScalarType, ids: Ids): string => {
 	const { domain } = t
@@ -4483,7 +4486,7 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 			case "select":
 				return `Sc.select(${ids(r.name)}, (row) => row.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
 			case "domain":
-				return `Fi.domain<typeof Key>()("Probe", ${ids(r.name)}.fields.${field.name}, (x) => Cp.Logic.eq(x, ${operand(ids, "x")}))`
+				return `Fi.domain(Key, "Probe", ${ids(r.name)}.fields.${field.name}, (x) => Cp.Logic.eq(x, ${operand(ids, "x")}))`
 		}
 	}
 	return {
@@ -4675,7 +4678,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 					}
 				case "domain":
 					return oneLine(
-						`export const ${own} = Fi.domain<typeof Key>()("Probe", ${field}, (x) => Cp.Logic.eq(x, ${literal.source}))`
+						`export const ${own} = Fi.domain(Key, "Probe", ${field}, (x) => Cp.Logic.eq(x, ${literal.source}))`
 					)
 			}
 		},
@@ -5030,9 +5033,7 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 				name === "O" || name === "M" || name === tallyName ? `${own}_${name}` : ids(name)
 			const declarations = [
 				...(fault === "domainEnd"
-					? [
-							`export const ${own}_${tallyName} = Fi.domain<typeof Key>()(${jsonText(tallyName)}, Fi.int8)`
-						]
+					? [`export const ${own}_${tallyName} = Fi.domain(Key, ${jsonText(tallyName)}, Fi.int8)`]
 					: []),
 				`export const ${own}_O = ${relationSource(owner, mine, quoted(owner.key))}`,
 				`export const ${own}_M = ${relationSource(member, mine, quoted(member.key))}`
@@ -5308,7 +5309,7 @@ const fieldCallSource = (call: FieldCall, ids: Ids): string => {
 				? `Fi.accumulated(Fi.drawn(Fi.natural), ${startSource(call.start, ids)})`
 				: `Fi.accumulated(${fieldSource(call.type, ids)}, ${startSource(call.start, ids)}${mintKeySource(call.type)})`
 		case "domain":
-			return `Fi.domain<typeof Key>()("Probe", ${fieldSource(call.base, ids)})`
+			return `Fi.domain(Key, "Probe", ${fieldSource(call.base, ids)})`
 		case "range":
 			return `Fi.range(${fieldSource(call.endpoint, ids)}${call.width === "none" ? "" : call.width === "number" ? ", 7" : ", 7n"})`
 		case "numeric":
@@ -5743,7 +5744,7 @@ const baseDeclarations = (base: Base, ids: Ids): ReadonlyArray<readonly [string,
 			(c) =>
 				[
 					c.name,
-					`Fi.domain<${keyText(c.name)}>()(${jsonText(c.name)}, ${fieldSource(c.base, ids)})`
+					`Fi.domain(${keyValue(c.name)}, ${jsonText(c.name)}, ${fieldSource(c.base, ids)})`
 				] as const
 		),
 		...Arr.map(base.relations, (r) => [r.name, relationSource(r, ids, quoted(r.key))] as const),
@@ -6744,7 +6745,7 @@ const domainNameProbe = (d: Drawing): Probe => {
 		refused: several ? "domainName" : undefined,
 		text: (_ids, own) => ({
 			head: [`export declare const ${own}_name: ${type}`],
-			line: `export const ${own} = Fi.domain<typeof Key>()(${own}_name, Fi.int8)`,
+			line: `export const ${own} = Fi.domain(Key, ${own}_name, Fi.int8)`,
 			tail: []
 		}),
 		judge: () => {
@@ -6998,7 +6999,7 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 			return {
 				head:
 					form === "generatedDomain"
-						? [`export const ${tally} = Fi.domain<typeof Key>()(${jsonText(tallyName)}, Fi.int8)`]
+						? [`export const ${tally} = Fi.domain(Key, ${jsonText(tallyName)}, Fi.int8)`]
 						: [],
 				line: `export const ${own} = Sc.relation.generated("Generated", { id: Fi.Id, depth: Fi.int4, w: ${set}${form === "refinedGenerated" ? `, word: Tx.str.regex(${jsonText(wordPattern)})` : ""} }, ["id"], (r) => (${callbackSource(set, tally)}))`,
 				tail: []
@@ -7256,7 +7257,7 @@ const mintedProbe = (d: Drawing): Probe => {
 				site === "field"
 					? `export const ${own} = Sc.relation("Minted", { id: Fi.${spelling} }, ["id"])`
 					: site === "domain"
-						? `export const ${own} = Fi.domain<typeof Key>()("Minted", Fi.${spelling})`
+						? `export const ${own} = Fi.domain(Key, "Minted", Fi.${spelling})`
 						: `export const ${own} = Fi.range(Fi.${spelling})`
 			),
 		judge: () =>
@@ -7412,7 +7413,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 		text: (ids, own) => {
 			const lit = `${own}_Lit`
 			const head = [
-				`export const ${own}_Cents = Fi.domain<${keyText("Cents")}>()("Cents", Fi.int8)`,
+				`export const ${own}_Cents = Fi.domain(${keyValue("Cents")}, "Cents", Fi.int8)`,
 				`export const ${lit} = Sc.relation("Lit", { id: Fi.Id, f: ${fieldSource(type, ids)}, n: Fi.int8, c: ${own}_Cents, i: Fi.int4 }, ["id"])`,
 				`export const ${own}_P = Sc.schema("P", [${Arr.join(
 					[...Arr.map(base.rosters, (r) => ids(r.name)), lit],

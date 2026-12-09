@@ -308,13 +308,11 @@ export const argumentCaseGen: Gen<ArgumentCase> = (source) => ({
 })
 
 const aboveZeroKey = Symbol("AboveZero")
-const AboveZero = domain<typeof aboveZeroKey>()("AboveZero", float8, (v) => Logic.gt(v, 0))
+const AboveZero = domain(aboveZeroKey, "AboveZero", float8, (v) => Logic.gt(v, 0))
 const neverZeroKey = Symbol("NeverZero")
-const NeverZero = domain<typeof neverZeroKey>()("NeverZero", float8, (v) => Logic.ne(v, 0))
+const NeverZero = domain(neverZeroKey, "NeverZero", float8, (v) => Logic.ne(v, 0))
 const atOrAboveZeroKey = Symbol("AtOrAboveZero")
-const AtOrAboveZero = domain<typeof atOrAboveZeroKey>()("AtOrAboveZero", float8, (v) =>
-	Logic.ge(v, 0)
-)
+const AtOrAboveZero = domain(atOrAboveZeroKey, "AtOrAboveZero", float8, (v) => Logic.ge(v, 0))
 
 const F = relation(
 	"F",

@@ -26,7 +26,7 @@ const readers = {
 	"accumulated's type": (x: string) => `accumulated(${x}, 0n)`,
 	"generated's type": (x: string) =>
 		`relation.generated("T", { id: Id, n: int8 }, ["id"], (r) => ({ g: generated(${x}, r.n) }))`,
-	"a domain's base": (x: string) => `domain<typeof probeKey>()("C", ${x}, (v) => Logic.gt(v, 0n))`,
+	"a domain's base": (x: string) => `domain(probeKey, "C", ${x}, (v) => Logic.gt(v, 0n))`,
 	"codecText's field": (x: string) => `codecText(${x})`,
 	"lexicalForm's type": (x: string) => `lexicalForm(${x})`,
 	"lexical's type": (x: string) => `lexical(${x})`

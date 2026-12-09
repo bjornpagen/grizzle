@@ -61,9 +61,9 @@ export const Tier = closed.ordered("Tier", ["Low", "Mid", "High"])
 
 const accountKey = Symbol("Account")
 /** A domain over a uuid, and one over a bigint: a column's brand and check are its domain's. */
-const Account = domain<typeof accountKey>()("Account", uuid)
+const Account = domain(accountKey, "Account", uuid)
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8)
+const Cents = domain(centsKey, "Cents", int8)
 
 /**
  * A typed sum over the roster, qti-pie's value cell's shape (its ledger's QtiValue, which metis's essay flow reads): a

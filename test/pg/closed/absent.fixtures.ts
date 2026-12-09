@@ -646,7 +646,7 @@ const handlesOf = (n: number, h: (code: number) => string): NonEmptyReadonlyArra
 ]
 
 const unitsKey = Symbol("Units")
-const Units = domain<typeof unitsKey>()("Units", int4, (x) => Logic.le(x, 5))
+const Units = domain(unitsKey, "Units", int4, (x) => Logic.le(x, 5))
 const toUnits = mintOf(unitsKey)
 
 const Wild = str.regex("^.*$", "su")

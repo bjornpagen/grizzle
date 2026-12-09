@@ -46,11 +46,11 @@ export const strictlyInside = query(Schedule).rule((r) => {
 
 const instantKey = Symbol("Instant")
 /** A calendar as a range relation, its days keyed and its ranges a nonoverlap key. */
-const Instant = domain<typeof instantKey>()("Instant", int8)
+const Instant = domain(instantKey, "Instant", int8)
 const chicagoDayKey = Symbol("ChicagoDay")
-const ChicagoDay = domain<typeof chicagoDayKey>()("ChicagoDay", int8)
+const ChicagoDay = domain(chicagoDayKey, "ChicagoDay", int8)
 const chicagoWeekKey = Symbol("ChicagoWeek")
-const ChicagoWeek = domain<typeof chicagoWeekKey>()("ChicagoWeek", int8)
+const ChicagoWeek = domain(chicagoWeekKey, "ChicagoWeek", int8)
 const Weekday = closed.ordered("Weekday", ["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
 export const ChicagoCalendar = relation(
 	"ChicagoCalendar",

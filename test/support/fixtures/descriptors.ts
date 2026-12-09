@@ -9,7 +9,7 @@ import { type Column, hostColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { descText, type ExprDesc } from "#compiler/ir/desc.ts"
-import { admitDomainCall, domainParts } from "#compiler/scalar/domain.ts"
+import { domainParts } from "#compiler/scalar/domain.ts"
 import { rangeField } from "#compiler/scalar/range.ts"
 import { type Descriptor, defineField, describeField } from "#compiler/scalar/registry.ts"
 
@@ -46,18 +46,15 @@ export const admitDomain = (
 	)
 }
 
-/** domain()(name, base) or domain()(name, base, predicate), the second call, as a JavaScript caller calls it. */
+/**
+ * domain(key, name, base) or domain(key, name, base, predicate), past its key, as a JavaScript caller passes the rest
+ * (admitDomain): a fixture's domain is under no key, which its descriptor never holds.
+ */
 export const domainDescriptor = (
 	name: unknown,
 	base: unknown,
 	...rest: ReadonlyArray<unknown>
 ): DomainDescriptor => admitDomain(name, base, rest)
-
-/** domain(...first), the first call, as a JavaScript caller calls it, then its second (domainDescriptor). */
-export const domainCall = (...first: ReadonlyArray<unknown>): typeof domainDescriptor => {
-	admitDomainCall(first)
-	return domainDescriptor
-}
 
 /**
  * range(endpoint) or range(endpoint, width), as a JavaScript caller calls it (scalar/range.ts rangeField): the

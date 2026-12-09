@@ -11,7 +11,7 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 const rangeKey = Symbol("Range")
 /** A range a call adds to its clock's reading, bounded by its predicate, so a millis reading plus it fits a bigint with no
  * guard (core/clock.ts clockReadingRange). */
-const Range = domain<typeof rangeKey>()("Range", int8, (d) =>
+const Range = domain(rangeKey, "Range", int8, (d) =>
 	Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)])
 )
 

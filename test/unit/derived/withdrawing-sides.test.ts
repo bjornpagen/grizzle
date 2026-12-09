@@ -75,7 +75,7 @@ const caseGen: Gen<Case> = (s) => ({
 
 const childKey = Symbol("Child")
 /** A learner, by a number of its own type. */
-const Child = domain<typeof childKey>()("Child", int4)
+const Child = domain(childKey, "Child", int4)
 
 /** A learner's visit, numbered. */
 const Visit = relation("Visit", { child: Child, n: int4 }, ["child", "n"])

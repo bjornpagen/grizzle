@@ -142,7 +142,7 @@ export const required: NonEmptyReadonlyArray<Feature> = [
 
 const Short = str.regex("^[a-c]{0,3}$")
 const unitsKey = Symbol("Units")
-const Units = domain<typeof unitsKey>()("Units", int4, (x) => Logic.le(x, 5))
+const Units = domain(unitsKey, "Units", int4, (x) => Logic.le(x, 5))
 const toUnits = mintOf(unitsKey)
 
 const letters = (spelled: string) => characterOf(nonEmpty(Arr.fromIterable(spelled), spelled))

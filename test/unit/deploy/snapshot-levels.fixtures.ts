@@ -141,7 +141,7 @@ export const leveledGen: Gen<LeveledCase> = (source) => ({
 })
 
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8, (v) => Logic.ge(v, 0n))
+const Cents = domain(centsKey, "Cents", int8, (v) => Logic.ge(v, 0n))
 
 /**
  * The case's two schemas, the root alone and the level over it: Z at the root, A at the level, A contained in Z by its

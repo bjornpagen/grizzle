@@ -1,13 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
-import {
-	bitsColumn,
-	type Column,
-	type Columned,
-	codeColumn,
-	hostColumn
-} from "#compiler/core/decoder.ts"
+import { bitsColumn, type Columned, codeColumn } from "#compiler/core/decoder.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { armRows } from "#compiler/query/build/call.ts"
 import { bytesDescriptor } from "#compiler/scalar/bytes.ts"
@@ -19,7 +13,7 @@ import {
 	variantTag
 } from "#compiler/scalar/compute/builders.ts"
 import { dateDescriptor } from "#compiler/scalar/date.ts"
-import { admitDomainCall, callerDomainParts } from "#compiler/scalar/domain.ts"
+import { domainField } from "#compiler/scalar/domain.ts"
 import { exactIntegerDescriptor, exactMoneyDescriptor } from "#compiler/scalar/exact.ts"
 import { instantDescriptor } from "#compiler/scalar/instant.ts"
 import { minted, type mintedRefusal } from "#compiler/scalar/minted.ts"
@@ -238,11 +232,11 @@ export type {
  *
  * The runtime descriptors carry their literal SQL names, their members and their columns (scalar/registry.ts
  * defineField), so each binding has its public type by construction: a descriptor's host type is its column's. A
- * domain is a descriptor with the domain's members and Description, whose host type its consumer declares, its
- * base's host type under the consumer's key (core/brand.ts Marked): it makes no value, its consumer's mint does
- * (mintOf), the database validates every write, and its column is its base's, read as the host type (core/decoder.ts
- * hostColumn). A JavaScript caller can pass anything, an empty name, a value to the first call or a fourth argument
- * included, which the admission cores refuse.
+ * domain is a descriptor with the domain's members and Description under its consumer's key, a value its module
+ * holds, as mintOf's is, its host type its base's under the key (core/brand.ts Marked): it makes no value, its
+ * consumer's mint does (mintOf), the database validates every write, and its column is its base's, read as the host
+ * type (core/decoder.ts hostColumn). A JavaScript caller can pass anything, a key that is no symbol, an empty name or
+ * an argument past the last included, which the admission cores refuse.
  */
 export const uuid: Field<Uuid, "uuid"> = uuidDescriptor
 
@@ -348,43 +342,35 @@ export const tsvector: <const C extends TextSearchConfiguration>(
 ) => SearchDocumentField<C> = storedSearchDescriptor
 
 /**
- * domain<typeof key>()(name, base, predicate?, { proves? }): PostgreSQL's DOMAIN, a type of its own over `base` under
+ * domain(key, name, base, predicate?, { proves? }): PostgreSQL's DOMAIN, a type of its own over `base` under
  * its consumer's key, a unique symbol the declaring module holds: its CHECK the predicate, its host type the base's
  * under the key (core/brand.ts Marked), whose values only mintOf(key) makes on the host and the database checks on
  * every write; `proves` declares the facts the predicate implies.
  */
-export const domain: DomainConstructor = <K extends symbol>(...first: ReadonlyArray<never>) => {
-	admitDomainCall(first)
-	return <
-		const Name extends string,
-		B extends FieldBase,
-		Pr extends PredicateLike = Predicate,
-		const Proved extends ReadonlyArray<keyof Facts> = readonly []
-	>(
-		name: Name,
-		base: B &
-			NoWriting &
-			NotInstantBase<B> &
-			UniqueKey<K> &
-			KeyApart<K, B> &
-			OneDomainName<NoInfer<Name>>,
-		predicate:
-			| ((
-					v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>
-			  ) => Pr & Parameterless<Pr>)
-			| undefined,
-		declared: { readonly proves: Proved } | undefined,
-		...extra: ReadonlyArray<never>
-	): Domain<Name, B, K, Proved> => {
-		const parts = callerDomainParts(name, base, [predicate, declared, ...extra])
-		const column: Column<Marked<Infer<B>, K>> = hostColumn(base.column)
-		const members =
-			parts.predicate === undefined
-				? { name, base, column }
-				: { name, base, predicate: parts.predicate, column }
-		return defineField({}, base.sql, parts.desc, members, parts.loc, parts.env)
-	}
-}
+export const domain: DomainConstructor = <
+	const K extends symbol,
+	const Name extends string,
+	B extends FieldBase,
+	Pr extends PredicateLike = Predicate,
+	const Proved extends ReadonlyArray<keyof Facts> = readonly []
+>(
+	key: K,
+	name: Name,
+	base: B &
+		NoWriting &
+		NotInstantBase<B> &
+		UniqueKey<NoInfer<K>> &
+		KeyApart<NoInfer<K>, B> &
+		OneDomainName<NoInfer<Name>>,
+	predicate:
+		| ((
+				v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>
+		  ) => Pr & Parameterless<Pr>)
+		| undefined,
+	declared: { readonly proves: Proved } | undefined,
+	...extra: ReadonlyArray<never>
+): Domain<Name, B, K, Proved> =>
+	domainField<Name, B, Marked<Infer<B>, K>>(key, name, base, [predicate, declared, ...extra])
 
 /**
  * mintOf(key): the mint of the host types under a key of its caller's module (core/brand.ts hostMintOf), the one

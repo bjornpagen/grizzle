@@ -83,10 +83,10 @@ const definitionsOf = (name: string) => {
 		["k"],
 		[{ k: "k0", f: "k1" }]
 	)
-	const Inner = domain<typeof innerKey>()("Inner", int8, (v) => Logic.ge(v, 0n))
-	const Outer = domain<typeof outerKey>()("Outer", Inner, (v) => Logic.le(v, 10n))
-	const Handle = domain<typeof handleKey>()("Handle", closedId(K), undefined)
-	const Patterned = domain<typeof patternedKey>()("Patterned", str.regex("^.*$", "su"), (v) =>
+	const Inner = domain(innerKey, "Inner", int8, (v) => Logic.ge(v, 0n))
+	const Outer = domain(outerKey, "Outer", Inner, (v) => Logic.le(v, 10n))
+	const Handle = domain(handleKey, "Handle", closedId(K), undefined)
+	const Patterned = domain(patternedKey, "Patterned", str.regex("^.*$", "su"), (v) =>
 		Xml.isPattern(v)
 	)
 	const T = relation.generated(

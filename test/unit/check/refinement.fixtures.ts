@@ -53,15 +53,15 @@ const Code = str.regex("^[A-Z]+$")
 const Prose = str.regex("^.*$", "su")
 
 const centsKey = Symbol("Cents")
-const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.ge(x, 0n))
+const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n))
 const toCents = mintOf(centsKey)
 
 const brandKey = Symbol("Brand")
-const Brand = domain<typeof brandKey>()("Brand", int8)
+const Brand = domain(brandKey, "Brand", int8)
 const toBrand = mintOf(brandKey)
 
 const handleKey = Symbol("Handle")
-const Handle = domain<typeof handleKey>()("Handle", Slug, (x) => Logic.le(Text.charLength(x), 20))
+const Handle = domain(handleKey, "Handle", Slug, (x) => Logic.le(Text.charLength(x), 20))
 const toHandle = mintOf(handleKey)
 
 const Tier = closed.ordered("Tier", ["Free", "Pro"])

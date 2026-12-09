@@ -24,11 +24,11 @@ import { attempt } from "#test/support/substrate.ts"
 
 const lowKey = Symbol("Low")
 /** A domain over int8 of the values at most 1, a sibling of natural: neither refines the other. */
-const Low = domain<typeof lowKey>()("Low", int8, (x) => Logic.le(x, 1n))
+const Low = domain(lowKey, "Low", int8, (x) => Logic.le(x, 1n))
 
 const unitKey = Symbol("Unit")
 /** A domain over natural of the values at most 1: a refinement of natural, and through it of int8. */
-const Unit = domain<typeof unitKey>()("Unit", natural, (x) => Logic.le(x, 1n))
+const Unit = domain(unitKey, "Unit", natural, (x) => Logic.le(x, 1n))
 
 /** The types the schema's fields are of, each of the base carrier int8: int8, natural, Low and Unit. */
 const types = ["Big", "Natural", "Low", "Unit"] as const

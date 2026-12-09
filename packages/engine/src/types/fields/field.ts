@@ -153,14 +153,14 @@ type BareUuid<F> = [F] extends [{ readonly sql: "uuid" }]
  */
 export type NamedIds<Fields> = {
 	readonly [K in keyof Fields]: BareUuid<Fields[K]> extends true
-		? Refusal<'say whose id this is: domain<typeof key>()("ClerkUserId", uuid)'>
+		? Refusal<'say whose id this is: domain(key, "ClerkUserId", uuid)'>
 		: unknown
 }
 
 /** The refusal of a column type that is a bare uuid (BareUuid), nothing for any other. */
 export type NamedId<F> =
 	BareUuid<F> extends true
-		? Refusal<'say whose id this is: domain<typeof key>()("ClerkUserId", uuid)'>
+		? Refusal<'say whose id this is: domain(key, "ClerkUserId", uuid)'>
 		: unknown
 
 /**

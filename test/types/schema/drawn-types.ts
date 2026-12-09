@@ -146,15 +146,15 @@ const orderedLines = (
  */
 const drawnTypesHeader = (): ReadonlyArray<string> => [
 	'export const smallKey = Symbol("Small")',
-	'export const Small = domain<typeof smallKey>()("Small", int2, (n) => Logic.ge(n, 0))',
+	'export const Small = domain(smallKey, "Small", int2, (n) => Logic.ge(n, 0))',
 	'export const wholeKey = Symbol("Whole")',
-	'export const Whole = domain<typeof wholeKey>()("Whole", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483647)]))',
+	'export const Whole = domain(wholeKey, "Whole", int4, (n) => Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483647)]))',
 	'export const bigKey = Symbol("Big")',
-	'export const Big = domain<typeof bigKey>()("Big", int8, (n) => Logic.ge(n, 0n))',
+	'export const Big = domain(bigKey, "Big", int8, (n) => Logic.ge(n, 0n))',
 	'export const exactKey = Symbol("Exact")',
-	'export const Exact = domain<typeof exactKey>()("Exact", numeric(9, 0), (n) => Logic.ge(n, 0n))',
+	'export const Exact = domain(exactKey, "Exact", numeric(9, 0), (n) => Logic.ge(n, 0n))',
 	'export const namedKey = Symbol("Named")',
-	'export const Named = domain<typeof namedKey>()("Named", str.regex("^[0-9]+$", "u"), (n) => Logic.ne(n, "0"))',
+	'export const Named = domain(namedKey, "Named", str.regex("^[0-9]+$", "u"), (n) => Logic.ne(n, "0"))',
 	""
 ]
 

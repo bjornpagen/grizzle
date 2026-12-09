@@ -93,11 +93,11 @@ export const caseText = (c: UnitCase): UnitFeature => {
 
 const otherIdKey = Symbol("OtherId")
 /** An id of another type than Id, by its own domain over the same base. */
-const OtherId = domain<typeof otherIdKey>()("OtherId", uuid)
+const OtherId = domain(otherIdKey, "OtherId", uuid)
 
 const testNumberKey = Symbol("TestNumber")
 /** A number kept in an int4, bounded below the int4 serial's greatest value, as a test's number is. */
-const TestNumber = domain<typeof testNumberKey>()("TestNumber", int4, (n) =>
+const TestNumber = domain(testNumberKey, "TestNumber", int4, (n) =>
 	Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483646)])
 )
 

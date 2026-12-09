@@ -104,12 +104,12 @@ const boxCases: ReadonlyArray<ExactCase> = [
 	},
 	{
 		what: "a domain over the exact integer",
-		statement: 'domain<typeof probeKey>()("Huge", exactInteger)',
+		statement: 'domain(probeKey, "Huge", exactInteger)',
 		verdict: { kind: "refusal", refusal: domainRefusal }
 	},
 	{
 		what: "a domain over the exact money",
-		statement: 'domain<typeof probeKey>()("Total", exactMoney)',
+		statement: 'domain(probeKey, "Total", exactMoney)',
 		verdict: { kind: "refusal", refusal: domainRefusal }
 	}
 ]

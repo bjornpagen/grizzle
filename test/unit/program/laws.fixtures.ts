@@ -446,15 +446,15 @@ const nonnegKey = Symbol("Nonneg")
 const posKey = Symbol("Pos")
 /** The domains of one definition, `>= 0` over a bigint: the counts and the range's endpoint. */
 const counts: Readonly<Record<Count, FieldBase>> = {
-	Pos: domain<typeof posKey>()("Pos", int8, (c) => Logic.ge(c, 0n)),
-	Nonneg: domain<typeof nonnegKey>()("Nonneg", int8, (c) => Logic.ge(c, 0n))
+	Pos: domain(posKey, "Pos", int8, (c) => Logic.ge(c, 0n)),
+	Nonneg: domain(nonnegKey, "Nonneg", int8, (c) => Logic.ge(c, 0n))
 }
 
 const minuteKey = Symbol("Minute")
-const Minute = domain<typeof minuteKey>()("Minute", int8, (m) => Logic.ge(m, 0n))
+const Minute = domain(minuteKey, "Minute", int8, (m) => Logic.ge(m, 0n))
 
 const brandKey = Symbol("Brand")
-const Brand = domain<typeof brandKey>()("Brand", int8)
+const Brand = domain(brandKey, "Brand", int8)
 
 /** The arms of every variant a table's field holds: a text of a pattern, or a count. */
 const Arm = closed.unordered("Arm", ["word", "count"])

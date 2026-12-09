@@ -64,10 +64,11 @@ import type { VectorField } from "#compiler/types/vector/vector.ts"
 /**
  * A nominal domain over a base descriptor, with an optional total predicate over one value, whose values its consumer
  * makes: its host type is the base's host type under the consumer's key K, `Marked<host type, K>` (core/brand.ts),
- * `domain<GradedKey>()("Graded", numeric(9, 4), (v) => Logic.between(v, 0n, 1n))` beside `const graded =
- * Symbol("Graded")` and `type GradedKey = typeof graded` in the module that grades. So a write of the domain takes
- * only a value the key's mint made (mintOf), a read delivers one, and the domain itself makes none. K is a unique
- * symbol (UniqueKey); a key of its own per domain keeps two domains over one base apart on the host.
+ * `domain(graded, "Graded", numeric(9, 4), (v) => Logic.between(v, 0n, 1n))` beside `const graded = Symbol("Graded")`
+ * in the module that grades. So a write of the domain takes only a value the key's mint made (mintOf), a read delivers
+ * one, and the domain itself makes none. The key is a value, as mintOf's is: a module that does not hold it declares
+ * no domain under it. K is a unique symbol (UniqueKey); a key of its own per domain keeps two domains over one base
+ * apart on the host.
  *
  * The predicate receives the base's scalar, of the base's domain and SQL type, whose language is the base's host type,
  * which the scalar catalogue's comparisons read. A domain is a value domain and lowers to a PostgreSQL domain, so its
@@ -76,14 +77,16 @@ import type { VectorField } from "#compiler/types/vector/vector.ts"
  *
  * After the predicate, `{ proves: ["nonzero"] }` declares the facts it proves, which the domain's type then states
  * of its values, so a divisor of the domain needs no guard; compilation proves each from the predicate, else refuses
- * the declaration: `domain<typeof divisorKey>()("Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`.
+ * the declaration: `domain(divisorKey, "Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`.
  */
-export type DomainConstructor = <K extends symbol>() => <
+export type DomainConstructor = <
+	const K extends symbol,
 	const Name extends string,
 	B extends FieldBase,
 	Pr extends PredicateLike = Predicate,
 	const Proved extends ReadonlyArray<keyof Facts> = readonly []
 >(
+	key: K,
 	name: Name,
 	base: B &
 		NoWriting &
@@ -92,8 +95,8 @@ export type DomainConstructor = <K extends symbol>() => <
 		NotDigest<B["sql"]> &
 		NotSearchDocument<B["sql"]> &
 		NotInstantBase<B> &
-		UniqueKey<K> &
-		KeyApart<K, B> &
+		UniqueKey<NoInfer<K>> &
+		KeyApart<NoInfer<K>, B> &
 		OneDomainName<NoInfer<Name>>,
 	predicate?: (
 		v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>

@@ -80,26 +80,60 @@ export type IdentityFeature =
 	| "no predicate built"
 
 /**
- * What domain()(name, base) admits from a JavaScript caller: no value at its first call, whose one argument is the
- * host's key, a type, then a declared name (core/identity.ts parseDeclaredName, the naming door's one rule), a
+ * A key as a JavaScript caller hands mintOf or a domain one: a symbol of its module's own, made of a name, a
+ * registered one, which Symbol.for gives any module by that name, or a wild value of any kind, a symbol among them.
+ */
+export type KeyCase =
+	| Readonly<{ kind: "own"; name: string }>
+	| Readonly<{ kind: "registered"; name: string }>
+	| Readonly<{ kind: "wild"; wild: Wild }>
+
+export type KeyFeature = "an own key" | "a registered key" | `a wild key ${WildKind}`
+
+/** A key's name: a few letters. */
+const keyName = matching(regex("^[A-Za-z]{1,8}$"))
+
+/** A key of each kind: a module's own, a registered one, and a wild value of any kind. */
+const ownKey: Gen<KeyCase> = (s) => ({ kind: "own", name: s.draw(keyName) })
+const registeredKey: Gen<KeyCase> = (s) => ({ kind: "registered", name: s.draw(keyName) })
+const wildKey: Gen<KeyCase> = (s) => ({ kind: "wild", wild: s.draw(wild(WILD_KINDS)) })
+
+/** Keys of every kind: a module's own, a registered one, and a wild value of each kind. */
+export const keySpace: Gen<KeyCase> = weighted<KeyCase>([
+	[2, ownKey],
+	[1, registeredKey],
+	[2, wildKey]
+])
+
+/** A domain's key: its module's own most often, so its name and base decide, else a registered or a wild one. */
+const admissionKey: Gen<KeyCase> = weighted<KeyCase>([
+	[6, ownKey],
+	[1, registeredKey],
+	[1, wildKey]
+])
+
+/**
+ * What domain(key, name, base) admits from a JavaScript caller: a key of its module's own, a symbol no registry holds
+ * (core/brand.ts admitHostKey), a declared name (core/identity.ts parseDeclaredName, the naming door's one rule), a
  * descriptor a builder made, and no argument past the predicate. A live name is drawn near
  * the rule's edges, a name of the rule's characters led by any of them or a printable ASCII string, and a name the wild
  * arm draws is judged by what it is ("anything" may draw a declared name); a wild base is never a descriptor.
- * Everything else is MalformedDescription.
+ * A registered key is refused by the rule the types name; everything else is MalformedDescription.
  */
 export type AdmissionFeature =
 	| "live"
 	| "a string name the declared-name rule refuses"
 	| `wild ${"name" | "base"} ${WildKind}`
 	| "extra argument"
-	| "a value at the first call"
+	| "a registered key"
+	| "a key that is no symbol"
 
 export const isDeclaredName = (name: unknown): name is string =>
 	typeof name === "string" && parseDeclaredName(name).ok
 
-/** A call of domain()(name, base): its first call's arguments, its name, its base, and the arguments past the predicate. */
+/** A call of domain(key, name, base): its key, its name, its base, and the arguments past the predicate. */
 type AdmissionCase = Readonly<{
-	first: ReadonlyArray<Json>
+	key: KeyCase
 	name: Drawn<string, never>
 	base: Drawn<unknown, never>
 	extra: ReadonlyArray<Json>
@@ -132,20 +166,20 @@ const wildOnly = <T>(kind: WildKind): Gen<Drawn<T, never>> =>
 	map(wild([kind]), (drawn): Drawn<T, never> => ({ kind: "wild", wild: drawn }))
 
 /**
- * A call of domain()(name, base) whose name and base `name` and `base` draw, up to one value at its first call, and up
- * to one argument past the predicate.
+ * A call of domain(key, name, base) whose name and base `name` and `base` draw, its key a module's own most often, so
+ * the name and the base decide, and up to one argument past the predicate.
  */
 const admissionCaseOf =
 	(name: Gen<Drawn<string, never>>, base: Gen<Drawn<unknown, never>>): Gen<AdmissionCase> =>
 	(source) => ({
-		first: source.draw(array(json(2), { min: 0, max: 1 })),
+		key: source.draw(admissionKey),
 		name: source.draw(name),
 		base: source.draw(base),
 		extra: source.draw(array(json(2), { min: 0, max: 1 }))
 	})
 
 /**
- * Calls of domain()(name, base) over live names near the rule's edges, live descriptors, and every wild kind as name and
+ * Calls of domain(key, name, base) over live names near the rule's edges, live descriptors, and every wild kind as name and
  * as base, aimed at each wild kind still pending: a name or a base of that kind alone.
  */
 export const admissionSpace = steeredAtList<AdmissionCase, AdmissionFeature>(
@@ -158,27 +192,6 @@ export const admissionSpace = steeredAtList<AdmissionCase, AdmissionFeature>(
 		]
 	)
 )
-
-/**
- * A key as a JavaScript caller hands mintOf one: a symbol of its module's own, made of a name, a registered one, which
- * Symbol.for gives any module by that name, or a wild value of any kind, a symbol among them.
- */
-export type KeyCase =
-	| Readonly<{ kind: "own"; name: string }>
-	| Readonly<{ kind: "registered"; name: string }>
-	| Readonly<{ kind: "wild"; wild: Wild }>
-
-export type KeyFeature = "an own key" | "a registered key" | `a wild key ${WildKind}`
-
-/** A key's name: a few letters. */
-const keyName = matching(regex("^[A-Za-z]{1,8}$"))
-
-/** Keys of every kind: a module's own, a registered one, and a wild value of each kind. */
-export const keySpace: Gen<KeyCase> = weighted<KeyCase>([
-	[2, (s) => ({ kind: "own", name: s.draw(keyName) })],
-	[1, (s) => ({ kind: "registered", name: s.draw(keyName) })],
-	[2, (s) => ({ kind: "wild", wild: s.draw(wild(WILD_KINDS)) })]
-])
 
 /** Where the database makes a value from values of other types (scalar/domain.ts admitMintKey). */
 export type MintPosition = "a cast" | "a drawn field" | "an accumulated field"
@@ -216,7 +229,7 @@ export const mintSpace: Gen<MintCase> = (source) => {
 
 const amountKey = Symbol("Amount")
 /** A consumer's domain over bigint, the one a mint into a consumer's domain makes. */
-const Amount = domain<typeof amountKey>()("Amount", int8)
+const Amount = domain(amountKey, "Amount", int8)
 
 /** Each target's descriptor. */
 const mintTargets: { readonly [T in MintTarget]: unknown } = {
@@ -373,7 +386,7 @@ export const heldSpace = steeredAtList<HeldCase, HeldFeature>(heldDrawn, [
 
 const outerKey = Symbol("Outer")
 /** A consumer's domain over a consumer's domain, Amount, under a key of its own. */
-const Outer = domain<typeof outerKey>()("Outer", Amount)
+const Outer = domain(outerKey, "Outer", Amount)
 
 /** Each held target's descriptor. */
 const heldDescriptors: { readonly [T in HeldTarget]: unknown } = {

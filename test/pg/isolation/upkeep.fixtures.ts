@@ -44,7 +44,7 @@ import { upTo } from "#test/support/up-to.ts"
 
 const learnerIdKey = Symbol("LearnerId")
 /** A learner's number, the key of the learner's unit. */
-const LearnerId = domain<typeof learnerIdKey>()("LearnerId", int4)
+const LearnerId = domain(learnerIdKey, "LearnerId", int4)
 
 /** A learner's answer to item n of sitting s, in the learner's unit. */
 const Answer = relation("Answer", { child: LearnerId, s: natural, n: natural }, ["child", "s", "n"])

@@ -171,13 +171,13 @@ export default g.defineConfig({
   the statements: `unit("Sitting", { number: AssignmentNo })`. Every stored relation whose primary key leads with the
   heading's fields, by name and type, in any order, sits under it, at its level or any above, which states nothing
   more; so lead each member's key with the unit's fields, and give the key a domain of its own,
-  `domain<typeof assignmentNoKey>()("AssignmentNo", int8, …)`, since a field of the same name and type that means something else joins the
+  `domain(assignmentNoKey, "AssignmentNo", int8, …)`, since a field of the same name and type that means something else joins the
   unit too, a coarser lock. A write of a unit's rows holds its key exclusively and a read of a unit it does not write
   holds it shared, as generate derives from the ChangeSet: no borrow is written. Refused (`MalformedDescription`): a unit
   whose heading holds another's or that another's holds (no unit nests: each relation sits under one at
   most), one name over two headings, a unit no relation sits under, and a unit stated above a level whose relation leads with its heading (state it at
   that level). A gapless number, one past the greatest, is `series(R)` over a relation keyed by one field of a type
-  grizzle draws, `natural` or a domain over an integer type (an int4 number keeps its `domain<typeof key>()(…, int4, …)`, whose
+  grizzle draws, `natural` or a domain over an integer type (an int4 number keeps its `domain(key, …, int4, …)`, whose
   CHECK refuses one past its bound): it states the predecessor law itself and every write of R holds its one lock, the
   only lock no key splits (docs/schema.md "Units").
 - A relation is closed or open. Closed, the default: its facts are inserted, never changed or deleted; a role that
@@ -640,7 +640,7 @@ schema or workload that does not compile) are `check`'s alone.
 | the schema or a login's workload does not compile | fix the schema or workload it names, then run grizzle generate |
 | grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own (docs/schema.md "Identity: natural keys") |
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
-| say whose id this is (a bare `uuid` column) | `domain<typeof clerkUserKey>()("ClerkUserId", uuid)`: name the system the id is of, so two systems' ids are two types; its values are the key's mint's, `mintOf(clerkUserKey)` |
+| say whose id this is (a bare `uuid` column) | `domain(clerkUserKey, "ClerkUserId", uuid)`: name the system the id is of, so two systems' ids are two types; its values are the key's mint's, `mintOf(clerkUserKey)` |
 | a plain value, or another domain's, where a domain's value is written (a fact, a parameter, a closed row, `Type.literal`, a conditional's arm; a type error) | make it with the domain's key's mint, `mintOf(key)`, in the module that holds the key; a value compared with a domain's term is its base's |
 | a cast, a drawn or accumulated field, a clock binding or a declared function's result makes a domain's values without its key (a type error; `MalformedDescription` from JavaScript) | pass the key where the module that holds it declares the position: `Type.cast(x, C, key)`, `drawn(C, key)`, `accumulated(C, toC(0n), key)`, `clocked(program, { now: "millis" }, { now: key })`, `fn(name, definition, { C: key })`; a domain over another takes every key of its chain, its own first |
 | the schema no longer holds a name snapshot.json holds, and no --drop or --rename declares what became of it | run grizzle generate <config> --drop <name>, or --rename <old>=<new> where it was renamed |
@@ -856,7 +856,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   22012 or 2201F, around a query. Integer arithmetic is
   exact and delivers `bigint`, money arithmetic exact `Money`, and floats are IEEE 754 (`x / 0.0` is ±Infinity). A
   partial operation needs its precondition proved, by a literal's type (`Num.div(x, 7n)`), by a domain that
-  declares it (`domain<typeof divisorKey>()("Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`) or by a guard:
+  declares it (`domain(divisorKey, "Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`) or by a guard:
   `Logic.when(Num.nonzero(b), (b) => Num.div(a, b), 0n)`, the guards `Num.nonzero`,
   `Num.nonnegative`, `Num.positive`, `Num.isFinite` and `Num.within(x, low, high)`. A guard's subject
   may be a parameter (`Logic.when(Num.nonzero(d), (d) => Num.div(x, d), 0n)` over `r.param("d",

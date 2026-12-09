@@ -106,7 +106,7 @@ const header: ReadonlyArray<string> = [
 	'export const Ordered = closed.ordered("Ordered", ["low", "high"])',
 	'export const Unordered = closed.unordered("Unordered", ["a", "b"])',
 	'export const centsKey = Symbol("Cents")',
-	'export const Cents = domain<typeof centsKey>()("Cents", int8)',
+	'export const Cents = domain(centsKey, "Cents", int8)',
 	""
 ]
 
@@ -126,8 +126,8 @@ const hostLines = (base: Base, at: number): ReadonlyArray<string> => {
 		`export const base${at} = ${field}`,
 		`export const key${at} = Symbol("C${at}")`,
 		`export const otherKey${at} = Symbol("O${at}")`,
-		`export const C${at} = domain<typeof key${at}>()("C${at}", base${at}${rest})`,
-		`export const O${at} = domain<typeof otherKey${at}>()("O${at}", base${at})`,
+		`export const C${at} = domain(key${at}, "C${at}", base${at}${rest})`,
+		`export const O${at} = domain(otherKey${at}, "O${at}", base${at})`,
 		`export const to${at} = mintOf(key${at})`,
 		`export type host${at} = Expect<Equals<Infer<typeof C${at}>, Marked<Infer<typeof base${at}>, typeof key${at}>>>`,
 		`export declare const held${at}: Infer<typeof C${at}>`,
@@ -213,8 +213,8 @@ export const domainValueBoxItems: Arr.NonEmptyReadonlyArray<ValueCell> = Arr.fla
 const valueHeader: ReadonlyArray<string> = [
 	'export const amountKey = Symbol("Amount")',
 	'export const otherKey = Symbol("Other")',
-	'export const Amount = domain<typeof amountKey>()("Amount", int8)',
-	'export const Other = domain<typeof otherKey>()("Other", int8)',
+	'export const Amount = domain(amountKey, "Amount", int8)',
+	'export const Other = domain(otherKey, "Other", int8)',
 	"export const toAmount = mintOf(amountKey)",
 	"export const toOther = mintOf(otherKey)",
 	'export const Ledger = relation("Ledger", { id: int4, amount: Amount }, ["id"])',
@@ -279,8 +279,8 @@ export const domainValueProgram = (
 /**
  * The keys a domain and a mint are over: a unique symbol, its module's own, and a value of type `symbol`, which any
  * symbol is, a registered one passed through a binding of its type among them. A registered symbol held by a const is
- * a unique symbol to TypeScript, which tells no registry apart; mintOf refuses it when it runs (core/brand.ts
- * admitHostKey).
+ * a unique symbol to TypeScript, which tells no registry apart; a domain and mintOf refuse it when they run
+ * (core/brand.ts admitHostKey).
  */
 const keys = {
 	"a unique symbol": ' = Symbol("K")',
@@ -289,8 +289,11 @@ const keys = {
 
 type KeyKind = keyof typeof keys
 
-/** Where a key stands: a domain's first call's type argument, and mintOf's argument. */
-type KeyPosition = "a domain" | "mintOf"
+/**
+ * Where a key stands: a domain's first argument, and mintOf's; and its type alone at a domain, as a module that holds
+ * no key, only a domain under it, names it (types/fields OwnKeyOf), which no domain takes.
+ */
+type KeyPosition = "a domain" | "its type alone at a domain" | "mintOf"
 
 /** A cell of the key box: a key's kind at a position. */
 export interface KeyCell {
@@ -300,7 +303,7 @@ export interface KeyCell {
 
 /** The cells of domainKeyBox, every kind of key at every position, minted as a dictionary in its door. */
 export const domainKeyBoxItems: Arr.NonEmptyReadonlyArray<KeyCell> = Arr.flatMap(
-	["a domain", "mintOf"] as const,
+	["a domain", "its type alone at a domain", "mintOf"] as const,
 	(position) =>
 		Arr.map(["a unique symbol", "a value of type symbol"] as const, (key) => ({ key, position }))
 )
@@ -309,16 +312,35 @@ export const domainKeyBoxItems: Arr.NonEmptyReadonlyArray<KeyCell> = Arr.flatMap
 const keyRefusal =
 	"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
 
-/** A key cell's lines: its key, then its domain or its mint over it, refused where the key is no unique symbol. */
-const keyLines = (cell: KeyCell, at: number): ReadonlyArray<string> => [
-	`// ${cell.key} at ${cell.position}`,
-	`export const k${at}${keys[cell.key]}`,
-	...(cell.key === "a unique symbol" ? [] : [`// @ts-expect-error -- refusal: ${keyRefusal}`]),
-	cell.position === "a domain"
-		? `export const C${at} = domain<typeof k${at}>()("C${at}", int8)`
-		: `export const to${at} = mintOf(k${at})`,
-	""
-]
+/**
+ * A key cell's lines: its key, then its domain or its mint over it, refused where the key is no unique symbol, and a
+ * domain over its type alone refused whatever the key: a domain takes its key's value, as mintOf does.
+ */
+const keyLines = (cell: KeyCell, at: number): ReadonlyArray<string> => {
+	switch (cell.position) {
+		case "a domain":
+		case "mintOf":
+			return [
+				`// ${cell.key} at ${cell.position}`,
+				`export const k${at}${keys[cell.key]}`,
+				...(cell.key === "a unique symbol"
+					? []
+					: [`// @ts-expect-error -- refusal: ${keyRefusal}`]),
+				cell.position === "a domain"
+					? `export const C${at} = domain(k${at}, "C${at}", int8)`
+					: `export const to${at} = mintOf(k${at})`,
+				""
+			]
+		case "its type alone at a domain":
+			return [
+				`// ${cell.key} at ${cell.position}`,
+				`export const k${at}${keys[cell.key]}`,
+				"// @ts-expect-error -- refused: a domain takes its key's value, never its type alone, which a module holding no key names",
+				`export const C${at} = domain<typeof k${at}>()("C${at}", int8)`,
+				""
+			]
+	}
+}
 
 /** The program over a batch of the key box's cells, its imports read through its prelude as `entry` reaches it. */
 export const domainKeyProgram = (
@@ -441,10 +463,10 @@ export const domainMintBoxItems: Arr.NonEmptyReadonlyArray<MintCell> = [
 /** The mint box's declarations: two domains, one over the other, each with its key and mint, a roster, and T. */
 const mintHeader: ReadonlyArray<string> = [
 	'export const centsKey = Symbol("Cents")',
-	'export const Cents = domain<typeof centsKey>()("Cents", int8, (x) => Logic.ge(x, 0n))',
+	'export const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n))',
 	"export const toCents = mintOf(centsKey)",
 	'export const outerKey = Symbol("Outer")',
-	'export const Outer = domain<typeof outerKey>()("Outer", Cents)',
+	'export const Outer = domain(outerKey, "Outer", Cents)',
 	"export const toOuter = mintOf(outerKey)",
 	'export const Arm = closed.unordered("Arm", ["a", "b"])',
 	'export const T = relation("T", { id: int4, n: int8 }, ["id"])',
@@ -613,7 +635,7 @@ const mintLines = (cell: MintCell, at: number): ReadonlyArray<string> => {
 				...(cell.key === "its base's key"
 					? [`// @ts-expect-error -- refusal: ${apartRefusal}`]
 					: []),
-				`export const C${at} = domain<typeof ${cell.key === "a key of its own" ? `k${at}` : "centsKey"}>()("C${at}", Cents)`,
+				`export const C${at} = domain(${cell.key === "a key of its own" ? `k${at}` : "centsKey"}, "C${at}", Cents)`,
 				""
 			]
 	}

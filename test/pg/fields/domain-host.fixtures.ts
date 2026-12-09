@@ -39,11 +39,11 @@ const accountKey = Symbol("Account")
  * converted by its carrier, a pattern's text, read as its cell, a closed id, read by its roster's names, and a uuid.
  * The amount is never negative, which the database checks of every write.
  */
-const Amount = domain<typeof amountKey>()("Amount", int8, (a) => Logic.ge(a, 0n))
-const Code = domain<typeof codeKey>()("Code", codeBase)
-const Price = domain<typeof priceKey>()("Price", numeric(9, 2))
-const Tone = domain<typeof toneKey>()("Tone", closedId(Tones))
-const Account = domain<typeof accountKey>()("Account", uuid)
+const Amount = domain(amountKey, "Amount", int8, (a) => Logic.ge(a, 0n))
+const Code = domain(codeKey, "Code", codeBase)
+const Price = domain(priceKey, "Price", numeric(9, 2))
+const Tone = domain(toneKey, "Tone", closedId(Tones))
+const Account = domain(accountKey, "Account", uuid)
 
 /** The mints of the domains' values, each from a value of its base. */
 const toAmount: (amount: bigint) => Infer<typeof Amount> = mintOf(amountKey)

@@ -22,7 +22,7 @@ export type IdValue = Marked<Uuid, IdKey>
  * A test's entity id: no column is a bare uuid (docs/schema.md "Identity: natural keys"), so a test relation keyed by a uuid
  * names it by this domain, one type every such test relation shares, its values `toId(uuid)`.
  */
-export const Id = domain<typeof idKey>()(idName, uuid)
+export const Id = domain(idKey, idName, uuid)
 
 /** The mint of an Id's value from its uuid. */
 export const toId: (uuid: Uuid) => IdValue = mintOf(idKey)

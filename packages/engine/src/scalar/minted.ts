@@ -10,8 +10,7 @@ export const mintedRefusal =
  * never written where a Stripe customer's belongs. The relation builders refuse a bare uuid field by this message, and
  * the types where it is written (types/fields/field.ts NamedIds).
  */
-export const unnamedIdRefusal =
-	'say whose id this is: domain<typeof key>()("ClerkUserId", uuid)' as const
+export const unnamedIdRefusal = 'say whose id this is: domain(key, "ClerkUserId", uuid)' as const
 
 /**
  * What smallserial, serial, bigserial and uuidv7 are: no field descriptor but the refusal of one, a value

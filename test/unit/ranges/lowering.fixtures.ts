@@ -22,7 +22,7 @@ import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 
 const instantKey = Symbol("Instant")
-const Instant = domain<typeof instantKey>()("Instant", int8)
+const Instant = domain(instantKey, "Instant", int8)
 
 export const Slot = relation("Slot", { id: int4, room: Id, during: range(int4), at: int4 }, ["id"])
 

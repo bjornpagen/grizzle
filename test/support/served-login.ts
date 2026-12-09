@@ -147,7 +147,7 @@ const instantKey = Symbol("Instant")
  * The type of a clocked read's `now` (see the header): a checked domain over bigint, an instant in milliseconds, never
  * negative, whose domain's CHECK a reading cast to it meets.
  */
-const Instant = domain<typeof instantKey>()("Instant", int8, (m) => Logic.ge(m, 0n))
+const Instant = domain(instantKey, "Instant", int8, (m) => Logic.ge(m, 0n))
 const toInstant = mintOf(instantKey)
 
 /** The name of a role's clocked read, by the role's place. */

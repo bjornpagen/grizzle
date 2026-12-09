@@ -15,17 +15,17 @@ const gradeRankKey = Symbol("GradeRank")
 const handleKey = Symbol("Handle")
 
 /** qti-pie's SittingKey: any nonnegative int8. */
-const SittingKey = domain<typeof sittingKeyKey>()("SittingKey", int8, (k) =>
+const SittingKey = domain(sittingKeyKey, "SittingKey", int8, (k) =>
 	Num.within(k, 0n, 2n ** 63n - 1n)
 )
 
 /** metis's GradeRank: pre-kindergarten -1, kindergarten 0, then 1 to 12, an int4. */
-const GradeRank = domain<typeof gradeRankKey>()("GradeRank", int4, (g) =>
+const GradeRank = domain(gradeRankKey, "GradeRank", int4, (g) =>
 	Logic.and([Logic.ge(g, -1), Logic.le(g, 12)])
 )
 
 /** A handle: one to eight lowercase letters, its base's pattern, and at most four characters, its own predicate. */
-const Handle = domain<typeof handleKey>()("Handle", str.regex("^[a-z]{1,8}$"), (v) =>
+const Handle = domain(handleKey, "Handle", str.regex("^[a-z]{1,8}$"), (v) =>
 	Logic.le(Text.charLength(v), 4)
 )
 

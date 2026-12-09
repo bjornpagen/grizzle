@@ -5,16 +5,17 @@
  * declaration and distinct by name, its type compatible across a predicate change; a base of the serial family is
  * refused before the predicate runs, as grizzle mints no ids, and a callback that builds no predicate is malformed.
  *
- * Admission: domain()(name, base) builds exactly from no value at its first call, a declared name, a descriptor and no
- * argument past the predicate,
- * over Live names near the rule's edges and Wild names and bases of every kind (@bjornpagen/testing/lsw); everything else
- * is MalformedDescription.
+ * Admission: domain(key, name, base) builds exactly from a key of its module's own, a declared name, a descriptor and
+ * no argument past the predicate,
+ * over Live names near the rule's edges and Wild keys, names and bases of every kind (@bjornpagen/testing/lsw); a
+ * registered key is Refused, everything else MalformedDescription.
  *
  * Oracles: the base's own description, for what a domain keeps of it; the field identity text, for one identity per
  * declaration; the declared-name rule (parseDeclaredName), for admission.
  *
  * Features: each base with and without a predicate, a minted base refused, no predicate built; a live domain, a string
- * name the rule refuses, every wild kind as name and as base, an extra argument.
+ * name the rule refuses, every wild kind as name and as base, an extra argument, a registered key and a key that is no
+ * symbol.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -31,8 +32,10 @@ import { columnForm } from "#compiler/core/decoder.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import { instantName } from "#compiler/ir/instant.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
-import { capsOf, numericTypmodOf, sameScalarType } from "#compiler/ir/scalar.ts"
+import { capsOf, naturalName, numericTypmodOf, sameScalarType } from "#compiler/ir/scalar.ts"
+import { domain } from "#compiler/public/fields.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { mintedRefusal } from "#compiler/scalar/minted.ts"
@@ -40,12 +43,7 @@ import { minted } from "#compiler/scalar/minted.ts"
 import { int8 } from "#compiler/scalar/pg.ts"
 import { describeField } from "#compiler/scalar/registry.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
-import {
-	admitDomain,
-	domainCall,
-	domainDescriptor,
-	fieldIdentity
-} from "#test/support/fixtures/descriptors.ts"
+import { admitDomain, domainDescriptor, fieldIdentity } from "#test/support/fixtures/descriptors.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import {
 	type AdmissionFeature,
@@ -243,83 +241,9 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 		}
 	)
 
-/**
- * Domain admission builds exactly from a declared name, a descriptor and no extra argument, and refuses the rest as
- * malformed.
- *
- * Budget: its suite's count before the conversion (unit/scalar/domain-admission: 1000 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a).
- */
-export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraArgumentAndRefusesTheRestAsMalformed =
-	property.explore(admissionSpace, {
-		needs: {},
-		situations: [
-			"live",
-			"a string name the declared-name rule refuses",
-			...Arr.flatMap(WILD_KINDS, (kind): ReadonlyArray<AdmissionFeature> => [
-				`wild name ${kind}`,
-				`wild base ${kind}`
-			]),
-			"extra argument",
-			"a value at the first call"
-		] satisfies ReadonlyArray<Reached<AdmissionFeature>>,
-		check:
-			(_, c: Case<AdmissionFeature>) =>
-			({ first, name, base, extra }) =>
-				Effect.sync(() => {
-					if (first.length > 0) {
-						c.note("a value at the first call")
-						throwsRefused(() => domainCall(...argumentsOf(first)), "MalformedDescription")
-					}
-					/** The second call, past a first call that takes no value, judged whatever the first was given. */
-					const second = domainCall()
-					if (name.kind === "wild") {
-						c.note(`wild name ${name.wild.kind}`)
-					}
-					if (base.kind === "wild") {
-						c.note(`wild base ${base.wild.kind}`)
-					}
-					if (extra.length > 0) {
-						c.note("extra argument")
-					}
-					const n = passed(name)
-					const b = passed(base)
-					if (isDeclaredName(n) && base.kind === "live" && extra.length === 0) {
-						c.note("live")
-						const built = second(n, b, undefined)
-						assert.equal(built.name, n)
-						assert.equal(b, built.base)
-					} else {
-						if (name.kind === "live" && base.kind === "live" && extra.length === 0) {
-							c.note("a string name the declared-name rule refuses")
-						}
-						throwsRefused(
-							() => second(n, b, undefined, ...argumentsOf(extra)),
-							"MalformedDescription"
-						)
-					}
-				}),
-		oracle: {
-			kind: "specification",
-			name: "the declared-name rule, and a descriptor a builder made"
-		},
-		budget: { floor: 250, steered: 0 },
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/scalar/domain.ts",
-				original: "\tif (first.length > 0) {",
-				replacement: "\tif (first.length > 1) {",
-				why: "A value at the first call, the spelling domain(name, base) of a domain that made its own values, is taken for no value, so the first call admits it and hands back the second; the admission property fails."
-			},
-			{
-				file: "packages/engine/src/scalar/domain.ts",
-				original: "\tif (declared === undefined) {",
-				replacement: "\tif (!hasProperties(declared)) {",
-				why: "An argument past the predicate that is no object is taken for no declaration, so a domain given one is admitted; the admission property fails."
-			}
-		]
-	})
+/** The public domain as a JavaScript caller calls it: each argument as passed, of whatever type. */
+const domainAsCalled = (...args: ReadonlyArray<unknown>): unknown =>
+	Reflect.apply(domain, undefined, args)
 
 /** What a key case reaches: its kind, a wild one's by the kind of value. */
 const keyFeatureOf = (k: KeyCase): KeyFeature => {
@@ -344,6 +268,99 @@ const keyOf = (k: KeyCase): unknown => {
 			return passed({ kind: "wild", wild: k.wild })
 	}
 }
+
+/**
+ * Domain admission builds exactly from a key of its module's own, a declared name, a descriptor and no extra argument,
+ * as the public domain takes them from a JavaScript caller, and refuses the rest: a registered key by the rule the types
+ * name, and anything else as malformed.
+ *
+ * Budget: its suite's count before the conversion (unit/scalar/domain-admission: 1000 independent cases and 0
+ * steered, Vitest at grizzle 4ca3036a).
+ */
+export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraArgumentAndRefusesTheRestAsMalformed =
+	property.explore(admissionSpace, {
+		needs: {},
+		situations: [
+			"live",
+			"a string name the declared-name rule refuses",
+			...Arr.flatMap(WILD_KINDS, (kind): ReadonlyArray<AdmissionFeature> => [
+				`wild name ${kind}`,
+				`wild base ${kind}`
+			]),
+			"extra argument",
+			"a registered key",
+			"a key that is no symbol"
+		] satisfies ReadonlyArray<Reached<AdmissionFeature>>,
+		check:
+			(_, c: Case<AdmissionFeature>) =>
+			({ key, name, base, extra }) =>
+				Effect.sync(() => {
+					const k = keyOf(key)
+					const n = passed(name)
+					const b = passed(base)
+					/** The public domain as a JavaScript caller calls it, every argument as drawn. */
+					const made = (): unknown => domainAsCalled(k, n, b, undefined, ...argumentsOf(extra))
+					if (typeof k !== "symbol") {
+						c.note("a key that is no symbol")
+						throwsRefused(made, "MalformedDescription")
+						return
+					}
+					if (Symbol.keyFor(k) !== undefined) {
+						c.note("a registered key")
+						throwsRefused(made, "Refused")
+						return
+					}
+					if (name.kind === "wild") {
+						c.note(`wild name ${name.wild.kind}`)
+					}
+					if (base.kind === "wild") {
+						c.note(`wild base ${base.wild.kind}`)
+					}
+					if (extra.length > 0) {
+						c.note("extra argument")
+					}
+					if (n === naturalName || n === instantName) {
+						throwsRefused(made, "Refused")
+						return
+					}
+					if (isDeclaredName(n) && base.kind === "live" && extra.length === 0) {
+						c.note("live")
+						const built = made()
+						assert.ok(typeof built === "object" && built !== null, "a domain is an object")
+						assert.equal(Reflect.get(built, "name"), n)
+						assert.equal(Reflect.get(built, "base"), b)
+						assert.ok(
+							Arr.every(Reflect.ownKeys(built), (p) => Reflect.get(built, p) !== k),
+							"a domain never holds its key"
+						)
+					} else {
+						if (name.kind === "live" && base.kind === "live" && extra.length === 0) {
+							c.note("a string name the declared-name rule refuses")
+						}
+						throwsRefused(made, "MalformedDescription")
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a key is a symbol of its module's own, which no registry holds; the declared-name rule; and a descriptor a builder made"
+		},
+		budget: { floor: 250, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/domain.ts",
+				original: '\tadmitHostKey(key, "domain key")\n',
+				replacement: "\tvoid key\n",
+				why: "A domain takes any value for its key, so a JavaScript caller's domain under a value that is no symbol, or under a registered symbol any module reads by its name, is made; the admission property fails at such a key."
+			},
+			{
+				file: "packages/engine/src/scalar/domain.ts",
+				original: "\tif (declared === undefined) {",
+				replacement: "\tif (!hasProperties(declared)) {",
+				why: "An argument past the predicate that is no object is taken for no declaration, so a domain given one is admitted; the admission property fails."
+			}
+		]
+	})
 
 /**
  * A mint takes only its module's own key: a symbol no registry holds is admitted and its mint returns every value as it

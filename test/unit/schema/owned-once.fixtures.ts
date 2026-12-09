@@ -59,7 +59,7 @@ const scoreKey = Symbol("Score")
  * first, and the role over the top one, if any.
  */
 const builtOf = (shape: Shape) => {
-	const Score = domain<typeof scoreKey>()("Score", int4)
+	const Score = domain(scoreKey, "Score", int4)
 	const Unit = relation("Unit", { id: int4, score: Score }, ["id"])
 	const Base = schema("OwnedBase", [Unit], [])
 	const Extra = relation("Extra", { id: int4, score: Score }, ["id"])

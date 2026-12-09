@@ -58,7 +58,7 @@ const schemaModule = "schema.ts"
 const schemaText = (version: 1 | 2): string => `import * as g from "@bjornpagen/grizzle"
 
 const idKey = Symbol("Id")
-const Id = g.domain<typeof idKey>()("Id", g.uuid)
+const Id = g.domain(idKey, "Id", g.uuid)
 const Customer = g.relation(
 	"Customer",
 	{ id: Id, name: g.str.regex("^[a-z]{1,40}$")${version === 2 ? ", tier: g.int4" : ""} },

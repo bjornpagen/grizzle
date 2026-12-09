@@ -90,7 +90,7 @@ const slugBase: RefinedName = "lowerPlus"
 
 const slugKey = Symbol("Slug")
 /** Slug: a declared domain over lowercase letters, of no predicate of its own. */
-const Slug = domain<typeof slugKey>()("Slug", fields[slugBase])
+const Slug = domain(slugKey, "Slug", fields[slugBase])
 
 /** Whether a text of `a` bytes at most is one of `b` at most: none is no bound. */
 const within = (a: number | undefined, b: number | undefined): boolean =>

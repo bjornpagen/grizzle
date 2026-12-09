@@ -275,7 +275,7 @@ export const aDomainsPredicateReadsAStoredValueBareAtItsBaseAndALiteralOppositeI
 			situations: [],
 			check: () => (bounds) =>
 				Effect.sync(() => {
-					const Minutes = domain<typeof minutesKey>()("Minutes", int4, (n) =>
+					const Minutes = domain(minutesKey, "Minutes", int4, (n) =>
 						bounds === "lower"
 							? Logic.gt(n, 0)
 							: bounds === "upper"

@@ -29,9 +29,9 @@ export const cellFields = {
 	d: date,
 	n: numeric(5, 2),
 	b: bytea,
-	ci4: domain<typeof slotKey>()("Slot", int4, (v) => Logic.ge(v, 0)),
-	ci8: domain<typeof tallyKey>()("Tally", int8, (v) => Logic.ge(v, 0n)),
-	ct: domain<typeof shortKey>()("Short", anyText, (v) => Logic.le(Text.charLength(v), 8))
+	ci4: domain(slotKey, "Slot", int4, (v) => Logic.ge(v, 0)),
+	ci8: domain(tallyKey, "Tally", int8, (v) => Logic.ge(v, 0n)),
+	ct: domain(shortKey, "Short", anyText, (v) => Logic.le(Text.charLength(v), 8))
 } as const
 
 /**

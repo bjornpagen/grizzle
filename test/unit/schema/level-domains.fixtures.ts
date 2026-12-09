@@ -42,9 +42,9 @@ const scoreKey = Symbol("Score")
 const tickKey = Symbol("Tick")
 /** A program of the place, built fresh: its schema values, root first. */
 const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => {
-	const Score = domain<typeof scoreKey>()("Score", int4, undefined, undefined)
-	const Tick = domain<typeof tickKey>()("Tick", int8, undefined, undefined)
-	const Outer = domain<typeof outerKey>()("Outer", Score, undefined, undefined)
+	const Score = domain(scoreKey, "Score", int4, undefined, undefined)
+	const Tick = domain(tickKey, "Tick", int8, undefined, undefined)
+	const Outer = domain(outerKey, "Outer", Score, undefined, undefined)
 	const Side = closed.unordered("Side", ["least", "most"])
 	/** A variant of an arm's check, qti-pie's QtiValue's shape: a level's content holds it with its check. */
 	const Mark = variant(

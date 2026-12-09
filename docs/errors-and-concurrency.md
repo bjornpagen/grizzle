@@ -700,7 +700,7 @@ A claim of work, keyed by the work it claims and never searched for:
 
 ```ts
 const instantKey = Symbol("Instant")
-export const Instant = g.domain<typeof instantKey>()("Instant", g.int8)
+export const Instant = g.domain(instantKey, "Instant", g.int8)
 /** A step, by its name in its flow, and a claimer, by its own name: its host and its process. */
 const StepName = g.str.regex("^[0-9A-Za-z:_-]{1,96}$")
 const Worker = g.str.regex("^[0-9a-z.-]{1,64}:[0-9]{1,10}$")

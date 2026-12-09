@@ -90,11 +90,12 @@ export const domainValue = boxAgreement(finite(word(domainValueBox)), {
 })
 
 /**
- * A domain's key and a mint's are a unique symbol, its module's own: a value of type `symbol`, which any symbol is,
- * a registered one among them, is refused at both.
+ * A domain's key and a mint's are a unique symbol, its module's own, passed as a value: a value of type `symbol`, which
+ * any symbol is, a registered one among them, is refused at both, and a domain over its key's type alone, which a
+ * module holding no key names, is refused whatever the key.
  */
 export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
-	box: "every kind of key, a unique symbol and a value of type symbol, at a domain's first call and at mintOf",
+	box: "every kind of key, a unique symbol and a value of type symbol, at a domain's first argument, as its type alone at a domain, and at mintOf",
 	situations: [],
 	notes: () => [],
 	program: domainKeyProgram,
@@ -113,9 +114,8 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",
 			original:
-				'\tbase: B &\n\t\tNoWriting &\n\t\tNotStoredOnly<B["sql"]> &\n\t\tNotExactBase<B["sql"]> &\n\t\tNotDigest<B["sql"]> &\n\t\tNotSearchDocument<B["sql"]> &\n\t\tNotInstantBase<B> &\n\t\tUniqueKey<K> &',
-			replacement:
-				'\tbase: B &\n\t\tNoWriting &\n\t\tNotStoredOnly<B["sql"]> &\n\t\tNotExactBase<B["sql"]> &\n\t\tNotDigest<B["sql"]> &\n\t\tNotSearchDocument<B["sql"]> &\n\t\tNotInstantBase<B> &',
+				"\t\tUniqueKey<NoInfer<K>> &\n\t\tKeyApart<NoInfer<K>, B> &\n\t\tOneDomainName<NoInfer<Name>>,\n\tpredicate?",
+			replacement: "\t\tKeyApart<NoInfer<K>, B> &\n\t\tOneDomainName<NoInfer<Name>>,\n\tpredicate?",
 			why: "A domain takes a key of type symbol, which any symbol is, a registered one among them, so its directive is unused; the program fails."
 		}
 	]
