@@ -1,5 +1,5 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Data, Option, Predicate, Record } from "effect"
+import { Array as Arr, Data, Option, Predicate, Record, Result } from "effect"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 
@@ -108,15 +108,30 @@ export interface Located<K> {
 }
 
 /**
+ * A place where a walk stopped without reading a schema object: the `false` schema, which no
+ * instance satisfies, or a place it cannot read through (a cycle, a place reached again on its own
+ * path; a `$ref` it cannot follow; a node that is no readable schema).
+ */
+export type Stop<K> = Data.TaggedEnum<{
+	False: { readonly at: K }
+	Unread: { readonly at: K }
+}>
+
+interface StopDefinition extends Data.TaggedEnum.WithGenerics<1> {
+	readonly taggedEnum: Stop<this["A"]>
+}
+
+export const Stop = Data.taggedEnum<StopDefinition>()
+
+/**
  * The schema objects a schema is the conjunction of, through `$ref` and `allOf`: the schema, its
  * `$ref` target, then its `allOf` members, depth first in document order, each place once, so a
- * graph that reuses members costs its size. `complete` is false when the walk cannot know it read
- * every one: a cycle (a place reached again on its own path), a `$ref` it cannot follow, a node
- * that is no readable schema, or the `false` schema.
+ * graph that reuses members costs its size; and the places it stopped at, in the same order. A walk
+ * with no stop read every one.
  */
 export interface FlattenedSchema<K> {
-	readonly complete: boolean
 	readonly nodes: ReadonlyArray<Located<K>>
+	readonly stops: ReadonlyArray<Stop<K>>
 }
 
 type Frame<K> = Data.TaggedEnum<{
@@ -155,13 +170,27 @@ const noKeywords: SchemaKeywords = {
 }
 
 /**
- * The keywords of the schema at a place: none for the `false` schema, which no instance satisfies,
- * and for a node of no schema's shape, neither of which a walk can read as declaring less.
+ * The keywords of the schema at `at`, or the stop it is: the `false` schema, and a missing node or
+ * one of no schema's shape, none of which a walk can read as declaring less.
  */
-const keywordsAt = (value: Option.Option<Json>): Option.Option<SchemaKeywords> =>
-	Option.flatMap(value, (node) =>
-		node === true ? Option.some(noKeywords) : Option.flatMap(object(node), keywordsOf)
+const keywordsAt = <K>(
+	at: K,
+	value: Option.Option<Json>
+): Result.Result<SchemaKeywords, Stop<K>> => {
+	const node = Option.getOrUndefined(value)
+	if (node === true) {
+		return Result.succeed(noKeywords)
+	}
+
+	if (node === false) {
+		return Result.fail(Stop.False({ at }))
+	}
+
+	return Result.fromOption(
+		Option.flatMap(value, (json) => Option.flatMap(object(json), keywordsOf)),
+		() => Stop.Unread({ at })
 	)
+}
 
 /**
  * The one walk of a schema's `$ref` and `allOf` graph (design 6.3): an iterative depth-first
@@ -172,8 +201,8 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 	const done = new Set<string>()
 	const path = new Set<string>()
 	const nodes: Located<K>[] = []
+	const stops: Stop<K>[] = []
 	const pending: Frame<K>[] = [Frame.Enter({ at: start })]
-	let complete = true
 	for (let frame = pending.pop(); frame !== undefined; frame = pending.pop()) {
 		if (Frame.$is("Exit")(frame)) {
 			path.delete(frame.key)
@@ -182,7 +211,7 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 
 		const key = graph.key(frame.at)
 		if (path.has(key)) {
-			complete = false
+			stops.push(Stop.Unread({ at: frame.at }))
 			continue
 		}
 
@@ -192,19 +221,22 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 
 		done.add(key)
 
-		const found = keywordsAt(graph.node(frame.at))
-		if (Option.isNone(found)) {
-			complete = false
+		const found = keywordsAt(frame.at, graph.node(frame.at))
+		if (Result.isFailure(found)) {
+			stops.push(found.failure)
 			continue
 		}
 
-		const keywords = found.value
+		const keywords = found.success
 		/**
-		 * The place the `$ref` here names: none when the graph cannot follow it.
+		 * The place the `$ref` here names: none when the graph cannot follow it, a stop at the `$ref`.
 		 */
 		const targets: Option.Option<ReadonlyArray<K>> =
 			keywords.ref === undefined ? Option.some([]) : Option.map(graph.ref(frame.at), Arr.of)
-		complete &&= Option.isSome(targets)
+		if (Option.isNone(targets)) {
+			stops.push(Stop.Unread({ at: frame.at }))
+		}
+
 		const own = keywords.ref === undefined || graph.siblings
 		if (own) {
 			nodes.push({ at: frame.at, keywords })
@@ -221,5 +253,5 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 		}
 	}
 
-	return { complete, nodes }
+	return { nodes, stops }
 }

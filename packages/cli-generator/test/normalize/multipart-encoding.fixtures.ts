@@ -106,6 +106,8 @@ export type MultipartFeature =
 	| "part header refusal beside an unsupported style"
 	| "transfer header admits base64"
 	| "transfer header conflict refused"
+	| "transfer header conflict keeps the Content-Disposition notice"
+	| "transfer header conflict refused before a later header"
 	| "form pairs style"
 	| "unsupported part style refused at field scope"
 	| "unsupported part style drops the alternative"
@@ -246,6 +248,32 @@ export const multipartSpace = steeredAt(drawnMultipart, {
 				...plainEntry,
 				headers: ["Content-Transfer-Encoding"],
 				transfer: Option.some({ keyword: "const", admits: false })
+			})
+		},
+		{ line: "3.1" }
+	),
+	"transfer header conflict keeps the Content-Disposition notice": reaching(
+		{
+			name: "file",
+			schema: "base64",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["Content-Disposition", "Content-Transfer-Encoding"],
+				transfer: Option.some({ keyword: "const", admits: false })
+			})
+		},
+		{ line: "3.1" }
+	),
+	"transfer header conflict refused before a later header": reaching(
+		{
+			name: "file",
+			schema: "base64",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["Content-Transfer-Encoding", "bad name"],
+				transfer: Option.some({ keyword: "enum", admits: false })
 			})
 		},
 		{ line: "3.1" }
@@ -716,29 +744,27 @@ const ruleOf = (
 			headerFindings.push(raw("ENC-03/invalid-header-name", "refusal", at, true))
 			return { rule: Option.none(), findings: [...typingFindings, ...headerFindings] }
 		}
+		const conflict = Option.filter(
+			value.transfer,
+			(schema) =>
+				name === "Content-Transfer-Encoding" && transfer.kind === "base64" && !schema.admits
+		)
+		if (Option.isSome(conflict)) {
+			headerFindings.push(
+				raw(
+					"ENC-39/conflicting-transfer-encoding",
+					"refusal",
+					`${at}/schema/${conflict.value.keyword}`,
+					true
+				)
+			)
+			return { rule: Option.none(), findings: [...typingFindings, ...headerFindings] }
+		}
 		if (name === "Content-Transfer-Encoding" || name === "Content-Disposition") {
 			headerFindings.push(raw("ENC-03/writer-owned-header", "notice", at, false))
 			continue
 		}
 		kept.push([name, value.required])
-	}
-	if (transfer.kind === "base64" && Arr.contains(value.headers, "Content-Transfer-Encoding")) {
-		const conflict = Option.filter(value.transfer, (schema) => !schema.admits)
-		if (Option.isSome(conflict)) {
-			return {
-				rule: Option.none(),
-				findings: [
-					...typingFindings,
-					...Arr.filter(headerFindings, (each) => each.code !== "ENC-03/writer-owned-header"),
-					raw(
-						"ENC-39/conflicting-transfer-encoding",
-						"refusal",
-						`${actual}/headers/Content-Transfer-Encoding/schema/${conflict.value.keyword}`,
-						true
-					)
-				]
-			}
-		}
 	}
 	return {
 		rule: Option.some({
@@ -895,6 +921,13 @@ export const multipartFeatures = (
 		Option.map(model.alternative, (found) => found.rules),
 		(): ReadonlyArray<RuleModel> => []
 	)
+	const conflictsIn = (part: Part) =>
+		Arr.some(
+			model.findings,
+			([code, , , , related]) =>
+				code === "ENC-39/conflicting-transfer-encoding" &&
+				Str.startsWith(`${media}/encoding/${part.name}/headers/`)(related)
+		)
 	const facts: ReadonlyArray<readonly [boolean, MultipartFeature]> = [
 		[Arr.some(rules, (rule) => Arr.contains(rule.rows, "ENC-38")), "3.0 format byte sent base64"],
 		[
@@ -955,6 +988,29 @@ export const multipartFeatures = (
 			"transfer header admits base64"
 		],
 		[has("ENC-39/conflicting-transfer-encoding"), "transfer header conflict refused"],
+		[
+			Arr.some(
+				sketch.parts,
+				(part) =>
+					conflictsIn(part) &&
+					Arr.some(
+						model.findings,
+						([code, , , pointer]) =>
+							code === "ENC-03/writer-owned-header" &&
+							pointer === `${media}/encoding/${part.name}/headers/Content-Disposition`
+					)
+			),
+			"transfer header conflict keeps the Content-Disposition notice"
+		],
+		[
+			Arr.some(
+				sketch.parts,
+				(part) =>
+					conflictsIn(part) &&
+					Option.exists(part.entry, (value) => Arr.contains(value.headers, "bad name"))
+			),
+			"transfer header conflict refused before a later header"
+		],
 		[
 			Arr.some(rules, (rule) => rule.serialization && Arr.contains(rule.contentType, "text/plain")),
 			"form pairs style"

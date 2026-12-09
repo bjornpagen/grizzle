@@ -57,6 +57,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		"part header refusal beside an unsupported style",
 		"transfer header admits base64",
 		"transfer header conflict refused",
+		"transfer header conflict keeps the Content-Disposition notice",
+		"transfer header conflict refused before a later header",
 		"form pairs style",
 		"unsupported part style refused at field scope",
 		"unsupported part style drops the alternative",

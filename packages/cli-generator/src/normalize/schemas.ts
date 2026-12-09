@@ -1013,6 +1013,12 @@ const conformsTo = (types: readonly string[], value: Json): boolean => {
 }
 
 /**
+ * The code the validation copy records when it removes a 3.0 `default` that does not conform to
+ * its schema's type (S30-27, D-OC3).
+ */
+export const nonconformingDefaultCode = "S30-27/nonconforming-default"
+
+/**
  * The code of a keyword the validation copy removes, or `undefined` when the keyword stays. A 3.0
  * `default` MUST conform to the schema's type (S30-27, D-OC3); one that does not is refused at
  * element scope. In 3.1 and 3.2 `default` is an annotation (SCH-49) and stays.
@@ -1024,7 +1030,7 @@ const removalCode = (
 	value: Json
 ): string | undefined => {
 	if (keyword === "default" && line === "3.0" && !conformsTo(typesOf(node), value)) {
-		return "S30-27/nonconforming-default"
+		return nonconformingDefaultCode
 	}
 
 	const refused = refusedCode(line, keyword)

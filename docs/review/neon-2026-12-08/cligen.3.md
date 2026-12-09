@@ -9,6 +9,7 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
 ## Findings (verbatim)
 
 1. **Separate `BlockingRefusal` from `FinalFinding` and collapse eight ad-hoc `{ refused / undefined, findings }` result structs into one `Step<A>` (`packages/cli-generator/src/normalize/bodies.ts`: `Finding`, `dropping`, `anchorDrops`, `fieldRefusal`, `Typing`, `Headers`, `Nesting`, `Batch`, `RuleResult`, `AlternativeResult`, `Parts`, `Keys`, `buildRule`)**
+   > **Status:** fixed a37d2e6b — Finding is a tagged union (AuthorChoice, ElementRefusal, FieldRefusal, Notice) and every rule stage returns one Step<A> (Kept, or Refused with one cause), so buildRule returns at its first refusal; RuleResult, Typing, Batch, Keys, dropping, anchorDrops and fieldRefusal are deleted
    - **Why it matters:**
      - Violates SKILL.md #1 (illegal states unrepresentable) and #6 (exhaustive dispatch). `Finding` packs notices, element refusals, blocking alternative-dropping refusals (`drops?: true`), and field refusals (`scope?: "field"` + unbranded `wire?: string`) into one optional-field struct, admitting notices with `drops`/`hint`/`scope`/`wire`, `scope: "field"` without `wire`, and `drops: true` alongside `scope: "field"`.
      - Because blocking refusals are smuggled inside the same `readonly Finding[]` array as notices, eight internal result types (`Typing`, `Headers`, `Nesting`, `Batch`, `RuleResult`, `AlternativeResult`, `Parts`, `Keys`) repeat `{ refused: boolean; findings: readonly Finding[]; ... }` or `{ value: T | undefined; findings }`.
@@ -136,6 +137,7 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
 > **Verdict: ACCEPTED** (S-MODEL, small, P4). The writer-owned filter at packages/cli-generator/src/normalize/bodies.ts:1589 discards the ENC-39 notice that transferHeaderOf produces for Content-Disposition (bodies.ts:1489), and the findFirst header match ignores case. Keep the notice and compare names case-insensitively. At `packages/cli-generator/src/normalize/bodies.ts:1589`.
 
 4. **Split top-level and nested rule building and fix the `encoding: {}` nesting bug (`packages/cli-generator/src/normalize/bodies.ts`: `RuleInput`, `PlainNested`, `PlainRule`, `PlainSerialization`, `explicitStyle`, `buildRule`, `buildAll`, `nestingOf`, `toNested`, `withNesting`, `factsOf`)**
+   > **Status:** fixed a37d2e6b — buildNestedRule builds a nested level apart from buildRule (no depth), and nesting is read by presence, so `encoding: {}` gives a part's properties their default nested rules and is refused ENC-16 on a nested part
    - **Why it matters:**
      - **Real bug in `nestingOf` (`encoding: {}`):** `nestingOf` sets `const nests = Record.keys(node.encoding ?? {}).length > 0 || (node.prefixEncoding ?? []).length > 0`, contradicting both `nestedEntries` (`node.encoding === undefined`) and `nestedRows` (`node.encoding === undefined`). For a part with `encoding: {}` (explicit encoding-by-name using defaults for all schema properties):
        - At `depth === 0`, `nests` is `false`, so `children` becomes `noMembers`, silently dropping every property's nested rule and omitting `rule.nested`, while `rows` still claims `"ENC-07"`.
@@ -195,6 +197,7 @@ Call `cligen.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
 > **Verdict: ACCEPTED** (S-MODEL, small, P4). memberSchema scans Members linearly for each target (packages/cli-generator/src/normalize/bodies.ts:550), which is O(P^2) per object, and callers slice by index. Store Members as an ordered Map keyed by name. At `packages/cli-generator/src/normalize/bodies.ts:550`.
 
 6. **Replace `TransferResult`'s three optional fields with a 4-arm `Transfer` tagged enum (`packages/cli-generator/src/normalize/bodies.ts`: `TransferResult`, `noTransfer`, `base64Transfer`, `declaredTransfer`, `transferOf`)**
+   > **Status:** fixed a37d2e6b — Transfer is Base64 | Raw | Refused; TransferResult, noTransfer and base64Transfer are deleted
    - **Why it matters:**
      - Violates SKILL.md #1 and #6: `TransferResult` has `{ encoding: "base64" | undefined; finding: Finding | undefined; row: RowId | undefined }` (8 combinations for 4 real states), and `declaredTransfer` returns `TransferResult | undefined` (using both `undefined` and `noTransfer` to mean "none").
      - In `transferOf`, `${found.row}/nested-transfer-encoding` interpolates `found.row` whose TypeScript type is `RowId | undefined` because `found.encoding !== undefined` does not narrow `found.row`, leaving `"undefined/nested-transfer-encoding"` representable.

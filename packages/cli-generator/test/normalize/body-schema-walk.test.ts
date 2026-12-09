@@ -40,13 +40,13 @@ export const bodySchemaWalk = property.exhaust(finite(walkSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/model/schema-graph.ts",
-			original: "node === true ? Option.some(noKeywords)",
-			replacement: "Predicate.isBoolean(node) ? Option.some(noKeywords)",
+			original: "if (node === true) {",
+			replacement: "if (Predicate.isBoolean(node)) {",
 			why: "A `false` member reads as declaring nothing, so the walk counts its schema's requirements known and a refused property optional; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t!flat.complete ||\n",
+			original: "\tArr.isReadonlyArrayNonEmpty(flat.stops) ||\n",
 			replacement: "\t",
 			why: "An incomplete walk's requirements are read as known, so a refused property under a `false` member is optional; the property fails."
 		},

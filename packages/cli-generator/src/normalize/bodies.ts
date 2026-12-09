@@ -32,7 +32,7 @@ import type {
 	StyleName
 } from "#model/entities.ts"
 import { childPointer, formatPointer, isPointerWithin } from "#model/pointer.ts"
-import { flattenSchema } from "#model/schema-graph.ts"
+import { flattenSchema, Stop } from "#model/schema-graph.ts"
 import type { FlattenedSchema, Located, SchemaGraph, SchemaKeywords } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -119,25 +119,15 @@ const optional = <A>(
 ): Result.Result<A | undefined, Read.ReadIssues> =>
 	Result.map(Read.optionalMember(object, name, reader), Option.getOrUndefined)
 
-/**
- * What the part rules read of a part header: nothing but that it is an object whose `required`,
- * when present, is a boolean.
- */
-interface HeaderNode {
-	readonly required: boolean | undefined
-}
-
-const headerObject: Read.Reader<HeaderNode> = (value) =>
-	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(object, { required: optional(object, "required", Read.boolean) }, Read.anything)
-	)
-
 interface EncodingNode {
 	readonly allowReserved: boolean | undefined
 	readonly contentType: string | undefined
 	readonly encoding: Readonly<Record<string, EncodingNode>> | undefined
 	readonly explode: boolean | undefined
-	readonly headers: Readonly<Record<string, HeaderNode>> | undefined
+	/**
+	 * Each part header by name; headersOf reads what it declares from the document.
+	 */
+	readonly headers: Readonly<Record<string, Read.Members>> | undefined
 	readonly itemEncoding: EncodingNode | undefined
 	readonly prefixEncoding: ReadonlyArray<EncodingNode> | undefined
 	readonly style: StyleName | undefined
@@ -156,7 +146,7 @@ const encodingObject: Read.Reader<EncodingNode> = (value) =>
 				contentType: optional(object, "contentType", Read.string),
 				encoding: optional(object, "encoding", Read.record(Read.string, encodingObject)),
 				explode: optional(object, "explode", Read.boolean),
-				headers: optional(object, "headers", Read.record(Read.string, headerObject)),
+				headers: optional(object, "headers", Read.record(Read.string, Read.members)),
 				itemEncoding: optional(object, "itemEncoding", encodingObject),
 				prefixEncoding: optional(object, "prefixEncoding", Read.array(encodingObject)),
 				style: optional(object, "style", Read.refine(Read.string, isStyleName, "a style name"))
@@ -446,7 +436,7 @@ const flatOf = (
 	graph: SchemaGraph<CanonicalKey>,
 	schema: CanonicalKey | undefined
 ): FlattenedSchema<CanonicalKey> =>
-	schema === undefined ? { complete: true, nodes: [] } : flattenSchema(graph, schema)
+	schema === undefined ? { nodes: [], stops: [] } : flattenSchema(graph, schema)
 
 const firstLocated = <T>(
 	nodes: ReadonlyArray<Located<CanonicalKey>>,
@@ -510,7 +500,7 @@ type Requirement = Option.Option<ReadonlySet<string>>
 const unresolved = ["anyOf", "dependentRequired", "dependentSchemas", "if", "not", "oneOf"] as const
 
 const requirementOf = (flat: FlattenedSchema<CanonicalKey>): Requirement =>
-	!flat.complete ||
+	Arr.isReadonlyArrayNonEmpty(flat.stops) ||
 	Arr.some(flat.nodes, ({ keywords }) =>
 		Arr.some(unresolved, (name) => keywords[name] !== undefined)
 	)
@@ -932,36 +922,44 @@ interface Headers {
 	readonly headers: readonly PlainHeader[]
 }
 
-const writerOwnedCode = "ENC-03/writer-owned-header"
+/**
+ * Headers the multipart writer writes itself (design 6.3), by their lowercase name:
+ * `Content-Transfer-Encoding` always, and `Content-Disposition`, with the part name RFC 7578
+ * requires, under `multipart/form-data`.
+ */
+const writerOwned = (folded: string, formData: boolean): boolean =>
+	folded === "content-transfer-encoding" || (formData && folded === "content-disposition")
 
 /**
- * Headers the multipart writer writes itself (design 6.3): `Content-Transfer-Encoding` always, and
- * `Content-Disposition`, with the part name RFC 7578 requires, under `multipart/form-data`.
+ * What the writer does with a part's headers: under `multipart/form-data` it writes
+ * `Content-Disposition`, and a part it sends base64 must admit base64 in a declared
+ * `Content-Transfer-Encoding` (ENC-39).
  */
-const writerOwned = (name: string, formData: boolean): boolean => {
-	const folded = Str.toLowerCase(name)
-
-	return folded === "content-transfer-encoding" || (formData && folded === "content-disposition")
+interface HeaderWriting {
+	readonly base64: boolean
+	readonly formData: boolean
 }
 
 /**
- * ENC-03, ENC-11: the headers of the part whose rule sits at `actual`, each typed and serialized as
- * a header parameter (HDR-01). A `Content-Type` entry is ignored, a header the writer owns gets no
- * flag, and a bad name or a header the header parameter path cannot carry refuses the part.
+ * ENC-03, ENC-11, ENC-39: the headers of the part `input`, in document order, each typed and
+ * serialized as a header parameter (HDR-01). A `Content-Type` entry is ignored, a header the writer
+ * owns gets no flag, and a bad name, a header the header parameter path cannot carry or a
+ * `Content-Transfer-Encoding` that rules out the part's base64 refuses the part.
  */
 const headersOf = Effect.fnUntraced(function* headersOf(
 	ctx: Context,
-	actual: CanonicalKey,
+	input: PartInput,
 	node: EncodingNode,
-	formData: boolean
+	writing: HeaderWriting
 ): Effect.fn.Return<Step<Headers>> {
 	const { resolution } = ctx
 	const findings: Finding[] = []
 	const kept: PlainHeader[] = []
 	let declares = false
 	for (const name of Record.keys(node.headers ?? {})) {
-		const at = childKey(actual, "headers", name)
-		if (Str.toLowerCase(name) === "content-type") {
+		const at = childKey(input.actual, "headers", name)
+		const folded = Str.toLowerCase(name)
+		if (folded === "content-type") {
 			findings.push(
 				notice(
 					"ENC-11/content-type-header-ignored",
@@ -988,10 +986,18 @@ const headersOf = Effect.fnUntraced(function* headersOf(
 			})
 		}
 
-		if (writerOwned(name, formData)) {
+		const conflict =
+			writing.base64 && folded === "content-transfer-encoding"
+				? transferConflict(ctx, input, name)
+				: Option.none()
+		if (Option.isSome(conflict)) {
+			return Step.Refused({ cause: conflict.value, findings })
+		}
+
+		if (writerOwned(folded, writing.formData)) {
 			findings.push(
 				notice(
-					writerOwnedCode,
+					"ENC-03/writer-owned-header",
 					"encoding-headers",
 					`Encoding header ${name}`,
 					`The multipart writer writes ${name} itself, so the declared header gets no flag and is not sent as declared.`,
@@ -1257,7 +1263,7 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 		})
 	}
 
-	const headers = yield* headersOf(ctx, input.actual, node, false).pipe(
+	const headers = yield* headersOf(ctx, input, node, { base64: false, formData: false }).pipe(
 		Effect.map((step) => after(findings, step))
 	)
 	if (Step.$is("Refused")(headers)) {
@@ -1322,82 +1328,60 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 })
 
 /**
- * What ENC-39 reads of a Content-Transfer-Encoding header's schema: its `const` and its `enum`.
- */
-interface TransferSchemaNode {
-	readonly const: unknown
-	readonly enum: ReadonlyArray<unknown> | undefined
-}
-
-const transferSchema: Read.Reader<TransferSchemaNode> = (value) =>
-	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(
-			object,
-			{
-				const: optional(object, "const", Read.anything),
-				enum: optional(object, "enum", Read.array(Read.anything))
-			},
-			Read.anything
-		)
-	)
-
-/**
- * The schema of a header whose schema is no readable object: it rules nothing out.
- */
-const noTransferSchema: TransferSchemaNode = { const: undefined, enum: undefined }
-
-const transferHeaderOf = (node: EncodingNode): string | undefined =>
-	Option.getOrUndefined(
-		Arr.findFirst(
-			Record.keys(node.headers ?? {}),
-			(name) => Str.toLowerCase(name) === "content-transfer-encoding"
-		)
-	)
-
-/**
  * A header schema keyword admits base64 when it is absent or lists it among its string values.
  */
 const admitsBase64 = (values: readonly string[] | undefined): boolean =>
 	values === undefined || Arr.some(values, isBase64)
 
 /**
- * ENC-39: a declared Content-Transfer-Encoding header whose schema rules out the part's base64.
+ * ENC-39: the declared Content-Transfer-Encoding header `name` of a part sent base64 conflicts with
+ * it when its schema rules base64 out: at the first schema object of its walk whose `const` or
+ * `enum` admits no base64, else at the first `false` schema the walk meets.
  */
-const transferConflict = Effect.fnUntraced(function* transferConflict(
+const transferConflict = (
 	ctx: Context,
 	input: PartInput,
 	name: string
-): Effect.fn.Return<Option.Option<RefusalText>> {
+): Option.Option<RefusalText> => {
 	const header = follow(ctx.resolution, childKey(input.actual, "headers", name))
-	const at = follow(ctx.resolution, childKey(header, "schema"))
-	const schema = yield* nodeIn(ctx.resolution, at).pipe(
-		Effect.map((json) => Result.getOrElse(transferSchema(json), () => noTransferSchema)),
-		Effect.orElseSucceed(() => noTransferSchema)
-	)
-	const declared = {
-		const: pipe(
-			schema.const,
-			UndefinedOr.map((value) => Arr.filter([value], Predicate.isString))
-		),
-		enum: pipe(
-			schema.enum,
-			UndefinedOr.map((values) => Arr.filter(values, Predicate.isString))
-		)
-	}
+	const flat = flattenSchema(ctx.graph, childKey(header, "schema"))
+	const keyword = Arr.findFirst(flat.nodes, ({ at, keywords }) => {
+		const declared = {
+			const: pipe(
+				keywords.const,
+				UndefinedOr.map((value) => Arr.filter([value], Predicate.isString))
+			),
+			enum: pipe(
+				keywords.enum,
+				UndefinedOr.map((values) => Arr.filter(values, Predicate.isString))
+			)
+		}
 
-	return Option.map(
-		Arr.findFirst(["const", "enum"] as const, (field) => !admitsBase64(declared[field])),
-		(field) =>
+		return Option.map(
+			Arr.findFirst(["const", "enum"] as const, (field) => !admitsBase64(declared[field])),
+			(field) => childKey(at, field)
+		)
+	})
+
+	return pipe(
+		keyword,
+		Option.orElse(() =>
+			Arr.findFirst(flat.stops, (stop) =>
+				Stop.$is("False")(stop) ? Option.some(stop.at) : Option.none()
+			)
+		),
+		Option.map((at) =>
 			refusal(
 				"ENC-39/conflicting-transfer-encoding",
 				transferAnchor(ctx.line),
 				"Encoding header Content-Transfer-Encoding",
 				`The Content-Transfer-Encoding schema of ${quoted(targetLabel(input.target))} does not admit base64, the transfer encoding its schema declares.`,
-				childKey(at, field),
+				at,
 				"Remove the header, or let its schema admit base64"
 			)
+		)
 	)
-})
+}
 
 /**
  * What a top-level part's typing puts on its rule.
@@ -1459,24 +1443,12 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		return Step.Refused({ cause: transfer.cause, findings: typing.findings })
 	}
 
-	const headers = yield* headersOf(ctx, input.actual, node, writer.formData).pipe(
+	const base64 = Transfer.$is("Base64")(transfer)
+	const headers = yield* headersOf(ctx, input, node, { base64, formData: writer.formData }).pipe(
 		Effect.map((step) => after(typing.findings, step))
 	)
 	if (Step.$is("Refused")(headers)) {
 		return headers
-	}
-
-	const base64 = Transfer.$is("Base64")(transfer)
-	const transferHeader = base64 ? transferHeaderOf(node) : undefined
-	const conflict =
-		transferHeader === undefined
-			? Option.none()
-			: yield* transferConflict(ctx, input, transferHeader)
-	if (Option.isSome(conflict)) {
-		return Step.Refused({
-			cause: conflict.value,
-			findings: Arr.filter(headers.findings, ({ code }) => code !== writerOwnedCode)
-		})
 	}
 
 	const nesting = yield* nestingOf(ctx, input.actual, node, flat).pipe(

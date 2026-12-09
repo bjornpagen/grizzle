@@ -82,6 +82,7 @@ import type {
 	PlannedPositional
 } from "#names/index.ts"
 import { envPrefixOf, isBooleanSchema, rootNamespace } from "#names/plan.ts"
+import { nonconformingDefaultCode } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
 import type { FieldEncoding, NumericKind } from "#runtime-src/runtime/input.ts"
 
@@ -2662,9 +2663,6 @@ const rootFile = (
 
 const byPath = Order.mapInput(Order.String, (file: EmittedFile) => file.path)
 
-/** The code normalize's validation copy records when it removes a 3.0 `default` (S30-27). */
-const refusedDefaultCode = "S30-27/nonconforming-default"
-
 /** The member of an object, or the element of an array, that one path token names. */
 const childAt = (json: Json | undefined, token: string): Json | undefined => {
 	if (isObject(json)) {
@@ -2682,7 +2680,7 @@ const childAt = (json: Json | undefined, token: string): Json | undefined => {
 const refusedDefaultsOf = (edits: readonly SchemaEdit[], defs: JsonObject): ReadonlySet<Json> => {
 	const nodes = new Set<Json>()
 	for (const edit of edits) {
-		if (edit.code !== refusedDefaultCode) {
+		if (edit.code !== nonconformingDefaultCode) {
 			continue
 		}
 
