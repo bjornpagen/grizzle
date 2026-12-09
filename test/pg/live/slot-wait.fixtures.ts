@@ -33,7 +33,7 @@ interface SlotWaitCase {
  * The least live world each part of a world admits: the slot's wait is the installation's, whatever its reads, rows
  * and history, and the probe every world holds is the read that waits.
  */
-const least: LiveBounds = {
+export const leastLive: LiveBounds = {
 	groups: 1,
 	orders: 1,
 	values: 1,
@@ -47,7 +47,7 @@ const least: LiveBounds = {
 }
 
 export const slotWaitGen: Gen<SlotWaitCase> = (source) => ({
-	world: source.draw(liveCaseGen(least)),
+	world: source.draw(liveCaseGen(leastLive)),
 	surface: source.draw(element(surfaces))
 })
 

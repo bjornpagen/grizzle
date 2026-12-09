@@ -62,8 +62,9 @@ import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
  * The installation's leader, as each process of it runs for it (live/listen.ts starts one at a live read's register when
  * none runs): its candidacy holds two sessions of the decoder login, a replication connection, which waits in the
  * installation's advisory lock and, once granted it, streams the slot's changes, so the lock is released when that
- * connection ends and another process's candidacy takes it at once; and an ordinary session, for the statements a
- * walsender does not run mid-stream. No two leaders run: the lock is the leadership.
+ * connection ends and another process's candidacy takes it at once; and, once it holds the lock, an ordinary session,
+ * for the statements a walsender does not run mid-stream, so a candidacy that waits holds no idle session. No two
+ * leaders run: the lock is the leadership.
  *
  * Leading, where no slot stands, or one stands invalidated, it fans out `invalidated` of the WAL position its slot check
  * read (live/notify.ts WalPosition), since a slot made now holds no change from before it, so a live read registered
@@ -524,8 +525,9 @@ const streamed = (
 }
 
 /**
- * One candidacy (see the header): its two sessions, the lock waited for on the replication connection and its
- * deadline read there, the slot made where none stands and `invalidated` fanned out for it, the secret read, `stands`
+ * One candidacy (see the header): the lock waited for on its replication connection alone, so a candidacy waiting for
+ * the leadership holds one session of the server, then its ordinary session, and its deadline read on the replication
+ * connection, the slot made where none stands and `invalidated` fanned out for it, the secret read, `stands`
  * fanned out, then the stream and its rounds under the deadline, until either fails or the deadline passes.
  */
 export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason> =>
@@ -533,8 +535,8 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 		Effect.gen(function* () {
 			const connection = { ...running.decoder, controls: running.session }
 			const replication = yield* connectReplication(connection)
-			const session = yield* connectSession(connection)
 			yield* replication.run(running.source.lock)
+			const session = yield* connectSession(connection)
 			const deadline = yield* Effect.flatMap(
 				replication.read(running.source.senderTimeout),
 				deadlineOf
