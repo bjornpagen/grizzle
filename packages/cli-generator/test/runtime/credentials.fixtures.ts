@@ -2083,7 +2083,14 @@ export const actualAuth = (drawn: AuthHelp): string => {
 		servers: [],
 		tags: []
 	}
-	const help = operationHelp({ credentials: [], diagnostics: [], flags: [], operation, schemes })
+	const help = operationHelp({
+		certificates: [],
+		credentials: [],
+		diagnostics: [],
+		flags: [],
+		operation,
+		schemes
+	})
 	return Option.getOrElse(
 		Option.map(
 			Arr.findFirst(help.sections, ([title]) => title === "AUTH"),

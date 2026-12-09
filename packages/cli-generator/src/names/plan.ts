@@ -18,7 +18,8 @@ import type {
 	NamingAlias,
 	Operation,
 	Parameter,
-	SecurityScheme
+	SecurityScheme,
+	TokenSchemeKind
 } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -166,6 +167,8 @@ export interface PlannedGroup {
 export interface PlannedCredential {
 	readonly env: string
 	readonly flag: string
+	/** The scheme's kind, which a token is given for. */
+	readonly kind: TokenSchemeKind
 	readonly scheme: string
 }
 
@@ -190,6 +193,7 @@ export type CredentialNames =
 			readonly _tag: "Token"
 			readonly env: string
 			readonly flag: string
+			readonly kind: TokenSchemeKind
 			readonly slug: string
 	  }
 	| {
@@ -500,6 +504,7 @@ export const credentialNames = (
 		_tag: "Token",
 		env: envName(envPrefix, scheme.name, definition),
 		flag: `${slug}-file`,
+		kind: scheme.kind,
 		slug
 	})
 }
@@ -713,11 +718,17 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 		findings,
 		folded: (operation, row, element, pointer, notes) => {
 			if (notes.length > 0) {
-				report(operation, code(row, "folded"), element, "The fold added a fixed prefix or suffix.", {
-					pointer,
-					scope: "element",
-					severity: "notice"
-				})
+				report(
+					operation,
+					code(row, "folded"),
+					element,
+					"The fold added a fixed prefix or suffix.",
+					{
+						pointer,
+						scope: "element",
+						severity: "notice"
+					}
+				)
 			}
 		},
 		refused,

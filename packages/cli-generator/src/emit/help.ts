@@ -4,6 +4,7 @@ import { Array as Arr, JsonPointer, Option, Predicate, Record, String as Str } f
 import { type SafeText, stripUnsafeText } from "#model/brands.ts"
 import { isRefusal } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
+import { oauthFlowKinds, responseKeyText } from "#model/entities.ts"
 import type { DiscriminatorHint, Operation, Parameter, SecurityScheme } from "#model/entities.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
@@ -75,7 +76,7 @@ export interface HelpCertificate {
 }
 
 export interface HelpInput {
-	readonly certificates?: readonly HelpCertificate[]
+	readonly certificates: readonly HelpCertificate[]
 	readonly credentials: readonly HelpCredential[]
 	readonly diagnostics: readonly Diagnostic[]
 	readonly flags: readonly HelpFlag[]
@@ -278,19 +279,18 @@ const variantsLine = (operation: Operation): string | undefined => {
 
 const kindNote = (scheme: SecurityScheme): string => {
 	const { kind } = scheme
-	if (kind.type === "apiKey") {
-		return `apiKey ${kind.in} ${line(kind.name)}`
+	switch (kind.type) {
+		case "apiKey":
+			return `apiKey ${kind.in} ${line(kind.name)}`
+		case "http":
+			return `http ${kind.scheme}`
+		case "oauth2Token":
+			return "oauth2 token"
+		case "oidcToken":
+			return "oidc token"
+		case "mutualTls":
+			return "mutualTls"
 	}
-
-	if (kind.type === "http") {
-		return `http ${kind.scheme}`
-	}
-
-	if (kind.type === "oauth2Token") {
-		return "oauth2 token"
-	}
-
-	return kind.type === "oidcToken" ? "oidc token" : "mutualTls"
 }
 
 /**
@@ -324,17 +324,6 @@ interface UseLookup {
 type Use = Operation["security"]["alternatives"][number]["uses"][number]
 
 type Flows = Extract<SecurityScheme["kind"], { readonly type: "oauth2Token" }>["flows"]
-
-/**
- * Flow kinds in a fixed order, so the line does not depend on the spec's key order.
- */
-const flowKinds = [
-	"authorizationCode",
-	"clientCredentials",
-	"deviceAuthorization",
-	"implicit",
-	"password"
-] as const
 
 const acquisition = "token acquisition is not supported; supply an access token"
 
@@ -373,7 +362,7 @@ const flowText = (kind: string, flow: NonNullable<Flows[keyof Flows]>): string =
 const kindDetails = (scheme: SecurityScheme): readonly string[] => {
 	const { kind } = scheme
 	if (kind.type === "oauth2Token") {
-		const flows = Arr.flatMap(flowKinds, (flowKind) => {
+		const flows = Arr.flatMap(oauthFlowKinds, (flowKind) => {
 			const flow = kind.flows[flowKind]
 
 			return flow === undefined ? [] : [flowText(flowKind, flow)]
@@ -460,7 +449,7 @@ const authLine = (input: HelpInput): string => {
 	}
 
 	const lookup: UseLookup = {
-		certificates: firstByKey(input.certificates ?? [], (certificate) => certificate.scheme),
+		certificates: firstByKey(input.certificates, (certificate) => certificate.scheme),
 		credentials: firstByKey(input.credentials, (credential) => credential.scheme),
 		schemes: firstByKey(input.schemes, (scheme) => scheme.name)
 	}
@@ -478,19 +467,13 @@ const authLine = (input: HelpInput): string => {
 	)
 }
 
-const responseKey = (key: Operation["responses"][number]["key"]): string => {
-	if (key === "default") {
-		return key
-	}
-
-	return "code" in key ? String(key.code) : `${key.range}XX`
-}
-
 const responsesLine = (operation: Operation): string => {
 	const cases = Arr.map(operation.responses, (response) => {
 		const types = mediaTypes(response.alternatives)
 
-		return types === "" ? responseKey(response.key) : `${responseKey(response.key)} ${types}`
+		return types === ""
+			? responseKeyText(response.key)
+			: `${responseKeyText(response.key)} ${types}`
 	})
 
 	return `${Arr.join(cases, "; ")}. Non-2xx exits 1 (401/403 exit 3)`
@@ -515,7 +498,7 @@ const responseHeadersLine = (operation: Operation): string | undefined => {
 	const cases = Arr.map(
 		Arr.filter(operation.responses, (response) => response.headers.length > 0),
 		(response) =>
-			`${responseKey(response.key)}: ${Arr.join(Arr.map(response.headers, headerMarks), ", ")}`
+			`${responseKeyText(response.key)}: ${Arr.join(Arr.map(response.headers, headerMarks), ", ")}`
 	)
 
 	return cases.length === 0 ? undefined : Arr.join(cases, "; ")

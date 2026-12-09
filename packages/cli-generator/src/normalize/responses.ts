@@ -3,7 +3,7 @@ import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } fr
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
-import type { MediaAlternative, ResponseCase, RowId } from "#model/entities.ts"
+import type { MediaAlternative, ResponseCase, RowId, StatusClass } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import { stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -169,10 +169,14 @@ type Member =
 	| { readonly _tag: "Extension" }
 	| { readonly _tag: "Refused"; readonly code: "RSS-06/invalid-key" | "RSS-10/status-out-of-range" }
 
-/**
- * A range key, `1XX` to `5XX` with an uppercase X, its class digit captured.
- */
-const rangeKey = regex("^(?<digit>[1-5])XX$", "u")
+/** Each range key, `1XX` to `5XX` with an uppercase X, and its status class. */
+const rangeKeys: Readonly<Record<string, StatusClass>> = {
+	"1XX": 1,
+	"2XX": 2,
+	"3XX": 3,
+	"4XX": 4,
+	"5XX": 5
+}
 
 /**
  * A status code key, 100 to 599.
@@ -192,16 +196,16 @@ const statusDigits = regex("^[0-9]{3}$", "u")
  */
 const classifyKey = (text: string): Member => {
 	if (text === "default") {
-		return { _tag: "Case", key: "default" }
+		return { _tag: "Case", key: { _tag: "Default" } }
 	}
 
-	const range = rangeKey.exec(text)?.groups.digit
-	if (range !== undefined) {
-		return { _tag: "Case", key: { range: Number(range) } }
+	const range = Record.get(rangeKeys, text)
+	if (Option.isSome(range)) {
+		return { _tag: "Case", key: { _tag: "Range", range: range.value } }
 	}
 
 	if (codeKey.test(text)) {
-		return { _tag: "Case", key: { code: Number(text) } }
+		return { _tag: "Case", key: { _tag: "Code", code: Number(text) } }
 	}
 
 	if (statusDigits.test(text)) {
@@ -259,13 +263,14 @@ interface Place {
 }
 
 const placeOf = (key: ResponseCase["key"]): Place => {
-	if (key === "default") {
-		return { rank: 2, row: "RSS-02", value: 0 }
+	switch (key._tag) {
+		case "Code":
+			return { rank: 0, row: "RSS-03", value: key.code }
+		case "Range":
+			return { rank: 1, row: "RSS-06", value: key.range }
+		case "Default":
+			return { rank: 2, row: "RSS-02", value: 0 }
 	}
-
-	return "code" in key
-		? { rank: 0, row: "RSS-03", value: key.code }
-		: { rank: 1, row: "RSS-06", value: key.range }
 }
 
 /**

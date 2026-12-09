@@ -1,5 +1,5 @@
 import { regex } from "arkregex"
-import { Array as Arr, JsonPointer, Option, Order, String as Str } from "effect"
+import { Array as Arr, Option, Order, String as Str } from "effect"
 import { stringLiteral } from "#emit/escape.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
@@ -365,34 +365,19 @@ const refusals = (input: ReadmeInput): string => {
 	)
 }
 
-/** The pointer of a webhook itself: the one token under `/webhooks`, still escaped. */
-const webhookPointer = regex("^/webhooks/(?<name>[^/]*)$", "u")
-
-/** The name of the webhook a pointer is the pointer of, if it is one. */
-const webhookName = (pointer: string): Option.Option<string> =>
-	Option.map(
-		Option.fromUndefinedOr(webhookPointer.exec(pointer)?.groups.name),
-		JsonPointer.unescapeToken
-	)
-
 /** The webhooks the description lists, when any, in document order, as escaped literals. */
 const webhooks = (api: Api): Option.Option<string> =>
-	Arr.match(
-		Arr.flatMap(api.informational, (element) =>
-			element.row === "DOC-08" ? Option.toArray(webhookName(element.origin.pointer)) : []
-		),
-		{
-			onEmpty: Option.none,
-			onNonEmpty: (names) =>
-				Option.some(
-					joinBlocks([
-						"## Webhooks",
-						"The description lists these webhooks. They are informational: a webhook is a request the provider sends, so this CLI has no command for it.",
-						fence(Arr.map(names, (name) => stringLiteral(name)))
-					])
-				)
-		}
-	)
+	Arr.match(api.webhooks, {
+		onEmpty: Option.none,
+		onNonEmpty: (names) =>
+			Option.some(
+				joinBlocks([
+					"## Webhooks",
+					"The description lists these webhooks. They are informational: a webhook is a request the provider sends, so this CLI has no command for it.",
+					fence(Arr.map(names, (name) => stringLiteral(name)))
+				])
+			)
+	})
 
 /**
  * Emits the generated package's `README.md` (design 4.1, 4.2): usage with the `--flag=-value`

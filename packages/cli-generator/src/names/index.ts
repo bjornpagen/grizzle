@@ -1406,7 +1406,7 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 		)
 		const plannedNames = Arr.filter([...credentials.names], ([scheme]) => planned.has(scheme))
 		const plannedCredentials = Arr.flatMap(plannedNames, ([scheme, names]) =>
-			names._tag === "Token" ? [{ env: names.env, flag: names.flag, scheme }] : []
+			names._tag === "Token" ? [{ env: names.env, flag: names.flag, kind: names.kind, scheme }] : []
 		)
 		const plannedCertificates = Arr.flatMap(plannedNames, ([scheme, names]) =>
 			names._tag === "Certificate"

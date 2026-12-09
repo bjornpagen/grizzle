@@ -410,7 +410,10 @@ const documentOf = (sketch: ResponsesSketch): Json => {
 }
 
 /** A response key as the model reads it. */
-type KeyModel = Readonly<{ code: number }> | Readonly<{ range: number }> | "default"
+type KeyModel =
+	| Readonly<{ _tag: "Code"; code: number }>
+	| Readonly<{ _tag: "Range"; range: number }>
+	| Readonly<{ _tag: "Default" }>
 
 /** How a member name classifies under the key grammar. */
 type Classified =
@@ -425,15 +428,18 @@ const rangeKey = regex("^[1-5]XX$", "u")
 /** The key grammar of design 6.6: default, 1XX to 5XX, a code from 100 to 599; an extension is skipped. */
 const classify = (text: string): Classified => {
 	if (text === "default") {
-		return { kind: "case", key: "default" }
+		return { kind: "case", key: { _tag: "Default" } }
 	}
 	if (rangeKey.test(text)) {
-		return { kind: "case", key: { range: Number(Arr.headNonEmpty(Str.split(text, "X"))) } }
+		return {
+			kind: "case",
+			key: { _tag: "Range", range: Number(Arr.headNonEmpty(Str.split(text, "X"))) }
+		}
 	}
 	if (threeDigits.test(text)) {
 		const code = Number(text)
 		return code >= 100 && code <= 599
-			? { kind: "case", key: { code } }
+			? { kind: "case", key: { _tag: "Code", code } }
 			: { kind: "refused", code: "RSS-10/status-out-of-range" }
 	}
 	return Str.startsWith("x-")(text)
@@ -523,9 +529,11 @@ const refusal = (code: string, pointer: string): Located => [
 
 /** The rank and value a key sorts by: codes, then ranges, then default. */
 const precedenceOf = Order.combine(
-	Order.mapInput(Order.Number, (key: KeyModel) => (key === "default" ? 2 : "code" in key ? 0 : 1)),
 	Order.mapInput(Order.Number, (key: KeyModel) =>
-		key === "default" ? 0 : "code" in key ? key.code : key.range
+		key._tag === "Default" ? 2 : key._tag === "Code" ? 0 : 1
+	),
+	Order.mapInput(Order.Number, (key: KeyModel) =>
+		key._tag === "Default" ? 0 : key._tag === "Code" ? key.code : key.range
 	)
 )
 
@@ -687,9 +695,9 @@ export const responsesFeatures = (
 	const headers = Arr.flatMap(responses, (value) => value.headers)
 	const media = Arr.flatMap(responses, (value) => Option.getOrElse(value.content, () => []))
 	const facts: ReadonlyArray<readonly [boolean, ResponsesFeature]> = [
-		[Arr.some(model.cases, (one) => one.key !== "default" && "code" in one.key), "explicit code"],
-		[Arr.some(model.cases, (one) => one.key !== "default" && "range" in one.key), "range"],
-		[Arr.some(model.cases, (one) => one.key === "default"), "default"],
+		[Arr.some(model.cases, (one) => one.key._tag === "Code"), "explicit code"],
+		[Arr.some(model.cases, (one) => one.key._tag === "Range"), "range"],
+		[Arr.some(model.cases, (one) => one.key._tag === "Default"), "default"],
 		[codes.has("RSS-10/status-out-of-range"), "code out of range"],
 		[codes.has("RSS-06/invalid-key"), "key outside the grammar"],
 		[Arr.some(sketch.entries, ([key]) => key === "x-note"), "extension key skipped"],

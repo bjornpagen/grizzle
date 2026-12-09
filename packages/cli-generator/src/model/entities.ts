@@ -278,10 +278,28 @@ export type Parameter = Readonly<{
 	wireName: WireName
 }>
 
+/** A status class by its digit: `1XX` to `5XX`. */
+export type StatusClass = 1 | 2 | 3 | 4 | 5
+
 /**
- * The key of a response: a status code (100 to 599), a status class by its digit (1 to 5, `2XX` as 2), or `default`.
+ * The key of a response: a status code (100 to 599), a status class (`2XX` as 2), or `default`.
  */
-type ResponseKey = Readonly<{ code: number }> | Readonly<{ range: number }> | "default"
+export type ResponseKey =
+	| Readonly<{ _tag: "Code"; code: number }>
+	| Readonly<{ _tag: "Range"; range: StatusClass }>
+	| Readonly<{ _tag: "Default" }>
+
+/** A response key as the document writes it: the code, `<class>XX`, or `default`. */
+export const responseKeyText = (key: ResponseKey): string => {
+	switch (key._tag) {
+		case "Code":
+			return String(key.code)
+		case "Range":
+			return `${key.range}XX`
+		case "Default":
+			return "default"
+	}
+}
 
 /** One status code, status range or `default` response. */
 export type ResponseCase = Readonly<{
@@ -328,8 +346,17 @@ type OAuthFlows = Readonly<{
 	password?: OAuthFlow
 }>
 
+/** Every OAuth flow kind in one fixed order, so a scheme's flows never print in the spec's key order. */
+export const oauthFlowKinds = [
+	"authorizationCode",
+	"clientCredentials",
+	"deviceAuthorization",
+	"implicit",
+	"password"
+] as const satisfies readonly (keyof OAuthFlows)[]
+
 /** What a security scheme is: the credential it sends and where it sends it. */
-type SchemeKind =
+export type SchemeKind =
 	| Readonly<{ in: "cookie"; name: CookieName; type: "apiKey" }>
 	| Readonly<{ in: "header"; name: HeaderName; type: "apiKey" }>
 	| Readonly<{ in: "query"; name: WireName; type: "apiKey" }>
@@ -342,6 +369,9 @@ type SchemeKind =
 	  }>
 	| Readonly<{ openIdConnectUrl: SafeText; type: "oidcToken" }>
 	| Readonly<{ type: "mutualTls" }>
+
+/** The kind of a scheme the operator gives a token for: every kind but mutual TLS, whose credential is a certificate. */
+export type TokenSchemeKind = Exclude<SchemeKind, Readonly<{ type: "mutualTls" }>>
 
 /** Where the operator's credential for a scheme can come from. */
 type CredentialSource = "env" | "file" | "prompt"
@@ -446,4 +476,6 @@ export type Api = Readonly<{
 	securitySchemes: ReadonlyArray<SecurityScheme>
 	servers: ReadonlyArray<Server>
 	tags: ReadonlyArray<Tag>
+	/** The names of the document's webhooks, in document order: informational, never a command (DOC-08). */
+	webhooks: ReadonlyArray<string>
 }>

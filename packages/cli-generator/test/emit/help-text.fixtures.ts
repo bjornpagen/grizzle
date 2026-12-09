@@ -405,9 +405,15 @@ const bodyGen: Gen<Body> = (s) => ({
 })
 
 const responseKeyGen: Gen<ResponseCase["key"]> = oneOf<ResponseCase["key"]>([
-	map(element([200, 201, 204, 401, 404, 500]), (code) => ({ code })),
-	map(int(1, 5), (range) => ({ range })),
-	() => "default"
+	map(element([200, 201, 204, 401, 404, 500]), (code): ResponseCase["key"] => ({
+		_tag: "Code",
+		code
+	})),
+	map(element([1, 2, 3, 4, 5] as const), (range): ResponseCase["key"] => ({
+		_tag: "Range",
+		range
+	})),
+	() => ({ _tag: "Default" })
 ])
 
 const responseGen: Gen<ResponseCase> = (s) => ({
@@ -768,7 +774,7 @@ const isRefusedHere =
 		diagnostic.operation.path === operation.key.path
 
 const responseKeyText = (key: ResponseCase["key"]): string =>
-	key === "default" ? key : "code" in key ? String(key.code) : `${key.range}XX`
+	key._tag === "Default" ? "default" : key._tag === "Code" ? String(key.code) : `${key.range}XX`
 
 /** The sections help must hold, in order, from the model's facts. */
 export const sectionsOf = (input: HelpInput): ReadonlyArray<string> => {
@@ -817,10 +823,7 @@ const useFindings = (
 ): ReadonlyArray<string> => {
 	const scheme = Arr.findFirst(input.schemes, (declared) => declared.name === use.scheme)
 	const credential = Arr.findFirst(input.credentials, (entry) => entry.scheme === use.scheme)
-	const certificate = Arr.findFirst(
-		input.certificates ?? [],
-		(entry) => entry.scheme === use.scheme
-	)
+	const certificate = Arr.findFirst(input.certificates, (entry) => entry.scheme === use.scheme)
 	const at = `AUTH ${use.scheme}`
 	return [
 		...(Str.startsWith(line(use.scheme))(text) ? [] : [`${at}: does not start with the scheme`]),
@@ -1123,7 +1126,7 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 		),
 		...when(
 			Arr.some(uses, (use) =>
-				Arr.some(input.certificates ?? [], (certificate) => certificate.scheme === use.scheme)
+				Arr.some(input.certificates, (certificate) => certificate.scheme === use.scheme)
 			),
 			"a mutualTLS certificate"
 		),

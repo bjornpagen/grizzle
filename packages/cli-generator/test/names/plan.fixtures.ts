@@ -186,6 +186,7 @@ const apiOf = (c: PlanCase): Api => ({
 	entry: fixedDocumentUri(document),
 	info: {},
 	informational: [],
+	webhooks: [],
 	line: "3.1",
 	openapi: "3.1.0",
 	operations: Arr.map(c.operations, operationOf),

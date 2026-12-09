@@ -1946,11 +1946,14 @@ interface Choices {
  * Whether a response key can match a 2xx status: a code from 200 to 299, the `2XX` range, or `default`.
  */
 const matchesSuccess = (key: Operation["responses"][number]["key"]): boolean => {
-	if (key === "default") {
-		return true
+	switch (key._tag) {
+		case "Code":
+			return key.code >= 200 && key.code <= 299
+		case "Range":
+			return key.range === 2
+		case "Default":
+			return true
 	}
-
-	return "code" in key ? key.code >= 200 && key.code <= 299 : key.range === 2
 }
 
 /**

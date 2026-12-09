@@ -142,6 +142,10 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 		tags: Option.match(Option.filter(member("tags"), isArray), {
 			onNone: () => [],
 			onSome: (tags) => Arr.flatMap(tags, tagOf)
+		}),
+		webhooks: Option.match(Option.filter(member("webhooks"), isObject), {
+			onNone: () => [],
+			onSome: Record.keys
 		})
 	}
 

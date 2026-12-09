@@ -271,6 +271,7 @@ export const actualOf = (c: ReadonlyArray<OperationSketch>) =>
 			entry: document,
 			info: {},
 			informational: [],
+			webhooks: [],
 			line: "3.1",
 			openapi: "3.1.0",
 			operations: Arr.map(c, operationOf),
