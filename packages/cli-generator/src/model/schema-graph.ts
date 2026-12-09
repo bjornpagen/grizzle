@@ -109,7 +109,7 @@ export interface SchemaGraph<K> {
 /**
  * One schema object a walk reached, and its place.
  */
-interface Located<K> {
+export interface Located<K> {
 	readonly at: K
 	readonly keywords: SchemaKeywords
 }

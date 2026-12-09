@@ -1,13 +1,11 @@
-import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	Array as Arr,
 	Data,
 	Effect,
-	JsonPointer,
 	Number as Num,
 	Option,
 	Order,
-	Predicate,
 	Record,
 	Result,
 	String as Str
@@ -74,13 +72,10 @@ import {
 } from "#emit/reasons.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
-import { defsKeyOf } from "#model/defs-ref.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api, MediaAlternative, Operation, Parameter, ResponseCase } from "#model/entities.ts"
-import { isArray, isObject, type JsonObject } from "#model/json-tree.ts"
+import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
-import type { SpecLine } from "#model/spec-section.ts"
-import { constantOf } from "#names/constant.ts"
 import {
 	domainSchemasNamespace,
 	packageImports,
@@ -88,8 +83,9 @@ import {
 	rootRenamedImports,
 	runtimeNamespaces
 } from "#names/domain.ts"
-import type { BodyConstant, BodyFlagKind } from "#names/flatten.ts"
-import { flattenBody, isPositionalBody } from "#names/flatten.ts"
+import type { FieldFacts } from "#names/field-facts.ts"
+import type { BodyFlagKind } from "#names/flatten.ts"
+import { isPositionalBody, placeOf } from "#names/flatten.ts"
 import { fixedIdentifier, foldIdentifier, type Identifier, isIdentifier } from "#names/fold.ts"
 import type {
 	ApiNames,
@@ -102,8 +98,8 @@ import type {
 } from "#names/index.ts"
 import { inputRepeats } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
-import { envPrefixOf, rootNamespace } from "#names/plan.ts"
-import type { FlagSource } from "#names/plan.ts"
+import { envPrefixOf, readingMedia, readingOf, rootNamespace } from "#names/plan.ts"
+import type { BodyReading, FlagSource } from "#names/plan.ts"
 import { removesNonconformingDefault } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
 import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
@@ -236,314 +232,46 @@ const describedBy = (description: string): Option.Option<Expr> => {
 
 /**
  * The step that sets a flag's or argument's help text (`combinator` is `Flag.withDescription` or
- * `Argument.withDescription`), or none when the description has no text.
+ * `Argument.withDescription`), or none when there is no description or it has no text.
  */
-const descriptionStep = (combinator: string, description: string): readonly Expr[] =>
-	describedBy(description).pipe(
+const descriptionStep = (combinator: string, description: Option.Option<string>): readonly Expr[] =>
+	description.pipe(
+		Option.flatMap(describedBy),
 		Option.map((text) => fn(combinator, text)),
 		Option.toArray
 	)
 
 /**
  * A secret flag's description argument: `Option.some` of the sanitized description, or
- * `Option.none()` when the property has none.
+ * `Option.none()` when the property has none with text.
  */
-const secretDescription = (description: string): Expr =>
-	Option.match(describedBy(description), {
-		onNone: () => fn("Option.none"),
-		onSome: (text) => fn("Option.some", text)
-	})
-
-const own = (record: JsonObject, key: string): Json | undefined =>
-	Record.has(record, key) ? record[key] : undefined
-
-/** A bound outside the safe-integer range makes an integer field a digit string (design 4.5). */
-const boundKeywords: readonly string[] = [
-	"exclusiveMaximum",
-	"exclusiveMinimum",
-	"maximum",
-	"minimum"
-]
-
-interface FieldNode {
-	readonly allOf: readonly Json[]
-	readonly contentEncoding: string | undefined
-	readonly contentMediaType: string | undefined
-	readonly default: Option.Option<Json>
-	readonly deprecated: boolean
-	readonly enum: Option.Option<readonly Json[]>
-	readonly format: string | undefined
-	readonly int64: boolean
-	readonly items: Json | undefined
-	readonly maxLength: Option.Option<number>
-	readonly prose: Option.Option<string>
-	readonly properties: JsonObject | undefined
-	readonly readOnly: boolean
-	readonly ref: string | undefined
-}
-
-/**
- * One node of the walk, read shallowly: only the keywords `FieldNode` holds, never its subtree.
- * `None` for a node the walk cannot read: not an object, or a `$ref` that is not a string. A
- * `default` normalize refused reads as absent.
- */
-const fieldNode = (json: Json, refusedDefaults: ReadonlySet<Json>): Option.Option<FieldNode> => {
-	if (!isObject(json)) {
-		return Option.none()
-	}
-
-	const ref = own(json, "$ref")
-	if (ref !== undefined && !Predicate.isString(ref)) {
-		return Option.none()
-	}
-
-	const allOf = own(json, "allOf")
-	const values = own(json, "enum")
-	const properties = own(json, "properties")
-	const maxLength = own(json, "maxLength")
-	const unsafe = Arr.some(boundKeywords, (keyword) => {
-		const bound = own(json, keyword)
-
-		return Predicate.isNumber(bound) && Math.abs(bound) > Number.MAX_SAFE_INTEGER
-	})
-
-	const text = (key: string): string | undefined => {
-		const value = own(json, key)
-
-		return Predicate.isString(value) ? value : undefined
-	}
-
-	return Option.some({
-		allOf: isArray(allOf) ? allOf : [],
-		contentEncoding: text("contentEncoding"),
-		contentMediaType: text("contentMediaType"),
-		default: refusedDefaults.has(json) ? Option.none() : Record.get<string, Json>(json, "default"),
-		deprecated: own(json, "deprecated") === true,
-		enum: isArray(values) ? Option.some(values) : Option.none(),
-		format: text("format"),
-		int64: own(json, "format") === "int64" || unsafe,
-		items: own(json, "items"),
-		maxLength:
-			Predicate.isNumber(maxLength) && Number.isSafeInteger(maxLength) && maxLength >= 0
-				? Option.some(maxLength)
-				: Option.none(),
-		properties: isObject(properties) ? properties : undefined,
-		prose: Arr.findFirst([own(json, "description"), own(json, "title")], Predicate.isString),
-		readOnly: own(json, "readOnly") === true,
-		ref
-	})
-}
-
-/**
- * Which flag an integer field takes: `int64` (`Input.int64Flag`) when a node on its scalar's `$ref`
- * chain (an array's `items` for a repeated flag) is `int64` or has an unsafe bound, `safe`
- * (`Input.numericFlag`) otherwise, and `unsettled` when the walk cannot reach that scalar (an
- * unreadable node or a cycle).
- */
-type IntegerWidth = "int64" | "safe" | "unsettled"
-
-interface FieldSchema {
-	readonly description: string
-	/**
-	 * The text encoding of a base64 string field (3.0 `format: byte`; 3.1+ `contentEncoding`),
-	 * read from the end of the `$ref` chain as the name plan's walk reads it.
-	 */
-	readonly encoding: FieldEncoding | undefined
-	readonly integer: IntegerWidth
-	/**
-	 * The tightest `maxLength` on the `$ref` chain: for a binary body, its byte limit (MED-21).
-	 */
-	readonly maxLength: Option.Option<number>
-	readonly mediaType: string | undefined
-	/**
-	 * The annotations help notes (SCH-29, 49, 50, 51): the first `enum` and `default` on the `$ref`
-	 * chain (an array's `items` too, for `enum`), and whether any node is read-only or deprecated.
-	 */
-	readonly notes: HelpBodyField
-	/**
-	 * Whether any node on the scalar's `$ref` chain (an array's `items` for a repeated flag) is
-	 * `format: password`, so a multipart file part's flag reads as a secret (ruling DR4).
-	 */
-	readonly password: boolean
-}
-
-/**
- * The node chain a schema reaches through `$ref`, starting at the schema itself; `settled` when
- * it ends at a node without `$ref`.
- */
-interface Chain {
-	readonly nodes: readonly FieldNode[]
-	readonly settled: boolean
-}
-
-type Work =
-	| { readonly _tag: "Direct"; readonly node: FieldNode }
-	| { readonly _tag: "Expand"; readonly json: Json }
-
-/**
- * The text encoding of a base64 string node: `contentEncoding` on every line, or `format: byte`
- * without one on 3.0 only (FMT-10), as `flattenBody` reads it.
- */
-const encodingOf = (node: FieldNode, line: SpecLine): FieldEncoding | undefined => {
-	if (node.contentEncoding === "base64" || node.contentEncoding === "base64url") {
-		return node.contentEncoding
-	}
-
-	return line === "3.0" && node.contentEncoding === undefined && node.format === "byte"
-		? "base64"
-		: undefined
-}
-
-/**
- * The stored `$defs`, the nodes among them whose `default` normalize refused (S30-27), and the
- * OpenAPI line, which decides whether `format: byte` is a base64 encoding.
- */
-interface FieldStore {
-	readonly defs: JsonObject
-	readonly line: SpecLine
-	readonly refusedDefaults: ReadonlySet<Json>
-}
-
-/**
- * A body field's schema: the property a field flag writes, for its description and `int64` check.
- * The walk follows `$ref`, `properties`, `allOf` members and an array's `items`, each node once
- * per pointer token, so a cycle ends.
- */
-const fieldSchema = (
-	{ defs, line, refusedDefaults }: FieldStore,
-	rootKey: string,
-	pointer: string,
-	repeated: boolean
-): FieldSchema => {
-	const chain = (start: Json | undefined): Chain => {
-		const nodes: FieldNode[] = []
-		const seen = new Set<Json>()
-		let current = start
-		while (current !== undefined && !seen.has(current)) {
-			seen.add(current)
-
-			const node = fieldNode(current, refusedDefaults)
-			if (Option.isNone(node)) {
-				break
-			}
-
-			nodes.push(node.value)
-
-			const { ref } = node.value
-			if (ref === undefined) {
-				return { nodes, settled: true }
-			}
-
-			const key = defsKeyOf(ref)
-			current = key === undefined ? undefined : own(defs, key)
-		}
-
-		return { nodes, settled: false }
-	}
-	/** Depth first, in declaration order: a node's own `properties`, then its `allOf` members. */
-	const property = (start: Json, name: string): Json | undefined => {
-		const seen = new Set<Json>([start])
-		const pending: Work[] = [{ _tag: "Expand", json: start }]
-		for (let work = pending.pop(); work !== undefined; work = pending.pop()) {
-			if (work._tag === "Direct") {
-				const found =
-					work.node.properties === undefined ? undefined : own(work.node.properties, name)
-				if (found !== undefined) {
-					return found
-				}
-
-				continue
-			}
-
-			const later: Work[] = []
-			for (const node of chain(work.json).nodes) {
-				later.push({ _tag: "Direct", node })
-				for (const part of node.allOf) {
-					if (!seen.has(part)) {
-						seen.add(part)
-						later.push({ _tag: "Expand", json: part })
-					}
-				}
-			}
-
-			for (const next of Arr.reverse(later)) {
-				pending.push(next)
-			}
-		}
-
-		return undefined
-	}
-	let target = own(defs, rootKey)
-	for (const token of Arr.map(Arr.drop(Str.split(pointer, "/"), 1), JsonPointer.unescapeToken)) {
-		target = target === undefined ? undefined : property(target, token)
-	}
-
-	const field = chain(target)
-	const items = repeated ? chain(field.nodes.at(-1)?.items) : { nodes: [], settled: true }
-	const reached = Arr.appendAll(field.nodes, items.nodes)
-	const width = (): IntegerWidth => {
-		if (Arr.some(reached, (node) => node.int64)) {
-			return "int64"
-		}
-
-		return field.settled && items.settled ? "safe" : "unsettled"
-	}
-
-	const last = field.nodes.at(-1)
-	const encoding = last === undefined ? undefined : encodingOf(last, line)
-
-	const bounds = Arr.getSomes(Arr.map(field.nodes, (node) => node.maxLength))
-
-	const notes: HelpBodyField = {
-		default: Arr.findFirst(field.nodes, (node) => node.default),
-		deprecated: Arr.some(field.nodes, (node) => node.deprecated),
-		enum: Option.getOrUndefined(Arr.findFirst(reached, (node) => node.enum)),
-		readOnly: Arr.some(field.nodes, (node) => node.readOnly)
-	}
-
-	return {
-		description: Option.getOrElse(
-			Arr.findFirst(field.nodes, (node) => node.prose),
-			() => ""
-		),
-		encoding,
-		integer: width(),
-		maxLength: Arr.isReadonlyArrayNonEmpty(bounds)
-			? Option.some(Arr.min(bounds, Order.Number))
-			: Option.none(),
-		mediaType: last?.contentMediaType,
-		notes,
-		password: Arr.some((repeated ? items : field).nodes, (node) => node.format === "password")
-	}
-}
-
-const unknownField: FieldSchema = {
-	description: "",
-	encoding: undefined,
-	integer: "unsettled",
-	maxLength: Option.none(),
-	mediaType: undefined,
-	notes: { default: Option.none(), deprecated: false, enum: undefined, readOnly: false },
-	password: false
-}
-
-type BodyFlagSource = Extract<PlannedFlag["source"], { readonly _tag: "Body" }>
-
-/** The body alternative a field flag writes into, and that field's schema. */
-const bodyField = (operation: Operation, source: BodyFlagSource, store: FieldStore) => {
-	const alternative = Arr.findFirst(operation.body?.alternatives ?? [], (candidate) =>
-		source.media.includes(candidate.mediaType)
-	)
-	const schema = alternative.pipe(
-		Option.flatMap((found) => Option.fromUndefinedOr(found.schema)),
+const secretDescription = (description: Option.Option<string>): Expr =>
+	description.pipe(
+		Option.flatMap(describedBy),
 		Option.match({
-			onNone: () => unknownField,
-			onSome: ({ key }) => fieldSchema(store, key, source.wireName, source.repeated)
+			onNone: () => fn("Option.none"),
+			onSome: (text) => fn("Option.some", text)
 		})
 	)
 
-	return { alternative, schema }
+/**
+ * Which flag an integer field takes: `int64` (`Input.int64Flag`) when its schema under some media
+ * alternative it applies to (its items', for a repeated flag) is `int64` or has a bound outside
+ * the safe-integer range (design 4.5), `safe` (`Input.numericFlag`) when every one was read whole,
+ * and `unsettled` when one was not (an unreadable node, a `$ref` the store cannot follow, a cycle,
+ * or a repeated flag's schema with no `items`), so its width is unknown.
+ */
+type IntegerWidth = "int64" | "safe" | "unsettled"
+
+const integerWidth = (readings: ReadonlyArray<BodyReading>): IntegerWidth => {
+	if (Arr.some(readings, ({ facts }) => facts.int64)) {
+		return "int64"
+	}
+
+	return Arr.every(readings, ({ facts }) => facts.complete) ? "safe" : "unsettled"
 }
+
+type BodyFlagSource = Extract<PlannedFlag["source"], { readonly _tag: "Body" }>
 
 /**
  * Where an operation's builder and meta live: its primary command's `api/` module (design 4.4), as
@@ -554,18 +282,28 @@ interface Target {
 	readonly names: ApiNames
 }
 
-interface CommandContext extends FieldStore {
+interface CommandContext {
 	readonly api: Api
+	/** The stored `$defs`, which a multipart body's parts are read from (`formParts`, `mixedParts`). */
+	readonly defs: JsonObject
 	readonly diagnostics: readonly Diagnostic[]
 	readonly domain: NamePlan["domain"]
 	/** The author config's environment prefix, which each command's run record reads. */
 	readonly envPrefix: string
 	readonly plan: NamePlan
+	/**
+	 * The places (`placeOf`) of the stored schema objects whose `default` normalize refused
+	 * (`refusedDefaultsOf`), which help does not show.
+	 */
+	readonly refusedDefaults: ReadonlySet<string>
 	readonly targets: ReadonlyMap<Operation, Target>
 }
 
-const parameterDescription = (parameter: Parameter): string =>
-	parameter.docs.description ?? parameter.docs.summary ?? ""
+/** A parameter's help text: its description, else its summary. */
+const parameterDescription = (parameter: Parameter): Option.Option<string> =>
+	Option.orElse(Option.fromUndefinedOr(parameter.docs.description), () =>
+		Option.fromUndefinedOr(parameter.docs.summary)
+	)
 
 /** The notice step of a deprecated parameter's flag or argument (PRM-07); none for any other. */
 const deprecation = (parameter: Parameter, combinator: string, name: string): readonly Expr[] =>
@@ -696,24 +434,21 @@ const bodyFlagHead = (
 	}
 }
 
-/**
- * A JSON or form body property the runtime reads from a file and encodes (design 6.3 Binary): its
- * flag is a `file` flag inside a JSON or form alternative, where a multipart part flag of the same
- * kind is a part.
- */
-const isEncodedField = (flag: PlannedFlag, alternative: MediaAlternative): boolean =>
-	(alternative.codec === "json" || alternative.codec === "form") &&
-	flag.source._tag === "Body" &&
-	flag.source.kind === "file" &&
-	!flag.source.repeated
-
-const fileDescription = ({ description, encoding, mediaType }: FieldSchema): string =>
+/** An encoded file flag's help text: its description, how its value is read, and its content type. */
+const fileDescription = (
+	description: Option.Option<string>,
+	encoding: FieldEncoding,
+	mediaType: Option.Option<string>
+): string =>
 	Arr.join(
 		Arr.filter(
 			[
-				description,
-				`File path, or - for stdin; the ${encoding ?? "base64"} encoding is applied for you.`,
-				...(mediaType === undefined ? [] : [`Content type: ${mediaType}.`])
+				...Option.toArray(description),
+				`File path, or - for stdin; the ${encoding} encoding is applied for you.`,
+				...mediaType.pipe(
+					Option.map((type) => `Content type: ${type}.`),
+					Option.toArray
+				)
 			],
 			Str.isNonEmpty
 		),
@@ -725,51 +460,55 @@ const fileDescription = ({ description, encoding, mediaType }: FieldSchema): str
  * schema (design 6.3 Multipart transfer encoding): the runtime encodes the file's bytes.
  */
 const partEncoding = (
-	flag: PlannedFlag,
-	alternative: Option.Option<MediaAlternative>
-): Option.Option<FieldEncoding> => {
-	const { source } = flag
-	if (source._tag !== "Body" || source.kind !== "file") {
-		return Option.none()
-	}
-
-	return alternative.pipe(
-		Option.filter(({ codec }) => codec === "multipart"),
-		Option.flatMap(({ encoding }) =>
-			Option.flatMap(
+	source: BodyFlagSource,
+	alternative: MediaAlternative
+): Option.Option<FieldEncoding> =>
+	source.kind === "file"
+		? Option.flatMap(
 				Arr.findFirst(
-					encoding,
+					alternative.encoding,
 					(rule) =>
 						rule.target.kind === "property" && formatPointer([rule.target.name]) === source.wireName
 				),
 				(rule) => Option.fromUndefinedOr(rule.contentEncoding)
 			)
-		)
+		: Option.none()
+
+/**
+ * The encoding the runtime applies to a body flag's file under one reading: a multipart part's
+ * transfer encoding (`partEncoding`), or a JSON or form base64 field's text encoding, which the
+ * names plan read from its schema (design 6.3 Binary).
+ */
+const readingEncoding = (
+	source: BodyFlagSource,
+	reading: BodyReading
+): Option.Option<FieldEncoding> =>
+	reading.alternative.codec === "multipart"
+		? partEncoding(source, reading.alternative)
+		: reading.encoding
+
+/**
+ * A field flag's help text: under the first reading, in media order, that encodes the flag's file,
+ * that reading's description with how the file is read and its content type; else the first
+ * reading's description.
+ */
+const fieldDescription = (source: BodyFlagSource): Option.Option<string> => {
+	const [first] = source.readings
+
+	return Option.match(
+		Arr.findFirst(source.readings, (reading) =>
+			Option.map(readingEncoding(source, reading), (encoding) => ({
+				encoding,
+				facts: reading.facts
+			}))
+		),
+		{
+			onNone: () => first.facts.description,
+			onSome: ({ encoding, facts }) =>
+				Option.some(fileDescription(facts.description, encoding, facts.mediaType))
+		}
 	)
 }
-
-/** A field flag's help text; an encoded field the walk cannot settle an encoding for is refused. */
-const fieldDescription = (
-	flag: PlannedFlag,
-	alternative: Option.Option<MediaAlternative>,
-	schema: FieldSchema
-) =>
-	Effect.gen(function* described() {
-		const encoding = partEncoding(flag, alternative)
-		if (Option.isSome(encoding)) {
-			return fileDescription({ ...schema, encoding: encoding.value })
-		}
-
-		if (!Option.exists(alternative, (found) => isEncodedField(flag, found))) {
-			return schema.description
-		}
-
-		if (schema.encoding === undefined) {
-			return yield* refuse(new UnsupportedFlag(), flag.name)
-		}
-
-		return fileDescription(schema)
-	})
 
 /**
  * A parameter or part header flag's constructor and the steps before its presence wrapper, by its
@@ -859,31 +598,22 @@ const partOptionEntry = (flag: PlannedFlag, source: PartOptionSource) => {
 
 /**
  * A multipart `format: password` part is a file part (ruling DR4) whose help reads as the
- * secret-file flag's: `Input.secretPartFlag` carries the `path|-` metavar and the note.
+ * secret-file flag's: `Input.secretPartFlag` carries the `path|-` metavar and the note. A file
+ * flag is one when some multipart alternative it applies to reads its part as a password.
  */
-const isSecretPart = (
-	source: BodyFlagSource,
-	alternative: Option.Option<MediaAlternative>,
-	schema: FieldSchema
-): boolean =>
+const isSecretPart = (source: BodyFlagSource): boolean =>
 	source.kind === "file" &&
-	Option.exists(alternative, ({ codec }) => codec === "multipart") &&
-	schema.password
+	Arr.some(
+		source.readings,
+		({ alternative, facts }) => alternative.codec === "multipart" && facts.password
+	)
 
-const secretPartEntry = (
-	flag: PlannedFlag,
-	alternative: Option.Option<MediaAlternative>,
-	schema: FieldSchema
-) =>
-	Effect.gen(function* secretPart() {
-		const text = yield* fieldDescription(flag, alternative, schema)
-		const description = secretDescription(text)
-
-		return [
-			flag.identifier,
-			piped(fn("Input.secretPartFlag", str(flag.name), description), [presence(flag)])
-		] as const
-	})
+const secretPartEntry = (flag: PlannedFlag, source: BodyFlagSource): Entry => [
+	flag.identifier,
+	piped(fn("Input.secretPartFlag", str(flag.name), secretDescription(fieldDescription(source))), [
+		presence(flag)
+	])
+]
 
 type ParameterSource = Extract<PlannedFlag["source"], { readonly _tag: "Parameter" }>
 
@@ -917,12 +647,7 @@ const parameterEntry = (flag: PlannedFlag, source: ParameterSource) => {
  * presence and its help note after the property's sanitized description when it has one; and a
  * field's flag, typed by its kind.
  */
-const bodyEntry = (
-	flag: PlannedFlag,
-	source: BodyFlagSource,
-	operation: Operation,
-	context: CommandContext
-) =>
+const bodyEntry = (flag: PlannedFlag, source: BodyFlagSource) =>
 	Effect.gen(function* entry() {
 		const { kind } = source
 		switch (kind) {
@@ -945,8 +670,8 @@ const bodyEntry = (
 				return [flag.identifier, piped(fn("Flag.String", str(flag.name)), steps)] as const
 			}
 			case "secret-file": {
-				const { schema } = bodyField(operation, source, context)
-				const description = secretDescription(schema.description)
+				const [first] = source.readings
+				const description = secretDescription(first.facts.description)
 
 				return [flag.identifier, fn("Input.secretFileFlag", str(flag.name), description)] as const
 			}
@@ -956,17 +681,19 @@ const bodyEntry = (
 			case "json":
 			case "number":
 			case "string": {
-				const { alternative, schema } = bodyField(operation, source, context)
-				if (isSecretPart(source, alternative, schema)) {
-					return yield* secretPartEntry(flag, alternative, schema)
+				if (isSecretPart(source)) {
+					return secretPartEntry(flag, source)
 				}
 
-				const description = yield* fieldDescription(flag, alternative, schema)
-				const { head, steps: carried } = yield* bodyFlagHead(flag, kind, schema.integer)
+				const { head, steps: carried } = yield* bodyFlagHead(
+					flag,
+					kind,
+					integerWidth(source.readings)
+				)
 				const steps = [
 					...carried,
 					presence(flag),
-					...descriptionStep("Flag.withDescription", description)
+					...descriptionStep("Flag.withDescription", fieldDescription(source))
 				]
 
 				return [flag.identifier, piped(head, steps)] as const
@@ -975,11 +702,11 @@ const bodyEntry = (
 	})
 
 /** A flag's config entry, by where its value goes. */
-const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandContext) => {
+const flagEntry = (flag: PlannedFlag) => {
 	const { source } = flag
 	switch (source._tag) {
 		case "Body": {
-			return bodyEntry(flag, source, operation, context)
+			return bodyEntry(flag, source)
 		}
 		case "Parameter": {
 			return parameterEntry(flag, source)
@@ -1051,14 +778,20 @@ const loadedBody = (
 		steps: []
 	}))
 
-/** MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload. */
-const byteBound = (alternative: MediaAlternative, context: CommandContext): readonly Entry[] =>
-	alternative.schema === undefined
-		? []
-		: fieldSchema(context, alternative.schema.key, "", false).maxLength.pipe(
-				Option.map((bytes): Entry => ["maxBytes", num(bytes)]),
-				Option.toArray
-			)
+/**
+ * MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload: the tightest the
+ * names plan read under the alternative for `--body-file`, which uploads it.
+ */
+const byteBound = (command: PlannedCommand, alternative: MediaAlternative): readonly Entry[] =>
+	Arr.flatMap(command.flags, ({ source }) =>
+		source._tag === "Body" && source.kind === "body-file"
+			? readingOf(source.readings, alternative.mediaType).pipe(
+					Option.flatMap(({ facts }) => facts.maxLength),
+					Option.map((bytes): Entry => ["maxBytes", num(bytes)]),
+					Option.toArray
+				)
+			: []
+	)
 
 /**
  * The schema a JSON or form body is asserted against (design 4.5): its domain schema, or none when
@@ -1099,19 +832,6 @@ const readerOf = (schema: BodySchema): Expr =>
 	schema._tag === "Declared" ? schema.reader : path("Read.anything")
 
 /**
- * The text encoding of an encoded field, from the body's schema; none for a body that declares no
- * schema, whose flags the walk never makes fields.
- */
-const fieldEncoding = (
-	schema: BodySchema,
-	wireName: string,
-	context: CommandContext
-): FieldEncoding | undefined =>
-	schema._tag === "Declared"
-		? fieldSchema(context, schema.key, wireName, false).encoding
-		: undefined
-
-/**
  * A JSON or form-urlencoded body, merged from the JSON body sources and the field flags into the
  * value the `api/` builder sends (`Input.mergeBody`) or encodes (`Input.structuredBody`), asserted
  * against its schema. A secret-file field flag stays a path string at parse, which the runtime
@@ -1131,7 +851,12 @@ const mergedBody = (
 		const fields: Entry[] = []
 		for (const flag of Arr.filter(command.flags, isFieldFlag)) {
 			const { source } = flag
-			if (source._tag !== "Body" || !source.media.includes(alternative.mediaType)) {
+			if (source._tag !== "Body") {
+				continue
+			}
+
+			const reading = readingOf(source.readings, alternative.mediaType)
+			if (Option.isNone(reading)) {
 				continue
 			}
 
@@ -1156,14 +881,10 @@ const mergedBody = (
 				continue
 			}
 
-			if (!isEncodedField(flag, alternative)) {
+			const { encoding } = reading.value
+			if (Option.isNone(encoding)) {
 				fields.push([source.wireName, value])
 				continue
-			}
-
-			const encoding = fieldEncoding(schema, source.wireName, context)
-			if (encoding === undefined) {
-				return yield* refuse(new UnsupportedFlag(), flag.name)
 			}
 
 			fields.push([
@@ -1175,7 +896,7 @@ const mergedBody = (
 						[{ name: fixedIdentifier("path") }],
 						newExpr(path("Input.FileField"), [
 							obj([
-								["encoding", str(encoding)],
+								["encoding", str(encoding.value)],
 								["flag", str(flag.name)],
 								["path", path("path")]
 							])
@@ -1192,10 +913,11 @@ const mergedBody = (
 				[
 					"constants",
 					obj(
-						Arr.map(bodyConstantsOf(context, alternative), (constant) => [
-							constant.pointer,
-							str(jsonText(constant.value))
-						])
+						Arr.flatMap(command.constants, (constant) =>
+							constant._tag === "Body" && constant.alternative.mediaType === alternative.mediaType
+								? [[constant.pointer, str(jsonText(constant.value))] as const]
+								: []
+						)
 					)
 				],
 				["fields", obj(fields)],
@@ -1478,8 +1200,19 @@ const formBody = (
 	})
 
 /** The media alternatives a body or part option flag applies to; a parameter applies to none. */
-const sourceMedia = (flag: PlannedFlag): readonly string[] =>
-	flag.source._tag === "Parameter" ? [] : flag.source.media
+const sourceMedia = ({ source }: PlannedFlag): readonly string[] => {
+	switch (source._tag) {
+		case "Body": {
+			return readingMedia(source.readings)
+		}
+		case "Parameter": {
+			return []
+		}
+		case "PartOption": {
+			return source.media
+		}
+	}
+}
 
 /**
  * A positional `multipart/mixed` alternative's body (design 6.3, HT:B15): each `--part` path
@@ -1544,7 +1277,7 @@ const foreignFlags = (command: PlannedCommand, alternative: MediaAlternative) =>
 			const applies =
 				isWholeBody(flag) && !isPartFlag(flag)
 					? alternative.codec !== "multipart"
-					: source.media.includes(alternative.mediaType)
+					: sourceMedia(flag).includes(alternative.mediaType)
 			if (applies) {
 				continue
 			}
@@ -1568,7 +1301,7 @@ const alternativePlan = (
 ): Effect.Effect<AlternativePlan, CliEmitError> => {
 	switch (alternative.codec) {
 		case "binary": {
-			return loadedBody(command, "Input.binaryBody", byteBound(alternative, context), required)
+			return loadedBody(command, "Input.binaryBody", byteBound(command, alternative), required)
 		}
 		case "xml": {
 			return loadedBody(command, "Input.binaryBody", [], required)
@@ -1717,7 +1450,7 @@ const helpPartOption = (
 const partsHelp = (
 	command: PlannedCommand,
 	flag: PlannedFlag,
-	store: FieldStore
+	defs: JsonObject
 ): Option.Option<HelpFlag["source"]> =>
 	Option.flatMap(
 		Arr.findFirst(
@@ -1725,7 +1458,7 @@ const partsHelp = (
 			(candidate) => isPositionalBody(candidate) && sourceMedia(flag).includes(candidate.mediaType)
 		),
 		(alternative) =>
-			mixedParts(alternative, store.defs).pipe(
+			mixedParts(alternative, defs).pipe(
 				Result.getSuccess,
 				Option.map(({ item, prefix }): HelpFlag["source"] => {
 					const types = Arr.map(prefix, (rule) => rule.contentType)
@@ -1736,15 +1469,29 @@ const partsHelp = (
 			)
 	)
 
-const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFlag[] => {
-	const { operation } = command
+/**
+ * What help notes of a body field (SCH-29, 49, 50, 51), as the names plan read its schema under
+ * the first media alternative it applies to: the first `default` normalize did not refuse, the
+ * first `enum`, and whether it is read-only or deprecated.
+ */
+const helpField = (facts: FieldFacts, refusedDefaults: ReadonlySet<string>): HelpBodyField => ({
+	default: Option.map(
+		Arr.findFirst(facts.defaults, ({ at }) => !refusedDefaults.has(at)),
+		({ value }) => value
+	),
+	deprecated: facts.deprecated,
+	enum: Option.getOrUndefined(facts.enum),
+	readOnly: facts.readOnly
+})
+
+const helpFlags = (command: PlannedCommand, context: CommandContext): readonly HelpFlag[] => {
 	const positionals = Arr.map(command.positionals, (positional): HelpFlag => ({
 		name: positional.name,
 		source: { _tag: "Parameter", negatable: false, parameter: positional.parameter }
 	}))
 	const partFlagsOf = Arr.filter(command.flags, isPartFlag)
 	const parts = Arr.flatMap(partFlagsOf, (flag) =>
-		partsHelp(command, flag, store).pipe(
+		partsHelp(command, flag, context.defs).pipe(
 			Option.map((source): HelpFlag => ({
 				name: flag.name,
 				source
@@ -1756,7 +1503,8 @@ const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFla
 	const named = Arr.flatMap(valued, (flag): readonly HelpFlag[] => {
 		const { source } = flag
 		if (source._tag === "Body") {
-			const field = bodyField(operation, source, store).schema.notes
+			const [first] = source.readings
+			const field = helpField(first.facts, context.refusedDefaults)
 
 			return [{ name: flag.name, source: { _tag: "Body", field, pointer: source.wireName } }]
 		}
@@ -1785,21 +1533,6 @@ const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFla
 const record = (entries: Record.ReadonlyRecord<string, string>): Expr =>
 	obj(Arr.map(Record.toEntries(entries), ([key, value]) => [key, str(value)] as const))
 
-/**
- * The body members of a JSON or form alternative that admit one value (`flattenBody`'s constants), which its merge sends
- * with no flag; none for any other alternative, or one whose schema the walk cannot follow.
- */
-const bodyConstantsOf = (
-	store: FieldStore,
-	alternative: MediaAlternative
-): ReadonlyArray<BodyConstant> =>
-	alternative.codec === "json" || alternative.codec === "form"
-		? Result.match(flattenBody(store.defs, alternative, store.line), {
-				onFailure: () => [],
-				onSuccess: (flattened) => flattened.constants
-			})
-		: []
-
 /** A value a command sends with no flag: where it goes, its use site, its name on the wire and its value as JSON text. */
 interface ConstantSite {
 	readonly location: string
@@ -1809,32 +1542,41 @@ interface ConstantSite {
 }
 
 /**
- * Every value the command sends with no flag: each constant parameter, in parameter order, then each body member that
- * admits one value, in media order then `flattenBody`'s (its members in key order), a member two alternatives share once. Each is where it goes, its use
- * site, its name on the wire (a body member's RFC 6901 pointer) and its value as JSON text.
+ * Every value the command sends with no flag (`PlannedCommand.constants`): each constant
+ * parameter, in parameter order, then each body member that admits one value, in media order then
+ * each alternative's member order, a member two alternatives share once. Each is where it goes,
+ * its use site, its name on the wire (a body member's RFC 6901 pointer) and its value as JSON
+ * text.
  */
-const constantsOf = (command: PlannedCommand, store: FieldStore): ReadonlyArray<ConstantSite> => {
-	const parameters = Arr.flatMap(command.operation.parameters, (parameter) =>
-		Option.match(constantOf(store.defs, parameter), {
-			onNone: (): ReadonlyArray<ConstantSite> => [],
-			onSome: (value): ReadonlyArray<ConstantSite> => [
-				{
-					location: parameter.location,
-					pointer: parameter.origin.pointer,
-					value: jsonText(value),
-					wireName: parameter.wireName
-				}
-			]
-		})
-	)
-	const body = Arr.dedupeWith(
-		Arr.flatMap(command.operation.body?.alternatives ?? [], (alternative) =>
-			Arr.map(bodyConstantsOf(store, alternative), (constant): ConstantSite => ({
-				location: "body",
-				pointer: alternative.origin.pointer,
+const constantsOf = (command: PlannedCommand): ReadonlyArray<ConstantSite> => {
+	const parameters = Arr.flatMap(command.constants, (constant): ReadonlyArray<ConstantSite> => {
+		if (constant._tag !== "Parameter") {
+			return []
+		}
+
+		const { parameter } = constant
+
+		return [
+			{
+				location: parameter.location,
+				pointer: parameter.origin.pointer,
 				value: jsonText(constant.value),
-				wireName: constant.pointer
-			}))
+				wireName: parameter.wireName
+			}
+		]
+	})
+	const body = Arr.dedupeWith(
+		Arr.flatMap(command.constants, (constant): ReadonlyArray<ConstantSite> =>
+			constant._tag === "Body"
+				? [
+						{
+							location: "body",
+							pointer: constant.alternative.origin.pointer,
+							value: jsonText(constant.value),
+							wireName: constant.pointer
+						}
+					]
+				: []
 		),
 		(one: ConstantSite, two: ConstantSite) =>
 			one.wireName === two.wireName && one.value === two.value
@@ -1847,9 +1589,9 @@ const constantsOf = (command: PlannedCommand, store: FieldStore): ReadonlyArray<
  * The `--describe` binding of each constant: where it goes, its name and use site, and its value
  * as JSON text.
  */
-const describeConstants = (command: PlannedCommand, store: FieldStore): Expr =>
+const describeConstants = (constants: ReadonlyArray<ConstantSite>): Expr =>
 	arr(
-		Arr.map(constantsOf(command, store), (constant) =>
+		Arr.map(constants, (constant) =>
 			obj([
 				["location", str(constant.location)],
 				["pointer", str(constant.pointer)],
@@ -1863,11 +1605,10 @@ const describeConstants = (command: PlannedCommand, store: FieldStore): Expr =>
  * The help line of the constants: each one's location, name and value, in `constantsOf`'s order.
  */
 const constantsHelp = (
-	command: PlannedCommand,
-	store: FieldStore
+	constants: ReadonlyArray<ConstantSite>
 ): Option.Option<readonly [string, string]> => {
 	const lines = Arr.map(
-		constantsOf(command, store),
+		constants,
 		(constant) => `${constant.location} ${constant.wireName} = ${constant.value}`
 	)
 
@@ -1979,20 +1720,12 @@ const choicesOf = (operation: Operation): Choices => {
  * The command's config object: arguments, flags, then the negotiation flags it needs, `--content-type`
  * when the operator chooses the body's alternative.
  */
-const configOf = (
-	command: PlannedCommand,
-	choices: Choices,
-	selection: BodySelection,
-	context: CommandContext
-) =>
+const configOf = (command: PlannedCommand, choices: Choices, selection: BodySelection) =>
 	Effect.gen(function* config() {
-		const { operation } = command
 		const positionals = yield* Effect.forEach(command.positionals, (positional, index) =>
 			positionalEntry(positional, index === command.positionals.length - 1)
 		)
-		const named = yield* Effect.forEach(command.flags, (flag) =>
-			flagEntry(flag, operation, context)
-		)
+		const named = yield* Effect.forEach(command.flags, (flag) => flagEntry(flag))
 		const entries: Entry[] = [...positionals, ...named]
 
 		if (selection._tag === "Select") {
@@ -2014,11 +1747,16 @@ const configOf = (
  * The builder's argument entries for the operation's parameters, keyed by `inputKeys`. An array
  * parameter's flag or argument already yields the array, empty when an optional one is absent.
  */
-const parameterInputs = (command: PlannedCommand, context: CommandContext) =>
+const parameterInputs = (command: PlannedCommand) =>
 	Effect.gen(function* inputs() {
+		const constant = new Set(
+			Arr.flatMap(command.constants, (planned) =>
+				planned._tag === "Parameter" ? [planned.parameter] : []
+			)
+		)
 		const entries: Entry[] = []
 		for (const { key, parameter } of inputKeys(command.operation)) {
-			if (Option.isSome(constantOf(context.defs, parameter))) {
+			if (constant.has(parameter)) {
 				continue
 			}
 
@@ -2057,6 +1795,7 @@ const parameterInputs = (command: PlannedCommand, context: CommandContext) =>
 	})
 
 const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandContext) => {
+	const constants = constantsOf(command)
 	const help = operationHelp({
 		certificates: context.plan.certificates,
 		credentials: context.plan.credentials,
@@ -2075,7 +1814,7 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 			"Command.annotate",
 			path("Describe.Binding"),
 			obj([
-				["constants", describeConstants(command, context)],
+				["constants", describeConstants(constants)],
 				["operation", meta],
 				["parameters", describeParameters(command)]
 			])
@@ -2090,7 +1829,7 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 					"sections",
 					arr(
 						Arr.map(
-							[...help.sections, ...Option.toArray(constantsHelp(command, context))],
+							[...help.sections, ...Option.toArray(constantsHelp(constants))],
 							([label, text]) => arr([str(label), str(text)])
 						)
 					)
@@ -2132,11 +1871,11 @@ const commandStatement = (
 		const meta = member(namespace, metaName)
 		const choices = choicesOf(command.operation)
 		const selection = bodySelection(command.operation)
-		const config = yield* configOf(command, choices, selection, context)
+		const config = yield* configOf(command, choices, selection)
 		const body = yield* bodyPlan(command, meta, selection, context)
 		const inputs: Entry[] = [
 			...Option.match(body, { onNone: () => [], onSome: (plan) => plan.args }),
-			...(yield* parameterInputs(command, context))
+			...(yield* parameterInputs(command))
 		]
 		const builderName = yield* memberName(target.names.builder)
 		const builder = member(namespace, builderName)
@@ -2714,39 +2453,20 @@ const rootFile = (
 
 const byPath = Order.mapInput(Order.String, (file: EmittedFile) => file.path)
 
-/** The member of an object, or the element of an array, that one path token names. */
-const childAt = (json: Json | undefined, token: string): Json | undefined => {
-	if (isObject(json)) {
-		return own(json, token)
-	}
-
-	return isArray(json) ? json[Number(token)] : undefined
-}
-
 /**
- * The stored nodes whose `default` normalize refused (S30-27, D-OC3: a refused default is not
- * shown): the validation copy's edits under that code, located in `defs`, so help reads the one
- * fact normalize records rather than re-checking conformance. Only the 3.0 line records one.
+ * The places (`placeOf`) of the stored schema objects whose `default` normalize refused (S30-27,
+ * D-OC3: a refused default is not shown): each validation-copy edit under that code removes the
+ * `default` member of the object at its key and path, so help reads the one fact normalize
+ * records rather than re-checking conformance. Only the 3.0 line records one.
  */
-const refusedDefaultsOf = (edits: readonly SchemaEdit[], defs: JsonObject): ReadonlySet<Json> => {
-	const nodes = new Set<Json>()
-	for (const edit of edits) {
-		if (!removesNonconformingDefault(edit)) {
-			continue
-		}
-
-		let node: Json | undefined = own(defs, edit.key)
-		for (const token of edit.path.slice(0, -1)) {
-			node = childAt(node, token)
-		}
-
-		if (node !== undefined) {
-			nodes.add(node)
-		}
-	}
-
-	return nodes
-}
+const refusedDefaultsOf = (edits: readonly SchemaEdit[]): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(edits, (edit) =>
+			removesNonconformingDefault(edit)
+				? [placeOf({ key: edit.key, tokens: edit.path.slice(0, -1) })]
+				: []
+		)
+	)
 
 /**
  * Emits the V1 `cli/` layer (design 4.1, 4.4, 4.6, 4.8, 5, 6.6, 8.3; §14 D4, D5): `cli/<group>.ts`
@@ -2782,16 +2502,14 @@ export const emitCli = (
 		}
 
 		const { namespaces, targets } = yield* targetsOf(plan)
-		const defs = api.schemas.defs
 		const context: CommandContext = {
 			api,
-			defs,
+			defs: api.schemas.defs,
 			diagnostics: input.diagnostics,
 			domain: plan.domain,
 			envPrefix: envPrefixOf(config),
-			line: api.line,
 			plan,
-			refusedDefaults: refusedDefaultsOf(input.validationEdits, defs),
+			refusedDefaults: refusedDefaultsOf(input.validationEdits),
 			targets
 		}
 		const built = yield* Effect.forEach(plan.groups, (group) =>

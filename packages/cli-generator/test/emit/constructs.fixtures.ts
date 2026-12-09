@@ -40,6 +40,8 @@ type Family =
 	| "an undeclared requirement name"
 	| "a tag folding to a fixed api module"
 	| "a streamed response"
+	| "a schema across objects"
+	| "a file flag of two media"
 
 /** The variants of a family a case notes beside it, each one family's alone. */
 type Variant =
@@ -60,6 +62,14 @@ type Variant =
 	| "a tag folding to servers"
 	| "a default stream beside a 2XX response"
 	| "a default stream beside a 200 response"
+	| "an int64 through allOf"
+	| "an int64 array through allOf"
+	| "a base64 string through allOf"
+	| "annotations through allOf"
+	| "a binary body bounded through allOf"
+	| "a content type beside a reference"
+	| "a JSON field before a password part"
+	| "a password part before a JSON field"
 
 export type Feature = Family | Variant
 
@@ -892,6 +902,202 @@ const streamPlant =
 		}
 	}
 
+/** What a split plant spreads across schema objects. */
+type Split = "int64" | "int64 array" | "base64" | "annotations" | "binary body" | "content type"
+
+/** A schema reached through `allOf: [{ $ref }]`, a member alone, as an author wraps a shared schema to annotate it. */
+const throughAllOf = (name: string): Json => ({ allOf: [reference(name)] })
+
+/** The variant each split is. */
+const SPLIT_VARIANTS: Readonly<Record<Split, Variant>> = {
+	int64: "an int64 through allOf",
+	"int64 array": "an int64 array through allOf",
+	base64: "a base64 string through allOf",
+	annotations: "annotations through allOf",
+	"binary body": "a binary body bounded through allOf",
+	"content type": "a content type beside a reference"
+}
+
+/**
+ * The splits a line can hold: 3.0 drops a `$ref`'s siblings, so a content type beside one is 3.1 and 3.2 alone.
+ */
+const splitsOf = (line: Line): Gen<Split> =>
+	element<Split>([
+		"int64",
+		"int64 array",
+		"base64",
+		"annotations",
+		"binary body",
+		...(line === "3.0" ? [] : (["content type"] as const))
+	])
+
+/**
+ * A field or body whose keywords sit on several schema objects is read as their conjunction, as its flag is classified
+ * (design 4.5): through `allOf: [{ $ref }]`, an int64 integer is Input.int64Flag (noticed at the shared schema), an
+ * array of them a repeated one, a base64 string (3.0 `format: byte`, else `contentEncoding`) a base64 FileField, and a
+ * described, deprecated enum with a default a flag whose help says each; a binary body bounded by `maxLength` uploads
+ * at most that many bytes (MED-21), its `format: binary` noticed on 3.1 and 3.2; and on 3.1 and 3.2 a
+ * `contentMediaType` beside a `$ref` to a base64 string is the file's content type in help.
+ */
+const splitPlant =
+	(line: Line, splitGen: Gen<Split>): Gen<Plant> =>
+	(s) => {
+		const split = s.draw(splitGen)
+		const shared = "/components/schemas/PlantedShared"
+		const plant = (
+			requestBody: Json,
+			schema: Json,
+			facts: ReadonlyArray<Fact>,
+			emitted: ReadonlyArray<Emitted>
+		): Plant => ({
+			path: "/planted-split",
+			method: "post",
+			operation: plantedOperation("split-create", { requestBody }),
+			schemas: [["PlantedShared", schema]],
+			schemes: [],
+			family: "a schema across objects",
+			variants: [SPLIT_VARIANTS[split]],
+			facts,
+			commanded: true,
+			emitted
+		})
+		const base64: Json =
+			line === "3.0"
+				? { type: "string", format: "byte" }
+				: { type: "string", contentEncoding: "base64" }
+		switch (split) {
+			case "int64":
+				return plant(
+					objectBody({ count: throughAllOf("PlantedShared") }),
+					{ type: "integer", format: "int64" },
+					[
+						{ code: "FMT-02/int64-range", scope: "element", pointer: shared },
+						formatNotice(line, shared)
+					],
+					[
+						holds(`count: Input.int64Flag("count").pipe(Flag.optional)`),
+						lacks("Input.numericFlag(")
+					]
+				)
+			case "int64 array":
+				return plant(
+					objectBody({ ids: throughAllOf("PlantedShared") }),
+					{ type: "array", items: { type: "integer", format: "int64" } },
+					[
+						{ code: "FMT-02/int64-range", scope: "element", pointer: `${shared}/items` },
+						formatNotice(line, `${shared}/items`)
+					],
+					[holds(`ids: Input.int64Flag("ids").pipe(Flag.atLeast(0))`)]
+				)
+			case "base64":
+				return plant(
+					objectBody({ photo: throughAllOf("PlantedShared") }),
+					base64,
+					[],
+					[holds(`new Input.FileField({ encoding: "base64", flag: "photo", path: path })`)]
+				)
+			case "annotations":
+				return plant(
+					objectBody({ color: throughAllOf("PlantedShared") }),
+					{
+						type: "string",
+						enum: ["red", "blue"],
+						default: "red",
+						description: "The color.",
+						deprecated: true
+					},
+					[],
+					[
+						holds(
+							`color: Flag.String("color").pipe(Flag.optional, Flag.withDescription("The color."))`
+						),
+						holds(`flags: { color: "body /color; choices: red, blue; default: red; deprecated" }`)
+					]
+				)
+			case "binary body":
+				return plant(
+					{
+						required: true,
+						content: { "application/octet-stream": { schema: throughAllOf("PlantedShared") } }
+					},
+					{ type: "string", format: "binary", maxLength: 1024 },
+					line === "3.0" ? [] : [formatNotice(line, shared)],
+					[holds("maxBytes: 1024")]
+				)
+			case "content type":
+				return plant(
+					objectBody({
+						doc: { $ref: "#/components/schemas/PlantedShared", contentMediaType: "application/pdf" }
+					}),
+					base64,
+					[],
+					[
+						holds(
+							`Flag.withDescription("File path, or - for stdin; the base64 encoding is applied for you. Content type: application/pdf.")`
+						)
+					]
+				)
+		}
+	}
+
+/**
+ * A file flag a JSON body and a multipart body share is read under every alternative it applies to, in either media
+ * order: the multipart part's `format: password` makes it a secret part flag (ruling DR4), and the JSON field's base64
+ * encoding (3.0 `format: byte`, else `contentEncoding` with its `contentMediaType`) gives its description.
+ */
+const twoMediaPlant =
+	(line: Line, jsonFirstGen: Gen<boolean>): Gen<Plant> =>
+	(s) => {
+		const jsonFirst = s.draw(jsonFirstGen)
+		const path = "/planted-two-media"
+		const field: Json =
+			line === "3.0"
+				? { type: "string", format: "byte" }
+				: {
+						type: "string",
+						contentEncoding: "base64",
+						contentMediaType: "application/octet-stream"
+					}
+		const json: readonly [string, Json] = [
+			"application/json",
+			{ schema: { type: "object", properties: { key: field } } }
+		]
+		const multipart: readonly [string, Json] = [
+			"multipart/form-data",
+			{ schema: { type: "object", properties: { key: { type: "string", format: "password" } } } }
+		]
+		const description = `File path, or - for stdin; the base64 encoding is applied for you.${line === "3.0" ? "" : " Content type: application/octet-stream."}`
+		return {
+			path,
+			method: "post",
+			operation: plantedOperation("two-media-create", {
+				requestBody: {
+					required: true,
+					content: Record.fromEntries(jsonFirst ? [json, multipart] : [multipart, json])
+				}
+			}),
+			schemas: [],
+			schemes: [],
+			family: "a file flag of two media",
+			variants: [
+				jsonFirst ? "a JSON field before a password part" : "a password part before a JSON field"
+			],
+			facts: [
+				formatNotice(
+					line,
+					`${mediaPointer(path, "post", "multipart/form-data")}/schema/properties/key`
+				)
+			],
+			commanded: true,
+			emitted: [
+				holds(
+					`key: Input.secretPartFlag("key", Option.some(${textOf(description)})).pipe(Flag.optional)`
+				),
+				lacks(`Flag.String("key")`)
+			]
+		}
+	}
+
 const NUMERIC_KINDS: Gen<NumericKind> = element<NumericKind>(["integer", "number", "int64"])
 
 /** One family's plant, every variant drawn, for a document's line and a config's switches. */
@@ -929,6 +1135,10 @@ const familyPlant = (family: Family, line: Line, config: ConfigSketch): Gen<Plan
 			return reservedTagPlant(element(["servers", "security", "root", "Servers"]))
 		case "a streamed response":
 			return streamPlant(line, STREAM_KEYS)
+		case "a schema across objects":
+			return splitPlant(line, splitsOf(line))
+		case "a file flag of two media":
+			return twoMediaPlant(line, boolean)
 	}
 }
 
@@ -948,7 +1158,9 @@ const FAMILIES: Arr.NonEmptyReadonlyArray<Family> = [
 	"a numeric property",
 	"an undeclared requirement name",
 	"a tag folding to a fixed api module",
-	"a streamed response"
+	"a streamed response",
+	"a schema across objects",
+	"a file flag of two media"
 ]
 
 /** The plant a case draws: one family, drawn for the document's line and the config's switches. */
@@ -1105,6 +1317,36 @@ export const AIMS = {
 	),
 	"a default stream beside a 200 response": aimedAt(Option.some("3.2"), asDrawn, (line) =>
 		streamPlant(line, constant<StreamKeys>("200 and default"))
+	),
+	"a schema across objects": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a schema across objects", line, config)
+	),
+	"a file flag of two media": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a file flag of two media", line, config)
+	),
+	"an int64 through allOf": aimedAt(Option.none(), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("int64"))
+	),
+	"an int64 array through allOf": aimedAt(Option.none(), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("int64 array"))
+	),
+	"a base64 string through allOf": aimedAt(Option.none(), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("base64"))
+	),
+	"annotations through allOf": aimedAt(Option.none(), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("annotations"))
+	),
+	"a binary body bounded through allOf": aimedAt(Option.none(), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("binary body"))
+	),
+	"a content type beside a reference": aimedAt(Option.some("3.1"), asDrawn, (line) =>
+		splitPlant(line, constant<Split>("content type"))
+	),
+	"a JSON field before a password part": aimedAt(Option.none(), asDrawn, (line) =>
+		twoMediaPlant(line, yes)
+	),
+	"a password part before a JSON field": aimedAt(Option.none(), asDrawn, (line) =>
+		twoMediaPlant(line, no)
 	)
 } as const satisfies { readonly [S in Feature]?: Space<ConstructCase> }
 

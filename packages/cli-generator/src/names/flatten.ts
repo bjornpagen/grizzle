@@ -20,8 +20,11 @@ import { evaluateTokensResult, formatPointer } from "#model/pointer.ts"
 import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import type { SpecLine } from "#model/spec-section.ts"
+import { factsAt, secretGraph, trueFacts } from "#names/field-facts.ts"
+import type { FieldFacts } from "#names/field-facts.ts"
 import type { FoldNote } from "#names/fold.ts"
 import { foldKebab } from "#names/fold.ts"
+import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
 
 /**
  * What a flag carries: a typed scalar, a JSON text (`--<prop> <json>`), a file path or `-` (a
@@ -48,9 +51,13 @@ export type BodyFlagKind =
  * `schemaPointer` is the source-document pointer of the property schema that declares the field
  * (`--describe` reports it; `""` for the whole-body flags): `/components/schemas/<name>/...` for a
  * component, the inline schema's own pointer otherwise, and for a schema in another document its
- * pointer there.
+ * pointer there. `encoding` is a JSON or form base64 field's text encoding, which the runtime
+ * applies to the file the flag names: some exactly for a lone `file` field of those codecs. `facts`
+ * is what the field's schema declares (the body's own schema for the whole-body flags).
  */
 export interface BodyFlag {
+	readonly encoding: Option.Option<FieldEncoding>
+	readonly facts: FieldFacts
 	readonly kind: BodyFlagKind
 	readonly name: string
 	readonly notes: readonly FoldNote[]
@@ -73,7 +80,7 @@ export interface SkippedProperty {
  * A required body member whose schema admits exactly one value: the RFC 6901 pointer of its wire path inside the body
  * and that value. The request sends it, as it sends a constant parameter, and no flag reads it.
  */
-export interface BodyConstant {
+interface BodyConstant {
 	readonly pointer: string
 	readonly value: Json
 }
@@ -143,9 +150,6 @@ const decodeNode = (json: Json): Option.Option<SchemaNode> => {
 
 type Scalar = "boolean" | "file" | "integer" | "number" | "string"
 
-/**
- * Where a schema node sits: its `$defs` key and the tokens below that definition.
- */
 /** A place in the schema store: a `$defs` key and the pointer tokens below its schema. */
 interface Site {
 	readonly key: string
@@ -159,14 +163,20 @@ const nodeAt = (defs: JsonObject, { key, tokens }: Site): Option.Option<Json> =>
 	)
 
 /**
+ * A store place's identity: the RFC 6901 pointer of its node from the store's `$defs` map, its key the first token,
+ * the place a validation edit's key and path name too.
+ */
+export const placeOf = ({ key, tokens }: Site): string => formatPointer([key, ...tokens])
+
+/**
  * The schema store as one SchemaGraph (model/schema-graph.ts): a place is a `$defs` key and the tokens below it, and
  * a `$ref` names a key by the store's one codec (`defsKeyOf`). Every reading of a stored schema through `$ref` and
- * `allOf` (read-only, password, a parameter's value shape) walks it by `flattenSchema`, under the line's `$ref` and
- * `nullable` rules.
+ * `allOf` (read-only, password, a parameter's value shape, a body flag's facts) walks it by `flattenSchema`, under the
+ * line's `$ref` and `nullable` rules.
  */
 const storeGraph = (defs: JsonObject, line: SpecLine): SchemaGraph<Site> => ({
 	child: (at, ...tokens) => ({ key: at.key, tokens: [...at.tokens, ...tokens] }),
-	key: (at) => `${at.key}#${formatPointer(at.tokens)}`,
+	key: placeOf,
 	node: (at) => nodeAt(defs, at),
 	nullable: line === "3.0",
 	ref: (at) =>
@@ -183,12 +193,6 @@ const storeGraph = (defs: JsonObject, line: SpecLine): SchemaGraph<Site> => ({
 
 /** The store place a key names: its schema itself. */
 const storeSite = (key: string): Site => ({ key, tokens: [] })
-
-/**
- * The store graph a secret is read through: every keyword the document writes beside a `$ref`, on every line, so a
- * `format: password` is found wherever it sits (design invariant I4) and a reading fails closed.
- */
-const secretGraph = (graph: SchemaGraph<Site>): SchemaGraph<Site> => ({ ...graph, siblings: true })
 
 /** The `anyOf` and `oneOf` branches of a walk's schemas, each by its place. */
 const branchesOf = (graph: SchemaGraph<Site>, nodes: FlattenedSchema<Site>["nodes"]): Site[] =>
@@ -354,7 +358,13 @@ type Classified =
 			readonly required: ReadonlySet<string>
 	  }
 	| { readonly _tag: "Opaque" }
-	| { readonly _tag: "Scalar"; readonly kind: Scalar; readonly repeated: boolean }
+	| {
+			readonly _tag: "Scalar"
+			/** A JSON or form base64 string's text encoding (`base64Encoding`); none for any other. */
+			readonly encoding: Option.Option<FieldEncoding>
+			readonly kind: Scalar
+			readonly repeated: boolean
+	  }
 
 const opaque: Classified = { _tag: "Opaque" }
 
@@ -367,7 +377,7 @@ const inProgress = Symbol("inProgress")
  */
 interface Ctx {
 	readonly defs: JsonObject
-	/** The store as the line reads it (`storeGraph`). */
+	/** The store as the line reads it (`storeGraph`), each flag's `facts` among its readings. */
 	readonly graph: SchemaGraph<Site>
 	/**
 	 * JSON and form bodies: a base64 string property is a `file` flag, not a `string`.
@@ -463,6 +473,7 @@ const scalarFieldsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<str
 
 const newCtx = (
 	defs: JsonObject,
+	graph: SchemaGraph<Site>,
 	codec: "form" | "json" | "multipart",
 	encoding: MediaAlternative["encoding"],
 	refusedFields: readonly string[],
@@ -473,7 +484,7 @@ const newCtx = (
 	byteIsBase64: line === "3.0",
 	defs,
 	fileParts: codec === "multipart",
-	graph: storeGraph(defs, line),
+	graph,
 	memo: new Map(),
 	nestedParts: codec === "multipart" ? nestedPartsOf(encoding) : new Set(),
 	oneValues: new Map(),
@@ -566,15 +577,29 @@ const isBinary = (schema: SchemaNode, type: SchemaNode["type"]): boolean => {
 }
 
 /**
- * A base64 string property (design 6.3 Binary): `contentEncoding` `base64` or `base64url` on every
- * line, or `format: byte` without a `contentEncoding` where `byteIsBase64` (3.0). Other encodings,
- * 3.1 and 3.2 `format: byte` (FMT-10) and other types are text.
+ * The text encoding of a base64 string property (design 6.3 Binary): its `contentEncoding`
+ * `base64` or `base64url` on every line, or `base64` for `format: byte` without a
+ * `contentEncoding` where `byteIsBase64` (3.0). Other encodings, 3.1 and 3.2 `format: byte`
+ * (FMT-10) and other types are text, and have none.
  */
-const isBase64 = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): boolean =>
-	type === "string" &&
-	(schema.contentEncoding === "base64" ||
-		schema.contentEncoding === "base64url" ||
-		(ctx.byteIsBase64 && schema.contentEncoding === undefined && schema.format === "byte"))
+const base64Encoding = (
+	ctx: Ctx,
+	schema: SchemaNode,
+	type: SchemaNode["type"]
+): Option.Option<FieldEncoding> => {
+	if (type !== "string") {
+		return Option.none()
+	}
+
+	const { contentEncoding, format } = schema
+	if (contentEncoding === "base64" || contentEncoding === "base64url") {
+		return Option.some(contentEncoding)
+	}
+
+	return ctx.byteIsBase64 && contentEncoding === undefined && format === "byte"
+		? Option.some("base64")
+		: Option.none()
+}
 
 /**
  * The `allOf` merge: every member an object, and a key two members declare equal in both, as JSON
@@ -720,15 +745,16 @@ const isPasswordString = (ctx: Ctx, site: Site): boolean => {
 
 const leaf = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): Classified => {
 	if (ctx.fileParts && isBinary(schema, type)) {
-		return { _tag: "Scalar", kind: "file", repeated: false }
+		return { _tag: "Scalar", encoding: Option.none(), kind: "file", repeated: false }
 	}
 
-	if (ctx.base64Fields && isBase64(ctx, schema, type)) {
-		return { _tag: "Scalar", kind: "file", repeated: false }
+	const encoding = ctx.base64Fields ? base64Encoding(ctx, schema, type) : Option.none()
+	if (Option.isSome(encoding)) {
+		return { _tag: "Scalar", encoding, kind: "file", repeated: false }
 	}
 
 	return Predicate.isString(type) && isScalar(type)
-		? { _tag: "Scalar", kind: type, repeated: false }
+		? { _tag: "Scalar", encoding: Option.none(), kind: type, repeated: false }
 		: opaque
 }
 
@@ -747,7 +773,12 @@ const classify = (
 	}
 
 	if (ctx.fileParts && isPasswordString(ctx, site)) {
-		return Result.succeed({ _tag: "Scalar", kind: "file", repeated: false })
+		return Result.succeed({
+			_tag: "Scalar",
+			encoding: Option.none(),
+			kind: "file",
+			repeated: false
+		})
 	}
 
 	const schema = node.value
@@ -825,7 +856,12 @@ const classify = (
 				return opaque
 			}
 
-			return { ...item, kind: repeatedKind(ctx, item.kind), repeated: true }
+			return {
+				_tag: "Scalar",
+				encoding: Option.none(),
+				kind: repeatedKind(ctx, item.kind),
+				repeated: true
+			}
 		})
 	}
 
@@ -1012,6 +1048,8 @@ const walkProperties = (
 		if (at.depth === 1 && ctx.scalarFields.has(key)) {
 			push(
 				{
+					encoding: Option.none(),
+					facts: factsAt(ctx.graph, site, false),
 					kind: "json",
 					name: Arr.join(names, "."),
 					notes: folded.success.notes,
@@ -1055,13 +1093,16 @@ const walkProperties = (
 			continue
 		}
 
+		const repeated = nested._tag === "Scalar" && nested.repeated
 		push(
 			{
+				encoding: nested._tag === "Scalar" ? nested.encoding : Option.none(),
+				facts: factsAt(ctx.graph, site, repeated),
 				kind: nested._tag === "Scalar" ? nested.kind : "json",
 				name: Arr.join(names, "."),
 				notes: folded.success.notes,
 				pointer,
-				repeated: nested._tag === "Scalar" && nested.repeated,
+				repeated,
 				schemaPointer: sourcePointer(site)
 			},
 			site
@@ -1080,7 +1121,7 @@ type PartBase = Pick<BodyFlag, "name" | "notes" | "pointer">
 const partFlag = (
 	part: Classified,
 	base: PartBase
-): Omit<BodyFlag, "schemaPointer"> | undefined => {
+): Pick<BodyFlag, "kind" | "name" | "notes" | "pointer" | "repeated"> | undefined => {
 	if (part._tag === "Opaque") {
 		return undefined
 	}
@@ -1154,6 +1195,8 @@ const nestedFlags = (
 		}
 
 		flags.push({
+			encoding: Option.none(),
+			facts: factsAt(ctx.graph, site, false),
 			kind,
 			name: `${folded.name}.${memberFolded.success.name}`,
 			notes: [...folded.notes, ...memberFolded.success.notes],
@@ -1193,6 +1236,8 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 
 		if (ctx.positionalParts.has(key)) {
 			flags.push({
+				encoding: Option.none(),
+				facts: factsAt(ctx.graph, site, true),
 				kind: "file",
 				name: folded.success.name,
 				notes: folded.success.notes,
@@ -1243,6 +1288,8 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 
 		flags.push({
 			...flag,
+			encoding: Option.none(),
+			facts: factsAt(ctx.graph, site, flag.repeated),
 			kind: ctx.base64Parts.has(key) && part._tag === "Scalar" ? "file" : flag.kind,
 			schemaPointer: sourcePointer(site)
 		})
@@ -1251,7 +1298,10 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 	return Result.succeed({ constants: [], flags, passwordArrays: [], skipped })
 }
 
-const wholeBody = (kind: "body" | "body-file" | "part"): BodyFlag => ({
+/** A whole-body flag, with the facts of the body's own schema. */
+const wholeBody = (kind: "body" | "body-file" | "part", facts: FieldFacts): BodyFlag => ({
+	encoding: Option.none(),
+	facts,
 	kind,
 	name: kind,
 	notes: [],
@@ -1314,10 +1364,13 @@ export const flattenBody = (
 	line: SpecLine
 ): Result.Result<FlattenedBody, UnresolvedBodyRef> => {
 	const { codec, mediaType } = alternative
+	const graph = storeGraph(defs, line)
+	const key = alternative.schema?.key
+	const facts = key === undefined ? trueFacts : factsAt(graph, storeSite(key), false)
 	if (mediaType !== undefined && isPositionalBody({ ...alternative, mediaType })) {
 		return Result.succeed({
 			constants: [],
-			flags: [wholeBody("part")],
+			flags: [wholeBody("part", facts)],
 			passwordArrays: [],
 			skipped: []
 		})
@@ -1326,7 +1379,7 @@ export const flattenBody = (
 	if (codec === "binary") {
 		return Result.succeed({
 			constants: [],
-			flags: [wholeBody("body-file")],
+			flags: [wholeBody("body-file", facts)],
 			passwordArrays: [],
 			skipped: []
 		})
@@ -1335,20 +1388,26 @@ export const flattenBody = (
 	if (codec === "xml") {
 		return Result.succeed({
 			constants: [],
-			flags: [wholeBody("body-file")],
+			flags: [wholeBody("body-file", facts)],
 			passwordArrays: [],
 			skipped: []
 		})
 	}
 
 	const multipart = codec === "multipart"
-	const whole = multipart ? [] : [wholeBody("body"), wholeBody("body-file")]
-	const key = alternative.schema?.key
+	const whole = multipart ? [] : [wholeBody("body", facts), wholeBody("body-file", facts)]
 	if ((codec !== "json" && codec !== "form" && !multipart) || key === undefined) {
 		return Result.succeed({ constants: [], flags: whole, passwordArrays: [], skipped: [] })
 	}
 
-	const ctx = newCtx(defs, codec, alternative.encoding ?? [], alternative.refusedFields ?? [], line)
+	const ctx = newCtx(
+		defs,
+		graph,
+		codec,
+		alternative.encoding ?? [],
+		alternative.refusedFields ?? [],
+		line
+	)
 	const root = defs[key]
 	if (root === undefined) {
 		return Result.fail(new UnresolvedBodyRef({ ref: defsRef(key) }))

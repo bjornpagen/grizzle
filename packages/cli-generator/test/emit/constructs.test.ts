@@ -19,7 +19,11 @@
  * when no alternative remains (SEC-06). A group whose tag folds to a fixed api module's segment is refused at the tag
  * (TAG-02) and has no command. A 3.2 event stream whose itemSchema names a ready event gives its command `--follow`
  * exactly when the runtime can match a 2xx status to it: under 200, 2XX or default alone, or default beside a 200, and
- * never under default beside a 2XX or under 4XX; a stream before 3.2 names no events and is never followed.
+ * never under default beside a 2XX or under 4XX; a stream before 3.2 names no events and is never followed. A field or
+ * body whose keywords sit on several schema objects (through allOf, or beside a 3.1 or 3.2 `$ref`) takes what all of
+ * them declare: its int64 width, an array's items, its base64 encoding, its help annotations, a binary body's byte
+ * bound and its content type. A file flag a JSON and a multipart body share is a secret part flag when the part is a
+ * password and is described by the JSON field's encoding, in either media order.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -79,7 +83,17 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		"a tag folding to servers",
 		"a streamed response",
 		"a default stream beside a 2XX response",
-		"a default stream beside a 200 response"
+		"a default stream beside a 200 response",
+		"a schema across objects",
+		"a file flag of two media",
+		"an int64 through allOf",
+		"an int64 array through allOf",
+		"a base64 string through allOf",
+		"annotations through allOf",
+		"a binary body bounded through allOf",
+		"a content type beside a reference",
+		"a JSON field before a password part",
+		"a password part before a JSON field"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	check:
 		({ dir, digest }, k: Case<Feature>) =>
@@ -126,8 +140,46 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			since: "2026-12-09"
 		}
 	],
-	budget: { floor: 12, steered: 64 },
+	budget: { floor: 12, steered: 84 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/names/field-facts.ts",
+			original: "const fieldReads = Arr.map(field.nodes, read)",
+			replacement: "const fieldReads = Arr.map(Arr.take(field.nodes, 1), read)",
+			why: "A field's facts are read from its own schema object alone, never from what it reaches through allOf, as emit's own walker read them before cligen.1 #1, so an int64 integer through allOf is a numericFlag that rounds past 2^53 and a binary body through allOf loses its byte bound; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/names/field-facts.ts",
+			original: "Arr.findFirst(field.nodes, ({ keywords }) => keywords.items !== undefined)",
+			replacement:
+				"Arr.findFirst(Arr.take(field.nodes, 1), ({ keywords }) => keywords.items !== undefined)",
+			why: "A repeated field's items are looked for on its own schema object alone, so an array of int64 integers through allOf has no items, its width is unsettled and its command is refused; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/names/flatten.ts",
+			original: 'siblings: line !== "3.0"',
+			replacement: "siblings: false",
+			why: "A $ref's siblings are never read, as on 3.0, so on 3.1 a contentMediaType beside a $ref to a base64 string is no content type in the file flag's help; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: '({ alternative, facts }) => alternative.codec === "multipart" && facts.password',
+			replacement:
+				'({ alternative, facts }) => alternative === source.readings[0].alternative && alternative.codec === "multipart" && facts.password',
+			why: "A file flag is a secret part only when its first media alternative reads it as a password, as before cligen.1 #1, so a JSON field before a password part keeps a plain path flag; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "Arr.findFirst(source.readings, (reading) =>",
+			replacement: "Arr.findFirst(Arr.take(source.readings, 1), (reading) =>",
+			why: "A file flag's description reads its first media alternative alone, so a password part before a JSON base64 field describes no file; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "tokens: edit.path.slice(0, -1)",
+			replacement: "tokens: edit.path",
+			why: "A refused default's place names the default member rather than its schema object, so no field's default is refused and a 3.0 default outside its type reappears in help; the property fails."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
 			original: '\t"3.2": new Set()\n',
@@ -198,9 +250,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			why: "The resolver's ordered push never steps past its last item, so resolving a document with nested members never ends; the property fails (CATCH's evidence, mutant 041212ab52)."
 		},
 		{
-			file: "packages/cli-generator/src/emit/cli.ts",
-			original: '\t\tdeprecated: own(json, "deprecated") === true,',
-			replacement: '\t\tdeprecated: own(json, "deprecated") !== true,',
+			file: "packages/cli-generator/src/names/field-facts.ts",
+			original: '\t\tdeprecated: Option.contains(member("deprecated"), true),',
+			replacement: '\t\tdeprecated: !Option.contains(member("deprecated"), true),',
 			why: "Every body field reads as deprecated, so its help line carries a deprecated mark it does not have; the property fails (CATCH's evidence, mutant d580f26a10)."
 		},
 		{

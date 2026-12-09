@@ -1,9 +1,11 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
+import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { expression, expressionsOf } from "#check/path-items.ts"
 import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
 import type {
 	EncodingRule,
+	MediaAlternative,
 	NamingAlias,
 	Operation,
 	Parameter,
@@ -14,6 +16,8 @@ import type { JsonObject } from "#model/json-tree.ts"
 import { escapeToken, formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { constantOf } from "#names/constant.ts"
+import type { ConstantValue } from "#names/constant.ts"
+import type { FieldFacts } from "#names/field-facts.ts"
 import { flattenBody, isPositionalBody } from "#names/flatten.ts"
 import type { BodyFlag, BodyFlagKind, SkippedProperty } from "#names/flatten.ts"
 import type { EmptyFold, FoldNote, Folded, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
@@ -29,6 +33,7 @@ import type { ParameterInput } from "#names/parameter-input.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
 import { envName, schemeSlug } from "#runtime-src/runtime/auth.ts"
 import type { MutualTlsScheme, SecurityScheme as RuntimeScheme } from "#runtime-src/runtime/auth.ts"
+import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
 
 /**
  * A path parameter as a positional argument; `name` is its metavar and `input` what the operator
@@ -55,13 +60,36 @@ export type PartOptionKind =
 	| { readonly header: EncodingHeader; readonly input: ParameterInput; readonly kind: "header" }
 
 /**
+ * One media alternative's reading of a body flag: the alternative, the field's text encoding there
+ * (`BodyFlag.encoding`: some for a JSON or form base64 field) and what its schema declares there
+ * (`BodyFlag.facts`).
+ */
+export interface BodyReading {
+	readonly alternative: MediaAlternative
+	readonly encoding: Option.Option<FieldEncoding>
+	readonly facts: FieldFacts
+}
+
+/** The media types a body flag's readings are of, in the body's media order. */
+export const readingMedia = (readings: ReadonlyArray<BodyReading>): readonly string[] =>
+	Arr.map(readings, ({ alternative }) => alternative.mediaType)
+
+/** A body flag's reading under the media type `mediaType`; none when the flag does not apply there. */
+export const readingOf = (
+	readings: ReadonlyArray<BodyReading>,
+	mediaType: string
+): Option.Option<BodyReading> =>
+	Arr.findFirst(readings, ({ alternative }) => alternative.mediaType === mediaType)
+
+/**
  * Where a flag's value goes: a parameter, with what the operator gives for it, a body field by its
- * RFC 6901 pointer relative to the body root (`""` for `--body` and `--body-file`), for the listed
- * media, or an option of the multipart part at `part` (the part flag's body pointer). `pointer` is
- * what `--describe` reports: the parameter's source pointer, a body field's declaring property
- * schema (`BodyFlag.schemaPointer`, from the first media alternative that has the flag), the
- * request body for `--body` and `--body-file`, or a part option's Encoding Object (a header
- * option's Encoding header).
+ * RFC 6901 pointer relative to the body root (`""` for `--body` and `--body-file`), read under
+ * each media alternative it applies to, in media order, or an option of the multipart part at
+ * `part` (the part flag's body pointer) for the listed media. `pointer` is what `--describe`
+ * reports: the parameter's source pointer, a body field's declaring property schema
+ * (`BodyFlag.schemaPointer`, from the first media alternative that has the flag), the request body
+ * for `--body` and `--body-file`, or a part option's Encoding Object (a header option's Encoding
+ * header).
  */
 export type FlagSource =
 	| {
@@ -73,8 +101,8 @@ export type FlagSource =
 	| {
 			readonly _tag: "Body"
 			readonly kind: BodyFlagKind
-			readonly media: readonly string[]
 			readonly pointer: string
+			readonly readings: Arr.NonEmptyReadonlyArray<BodyReading>
 			readonly repeated: boolean
 			readonly wireName: string
 	  }
@@ -122,13 +150,30 @@ interface NameSources {
 }
 
 /**
+ * A value the request sends with no flag: a required parameter written by style whose schema
+ * admits one value (`constantOf`, PRM-01), or a required JSON or form body member whose schema
+ * does (`flattenBody`'s constants), under one media alternative, at its RFC 6901 pointer inside
+ * the body.
+ */
+type PlannedConstant =
+	| {
+			readonly _tag: "Body"
+			readonly alternative: MediaAlternative
+			readonly pointer: string
+			readonly value: Json
+	  }
+	| { readonly _tag: "Parameter"; readonly parameter: Parameter; readonly value: ConstantValue }
+
+/**
  * One generated command; `configKey` is the author-config key that renames the operation's
  * primary command. `alias` is an alias command's index in the author-config `aliases`, when given,
  * else in `x-forge-aliases`; an operation's commands are its primary followed by its aliases, each
- * sending the same request (design 4.4).
+ * sending the same request (design 4.4). `constants` are its operation's, its parameters' in
+ * parameter order, then its body members' in media order and each alternative's member order.
  */
 export interface PlannedCommand {
 	readonly configKey: string
+	readonly constants: readonly PlannedConstant[]
 	readonly flags: readonly PlannedFlag[]
 	readonly identifier: SafeIdentifier
 	readonly name: string
@@ -844,6 +889,7 @@ type DraftParameter =
 	| { readonly _tag: "Positional"; readonly positional: DraftPositional }
 
 export interface Draft {
+	readonly constants: readonly PlannedConstant[]
 	readonly flags: readonly DraftFlag[]
 	readonly positionals: readonly DraftPositional[]
 }
@@ -942,6 +988,7 @@ const draftParameter = (
 
 const draftParameters = (subject: Subject, context: DraftContext, owners: Owners): Draft => {
 	const { operation, site } = subject
+	const constants: PlannedConstant[] = []
 	const flags: DraftFlag[] = []
 	const positionals: DraftPositional[] = []
 	const usedKeys = new Set<string>()
@@ -951,7 +998,9 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 			usedKeys.add(key)
 		}
 
-		if (Option.isSome(constantOf(context.defs, parameter))) {
+		const constant = constantOf(context.defs, parameter)
+		if (Option.isSome(constant)) {
+			constants.push({ _tag: "Parameter", parameter, value: constant.value })
 			context.collector.report(
 				operation,
 				code("PRM-01", "constant"),
@@ -1005,13 +1054,13 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 		}
 	}
 
-	return { flags, positionals }
+	return { constants, flags, positionals }
 }
 
 interface Merged {
 	readonly flag: BodyFlag
-	readonly media: string[]
 	readonly pointer: string
+	readonly readings: [BodyReading, ...BodyReading[]]
 }
 
 const sameFlag = (left: BodyFlag, right: BodyFlag): boolean =>
@@ -1046,7 +1095,7 @@ const kindOf = (flag: BodyFlag): string => (flag.repeated ? `repeated ${flag.kin
  * a file part in another) keeps one name: fields[...].flag renames it in every alternative.
  */
 const splitReason = (field: string, left: Merged, right: BodyFlag, media: string): string =>
-	` The body field ${field} is a ${kindOf(left.flag)} flag in ${Arr.join(left.media, ", ")} and a ${kindOf(right)} flag in ${media}. A rename cannot separate them: fields[...].flag renames the field in every media type.`
+	` The body field ${field} is a ${kindOf(left.flag)} flag in ${Arr.join(readingMedia(left.readings), ", ")} and a ${kindOf(right)} flag in ${media}. A rename cannot separate them: fields[...].flag renames the field in every media type.`
 
 /**
  * The hint for a collision that only skipping the operation resolves.
@@ -1088,9 +1137,12 @@ const draftContentTypes = (
 ): readonly DraftFlag[] => {
 	const { operation, site } = subject
 	const drafted = new Map<string, DraftedOption>()
-	for (const { flag, media } of parts) {
+	for (const { flag, readings } of parts) {
 		for (const alternative of operation.body?.alternatives ?? []) {
-			if (alternative.codec !== "multipart" || !media.includes(alternative.mediaType)) {
+			if (
+				alternative.codec !== "multipart" ||
+				Option.isNone(readingOf(readings, alternative.mediaType))
+			) {
 				continue
 			}
 
@@ -1179,9 +1231,12 @@ const draftPartHeaders = (
 ): readonly DraftFlag[] => {
 	const { operation, site } = subject
 	const drafted = new Map<string, DraftedHeader>()
-	for (const { flag, media } of parts) {
+	for (const { flag, readings } of parts) {
 		for (const alternative of operation.body?.alternatives ?? []) {
-			if (alternative.codec !== "multipart" || !media.includes(alternative.mediaType)) {
+			if (
+				alternative.codec !== "multipart" ||
+				Option.isNone(readingOf(readings, alternative.mediaType))
+			) {
 				continue
 			}
 
@@ -1265,18 +1320,21 @@ const draftPartHeaders = (
 }
 
 /**
- * Every media alternative's body flags merged by name, with the part option and header flags of its
- * multipart parts. `--part` is no reserved name, so a field or parameter flag of that name collides with
- * it rather than shadowing it; the flag cannot be renamed, so only a skip resolves it.
+ * Every media alternative's body flags merged by name, each with its reading under every
+ * alternative it applies to, with the part option and header flags of its multipart parts, and
+ * the body members each alternative sends as constants. `--part` is no reserved name, so a field
+ * or parameter flag of that name collides with it rather than shadowing it; the flag cannot be
+ * renamed, so only a skip resolves it.
  */
 const draftBody = (
 	subject: Subject,
 	context: DraftContext,
 	owners: Owners
-): Effect.Effect<readonly DraftFlag[]> =>
+): Effect.Effect<Pick<Draft, "constants" | "flags">> =>
 	Effect.gen(function* draft() {
 		const { operation, site } = subject
 		const { collector } = context
+		const constants: PlannedConstant[] = []
 		const merged = new Map<string, Merged>()
 		const fields = new Set<string>()
 		const passwordArrays = new Set<string>()
@@ -1285,6 +1343,15 @@ const draftBody = (
 			const flattened = flattenBody(context.defs, alternative, context.line)
 			if (Result.isFailure(flattened)) {
 				return yield* Effect.die(flattened.failure)
+			}
+
+			for (const constant of flattened.success.constants) {
+				constants.push({
+					_tag: "Body",
+					alternative,
+					pointer: constant.pointer,
+					value: constant.value
+				})
 			}
 
 			for (const skipped of flattened.success.skipped) {
@@ -1318,11 +1385,12 @@ const draftBody = (
 				const flag = renamed(site, found)
 				fields.add(flag.pointer)
 
+				const reading: BodyReading = { alternative, encoding: found.encoding, facts: found.facts }
 				const known = merged.get(flag.name)
 				if (known === undefined) {
-					merged.set(flag.name, { flag, media: [alternative.mediaType], pointer })
+					merged.set(flag.name, { flag, pointer, readings: [reading] })
 				} else if (sameFlag(known.flag, flag)) {
-					known.media.push(alternative.mediaType)
+					known.readings.push(reading)
 				} else if (known.flag.pointer === flag.pointer) {
 					const split = splitReason(flag.pointer, known, flag, alternative.mediaType)
 					const hint = skipHint(site)
@@ -1345,7 +1413,7 @@ const draftBody = (
 
 		const options = draftContentTypes(subject, [...merged.values()], owners)
 		const headers = draftPartHeaders(subject, context, [...merged.values()], owners)
-		const fieldFlags = Arr.map([...merged.values()], ({ flag, media, pointer }): DraftFlag => {
+		const fieldFlags = Arr.map([...merged.values()], ({ flag, pointer, readings }): DraftFlag => {
 			const boolean = flag.kind === "boolean" && !flag.repeated
 			if (flag.kind === "part") {
 				addOwner(owners, flag.name, { hint: skipHint(site), kind: "body", pointer })
@@ -1367,10 +1435,10 @@ const draftBody = (
 			const source: FlagSource = {
 				_tag: "Body",
 				kind: flag.kind,
-				media,
 				pointer: isWholeBody(flag.kind)
 					? (operation.body?.origin.pointer ?? pointer)
 					: flag.schemaPointer,
+				readings,
 				repeated: flag.repeated,
 				wireName: flag.pointer
 			}
@@ -1378,7 +1446,7 @@ const draftBody = (
 			return { boolean, name: flag.name, notes: flag.notes, pointer, source }
 		})
 
-		return [...fieldFlags, ...options, ...headers]
+		return { constants, flags: [...fieldFlags, ...options, ...headers] }
 	})
 
 const ownerRank: Readonly<Record<Owner["kind"], number>> = { body: 2, parameter: 1, positional: 0 }
@@ -1487,7 +1555,8 @@ export const draftFlags = (subject: Subject, context: DraftContext): Effect.Effe
 		checkFlags(subject, context, owners)
 
 		return {
-			flags: Arr.sort([...parameters.flags, ...body], byName),
+			constants: [...parameters.constants, ...body.constants],
+			flags: Arr.sort([...parameters.flags, ...body.flags], byName),
 			positionals: orderPositionals(subject, context, parameters.positionals)
 		}
 	})

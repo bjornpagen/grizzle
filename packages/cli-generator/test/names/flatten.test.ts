@@ -120,7 +120,7 @@ export const bodyFlags = property.explore(bodySpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				'if (codec === "binary") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
+				'if (codec === "binary") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file", facts)],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
 			replacement: "{}",
 			why: "A binary body is walked as fields with both whole-body flags, where only `--body-file` may send it; the property fails (CATCH's evidence, mutant e59bb5f52e)."
 		},
@@ -133,7 +133,7 @@ export const bodyFlags = property.explore(bodySpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				'if (codec === "xml") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
+				'if (codec === "xml") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file", facts)],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
 			replacement: "{}",
 			why: "An XML body is walked as fields with both whole-body flags, where only `--body-file` may send it; the property fails (CATCH's evidence, mutant fdce466352)."
 		},
@@ -164,8 +164,8 @@ export const bodyFlags = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: '\t\tschema.contentEncoding === "base64url" ||',
-			replacement: '\t\tschema.contentEncoding !== "base64url" ||',
+			original: 'if (contentEncoding === "base64" || contentEncoding === "base64url") {',
+			replacement: 'if (contentEncoding === "base64" || contentEncoding !== "base64url") {',
 			why: "A base64url property stays text and every other contentEncoding makes a base64 file flag; the property fails (CATCH's evidence, mutant 0100a92670)."
 		}
 	]

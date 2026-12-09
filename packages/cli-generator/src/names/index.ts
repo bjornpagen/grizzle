@@ -140,6 +140,11 @@ interface Named extends Candidate {
 	readonly notes: readonly FoldNote[]
 }
 
+/** A named command with its operation's drafted flags, positionals and constants. */
+interface Drafted extends Named {
+	readonly draft: Draft
+}
+
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 const root = ""
@@ -997,10 +1002,10 @@ const rowOf = (flag: DraftFlag) =>
 
 /** Flag and positional identifiers: one scope per command, renamed by suffix on a clash. */
 const planFlags = (
-	entry: Named,
-	draft: Draft,
+	entry: Drafted,
 	collector: Collector
-): Pick<PlannedCommand, "flags" | "positionals"> => {
+): Pick<PlannedCommand, "constants" | "flags" | "positionals"> => {
+	const { draft } = entry
 	const assigned = new Set<string>()
 	const blocked = (candidate: string): boolean =>
 		fixedFlagIdentifiers.has(candidate) || assigned.has(candidate)
@@ -1064,7 +1069,7 @@ const planFlags = (
 		source: flag.source
 	}))
 
-	return { flags, positionals }
+	return { constants: draft.constants, flags, positionals }
 }
 
 /**
@@ -1076,9 +1081,8 @@ const planFlags = (
  * family by suffix (SM-6). Identifiers compare exactly. Visible names never change.
  */
 const planModule = (
-	entries: readonly Named[],
+	entries: readonly Drafted[],
 	reserved: ReadonlySet<string>,
-	drafts: ReadonlyMap<Operation, Draft>,
 	flagPlans: FlagPlans,
 	collector: Collector
 ): readonly PlannedCommand[] => {
@@ -1092,7 +1096,7 @@ const planModule = (
 			...base.notes
 		])
 
-		const flags = flagPlans.of(entry, drafts)
+		const flags = flagPlans.of(entry)
 		const claim = (identifier: SafeIdentifier): Option.Option<Claim> =>
 			(entry.alias === undefined
 				? Option.map(apiNamesOf(identifier, operation, flags.partKeys), (api): CommandRole => ({
@@ -1147,10 +1151,10 @@ interface Claim {
 	readonly role: CommandRole
 }
 
-type CommandFlags = Pick<PlannedCommand, "flags" | "partKeys" | "positionals">
+type CommandFlags = Pick<PlannedCommand, "constants" | "flags" | "partKeys" | "positionals">
 
 interface FlagPlans {
-	readonly of: (entry: Named, drafts: ReadonlyMap<Operation, Draft>) => CommandFlags
+	readonly of: (entry: Drafted) => CommandFlags
 }
 
 /**
@@ -1161,15 +1165,14 @@ const makeFlagPlans = (collector: Collector): FlagPlans => {
 	const plans = new Map<Operation, CommandFlags>()
 
 	return {
-		of: (entry, drafts) => {
+		of: (entry) => {
 			const known = plans.get(entry.operation)
 			if (known !== undefined) {
 				return known
 			}
 
-			const draft = drafts.get(entry.operation) ?? { flags: [], positionals: [] }
 			const planned = {
-				...planFlags(entry, draft, collector),
+				...planFlags(entry, collector),
 				partKeys: partKeysOf(entry.operation)
 			}
 			plans.set(entry.operation, planned)
@@ -1269,11 +1272,10 @@ const aliasTargets = (entries: readonly Named[]): ReadonlyMap<string, ReadonlySe
 
 const planGroup = (
 	node: GroupNode,
-	entries: readonly Named[],
+	entries: readonly Drafted[],
 	first: Named | undefined,
 	{ base, namespace }: GroupNamespace,
 	foreign: ReadonlySet<string>,
-	drafts: ReadonlyMap<Operation, Draft>,
 	flagPlans: FlagPlans,
 	collector: Collector
 ): PlannedGroup => {
@@ -1298,7 +1300,6 @@ const planGroup = (
 		commands: planModule(
 			entries,
 			new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...foreign]),
-			drafts,
 			flagPlans,
 			collector
 		),
@@ -1350,16 +1351,19 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 			line: api.line
 		}
 		const drafts = new Map<Operation, Draft>()
+		const drafted: Drafted[] = []
 		for (const entry of named) {
-			if (!drafts.has(entry.operation)) {
-				const draft = yield* draftFlags(entry, context)
-				drafts.set(entry.operation, draft)
-			}
+			const draft = yield* Option.match(Option.fromUndefinedOr(drafts.get(entry.operation)), {
+				onNone: () => draftFlags(entry, context),
+				onSome: Effect.succeed
+			})
+			drafts.set(entry.operation, draft)
+			drafted.push({ ...entry, draft })
 		}
 
 		const domain = domainIdentifiers(Record.keys(context.defs))
-		const finals = Arr.filter(named, (entry) => !collector.refused.has(entry.operation))
-		const byContainer = new Map<string, Named[]>()
+		const finals = Arr.filter(drafted, (entry) => !collector.refused.has(entry.operation))
+		const byContainer = new Map<string, Drafted[]>()
 		for (const entry of finals) {
 			byContainer.getOrInsertComputed(entry.container, () => []).push(entry)
 		}
@@ -1386,7 +1390,7 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 		const rootEntries = byContainer.get(root) ?? []
 		const rootReserved = new Set([...fixedNamespaces, ...rootModuleNames, ...foreign(root)])
 		const flagPlans = makeFlagPlans(collector)
-		const rootCommands = planModule(rootEntries, rootReserved, drafts, flagPlans, collector)
+		const rootCommands = planModule(rootEntries, rootReserved, flagPlans, collector)
 		const groups = Arr.map(used, ({ first, namespace, node }) =>
 			planGroup(
 				node,
@@ -1394,7 +1398,6 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 				first,
 				namespace,
 				foreign(node.tag),
-				drafts,
 				flagPlans,
 				collector
 			)

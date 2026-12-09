@@ -89,7 +89,7 @@ import type {
 } from "#names/index.ts"
 import { formMedia, parameterInput } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
-import { suffixed } from "#names/plan.ts"
+import { readingOf, suffixed } from "#names/plan.ts"
 import type { FlagSource, PartOptionKind } from "#names/plan.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
@@ -854,7 +854,7 @@ const isPartFlag = (flag: PlannedFlag, mediaType: string): flag is PartFlag =>
 	flag.source._tag === "Body" &&
 	flag.source.kind !== "body" &&
 	flag.source.kind !== "body-file" &&
-	flag.source.media.includes(mediaType)
+	Option.isSome(readingOf(flag.source.readings, mediaType))
 
 interface OrderedPart extends FormPart {
 	readonly order: number
