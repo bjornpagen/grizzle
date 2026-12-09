@@ -122,6 +122,13 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 		kept: [],
 		kills: [
 			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original: "\tconst built = servedLoginRead(login)\n",
+				replacement:
+					'\tconst built = login.kind === "servedLogin" ? { name: login.name, base: login.base, file: login.file } : undefined\n',
+				why: "A served login is read off any value whose kind is a served login's, its file taken unread: a copy of a built one builds a layer, and one whose file is null fails the layer as a defect where it is loaded."
+			},
+			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
 				original: '\tconst admitted = parseTransport(transportRead.value, [...where, "transport"])',
 				replacement: "\tconst admitted = parseTransport(transportRead.value, where)",

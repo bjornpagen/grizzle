@@ -21,8 +21,9 @@ import {
 	settingFaultText
 } from "#adapter/errors/failures.ts"
 import { doorRefusal, openCallError } from "#adapter/live/call-error.ts"
-import { type HeldRole, heldRole, type ReadLogin, readServedLogin } from "#adapter/pool/served.ts"
+import { type HeldRole, heldRole, readServedLogin } from "#adapter/pool/served.ts"
 import type { LoadedMember, LoadedRole } from "#adapter/served/load.ts"
+import type { ServedLoginRead } from "#adapter/served/served.ts"
 import { ownServices } from "#adapter/services.ts"
 import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
@@ -116,7 +117,7 @@ const refusedSetting = (fault: SettingFault): HttpConfigRefused =>
  * none where the config gives none.
  */
 interface ReadConfig {
-	readonly logins: Arr.NonEmptyReadonlyArray<ReadLogin>
+	readonly logins: Arr.NonEmptyReadonlyArray<ServedLoginRead>
 	readonly heartbeatMs: number
 	readonly attest: Option.Option<(request: Request) => unknown>
 }
@@ -163,7 +164,7 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 		if (!Arr.isArray(given)) {
 			return Result.fail(loginRefused)
 		}
-		const logins: Array<ReadLogin> = []
+		const logins: Array<ServedLoginRead> = []
 		for (const login of typed) {
 			const served = readServedLogin(login, loginRefused)
 			if (Result.isFailure(served)) {
@@ -208,7 +209,7 @@ const wireOptions: WireOptions = {
  */
 const servedRoles = <S>(
 	context: Context.Context<S>,
-	login: ReadLogin
+	login: ServedLoginRead
 ): Result.Result<ReadonlyArray<ServedRole>, HttpConfigRefused> =>
 	Result.mapError(
 		Result.all(

@@ -26,6 +26,7 @@ import {
 import { liveSourceOf } from "#adapter/live/layer.ts"
 import { type Subscriptions, unsourced } from "#adapter/live/subscriptions.ts"
 import { type LoadedLogin, type LoadedRole, loadServed } from "#adapter/served/load.ts"
+import { type ServedLoginRead, servedLoginRead } from "#adapter/served/served.ts"
 import type {
 	DbConfigShape,
 	DbConnection,
@@ -40,7 +41,6 @@ import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
 import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { AnyLogin, Invariant } from "#compiler/plan/common.ts"
 import { SourceLoc, malformedDescription, nominal, readCaller } from "#compiler/plan/runtime.ts"
-import type { ServedFile } from "#compiler/plan/serve.ts"
 
 /**
  * The DbLayer service: one served login's workload, loaded, its verify, and its one session pool.
@@ -186,19 +186,12 @@ export const servedSessions = <R>(
 		Effect.fromResult(heldRole(context, address))
 	)
 
-/** A served login as a config's read names it: its declared name, its base's, and its file as its served login read it. */
-export interface ReadLogin {
-	readonly name: string
-	readonly base: string
-	readonly file: ServedFile
-}
-
 /**
  * A DbConfig parsed: the served login it names, its file as its served login read it and its name, its connection, its pool's
  * bounds and its token check.
  */
 interface ParsedDbConfig extends ParsedConnection {
-	readonly login: ReadLogin
+	readonly login: ServedLoginRead
 	readonly pool: PoolBounds
 	readonly token: TokenCheck
 }
@@ -251,41 +244,19 @@ export const loginConnection = (parsed: ParsedConnection, role: string): LoginCo
 /** The block a DbConfig's settings sit in, as a refusal names their paths. */
 const dbConfig: SettingPath = ["DbConfig"]
 
-/**
- * The keys of a served login value the layer leaves unread when it reads the value: its file, which it takes once off
- * the typed value, and its roles' tokens, which only Db.open reads.
- */
-const loginUnread: ReadonlySet<string> = new Set(["file", "roles"])
-
 const loginRefused: SettingFault = faultAt(dbConfig, "login", { kind: "servedLogin" })
 
 /**
- * A served login a block names, read once at the boundary (core/host.ts readCaller) as a JavaScript caller may pass any
- * value: an object whose kind is a served login's and whose name and base are strings, read off its copy, holding a
- * file, which is taken once off the typed value; anything else is `refused`. Its roles' tokens are left unread.
+ * A served login a block names, read once at the boundary: the login served built (served/served.ts servedLoginRead), its
+ * name, its base's and its file as served read them; any other value, a copy of one or a forgery whose file is any
+ * value among them, is `refused`.
  */
 export const readServedLogin = <L>(
 	login: ServedLogin<L>,
 	refused: SettingFault
-): Result.Result<ReadLogin, SettingFault> => {
-	const passed: unknown = login
-	if (typeof passed !== "object" || passed === null) {
-		return Result.fail(refused)
-	}
-	const read = readCaller(passed, loginUnread)
-	if (!read.ok) {
-		return Result.fail(refused)
-	}
-	const { kind, name, base } = read.value.data
-	if (
-		kind !== "servedLogin" ||
-		typeof name !== "string" ||
-		typeof base !== "string" ||
-		!read.value.keys.includes("file")
-	) {
-		return Result.fail(refused)
-	}
-	return Result.succeed({ name, base, file: login.file })
+): Result.Result<ServedLoginRead, SettingFault> => {
+	const built = servedLoginRead(login)
+	return built === undefined ? Result.fail(refused) : Result.succeed(built)
 }
 
 /**

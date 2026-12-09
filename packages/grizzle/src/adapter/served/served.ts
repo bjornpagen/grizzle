@@ -25,7 +25,7 @@ import {
 	stemOf,
 	trusted
 } from "#compiler/plan/runtime.ts"
-import type { ServedLive } from "#compiler/plan/serve.ts"
+import type { ServedFile, ServedLive } from "#compiler/plan/serve.ts"
 
 /**
  * A login's served workload, as an application holds it, and the tokens of its roles.
@@ -88,9 +88,32 @@ const isServedRoles = <L>(roles: object, names: ReadonlyArray<string>): roles is
 	Arr.every(names, (name) => Reflect.has(roles, name))
 
 /**
+ * What a layer reads of a served login served built (servedLoginRead): its name, its base's and its file, as served read
+ * them.
+ */
+export interface ServedLoginRead {
+	readonly name: string
+	readonly base: string
+	readonly file: ServedFile
+}
+
+/**
+ * Each ServedLogin served built, by the handle it returned: the registry a value handed a layer as a served login is
+ * read by (servedLoginRead), so a value no served call built, a copy of one or a forgery whose file is any value, is none.
+ */
+const servedLoginReads = new WeakMap<object, ServedLoginRead>()
+
+/**
+ * The served login `value` is, as served built it: what a layer reads of a served login it is handed, none where served
+ * built no such handle. A JavaScript caller may pass any value, and nothing of it is read: the handle is looked up.
+ */
+export const servedLoginRead = (value: unknown): ServedLoginRead | undefined =>
+	typeof value === "object" && value !== null ? servedLoginReads.get(value) : undefined
+
+/**
  * The served login L of the file `file`, under L's name `name`: the one builder of a ServedLogin, whose L its caller
  * states, which a served module (servedLogin) looks up by name in its configuration's type and compileServed reads off
- * the login it compiled. No barrel exports it.
+ * the login it compiled, registered by its handle (servedLoginRead). No barrel exports it.
  */
 export const served = <L extends AnyLogin>(file: unknown, name: string): ServedLogin<L> => {
 	const reading = servedFile(file)
@@ -107,7 +130,7 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 	if (!isServedRoles<L>(roles, names)) {
 		defect("served builds one token under each of its file's role names")
 	}
-	return Object.freeze({
+	const login: ServedLogin<L> = Object.freeze({
 		...builtMark,
 		kind: "servedLogin",
 		name,
@@ -116,6 +139,8 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 		decoder: decoderOf<L>(name, read.live),
 		file: read
 	})
+	servedLoginReads.set(login, { name, base: read.base, file: read })
+	return login
 }
 
 /**

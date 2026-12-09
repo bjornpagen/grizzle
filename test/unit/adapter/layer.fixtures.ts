@@ -61,7 +61,8 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  * range, or no integer; an unknown key at the top, in the transport or in the pool, the settings the connection no
  * longer has among them, and every setting of the other transport's kind; a password beside a Unix socket, or a credential beside a WebSocket; a bearer token alone that is no function, refused at
  * the bearer token; a credential the block only inherits, which is none of its own; a transport
- * no verify-full connection can use; a login no served(...) built; a verify that is no function; no verify for a login
+ * no verify-full connection can use; a login no served(...) built, a copy of a built one and one whose file is no
+ * served file among them; a verify that is no function; no verify for a login
  * one of whose roles reads a context), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
  * faulty setting by its path (SettingFault), the rule an unknown key, a host that is a path, a socket directory and a
  * password beside a socket break, and never quotes the password. The migration connection's role-specific
@@ -317,9 +318,11 @@ export type LayerFeature =
 	| "refused a setting of the other transport"
 	| "refused a host that is a path"
 	| "refused a password beside a Unix socket"
-	| "refused a credential beside a WebSocket"
+	| "refused a password beside a WebSocket"
+	| "refused a bearer token beside a WebSocket"
 	| "refused a bearer token alone that is no function"
 	| "refused a credential the block only inherits"
+	| "refused a copy of a served login"
 
 /** What a refusal must name: a setting of DbConfig, or an unknown key, quoted. */
 type Named =
@@ -358,6 +361,17 @@ const pathHost = (host: string): Fault => ({
 })
 
 const setting = (s: Setting): Named => ({ kind: "setting", setting: s })
+
+/**
+ * A login that is a copy of one served(...) built, its file as built or no served file: no handle served built, which
+ * the refusal names as the login.
+ */
+const copiedLogin = (login: unknown): Fault => ({
+	place: "top",
+	override: { login },
+	names: setting("login"),
+	reaches: "refused a copy of a served login"
+})
 
 const unknownKey = (key: string): Named => ({ kind: "unknown", key })
 
@@ -423,12 +437,26 @@ export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 					? Option.some("socketPassword")
 					: f.reaches === "refused DbConfig.transport.url"
 						? Option.some("webSocketUrl")
-						: f.reaches === "refused a credential beside a WebSocket"
+						: f.reaches === "refused a password beside a WebSocket" ||
+							  f.reaches === "refused a bearer token beside a WebSocket"
 							? Option.some("webSocketCredential")
 							: f.reaches === "refused a bearer token alone that is no function" ||
 								  f.reaches === "refused a credential the block only inherits"
 								? Option.some("password")
 								: Option.none()
+
+/** A credential `key` beside a WebSocket, a function of the role, which the refusal names at its key. */
+const webSocketCredential =
+	(key: "password" | "bearer"): Gen<Fault> =>
+	(source) => ({
+		place: "top",
+		override: { [key]: () => Effect.succeed(Redacted.make(`pw-${source.draw(textGen)}`)) },
+		names: setting(key),
+		reaches:
+			key === "password"
+				? "refused a password beside a WebSocket"
+				: "refused a bearer token beside a WebSocket"
+	})
 
 /** A setting of the other transport's kind, beside this one's: no setting of it, refused as an unknown key. */
 const otherKindSetting = (key: string, value: unknown): Fault => ({
@@ -598,20 +626,8 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 						([key, value]) => otherKindSetting(key, value)
 					)
 				],
-				[
-					"refused a credential beside a WebSocket",
-					(source) => {
-						const key = source.draw(element(["password", "bearer"] as const))
-						return {
-							place: "top",
-							override: {
-								[key]: () => Effect.succeed(Redacted.make(`pw-${source.draw(textGen)}`))
-							},
-							names: setting(key),
-							reaches: "refused a credential beside a WebSocket"
-						}
-					}
-				]
+				["refused a password beside a WebSocket", webSocketCredential("password")],
+				["refused a bearer token beside a WebSocket", webSocketCredential("bearer")]
 			]
 	}
 }
@@ -732,6 +748,10 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 		)
 	],
 	[
+		"refused a copy of a served login",
+		map(element<unknown>([{ ...PlainServed }, { ...PlainServed, file: null }]), copiedLogin)
+	],
+	[
 		"refused DbConfig.verify",
 		map(element<unknown>(["verify", 1, null, {}]), (value) =>
 			fault(setting("verify"), "top", { verify: value })
@@ -829,13 +849,17 @@ export const configSpace = aimed(configCaseGen, {
 	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
 	"refused a host that is a path": configAt("refused a host that is a path"),
 	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket"),
-	"refused a credential beside a WebSocket": configAt("refused a credential beside a WebSocket"),
+	"refused a password beside a WebSocket": configAt("refused a password beside a WebSocket"),
+	"refused a bearer token beside a WebSocket": configAt(
+		"refused a bearer token beside a WebSocket"
+	),
 	"refused a bearer token alone that is no function": configAt(
 		"refused a bearer token alone that is no function"
 	),
 	"refused a credential the block only inherits": configAt(
 		"refused a credential the block only inherits"
-	)
+	),
+	"refused a copy of a served login": configAt("refused a copy of a served login")
 })
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
