@@ -14,6 +14,11 @@
  * it. The space: the roster kept or renamed, its handles kept or injectively renamed onto themselves and a fresh name,
  * and Weight's weights kept or reversed, over a relation holding a code of the roster, a set of it and a number its
  * CHECK holds to its code's weight.
+ *
+ * And a law a row's rule judges over a column of the roster is the law the previous installation checked, whether a
+ * declaration renames the roster or it is respelled to an alike name with none: its check's form holds the roster its
+ * column's type and its literal's hold as that installation names it (ir/meaning-form.ts FormNames roster), so the
+ * draft runs no violation query again.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -23,6 +28,10 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import {
+	type JudgedFeature,
+	judgedDraft,
+	judgedNotes,
+	judgedRosterGen,
 	type RenamingFeature,
 	renamedDraft,
 	renamingGen,
@@ -120,3 +129,51 @@ export const aDeclaredRosterRenameKeepsEveryFunctionItOnlyRenamesAndRebuildsOnly
 			}
 		]
 	})
+
+/** A law a row's rule judges over a column of a roster renamed by a declaration, or respelled to an alike name with
+ * none, is the law the previous installation checked, so the draft checks no stored row against it again. */
+export const aLawOverARosterRenamedOrRespelledChecksNoStoredRowAgain = property.exhaust(
+	finite(judgedRosterGen),
+	{
+		needs: {},
+		situations: ["roster renamed", "roster respelled"] satisfies ReadonlyArray<
+			Reached<JudgedFeature>
+		>,
+		check: (_, c: Case<JudgedFeature>) => (roster) =>
+			Effect.sync(() => {
+				c.noteAll(judgedNotes(roster))
+				assert.deepEqual(
+					judgedDraft(roster).rowSteps,
+					[],
+					`a law over a column of the roster, Kind named ${roster}, checks no stored row again`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a law's check reads a roster as the previous installation names it, so a roster's rename or respelling alone runs no violation query"
+		},
+		box: "the roster Kind kept, renamed to Sort by a declaration, or respelled KIND with none, under a relation holding a code of it and the law that its facts of the code a are a witness's, which a row's rule judges",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\treturn held.ok ? new Roster(held.value, roster.order, roster.handles, roster.digest) : name\n",
+				replacement: "\t\treturn roster\n",
+				why: "A roster a type holds stands as the target names it: Kind renamed to Sort or respelled KIND, the law's check reads another roster than the one its record read, and the draft runs its violation query again over every stored row."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "nodes: rostersIn(nodes, n), exprs",
+				replacement: "nodes, exprs",
+				why: "A roster a node's heading's type holds stands as the target names it: the scan of T holds k typed by Sort where its record's held Kind, and the draft runs the law's violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "exprs: rostersIn(exprs, n) }",
+				replacement: "exprs }",
+				why: "A roster an expression's type holds stands as the target names it: the literal a, a code of Sort where its record's was of Kind, and the draft runs the law's violation query again."
+			}
+		]
+	}
+)

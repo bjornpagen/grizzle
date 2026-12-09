@@ -5,8 +5,9 @@
  * to one, is numbered "c#i" by its first occurrence, as normalizeWithin numbers its variables, so a column a builder
  * names after a field, a region's variable or a filter's column, names nothing the form holds: a field renamed renames
  * no column the form states. A name the DAG reads outside itself, a relation a scan or a delta reads, its fields, the
- * keys it is read by and the closed relation a closed scan or a closed read reads, is read through OutsideNames: the
- * DAG's own names (ownNames), or another installation's (deploy/diff/declared.ts PreviousNames), so the form of a law's
+ * keys it is read by, the closed relation a closed scan or a closed read reads and the roster a type holds, by its
+ * closed relation's name, is read through OutsideNames: the DAG's own names (ownNames), or another installation's
+ * (deploy/diff/declared.ts PreviousNames), so the form of a law's
  * check, its outside names read as the previous snapshot names them, is the form the previous installation checked
  * where a declaration only renamed what the check reads. A name the other installation names none, new to it, stands
  * marked new (`newName`), as none of its names: a field the target declares under the name a declared rename gave
@@ -24,14 +25,17 @@
  * Where a rename moves what a form holds, the form is another, and the check runs again: a list the DAG orders by a name
  * a declaration renames, its numbering of what the list holds with it, a region's constants or a head's columns over a
  * renamed field of a derived relation's; a field renamed from or to a name another column of the DAG holds, since a
- * column is numbered by its name wherever it stands, two columns of one name one number; and a handle, a roster's name
- * in a type, or a closed fact's field, which the form holds as its own installation names them.
+ * column is numbered by its name wherever it stands, two columns of one name one number; and a handle, in a literal or
+ * in a roster a type holds, or a closed fact's field, which the form holds as its own installation names them.
  */
+import { parseDerivedName } from "#compiler/core/identity.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { digestedBase, Names } from "#compiler/ir/dag-digest.ts"
 import type { TableExpr } from "#compiler/ir/expr.ts"
 import type { CompletedOrder, DagTable, Heading, KeySet, TableNode } from "#compiler/ir/rel.ts"
+import { Roster } from "#compiler/ir/scalar.ts"
 
 /**
  * How a meaning form names what its DAG reads outside itself, as an installation names it: each relation, and each field
@@ -59,8 +63,8 @@ const nothing = (rest: Readonly<Record<string, never>>): Readonly<Record<string,
 const newName = (name: string): string => `+${name}`
 
 /**
- * The names of one meaning form: each column name numbered "c#i" by its first occurrence, and each outside name read
- * through `outside`, marked new where `outside` names it none (`newName`).
+ * The names of one meaning form: each column name numbered "c#i" by its first occurrence, and each outside name, a
+ * roster's by its closed relation's, read through `outside`, marked new where `outside` names it none (`newName`).
  */
 class FormNames {
 	readonly #columns = new Names("c", (s: string) => s)
@@ -96,6 +100,20 @@ class FormNames {
 
 	fields(relation: string, fields: ReadonlyArray<string>): ReadonlyArray<string> {
 		return fields.map((f) => this.field(relation, f))
+	}
+
+	/**
+	 * A roster a type holds, as its closed relation's outside name (`relation`) names it: the roster itself where that is
+	 * its own name, the roster under that name, its order and handles its own, or the name marked new, which no name
+	 * parses as (core/identity.ts parseDerivedName).
+	 */
+	roster(roster: Roster): Roster | string {
+		const name = this.relation(roster.closed)
+		if (name === roster.closed) {
+			return roster
+		}
+		const held = parseDerivedName(name)
+		return held.ok ? new Roster(held.value, roster.order, roster.handles, roster.digest) : name
 	}
 
 	/**
@@ -567,9 +585,33 @@ const exprForm = (
 }
 
 /**
+ * `value` with each roster it holds, in a type of a heading, an expression or a closed read's facts, as `n` names it
+ * (FormNames roster): each list and plain record that holds one built again, and every other value, and each container
+ * that holds none, the same, so facts that hold none are the facts whose canonical text a digest writes where they
+ * stand (ir/dag.ts StatedFacts texts).
+ */
+const rostersIn = (value: unknown, n: FormNames): unknown => {
+	if (value instanceof Roster) {
+		return n.roster(value)
+	}
+	if (isList(value)) {
+		const named = value.map((v) => rostersIn(v, n))
+		return named.every((v, at) => v === value[at]) ? value : named
+	}
+	if (isPlainRecord(value)) {
+		const entries = Object.entries(value)
+		const named = entries.map(([key, v]) => [key, rostersIn(v, n)] as const)
+		return named.every(([, v], at) => v === entries[at]?.[1]) ? value : Object.fromEntries(named)
+	}
+	return value
+}
+
+/**
  * The meaning form of the normal DAG `normal` (the module header), its outside names read through `outside` and each
  * closed read with the facts `facts` gives it, by its relation and payload, as its own installation names them. Its
- * nodes in their numbers' order, then its expressions in theirs, number the columns they name in that order.
+ * nodes in their numbers' order, then its expressions in theirs, number the columns they name in that order. Under its
+ * own names a form holds each roster as its DAG does, so only another installation's names read the rosters it holds
+ * (rostersIn).
  */
 export const meaningForm = (
 	normal: DagTable,
@@ -579,5 +621,7 @@ export const meaningForm = (
 	const n = new FormNames(outside)
 	const nodes = Object.values(normal.nodes).map((node) => nodeForm(node, n))
 	const exprs = Object.values(normal.exprs).map((e) => exprForm(e, n, facts))
-	return { roots: normal.roots, nodes, exprs }
+	return outside === ownNames
+		? { roots: normal.roots, nodes, exprs }
+		: { roots: normal.roots, nodes: rostersIn(nodes, n), exprs: rostersIn(exprs, n) }
 }

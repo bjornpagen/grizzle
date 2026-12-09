@@ -11,8 +11,13 @@ import {
 	check,
 	closed,
 	closedRelation,
+	contained,
+	eq,
 	f,
 	field,
+	literal,
+	on,
+	onWhere,
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
@@ -136,18 +141,17 @@ export const renamingNotes = (r: RosterRenaming): ReadonlyArray<RenamingFeature>
 	...(r.weighed === "by code" ? [] : (["weights changed"] as const))
 ]
 
-/**
- * The draft from the snapshot of the schema over Kind, its handles as declared and its weights by code, to the schema
- * as the renaming names and weighs it, declared, as `grizzle generate --rename` drafts it: its statements and the steps
- * it runs over stored rows.
- */
-export const renamedDraft = (
-	r: RosterRenaming
-): {
+/** A draft's statements and the steps it runs over stored rows. */
+interface Drafted {
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly rowSteps: ReadonlyArray<string>
-} => {
-	const first = schemaOf("Kind", handles, "by code")
+}
+
+/**
+ * The draft from the snapshot of `first` to `second`, declared `declared`, its codes drafted against that snapshot, as
+ * `grizzle generate --rename` drafts it.
+ */
+const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declarations): Drafted => {
 	const { snapshot } = succeeded(
 		generate({
 			installation: compile(first, asDrafted),
@@ -158,12 +162,6 @@ export const renamedDraft = (
 			name: "installed"
 		})
 	)
-	const second = schemaOf(
-		r.roster,
-		Arr.map(handles, (h, i) => r.to[i] ?? h),
-		r.weighed
-	)
-	const declared = declarationsOf(r)
 	const codes = succeeded(draftCodes(second, fromSnapshot(snapshot), declared))
 	const { plan } = succeeded(
 		generate({
@@ -177,3 +175,65 @@ export const renamedDraft = (
 	)
 	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps) }
 }
+
+/**
+ * The draft from the snapshot of the schema over Kind, its handles as declared and its weights by code, to the schema
+ * as the renaming names and weighs it, declared, as `grizzle generate --rename` drafts it.
+ */
+export const renamedDraft = (r: RosterRenaming): Drafted =>
+	draftedBetween(
+		schemaOf("Kind", handles, "by code"),
+		schemaOf(
+			r.roster,
+			Arr.map(handles, (h, i) => r.to[i] ?? h),
+			r.weighed
+		),
+		declarationsOf(r)
+	)
+
+/**
+ * The roster's names a judged law's draft moves it to: kept, renamed by a declaration, and respelled to an alike name
+ * with none, which converts to Kind's one identifier (core/identity.ts conversionOf).
+ */
+const judgedRosters = Object.freeze(["Kind", "Sort", "KIND"] as const)
+
+type JudgedRoster = (typeof judgedRosters)[number]
+
+export const judgedRosterGen: Gen<JudgedRoster> = element(judgedRosters)
+
+/** What a judged law's draft moves its roster by: a declared rename, or a respelling. */
+export type JudgedFeature = "roster renamed" | "roster respelled"
+
+/** The feature of a judged law's roster name. */
+export const judgedNotes = (roster: JudgedRoster): ReadonlyArray<JudgedFeature> =>
+	roster === "Sort" ? ["roster renamed"] : roster === "KIND" ? ["roster respelled"] : []
+
+/**
+ * The schema over the roster `roster`, its handles as declared, and a law a row's rule judges (physical/ddl/rules.ts):
+ * every fact of T whose code is `a` is a Witness, its violation query reading T's column of the roster's domain.
+ */
+const judgedSchemaOf = (roster: string): SchemaDesc => ({
+	name: "Renamed",
+	relations: [
+		closed.ordered(roster, handles),
+		relation("T", { id: f.integer, k: f.closedId(roster) }, ["id"]),
+		relation("Witness", { id: f.integer }, ["id"])
+	],
+	statements: [
+		contained(onWhere("T", ["id"], eq(field("k"), literal("a"))), on("Witness", ["id"]))
+	],
+	bases: []
+})
+
+/**
+ * The draft from the snapshot of the judged law's schema over Kind to the one over `roster`, its rename to Sort
+ * declared, its respelling to KIND not.
+ */
+export const judgedDraft = (roster: JudgedRoster): Drafted =>
+	draftedBetween(
+		judgedSchemaOf("Kind"),
+		judgedSchemaOf(roster),
+		roster === "Sort"
+			? declarationsOf({ roster, to: [...handles], weighed: "by code" })
+			: noDeclarations
+	)
