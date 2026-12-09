@@ -10,6 +10,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
+import { type NameRecord, nameRecord } from "#compiler/core/brand.ts"
 import {
 	arrayText,
 	catchRefusal,
@@ -203,7 +204,7 @@ export type OwnedRelation =
 			Installed<"table"> & {
 				/** Its whole view's identity, named by its naming as its table is (NamedBy). */
 				readonly whole: Identity<"wholeView">
-				readonly fields: Readonly<Record<string, OwnedField>>
+				readonly fields: NameRecord<OwnedField>
 				/** Its primary key, then each key statement's key over it, in statement order. */
 				readonly keys: readonly [
 					OwnedKeyOf<true, "primaryKey">,
@@ -224,10 +225,10 @@ export type OwnedRelation =
 				 */
 				readonly roster: Roster
 				/** Its one field, its handle under `id`. */
-				readonly fields: Readonly<Record<string, OwnedField>>
+				readonly fields: NameRecord<OwnedField>
 			})
 	| (Owning<"closedRelation"> & {
-			readonly fields: Readonly<Record<string, OwnedField>>
+			readonly fields: NameRecord<OwnedField>
 	  })
 	| (Owning<"derived"> & {
 			readonly reads: ReadonlyArray<string>
@@ -315,7 +316,9 @@ export interface Owned extends OwnedSchema {
 	 * own, every level's alike: its migrations ledger, its functions and its domain and text domains.
 	 */
 	readonly levels: NonEmptyReadonlyArray<OwnedLevel>
-	readonly relations: Readonly<Record<string, OwnedRelation>>
+	/** Every relation of every level, by its name: a record of no prototype, so a name a statement, a role or a query
+	 * reads it by is a relation's or none, never a member every object inherits. */
+	readonly relations: NameRecord<OwnedRelation>
 	/**
 	 * Every statement of every level, deduplicated, each at its location in the decoded description, with its level and
 	 * its catalog entry (StatedStatement), in canonical order: level by level, by identity within one, so a level's own
@@ -341,9 +344,9 @@ export interface Owned extends OwnedSchema {
 	 * Every domain the schema's levels declare, by its declared name (OwnedDeclaredDomain): a record of no prototype, so a
 	 * name a field, a query or a served parameter reads it by is a domain's or none, never a member every object inherits.
 	 */
-	readonly domains: Readonly<Record<string, OwnedDeclaredDomain>>
+	readonly domains: NameRecord<OwnedDeclaredDomain>
 	/** Every variant a stored relation's field holds, by its declared name (OwnedVariant), a record of no prototype. */
-	readonly variants: Readonly<Record<string, OwnedVariant>>
+	readonly variants: NameRecord<OwnedVariant>
 	/** Every function a level declares, by its declared name (schema/function-own.ts). */
 	readonly functions: Readonly<Record<string, OwnedFunction>>
 	/** Every field of every relation and closed relation, sorted. */
@@ -2510,9 +2513,7 @@ class Owner {
 	readonly #schemaNames = DeclaredNamespace.of("relation, roster, domain and variant")
 
 	/** The relations, each owning the keys and checks `statements` state over it, read off them once by relation. */
-	#ownRelations(
-		statements: ReadonlyArray<StatedStatement>
-	): Readonly<Record<string, OwnedRelation>> {
+	#ownRelations(statements: ReadonlyArray<StatedStatement>): NameRecord<OwnedRelation> {
 		const keys = new Map<string, Array<OwnedKeyOf<false, "key">>>()
 		const checks = new Map<string, Array<OwnedCheck>>()
 		const add = <A>(by: Map<string, Array<A>>, relation: string, item: A): void => {
@@ -2525,15 +2526,19 @@ class Owner {
 				add(checks, s.relation, s.check)
 			}
 		}
-		const out: Record<string, OwnedRelation> = {}
-		for (const [name, entry] of byName(this.#relations)) {
-			out[name] = this.#ownRelation(
-				{ keys: keys.get(name) ?? [], checks: checks.get(name) ?? [] },
-				name,
-				entry
+		return nameRecord(
+			byName(this.#relations).map(
+				([name, entry]) =>
+					[
+						name,
+						this.#ownRelation(
+							{ keys: keys.get(name) ?? [], checks: checks.get(name) ?? [] },
+							name,
+							entry
+						)
+					] as const
 			)
-		}
-		return out
+		)
 	}
 
 	/**
@@ -2644,25 +2649,29 @@ class Owner {
 		r: OrdinaryRelationOf
 	): OwnedRelation {
 		const { name, named: table, whole } = this.#storedNames(declared, r)
-		const fields: Record<string, OwnedField> = {}
 		const columns = DeclaredNamespace.columns(`relation ${name}'s field`)
-		for (const [declaredField, decl] of Object.entries(r.fields)) {
-			const field = declareName(
-				columns,
-				declaredField,
-				"field",
-				labeledChildLoc(entry.desc.loc, declaredField, `field ${name}.${declaredField}`)
-			)
-			const named = identity.column(field)
-			fields[field] = {
-				id: FieldId(name, field),
-				name: field,
-				desc: decl.type,
-				writing: decl.writing,
-				named,
-				column: identifierOf(named)
-			}
-		}
+		const fields = nameRecord(
+			Object.entries(r.fields).map(([declaredField, decl]) => {
+				const field = declareName(
+					columns,
+					declaredField,
+					"field",
+					labeledChildLoc(entry.desc.loc, declaredField, `field ${name}.${declaredField}`)
+				)
+				const named = identity.column(field)
+				return [
+					field,
+					{
+						id: FieldId(name, field),
+						name: field,
+						desc: decl.type,
+						writing: decl.writing,
+						named,
+						column: identifierOf(named)
+					}
+				] as const
+			})
+		)
 		const primary = ownKey(
 			this.#keys,
 			name,
@@ -2693,53 +2702,54 @@ class Owner {
 		name: HeldName,
 		entry: RelationEntry,
 		heading: Readonly<Record<string, FieldDesc>>
-	): Readonly<Record<string, OwnedField>> {
-		const fields: Record<string, OwnedField> = {}
+	): NameRecord<OwnedField> {
 		const columns = DeclaredNamespace.columns(`closed relation ${name}'s field`)
-		for (const [declared, desc] of Object.entries(heading)) {
-			const field = declareName(
-				columns,
-				declared,
-				"field",
-				labeledChildLoc(entry.desc.loc, declared, `field ${name}.${declared}`)
-			)
-			const named = identity.column(field)
-			fields[field] = {
-				id: FieldId(name, field),
-				name: field,
-				desc,
-				writing: callerWritten,
-				named,
-				column: identifierOf(named)
-			}
-		}
-		return fields
+		return nameRecord(
+			Object.entries(heading).map(([declared, desc]) => {
+				const field = declareName(
+					columns,
+					declared,
+					"field",
+					labeledChildLoc(entry.desc.loc, declared, `field ${name}.${declared}`)
+				)
+				const named = identity.column(field)
+				return [
+					field,
+					{
+						id: FieldId(name, field),
+						name: field,
+						desc,
+						writing: callerWritten,
+						named,
+						column: identifierOf(named)
+					}
+				] as const
+			})
+		)
 	}
 
 	/** Each domain by its declared name, a domain's name its type-level brand alone (OwnedDeclaredDomain). */
-	#ownDomains(): Readonly<Record<string, OwnedDeclaredDomain>> {
-		const out: Record<string, OwnedDeclaredDomain> = {}
-		Reflect.setPrototypeOf(out, null)
+	#ownDomains(): NameRecord<OwnedDeclaredDomain> {
 		const names = DeclaredNamespace.of("domain")
-		for (const [declared, c] of byName(this.#domains)) {
-			const name = declareName(names, declared, "domain", c.loc)
-			out[name] = { name, desc: c.desc, text: c.text, loc: c.loc, level: c.level }
-		}
-		return out
+		return nameRecord(
+			byName(this.#domains).map(([declared, c]) => {
+				const name = declareName(names, declared, "domain", c.loc)
+				return [name, { name, desc: c.desc, text: c.text, loc: c.loc, level: c.level }] as const
+			})
+		)
 	}
 
 	/**
 	 * Each variant by its declared name (OwnedVariant), each name declared in the schema's one namespace beside its
 	 * relations, rosters and domains, so no variant's domain takes another object's name.
 	 */
-	#ownVariants(): Readonly<Record<string, OwnedVariant>> {
-		const out: Record<string, OwnedVariant> = {}
-		Reflect.setPrototypeOf(out, null)
-		for (const [declared, v] of byName(this.#variants)) {
-			const name = declareName(this.#schemaNames, declared, "variant", v.loc)
-			out[name] = { name, desc: v.desc, loc: v.loc, level: v.level }
-		}
-		return out
+	#ownVariants(): NameRecord<OwnedVariant> {
+		return nameRecord(
+			byName(this.#variants).map(([declared, v]) => {
+				const name = declareName(this.#schemaNames, declared, "variant", v.loc)
+				return [name, { name, desc: v.desc, loc: v.loc, level: v.level }] as const
+			})
+		)
 	}
 
 	/**
@@ -2967,10 +2977,12 @@ export interface OwnedRole {
 	readonly name: DeclaredName
 	readonly loc: SourceLoc
 	readonly base: Owned
-	readonly relations: Readonly<Record<string, OwnedEntry>>
+	/** Its entries by name, a record of no prototype (Owned relations). */
+	readonly relations: NameRecord<OwnedEntry>
 	readonly writes: ReadonlyMap<string, OwnedWrite>
 	readonly full: boolean
-	readonly contexts: Readonly<Record<string, ContextDesc>>
+	/** Its contexts by name, a record of no prototype. */
+	readonly contexts: NameRecord<ContextDesc>
 	/**
 	 * The units its claims bind (schema/scope.ts), each by its owner, in unit name order: its world holds every member of
 	 * each at the keys its owner finds alone, which every read on the role means.
@@ -3009,7 +3021,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	/** A role's name is a declared name: its PostgreSQL role and its schema are `<schema>__<name>`. Its login's
 	 * ownership holds it apart from the login's other names. */
 	const roleName = declareName(DeclaredNamespace.of("role"), desc.name, "role", desc.loc)
-	const relations: Record<string, OwnedEntry> = {}
+	const held = new Map<string, OwnedEntry>()
 	/**
 	 * The role's relations, one name each: a query entry's view in the role's schema named by its declared name, and a
 	 * whole entry by its base relation's, declared by that relation's naming (declareRelation).
@@ -3033,12 +3045,12 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 						"a role holds no derived relation: it reads one through the relations its definition reads"
 				})
 			}
-			relations[e.name] = {
+			held.set(e.name, {
 				kind: "whole",
 				name: unwrap(declareRelation(views, relation, "relation", e.loc)),
 				relation,
 				loc: e.loc
-			}
+			})
 			continue
 		}
 		const entryName = declareName(views, e.name, "relation", e.loc)
@@ -3075,7 +3087,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 				duplicate: { kind: "context", name: contextBreak.context, earlier: desc.loc }
 			})
 		}
-		relations[e.name] = {
+		held.set(e.name, {
 			kind: "world",
 			name: entryName,
 			entry: e,
@@ -3083,8 +3095,9 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 			reads: [...uses.relations].toSorted(compareStrings),
 			contexts: [...uses.contexts.keys()].toSorted(compareStrings),
 			loc: e.loc
-		}
+		})
 	}
+	const relations = nameRecord(held)
 	const targets = new Map<string, string>()
 	/** The base relation `relation` written by `entry` under `mode`: once across both lists, and an open one under
 	 * write. */
@@ -3100,7 +3113,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	}
 	const admitted = new Map<string, OwnedWrite>()
 	for (const { name: w, mode } of writtenNames(desc)) {
-		const r = Object.hasOwn(relations, w) ? relations[w] : undefined
+		const r = relations[w]
 		if (r === undefined) {
 			broken(desc.loc, { kind: "writeOutside", name: w })
 		}
@@ -3140,10 +3153,11 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 			r.kind === "derived" && relations[r.name] === undefined && seesWhole(r.name) ? [r.name] : []
 		)
 		.toSorted(compareStrings)
-	const ownedContexts: Record<string, ContextDesc> = {}
-	for (const c of [...desc.contexts].toSorted((a, b) => compareStrings(a.name, b.name))) {
-		ownedContexts[c.name] = c
-	}
+	const ownedContexts = nameRecord(
+		[...desc.contexts]
+			.toSorted((a, b) => compareStrings(a.name, b.name))
+			.map((c) => [c.name, c] as const)
+	)
 	const scoped = ownersOf(base.desc, desc.scope)
 	if (!scoped.ok) {
 		refuseWith({ _tag: "ScopeRefused", at: desc.loc, role: desc.name, rule: scoped.error.rule })

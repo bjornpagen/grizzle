@@ -21,6 +21,32 @@ export const nominal = <A, B extends A>(): Mint<A, B> => {
 	}
 }
 
+declare const noPrototype: unique symbol
+
+/**
+ * A record keyed by names a caller wrote, of no prototype (nameRecord): a name read from it is one of its keys or none,
+ * never a member every object inherits (toString, constructor, __proto__). Only nameRecord makes one, so a record that
+ * holds Object.prototype's members cannot be typed as one.
+ */
+export type NameRecord<V> = Readonly<Record<string, V>> & { readonly [noPrototype]: never }
+
+/** The claim behind nameRecord's brand, unchecked: nameRecord made the record of no prototype. */
+const noPrototypeClaim: <V>(
+	value: Readonly<Record<string, V>>
+) => asserts value is NameRecord<V> = () => undefined
+
+/** The name record of `entries`, frozen, each key an own property, "__proto__" among them like any other. */
+export const nameRecord = <V>(entries: Iterable<readonly [string, V]>): NameRecord<V> => {
+	const out: Record<string, V> = {}
+	Reflect.setPrototypeOf(out, null)
+	for (const [key, value] of entries) {
+		out[key] = value
+	}
+	const frozen: Readonly<Record<string, V>> = Object.freeze(out)
+	noPrototypeClaim(frozen)
+	return frozen
+}
+
 /**
  * The key a host type's marks ride under (HostMark): declared and never defined, so no value holds a member under it,
  * and a value of a marked type is only ever one a mint returned (mintOf) or one grizzle's decoder read (core/decoder.ts

@@ -3922,9 +3922,11 @@ const fieldDeclShape: S.Shape<FieldDecl> = S.struct({ type: fieldDescShape, writ
  * family's, its insert's place or the database's clock's instant, or one generated from its caller's fields, a key
  * generation, which grizzle writes as its generation's value (law.ts FieldWriting keyGenerated; that it reads its
  * caller's fields alone is check/generated.ts keyGeneratedRule's, where the schema is checked). An accumulated field is
- * computed from the row it would identify.
+ * computed from the row it would identify. `field` is the caller's name, read as an own key of `fields` alone, so a
+ * name every object inherits (toString, constructor, __proto__) is no field of the relation.
  */
-const keyWriting = (decl: FieldDecl | undefined): boolean => {
+const keyWriting = (fields: Readonly<Record<string, FieldDecl>>, field: string): boolean => {
+	const decl = Object.hasOwn(fields, field) ? fields[field] : undefined
 	switch (decl?.writing.kind) {
 		case "caller":
 		case "instant":
@@ -4094,7 +4096,7 @@ const relationDescShape: S.Shape<RelationDesc> = S.tagged<RelationDesc>()("kind"
 				},
 				loc
 			),
-			(r) => r.primaryKey.every((f) => keyWriting(r.fields[f])),
+			(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)),
 			keyOverOwnFields
 		)
 	),
@@ -4621,7 +4623,7 @@ export const relationOver = (
 					),
 					primaryKey: primaryKeyShape
 				}),
-				(r) => r.primaryKey.every((f) => keyWriting(fields[f])),
+				(r) => r.primaryKey.every((f) => keyWriting(fields, f)),
 				keyOverOwnFields
 			),
 			{

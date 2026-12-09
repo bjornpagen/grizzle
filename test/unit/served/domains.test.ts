@@ -124,10 +124,9 @@ export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled 
 				why: "A served program's domains are its parameters' alone: a domain only a query's cast declares has no domain, and the read is refused as UninstalledDomain."
 			},
 			{
-				file: "packages/engine/src/schema/own.ts",
-				original:
-					"\t\tconst out: Record<string, OwnedDeclaredDomain> = {}\n\t\tReflect.setPrototypeOf(out, null)\n",
-				replacement: "\t\tconst out: Record<string, OwnedDeclaredDomain> = {}\n",
+				file: "packages/engine/src/core/brand.ts",
+				original: "\tReflect.setPrototypeOf(out, null)\n",
+				replacement: "",
 				why: "The base's domains are an ordinary object's: a context field's domain named constructor reads Object.prototype's member as the base's declaration of it, whose definition is none, and the login is refused as a malformed description."
 			}
 		]

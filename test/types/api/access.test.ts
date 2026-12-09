@@ -61,9 +61,9 @@ export const access = agreement(
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original:
-					"\tfor (const c of [...desc.contexts].toSorted((a, b) => compareStrings(a.name, b.name))) {\n",
+					"\t\t[...desc.contexts]\n\t\t\t.toSorted((a, b) => compareStrings(a.name, b.name))\n",
 				replacement:
-					"\tfor (const c of [...desc.contexts].slice(1).toSorted((a, b) => compareStrings(a.name, b.name))) {\n",
+					"\t\t[...desc.contexts]\n\t\t\t.slice(1)\n\t\t\t.toSorted((a, b) => compareStrings(a.name, b.name))\n",
 				why: "the owned role drops its first declared context from what its Db holds: a program over the base matching it, which the full role's type admits, is OutsideRole."
 			},
 			{
