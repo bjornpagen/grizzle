@@ -937,6 +937,7 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 				case "/":
 				case "<<":
 				case "<<=":
+				case ">>=":
 				case "<=>":
 				case "<@":
 				case ">>":

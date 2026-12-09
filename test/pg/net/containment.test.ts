@@ -1,7 +1,8 @@
 /**
- * Net.within, Net.strictlyWithin and Net.overlaps on PostgreSQL 19 (scalar/compute/registry.ts netContainment): over a
- * batch of drawn pairs of network values, IPv4 and IPv6, each operand an inet or a cidr, the SQL a query's filter holds
- * (`a <<= b`, `a << b`, `a && b`), PostgreSQL's value of it, the host evaluator's over the values grizzle holds (their
+ * Net.within, Net.strictlyWithin, Net.contains, Net.strictlyContains and Net.overlaps on PostgreSQL 19
+ * (scalar/compute/registry.ts netContainment): over a batch of drawn pairs of network values, IPv4 and IPv6, each
+ * operand an inet or a cidr, the SQL a query's filter holds (`a <<= b`, `a << b`, `a >>= b`, `a >> b`, `a && b`),
+ * PostgreSQL's value of it, the host evaluator's over the values grizzle holds (their
  * one text, inet_out's or cidr_out's), and a second implementation of address prefixes, Node's (test/support/oracle/
  * reference/net.ts), are one value for every pair, bit for bit. A pair's second value is drawn related to its first, its
  * address the first's on a drawn prefix and its mask about that prefix and the first's, or unrelated, or of the other
@@ -91,11 +92,13 @@ export const netContainmentOnPostgreSQL19PostgreSQLsTheHostsAndASecondImplementa
 					}
 					for (const [at, pair] of c.pairs.entries()) {
 						const row = rows[at] ?? []
+						const holds = (fn: (typeof netFns)[number]): boolean =>
+							textCell(row, netFns.indexOf(fn)) === "true"
 						for (const feature of featuresOf(
 							pair,
-							textCell(row, 0) === "true",
-							textCell(row, 1) === "true",
-							textCell(row, 2) === "true"
+							holds("netWithin"),
+							holds("netStrictlyWithin"),
+							holds("netOverlaps")
 						)) {
 							k.note(feature)
 						}
@@ -108,6 +111,18 @@ export const netContainmentOnPostgreSQL19PostgreSQLsTheHostsAndASecondImplementa
 		budget: { floor: 15, steered: 60 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/evaluate.ts",
+				original: "\tnetContains: (a, b) => netWithin(b, a),",
+				replacement: "\tnetContains: (a, b) => netWithin(a, b),",
+				why: "The host's contains is within itself, its operands unswapped: a network contains an address PostgreSQL and Node say it does not, and refuses one they say it holds."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/evaluate.ts",
+				original: "\tnetStrictlyContains: (a, b) => netStrictlyWithin(b, a),",
+				replacement: "\tnetStrictlyContains: (a, b) => netStrictlyWithin(a, b),",
+				why: "The host's strictlyContains is strictlyWithin itself, its operands unswapped, against PostgreSQL's >> and Node's subnet."
+			},
 			{
 				file: "packages/engine/src/scalar/values/net.ts",
 				original:

@@ -127,7 +127,7 @@ export const nativeCapabilities = {
 	/**
 	 * inet's B-tree, hash and GiST classes, network_ops' inet_ops (PostgreSQL 19 makes GiST's inet_ops the default class
 	 * of inet and cidr, and btree_gist 1.9 its own gist_inet_ops no default), min and max (network_smaller,
-	 * network_larger), and the containment operators <<=, << and &&, which inet_ops' GiST class serves.
+	 * network_larger), and the containment operators <<=, <<, >>=, >> and &&, which inet_ops' GiST class serves.
 	 */
 	inet: [
 		"equality",

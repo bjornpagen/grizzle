@@ -8,6 +8,7 @@
  */
 import { BlockList } from "node:net"
 import { String as Str } from "effect"
+import type { NetFn } from "#compiler/ir/desc.ts"
 
 /** A network text's parts: its address, its family as Node names it, and its mask length. */
 interface Parts {
@@ -36,11 +37,7 @@ const inSubnet = (
 }
 
 /** The value of a network containment over two network texts, by the reference's own decision (see the header). */
-export const netHolds = (
-	fn: "netWithin" | "netStrictlyWithin" | "netOverlaps",
-	aText: string,
-	bText: string
-): boolean => {
+export const netHolds = (fn: NetFn, aText: string, bText: string): boolean => {
 	const a = partsOf(aText)
 	const b = partsOf(bText)
 	if (a.family !== b.family) {
@@ -51,6 +48,10 @@ export const netHolds = (
 			return a.bits >= b.bits && inSubnet(a.address, b.address, b.bits, a.family)
 		case "netStrictlyWithin":
 			return a.bits > b.bits && inSubnet(a.address, b.address, b.bits, a.family)
+		case "netContains":
+			return b.bits >= a.bits && inSubnet(b.address, a.address, a.bits, a.family)
+		case "netStrictlyContains":
+			return b.bits > a.bits && inSubnet(b.address, a.address, a.bits, a.family)
 		case "netOverlaps": {
 			const shorter = Math.min(a.bits, b.bits)
 			return inSubnet(a.address, b.address, shorter, a.family)

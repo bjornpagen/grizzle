@@ -122,6 +122,8 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "adjoin":
 		case "netWithin":
 		case "netStrictlyWithin":
+		case "netContains":
+		case "netStrictlyContains":
 		case "netOverlaps":
 		case "canonical":
 		case "add":
@@ -1012,6 +1014,8 @@ const catalogApply = (
 			return declined(op, "database", "PostgreSQL's tzdata alone reads a zone")
 		case "netWithin":
 		case "netStrictlyWithin":
+		case "netContains":
+		case "netStrictlyContains":
 		case "netOverlaps":
 			return isString(a) && isString(b) ? Result.succeed(netHolds(op.fn, a, b)) : mismatch(op)
 		case "and":

@@ -27,6 +27,7 @@ import {
 	type FieldDesc,
 	guardedExpr,
 	type LiteralDesc,
+	type NetFn,
 	type ScaledComputeFn,
 	type Spelled
 } from "#compiler/ir/desc.ts"
@@ -1062,11 +1063,12 @@ const textMatches = (
 }
 
 /**
- * Net.within, Net.strictlyWithin and Net.overlaps: a network containment test over an inet or a cidr term and an inet
- * or a cidr operand, a term or a literal, which takes the first operand's type (typing.ts netContainment): a predicate.
+ * Net.within, Net.strictlyWithin, Net.contains, Net.strictlyContains and Net.overlaps: a network containment test over
+ * an inet or a cidr term and an inet or a cidr operand, a term or a literal, which takes the first operand's type
+ * (typing.ts netContainment): a predicate.
  */
 const netContainment =
-	(fn: "netWithin" | "netStrictlyWithin" | "netOverlaps") =>
+	(fn: NetFn) =>
 	(a: unknown, b: unknown, extra: ReadonlyArray<unknown>): PredicateValue => {
 		if (extra.length > 0) {
 			return malformed(captureLoc(spelling[fn], []), `two operands for ${spelling[fn]}`)
@@ -1391,6 +1393,8 @@ const checks = Object.freeze({
 	singleton,
 	netWithin: netContainment("netWithin"),
 	netStrictlyWithin: netContainment("netStrictlyWithin"),
+	netContains: netContainment("netContains"),
+	netStrictlyContains: netContainment("netStrictlyContains"),
 	netOverlaps: netContainment("netOverlaps"),
 	wall,
 	epochDay: unary("epochDay"),
@@ -1672,6 +1676,9 @@ export const compute = Object.freeze({
 	disjoint: (a: unknown, b: unknown) => plain(checks.disjoint(a, b), "bool"),
 	netWithin: (a: unknown, b: unknown): PredicateValue => checks.netWithin(a, b, []),
 	netStrictlyWithin: (a: unknown, b: unknown): PredicateValue => checks.netStrictlyWithin(a, b, []),
+	netContains: (a: unknown, b: unknown): PredicateValue => checks.netContains(a, b, []),
+	netStrictlyContains: (a: unknown, b: unknown): PredicateValue =>
+		checks.netStrictlyContains(a, b, []),
 	netOverlaps: (a: unknown, b: unknown): PredicateValue => checks.netOverlaps(a, b, []),
 	wall: (t: unknown, zone: unknown) => plain(checks.wall(t, zone, []), "int8"),
 	epochDay: (x: unknown) => plain(checks.epochDay(x, []), "int4"),
@@ -1852,6 +1859,10 @@ export const computeCore = Object.freeze({
 		checks.netWithin(a, b, extra),
 	netStrictlyWithin: (a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PredicateValue =>
 		checks.netStrictlyWithin(a, b, extra),
+	netContains: (a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PredicateValue =>
+		checks.netContains(a, b, extra),
+	netStrictlyContains: (a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PredicateValue =>
+		checks.netStrictlyContains(a, b, extra),
 	netOverlaps: (a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PredicateValue =>
 		checks.netOverlaps(a, b, extra),
 	wall: (t: unknown, zone: unknown, ...extra: ReadonlyArray<unknown>) =>

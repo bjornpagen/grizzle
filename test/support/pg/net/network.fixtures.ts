@@ -29,10 +29,16 @@ import { generatedTemplate } from "#test/support/install-migrate.ts"
  * `campus` holds both whole and declares two contexts of one field, an inet `address`: Where, a token's claim, read from
  * its nested `net` object; and Origin, attested by the server where it opens the Db, never read from a token. Its login
  * serves the inserts of hosts and networks, the reads of each, and the networks within which Where's address and
- * Origin's lie.
+ * Origin's lie, and the networks that hold a written address, the network term first.
  */
 const Host = relation("Host", { id: int4, address: inet }, ["address"])
 export const Network = relation("Network", { id: int4, network: cidr }, ["id"])
+
+/**
+ * The address the read `holding` writes as a literal, which a network term stands first against (Net.contains): a
+ * literal takes its first operand's type, a cidr's, here a host's network of all 32 bits.
+ */
+export const heldAddress = "10.1.2.3/32"
 
 /** The address a token claims, from its nested `net` object: a client's statement. */
 const Where = context("Where", { address: inet }, { claim: "net" })
@@ -72,6 +78,11 @@ export const campusAt = (name: string) => {
 			.where(Net.within(address, network))
 			.find({ id })
 	})
+	/** The networks that hold heldAddress or are it, `network >>= '10.1.2.3/32'`. */
+	const holding = query(base).rule((r) => {
+		const { id, network } = v(Network, "network")
+		return r.match(Network, { id, network }).where(Net.contains(network, heldAddress)).find({ id })
+	})
 	const campus = role(base, "campus", wholeEntriesOf(base), {
 		...wholeWritesOf(base),
 		contexts: [Where, Origin]
@@ -80,7 +91,9 @@ export const campusAt = (name: string) => {
 		base,
 		campus,
 		web: login(base, "web", [campus], {
-			workload: [workload(campus, { putHosts, putNetworks, hosts, networks, whereIn, originIn })]
+			workload: [
+				workload(campus, { putHosts, putNetworks, hosts, networks, whereIn, originIn, holding })
+			]
 		})
 	}
 }

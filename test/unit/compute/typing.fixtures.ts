@@ -245,6 +245,8 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 	singleton: { result: "bits", args: ["code"] },
 	netWithin: { result: "bool", args: ["net", "net"] },
 	netStrictlyWithin: { result: "bool", args: ["net", "net"] },
+	netContains: { result: "bool", args: ["net", "net"] },
+	netStrictlyContains: { result: "bool", args: ["net", "net"] },
 	netOverlaps: { result: "bool", args: ["net", "net"] },
 	wall: { result: "integer", args: ["integer", "code"] },
 	epochDay: { result: "integer", args: ["other"] },

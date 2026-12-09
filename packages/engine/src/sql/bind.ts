@@ -2188,7 +2188,7 @@ const servedOperand: {
 	readonly [K in MatchKind]: (op: string, indexed: IndexedOperand) => boolean
 } = {
 	allen: rangeOpsServes,
-	network: (op) => op === "<<=" || op === "<<" || op === "&&",
+	network: (op) => op === "<<=" || op === "<<" || op === ">>=" || op === ">>" || op === "&&",
 	search: (op, indexed) => op === "@@" && indexed === "first"
 }
 

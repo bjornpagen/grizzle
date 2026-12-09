@@ -90,6 +90,8 @@ export const spelling = {
 	singleton: "Bit.singleton",
 	netWithin: "Net.within",
 	netStrictlyWithin: "Net.strictlyWithin",
+	netContains: "Net.contains",
+	netStrictlyContains: "Net.strictlyContains",
 	netOverlaps: "Net.overlaps",
 	wall: "Time.wall",
 	epochDay: "Time.epochDay",

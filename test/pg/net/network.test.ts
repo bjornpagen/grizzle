@@ -13,7 +13,9 @@
  *    filter, which are PostgreSQL's own `address <<= network` over the stored networks; a token that claims Origin's
  *    fact, by its name or at its top level, reads none of Origin's, which only the server attests. The installation
  *    holds a GiST index on the network column, the containment probe's request, and each read reads its context's one
- *    row first and probes the networks containing the address through that index. Over HTTP, through the client and an
+ *    row first and probes the networks containing the address through that index. A read of the networks holding an
+ *    address it writes, Net.contains with the network first, answers PostgreSQL's `network >>= address` through the
+ *    same index. Over HTTP, through the client and an
  *    edge in front of the login's handler, the handler's attest reads the edge's own header alone, and the read
  *    answers the networks it answers in process.
  *
@@ -44,6 +46,7 @@ import {
 	campusTemplate,
 	type ContextsFeature,
 	contextsCases,
+	heldAddress,
 	Network,
 	spellings,
 	type ValuesFeature
@@ -274,6 +277,10 @@ const rowId = (row: object): number => {
 const withinSql = (names: ReturnType<typeof namesOf>) =>
 	`SELECT ${names.column(Network, "id")} FROM ${names.table(Network)} WHERE $1::inet <<= ${names.column(Network, "network")} ORDER BY 1`
 
+/** The networks that hold heldAddress, by PostgreSQL's own `>>=` over the stored rows. */
+const holdingSql = (names: ReturnType<typeof namesOf>) =>
+	`SELECT ${names.column(Network, "id")} FROM ${names.table(Network)} WHERE ${names.column(Network, "network")} >>= $1::inet ORDER BY 1`
+
 /** Whether the network column holds a GiST index, inet_ops being its default class. */
 const gistSql = (names: ReturnType<typeof namesOf>) =>
 	`SELECT count(*)::text FROM pg_catalog.pg_index AS i
@@ -367,6 +374,16 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									const originRows = yield* listedRows(
 										db.workload.originIn.once({ params: {}, facts: {} })
 									)
+									const holdingRows = yield* listedRows(
+										db.workload.holding.once({ params: {}, facts: {} })
+									)
+									const heldRows = yield* owner.values(holdingSql(names), [heldAddress])
+									const held = Arr.map(heldRows, (row) => Number(row[0]))
+									assert.deepEqual(
+										Arr.map(byId(holdingRows), (r) => r.id),
+										held,
+										"the networks holding the written address, PostgreSQL's >>="
+									)
 									const whereIds = Arr.map(byId(whereRows), (r) => r.id)
 									const originIds = Arr.map(byId(originRows), (r) => r.id)
 									switch (c.source) {
@@ -422,6 +439,11 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 											name: "originIn",
 											plans: yield* db.workload.originIn.explain({ params: {}, facts: {} }),
 											holds: c.source === "attested"
+										},
+										{
+											name: "holding",
+											plans: yield* db.workload.holding.explain({ params: {}, facts: {} }),
+											holds: true
 										}
 									]
 									for (const read of reads) {

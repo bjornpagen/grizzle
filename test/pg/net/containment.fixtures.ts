@@ -3,6 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
+import { type NetFn, netFns } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
@@ -19,9 +20,8 @@ import {
 /** The network types an operand is of. */
 export type NetType = "inet" | "cidr"
 
-/** The three containment tests, by the name the catalogue gives each (scalar/compute/registry.ts netContainment). */
-export const netFns = ["netWithin", "netStrictlyWithin", "netOverlaps"] as const
-type NetFn = (typeof netFns)[number]
+/** The containment tests, by the name the catalogue gives each (scalar/compute/registry.ts netContainment). */
+export { netFns }
 
 /** An address family and its width in bits. */
 type Family = "ipv4" | "ipv6"
@@ -172,6 +172,8 @@ export const termsOf = (a: NetType, b: NetType): { readonly [F in NetFn]: Scalar
 	return {
 		netWithin: termOf("netWithin"),
 		netStrictlyWithin: termOf("netStrictlyWithin"),
+		netContains: termOf("netContains"),
+		netStrictlyContains: termOf("netStrictlyContains"),
 		netOverlaps: termOf("netOverlaps")
 	}
 }

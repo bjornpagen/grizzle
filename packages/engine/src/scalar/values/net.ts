@@ -673,8 +673,8 @@ export const compareNet = (a: NetValue, b: NetValue): -1 | 0 | 1 => {
  * The containment relations of two network values, PostgreSQL's `<<=` (network_subeq, `within`), `<<`
  * (network_sub, `strictlyWithin`) and `&&` (network_overlap, `overlaps`), each false for two values of two families:
  * `a <<= b` holds where a's mask is no shorter than b's and a's address agrees with b's on b's mask, `a << b` where a's
- * mask is moreover longer, and `a && b` where the two agree on the shorter mask. `>>=` and `>>` are the first two with
- * their operands swapped.
+ * mask is moreover longer, and `a && b` where the two agree on the shorter mask. `>>=` and `>>` (network_supeq,
+ * network_sup, `contains` and `strictlyContains`) are the first two with their operands swapped.
  */
 export const netWithin = (a: NetValue, b: NetValue): boolean =>
 	a.family === b.family && a.bits >= b.bits && bitncmp(a.address, b.address, b.bits) === 0

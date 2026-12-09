@@ -158,6 +158,8 @@ export const Search: SearchApi = Object.freeze<SearchApi>({
 export const Net: NetApi = Object.freeze<NetApi>({
 	within: (a, b) => C.netWithin(a, b),
 	strictlyWithin: (a, b) => C.netStrictlyWithin(a, b),
+	contains: (a, b) => C.netContains(a, b),
+	strictlyContains: (a, b) => C.netStrictlyContains(a, b),
 	overlaps: (a, b) => C.netOverlaps(a, b)
 })
 

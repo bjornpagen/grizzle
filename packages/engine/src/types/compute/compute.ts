@@ -1802,8 +1802,8 @@ type NetOperand<X> = (TermBase & { readonly sql: NetSql }) | LiteralOf<X>
 /**
  * The Net namespace: the containment of PostgreSQL's network address types, inet and cidr, each test over an inet or a
  * cidr term and an inet or a cidr operand, a term or a value of the first's type, and each false across the address
- * families, as PostgreSQL defines it (network.c). `>>=` and `>>` are within and strictlyWithin with their operands
- * swapped, so neither has a name of its own.
+ * families, as PostgreSQL defines it (network.c). A literal never stands first, so each order of an asymmetric
+ * containment has its own name: within and contains, strictlyWithin and strictlyContains.
  */
 export interface NetApi {
 	/** Whether a is within b or equals it, `a <<= b`: a's mask no shorter than b's, a's address b's on b's mask. */
@@ -1816,6 +1816,22 @@ export interface NetApi {
 	>
 	/** Whether a is within b and not b itself, `a << b`: a's mask longer than b's, a's address b's on b's mask. */
 	strictlyWithin<A extends TermBase | FirstValue, X, PA, OA, const B>(
+		a: A & First<A, [B]> & InputTerm<X, PA, OA, NetSql>,
+		b: Fit<B, NoInfer<NetOperand<X>>>
+	): Admitted<
+		Every<[TakesFirst<A, NetSql>, Takes<B, NetOperand<X>>]>,
+		Predicate<PA & P<B>, ComputedOrigin<OA | O<B>>>
+	>
+	/** Whether a contains b or equals it, `a >>= b`: b is within a (within with its operands swapped). */
+	contains<A extends TermBase | FirstValue, X, PA, OA, const B>(
+		a: A & First<A, [B]> & InputTerm<X, PA, OA, NetSql>,
+		b: Fit<B, NoInfer<NetOperand<X>>>
+	): Admitted<
+		Every<[TakesFirst<A, NetSql>, Takes<B, NetOperand<X>>]>,
+		Predicate<PA & P<B>, ComputedOrigin<OA | O<B>>>
+	>
+	/** Whether a contains b and is not b itself, `a >> b`: b is strictly within a (strictlyWithin, swapped). */
+	strictlyContains<A extends TermBase | FirstValue, X, PA, OA, const B>(
 		a: A & First<A, [B]> & InputTerm<X, PA, OA, NetSql>,
 		b: Fit<B, NoInfer<NetOperand<X>>>
 	): Admitted<

@@ -116,7 +116,7 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 | `Distance` | `cosine` |
 | `Search` | `websearch`, `plain`, `matches`, `rank`, `rankCd` |
 | `Bit` | `union`, `intersection`, `difference`, `cardinality`, `subset`, `disjoint`, `singleton` |
-| `Net` | `within`, `strictlyWithin`, `overlaps` |
+| `Net` | `within`, `strictlyWithin`, `contains`, `strictlyContains`, `overlaps` |
 | `Time` | `wall`, `epochDay`, `dateOfEpochDay` |
 | `Fn` | `call`, `rows`, `row` |
 
@@ -209,12 +209,13 @@ XML Schema collapses a number's white space before it reads it. Guard the collap
 ### Network containment
 
 `Net.within(a, b)` is PostgreSQL's `a <<= b`, whether `a` lies within the network `b` or is it, `Net.strictlyWithin(a, b)`
-its `a << b`, within and not `b` itself, and `Net.overlaps(a, b)` its `a && b`, whether either lies within the other.
-Each operand is an inet or a cidr, a domain over one among them, of either type whatever the other's, so an address
-is tested against a network as each is stored; a JavaScript value takes the first operand's type. `>>=` and `>>` are
-`within` and `strictlyWithin` with their operands swapped. Each is a predicate, false across the address families as
-PostgreSQL defines it, and defined on every pair of values, so it stands in a query's filter, a row check and a rule
-alike, and the host's evaluation of it is PostgreSQL's, bit for bit.
+its `a << b`, within and not `b` itself, `Net.contains(a, b)` its `a >>= b` and `Net.strictlyContains(a, b)` its
+`a >> b`, the two with their operands swapped, and `Net.overlaps(a, b)` its `a && b`, whether either lies within the
+other. Each operand is an inet or a cidr, a domain over one among them, of either type whatever the other's, so an
+address is tested against a network as each is stored; a JavaScript value takes the first operand's type, and a term
+stands first, so a network tested against an address it is given reads `Net.contains(row.subnet, "10.1.2.3/32")`. Each
+is a predicate, false across the address families as PostgreSQL defines it, and defined on every pair of values, so it
+stands in a query's filter, a row check and a rule alike, and the host's evaluation of it is PostgreSQL's, bit for bit.
 
 ```ts
 /** An organization's networks, each a cidr under the organization's key. */
@@ -232,6 +233,12 @@ export const orgsHere = g.query(Campus).rule((r) => {
 		.match(Origin, { address })
 		.where(g.Net.within(address, network))
 		.find({ org })
+})
+
+/** The organizations with a network that holds the address 10.1.2.3, the network first. */
+export const orgsHolding = g.query(Campus).rule((r) => {
+	const { org, network } = g.v(Network, "network")
+	return r.match(Network, { org, network }).where(g.Net.contains(network, "10.1.2.3/32")).find({ org })
 })
 ```
 

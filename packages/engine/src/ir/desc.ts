@@ -238,6 +238,20 @@ export const nestedFields = (desc: FieldDesc, visit: (d: FieldDesc) => void): vo
 	}
 }
 
+/**
+ * The containments of the network address types, PostgreSQL's `<<=`, `<<`, `>>=`, `>>` and `&&` over inet and cidr: a
+ * network test reads its first operand as a term, so each order of an asymmetric containment has its own name, and a
+ * term stands first opposite a literal either way.
+ */
+export const netFns = [
+	"netWithin",
+	"netStrictlyWithin",
+	"netContains",
+	"netStrictlyContains",
+	"netOverlaps"
+] as const
+export type NetFn = (typeof netFns)[number]
+
 /** The scalar catalogue. */
 export const computeFns = [
 	"add",
@@ -302,9 +316,7 @@ export const computeFns = [
 	"subset",
 	"disjoint",
 	"singleton",
-	"netWithin",
-	"netStrictlyWithin",
-	"netOverlaps",
+	...netFns,
 	"wall",
 	"epochDay",
 	"dateOfEpochDay"
@@ -3294,6 +3306,8 @@ const computeCases: {
 	singleton: unscaledCompute,
 	netWithin: unscaledCompute,
 	netStrictlyWithin: unscaledCompute,
+	netContains: unscaledCompute,
+	netStrictlyContains: unscaledCompute,
 	netOverlaps: unscaledCompute,
 	wall: unscaledCompute,
 	epochDay: unscaledCompute,

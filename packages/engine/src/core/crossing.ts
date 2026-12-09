@@ -166,6 +166,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane M-APPLY (iso-borrows#1) gave every rule capture's trigger a twin, the capture of a holder of a stored relation's unit that logs no lock id, which a data step's capture swap runs: a recorded trigger names none, its own function alone",
 		step: capturesAlone
+	},
+	{
+		pin: "d5698adbafe4438a4d015b9c7747458e9c48bc65",
+		from: "14:8363cd0dd605be27d76f9d40bf7c2d1dac5f5ae5f48ea96b7a49f63d50bfb89b",
+		to: "14:0e068ab731aff1fdb924374c6a61406a7aa58ee94c6a9e8eb0a7cc73ea98012d",
+		change:
+			"lane R3-COMPUTE (pub-compute#7) added the compute functions netContains and netStrictlyContains, network >>= and >>: the record is unchanged",
+		step: unchanged
 	}
 ]
 

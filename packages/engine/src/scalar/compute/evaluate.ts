@@ -20,7 +20,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sha256Digest } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { dateOfEpochDay, dayNumber, epochDayOf, epochDayRange } from "#compiler/ir/date.ts"
-import type { LiteralDesc } from "#compiler/ir/desc.ts"
+import type { LiteralDesc, NetFn } from "#compiler/ir/desc.ts"
 import {
 	type ColumnRef,
 	describeOp,
@@ -819,6 +819,8 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 			return (args) => Result.ok(new Set([...hostOf("bits", a(args)), hostOf("code", b(args))]))
 		case "netWithin":
 		case "netStrictlyWithin":
+		case "netContains":
+		case "netStrictlyContains":
 		case "netOverlaps": {
 			const left = netCarrierOf(defined(argTypes[0], `${fn}'s first operand`))
 			const right = netCarrierOf(defined(argTypes[1], `${fn}'s second operand`))
@@ -891,16 +893,18 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 	}
 }
 
-/** Each network containment test over two network values (scalar/values/net.ts), false across the families. */
+/**
+ * Each network containment test over two network values (scalar/values/net.ts), false across the families: `>>=` and
+ * `>>` are `<<=` and `<<` with their operands swapped (network.c network_supeq, network_sup).
+ */
 const netTests = {
 	netWithin,
 	netStrictlyWithin,
+	netContains: (a, b) => netWithin(b, a),
+	netStrictlyContains: (a, b) => netStrictlyWithin(b, a),
 	netOverlaps
 } as const satisfies {
-	readonly [F in "netWithin" | "netStrictlyWithin" | "netOverlaps"]: (
-		a: NetValue,
-		b: NetValue
-	) => boolean
+	readonly [F in NetFn]: (a: NetValue, b: NetValue) => boolean
 }
 
 /** The network carrier of a containment operand's type: inet or cidr, as its typing proved (typing.ts netContainment). */

@@ -262,6 +262,8 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "adjoin":
 		case "netWithin":
 		case "netStrictlyWithin":
+		case "netContains":
+		case "netStrictlyContains":
 		case "netOverlaps":
 		case "canonical":
 		case "cast":

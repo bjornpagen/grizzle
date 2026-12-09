@@ -40,6 +40,7 @@ import {
 	type LiteralDesc,
 	type Located,
 	literalPattern,
+	type NetFn,
 	type Refs,
 	type Spelled
 } from "#compiler/ir/desc.ts"
@@ -3343,14 +3344,15 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * Net.within(a, b), Net.strictlyWithin(a, b) and Net.overlaps(a, b): PostgreSQL's `a <<= b`, `a << b` and `a && b`
+	 * Net.within(a, b), Net.strictlyWithin(a, b), Net.contains(a, b), Net.strictlyContains(a, b) and Net.overlaps(a, b):
+	 * PostgreSQL's `a <<= b`, `a << b`, `a >>= b`, `a >> b` and `a && b`
 	 * over the network types (registry.ts netContainment), each operand an inet or a cidr, a domain over one among
 	 * them, of either type whatever the other's, since an address is tested against a network as each is stored; a
 	 * literal takes the first operand's type, as every literal takes the type of the term it meets. Each is false across
 	 * the address families and defined on every pair of values, so it stands in a query, a check and a law alike.
 	 */
 	netContainment(
-		fn: "netWithin" | "netStrictlyWithin" | "netOverlaps",
+		fn: NetFn,
 		aDesc: ExprDesc<Located, R>,
 		bDesc: ExprDesc<Located, R>,
 		at: SourceLoc
@@ -4914,6 +4916,8 @@ class Typing<R extends Refs> {
 				return this.textSearch(desc.fn, arg(0), arg(1), here)
 			case "netWithin":
 			case "netStrictlyWithin":
+			case "netContains":
+			case "netStrictlyContains":
 			case "netOverlaps":
 				return this.netContainment(desc.fn, arg(0), arg(1), here)
 			case "wall":

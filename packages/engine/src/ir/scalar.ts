@@ -154,7 +154,7 @@ export const rangeCarriers = [
  * in an equivalence class and drops the column from every order past it, pathkeys.c pathkey_is_redundant), the
  * aggregate overload families, range endpoints, expression-index eligibility, GiST, the set algebra of a set over a
  * roster (union, intersection, difference, cardinality, subset and disjointness, and the singleton of a closed id of
- * it), the containment of PostgreSQL's network address types (`<<=`, `<<` and `&&`), PostgreSQL's full text search of a search document (its match and its ranks), and the admitted extension
+ * it), the containment of PostgreSQL's network address types (`<<=`, `<<`, `>>=`, `>>` and `&&`), PostgreSQL's full text search of a search document (its match and its ranks), and the admitted extension
  * operation. A CapabilitySet is sorted and duplicate-free, so its canonical form is its identity.
  */
 export const capabilities = [

@@ -349,6 +349,8 @@ const exactIn = (
 		case "adjoin":
 		case "netWithin":
 		case "netStrictlyWithin":
+		case "netContains":
+		case "netStrictlyContains":
 		case "netOverlaps":
 		case "canonical":
 			return undefined

@@ -5,7 +5,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PreconditionKind } from "#compiler/core/errors.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
-import type { ComputeFn } from "#compiler/ir/desc.ts"
+import type { ComputeFn, NetFn } from "#compiler/ir/desc.ts"
 import {
 	type DefinedOp,
 	canonicalIds,
@@ -107,7 +107,7 @@ const integralNarrowing: Totality = requires([finite(0), integral(0), fits])
 
 /**
  * The infix operators an overload is spelled with: arithmetic, comparisons, bit's set algebra, text's || and ~, and the
- * network types' containment, <<=, << and &&.
+ * network types' containment, <<=, <<, >>=, >> and &&.
  */
 type Infix =
 	| "+"
@@ -127,6 +127,8 @@ type Infix =
 	| "~"
 	| "<<="
 	| "<<"
+	| ">>="
+	| ">>"
 	| "&&"
 
 /**
@@ -329,6 +331,8 @@ export type NativeFn =
 	| "adjoin"
 	| "netWithin"
 	| "netStrictlyWithin"
+	| "netContains"
+	| "netStrictlyContains"
 	| "netOverlaps"
 	| "wall"
 	| "epochDay"
@@ -428,6 +432,8 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	adjoin: "strict",
 	netWithin: "strict",
 	netStrictlyWithin: "strict",
+	netContains: "strict",
+	netStrictlyContains: "strict",
 	netOverlaps: "strict",
 	wall: "strict",
 	epochDay: "strict",
@@ -517,6 +523,8 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	singleton: { arity: 1, check: true, nodes: ["adjoin"] },
 	netWithin: { arity: 2, check: true, nodes: ["netWithin"] },
 	netStrictlyWithin: { arity: 2, check: true, nodes: ["netStrictlyWithin"] },
+	netContains: { arity: 2, check: true, nodes: ["netContains"] },
+	netStrictlyContains: { arity: 2, check: true, nodes: ["netStrictlyContains"] },
 	netOverlaps: { arity: 2, check: true, nodes: ["netOverlaps"] },
 	wall: { arity: 2, check: false, nodes: ["wall"] },
 	epochDay: { arity: 1, check: true, nodes: ["epochDay"] },
@@ -797,12 +805,12 @@ type NetOperand = "inet" | "cidr"
 /**
  * A network containment test, pg_catalog's operator over two inets at its operands' carriers: an inet or a cidr on
  * either side, a cidr read through its binary coercion to inet, so an address is tested against a network as it is
- * stored. Each is false across the address families (network.c network_sub, network_subeq, network_overlap), so it is
- * defined on every pair of values.
+ * stored. Each is false across the address families (network.c network_sub, network_subeq, network_sup,
+ * network_supeq, network_overlap), so it is defined on every pair of values.
  */
 const netContainment = (
-	fn: "netWithin" | "netStrictlyWithin" | "netOverlaps",
-	op: "<<=" | "<<" | "&&",
+	fn: NetFn,
+	op: "<<=" | "<<" | ">>=" | ">>" | "&&",
 	left: NetOperand,
 	right: NetOperand
 ): FixedOverload =>
@@ -1929,6 +1937,14 @@ const catalogOverloads = {
 	"inet,cidr:network_sub": netContainment("netStrictlyWithin", "<<", "inet", "cidr"),
 	"cidr,inet:network_sub": netContainment("netStrictlyWithin", "<<", "cidr", "inet"),
 	"cidr,cidr:network_sub": netContainment("netStrictlyWithin", "<<", "cidr", "cidr"),
+	network_supeq: netContainment("netContains", ">>=", "inet", "inet"),
+	"inet,cidr:network_supeq": netContainment("netContains", ">>=", "inet", "cidr"),
+	"cidr,inet:network_supeq": netContainment("netContains", ">>=", "cidr", "inet"),
+	"cidr,cidr:network_supeq": netContainment("netContains", ">>=", "cidr", "cidr"),
+	network_sup: netContainment("netStrictlyContains", ">>", "inet", "inet"),
+	"inet,cidr:network_sup": netContainment("netStrictlyContains", ">>", "inet", "cidr"),
+	"cidr,inet:network_sup": netContainment("netStrictlyContains", ">>", "cidr", "inet"),
+	"cidr,cidr:network_sup": netContainment("netStrictlyContains", ">>", "cidr", "cidr"),
 	network_overlap: netContainment("netOverlaps", "&&", "inet", "inet"),
 	"inet,cidr:network_overlap": netContainment("netOverlaps", "&&", "inet", "cidr"),
 	"cidr,inet:network_overlap": netContainment("netOverlaps", "&&", "cidr", "inet"),
