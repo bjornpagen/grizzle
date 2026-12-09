@@ -437,9 +437,15 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/config.ts",
-				original: "\tif (!Effect.isEffect(connectionSetting)) {",
-				replacement: '\tif (typeof connectionSetting !== "function") {',
+				original: "\tif (connection === undefined || !Effect.isEffect(passedConnection)) {",
+				replacement: '\tif (connection === undefined || typeof passedConnection !== "function") {',
 				why: "The configuration's connection is read as a function to call, so an Effect, the one form a connection takes, is refused as no connection (R60); the property fails."
+			},
+			{
+				file: "packages/grizzle/src/cli/config.ts",
+				original: "\tconst read = readHost(unreadable, () => {",
+				replacement: "\tconst read = Result.flatMap(Result.void, () => {",
+				why: "The configuration's settings are read outside the boundary's catch, so a getter that throws escapes as a defect, an internal error, where it is a configuration refused by its export."
 			},
 			{
 				file: "packages/grizzle/src/cli/config.ts",

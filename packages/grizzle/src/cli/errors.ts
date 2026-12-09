@@ -414,12 +414,12 @@ export class ConfigReadsGenerated extends Data.TaggedError("ConfigReadsGenerated
 }
 
 /**
- * The configuration file `file` has no default export, or its default export is no object, or no object defineConfig
- * built.
+ * The configuration file `file` has no default export, or its default export is no object, no object defineConfig
+ * built, or one whose settings do not read as data (a getter, a setter or a refusing proxy: core/host.ts readCaller).
  */
 export class ExportRefused extends Data.TaggedError("ExportRefused")<{
 	readonly file: string
-	readonly fault: "missing" | "notAnObject" | "notDefined"
+	readonly fault: "missing" | "notAnObject" | "notDefined" | "unreadable"
 }> {
 	override get message(): string {
 		switch (this.fault) {
@@ -429,6 +429,8 @@ export class ExportRefused extends Data.TaggedError("ExportRefused")<{
 				return `the default export of ${this.file} must be a configuration object`
 			case "notDefined":
 				return `the default export of ${this.file} must be built by defineConfig, imported from @bjornpagen/grizzle: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection })`
+			case "unreadable":
+				return `the default export of ${this.file} must be a configuration whose settings read as data: no getter, setter or refusing proxy`
 		}
 	}
 }

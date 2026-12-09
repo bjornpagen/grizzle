@@ -1,14 +1,6 @@
-import {
-	Array as Arr,
-	Effect,
-	Option,
-	Path,
-	Predicate,
-	Record as Rec,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, Option, Path, Predicate, Result, String as Str } from "effect"
 import { definedConfig } from "#adapter/config/define.ts"
+import { readHost } from "#adapter/engine.ts"
 import type { GrizzleConfig } from "#adapter/types/config.ts"
 import {
 	type CliError,
@@ -18,7 +10,7 @@ import {
 	cliError,
 	SettingRefused
 } from "#cli/errors.ts"
-import { parseRolePrefixBound, type RolePrefixBound } from "#compiler/plan/migrate.ts"
+import { parseRolePrefixBound, readCaller, type RolePrefixBound } from "#compiler/plan/migrate.ts"
 
 /**
  * The configuration file: what the command line manages, a lean config.
@@ -87,10 +79,10 @@ export interface ResolvedConfig {
 	readonly connection: GrizzleConfig["connection"]
 }
 
-/** Refuses a setting of a configuration `value` that no configuration has. */
-const onlyKeys = (value: Record<string, unknown>): Result.Result<void, CliError> => {
+/** Refuses a setting of a configuration, its own keys `keys`, that no configuration has. */
+const onlyKeys = (keys: ReadonlyArray<string>): Result.Result<void, CliError> => {
 	const allowed: ReadonlyArray<string> = configSettings
-	const unknown = Arr.findFirst(Rec.keys(value), (k) => !allowed.includes(k))
+	const unknown = Arr.findFirst(keys, (k) => !allowed.includes(k))
 	return Option.isNone(unknown)
 		? Result.void
 		: Result.fail(
@@ -106,7 +98,19 @@ export const malformedSetting = (
 
 const nonempty = (v: unknown): v is string => typeof v === "string" && v.length > 0
 
-/** Checks a configuration value, the default export of `file`, whose directories `path` resolves. */
+/**
+ * The settings the export's read leaves unread, each read once off the typed configuration instead, so it keeps the
+ * type defineConfig gave it: the installations' import, a function, and the connection, an Effect, which a copy of its
+ * properties would not be.
+ */
+const typedSettings: ReadonlySet<string> = new Set(["installations", "connection"])
+
+/**
+ * Checks a configuration value, the default export of `file`, whose directories `path` resolves. The export is read
+ * once at the boundary (core/host.ts readCaller): its own settings, the plain ones copied as data and the typed ones
+ * (typedSettings) each read once off the configuration defineConfig typed, a throw or a getter refusing the export
+ * (ExportRefused `unreadable`); every check reads that read, and the resolved configuration holds what it checked.
+ */
 const resolveConfigWith = (
 	path: Path.Path,
 	value: unknown,
@@ -120,16 +124,33 @@ const resolveConfigWith = (
 	if (Option.isNone(typed)) {
 		return Result.fail(cliError(new ExportRefused({ file, fault: "notDefined" })))
 	}
-	const settings = onlyKeys(value)
+	const config = typed.value
+	const unreadable = cliError(new ExportRefused({ file, fault: "unreadable" }))
+	const read = readHost(unreadable, () => {
+		const own = readCaller(value, typedSettings)
+		if (!own.ok) {
+			return Result.fail(unreadable)
+		}
+		const keys = own.value.keys
+		return Result.succeed({
+			keys,
+			plain: own.value.data,
+			installations: keys.includes("installations") ? config.installations : undefined,
+			connection: keys.includes("connection") ? config.connection : undefined
+		})
+	})
+	if (Result.isFailure(read)) {
+		return Result.fail(read.failure)
+	}
+	const settings = onlyKeys(read.success.keys)
 	if (Result.isFailure(settings)) {
 		return Result.fail(settings.failure)
 	}
-	const {
-		installations: installationsSetting,
-		migrations: migrationsSetting,
-		rolePrefixBytes: rolePrefixSetting,
-		connection: connectionSetting
-	} = value
+	const { migrations: migrationsSetting, rolePrefixBytes: rolePrefixSetting } = read.success.plain
+	const { installations, connection } = read.success
+	/** The same values as plain JavaScript passes them: a configuration written in JavaScript is checked all the same. */
+	const passedInstallations: unknown = installations
+	const passedConnection: unknown = connection
 	if (!nonempty(migrationsSetting)) {
 		return malformedSetting("migrations")
 	}
@@ -137,11 +158,11 @@ const resolveConfigWith = (
 	if (rolePrefixBytes === undefined) {
 		return malformedSetting("rolePrefixBytes")
 	}
-	if (!Effect.isEffect(connectionSetting)) {
+	if (connection === undefined || !Effect.isEffect(passedConnection)) {
 		return Result.fail(cliError(new SettingRefused({ fault: { kind: "unconnected" } })))
 	}
 	const migrations = path.resolve(directory, migrationsSetting)
-	if (typeof installationsSetting !== "function") {
+	if (installations === undefined || typeof passedInstallations !== "function") {
 		return malformedSetting("installations")
 	}
 	return Result.succeed({
@@ -149,8 +170,8 @@ const resolveConfigWith = (
 		directory,
 		migrations,
 		rolePrefixBytes,
-		installations: typed.value.installations,
-		connection: typed.value.connection
+		installations,
+		connection
 	})
 }
 

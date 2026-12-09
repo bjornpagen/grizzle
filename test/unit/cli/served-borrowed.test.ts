@@ -342,8 +342,8 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 			},
 			{
 				file: "packages/grizzle/src/cli/config.ts",
-				original: "\tconst unknown = Arr.findFirst(Rec.keys(value), (k) => !allowed.includes(k))",
-				replacement: "\tconst unknown = Arr.findFirst(Rec.keys(value), (k) => true)",
+				original: "\tconst unknown = Arr.findFirst(keys, (k) => !allowed.includes(k))",
+				replacement: "\tconst unknown = Arr.findFirst(keys, (k) => true)",
 				why: "Operator mutant (boolean-return) at packages/grizzle/src/cli/config.ts:146 in onlyKeys: `!allowed.includes(k)` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		],

@@ -804,6 +804,10 @@ type ConfigFault =
 	| { readonly kind: "a plain object" }
 	| { readonly kind: "an unknown setting"; readonly setting: "poolSize" | "migration" | "schema" }
 	| {
+			readonly kind: "a setting a getter throws"
+			readonly setting: "installations" | "migrations" | "rolePrefixBytes" | "connection"
+	  }
+	| {
 			readonly kind: "a setting left out"
 			readonly setting: "installations" | "migrations" | "rolePrefixBytes" | "connection"
 	  }
@@ -853,6 +857,7 @@ export const configFaultKinds = [
 	"not an object",
 	"a plain object",
 	"an unknown setting",
+	"a setting a getter throws",
 	"a setting left out",
 	"an export left out",
 	"an empty migrations path",
@@ -887,6 +892,11 @@ const faultGens: { readonly [K in Exclude<ConfigFaultKind, "none">]: FaultGen<K>
 			kind: "an unknown setting",
 			setting
 		})),
+	"a setting a getter throws": () =>
+		map(
+			element(["installations", "migrations", "rolePrefixBytes", "connection"] as const),
+			(setting) => ({ kind: "a setting a getter throws", setting })
+		),
 	"a setting left out": () =>
 		map(
 			element(["installations", "migrations", "rolePrefixBytes", "connection"] as const),
@@ -1004,6 +1014,7 @@ export const sketchSpace: Steered<ConfigSketch, ConfigFeature> = steeredAt(sketc
 	"not an object": sketchOf({ fault: faultGens["not an object"] }),
 	"a plain object": sketchOf({ fault: faultGens["a plain object"] }),
 	"an unknown setting": sketchOf({ fault: faultGens["an unknown setting"] }),
+	"a setting a getter throws": sketchOf({ fault: faultGens["a setting a getter throws"] }),
 	"a setting left out": sketchOf({ fault: faultGens["a setting left out"] }),
 	"an export left out": sketchOf({ fault: faultGens["an export left out"] }),
 	"an empty migrations path": sketchOf({ fault: faultGens["an empty migrations path"] }),
@@ -1164,6 +1175,15 @@ export const valueOf = (
 		case "an unknown setting":
 			Reflect.set(config, f.setting, "db")
 			return { value: config, connection }
+		case "a setting a getter throws":
+			Reflect.defineProperty(config, f.setting, {
+				get: () => {
+					throw new Error("a getter that throws")
+				},
+				enumerable: true,
+				configurable: true
+			})
+			return { value: config, connection }
 		case "a setting left out":
 			Reflect.deleteProperty(config, f.setting)
 			return { value: config, connection }
@@ -1239,6 +1259,8 @@ export const expectedOf = (
 			return { tag: "ExportRefused", fault: "notDefined", index: undefined }
 		case "an unknown setting":
 			return { tag: "SettingRefused", fault: "unknown", index: undefined }
+		case "a setting a getter throws":
+			return { tag: "ExportRefused", fault: "unreadable", index: undefined }
 		case "a setting left out":
 			return {
 				tag: "SettingRefused",
