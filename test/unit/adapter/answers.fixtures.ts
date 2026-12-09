@@ -1,7 +1,7 @@
 /** What the properties of answers.test.ts read: its spaces, models and helpers. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
@@ -16,7 +16,7 @@ import {
 	type Row,
 	textColumn
 } from "#compiler/core/decoder.ts"
-import { codeNames } from "#compiler/ir/codes.ts"
+import { codeNames, codeOf } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { int4, numeric } from "#compiler/public/fields.ts"
@@ -37,7 +37,12 @@ import {
 	testCompile
 } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { ascendingTasks, compiledPageResult, Paging } from "#test/support/unit/page/fixtures.ts"
+import {
+	ascendingTasks,
+	compiledPageResult,
+	flagged,
+	Paging
+} from "#test/support/unit/page/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { outputText } from "#test/support/wire.ts"
 
@@ -294,6 +299,70 @@ export const windowProgram = compiledPageRuntime({
 }).artifact.requests.first
 
 const rows = defined(windowProgram.records[0], "the rows part")
+
+const pagingCodes = succeeded(codebookFor(schemaInputOf(Paging), firstCodes))
+
+const compiledUnion = succeeded(compiledPageResult(flagged, testCompile))
+
+/**
+ * The first window of the flagged union (test/support/unit/page/fixtures.ts flagged), as its runtime runs it: two
+ * heading groups, High's (id, level, priority) and Low's (id, level, title), each its own tagged and numbered part,
+ * merged on the fetch order, id descending.
+ */
+export const unionWindowProgram = compiledPageRuntime({
+	advice: noAdvice,
+	page: { ...compiledUnion.page, artifact: compiledUnion.baseline },
+	params: compiledUnion.query.params,
+	spine: servedSpine(succeeded(queryInput(flagged)).desc),
+	codes: pagingCodes
+}).artifact.requests.first
+
+/** A union window case: the ids each heading group holds, the window's size, and what is planted in group 0's answer. */
+export interface UnionCase {
+	readonly ids: ReadonlyArray<number>
+	readonly high: ReadonlyArray<boolean>
+	readonly size: number
+	readonly plant: UnionPlant
+}
+
+type UnionPlant = "none" | "a group past its limit" | "a group stepping back"
+
+export const unionCases: Gen<UnionCase> = (source) => {
+	const count = source.draw(int(0, 6))
+	return {
+		ids: Array.from({ length: count }, (_, at) => at),
+		high: source.draw(
+			array(
+				map(int(0, 1), (bit) => bit === 1),
+				{ min: count, max: count }
+			)
+		),
+		size: source.draw(int(1, 4)),
+		plant: source.draw(
+			element<UnionPlant>(["none", "a group past its limit", "a group stepping back"])
+		)
+	}
+}
+
+/** A union case's refusal. */
+export type UnionRefusal = "a group past its limit refused" | "a group stepping back refused"
+
+export type UnionFeature = "a union window merged" | UnionRefusal
+
+/** The code a Level handle's cell holds under the paging codes. */
+export const levelCode = (handle: "High" | "Low"): string =>
+	String(
+		codeOf(
+			defined(
+				Arr.findFirst(
+					Arr.fromIterable(pagingCodes.rosters.values()),
+					(c) => c.roster === "Level"
+				).pipe(Option.getOrUndefined),
+				"the Level roster"
+			),
+			handle
+		)
+	)
 
 /** The columns the window's rows statement outputs. */
 export const heading = statementOutput(rows.part.role, rows.part.heading, rows.part.fused).heading

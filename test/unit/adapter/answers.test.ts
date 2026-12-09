@@ -13,7 +13,9 @@
  *   set, the generated rows themselves, which are distinct by construction until the case plants a repeat.
  * - A window's rows (page/execute.ts windowIntake): the rows a window fetches strictly increase under its fetch order;
  *   an equal tuple, a step back, or a row past the statement's LIMIT, the window's size, is UnreadableAnswer at the rows
- *   statement. Oracle: the window's specification, the first min(size, n) of n increasing rows.
+ *   statement. A union's heading groups are each held to the same before they are merged: a group answering past its
+ *   LIMIT or out of its fetch order is UnreadableAnswer, never cut by the merge. Oracle: the window's specification,
+ *   the first min(size, n) of n increasing rows.
  *
  * Features: each delivery, a defect, a proof that does not license the reader; each statement kind with a repeat
  * planted or none; each way a window's rows fail.
@@ -62,6 +64,11 @@ import {
 	taggedKeyCount,
 	taggedProgram,
 	taggedRoot,
+	type UnionFeature,
+	type UnionRefusal,
+	unionCases,
+	unionWindowProgram,
+	levelCode,
 	uuids,
 	windowProgram
 } from "#test/unit/adapter/answers.fixtures.ts"
@@ -452,6 +459,101 @@ export const aWindowsRowsStrictlyIncreaseInTheFetchOrderAndStopAtTheLIMITSoAnEqu
 				original: "\t\tif (candidates.length > limit) {",
 				replacement: "\t\tif (candidates.length > limit + 1) {",
 				why: "A rows statement may answer one row past its LIMIT, the window's size; the window's property fails."
+			}
+		]
+	})
+
+/**
+ * A union window's heading groups are each held to their LIMIT and their fetch order before they are merged, as a rows
+ * statement is, so a group answering past its LIMIT or stepping back is UnreadableAnswer, never cut by the merge; an
+ * answer of increasing groups within their LIMIT delivers the first min(size, n) rows of the union.
+ */
+export const aUnionWindowsHeadingGroupsAreHeldToTheirLIMITAndFetchOrderBeforeTheMergeSoAGroupPastItsLIMITOrSteppingBackIsUnreadableAnswer =
+	property.explore(unionCases, {
+		needs: {},
+		situations: [
+			"a union window merged",
+			"a group past its limit refused",
+			"a group stepping back refused"
+		] satisfies ReadonlyArray<Reached<UnionFeature>>,
+		check:
+			(_, c: Case<UnionFeature>) =>
+			({ ids, high, size, plant }) =>
+				Effect.sync(() => {
+					/** Each group's ids in the fetch order, id descending, its uuid's order. */
+					const descending = Arr.reverse(ids)
+					const groupIds = [
+						Arr.filter(descending, (id) => high[id] === true),
+						Arr.filter(descending, (id) => high[id] !== true)
+					] as const
+					const cellsOf = (group: 0 | 1, id: number): ReadonlyArray<string> => [
+						defined(uuids[id], "an id"),
+						levelCode(group === 0 ? "High" : "Low"),
+						group === 0 ? "1" : "a title"
+					]
+					const over = Arr.findFirstIndex(groupIds, (g) => g.length > size)
+					const stepping = Arr.findFirstIndex(groupIds, (g) => Math.min(g.length, size) >= 2)
+					const refusal: UnionRefusal | undefined =
+						plant === "a group past its limit" && Option.isSome(over)
+							? "a group past its limit refused"
+							: plant === "a group stepping back" && Option.isSome(stepping)
+								? "a group stepping back refused"
+								: undefined
+					const answered = Arr.map(groupIds, (g, group) => {
+						const taken =
+							refusal === "a group past its limit refused" && Option.getOrUndefined(over) === group
+								? g.slice(0, size + 1)
+								: g.slice(0, size)
+						const [first, second, ...rest] = taken
+						return refusal === "a group stepping back refused" &&
+							Option.getOrUndefined(stepping) === group &&
+							first !== undefined &&
+							second !== undefined
+							? [second, first, ...rest]
+							: taken
+					})
+					const raw = Arr.flatMap(answered, (g, group) =>
+						Arr.map(g, (id, number) => [
+							String(group),
+							...cellsOf(group === 0 ? 0 : 1, id),
+							String(number)
+						])
+					)
+					const delivered: Array<unknown> = []
+					const intake = windowIntake(unionWindowProgram, size, (row) => {
+						delivered.push(row)
+					})
+					for (const row of outputRows(raw)) {
+						intake.take(row)
+					}
+					const ended = intake.end()
+					if (refusal !== undefined) {
+						c.note(refusal)
+						assert.ok(Result.isFailure(ended), `${refusal}: delivered`)
+						assert.equal(ended.failure._tag, "UnreadableAnswer")
+						assert.equal(ended.failure.index, 0, "at the window's one statement")
+						assert.equal(delivered.length, 0, `${refusal}: a row delivered before it`)
+						return
+					}
+					assert.ok(
+						Result.isSuccess(ended),
+						"an answer of increasing groups within their LIMIT refused"
+					)
+					assert.equal(delivered.length, Math.min(size, ids.length))
+					c.note("a union window merged")
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a union window the first min(size, n) of its groups' increasing rows, each group within its LIMIT"
+		},
+		budget: { floor: 125, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/page/execute.ts",
+				original: "\t\tconst held = inOrder(candidates, fetch)\n",
+				replacement: "\t\tconst held = Result.succeed(candidates)\n",
+				why: "A heading group stepping back is merged as though in order; the union property fails."
 			}
 		]
 	})

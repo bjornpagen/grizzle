@@ -184,35 +184,77 @@ const contradicted = (index: number, what: string): UnreadableAnswer =>
 	new UnreadableAnswer({ index, what, fate: "committed" })
 
 /**
- * The candidates in fetch order: each rows statement's of a rows delivery, which its LIMIT bounds by `limit`, the size;
- * or the heading groups merged on the fetch order and cut to `limit`. The rows are the server's answer, so a statement
- * answering more than its LIMIT is UnreadableAnswer at its position.
+ * The candidates of each group a delivery fetches, a rows delivery's statements and a union's heading groups alike, each
+ * held to what its statement is proved to deliver before any is concatenated or merged: at most `limit` rows, the
+ * size its LIMIT binds, strictly increasing in the fetch order `fetch` (inOrder). The rows are the server's answer, so a
+ * group answering more than its LIMIT, or out of its order, is UnreadableAnswer at the window's statement.
  */
-const fetchOrder = (
-	delivery: PageDelivery,
+const groupCandidates = (
+	statements: ReadonlyArray<RowsStatement>,
 	sent: SentRuns,
-	limit: number
-): Result.Result<ReadonlyArray<Candidate>, UnreadableAnswer> => {
-	if (delivery.kind === "groups") {
-		return Result.succeed(mergedCandidates(delivery.order, sent, limit))
-	}
-	const out: Array<Candidate> = []
-	for (const [group, rows] of delivery.groups.entries()) {
+	limit: number,
+	fetch: RunProgram["fetch"]
+): Result.Result<ReadonlyArray<ReadonlyArray<Candidate>>, UnreadableAnswer> => {
+	const out: Array<ReadonlyArray<Candidate>> = []
+	for (const [group, rows] of statements.entries()) {
 		const candidates = candidatesOf(rows, group, sent)
 		if (candidates.length > limit) {
 			return Result.fail(contradicted(0, "more rows than its LIMIT binds"))
 		}
-		for (const candidate of candidates) {
-			out.push(candidate)
+		const held = inOrder(candidates, fetch)
+		if (Result.isFailure(held)) {
+			return Result.fail(held.failure)
 		}
+		out.push(candidates)
 	}
 	return Result.succeed(out)
 }
 
 /**
- * The first candidate whose comparison tuple does not strictly follow the one before it in the fetch order: a repeat
- * or a step back, which a window's rows, distinct by the completed order's key and fetched in that order, never hold.
+ * The candidates in fetch order (groupCandidates): a rows delivery's statements' concatenated, or the heading groups
+ * merged on the fetch order and cut to `limit`; the sequence itself strictly increasing in the fetch order (inOrder).
  */
+const fetchOrder = (
+	delivery: PageDelivery,
+	sent: SentRuns,
+	limit: number,
+	fetch: RunProgram["fetch"]
+): Result.Result<ReadonlyArray<Candidate>, UnreadableAnswer> => {
+	const statements = deliveredStatements(delivery)
+	return Result.flatMap(groupCandidates(statements, sent, limit, fetch), (groups) => {
+		switch (delivery.kind) {
+			case "concat":
+				return inOrder(Arr.flatten(groups), fetch)
+			case "groups":
+				return inOrder(mergedCandidates(delivery.order, groups, limit), fetch)
+		}
+	})
+}
+
+/** The rows statements a delivery's candidates come from, in its groups' order. */
+const deliveredStatements = (delivery: PageDelivery): ReadonlyArray<RowsStatement> => {
+	switch (delivery.kind) {
+		case "concat":
+			return delivery.groups
+		case "groups":
+			return Arr.map(delivery.order.groups, (g) => g.group)
+	}
+}
+
+/**
+ * `candidates` where each comparison tuple strictly follows the one before it in the fetch order, else UnreadableAnswer:
+ * a repeat or a step back, which a window's rows, distinct by the completed order's key and fetched in that order,
+ * never hold.
+ */
+const inOrder = (
+	candidates: ReadonlyArray<Candidate>,
+	fetch: RunProgram["fetch"]
+): Result.Result<ReadonlyArray<Candidate>, UnreadableAnswer> =>
+	outOfOrder(candidates, fetch) === undefined
+		? Result.succeed(candidates)
+		: Result.fail(contradicted(0, "a window's rows out of its fetch order"))
+
+/** The first candidate whose comparison tuple does not strictly follow the one before it in the fetch order. */
 const outOfOrder = (
 	candidates: ReadonlyArray<Candidate>,
 	fetch: RunProgram["fetch"]
@@ -237,14 +279,8 @@ const windowEdges = (
 	sent: SentRuns,
 	size: number
 ): Result.Result<ReadonlyArray<DeliveredEdge>, UnreadableAnswer> =>
-	Result.flatMap(fetchOrder(program.delivery, sent, size), (candidates) => {
-		const stray = outOfOrder(candidates, program.fetch)
-		if (stray !== undefined) {
-			return Result.fail(contradicted(0, "a window's rows out of its fetch order"))
-		}
-		const delivery = program.delivery
-		const statements: ReadonlyArray<RowsStatement> =
-			delivery.kind === "concat" ? delivery.groups : Arr.map(delivery.order.groups, (g) => g.group)
+	Result.flatMap(fetchOrder(program.delivery, sent, size, program.fetch), (candidates) => {
+		const statements = deliveredStatements(program.delivery)
 		/** Each candidate as a row at its fetch position, its rows statement's rows read as Rows together. */
 		const placed: Array<{ readonly at: number; readonly edge: DeliveredEdge }> = []
 		for (const [group, rows] of statements.entries()) {
@@ -309,16 +345,16 @@ interface KeyedCandidate {
 	readonly key: Parameters<GroupOrder<RowsStatement>["compare"]>[0]
 }
 
-/** The candidates of every heading group of `order`, merged on it and cut to `limit`. */
+/** The candidates `groups` of every heading group of `order`, held to their LIMIT and order, merged on it and cut to `limit`. */
 const mergedCandidates = (
 	order: GroupOrder<RowsStatement>,
-	sent: SentRuns,
+	groups: ReadonlyArray<ReadonlyArray<Candidate>>,
 	limit: number
 ): ReadonlyArray<Candidate> => {
-	const groups = order.groups.map((one, group) =>
-		candidatesOf(one.group, group, sent).map((c): KeyedCandidate => ({ c, key: one.key(c.cells) }))
+	const keyed = Arr.zipWith(order.groups, groups, (one, candidates) =>
+		Arr.map(candidates, (c): KeyedCandidate => ({ c, key: one.key(c.cells) }))
 	)
-	return mergeHeadingGroups(groups, (a, b) => order.compare(a.key, b.key), limit).map(
+	return mergeHeadingGroups(keyed, (a, b) => order.compare(a.key, b.key), limit).map(
 		(one) => one.row.c
 	)
 }
