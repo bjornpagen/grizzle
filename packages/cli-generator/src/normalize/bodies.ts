@@ -731,7 +731,7 @@ const styleRows = (style: PlainSerialization): ReadonlyArray<RowId> => [
  * multipart. Other styles and an unexploded `form` join values into one part, which the writer has
  * no input for.
  */
-export const sendsFormPairs = (serialization: {
+const sendsFormPairs = (serialization: {
 	readonly explode?: boolean | undefined
 	readonly style?: string | undefined
 }): boolean =>
@@ -1377,44 +1377,33 @@ const transferConflict = (
 /**
  * What a top-level part's typing puts on its rule.
  */
-interface RuleTyping {
-	readonly contentType: ReadonlyArray<MediaRange>
-	readonly rows: ReadonlyArray<RowId>
-	readonly serialization: Option.Option<PlainSerialization>
-	/**
-	 * ENC-40's refusal of a style the writer cannot send, which refuses the part alone.
-	 */
-	readonly unsupported: Option.Option<RefusalText>
-}
-
 /**
- * ENC-40: a style the writer sends is name and raw value under `text/plain`; any other style
- * refuses the part alone.
+ * ENC-40: a style the writer sends is sent as name and raw value pairs, one part per value, under `text/plain`, so the
+ * part's rule is that type, as a typed part's is its own; any other style refuses the part alone, which no rule
+ * carries.
  */
-const ruleTyping = (input: PartInput, typing: PartTyping): RuleTyping =>
+const ruleTyping = (
+	input: PartInput,
+	typing: PartTyping
+): Result.Result<ContentTyping, RefusalText> =>
 	PartTyping.$match(typing, {
-		Styled: ({ rows, serialization }): RuleTyping => ({
-			...(sendsFormPairs(serialization)
-				? { contentType: [textPlain], unsupported: Option.none() }
-				: { contentType: [], unsupported: Option.some(unsupportedPartStyle(input)) }),
-			rows: [...rows, "ENC-40"],
-			serialization: Option.some(serialization)
-		}),
-		Typed: ({ contentType, rows }): RuleTyping => ({
-			contentType,
-			rows,
-			serialization: Option.none(),
-			unsupported: Option.none()
-		})
+		Styled: ({ rows, serialization }) =>
+			sendsFormPairs(serialization)
+				? Result.succeed<ContentTyping>({ contentType: [textPlain], rows: [...rows, "ENC-40"] })
+				: Result.fail(unsupportedPartStyle(input)),
+		Typed: (typed) => Result.succeed<ContentTyping>(typed)
 	})
 
 /**
- * A top-level part's rule, with ENC-40's refusal when the writer cannot send its style.
+ * A top-level part's rule, or ENC-40's refusal of a style the writer cannot send, which refuses the part alone and
+ * holds no rule.
  */
-interface BuiltRule {
-	readonly rule: PlainRule
-	readonly unsupported: Option.Option<RefusalText>
-}
+type BuiltRule = Data.TaggedEnum<{
+	Usable: { readonly rule: PlainRule }
+	UnsupportedStyle: { readonly cause: RefusalText }
+}>
+
+const BuiltRule = Data.taggedEnum<BuiltRule>()
 
 /**
  * One top-level Encoding Object of a `kind` body, or the table default of a part that has none, as
@@ -1460,13 +1449,20 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 	}
 
 	const typed = ruleTyping(input, typing.value)
+	if (Result.isFailure(typed)) {
+		return Step.Kept({
+			findings: nesting.findings,
+			value: BuiltRule.UnsupportedStyle({ cause: typed.failure })
+		})
+	}
+
 	const { item, nested, rows } = nesting.value
 	const rule: PlainRule = {
-		contentType: typed.contentType,
+		contentType: typed.success.contentType,
 		headers: headers.value.headers,
 		origin: yield* originOf(input.actual),
 		rows: sorted([
-			...typed.rows,
+			...typed.success.rows,
 			...rows,
 			...(headers.value.declares ? (["ENC-03"] as const) : []),
 			...(base64 ? [transfer.row] : transfer.rows)
@@ -1474,14 +1470,10 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		target: input.target,
 		...(base64 ? { contentEncoding: "base64" as const } : {}),
 		...(nested.length > 0 || Option.isSome(item) ? { nested } : {}),
-		...Option.match(item, { onNone: () => ({}), onSome: (nestedItem) => ({ nestedItem }) }),
-		...Option.match(typed.serialization, {
-			onNone: () => ({}),
-			onSome: (serialization) => ({ serialization })
-		})
+		...Option.match(item, { onNone: () => ({}), onSome: (nestedItem) => ({ nestedItem }) })
 	}
 
-	return Step.Kept({ findings: nesting.findings, value: { rule, unsupported: typed.unsupported } })
+	return Step.Kept({ findings: nesting.findings, value: BuiltRule.Usable({ rule }) })
 })
 
 interface PlainAlternative {
@@ -1937,24 +1929,22 @@ const settleParts = (
 const propertyOutcome = (input: NamedInput, step: Step<BuiltRule>): PartOutcome =>
 	Step.$is("Refused")(step)
 		? PartOutcome.Dropping({ cause: step.cause, findings: step.findings })
-		: Option.match(step.value.unsupported, {
-				onNone: () => PartOutcome.Accepted({ findings: step.findings, rule: step.value.rule }),
-				onSome: (cause) => PartOutcome.Refusable({ cause, findings: step.findings, input })
+		: BuiltRule.$match(step.value, {
+				Usable: ({ rule }) => PartOutcome.Accepted({ findings: step.findings, rule }),
+				UnsupportedStyle: ({ cause }) =>
+					PartOutcome.Refusable({ cause, findings: step.findings, input })
 			})
 
 /**
- * A position's rule: a position has no name, so its ENC-40 refusal keeps `element` scope beside
- * its rule; any other refusal drops the alternative.
+ * A position's rule: a position has no name to refuse at `field` scope, so its ENC-40 refusal, as
+ * any other refusal, drops the alternative.
  */
 const positionOutcome = (step: Step<BuiltRule>): PartOutcome =>
 	Step.$is("Refused")(step)
 		? PartOutcome.Dropping({ cause: step.cause, findings: step.findings })
-		: PartOutcome.Accepted({
-				findings: [
-					...step.findings,
-					...Arr.map(Option.toArray(step.value.unsupported), Finding.ElementRefusal)
-				],
-				rule: step.value.rule
+		: BuiltRule.$match(step.value, {
+				Usable: ({ rule }) => PartOutcome.Accepted({ findings: step.findings, rule }),
+				UnsupportedStyle: ({ cause }) => PartOutcome.Dropping({ cause, findings: step.findings })
 			})
 
 const multipartParts = Effect.fnUntraced(function* multipartParts(

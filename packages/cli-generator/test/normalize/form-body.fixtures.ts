@@ -31,8 +31,11 @@ type PropertySchema =
 	| "integers"
 	| "untyped"
 
-/** A style a form Encoding entry may name. */
-type Style = "form" | "spaceDelimited" | "pipeDelimited" | "deepObject"
+/**
+ * A style a form Encoding entry may name: the query table's four, and `simple`, a style the table does not hold, which
+ * official-schema validation refuses in the entry document but not in another member of the set.
+ */
+type Style = "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "simple"
 
 /** An explicit contentType: the type the default table gives the property, another valid one, or one that is no list. */
 type ContentType =
@@ -92,6 +95,7 @@ export type FormFeature =
 	| "contentType that is no list refused"
 	| "explode not applicable"
 	| "delimited style over a primitive"
+	| "style outside the query table refused"
 	| "deepObject over a non-object"
 	| "deepObject nested refused"
 	| "deepObject nested under the bracket switch"
@@ -125,11 +129,12 @@ const schemaOn = (line: SpecLine): Gen<PropertySchema> =>
 		]
 	])
 
-const style: Gen<Style> = oneOf([
-	constant<Style>("form"),
-	constant<Style>("spaceDelimited"),
-	constant<Style>("pipeDelimited"),
-	constant<Style>("deepObject")
+const style: Gen<Style> = weighted([
+	[3, constant<Style>("form")],
+	[3, constant<Style>("spaceDelimited")],
+	[3, constant<Style>("pipeDelimited")],
+	[3, constant<Style>("deepObject")],
+	[1, constant<Style>("simple")]
 ])
 
 const contentType: Gen<ContentType> = weighted([
@@ -538,9 +543,12 @@ const styleRefusal = (entry: Entry, schema: PropertySchema): Option.Option<strin
 	if (chosen === "deepObject") {
 		return objectsOrArrays(schema) ? Option.none() : Option.some("PRM-27/non-object-schema")
 	}
+	if (chosen === "simple") {
+		return Option.some("STY-40/style-location")
+	}
 	const explode = Option.getOrElse(entry.explode, () => chosen === "form")
 	const rowOf: Readonly<
-		Record<Exclude<Style, "deepObject">, readonly [string, string, string, string]>
+		Record<Exclude<Style, "deepObject" | "simple">, readonly [string, string, string, string]>
 	> = {
 		form: ["STY-14", "STY-13", "STY-16", "STY-15"],
 		spaceDelimited: ["STY-17", "STY-18", "STY-19", "STY-20"],
@@ -826,6 +834,7 @@ export const formFeatures = (sketch: FormSketch, model: FormModel): ReadonlyArra
 			Arr.some(codes, (code) => Str.includes("/primitive-not-applicable")(code)),
 			"delimited style over a primitive"
 		],
+		[has("STY-40/style-location"), "style outside the query table refused"],
 		[has("PRM-27/non-object-schema"), "deepObject over a non-object"],
 		[has("PRM-27/compound-nested"), "deepObject nested refused"],
 		[

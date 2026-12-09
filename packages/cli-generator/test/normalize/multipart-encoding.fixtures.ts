@@ -591,7 +591,6 @@ type RuleModel = Readonly<{
 	contentEncoding: Option.Option<string>
 	rows: ReadonlyArray<string>
 	headers: ReadonlyArray<readonly [string, boolean]>
-	serialization: boolean
 }>
 
 /** The multipart alternative normalized, as design 6.3 states it. */
@@ -804,8 +803,7 @@ const ruleOf = (
 				]),
 				Order.String
 			),
-			headers: kept,
-			serialization: Option.isSome(styled)
+			headers: kept
 		}),
 		findings: [...typingFindings, ...headerFindings, ...styleFindings]
 	}
@@ -921,8 +919,7 @@ export const actualOf = (sketch: MultipartSketch) =>
 								headers: Arr.map(
 									rule.headers,
 									(header) => [String(header.name), header.required] as const
-								),
-								serialization: rule.serialization !== undefined
+								)
 							})),
 							refusedFields: Arr.map(found.refusedFields ?? [], String)
 						}))
@@ -1044,7 +1041,10 @@ export const multipartFeatures = (
 			"transfer header conflict refused before a later header"
 		],
 		[
-			Arr.some(rules, (rule) => rule.serialization && Arr.contains(rule.contentType, "text/plain")),
+			Arr.some(
+				rules,
+				(rule) => Arr.contains(rule.rows, "ENC-40") && Arr.contains(rule.contentType, "text/plain")
+			),
 			"form pairs style"
 		],
 		[has("ENC-40/unsupported-part-style field"), "unsupported part style refused at field scope"],

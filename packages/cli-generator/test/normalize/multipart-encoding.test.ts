@@ -97,8 +97,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "...(sendsFormPairs(serialization)",
-			replacement: "...(!sendsFormPairs(serialization)",
+			original: "\t\t\tsendsFormPairs(serialization)\n",
+			replacement: "\t\t\t!sendsFormPairs(serialization)\n",
 			why: "The part-style check is inverted, so a form part with explode is refused and an unsupported style is sent; the property fails (CATCH's evidence, mutant d5d54e3ff8)."
 		},
 		{

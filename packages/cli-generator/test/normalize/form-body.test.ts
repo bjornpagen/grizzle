@@ -14,7 +14,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -46,6 +46,7 @@ export const formEncoding = property.explore(formSpace, {
 		"contentType that is no list refused",
 		"explode not applicable",
 		"delimited style over a primitive",
+		"style outside the query table refused",
 		"deepObject over a non-object",
 		"deepObject nested refused",
 		"deepObject nested under the bracket switch",
@@ -67,9 +68,24 @@ export const formEncoding = property.explore(formSpace, {
 		kind: "specification",
 		name: "design 6.3's form rules and default contentType table, applied to the drawn body"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/form-body.test.ts#formEncoding:1ffffff.3:0.0.1.0.0.0.0.1.1.1.4.0.0.0.0.0.0"
+			),
+			reason:
+				"a form-urlencoded property whose Encoding style is `simple`, a style the query table does not hold: normalize kept its rule (formStyleRefusal decided nothing outside the table), so in a member document of the set, which official-schema validation does not read, emitApi failed the whole generation with ApiEmitError unsupported-encoding (neon-r2 cg-normalize#2)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 18, steered: 512 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/parameters.ts",
+			original: "\t\treturn Option.some(styleLocation)",
+			replacement: "\t\treturn Option.none()",
+			why: "A form Encoding style outside the query table is not refused, so its rule is kept with a style the urlencoded writer has no table row for; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original: "\treturn { invalidBase: base === undefined, member }",

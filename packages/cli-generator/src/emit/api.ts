@@ -78,7 +78,6 @@ import type {
 } from "#names/index.ts"
 import { isBooleanSchema, isPasswordSchema, suffixed } from "#names/plan.ts"
 import type { FlagSource, PartOptionKind } from "#names/plan.ts"
-import { sendsFormPairs } from "#normalize/bodies.ts"
 import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
 
 /**
@@ -103,7 +102,6 @@ export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
 		| "unknown-scheme"
 		| "unprintable-name"
 		| "unresolved-schema"
-		| "unsupported-encoding"
 		| "unsupported-parameter"
 		| "unsupported-scheme"
 	readonly subject: string
@@ -692,10 +690,7 @@ const querystringParts = (
 		const { mediaType } = serialization
 		const options: (readonly [string, Expr])[] = [["required", bool(parameter.required)]]
 		if (essence(mediaType) === formMedia) {
-			const properties = yield* formProperties(
-				serialization,
-				allOfNodes(defs, serialization.schema.key)
-			)
+			const properties = formProperties(serialization, allOfNodes(defs, serialization.schema.key))
 			options.push(["properties", properties])
 		}
 
@@ -1071,10 +1066,6 @@ const nestedType = (rule: NestedRule, subject: string): Result.Result<string, st
 		return Result.fail(`part headers of ${subject}`)
 	}
 
-	if (rule.serialization !== undefined && !sendsFormPairs(rule.serialization)) {
-		return Result.fail(`a style for ${subject}`)
-	}
-
 	const [only, ...more] = rule.contentType
 	if (only === undefined || more.length > 0 || Str.includes("*")(only)) {
 		return Result.fail(`one content type for ${subject}`)
@@ -1168,10 +1159,6 @@ const partOf = (
 
 	if (rule.nested !== undefined) {
 		return Result.fail(`nested parts in multipart part ${pointer}`)
-	}
-
-	if (rule.serialization !== undefined && !sendsFormPairs(rule.serialization)) {
-		return Result.fail(`a style for multipart part ${pointer}`)
 	}
 
 	const [first] = rule.contentType
@@ -1459,36 +1446,29 @@ interface BodyParts {
 }
 
 /**
- * One form-urlencoded property's Encoding Object fields: those its rule sets, `style` only when a
- * query style (design 6.3); none for a property with no rule. An explicit Encoding `contentType`
- * has no runtime input yet.
+ * One form-urlencoded property's Encoding Object fields: those its rule sets, a style always a query
+ * style, since normalize refuses any other (parameters.ts formStyleRefusal, design 6.3); none for a
+ * property with no rule. An explicit Encoding `contentType` has no runtime input yet.
  */
-const formEncoding = (
-	alternative: Pick<MediaAlternative, "encoding" | "mediaType">,
-	name: string
-): Effect.Effect<Expr, ApiEmitError> =>
+const formEncoding = (alternative: Pick<MediaAlternative, "encoding">, name: string): Expr =>
 	Option.match(ruleNamed(alternative.encoding, name), {
-		onNone: () => Effect.succeed(obj([])),
+		onNone: () => obj([]),
 		onSome: ([rule]) => {
 			const { serialization } = rule
-			const style = serialization?.style
-			if (style !== undefined && !queryStyles.has(style)) {
-				return Effect.fail(refuse("unsupported-encoding", `${alternative.mediaType}:${name}`))
-			}
 
-			return Effect.succeed(
-				obj([
-					...(serialization?.allowReserved === undefined
-						? []
-						: ([["allowReserved", bool(serialization.allowReserved)]] as const)),
-					...brackets(rule.nonStandard),
-					...(serialization?.explode === undefined
-						? []
-						: ([["explode", bool(serialization.explode)]] as const)),
-					...scalars(rule.nonStandardScalars),
-					...(style === undefined ? [] : ([["style", str(style)]] as const))
-				])
-			)
+			return obj([
+				...(serialization?.allowReserved === undefined
+					? []
+					: ([["allowReserved", bool(serialization.allowReserved)]] as const)),
+				...brackets(rule.nonStandard),
+				...(serialization?.explode === undefined
+					? []
+					: ([["explode", bool(serialization.explode)]] as const)),
+				...scalars(rule.nonStandardScalars),
+				...(serialization?.style === undefined
+					? []
+					: ([["style", str(serialization.style)]] as const))
+			])
 		}
 	})
 
@@ -1497,14 +1477,13 @@ const formEncoding = (
  * its `allOf` nodes in document order, with the Encoding Object fields of its rule.
  */
 const formProperties = (
-	alternative: Pick<MediaAlternative, "encoding" | "mediaType">,
+	alternative: Pick<MediaAlternative, "encoding">,
 	nodes: readonly JsonObject[]
-): Effect.Effect<Expr, ApiEmitError> =>
-	Effect.map(
-		Effect.forEach(objectSchemas(nodes).properties.keys(), (name) =>
-			Effect.map(formEncoding(alternative, name), (encoding) => arr([str(name), encoding]))
-		),
-		arr
+): Expr =>
+	arr(
+		Arr.map([...objectSchemas(nodes).properties.keys()], (name) =>
+			arr([str(name), formEncoding(alternative, name)])
+		)
 	)
 
 /**
@@ -1631,7 +1610,7 @@ const encoderOf = (
 	Effect.gen(function* encoder() {
 		const { command, defs, media, required } = context
 		if (alternative.codec === "form" && !isRange(alternative.mediaType)) {
-			const properties = yield* formProperties(alternative, bodyNodes(defs, alternative))
+			const properties = formProperties(alternative, bodyNodes(defs, alternative))
 			const options = obj([
 				["properties", properties],
 				...(refusedFieldsOf(alternative).length > 0

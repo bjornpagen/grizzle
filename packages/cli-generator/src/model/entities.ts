@@ -128,7 +128,6 @@ type ExplicitStyle = Readonly<{ allowReserved?: boolean; explode?: boolean; styl
 type NestedEncodingRule = Readonly<{
 	contentType: ReadonlyArray<MediaRange>
 	headers: ReadonlyArray<PartHeader>
-	serialization?: ExplicitStyle
 	target: EncodingTarget
 }>
 
@@ -137,7 +136,9 @@ type NestedEncodingRule = Readonly<{
  * transfer encoding: base64, the one the runtime supports, from 3.0 `format: byte` (ENC-38) or 3.1+
  * `contentEncoding` (ENC-37); absent, the part is sent as is. `nested` holds the one nested level's rules, by name
  * and by position, and is present whenever the part nests; `nestedItem` is the nested `itemEncoding`, the rule of
- * every nested position after the nested `prefixEncoding` (ENC-09).
+ * every nested position after the nested `prefixEncoding` (ENC-09). `serialization` is a form-urlencoded entry's style
+ * fields as it states them, its style always a query style (normalize refuses any other); a multipart part sent by its
+ * style holds none, its pairs sent under the `text/plain` its `contentType` names (ENC-40).
  */
 export type EncodingRule = NonStandard &
 	Readonly<{

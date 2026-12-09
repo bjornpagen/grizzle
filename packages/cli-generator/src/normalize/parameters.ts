@@ -1451,10 +1451,10 @@ const scalarsOf = (resolution: Resolution, site: ParameterSite, source: Source):
  * The query style table's refusal for one form-urlencoded Encoding entry (design 6.3: `style`,
  * `explode` and `allowReserved` apply as for query parameters), by the checks query parameters use:
  * STY-18/20/22/24 explode not applicable, STY-17/21 a delimited style over a primitive, and PRM-27
- * a deepObject over a schema that admits non-objects. `given` holds the entry's explicit fields;
- * the query defaults fill the rest. `schema` is the property's schema site, through `$ref`. `None`
- * means the table does not refuse the entry, or its style is outside the query table and is not
- * decided here.
+ * a deepObject over a schema that admits non-objects; and a style the query table does not hold, as a query parameter's
+ * (STY-40), which official-schema validation refuses first in the entry document but not in another member of the set.
+ * `given` holds the entry's explicit fields; the query defaults fill the rest. `schema` is the property's schema site,
+ * through `$ref`. `None` means the table sends the entry as it states it.
  */
 export const formStyleRefusal = (
 	resolution: Resolution,
@@ -1471,8 +1471,8 @@ export const formStyleRefusal = (
 		style === "deepObject"
 			? Option.some(deepObjectRow(resolution.line, given.explode === true, allowReserved))
 			: HashMap.get(rowOf, ["query", style, given.explode ?? style === "form", allowReserved])
-	if (Option.isNone(found)) {
-		return Option.none()
+	if (Option.isNone(found) || !Arr.contains(stylesOf("query", resolution.line), style)) {
+		return Option.some(styleLocation)
 	}
 
 	return inapplicable(found.value, style, valueTraits(resolution, schema, style === "deepObject"))

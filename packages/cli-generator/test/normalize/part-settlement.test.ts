@@ -70,9 +70,9 @@ export const partSettlement = property.exhaust(finite(settlementSpace), {
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original:
-				"? PartOutcome.Dropping({ cause: step.cause, findings: step.findings })\n\t\t: Option.match(step.value.unsupported, {",
+				"? PartOutcome.Dropping({ cause: step.cause, findings: step.findings })\n\t\t: BuiltRule.$match(step.value, {\n\t\t\t\tUsable: ({ rule }) => PartOutcome.Accepted({ findings: step.findings, rule }),\n\t\t\t\tUnsupportedStyle: ({ cause }) =>\n",
 			replacement:
-				"? PartOutcome.Refusable({ cause: step.cause, findings: step.findings, input })\n\t\t: Option.match(step.value.unsupported, {",
+				"? PartOutcome.Refusable({ cause: step.cause, findings: step.findings, input })\n\t\t: BuiltRule.$match(step.value, {\n\t\t\t\tUsable: ({ rule }) => PartOutcome.Accepted({ findings: step.findings, rule }),\n\t\t\t\tUnsupportedStyle: ({ cause }) =>\n",
 			why: "A multipart property refused by a cause no field carries is refused at field scope when optional and the alternative kept; the property fails."
 		}
 	]
