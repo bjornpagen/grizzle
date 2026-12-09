@@ -95,7 +95,8 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original: "\tif (held.some((f) => sameLevel(f.level, level))) {\n\t\treturn false\n\t}\n",
+				original:
+					"\tif (held.some((f) => sameLevel(f.content.level, level))) {\n\t\treturn false\n\t}\n",
 				replacement: "",
 				why: "A fragment listed again in its level's list is a second fragment, its statements written twice in the level's Description and its listed."
 			},
@@ -108,8 +109,9 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original: "_item is FragmentsIn<Relations> => at.has(i))",
-				replacement: "_item is FragmentsIn<Relations> => listedFragment(_item) !== undefined)",
+				original: "listed: Object.freeze(list.fragments.flatMap((f) => f.value.statements))",
+				replacement:
+					"listed: Object.freeze(values.flatMap((v) => listedFragment(v)?.value.statements ?? []))",
 				why: "The value's listed read from every fragment of the raw list, as listedStatements read it, holds a fragment listed twice twice though its level's Description holds it once."
 			},
 			{

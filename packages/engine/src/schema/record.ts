@@ -34,7 +34,13 @@ import type {
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { HeadLiteral, HeadShape, HeadTerms, HeadValue } from "#compiler/types/query/terms.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
-import type { AnySchema, Declared, DeclaredOver } from "#compiler/types/schema/schema.ts"
+import type {
+	AnySchema,
+	Declared,
+	DeclaredOver,
+	FragmentsIn
+} from "#compiler/types/schema/schema.ts"
+import type { Statement } from "#compiler/types/schema/statements.ts"
 import type {
 	AnyWorld,
 	EntryValue,
@@ -163,7 +169,9 @@ export const bindGroups = <A>(
  * - levelRecord(names) and levelRecordOver(base, names): a level's record (schema/schema.ts), each relation of
  *   the list under its own name, the one declaration of each name the level's build admitted (`names`, in list order),
  *   after the base's relations for an extension, which holds a name the base declares as the base's:
- *   Declared<Rs> and DeclaredOver<B, Rs> (types/schema/schema.ts).
+ *   Declared<Rs> and DeclaredOver<B, Rs> (types/schema/schema.ts); and levelListed(statements), its listed statements,
+ *   each of a fragment of the list the level's build listed first, its own statements (Schema `listed`):
+ *   FragmentsIn<Rs>["statements"][number].
  * - casesTerm(term): a variant's case analysis (schema/variant.ts variantField cases), the conditional over its tag
  *   whose every branch is the term its handler returned for that arm, so its values are the branches': each branch's
  *   own term type, Extract<ReturnType<R[keyof R]>, TermBase> (types/fields/field.ts VariantField cases), whose
@@ -359,6 +367,15 @@ export const rowsRecord = <R>(entries: ReadonlyArray<readonly [string, unknown]>
 export const levelRecord = <Rs extends ReadonlyArray<unknown>>(
 	names: ReadonlyArray<readonly [string, unknown]>
 ): Declared<Rs> => assembled<Declared<Rs>>(names)
+
+/**
+ * A level's listed statements (see the header): `statements` those of each fragment its list lists first, in list
+ * order.
+ */
+export const levelListed = <Rs extends ReadonlyArray<unknown>>(
+	statements: ReadonlyArray<Statement>
+): ReadonlyArray<FragmentsIn<Rs>["statements"][number]> =>
+	claimed<ReadonlyArray<FragmentsIn<Rs>["statements"][number]>>(statements)
 
 /**
  * An extension's record (see the header): the base's relations, then each declaration `names` holds of a name the base

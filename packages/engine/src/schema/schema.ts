@@ -43,7 +43,7 @@ import {
 	querySchemaOf,
 	requireDeclaredName
 } from "#compiler/schema/protocol.ts"
-import { levelRecord, levelRecordOver } from "#compiler/schema/record.ts"
+import { levelListed, levelRecord, levelRecordOver } from "#compiler/schema/record.ts"
 import {
 	type DeclaredMeaning,
 	type DerivedDraft,
@@ -86,7 +86,8 @@ interface RelationItem {
 /**
  * One item of a level's or a fragment's list, read once, where the list is admitted (listItem): a relation, roster or
  * closed relation; a derived relation, its value, its draft, and the level its definition was written over, none for a
- * JavaScript look-alike of a query (protocol.ts queryDescOf); a fragment, its content; or a function, its Description.
+ * JavaScript look-alike of a query (protocol.ts queryDescOf); a fragment, its value and content; or a function, its
+ * Description.
  */
 type ListItem =
 	| RelationItem
@@ -96,7 +97,7 @@ type ListItem =
 			readonly desc: DerivedDraft
 			readonly writtenOver: Level | undefined
 	  }
-	| { readonly kind: "fragment"; readonly content: FragmentContent }
+	| ({ readonly kind: "fragment" } & ListedFragment)
 	| { readonly kind: "function"; readonly desc: FunctionDesc }
 
 /**
@@ -376,14 +377,14 @@ const statementList = (
 
 /**
  * What a schema builder's admission core reads of its arguments: the level's Description, its content, the name and
- * value of each relation it declares, in list order, its record's entries, and the place in its list of each fragment
- * it lists first (listsFirst), whose statements the value holds apart (Schema `listed`).
+ * value of each relation it declares, in list order, its record's entries, and the statements of each fragment it lists
+ * first (listsFirst), in list order, which the value holds apart (Schema `listed`).
  */
 interface AdmittedLevel {
 	readonly desc: SchemaDesc
 	readonly content: SchemaContent
 	readonly names: ReadonlyArray<readonly [string, unknown]>
-	readonly fragmentsAt: ReadonlySet<number>
+	readonly listed: ReadonlyArray<Statement>
 }
 
 /**
@@ -403,6 +404,12 @@ export interface FragmentContent {
 	readonly level: SchemaContent
 	readonly declarations: ReadonlyArray<RelationItem>
 	readonly statements: ReadonlyArray<LevelStatement>
+}
+
+/** A fragment a list lists: its value, whose statements a level writes, and its content. */
+interface ListedFragment {
+	readonly value: AnyFragment
+	readonly content: FragmentContent
 }
 
 /**
@@ -427,7 +434,7 @@ const listedFragment = (
 const listItem = (value: unknown, label: string): ListItem => {
 	const fragment = listedFragment(value)
 	if (fragment !== undefined) {
-		return { kind: "fragment", content: fragment.content }
+		return { kind: "fragment", value: fragment.value, content: fragment.content }
 	}
 	const fn = functionDescOf(value)
 	if (fn !== undefined) {
@@ -453,10 +460,10 @@ const listItem = (value: unknown, label: string): ListItem => {
  */
 const listsFirst = (
 	level: SchemaContent,
-	held: ReadonlyArray<FragmentContent>,
+	held: ReadonlyArray<ListedFragment>,
 	below: SchemaContent | undefined
 ): boolean => {
-	if (held.some((f) => sameLevel(f.level, level))) {
+	if (held.some((f) => sameLevel(f.content.level, level))) {
 		return false
 	}
 	for (let at = below; at !== undefined; at = at.below) {
@@ -533,9 +540,8 @@ interface ListDeclarations {
 	/** Each name's first declaration, in list order. */
 	readonly declared: ReadonlyMap<string, LevelDeclaration>
 	readonly functions: ReadonlyArray<FunctionDesc>
-	/** The fragments the list lists first (listsFirst), in list order, and the places they stand at. */
-	readonly fragments: ReadonlyArray<FragmentContent>
-	readonly fragmentsAt: ReadonlySet<number>
+	/** The fragments the list lists first (listsFirst), in list order. */
+	readonly fragments: ReadonlyArray<ListedFragment>
 }
 
 /**
@@ -605,8 +611,7 @@ const admitList = (
 	const below = over.kind === "extend" ? over.relations : noRelations
 	const declared = new Map<string, LevelDeclaration>()
 	const functions = new Map<string, FunctionDesc>()
-	const fragments: Array<FragmentContent> = []
-	const fragmentsAt = new Set<number>()
+	const fragments: Array<ListedFragment> = []
 	for (const [i, value] of values.entries()) {
 		const at = `${label} relation ${i}`
 		const item = listItem(value, at)
@@ -628,8 +633,7 @@ const admitList = (
 						over.kind === "extend" ? over.level.content : undefined
 					)
 				) {
-					fragments.push(item.content)
-					fragmentsAt.add(i)
+					fragments.push(item)
 				}
 				break
 			case "function":
@@ -658,7 +662,7 @@ const admitList = (
 				break
 		}
 	}
-	return { declared, functions: [...functions.values()], fragments, fragmentsAt }
+	return { declared, functions: [...functions.values()], fragments }
 }
 
 /**
@@ -685,8 +689,9 @@ const admitLevel = (
 	)
 	const own = statementList(statementValues(statements, label), label)
 	statementsDeclared(own, list.declared, below)
-	const stmts = [...own.flatMap((s) => s.stated), ...list.fragments.flatMap((f) => f.statements)]
-	reachesListed(list.fragments, belowContent, stmts)
+	const listedContent = list.fragments.map((f) => f.content)
+	const stmts = [...own.flatMap((s) => s.stated), ...listedContent.flatMap((f) => f.statements)]
+	reachesListed(listedContent, belowContent, stmts)
 	const bases: SchemaBases<SchemaDesc> = over.kind === "extend" ? [over.level.desc] : []
 	const desc = schemaLevelDesc({
 		name,
@@ -702,11 +707,11 @@ const admitLevel = (
 			desc.relations.map((r) => ({ name: r.name, desc: r })),
 			stmts.map((s) => s.canonical),
 			belowContent,
-			list.fragments.map((f) => f.level),
-			levelEntries(values, list.fragments, label)
+			listedContent.map((f) => f.level),
+			levelEntries(values, listedContent, label)
 		),
 		names: namesOf(list.declared),
-		fragmentsAt: list.fragmentsAt
+		listed: Object.freeze(list.fragments.flatMap((f) => f.value.statements))
 	}
 }
 
@@ -776,7 +781,7 @@ const rootSchema = <
 			name,
 			relations: levelRecord<Relations>(admitted.names),
 			statements: frozenTuple(read),
-			listed: listedOf(relations, admitted.fragmentsAt),
+			listed: levelListed<Relations>(admitted.listed),
 			bases: noBases
 		},
 		desc: admitted.desc,
@@ -892,7 +897,7 @@ const extend = <
 	Object.freeze(all)
 	const listed: ReadonlyArray<
 		Base["listed"][number] | FragmentsIn<Relations>["statements"][number]
-	> = Object.freeze([...base.listed, ...listedOf(relations, admitted.fragmentsAt)])
+	> = Object.freeze([...base.listed, ...levelListed<Relations>(admitted.listed)])
 	return ownValue({
 		kind: "schema",
 		value: {
@@ -913,21 +918,6 @@ const extend = <
 		})
 	})
 }
-
-/**
- * The statements of the fragments a level holds as its own, at the places `at` of its list its admission found them
- * (AdmittedLevel fragmentsAt), each fragment's in its own order and the fragments in the list's, frozen: a listed
- * fragment's statements are its level's, held apart from the level's own (Schema `listed`), once a content.
- */
-const listedOf = <Relations extends ReadonlyArray<unknown>>(
-	relations: Relations,
-	at: ReadonlySet<number>
-): ReadonlyArray<FragmentsIn<Relations>["statements"][number]> =>
-	Object.freeze(
-		relations
-			.filter((_item, i): _item is FragmentsIn<Relations> => at.has(i))
-			.flatMap((f): ReadonlyArray<FragmentsIn<Relations>["statements"][number]> => f.statements)
-	)
 
 /**
  * The admission core of fragment(...): a JavaScript caller's arguments checked and described, as a root level's are
