@@ -9,7 +9,6 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
 import { relNode } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import { comparedValue } from "#compiler/ir/injective.ts"
 import {
 	conservativeMeta,
 	type HeadingColumn,
@@ -20,7 +19,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import { equalityIsIdentity, typeLabel } from "#compiler/ir/scalar.ts"
 import type { LogicalAnalysis } from "#compiler/logical/annotate.ts"
-import { fixedColumns, identifiesFacts, readColumns } from "#compiler/logical/props.ts"
+import { heldColumns, identifiesFacts, readColumns } from "#compiler/logical/props.ts"
 import { canonicalSpec } from "#compiler/scalar/compute/registry.ts"
 
 /**
@@ -58,7 +57,7 @@ import { canonicalSpec } from "#compiler/scalar/compute/registry.ts"
  * - `always`: an arm of a union beside another arm of its heading group, whose rows the union may take for another
  *   arm's, and a recursion's state, which its recursive UNION merges across its iterations: every float;
  * - `matches`: a rule's head: each float whose variables are not each one fact's field, the delivered row determining
- *   the fields its input delivers as they are and the fields fixed per evaluation (logical/props.ts fixedColumns).
+ *   the fields its input delivers as they are and the fields fixed per evaluation (logical/props.ts heldColumns).
  *
  * A grouped head's projection takes its keys' canonical zeros as the checker builds it, by the same rule over the
  * group's keys and the matches' declared keys (checker.ts #grouped), and every float where a float variable is one of
@@ -243,19 +242,6 @@ export const groupedZeroed = (
 		(region.joined.length > 0 || (delivered === "key" && !oneFact(c)))
 }
 
-/**
- * The columns of `input` a projection's outputs deliver as they are: each output whose compared value
- * (ir/injective.ts comparedValue) is a column of `input`, which the delivered row determines.
- */
-const copiedColumns = (
-	out: ReadonlyArray<{ readonly expr: ScalarExpr }>,
-	input: RelNode
-): ReadonlyArray<string> =>
-	out.flatMap((o) => {
-		const value = comparedValue(o.expr)
-		return value.kind === "column" && value.column.node === input.id ? [value.column.name] : []
-	})
-
 /** Whether a projection delivers a value of a type whose equality is no identity (ir/scalar.ts equalityIsIdentity), which a
  * stated merge may need to canonicalize. */
 export const deliversNonIdentity = (projection: NodeOf<"ProjectSet">): boolean =>
@@ -273,12 +259,12 @@ const canonicalOuts = (analysis: LogicalAnalysis, merge: StatedMerge): ReadonlyS
 		case "always":
 			return new Set(floats.map((o) => o.name))
 		case "matches": {
-			const determined = new Set([
-				...copiedColumns(p.out, rule.input),
-				...fixedColumns(
+			const determined = new Set(
+				heldColumns(
+					p.out,
 					defined(analysis.props.get(rule.input), "a merge's input, kept (mergeReads)")
 				)
-			])
+			)
 			const keyed = (source: RelNode, fields: ReadonlyArray<string>): boolean =>
 				identifiesFacts(
 					defined(analysis.props.get(source), "a matched source, kept (mergeReads)"),

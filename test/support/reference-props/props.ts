@@ -1762,9 +1762,10 @@ const holdsZeroApart = (node: RelNode, reading: PropsReading): boolean => {
 /**
  * Whether a projection's output computes one value for every input row whose outputs are natively equal: it reads only
  * columns of its input that are no float and that the outputs copying a column that is no float determine, the input's
- * fixed columns among them (check/merge.ts pickFree, a float one fact's field). Two such rows hold those columns
- * natively equal, which for a column that is no float is one value (scalar/values/identity.ts), and every scalar
- * operation gives one result of one operand, its zero's sign included.
+ * fixed columns among them, or a float one fact's field whose key the copied and the fixed columns hold
+ * (check/merge.ts pickFree). Two such rows hold those columns natively equal, which for a column that is no float is
+ * one value (scalar/values/identity.ts), and every scalar operation gives one result of one operand, its zero's sign
+ * included.
  */
 const oneValuePerRow =
 	(projection: NodeOf<"ProjectSet">, input: Props) =>
@@ -1776,15 +1777,17 @@ const oneValuePerRow =
 			return column === undefined || floatCarrierOf(o.expr.type) !== undefined ? [] : [column]
 		})
 		const reached = reachedFrom(input, bitsOf(attributesOf(input), determinants))
-		const delivered = new Set(
-			projection.out.flatMap((o) => {
+		/** The columns each delivered row holds one value of: those copied and the input's fixed columns. */
+		const held = new Set([
+			...projection.out.flatMap((o) => {
 				const column = copiedColumn(o.expr)
 				return column === undefined ? [] : [column]
-			})
-		)
+			}),
+			...fixedColumns(input)
+		])
 		return read.every(
 			(c) =>
-				(input.factFields.get(c) ?? []).some((key) => key.every((k) => delivered.has(k))) ||
+				(input.factFields.get(c) ?? []).some((key) => key.every((k) => held.has(k))) ||
 				(columns.has(c) &&
 					!input.node.heading.some((h) => h.name === c && floatCarrierOf(h.type) !== undefined) &&
 					reaches(reached, c))

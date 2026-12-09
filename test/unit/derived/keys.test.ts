@@ -55,7 +55,7 @@ import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -112,8 +112,24 @@ export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImp
 			kind: "specification",
 			name: "proven keys in key order, narrowest first, none implied by another, the whole heading only alone, one fact by its first representable column, a level one above what it reads"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/derived/keys.test.ts#derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImpliedByAnotherTheWholeHeadingOnlyAlone:-:1.3.0.0.8.1.1.1.2.0.0.0.0.1.3.0.0.0.1.4.1.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a stored relation over R0(f0 int8, f1 uuid, f2 float8) keyed by f0 and f1, delivering f0 and the float f2 of a second match whose f1 a literal fixes: the float is one fact's field, its key the delivered f0 and the fixed f1, which check/merge.ts pickFree held and so left it uncanonicalized, while logical/props.ts oneValuePerRow held only the delivered columns, judged the rows told apart as members alone and proved no key, and storedPrimaryKey died a defect (red at 097fc7a8)",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\tconst held = new Set(heldColumns(projection.out, input))\n",
+				replacement:
+					"\t\tconst held = new Set(\n\t\t\tprojection.out.flatMap((o) => {\n\t\t\t\tconst column = copiedColumn(o.expr)\n\t\t\t\treturn column === undefined ? [] : [column]\n\t\t\t})\n\t\t)\n",
+				why: "oneValuePerRow holds a float one fact's field by its projection's copied columns alone, as it did, while check/merge.ts pickFree holds it by the copied and the fixed columns (heldColumns): a float whose fact's key a literal fixes is left as it is by the merge and judged to split natively equal rows here, so the relation proves no key and its storage dies a defect."
+			},
 			{
 				file: "packages/engine/src/analysis/logical/derived.ts",
 				original: "\t\tconst single = heading.find((c) => representable(c))",

@@ -1812,9 +1812,28 @@ const holdsZeroApart = (node: RelNode, reading: PropsReading): boolean => {
 }
 
 /**
+ * The columns of a projection's input `input` that each row it delivers holds one value of: those its outputs deliver
+ * as they are, each output whose compared value (ir/injective.ts comparedValue) is a column of the input, and the
+ * input's fixed columns (`fixedColumns`). A float of one fact whose key these hold is that fact's field in every row
+ * delivered alike, so check/merge.ts pickFree leaves it as it is and `oneValuePerRow` holds it one value: the one set
+ * both read.
+ */
+export const heldColumns = (
+	out: ReadonlyArray<{ readonly expr: ScalarExpr }>,
+	input: Props
+): ReadonlyArray<string> => [
+	...out.flatMap((o) => {
+		const value = comparedValue(o.expr)
+		return value.kind === "column" && value.column.node === input.node.id ? [value.column.name] : []
+	}),
+	...fixedColumns(input)
+]
+
+/**
  * Whether a projection's output computes one value for every input row whose outputs are natively equal: it reads only
  * columns of its input that are no float and that the outputs copying a column that is no float determine, the input's
- * fixed columns among them (check/merge.ts pickFree, a float one fact's field). Two such rows hold those columns
+ * fixed columns among them, or a float one fact's field whose key its held columns hold (`heldColumns`), so a float
+ * check/merge.ts leaves as it is never splits rows here. Two such rows hold those columns
  * natively equal, which for a column that is no float is one value (scalar/values/identity.ts), and every scalar
  * operation gives one result of one operand, its zero's sign included.
  */
@@ -1828,15 +1847,10 @@ const oneValuePerRow =
 			return column === undefined || !equalityIsIdentity(o.expr.type) ? [] : [column]
 		})
 		const reached = reachedFrom(input, bitsOf(attributesOf(input), determinants))
-		const delivered = new Set(
-			projection.out.flatMap((o) => {
-				const column = copiedColumn(o.expr)
-				return column === undefined ? [] : [column]
-			})
-		)
+		const held = new Set(heldColumns(projection.out, input))
 		return read.every(
 			(c) =>
-				(input.factFields.get(c) ?? []).some((key) => key.every((k) => delivered.has(k))) ||
+				(input.factFields.get(c) ?? []).some((key) => key.every((k) => held.has(k))) ||
 				(columns.has(c) &&
 					!input.node.heading.some((h) => h.name === c && !equalityIsIdentity(h.type)) &&
 					reaches(reached, c))
