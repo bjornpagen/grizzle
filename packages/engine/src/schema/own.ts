@@ -124,7 +124,7 @@ import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { type KeyLayout, keyLayout } from "#compiler/schema/representability.ts"
 import { headTypes, ownersOf, type UnitOwner } from "#compiler/schema/scope.ts"
 import { foreignInput } from "#compiler/schema/terms.ts"
-import { approximates, attachesHeading, queryUses } from "#compiler/schema/walk.ts"
+import { attachesHeading, inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -1574,11 +1574,11 @@ class Owner {
 				continue
 			}
 			const uses = queryUses(r.query)
-			if (uses.inputs.size > 0) {
+			if (uses.inputs.length > 0) {
 				refuse(
 					"MalformedDescription",
 					entry.desc.loc,
-					`a parameterless definition for ${r.name}; it reads ${[...uses.inputs].toSorted(compareStrings).join(", ")}`
+					`a parameterless definition for ${r.name}; it reads ${inputTexts(uses.inputs).join(", ")}`
 				)
 			}
 			if (uses.contexts.size > 0) {
@@ -3042,11 +3042,11 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 			broken(e.loc, { kind: "entryOrdered", entry: e.name })
 		}
 		const uses = queryUses(e.query)
-		if (uses.inputs.size > 0) {
+		if (uses.inputs.length > 0) {
 			broken(e.loc, {
 				kind: "entryParameters",
 				entry: e.name,
-				parameters: [...uses.inputs].toSorted(compareStrings)
+				parameters: inputTexts(uses.inputs)
 			})
 		}
 		for (const read of uses.relations) {
@@ -3057,7 +3057,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		if (attachesHeading(e.query)) {
 			broken(e.loc, { kind: "entryAttaches", entry: e.name })
 		}
-		if (approximates(e.query)) {
+		if (uses.approximates) {
 			broken(e.loc, { kind: "entryApproximate", entry: e.name })
 		}
 		const contextBreak = entryContextBreak(desc.contexts, uses.contexts)

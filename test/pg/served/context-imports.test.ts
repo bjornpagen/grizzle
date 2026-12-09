@@ -92,8 +92,9 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 		kills: [
 			{
 				file: "packages/engine/src/schema/walk.ts",
-				original: "\treturn isNonEmpty(contexts)\n",
-				replacement: "\treturn false && isNonEmpty(contexts)\n",
+				original:
+					"\t\tif (closed && Object.keys(bind).length === 0 && inner.contexts.size === 0) {\n",
+				replacement: "\t\tif (closed && Object.keys(bind).length === 0) {\n",
 				why: "A query's reads leave its contexts out: the import of powers is taken for a closed derivation of Holds alone and frozen at the installation, its table filled from the migrating session's claims, refused at migration (22P02) or answering every session the installation's rows."
 			}
 		]

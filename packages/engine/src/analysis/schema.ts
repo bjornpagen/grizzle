@@ -149,7 +149,7 @@ import {
 } from "#compiler/schema/own.ts"
 import { writesOf } from "#compiler/schema/reach.ts"
 import { claimsFilter } from "#compiler/schema/scope.ts"
-import { closedImportsOf, closedReadsOf } from "#compiler/schema/walk.ts"
+import { closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 
 /** A canonical form (analysis/derived/canonical.ts): its digest and its root's form shape (ir/derived.ts formShape). */
@@ -752,7 +752,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * its base's. */
 	readonly #definitions: ReadonlyMap<string, DerivedDefinition>
 	/**
-	 * The canonical relations of each named derived relation's closed imports (closedImportsOf), by its name, in its
+	 * The canonical relations of each named derived relation's closed imports (schema/walk.ts queryUses closedImports), by its name, in its
 	 * definition's order, each its admission admitted beside its own: an import no derived relation may have for its
 	 * definition is none (`importOf`), its definition reading it in place. What a level read within the installation
 	 * holds of the installation's (RealityReading `within`). A role's are its base's.
@@ -764,7 +764,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	readonly #served: ReadonlyMap<QueryDesc, CanonicalRelation | undefined>
 	/**
 	 * The digest of each query a derived relation's definition or a served program imports under an empty bind map, at any
-	 * depth (closedImportsOf), by the import, as its admission formed it: the canonical relation it is, which a reading
+	 * depth (schema/walk.ts queryUses closedImports), by the import, as its admission formed it: the canonical relation it is, which a reading
 	 * of a definition reads by its name where it is stored (`storedImport`). A role's and a level's are their
 	 * installation's.
 	 */
@@ -1394,7 +1394,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				formsAt(r.desc.level)
 				const at: Placement = { loc: r.loc, level: r.desc.level }
 				const own: Array<CanonicalRelation> = []
-				for (const q of closedImportsOf(r.desc.query)) {
+				for (const q of queryUses(r.desc.query).closedImports) {
 					const formed = formOf(q, `derived ${r.name}'s import`)
 					importForms.set(q, formed.form.digest)
 					const relation = importOf(formed, q, () => at)
@@ -1531,7 +1531,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/**
 	 * How the stored relation `relation`'s definition is read where it is stated whole, by its table's fill, its record,
 	 * its re-check's refill and its meaning: as its upkeep reads it (`committedRows`), each stored canonical relation the
-	 * definition imports, at any depth (closedImportsOf), read by its table in place of its form, where the theory reads it
+	 * definition imports, at any depth (schema/walk.ts queryUses closedImports), read by its table in place of its form, where the theory reads it
 	 * by its name (`storedImport`). Each reads its definition as checked (analyze.ts DerivedRelationAnalysis `query`),
 	 * whose nodes are its imports' forms (ir/derived.ts storedForms). So each statement is as large as its own
 	 * definition, whatever stands beneath it, where one spelling every import in place held the fan to the depth's power
@@ -1542,7 +1542,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	definitionRows(relation: string): DerivedRows {
 		const imported = new Set(
-			closedImportsOf(this.canonicalOf(relation).subject.query).map((q) => this.#importForms.get(q))
+			queryUses(this.canonicalOf(relation).subject.query).closedImports.map((q) =>
+				this.#importForms.get(q)
+			)
 		)
 		return {
 			...this.rows(noneWritten),

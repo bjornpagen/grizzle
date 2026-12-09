@@ -7,7 +7,6 @@ import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import { recordStem } from "#compiler/core/stems.ts"
@@ -55,7 +54,7 @@ import { derivedDraftOf, relationDescOf, valueTypeOf } from "#compiler/schema/re
 import { ownersOf } from "#compiler/schema/scope.ts"
 import { expansionDescOf, statementDescOf } from "#compiler/schema/statements.ts"
 import { loginStem, roleStem } from "#compiler/schema/stem.ts"
-import { approximates, attachesHeading, queryUses } from "#compiler/schema/walk.ts"
+import { attachesHeading, inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { InsertableNameOf } from "#compiler/types/changeset/changeset.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
 import type { AnyDerived, DefinitionQuery } from "#compiler/types/derived/derived.ts"
@@ -552,11 +551,11 @@ export const admitRole = (
 			throw roleRefused(at, { kind: "entryOrdered", entry: key })
 		}
 		const uses = queryUses(query)
-		if (uses.inputs.size > 0) {
+		if (uses.inputs.length > 0) {
 			throw roleRefused(at, {
 				kind: "entryParameters",
 				entry: key,
-				parameters: [...uses.inputs].toSorted(compareStrings)
+				parameters: inputTexts(uses.inputs)
 			})
 		}
 		for (const read of uses.relations) {
@@ -567,7 +566,7 @@ export const admitRole = (
 		if (attachesHeading(query)) {
 			throw roleRefused(at, { kind: "entryAttaches", entry: key })
 		}
-		if (approximates(query)) {
+		if (uses.approximates) {
 			throw roleRefused(at, { kind: "entryApproximate", entry: key })
 		}
 		entries.push({ kind: "world", name: key, query, loc })

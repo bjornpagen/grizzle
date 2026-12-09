@@ -9,52 +9,117 @@ import {
 	type ExprDesc,
 	exprChildren,
 	type FieldDesc,
+	type HeadTermDesc,
 	headTerms,
-	type Inferred,
-	type InferredExpr,
-	type InferredHead,
-	type InferredQuery,
-	type InferredRule,
-	type InferredSource,
-	type InferredStage,
-	type Located,
-	mapExpr,
+	nestedFields,
 	type QueryDesc,
 	type QueryStageDesc,
 	type RuleDesc,
-	nestedFields,
 	type SourceDesc
 } from "#compiler/ir/desc.ts"
+import type { DeltaSide } from "#compiler/ir/rel.ts"
 
 /** A domain's field descriptor. */
 type DomainFieldDesc = Extract<FieldDesc, { readonly kind: "domain" }>
+
+/**
+ * An input a query needs, by its kind: a scalar parameter, a relation parameter, a read-back's delta source, or the row
+ * a write filter is asked at. A bind map binds a scalar parameter by a scalar term and a relation parameter by a
+ * relation parameter or rows, each by its name, so an input is read by its kind and never by its text.
+ */
+export type QueryInput =
+	| { readonly kind: "parameter"; readonly name: string }
+	| { readonly kind: "relationParameter"; readonly name: string }
+	| { readonly kind: "delta"; readonly side: DeltaSide; readonly relation: string }
+	| { readonly kind: "row" }
+
+/** An input as a refusal names it. */
+const inputText = (input: QueryInput): string => {
+	switch (input.kind) {
+		case "parameter":
+			return `parameter ${input.name}`
+		case "relationParameter":
+			return `relation parameter ${input.name}`
+		case "delta":
+			return `delta.${input.side}(${input.relation})`
+		case "row":
+			return "row"
+	}
+}
+
+/** The inputs a query needs as a refusal names them, in name order. */
+export const inputTexts = (inputs: ReadonlyArray<QueryInput>): ReadonlyArray<string> =>
+	inputs.map(inputText).toSorted(compareStrings)
+
+/** The term `bind` binds the name `name` to, none where it names none. */
+const boundTerm = (bind: BindMapDesc, name: string): BindTermDesc | undefined =>
+	Object.hasOwn(bind, name) ? bind[name] : undefined
+
+/**
+ * Whether `bind` binds the input `input`: a scalar parameter by a scalar term of its name, a relation parameter by a
+ * relation parameter or rows of its name. A delta source and the row are no parameter, so no bind map binds them.
+ */
+const boundBy = (input: QueryInput, bind: BindMapDesc): boolean => {
+	switch (input.kind) {
+		case "parameter": {
+			const term = boundTerm(bind, input.name)
+			return term !== undefined && term.kind !== "relationParam" && term.kind !== "rows"
+		}
+		case "relationParameter": {
+			const term = boundTerm(bind, input.name)
+			return term?.kind === "relationParam" || term?.kind === "rows"
+		}
+		case "delta":
+		case "row":
+			return false
+	}
+}
 
 interface QueryUses {
 	/** The stored, closed, derived and world relations the query reads, by name. */
 	readonly relations: ReadonlySet<string>
 	/** The relations whose changes its delta sources read, by name: a read-back's, inside a ChangeSet. */
 	readonly deltas: ReadonlySet<string>
-	/** The parameters it needs, by name, its delta sources and its row: what a parameterless definition cannot have. */
-	readonly inputs: ReadonlySet<string>
+	/** The inputs it needs, each once: what a parameterless definition cannot have. */
+	readonly inputs: ReadonlyArray<QueryInput>
 	/** The contexts it matches, by name, each as its first match carries it. */
 	readonly contexts: ReadonlyMap<string, ContextDesc>
 	/** The domains it types a value by, each as written, at any depth of a type: each cast's target and each typed
 	 * literal's type (a retype, which the engine writes, declares nothing). */
 	readonly domains: ReadonlyArray<DomainFieldDesc>
+	/** Whether it searches approximately anywhere, a nearest-neighbour stage of it or of any query it reads, a negation's,
+	 * a binding's or a call's among them: a role's query entry does not. */
+	readonly approximates: boolean
+	/**
+	 * The queries it imports under an empty bind map, at any depth, each Description object once, every query one imports
+	 * before it: each such import of a match or a negation, and each query a bind map or a call binds rows to under an
+	 * empty bind map of its own, wherever the query reads one, that matches no context at any depth. Such an import reads
+	 * no parameter of its reader, no outer value and no session's claims, so its rows are a relation of the schema's
+	 * alone, a canonical relation's; an import under a bind map, or one matching a context, is read for the closed
+	 * imports inside it.
+	 */
+	readonly closedImports: ReadonlyArray<QueryDesc>
 }
 
+/** One walk of a QueryDesc, every part of it that reads a relation, an input, a context, a type or a query. */
 class Collector {
 	readonly relations = new Set<string>()
 	readonly deltas = new Set<string>()
-	readonly inputs = new Set<string>()
+	readonly inputs = new Map<string, QueryInput>()
 	readonly contexts = new Map<string, ContextDesc>()
 	readonly domains: Array<DomainFieldDesc> = []
+	approximates = false
+	readonly closedImports = new Set<QueryDesc>()
 
-	query(q: InferredQuery): void {
+	query(q: QueryDesc): void {
 		this.stage(q.stage)
 	}
 
-	stage(s: InferredStage): void {
+	#input(input: QueryInput): void {
+		this.inputs.getOrInsert(inputText(input), input)
+	}
+
+	stage(s: QueryStageDesc): void {
 		switch (s.kind) {
 			case "rules":
 				for (const arm of s.arms) {
@@ -79,21 +144,24 @@ class Collector {
 				this.stage(s.input)
 				this.query(s.attach.child)
 				return
+			case "approx":
+				this.approximates = true
+				this.stage(s.input)
+				return
 			case "named":
 			case "order":
-			case "approx":
 				this.stage(s.input)
 				return
 			case "take":
 				this.stage(s.input)
 				if (s.take.kind === "param") {
-					this.inputs.add(`parameter ${s.take.name}`)
+					this.#input({ kind: "parameter", name: s.take.name })
 				}
 				return
 		}
 	}
 
-	rule(r: InferredRule): void {
+	rule(r: RuleDesc): void {
 		for (const m of r.matches) {
 			this.source(m.source)
 			for (const e of Object.values(m.bindings)) {
@@ -119,9 +187,12 @@ class Collector {
 	/**
 	 * A query read under a bind map, an import's or a call's rows argument's: what it reads is the importer's, but its
 	 * bound parameters are the binding's, not the importer's: only what the binding expressions use, and any input the
-	 * binding leaves open (every one, for the empty binding), is an input of the importer.
+	 * binding leaves open (every one, for the empty binding), is an input of the importer. A query read under the empty
+	 * binding, but a step's, that matches no context at any depth (`Reads` `schema`), is a closed import of the
+	 * importer's, after every closed import inside it; one that matches a context reads its session's claims, no
+	 * relation of the schema's alone, and is read for the closed imports inside it.
 	 */
-	#imported(query: InferredQuery, bind: BindMapDesc<Located, Inferred>): void {
+	#imported(query: QueryDesc, bind: BindMapDesc, closed: boolean): void {
 		const inner = new Collector()
 		inner.query(query)
 		for (const r of inner.relations) {
@@ -136,45 +207,49 @@ class Collector {
 		for (const d of inner.domains) {
 			this.domains.push(d)
 		}
-		const bound = new Set(Object.keys(bind))
-		for (const input of inner.inputs) {
-			const name = input.startsWith("parameter ")
-				? input.slice("parameter ".length)
-				: input.startsWith("relation parameter ")
-					? input.slice("relation parameter ".length)
-					: undefined
-			if (name === undefined || !bound.has(name)) {
-				this.inputs.add(input)
+		this.approximates ||= inner.approximates
+		for (const q of inner.closedImports) {
+			this.closedImports.add(q)
+		}
+		if (closed && Object.keys(bind).length === 0 && inner.contexts.size === 0) {
+			this.closedImports.add(query)
+		}
+		for (const input of inner.inputs.values()) {
+			if (!boundBy(input, bind)) {
+				this.#input(input)
 			}
 		}
 		for (const b of Object.values(bind)) {
-			if (b.kind === "relationParam") {
-				this.inputs.add(`relation parameter ${b.name}`)
-			} else if (b.kind === "rows") {
-				this.#imported(b.query, b.bind)
-			} else {
-				this.expr(b)
-			}
+			this.#bound(b)
 		}
 	}
 
-	source(s: InferredSource): void {
+	/** A term a bind map or a call binds: a relation parameter, rows read under their own bind map, or a scalar term. */
+	#bound(b: BindTermDesc | CallArgDesc): void {
+		if (b.kind === "relationParam") {
+			this.#input({ kind: "relationParameter", name: b.name })
+		} else if (b.kind === "rows") {
+			this.#imported(b.query, b.bind, true)
+		} else {
+			this.expr(b)
+		}
+	}
+
+	source(s: SourceDesc): void {
 		switch (s.kind) {
 			case "relation":
 				this.relations.add(s.name)
 				return
 			case "query":
+				this.#imported(s.query, s.bind, true)
+				return
 			case "step":
-				this.#imported(s.query, s.bind)
+				this.#imported(s.query, s.bind, false)
 				return
 			case "call":
 			case "callField":
 				for (const a of Object.values(s.args)) {
-					if (a.kind === "rows") {
-						this.#imported(a.query, a.bind)
-					} else {
-						this.expr(a)
-					}
+					this.#bound(a)
 				}
 				return
 			case "split":
@@ -190,18 +265,18 @@ class Collector {
 				this.expr(s.value)
 				return
 			case "param":
-				this.inputs.add(`relation parameter ${s.name}`)
+				this.#input({ kind: "relationParameter", name: s.name })
 				return
 			case "paramOf":
-				this.inputs.add(`relation parameter ${s.name}`)
+				this.#input({ kind: "relationParameter", name: s.name })
 				this.relations.add(s.relation)
 				return
 			case "delta":
-				this.inputs.add(`delta.${s.side}(${s.relation})`)
+				this.#input({ kind: "delta", side: s.side, relation: s.relation })
 				this.deltas.add(s.relation)
 				return
 			case "row":
-				this.inputs.add("row")
+				this.#input({ kind: "row" })
 				return
 			case "context":
 				this.contexts.getOrInsert(s.context.name, s.context)
@@ -212,15 +287,15 @@ class Collector {
 		}
 	}
 
-	head(h: InferredHead): void {
+	head(h: HeadTermDesc): void {
 		for (const e of headTerms(h)) {
 			this.expr(e)
 		}
 	}
 
-	expr(e: InferredExpr): void {
+	expr(e: ExprDesc): void {
 		if (e.kind === "param") {
-			this.inputs.add(`parameter ${e.name}`)
+			this.#input({ kind: "parameter", name: e.name })
 			return
 		}
 		if (e.kind === "absent" || e.kind === "exists") {
@@ -255,13 +330,14 @@ class Collector {
 }
 
 /**
- * What a query description reads and what inputs it needs.
+ * What a query description reads and what inputs it needs, by one walk of every part of it (Collector).
  *
  * A derived relation's definition reads only lower levels and reads no parameter and no context; a role's query entry
- * reads only its base and no parameter, and may read contexts. These are structural facts of a QueryDesc: the relations
- * its match sources and relational negations name, through imported queries, attachments, interior stages and
- * recursive arms; the contexts it matches; and every parameter it uses, scalar or relation-valued, including a take
- * bound to a parameter. A read-back's delta source is an input too: it exists only inside a ChangeSet.
+ * reads only its base and no parameter, may read contexts, and searches approximately nowhere. These are structural
+ * facts of a QueryDesc: the relations its match sources and relational negations name, through imported queries,
+ * attachments, interior stages and recursive arms; the contexts it matches; every input it uses, scalar or
+ * relation-valued, including a take bound to a parameter; whether any stage of it approximates; and its closed imports.
+ * A read-back's delta source is an input too: it exists only inside a ChangeSet.
  */
 export const queryUses = (q: QueryDesc): QueryUses => {
 	const c = new Collector()
@@ -269,46 +345,17 @@ export const queryUses = (q: QueryDesc): QueryUses => {
 	return {
 		relations: c.relations,
 		deltas: c.deltas,
-		inputs: c.inputs,
+		inputs: [...c.inputs.values()],
 		contexts: c.contexts,
-		domains: c.domains
+		domains: c.domains,
+		approximates: c.approximates,
+		closedImports: [...c.closedImports]
 	}
 }
 
 /** The rules stage under any names `.named()` gives a query or a definition. */
 export const unnamed = (stage: QueryStageDesc): QueryStageDesc =>
 	stage.kind === "named" ? unnamed(stage.input) : stage
-
-/**
- * Whether a query stage, at any depth of its imports, attachments and interiors, approximates a nearest-neighbour
- * search.
- */
-const stageApproximates = (stage: QueryStageDesc): boolean => {
-	switch (stage.kind) {
-		case "approx":
-			return true
-		case "rules":
-			return stage.arms.some(ruleApproximates)
-		case "recursive":
-			return [...stage.recursive.base, ...stage.recursive.rec].some(ruleApproximates)
-		case "union":
-			return stageApproximates(stage.input) || stage.arms.some(ruleApproximates)
-		case "attach":
-			return stageApproximates(stage.input) || stageApproximates(stage.attach.child.stage)
-		case "named":
-		case "order":
-		case "take":
-			return stageApproximates(stage.input)
-	}
-}
-
-const ruleApproximates = (rule: RuleDesc): boolean =>
-	rule.matches.some((m) => sourceApproximates(m.source)) ||
-	rule.interiors.some((i) => i.arms.some(ruleApproximates)) ||
-	rule.attach.some((a) => stageApproximates(a.child.stage))
-
-const sourceApproximates = (source: SourceDesc): boolean =>
-	source.kind === "query" || source.kind === "step" ? stageApproximates(source.query.stage) : false
 
 /** Whether a query's own heading carries an attachment: an attach stage on its stage chain, or an arm that attaches. */
 const stageAttaches = (stage: QueryStageDesc): boolean => {
@@ -329,9 +376,6 @@ const stageAttaches = (stage: QueryStageDesc): boolean => {
 	}
 }
 
-/** Whether a query searches approximately anywhere: a role's query entry does not. */
-export const approximates = (q: QueryDesc): boolean => stageApproximates(q.stage)
-
 /** Whether a query's delivered heading carries an attachment: a role's query entry, a flat view, does not. */
 export const attachesHeading = (q: QueryDesc): boolean => stageAttaches(q.stage)
 
@@ -339,7 +383,7 @@ export const attachesHeading = (q: QueryDesc): boolean => stageAttaches(q.stage)
  * What a query reads at any depth, through every query it imports: the relations it names, in name order, and the
  * contexts it matches. A query that matches none (`schema`) reads relations of the schema's alone, so its rows are the
  * installation's; one that matches a context (`session`) reads the claims of the session that runs it, an input no
- * installation holds, however closed the relations beside it. The one fact the closed imports (`closedImportsOf`), the
+ * installation holds, however closed the relations beside it. The one fact the closed imports (queryUses `closedImports`), the
  * canonical relations they admit (analysis/schema.ts) and the key a relation is frozen at (analysis/theory/frozen.ts)
  * read.
  */
@@ -362,7 +406,7 @@ const readsOf = (query: QueryDesc): Reads => {
 }
 
 /**
- * The relations a closed import `query` reads (`closedImportsOf`), its rows the schema's alone: a canonical relation's
+ * The relations a closed import `query` reads (queryUses `closedImports`), its rows the schema's alone: a canonical relation's
  * definition, which an installation holds or freezes (analysis/theory/frozen.ts frozenAt). One that matches a context is
  * no closed import, so its reaching here is an internal compiler error.
  */
@@ -376,112 +420,4 @@ export const closedReadsOf = (query: QueryDesc): ReadonlyArray<string> => {
 				`a closed import matches no context, which no installation holds, yet this one matches ${reads.contexts.join(", ")}`
 			)
 	}
-}
-
-/**
- * The queries `query` imports under an empty bind map that read relations of the schema's alone (`Reads` `schema`), at
- * any depth, each Description object once, every query one imports before it: each such import of a match or a
- * negation, in every stage, interior stage and attachment of it and of every query it imports, and each query a bind
- * map or a call binds rows to under an empty bind map of its own. Such an import reads no parameter of its reader, no
- * outer value and no session's claims, so its rows are a relation of the schema's alone, a canonical relation's (the
- * header); an import under a bind map reads its reader's values, and one that matches a context, at any depth, its
- * session's claims, and each is walked for the closed imports inside it.
- */
-export const closedImportsOf = (query: QueryDesc): ReadonlyArray<QueryDesc> => {
-	/** Whether `q` imported under `bind` is a closed import: bound to nothing, and reading the schema alone. */
-	const readsAlone = (q: QueryDesc, bind: BindMapDesc): boolean =>
-		Object.keys(bind).length === 0 && readsOf(q).kind === "schema"
-	const out: Array<QueryDesc> = []
-	const seen = new Set<QueryDesc>()
-	const imported = (q: QueryDesc, closed: boolean): void => {
-		if (seen.has(q)) {
-			return
-		}
-		seen.add(q)
-		walk(q)
-		if (closed) {
-			out.push(q)
-		}
-	}
-	const bound = (term: BindTermDesc | CallArgDesc): void => {
-		if (term.kind === "rows") {
-			imported(term.query, readsAlone(term.query, term.bind))
-		}
-	}
-	const source = (s: SourceDesc): SourceDesc => {
-		switch (s.kind) {
-			case "query":
-			case "step":
-				imported(s.query, s.kind === "query" && readsAlone(s.query, s.bind))
-				Object.values(s.bind).forEach(bound)
-				return s
-			case "call":
-			case "callField":
-				Object.values(s.args).forEach(bound)
-				return s
-			case "relation":
-			case "split":
-			case "series":
-			case "param":
-			case "paramOf":
-			case "interior":
-			case "self":
-			case "delta":
-			case "context":
-			case "row":
-			case "arm":
-				return s
-		}
-	}
-	const exprSources = (e: ExprDesc): void => {
-		mapExpr(e, {
-			leaf: (x) => x,
-			term: (x) => {
-				exprSources(x)
-				return x
-			},
-			source
-		})
-	}
-	const rule = (r: RuleDesc): void => {
-		for (const m of r.matches) {
-			source(m.source)
-		}
-		r.where.forEach(exprSources)
-		for (const i of r.interiors) {
-			i.arms.forEach(rule)
-		}
-		for (const a of r.attach) {
-			walk(a.child)
-		}
-	}
-	const stage = (st: QueryStageDesc): void => {
-		switch (st.kind) {
-			case "rules":
-				st.arms.forEach(rule)
-				return
-			case "union":
-				stage(st.input)
-				st.arms.forEach(rule)
-				return
-			case "recursive":
-				st.recursive.base.forEach(rule)
-				st.recursive.rec.forEach(rule)
-				return
-			case "attach":
-				stage(st.input)
-				walk(st.attach.child)
-				return
-			case "named":
-			case "order":
-			case "take":
-			case "approx":
-				stage(st.input)
-		}
-	}
-	const walk = (q: QueryDesc): void => {
-		stage(q.stage)
-	}
-	walk(query)
-	return out
 }

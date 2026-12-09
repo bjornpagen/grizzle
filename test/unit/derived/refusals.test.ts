@@ -226,8 +226,8 @@ export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDes
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "\t\t\tif (uses.inputs.size > 0) {",
-				replacement: "\t\t\tif (uses.inputs.size > 1) {",
+				original: "\t\t\tif (uses.inputs.length > 0) {",
+				replacement: "\t\t\tif (uses.inputs.length > 1) {",
 				why: "Ownership admits a definition that reads one parameter (schema/own.ts checkDerived); the unwritable definitions fail."
 			}
 		]

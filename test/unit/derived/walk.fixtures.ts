@@ -4,15 +4,29 @@ import {
 	aimed,
 	type Aimed,
 	constant,
+	element,
 	type Gen,
 	int,
 	map,
 	option,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 
 import { defined } from "@bjornpagen/testing/assert"
+import { SourceLoc } from "#compiler/core/loc.ts"
+import type {
+	BindMapDesc,
+	BindTermDesc,
+	ExprDesc,
+	FieldDesc,
+	HeadTermDesc,
+	MatchDesc,
+	QueryDesc,
+	RowsDesc,
+	RuleDesc,
+	SourceDesc
+} from "#compiler/ir/desc.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -241,3 +255,195 @@ export const importCaseSpace: Aimed<ImportCase, ImportFeature> = aimed(importCas
 		"a parameterless importer of a parameterized import"
 	)
 })
+
+/** The type a scalar parameter of the bound-input cases is read at. */
+const int4Desc: FieldDesc = { kind: "pg", type: "int4" }
+
+/** The one place every Description the parts' cases build is written at. */
+const loc = SourceLoc("walk.fixtures", [])
+
+/** A rules stage of one arm, as a Description holds it. */
+const ruleQuery = (arm: Partial<Omit<RuleDesc, "loc">>): QueryDesc => ({
+	stage: {
+		kind: "rules",
+		loc,
+		arms: [{ loc, vars: [], matches: [], where: [], head: {}, interiors: [], attach: [], ...arm }]
+	}
+})
+
+/** A match of `source` at `bindings`. */
+const matching = (source: SourceDesc, bindings: Readonly<Record<string, ExprDesc>>): MatchDesc => ({
+	loc,
+	source,
+	bindings
+})
+
+/** A query matching the relation `name` alone. */
+const reading = (name: string): QueryDesc =>
+	ruleQuery({ matches: [matching({ kind: "relation", name }, {})] })
+
+/** An import of `query` under `bind`. */
+const importOf = (query: QueryDesc, bind: BindMapDesc): SourceDesc => ({
+	kind: "query",
+	query,
+	bind
+})
+
+/** Rows of `query` under `bind`, as a bind map or a call binds them. */
+const rowsOf = (query: QueryDesc, bind: BindMapDesc): RowsDesc => ({
+	kind: "rows",
+	query,
+	bind
+})
+
+/** A relational negation of `source`. */
+const absentOf = (source: SourceDesc): ExprDesc & HeadTermDesc => ({
+	kind: "absent",
+	source,
+	bindings: {}
+})
+
+/**
+ * Every part of a query a nested query is read in (schema/walk.ts queryUses): a match, a negation in a filter or in the
+ * head, a call's rows argument, an import's bind map, a bind map's rows' own bind map, an attachment and an interior
+ * stage's arm.
+ */
+const nestedParts = [
+	"match",
+	"negation",
+	"headNegation",
+	"callRows",
+	"bindRows",
+	"nestedBindRows",
+	"attachment",
+	"interior"
+] as const
+export type NestedPart = (typeof nestedParts)[number]
+
+export const nestedPartGen: Gen<NestedPart> = element(nestedParts)
+
+/** The query each part's case reads: a nearest-neighbour search over Near, read under the empty bind map. */
+export const nearest: QueryDesc = {
+	stage: { kind: "approx", loc, input: reading("Near").stage, by: "distance", take: 3 }
+}
+
+/** A query over T that reads `nearest` in `part`, every other import it makes bound to a literal. */
+export const readingIn = (part: NestedPart): QueryDesc => {
+	const t = matching({ kind: "relation", name: "T" }, {})
+	const bound: BindMapDesc = { p: { kind: "literal", value: 1 } }
+	switch (part) {
+		case "match":
+			return ruleQuery({ matches: [t, matching(importOf(nearest, {}), {})] })
+		case "negation":
+			return ruleQuery({ matches: [t], where: [absentOf(importOf(nearest, {}))] })
+		case "headNegation":
+			return ruleQuery({ matches: [t], head: { h: absentOf(importOf(nearest, {})) } })
+		case "callRows":
+			return ruleQuery({
+				matches: [
+					t,
+					matching({ kind: "call", function: "f", args: { rows: rowsOf(nearest, {}) } }, {})
+				]
+			})
+		case "bindRows":
+			return ruleQuery({
+				matches: [t, matching(importOf(reading("P"), { x: rowsOf(nearest, {}) }), {})]
+			})
+		case "nestedBindRows":
+			return ruleQuery({
+				matches: [
+					t,
+					matching(
+						importOf(reading("P"), {
+							x: rowsOf(reading("P"), { ...bound, y: rowsOf(nearest, {}) })
+						}),
+						{}
+					)
+				]
+			})
+		case "attachment":
+			return ruleQuery({
+				matches: [t],
+				attach: [
+					{ loc, name: "a", child: ruleQuery({ matches: [matching(importOf(nearest, {}), {})] }) }
+				]
+			})
+		case "interior":
+			return ruleQuery({
+				matches: [t],
+				interiors: [
+					{
+						id: "i",
+						arms: [
+							{
+								loc,
+								vars: [],
+								matches: [matching(importOf(nearest, {}), {})],
+								where: [],
+								head: {},
+								interiors: [],
+								attach: []
+							}
+						]
+					}
+				]
+			})
+	}
+}
+
+/**
+ * Each input an imported query reads under a bind map that names it, by the input's kind and the binding's: a scalar
+ * parameter or a relation parameter, bound to a literal, to a relation parameter of the importer's (y) or to rows of a
+ * query reading R.
+ */
+const boundInputs = [
+	"parameter/literal",
+	"parameter/relationParam",
+	"parameter/rows",
+	"relationParameter/literal",
+	"relationParameter/relationParam",
+	"relationParameter/rows"
+] as const
+export type BoundInput = (typeof boundInputs)[number]
+
+export const boundInputGen: Gen<BoundInput> = element(boundInputs)
+
+/** The query `form` reads: one reading its input x, imported under a bind map binding x as `form` says. */
+export const importBinding = (form: BoundInput): QueryDesc => {
+	const [input, binding] = Str.split(form, "/")
+	const imported =
+		input === "parameter"
+			? ruleQuery({
+					matches: [
+						matching(
+							{ kind: "relation", name: "R" },
+							{ a: { kind: "param", name: "x", type: int4Desc } }
+						)
+					]
+				})
+			: ruleQuery({ matches: [matching({ kind: "param", name: "x", heading: {} }, {})] })
+	const term: BindTermDesc =
+		binding === "literal"
+			? { kind: "literal", value: 1 }
+			: binding === "relationParam"
+				? { kind: "relationParam", name: "y" }
+				: rowsOf(reading("R"), {})
+	return ruleQuery({ matches: [matching(importOf(imported, { x: term }), {})] })
+}
+
+/**
+ * The inputs the importer of `form` needs, as a refusal names them, in name order: x where the binding is of another
+ * kind than x, so it binds nothing of it, and the importer's own relation parameter y where the binding is it.
+ */
+export const boundInputsOf = (form: BoundInput): ReadonlyArray<string> => {
+	const [input, binding] = Str.split(form, "/")
+	const relational = binding === "relationParam" || binding === "rows"
+	const open = (input === "parameter") === relational
+	return Arr.sort(
+		[
+			...(open ? [input === "parameter" ? "parameter x" : "relation parameter x"] : []),
+			...(binding === "relationParam" ? ["relation parameter y"] : [])
+		],
+		Order.String
+	)
+}

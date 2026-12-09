@@ -1,12 +1,13 @@
 import {
 	boundRowsLoc,
 	boundRowsQuery,
+	type MemberDesc,
 	type ProgramDesc,
 	type QueryDesc,
 	unclocked
 } from "#compiler/ir/desc.ts"
 import type { Owned, OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
-import { closedImportsOf, closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
+import { closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
 
 /** The relation a role's write writes: its relation, or its query entry's target. */
 const writtenBy = (write: OwnedWrite): string => {
@@ -69,19 +70,44 @@ const entryReads = (base: Owned, role: OwnedRole, name: string): ReadonlyArray<s
 	return entry.kind === "whole" ? [entry.relation.name] : entry.reads
 }
 
-/** The queries a program reads: a read's query, and a ChangeSet's members' and read-backs'. */
-const programQueries = (described: ProgramDesc): ReadonlyArray<QueryDesc> => {
+/** A part of a program a footprint names: a member it writes, or a query it reads. */
+type ProgramPart =
+	| { readonly kind: "member"; readonly member: MemberDesc }
+	| { readonly kind: "query"; readonly query: QueryDesc }
+
+/**
+ * The parts of a program, in its order: a read's query; a ChangeSet's members, each followed by its query where it
+ * writes one's rows, then its read-backs' queries and its bound rows', each bound relation parameter's rows read as the
+ * query that delivers them (ir/desc.ts boundRowsQuery).
+ */
+const programParts = (described: ProgramDesc): ReadonlyArray<ProgramPart> => {
 	const program = unclocked(described)
-	if (program.kind === "query" || program.kind === "answered") {
-		return [program.query]
+	switch (program.kind) {
+		case "query":
+		case "answered":
+			return [{ kind: "query", query: program.query }]
+		case "changeSet":
+			return [
+				...program.changeSet.strata
+					.flatMap((s) => s.members)
+					.flatMap((member): ReadonlyArray<ProgramPart> => [
+						{ kind: "member", member },
+						...(member.member.kind === "query"
+							? [{ kind: "query" as const, query: member.member.query }]
+							: [])
+					]),
+				...program.changeSet.reads.map((r): ProgramPart => ({ kind: "query", query: r.query })),
+				...Object.entries(program.changeSet.boundRows).map(([bound, { rows }]): ProgramPart => ({
+					kind: "query",
+					query: boundRowsQuery(bound, rows, boundRowsLoc(bound))
+				}))
+			]
 	}
-	return [
-		...program.changeSet.strata
-			.flatMap((s) => s.members)
-			.flatMap((m) => (m.member.kind === "query" ? [m.member.query] : [])),
-		...program.changeSet.reads.map((r) => r.query)
-	]
 }
+
+/** The queries a program reads (programParts). */
+const programQueries = (program: ProgramDesc): ReadonlyArray<QueryDesc> =>
+	programParts(program).flatMap((p) => (p.kind === "query" ? [p.query] : []))
 
 /**
  * Whether a name a role's program reads is the base's own relation as the base names it: a relation of the base the role
@@ -99,16 +125,16 @@ const baseSpelled = (role: OwnedRole, name: string): boolean => {
  * The closed imports of `programs`, which the checked schema of an installation that serves them admits as canonical
  * relations beside its definitions' (analysis/schema.ts checkedReality `served`), so a statement of those programs reads
  * the table of each one stored in its place, and a program's read computes no closed derivation its installation could
- * hold: each query one of them imports under an empty bind map, at any depth of its queries (schema/walk.ts
- * closedImportsOf), that reads only the base's own relations as the base names them (`baseSpelled`), each Description
- * object once, in the programs' order, every import before the imports that read it. An import over a query entry of
+ * hold: each query one of them imports under an empty bind map, at any depth of its queries (programQueries, and
+ * schema/walk.ts queryUses closedImports), that reads only the base's own relations as the base names them
+ * (`baseSpelled`), each Description object once, in the programs' order, every import before the imports that read it. An import over a query entry of
  * its role reads the rows the role's claims select, no relation of the schema's.
  */
 export const servedImportsOf = (programs: ReadonlyArray<RoleProgram>): ReadonlySet<QueryDesc> => {
 	const out = new Set<QueryDesc>()
 	for (const { role, program } of programs) {
 		for (const query of programQueries(program)) {
-			for (const imported of closedImportsOf(query)) {
+			for (const imported of queryUses(query).closedImports) {
 				if (!out.has(imported) && closedReadsOf(imported).every((r) => baseSpelled(role, r))) {
 					out.add(imported)
 				}
@@ -121,9 +147,9 @@ export const servedImportsOf = (programs: ReadonlyArray<RoleProgram>): ReadonlyS
 /**
  * The footprint of a set of programs over a base, the relations they name: each relation their ChangeSets' members
  * write, each by its role's write list, closed under family coupling (writesOf); and each relation they read, write or
- * apply, through their queries, members and read-backs, a read-back's delta sources' relations among them, as the base
- * relations a role's entries stand for, a query entry a member writes through standing for its reads too, closed under
- * what a derived one's definition reads. A name is what the programs name and no more: the relations a compile over
+ * apply, through their queries, members, read-backs and bound rows (programParts), each query's delta sources'
+ * relations among them, as the base relations a role's entries stand for, a query entry a member writes through
+ * standing for its reads too, closed under what a derived one's definition reads. A name is what the programs name and no more: the relations a compile over
  * them needs besides, the reads of the laws over a name and the rosters and closed relations its fields and laws apply,
  * are the law model's to compile without naming them.
  */
@@ -138,39 +164,27 @@ export const footprintOf = (
 			named.add(r)
 		}
 	}
-	for (const { role, program: described } of programs) {
-		const program = unclocked(described)
-		if (program.kind === "query" || program.kind === "answered") {
-			for (const r of queryUses(program.query).relations) {
-				name(role, r)
-			}
-			continue
-		}
-		for (const member of program.changeSet.strata.flatMap((s) => s.members)) {
-			const write = role.writes.get(member.relation)
-			if (write !== undefined) {
-				written.add(writtenBy(write))
-				for (const r of write.kind === "whole" ? [] : write.entry.reads) {
-					named.add(r)
+	for (const { role, program } of programs) {
+		for (const part of programParts(program)) {
+			switch (part.kind) {
+				case "member": {
+					const write = role.writes.get(part.member.relation)
+					if (write !== undefined) {
+						written.add(writtenBy(write))
+						for (const r of write.kind === "whole" ? [] : write.entry.reads) {
+							named.add(r)
+						}
+					}
+					name(role, part.member.relation)
+					break
 				}
-			}
-			name(role, member.relation)
-			if (member.member.kind === "query") {
-				const uses = queryUses(member.member.query)
-				for (const r of [...uses.relations, ...uses.deltas]) {
-					name(role, r)
+				case "query": {
+					const uses = queryUses(part.query)
+					for (const r of [...uses.relations, ...uses.deltas]) {
+						name(role, r)
+					}
+					break
 				}
-			}
-		}
-		for (const read of program.changeSet.reads) {
-			const uses = queryUses(read.query)
-			for (const r of [...uses.relations, ...uses.deltas]) {
-				name(role, r)
-			}
-		}
-		for (const [bound, { rows }] of Object.entries(program.changeSet.boundRows)) {
-			for (const r of queryUses(boundRowsQuery(bound, rows, boundRowsLoc(bound))).relations) {
-				name(role, r)
 			}
 		}
 	}

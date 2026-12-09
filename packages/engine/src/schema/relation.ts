@@ -107,7 +107,7 @@ import {
 } from "#compiler/schema/protocol.ts"
 import { mint, record } from "#compiler/schema/record.ts"
 import { rowScalars } from "#compiler/schema/terms.ts"
-import { queryUses } from "#compiler/schema/walk.ts"
+import { inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { Minted } from "#compiler/types/core/phantom.ts"
 import type {
 	DefinitionKeys,
@@ -1304,10 +1304,10 @@ export const admitDerived = (
 		)
 	}
 	const uses = queryUses(query)
-	if (uses.inputs.size > 0) {
+	if (uses.inputs.length > 0) {
 		throw malformed(
 			label,
-			`a parameterless definition; it reads ${[...uses.inputs].toSorted(compareStrings).join(", ")}`
+			`a parameterless definition; it reads ${inputTexts(uses.inputs).join(", ")}`
 		)
 	}
 	if (uses.contexts.size > 0) {
