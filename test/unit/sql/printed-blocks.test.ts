@@ -41,8 +41,8 @@ import {
 /** The DO block's bypass of the one route every block is printed by: the kill both properties share. */
 const bypass = {
 	file: "packages/engine/src/sql/print.ts",
-	original: '\tdollarQuoted(out, "DO", printedBlock(block))\n',
-	replacement: '\tdollarQuoted(out, "DO", block)\n',
+	original: '\tdollarQuoted(new SpelledLines(out), "DO", printedBlock(block))\n',
+	replacement: '\tdollarQuoted(new SpelledLines(out), "DO", block)\n',
 	why: "A DO block written straight to the PL/pgSQL printer: a migration's check prints its query's single-use CTEs and simple sub-queries as the lowering built them, past both invariants."
 } as const
 
