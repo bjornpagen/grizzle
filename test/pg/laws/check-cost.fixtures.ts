@@ -641,9 +641,13 @@ const lawfulRuns = (clone: RolledBack<Installed>, steps: Steps, label: string) =
 
 /**
  * Every table a data step of `files` fills, emptied in the transaction `connection` holds open as the migration that
- * creates it finds it (TRUNCATE, a file of its own, rolled back with the savepoint around it): so each savepoint's fill
- * writes its rows into a table of its own, and no fill a savepoint rolled back leaves a version of its rows in the table
- * the next one's checks read.
+ * creates it finds it, of every row the captures wrote (DELETE, rolled back with the savepoint around it): so no fill a
+ * savepoint rolled back leaves a row the next one's checks read. Not TRUNCATE: that gives the table a file only this
+ * transaction sees and locks it and its indexes ACCESS EXCLUSIVE until the case ends, so the bootstrap superuser's
+ * heights of the indexes a plan reads (test/support/advice.ts budgetOfPlan), read over a connection of its own, would
+ * wait on the case for its lock and read the file the template committed, not the one the plan reads: Named's fill
+ * reads the resource types' table by its key, which the fill before it wrote. The rows deleted stay in the table's file
+ * dead, read by the heights and pages the budget holds the plan to, as the plan reads them.
  */
 const emptiedFills = (connection: PgConnection, files: ReadonlyArray<StepFile>) =>
 	Effect.forEach(
@@ -652,7 +656,7 @@ const emptiedFills = (connection: PgConnection, files: ReadonlyArray<StepFile>) 
 				Arr.flatMap(f.steps, (s) => (s.step.kind === "fill" ? [printObjectName(s.step.table)] : []))
 			)
 		),
-		(table) => connection.query(`TRUNCATE ${table}`, []),
+		(table) => connection.query(`DELETE FROM ${table}`, []),
 		{ discard: true }
 	)
 
@@ -1025,16 +1029,16 @@ const Naming = schema.extend([Manifest], "NamingFill_1", [Named], [])
 /**
  * The relations each stored relation's fill reads, one at each occurrence of its definition: the resource types, a
  * closed sub-query over the sealed package's content that Named imports, are a canonical relation the installation
- * stores (analysis/derived/canonical.ts), filled from the attributes, and Named's fill derives its definition from the
- * relations it matches, the resource types from the attributes where the import stands, beside the manifest's records,
+ * stores (analysis/derived/canonical.ts), `types`, filled from the attributes, and Named's fill reads them by their
+ * table, as its upkeep does (analysis/schema.ts CheckedSchema definitionRows), beside the manifest's records,
  * elements, `href`s and listed documents.
  */
 const namingReads =
-	(installation: Installation) =>
+	(installation: Installation, types: string) =>
 	(step: Step): ReadonlyArray<StoredTable> =>
 		Arr.map(
 			step.kind === "fill" && step.relation === Named.name
-				? [RecordNode.name, ManifestNode.name, HrefPath.name, Attribute.name, ListedDocument.name]
+				? [RecordNode.name, ManifestNode.name, HrefPath.name, types, ListedDocument.name]
 				: [Attribute.name],
 			(relation) => installation.names.relation(relation)
 		)
@@ -1186,7 +1190,11 @@ export const runNamingFill = (
 				Effect.gen(function* () {
 					const label = `${Formatter.format(c)}, with every table ${state}`
 					yield* emptiedFills(connection, files)
-					yield* lawfulRuns(clone, { migrated, files, reads: namingReads(installation) }, label)
+					yield* lawfulRuns(
+						clone,
+						{ migrated, files, reads: namingReads(installation, types.relation) },
+						label
+					)
 					const filled = yield* connection.queryValues(
 						`SELECT pg_catalog.count(*) FROM ${printObjectName(named.table)}`,
 						[]
