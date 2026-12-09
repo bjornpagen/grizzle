@@ -21,13 +21,18 @@ export type Cell =
 export type Tuple = ReadonlyArray<Cell>
 
 /**
- * The image a row had before an update or a delete: `whole`, every column (REPLICA IDENTITY FULL, tagged O), or only
- * its replica identity's key columns (tagged K), every other column sent as NULL, which says nothing of its value.
+ * The image a row had before an update or a delete: `whole`, every column (REPLICA IDENTITY FULL, tagged O), or `key`,
+ * only its replica identity's key columns (tagged K), every other column sent as NULL, which says nothing of its value.
  */
-export interface OldImage {
-	readonly whole: boolean
-	readonly tuple: Tuple
-}
+export type OldImage =
+	| { readonly kind: "whole"; readonly tuple: Tuple }
+	| { readonly kind: "key"; readonly tuple: Tuple }
+
+/**
+ * What an update says of the row it replaced: an old image (OldImage), or `keptKey`, none sent, since the update kept
+ * its replica identity's key, so the new tuple's key columns say the old row's.
+ */
+export type Replaced = OldImage | { readonly kind: "keptKey" }
 
 /** A relation's column: its name, and whether it is one of its replica identity's key columns. */
 export interface Column {
@@ -49,7 +54,7 @@ export type Message =
 	| {
 			readonly kind: "update"
 			readonly relation: number
-			readonly previous: OldImage | undefined
+			readonly previous: Replaced
 			readonly next: Tuple
 	  }
 	| { readonly kind: "delete"; readonly relation: number; readonly previous: OldImage }
@@ -249,11 +254,18 @@ const newTuple = (reader: Reader, what: string): Tuple => {
 
 /** An old image tagged `tag`, K or O, the byte before it. */
 const oldImage = (reader: Reader, tag: number, what: string): OldImage => {
-	if (tag !== tupleTag.key && tag !== tupleTag.old) {
-		throw new MessageUnreadable({ at: what })
+	switch (tag) {
+		case tupleTag.key:
+			return { kind: "key", tuple: tupleOf(reader) }
+		case tupleTag.old:
+			return { kind: "whole", tuple: tupleOf(reader) }
+		default:
+			throw new MessageUnreadable({ at: what })
 	}
-	return { whole: tag === tupleTag.old, tuple: tupleOf(reader) }
 }
+
+/** What an update replaced, none sent where it keeps its key. */
+const keptKey: Replaced = { kind: "keptKey" }
 
 /**
  * The flag of a Relation message's column that marks it a key column of the relation's replica identity, by "Logical
@@ -305,7 +317,7 @@ const messageOf = (reader: Reader): Message => {
 			const relation = reader.uint32("an Update's OID")
 			const image = reader.byte("an Update's K, O or N")
 			if (image === tupleTag.next) {
-				return { kind: "update", relation, previous: undefined, next: tupleOf(reader) }
+				return { kind: "update", relation, previous: keptKey, next: tupleOf(reader) }
 			}
 			const previous = oldImage(reader, image, "an Update's K, O or N")
 			return { kind: "update", relation, previous, next: newTuple(reader, "an Update's N") }

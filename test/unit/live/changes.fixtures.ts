@@ -121,8 +121,8 @@ const tupleOf = (g: Value): Tuple => [{ kind: "text", text: "7" }, cellOf(g)]
 
 const imageOf = (image: "whole" | "key", value: Value): OldImage =>
 	image === "whole"
-		? { whole: true, tuple: tupleOf(value) }
-		: { whole: false, tuple: [{ kind: "text", text: "7" }, { kind: "null" }] }
+		? { kind: "whole", tuple: tupleOf(value) }
+		: { kind: "key", tuple: [{ kind: "text", text: "7" }, { kind: "null" }] }
 
 /** The pgoutput message of a drawn change. */
 export const messageOf = (change: Change): Message => {
@@ -134,7 +134,9 @@ export const messageOf = (change: Change): Message => {
 				kind: "update",
 				relation: change.relation,
 				previous:
-					change.old.image === "none" ? undefined : imageOf(change.old.image, change.old.value),
+					change.old.image === "none"
+						? { kind: "keptKey" }
+						: imageOf(change.old.image, change.old.value),
 				next: tupleOf(change.next)
 			}
 		case "delete":

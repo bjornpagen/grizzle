@@ -120,23 +120,22 @@ type Side = ReadonlyArray<string | undefined>
 const textsOf = (tuple: Tuple): Side =>
 	Arr.map(tuple, (cell) => (cell.kind === "text" ? cell.text : undefined))
 
+/** `side`'s replica identity's key columns alone, every other absent. */
+const keyColumnsOf = (columns: ReadonlyArray<Column>, side: Side): Side =>
+	Arr.map(columns, (column, at) => (column.key ? side[at] : undefined))
+
 /**
  * The row an update or a delete replaced, from its old image: a whole one says every column; one of the replica
  * identity's key columns says those alone, every other absent though sent as NULL.
  */
 const replacedOf = (columns: ReadonlyArray<Column>, previous: OldImage): Side => {
-	const texts = textsOf(previous.tuple)
-	return previous.whole
-		? texts
-		: Arr.map(columns, (column, at) => (column.key ? texts[at] : undefined))
+	switch (previous.kind) {
+		case "whole":
+			return textsOf(previous.tuple)
+		case "key":
+			return keyColumnsOf(columns, textsOf(previous.tuple))
+	}
 }
-
-/**
- * The row an update that sent no old image replaced: it kept its replica identity's key, so its key columns say what
- * the row it left says, and every other is absent.
- */
-const keptKeyOf = (columns: ReadonlyArray<Column>, left: Side): Side =>
-	Arr.map(columns, (column, at) => (column.key ? left[at] : undefined))
 
 /** The sides a row change carries, by its kind (see the header). */
 const sidesOf = (
@@ -148,11 +147,10 @@ const sidesOf = (
 			return [textsOf(message.next)]
 		case "update": {
 			const left = textsOf(message.next)
+			const previous = message.previous
 			return [
 				left,
-				message.previous === undefined
-					? keptKeyOf(columns, left)
-					: replacedOf(columns, message.previous)
+				previous.kind === "keptKey" ? keyColumnsOf(columns, left) : replacedOf(columns, previous)
 			]
 		}
 		case "delete":
