@@ -21,7 +21,11 @@ import {
 	type StatementFacts
 } from "#compiler/analysis/isolation/facts.ts"
 import { callGroup } from "#compiler/analysis/isolation/seals.ts"
-import { type ExtractNames, type SlotFill } from "#compiler/program/isolation/extract.ts"
+import {
+	type ExtractNames,
+	type SlotFill,
+	type TableColumn
+} from "#compiler/program/isolation/extract.ts"
 import type {
 	Cte,
 	Delete,
@@ -114,6 +118,16 @@ const FIELDS: ReadonlyMap<string, string> = new Map([
 	["c_b", "b"]
 ])
 
+/** What each column of a stored relation's table holds (ExtractNames `columnOf`): its field, and the law column
+ * c_hidden. */
+const NAMED: ReadonlyMap<string, TableColumn> = new Map<string, TableColumn>([
+	...Arr.map([...FIELDS], ([column, field]): readonly [string, TableColumn] => [
+		column,
+		{ kind: "field", field }
+	]),
+	["c_hidden", { kind: "law", column: "c_hidden" }]
+])
+
 /** A function the names know reads no table, as a refusal function reads none; any other schema function may read
  * relations in its body, as one the names state nothing of (ExtractNames `callOf`, CallReads `opaque`) does. */
 const NO_TABLE = "refuse"
@@ -128,8 +142,8 @@ export const NAMES: ExtractNames = {
 				(rel) => TABLES[rel].schema === table.schema && TABLES[rel].name === table.name
 			)
 		),
-	fieldOf: (relation, column) =>
-		relation === "W" || relation === "R" || relation === "S" ? FIELDS.get(column) : undefined,
+	columnOf: (relation, column) =>
+		relation === "W" || relation === "R" || relation === "S" ? NAMED.get(column) : undefined,
 	callOf: (fn) =>
 		fn.schema === "app" && fn.name === NO_TABLE ? { kind: "nothing" } : { kind: "opaque" },
 	policyOf: () => undefined,

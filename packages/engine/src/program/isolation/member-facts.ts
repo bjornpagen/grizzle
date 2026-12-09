@@ -49,6 +49,7 @@ import {
 	type Definition,
 	type ExtractNames,
 	type Generation,
+	type TableColumn,
 	memberFacts,
 	policyRow,
 	type SlotFill
@@ -239,7 +240,7 @@ export const extractNames = (
 	return Result.ok({
 		relationOf: (table) =>
 			relations.get([table.schema, table.name]) ?? viewed.get([table.schema, table.name]),
-		fieldOf: (relation, column) => columns.get([relation, column]),
+		columnOf: (relation, column) => columns.get([relation, column]),
 		callOf: (fn) => called.get([fn.schema, fn.name]) ?? readsAny,
 		policyOf: (table) => policies.get([table.schema, table.name]),
 		definitionOf: (view) => definitions.get([view.schema, view.name]),
@@ -251,14 +252,14 @@ export const extractNames = (
 /**
  * What extractNames reads off an installation, whatever world reads it (ExtractNames): its relations' tables and its
  * heads' tables, each the relation it is (`relations`), the stored relations among them (`tabled`), its relations'
- * columns each the field it is, the functions that read no table, and each relation's generations and law columns
+ * columns each what it holds (extract.ts TableColumn, a field or a law column the law model adds), the functions that read no table, and each relation's generations and law columns
  * generated from a field (`lawColumns`), stated once per installation (installedOf). PostgreSQL names no table and no
  * view alike in one schema (pg_class's unique (relname, relnamespace)), so a world's views name none of these tables.
  */
 interface InstalledNames {
 	readonly tabled: ReadonlySet<string>
 	readonly relations: ReadonlyTupleMap<Qualified, string>
-	readonly columns: ReadonlyTupleMap<Qualified, string>
+	readonly columns: ReadonlyTupleMap<Qualified, TableColumn>
 	readonly noTable: ReadonlyTupleSet<Qualified>
 	readonly generations: ReadonlyMap<string, ReadonlyArray<Generation>>
 	readonly lawColumns: ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>>
@@ -296,7 +297,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 		const table = names.relation(name)
 		relations.set([table.schema, table.name], name)
 	}
-	const columns = new TupleMap<Qualified, string>()
+	const columns = new TupleMap<Qualified, TableColumn>()
 	const refuse = refusalFunction(names.schema)
 	const borrow = borrowFunction(names.schema)
 	const noTable = new TupleSet<readonly [string, string]>()
@@ -313,7 +314,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 	for (const [name, r] of Object.entries(artifacts.owned.relations)) {
 		if (r.kind === "relation") {
 			for (const field of Object.values(r.fields)) {
-				columns.set([name, names.column(name, field.name)], field.name)
+				columns.set([name, names.column(name, field.name)], { kind: "field", field: field.name })
 			}
 		} else if (r.kind === "closedRelation") {
 			for (const fn of names.closed(name).functions) {
@@ -349,7 +350,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 	}
 	for (const a of artifacts.derived.order) {
 		for (const c of a.heading) {
-			columns.set([a.name, names.column(a.name, c.name)], c.name)
+			columns.set([a.name, names.column(a.name, c.name)], { kind: "field", field: c.name })
 		}
 	}
 	for (const head of headsOf(artifacts.laws.theory.instants)) {
@@ -359,6 +360,15 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 		if (named.kind === "field") {
 			const table = names.head(named)
 			relations.set([table.schema, table.name], named.relation)
+		}
+	}
+	/** Every law column the law model adds to a relation's table, by its identifier, which the facts name it by. */
+	for (const n of artifacts.laws.natives) {
+		if (n.namespace === "column") {
+			columns.set([n.object.relation.name, n.object.column], {
+				kind: "law",
+				column: n.object.column
+			})
 		}
 	}
 	return {

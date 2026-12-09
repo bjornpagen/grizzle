@@ -119,7 +119,10 @@ const GENERATIONS: ReadonlyArray<Generation> = [
 /** The names the statement is read by: app.w is W, its columns its fields. */
 const W_NAMES: ExtractNames = {
 	relationOf: (t) => (t.schema === "app" && t.name === "w" ? "W" : undefined),
-	fieldOf: (relation, column) => (relation === "W" ? W_FIELDS.get(column) : undefined),
+	columnOf: (relation, column) => {
+		const field = relation === "W" ? W_FIELDS.get(column) : undefined
+		return field === undefined ? undefined : { kind: "field", field }
+	},
 	callOf: () => ({ kind: "nothing" }),
 	policyOf: () => undefined,
 	definitionOf: () => undefined,

@@ -30,7 +30,9 @@ const base = schema("DerivedFacts", [T, U], [unit("Package", { package: int4 })]
 
 /**
  * Each id of a package with T's value and U's: a join within one package at a key of each relation it reads, so the
- * installation stores it (analysis/derived/storage.ts), its table a relation's of no declaration.
+ * installation stores it (analysis/derived/storage.ts), its table a relation's of no declaration. Its fields xValue and
+ * yValue are columns of other names, x_value and y_value, so a read binds them only where the extractor names its
+ * table's columns as their fields.
  */
 const Rows = derived(
 	"Rows",
@@ -40,7 +42,7 @@ const Rows = derived(
 		return r
 			.match(T, { package: unit, id, x })
 			.match(U, { package: unit, id, y })
-			.find({ package: unit, id, x, y })
+			.find({ package: unit, id, xValue: x, yValue: y })
 	})
 )
 
@@ -49,7 +51,7 @@ const declaring = schema.extend(
 	[base],
 	"DerivedFacts_1",
 	[Rows],
-	[check("Bounded", Rows, (b) => b.le(b.x, 9))]
+	[check("Bounded", Rows, (b) => b.le(b.xValue, 9))]
 )
 
 /** A level over the one that declares Rows, declaring nothing of its own. */
@@ -61,8 +63,10 @@ const declaringLogin = () => {
 	const writer = role(declaring, "writer", { T, U }, { insert: ["T"] })
 	const member = ChangeSet.empty(writer).read("rows", () =>
 		query(declaring).rule((r) => {
-			const { id, x, y } = v(Rows, "rows")
-			return r.match(Rows, { package: r.param("package", int4), id, x, y }).find({ id, x, y })
+			const { id, xValue, yValue } = v(Rows, "rows")
+			return r
+				.match(Rows, { package: r.param("package", int4), id, xValue, yValue })
+				.find({ id, xValue, yValue })
 		})
 	)
 	return login(declaring, "app", [writer], { workload: [workload(writer, { member })] })
@@ -74,8 +78,10 @@ const aboveLogin = () => {
 	const writer = role(above, "writer", { T, U }, { insert: ["T"] })
 	const member = ChangeSet.empty(writer).read("rows", () =>
 		query(above).rule((r) => {
-			const { id, x, y } = v(Rows, "rows")
-			return r.match(Rows, { package: r.param("package", int4), id, x, y }).find({ id, x, y })
+			const { id, xValue, yValue } = v(Rows, "rows")
+			return r
+				.match(Rows, { package: r.param("package", int4), id, xValue, yValue })
+				.find({ id, xValue, yValue })
 		})
 	)
 	return login(above, "app", [writer], { workload: [workload(writer, { member })] })

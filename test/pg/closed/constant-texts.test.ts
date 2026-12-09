@@ -99,9 +99,8 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\t\tnames.fieldOf(rel, b.column) ?? (b.column === rowIdentity ? undefined : b.column)\n",
-				replacement: "\t\t\t\tnames.fieldOf(rel, b.column)\n",
+				original: "\t\t\tconst field = columnField(rel, b.column)\n",
+				replacement: "\t\t\tconst field = fieldNamed(rel, b.column)\n",
 				why: "A read's law columns bind nothing: the insert of Keyed, whose selected key is a UNIQUE over the law column the selection fills, arbitrates no whole declared key, so generate refuses the role (BorrowRefused) and nothing installs."
 			}
 		]

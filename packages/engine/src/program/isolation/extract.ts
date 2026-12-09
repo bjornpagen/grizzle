@@ -82,11 +82,26 @@ import {
 } from "#compiler/sql/transform.ts"
 
 /**
+ * What a column of a stored relation's table holds (ExtractNames `columnOf`): a field, by its name; or a law column the
+ * law model adds, which holds no field's value, by its identifier (`column`), which the facts name it by
+ * (analysis/isolation/facts.ts GeneratedLawColumn `column`).
+ */
+export type TableColumn =
+	| { readonly kind: "field"; readonly field: string }
+	| { readonly kind: "law"; readonly column: string }
+
+/** The name the facts give a column of a stored relation's table (TableColumn): a field's, or a law column's own. */
+const factName = (c: TableColumn): string => (c.kind === "field" ? c.field : c.column)
+
+/**
  * How the extractor reads one role's statements back:
  *
  * - `relationOf`: the relation, by its declared name, a stored table or the role's view of a whole entry is; none for a
  *   table the installation states no relation of;
- * - `fieldOf`: the field a column of a relation's table is, none for a column of no field (a law column);
+ * - `columnOf`: what a column of a stored relation's table holds (TableColumn), every column of it: a field, a stored
+ *   derived relation's heading field among them, or a law column the law model adds (program/isolation/member-facts.ts
+ *   installedOf, the model's column natives); none for any other column, the row's identity (`ctid`) among them, or a
+ *   column of a table the installation states no relation of;
  * - `callOf`: what a statement's call of a schema function reads (CallReads);
  * - `policyOf`: the predicate of the role's row policy on a table its own entry narrows, a writable entry's target or a
  *   family's owner its member writes reach, over the table's row (policyRow): its USING, which holds every read of the
@@ -97,7 +112,7 @@ import {
  */
 export interface ExtractNames {
 	readonly relationOf: (table: ObjectName) => string | undefined
-	readonly fieldOf: (relation: string, column: string) => string | undefined
+	readonly columnOf: (relation: string, column: string) => TableColumn | undefined
 	readonly callOf: (fn: QualifiedFunctionRef) => CallReads
 	readonly policyOf: (table: ObjectName) => Expr | undefined
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
@@ -212,7 +227,9 @@ const storedAt = (
 		at,
 		field: (column) => {
 			const own = columns === undefined ? column : columns.get(column)
-			return relation === undefined || own === undefined ? undefined : names.fieldOf(relation, own)
+			const held =
+				relation === undefined || own === undefined ? undefined : names.columnOf(relation, own)
+			return held?.kind === "field" ? held.field : undefined
 		}
 	}
 }
@@ -4703,19 +4720,49 @@ const statementFacts = (
 	const { names } = statement
 	const walk = new Walk<undefined>(statement, [])
 	walk.statement(sent)
-	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
+	/** The tables of the statement no relation names, by the name `relation` gives each (`?schema.name`). */
+	const opaque = new Set<string>()
+	/** The relation a table is, or `?schema.name` for a table the installation states no relation of (opaque). */
+	const relation = (t: ObjectName): string => {
+		const named = names.relationOf(t)
+		if (named !== undefined) {
+			return named
+		}
+		const spelled = `?${printObjectName(t)}`
+		opaque.add(spelled)
+		return spelled
+	}
+	/**
+	 * The name the facts give a column of `rel`'s table: a stored relation's field's or law column's (ExtractNames
+	 * `columnOf`, factName), none for any other column; a table no relation names (`opaque`), each column by its own
+	 * identifier, as a native key over it names it, but its row's identity (rowIdentity), no field of any table.
+	 */
+	const columnField = (rel: string, column: string): string | undefined => {
+		if (opaque.has(rel)) {
+			return column === rowIdentity ? undefined : column
+		}
+		const held = names.columnOf(rel, column)
+		return held === undefined ? undefined : factName(held)
+	}
+	/** The field a column of `rel`'s table is (ExtractNames `columnOf`), none for a law column or any other. */
+	const fieldNamed = (rel: string, column: string): string | undefined => {
+		const held = names.columnOf(rel, column)
+		return held?.kind === "field" ? held.field : undefined
+	}
 	const columns = statementColumns(sent)
 	/**
 	 * The columns the statement names of the rows a read finds (ReadFact `columns`), each a field by its name, a law
-	 * column by its identifier, a bare column among them: of a projection read as its table (Found `columns`), the
-	 * table's column each of the projection's columns it names is.
+	 * column by its identifier (ExtractNames `fieldOf`), a bare column of the read's table among them: of a projection
+	 * read as its table (Found `columns`), the table's column each of the projection's columns it names is; none of
+	 * another table's.
 	 */
 	const readColumns = (rel: string, f: TableFound<Arrival>): ReadonlyArray<string> =>
 		[
 			...new Set(
-				[...(columns.of.get(f.alias) ?? []), ...columns.bare].map((c) => {
+				[...(columns.of.get(f.alias) ?? []), ...columns.bare].flatMap((c) => {
 					const column = f.columns === undefined ? c : (f.columns.get(c) ?? c)
-					return names.fieldOf(rel, column) ?? column
+					const field = columnField(rel, column)
+					return field === undefined ? [] : [field]
 				})
 			)
 		].toSorted(compareStrings)
@@ -4912,7 +4959,7 @@ const statementFacts = (
 		const rel = relation(n.read.table)
 		const bound = boundAt(n.read)
 		const own = bound.flatMap((b): ReadonlyArray<HeldTerm> =>
-			names.fieldOf(rel, b.column) === n.field && resolves(n.body, b.by)
+			fieldNamed(rel, b.column) === n.field && resolves(n.body, b.by)
 				? [heldTerm(n.body, b.by)]
 				: []
 		)
@@ -5047,8 +5094,7 @@ const statementFacts = (
 		const namedAt = (field: string): ReadonlyArray<ReadBinding> =>
 			identified.filter((i) => i.field === field).map((i) => i.by)
 		const own = bound.flatMap((b): ReadonlyArray<FieldBinding> => {
-			const field =
-				names.fieldOf(rel, b.column) ?? (b.column === rowIdentity ? undefined : b.column)
+			const field = columnField(rel, b.column)
 			const by = resolved(body, b.by)
 			return field === undefined || by === undefined
 				? []
@@ -5100,7 +5146,7 @@ const statementFacts = (
 			seen.add(read)
 			const rel = relation(read.table)
 			for (const b of boundAt(read)) {
-				const field = names.fieldOf(rel, b.column)
+				const field = fieldNamed(rel, b.column)
 				if (field !== undefined) {
 					named.add(field)
 				}
@@ -5269,14 +5315,19 @@ const statementFacts = (
 		rel: string,
 		sets: ReadonlyMap<string, SetBinding | undefined>
 	): ReadonlyArray<FieldAssigned> =>
-		[...sets].map(([column, by]): FieldAssigned => {
-			const field = names.fieldOf(rel, column) ?? column
+		[...sets].flatMap(([column, by]): ReadonlyArray<FieldAssigned> => {
+			const field = columnField(rel, column)
+			if (field === undefined) {
+				return []
+			}
 			if (by?.kind === "keyed") {
 				const at = fields(walk, rel, by.at)
-				return { field, by: isNonEmpty(at) ? { kind: "keyed", at } : { kind: "unbound" } }
+				return [{ field, by: isNonEmpty(at) ? { kind: "keyed", at } : { kind: "unbound" } }]
 			}
 			const binding = by === undefined ? undefined : setBinding(by)
-			return { field, by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding } }
+			return [
+				{ field, by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding } }
+			]
 		})
 	/** An assigned value's binding resolved in the statement's body (`assigned`), a regenerated column's inputs each. */
 	const setBinding = (by: BoundTo | Regenerated): ReadBinding | undefined => {
