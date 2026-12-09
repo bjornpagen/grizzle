@@ -1668,6 +1668,17 @@ export class Transform {
 			}
 			case "dropPublication":
 				return s
+			case "alterPublication": {
+				if (s.action.kind === "dropTable") {
+					const table = this.name(s.action.table, "relation")
+					return table === s.action.table ? s : { ...s, action: { ...s.action, table } }
+				}
+				const published = s.action.table
+				const table = this.name(published.table, "relation")
+				return table === published.table
+					? s
+					: { ...s, action: { ...s.action, table: { ...published, table } } }
+			}
 			case "grant":
 			case "revoke": {
 				const on = this.grantObjects(s.on)

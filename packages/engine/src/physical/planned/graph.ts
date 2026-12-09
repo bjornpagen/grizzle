@@ -1228,6 +1228,7 @@ class Indexed {
 			case "stubConstant":
 			case "createPublication":
 			case "dropPublication":
+			case "alterPublication":
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":

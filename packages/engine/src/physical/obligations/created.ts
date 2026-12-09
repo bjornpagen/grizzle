@@ -123,6 +123,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "endHolders":
 		case "createPublication":
 		case "dropPublication":
+		case "alterPublication":
 		case "guardBracket":
 		case "swapCaptures":
 		case "createRole":

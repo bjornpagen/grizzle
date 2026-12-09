@@ -552,6 +552,7 @@ const statementRowSteps = (
 		case "dropIndex":
 		case "dropPolicy":
 		case "dropPublication":
+		case "alterPublication":
 		case "dropTrigger":
 		case "endHolders":
 		case "grant":

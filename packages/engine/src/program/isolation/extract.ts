@@ -4798,6 +4798,7 @@ const statementColumns = (
 		case "dropIndex":
 		case "dropPolicy":
 		case "dropPublication":
+		case "alterPublication":
 		case "dropTrigger":
 		case "endHolders":
 		case "fillStored":

@@ -112,7 +112,9 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   dropped top-down and what is built over a column converted in place dropped before its conversion, then new
  *   tables, each table's one
  *   alteration (its new columns, conversions by cast, set-aside columns, identities and law columns, and a new table's
- *   own constraints); then, when Structure holds a data step, every immutability guard of a table the previous
+ *   own constraints); then each table a kept publication lists by a column that alteration converts or drops added to
+ *   it again (structure.rejoin), out of it since structure.drop (diff.ts rejoinPublished); then, when Structure holds a
+ *   data step, every immutability guard of a table the previous
  *   installation guards dropped (physical/ddl/immutable.ts guardBracket, diff.ts unguard: DROP TRIGGER, which takes
  *   ACCESS EXCLUSIVE on each such table until the migration commits, where DISABLE TRIGGER took SHARE ROW EXCLUSIVE)
  *   and SET CONSTRAINTS ALL IMMEDIATE, after which every data
@@ -120,7 +122,8 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   each table's fill of its set-aside fields (Action fill), once every placeholder column of every table holds its
  *   value; then, once every table's fill has run, so every fill reads every old column it joins on, each table's
  *   set-aside fields settled (structure.settle: the old columns dropped, the set-aside ones renamed, their NOT NULL
- *   set); then new or recreated stored tables WITH NO DATA with their unique indexes, which
+ *   set), a table a kept publication lists by an old column out of it around them (structure.leave,
+ *   structure.rejoin.settled); then new or recreated stored tables WITH NO DATA with their unique indexes, which
  *   read the fields as the fills leave them; then the backfill of the families new to stored rows (backfill.ts) and the
  *   DROP DEFAULT of each column it drew; then each of those stored relations filled (structure.stored), and, when
  *   Structure holds a data step, the refills it owes the judge (below), in one order: each fill and refill after every
@@ -176,9 +179,12 @@ const slotRoster = [
 		body: [
 			"structure.drop",
 			"structure",
+			"structure.rejoin",
 			"structure.immediate",
 			"structure.fill",
+			"structure.leave",
 			"structure.settle",
+			"structure.rejoin.settled",
 			"structure.views",
 			"structure.backfill",
 			"structure.stored",

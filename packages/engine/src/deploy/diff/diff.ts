@@ -165,6 +165,7 @@ import {
 	constraintValidation,
 	type CreateDomain,
 	type CreateIndex,
+	type CreatePublication,
 	type CreateStoredTable,
 	type CreateTable,
 	type Expr,
@@ -2189,6 +2190,59 @@ class Differ {
 		return out
 	}
 
+	/**
+	 * Takes each table of `publication`, a publication the migration keeps, out of it around each statement of Structure
+	 * that PostgreSQL refuses under its membership, and adds it back with its column list at once after: a conversion
+	 * of a column its list holds in place (tablecmds.c RememberAllDependentForRebuilding, PublicationRelRelationId,
+	 * 0A000) or the drop of one (2BP01). A column converted in place or dropped and added again (ColumnFate converted or
+	 * redefined) changes in the table's one alteration in `structure`, so the table leaves in structure.drop and rejoins
+	 * in structure.rejoin, before any data step; a column set aside (Differ setAside) is dropped in structure.settle,
+	 * after the fills, so the table leaves in structure.leave and rejoins in structure.rejoin.settled. No statement
+	 * between a leave and its rejoin writes a row, which a decoder would otherwise never see (pgoutput reads the
+	 * membership at each change's command in the writing transaction), and both are in Structure's one transaction, so no
+	 * committed state lacks the membership and the replication slot a live decoder resumes from stands. A table
+	 * published whole holds no column list, and a table renamed or keyed anew changes the publication's record, which is
+	 * dropped and created again.
+	 */
+	rejoinPublished(publication: CreatePublication): void {
+		for (const published of publication.tables) {
+			const kept = this.keptTables.get(tableIdent(published.table))
+			if (published.columns.kind === "whole" || kept === undefined) {
+				continue
+			}
+			const fill = this.fills.get(nameKey(published.table))
+			const aside = fill === undefined ? new Map<string, string>() : asideColumnsOf(fill)
+			const listed = published.columns.columns
+			const brackets: ReadonlyArray<readonly [Slot, Slot]> = [
+				...(listed.some((c) => aside.has(c))
+					? [["structure.leave", "structure.rejoin.settled"] as const]
+					: []),
+				...(listed.some((c) => {
+					const fate = columnFate(kept, c).kind
+					return !aside.has(c) && (fate === "converted" || fate === "redefined")
+				})
+					? [["structure.drop", "structure.rejoin"] as const]
+					: [])
+			]
+			for (const [leave, rejoin] of brackets) {
+				this.sql(leave, [
+					{
+						kind: "alterPublication",
+						name: publication.name,
+						action: { kind: "dropTable", table: published.table }
+					}
+				])
+				this.sql(rejoin, [
+					{
+						kind: "alterPublication",
+						name: publication.name,
+						action: { kind: "addTable", table: published }
+					}
+				])
+			}
+		}
+	}
+
 	/** Drafts the drop of everything a replacement of a column takes away (Taken replaced), each by its own statement, in
 	 * structure.drop, before the column is converted in place or dropped and added again: the foreign keys and the rule
 	 * triggers first, then the keys and CHECKs, the indexes and the generated law columns
@@ -2486,7 +2540,9 @@ class Differ {
 				}
 				if (before === "anew" || !sameRecord(before, o)) {
 					this.sql("publish", o.ddl)
+					return
 				}
+				this.rejoinPublished(v.create)
 				return
 			case "decoder":
 				if (before === "anew") {

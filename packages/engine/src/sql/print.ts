@@ -3286,6 +3286,14 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		}
 		case "dropPublication":
 			return out.line(`DROP PUBLICATION ${quoteIdent(statement.name)}`)
+		case "alterPublication":
+			return out.line(
+				`ALTER PUBLICATION ${quoteIdent(statement.name)} ${
+					statement.action.kind === "dropTable"
+						? `DROP TABLE ${printObjectName(statement.action.table)}`
+						: `ADD TABLE ${printPublishedTable(statement.action.table)}`
+				}`
+			)
 		case "createSecret": {
 			const draw = `${inCatalog("uuid_send")}(${inCatalog("gen_random_uuid")}())`
 			return out.line(
@@ -3421,6 +3429,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":
+		case "alterPublication":
 		case "createSecret":
 		case "createRole":
 		case "grantRole":

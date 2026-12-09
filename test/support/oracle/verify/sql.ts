@@ -2250,6 +2250,7 @@ class StatementAuditor {
 			case "createJudgeMarker":
 			case "createPublication":
 			case "dropPublication":
+			case "alterPublication":
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
@@ -2709,6 +2710,19 @@ class StatementAuditor {
 				return
 			case "dropPublication":
 				this.ident(statement.name, "publication", "name")
+				return
+			case "alterPublication":
+				this.ident(statement.name, "publication", "name")
+				if (statement.action.kind === "dropTable") {
+					this.objectName(statement.action.table, "table", "table")
+					return
+				}
+				this.objectName(statement.action.table.table, "table", "table")
+				if (statement.action.table.columns.kind === "listed") {
+					for (const [j, column] of statement.action.table.columns.columns.entries()) {
+						this.ident(column, "column", "action", "table", "columns", j)
+					}
+				}
 				return
 			case "createSecret":
 				this.objectName(statement.table, "table", "table")
@@ -3931,6 +3945,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createJudgeMarker":
 		case "createPublication":
 		case "dropPublication":
+		case "alterPublication":
 		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":

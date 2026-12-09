@@ -844,6 +844,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createImmutableGuardTrigger":
 			case "createPublication":
 			case "dropPublication":
+			case "alterPublication":
 			case "createSecret":
 			case "dropTrigger":
 			case "createDeclaredFunction":

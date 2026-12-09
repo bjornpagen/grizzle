@@ -2565,6 +2565,20 @@ export interface DropPublication {
 }
 
 /**
+ * ALTER PUBLICATION <name> DROP TABLE <table> | ADD TABLE <table> [(<columns>)]: a table's membership in a publication
+ * the migration keeps, taken away around a conversion of a column its column list holds, which PostgreSQL refuses
+ * under the membership (tablecmds.c RememberAllDependentForRebuilding, PublicationRelRelationId), and given back after
+ * it in the same transaction (deploy/diff/diff.ts), so no committed state lacks it.
+ */
+export interface AlterPublication {
+	readonly kind: "alterPublication"
+	readonly name: string
+	readonly action:
+		| { readonly kind: "dropTable"; readonly table: ObjectName }
+		| { readonly kind: "addTable"; readonly table: PublishedTable }
+}
+
+/**
  * CREATE TABLE <table> ("secret") AS SELECT sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())): an
  * installation's secret, drawn from PostgreSQL's strong random source as the table is created, in the one statement
  * that creates it, so a migration draws it exactly once: two version 4 UUIDs, 244 random bits, hashed into 32 bytes.
@@ -3394,6 +3408,7 @@ export type Ddl =
 	| CreateTransitionTrigger
 	| CreatePublication
 	| DropPublication
+	| AlterPublication
 	| CreateSecret
 	| GuardBracket
 	| SwapCaptures

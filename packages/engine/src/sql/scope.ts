@@ -1602,6 +1602,7 @@ class ScopeWalk {
 			case "createTransitionTrigger":
 			case "createPublication":
 			case "dropPublication":
+			case "alterPublication":
 			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
@@ -1734,6 +1735,7 @@ const headOf = (subject: Walked): string => {
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":
+		case "alterPublication":
 		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":

@@ -1258,6 +1258,15 @@ const learn = (
 				new Set(s.tables.map((t) => relationKey(catalogOf, t.table)))
 			)
 			return []
+		case "alterPublication": {
+			const tables = member(catalogOf.publications, s.name)
+			if (s.action.kind === "dropTable") {
+				tables.delete(relationKey(catalogOf, s.action.table))
+			} else {
+				tables.add(relationKey(catalogOf, s.action.table.table))
+			}
+			return []
+		}
 		case "rename":
 			if (s.object === "TABLE") {
 				renamedRelation(catalogOf, s.name, { schema: s.name.schema, name: s.to })
@@ -2812,6 +2821,12 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			for (const t of s.tables) {
 				locks.add([relation(t.table)])
 			}
+			return
+		case "alterPublication":
+			locks.add([
+				target("publication", s.name),
+				relation(s.action.kind === "dropTable" ? s.action.table : s.action.table.table)
+			])
 			return
 		case "dropPublication":
 			locks.dropped([target("publication", s.name)])

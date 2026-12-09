@@ -15,6 +15,7 @@ import {
 	type ObjectName,
 	type OperandSelect,
 	type PackConstant,
+	type PublishedTable,
 	readConditions,
 	selectColumns,
 	type GuardScope,
@@ -1635,6 +1636,23 @@ class Model {
 			return refuse("42703", `the column ${column} of ${printObjectName(table)} does not exist`)
 		}
 		return c
+	}
+
+	/** A table's membership in a publication, whole or by its column list: the table one of the database's, each listed
+	 * column one of its. */
+	#membership(
+		published: PublishedTable
+	):
+		| { readonly kind: "whole" }
+		| { readonly kind: "listed"; readonly columns: ReadonlyArray<string> } {
+		const table = this.#table(published.table)
+		if (published.columns.kind === "whole") {
+			return { kind: "whole" }
+		}
+		for (const c of published.columns.columns) {
+			this.#columnAt(table, published.table, c, "published")
+		}
+		return { kind: "listed", columns: published.columns.columns }
 	}
 
 	/** The position of a column a statement names, which must be there. */
@@ -3723,17 +3741,8 @@ class Model {
 					| { readonly kind: "listed"; readonly columns: ReadonlyArray<string> }
 				>()
 				for (const published of s.tables) {
-					if (!this.#ours(published.table)) {
-						continue
-					}
-					const table = this.#table(published.table)
-					if (published.columns.kind === "listed") {
-						for (const c of published.columns.columns) {
-							this.#columnAt(table, published.table, c, "published")
-						}
-						tables.set(published.table.name, { kind: "listed", columns: published.columns.columns })
-					} else {
-						tables.set(published.table.name, { kind: "whole" })
+					if (this.#ours(published.table)) {
+						tables.set(published.table.name, this.#membership(published))
 					}
 				}
 				this.#publications.set(s.name, tables)
@@ -3744,6 +3753,30 @@ class Model {
 					refuse("42704", `the publication ${s.name} does not exist`)
 				}
 				return
+			case "alterPublication": {
+				const tables = this.#publications.get(s.name)
+				if (tables === undefined) {
+					return refuse("42704", `the publication ${s.name} does not exist`)
+				}
+				if (s.action.kind === "dropTable") {
+					if (this.#ours(s.action.table) && !tables.delete(s.action.table.name)) {
+						refuse("42704", `${s.action.table.name} is not part of the publication ${s.name}`)
+					}
+					return
+				}
+				const published = s.action.table
+				if (!this.#ours(published.table)) {
+					return
+				}
+				if (tables.has(published.table.name)) {
+					refuse(
+						"42710",
+						`${published.table.name} is already a member of the publication ${s.name}`
+					)
+				}
+				tables.set(published.table.name, this.#membership(published))
+				return
+			}
 			case "createConstraintTrigger":
 				if (this.#ours(s.table)) {
 					this.#trigger(

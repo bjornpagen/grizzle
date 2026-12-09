@@ -170,6 +170,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 			return [{ on: { kind: "TABLE", name: s.table }, identifier: s.table.name }]
 		case "createPublication":
 		case "dropPublication":
+		case "alterPublication":
 		case "select":
 		case "insert":
 		case "update":
