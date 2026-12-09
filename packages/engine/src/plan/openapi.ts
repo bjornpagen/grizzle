@@ -16,7 +16,7 @@ export { formatKey, formatOf } from "#compiler/core/format.ts"
 export { compareStrings } from "#compiler/core/order.ts"
 export { isList } from "#compiler/core/record.ts"
 export { sha256Base32 } from "#compiler/core/sha256.ts"
-export { type Parts, type SharingFormat, shareRepeated } from "#compiler/core/share.ts"
+export { asJson, type Parts, type SharingFormat, shareRepeated } from "#compiler/core/share.ts"
 export { octetsOf, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
 export {
 	type EventDescriptor,

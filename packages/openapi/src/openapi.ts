@@ -22,6 +22,7 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { toEcma } from "@bjornpagen/grizzle-text/regex/print"
 import { jsonText, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import {
+	asJson,
 	canonicalEquals,
 	type CompileError,
 	compareStrings,
@@ -633,8 +634,8 @@ const sharedName = (schema: Json): string => `shared.${sha256Base32(canonicalTex
  * schemas it holds (each property's, a list's members, one schema's), its frame every other member, as its canonical
  * text; a shared schema is the component of its digest's name (sharedName).
  */
-const schemaSharing: SharingFormat = {
-	parts: (node): Parts | undefined => {
+const schemaSharing: SharingFormat<Json> = {
+	parts: (node): Parts<Json> | undefined => {
 		if (typeof node !== "object" || isList(node)) {
 			return undefined
 		}
@@ -656,6 +657,7 @@ const schemaSharing: SharingFormat = {
 		}
 		return Object.fromEntries(schemaMembers(node).map((member) => memberRebuilt(member, take)))
 	},
+	leaf: asJson,
 	reference: (node) => componentReference(sharedName(node))
 }
 
@@ -664,8 +666,8 @@ const schemaSharing: SharingFormat = {
  * slot; a shared node is an entry of the root's table, referenced by its index (document.ts wireReference). A
  * wire record holds no `$ref` of its own, which a reference alone holds.
  */
-const wireSharing: SharingFormat = {
-	parts: (node): Parts | undefined => {
+const wireSharing: SharingFormat<Json> = {
+	parts: (node): Parts<Json> | undefined => {
 		if (typeof node !== "object") {
 			return undefined
 		}
@@ -691,6 +693,7 @@ const wireSharing: SharingFormat = {
 				.map((key, at) => [key, defined(slots[at], `a wire record's member ${key}`)])
 		)
 	},
+	leaf: asJson,
 	reference: (_, at) => ({ [referenceKey]: wireReference(at) })
 }
 

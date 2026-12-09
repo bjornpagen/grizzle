@@ -244,6 +244,24 @@ const servedOf = (value: unknown): ServedValue => {
 type JsonRecord = { readonly [key: string]: Json }
 
 /**
+ * A served value as the writer reads it into the file's tree, before it is shared and written as JSON: a JSON scalar,
+ * a revived scalar's text and an escaped string among them; an array of its items; a record of its members, in key
+ * order; a Map of its entries; or a Set of its members. The file's sharing reads this tree (servedSharing), and each
+ * node is written once as JSON (`written`), so no node is read back out of the JSON it is written as.
+ */
+type WrittenNode =
+	| string
+	| number
+	| boolean
+	| { readonly kind: "array"; readonly items: ReadonlyArray<WrittenNode> }
+	| { readonly kind: "record"; readonly members: ReadonlyArray<readonly [string, WrittenNode]> }
+	| { readonly kind: "map"; readonly entries: ReadonlyArray<readonly [WrittenNode, WrittenNode]> }
+	| { readonly kind: "set"; readonly members: ReadonlyArray<WrittenNode> }
+
+/** A record node of the writer's tree. */
+type WrittenRecord = Extract<WrittenNode, { readonly kind: "record" }>
+
+/**
  * Whether a load revives a JSON form the writer wrote (see the header): text beginning with `~`, or a record under a
  * Map's, a Set's or a revived member's marker key. Every other form is read back as it is.
  */
@@ -259,16 +277,16 @@ const isRevived = (json: Json): boolean => {
 }
 
 /**
- * One walk of a served form into its JSON form (see the header), each object written once: an object two forms share
- * is one JSON node, which the file's sharing reads once (servedSharing). Records are walked in key order.
+ * One walk of a served form into the file's tree (WrittenNode), each object read once: an object two forms share is
+ * one node, which the file's sharing reads once (servedSharing). Records are walked in key order.
  */
 class ServedWriter {
-	/** Each object's JSON form by the object, so a form two others hold is written once, as one node. */
-	readonly #written = new Map<object, Json>()
+	/** Each object's node by the object, so a form two others hold is read once, as one node. */
+	readonly #written = new Map<object, WrittenNode>()
 	readonly #path: Array<string | number> = []
 
-	/** A value's JSON form: an object's written once (#written), any other value's by its served reading (#served). */
-	#value(value: unknown): Json {
+	/** A value's node: an object's read once (#written), any other value's by its served reading (#served). */
+	#value(value: unknown): WrittenNode {
 		if (typeof value !== "object" || value === null) {
 			return this.#served(value)
 		}
@@ -276,16 +294,16 @@ class ServedWriter {
 		if (known !== undefined) {
 			return known
 		}
-		const json = this.#served(value)
-		this.#written.set(value, json)
-		return json
+		const node = this.#served(value)
+		this.#written.set(value, node)
+		return node
 	}
 
 	/**
-	 * A value's JSON form, by its served reading (servedOf): a JSON scalar as it is, and an object as #object writes it.
+	 * A value's node, by its served reading (servedOf): a JSON scalar as it is, and an object as #object reads it.
 	 * No served reading is a bigint, undefined, a function or a symbol, so those cases hold none (never).
 	 */
-	#served(value: unknown): Json {
+	#served(value: unknown): WrittenNode {
 		const served = servedOf(value)
 		switch (typeof served) {
 			case "string":
@@ -309,7 +327,7 @@ class ServedWriter {
 		return out
 	}
 
-	#object(served: ServedObject): Json {
+	#object(served: ServedObject): WrittenNode {
 		switch (served.kind) {
 			case "tagged":
 				return `~${served.tag}:${served.payload}`
@@ -328,9 +346,9 @@ class ServedWriter {
 		}
 	}
 
-	/** An array's items, and, where some are revived, the array's revived form listing their indices. */
-	#array(value: ReadonlyArray<unknown>): Json {
-		const items: Array<Json> = []
+	/** An array's items. */
+	#array(value: ReadonlyArray<unknown>): WrittenNode {
+		const items: Array<WrittenNode> = []
 		for (const [i, item] of value.entries()) {
 			items.push(
 				this.#at(i, () =>
@@ -338,15 +356,15 @@ class ServedWriter {
 				)
 			)
 		}
-		return arrayForm(items)
+		return { kind: "array", items }
 	}
 
 	/**
 	 * A Map's entries, each key a primitive: a record key reads back as a new object, which no lookup by another finds,
 	 * so a Map keyed by one is no served value.
 	 */
-	#map(value: ReadonlyMap<unknown, unknown>): Json {
-		const entries: Array<Json> = []
+	#map(value: ReadonlyMap<unknown, unknown>): WrittenNode {
+		const entries: Array<readonly [WrittenNode, WrittenNode]> = []
 		for (const [k, v] of value) {
 			entries.push(
 				this.#at(entries.length, () => [
@@ -357,20 +375,20 @@ class ServedWriter {
 				])
 			)
 		}
-		return { [mapKey]: entries }
+		return { kind: "map", entries }
 	}
 
-	#set(value: ReadonlySet<unknown>): Json {
-		const members: Array<Json> = []
+	#set(value: ReadonlySet<unknown>): WrittenNode {
+		const members: Array<WrittenNode> = []
 		for (const v of value) {
 			members.push(this.#at(members.length, () => this.#value(v)))
 		}
-		return { [setKey]: members }
+		return { kind: "set", members }
 	}
 
-	/** A record's members in key order, and, where some are revived, the keys of those under `~`. */
-	record(value: Readonly<Record<string, unknown>>): JsonRecord {
-		const members: Array<readonly [string, Json]> = []
+	/** A record's members in key order, a member that is undefined left out. */
+	record(value: Readonly<Record<string, unknown>>): WrittenRecord {
+		const members: Array<readonly [string, WrittenNode]> = []
 		for (const key of Object.keys(value).toSorted(compareStrings)) {
 			if (key.startsWith("~")) {
 				unserved(this.#path, `a key not beginning with ~, not ${key}`)
@@ -380,7 +398,7 @@ class ServedWriter {
 				members.push([key, this.#at(key, () => this.#value(member))])
 			}
 		}
-		return recordForm(members)
+		return { kind: "record", members }
 	}
 }
 
@@ -411,88 +429,47 @@ const recordForm = (members: ReadonlyArray<readonly [string, Json]>): JsonRecord
 	return out
 }
 
-/** A Map's entry as the writer writes it: its key and its value. */
-const entryOf = (entry: Json): readonly [Json, Json] => {
-	if (!isList(entry) || entry.length !== 2) {
-		defect("a served Map's entry, its key and its value")
-	}
-	const [key, value] = entry
-	if (key === undefined || value === undefined) {
-		defect("a served Map's entry, its key and its value")
-	}
-	return [key, value]
-}
-
-/** The JSON list under a marker key a revived form holds. */
-const listUnder = (record: JsonRecord, key: string): ReadonlyArray<Json> | undefined => {
-	const member = record[key]
-	return member !== undefined && isList(member) ? member : undefined
-}
-
-/** A plain record's member keys, its `~` aside, in code-unit order. */
-const memberKeys = (record: JsonRecord): ReadonlyArray<string> =>
-	Object.keys(record)
-		.filter((key) => key !== revivedKey)
-		.toSorted(compareStrings)
-
 /**
- * The served file's nodes as its sharing reads them (core/share.ts): every array, record, Map and Set a reference may
- * stand in for, each value it holds a slot (an array's items, a revived array's alike, a Map's keys and values in
- * order, a Set's members, a record's members but its `~`); the marker lists beside them are no slot, since each is
- * read off its record's members, and a rebuilt node lists again the members its slots hold revived, a reference among
- * them.
+ * The served file's tree as its sharing reads it (core/share.ts): every array, record, Map and Set a reference may
+ * stand in for, each node it holds a slot (an array's items, a Map's keys and values in order, a Set's members, a
+ * record's members), its frame what besides them makes it the node it is; each node written once as JSON, an array or
+ * a record listing the members its slots hold revived, a reference among them.
  */
-const servedSharing: SharingFormat = {
-	parts: (node): Parts | undefined => {
+const servedSharing: SharingFormat<WrittenNode> = {
+	parts: (node): Parts<WrittenNode> | undefined => {
 		if (typeof node !== "object") {
 			return undefined
 		}
-		if (isList(node)) {
-			return { frame: "[", slots: node }
-		}
-		const entries = listUnder(node, mapKey)
-		if (entries !== undefined) {
-			return { frame: "M", slots: entries.flatMap(entryOf) }
-		}
-		const members = listUnder(node, setKey)
-		if (members !== undefined) {
-			return { frame: "S", slots: members }
-		}
-		const items = listUnder(node, listKey)
-		if (items !== undefined) {
-			return { frame: "[", slots: items }
-		}
-		const keys = memberKeys(node)
-		return {
-			frame: `{${JSON.stringify(keys)}`,
-			slots: keys.map((key) => defined(node[key], `a record's member ${key}`))
+		switch (node.kind) {
+			case "array":
+				return { frame: "[", slots: node.items }
+			case "map":
+				return { frame: "M", slots: node.entries.flat() }
+			case "set":
+				return { frame: "S", slots: node.members }
+			case "record":
+				return {
+					frame: `{${JSON.stringify(node.members.map(([key]) => key))}`,
+					slots: node.members.map(([, member]) => member)
+				}
 		}
 	},
+	leaf: (node) => (typeof node === "object" ? defect("a leaf of the served file's tree") : node),
 	rebuild: (node, slots) => {
 		if (typeof node !== "object") {
 			return node
 		}
-		if (isList(node) || listUnder(node, listKey) !== undefined) {
-			return arrayForm(slots)
+		const slot = (at: number): Json => defined(slots[at], "a node's slot")
+		switch (node.kind) {
+			case "array":
+				return arrayForm(slots)
+			case "map":
+				return { [mapKey]: node.entries.map((_, at) => [slot(2 * at), slot(2 * at + 1)]) }
+			case "set":
+				return { [setKey]: slots }
+			case "record":
+				return recordForm(node.members.map(([key], at) => [key, slot(at)] as const))
 		}
-		if (listUnder(node, mapKey) !== undefined) {
-			const entries: Array<Json> = []
-			for (let at = 0; at < slots.length; at += 2) {
-				entries.push([
-					defined(slots[at], "a Map entry's key"),
-					defined(slots[at + 1], "a Map entry's value")
-				])
-			}
-			return { [mapKey]: entries }
-		}
-		if (listUnder(node, setKey) !== undefined) {
-			return { [setKey]: slots }
-		}
-		return recordForm(
-			memberKeys(node).map(
-				(key, at) => [key, defined(slots[at], `a record's member ${key}`)] as const
-			)
-		)
 	},
 	reference: (_, at) => `~${tags.shared}:${at}`
 }

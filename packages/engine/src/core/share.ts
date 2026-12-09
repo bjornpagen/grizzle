@@ -17,25 +17,31 @@ import type { Json } from "#compiler/core/canonical.ts"
 import { isList } from "#compiler/core/record.ts"
 
 /**
- * A container node as a format reads it: what of it besides its slots makes it the node it is, as text that with the
- * slots' count and order fixes the node (its frame), and the values standing in its slots, each a position a reference
+ * A container node, an object of the file's node type, as a format reads it: what of it besides its slots makes it the node it is, as text that with the
+ * slots' count and order fixes the node (its frame), and the nodes standing in its slots, each a position a reference
  * may stand at.
  */
-export interface Parts {
+export interface Parts<N> {
 	readonly frame: string
-	readonly slots: ReadonlyArray<Json>
+	readonly slots: ReadonlyArray<N>
 }
 
 /**
- * How one file reads its JSON nodes for sharing: a node's parts, none for a node no reference stands in for and no
- * slot holds; the node rebuilt with `slots` in its slots, in the order its parts gave them; and the reference to a node
- * written as `node` at index `at` of the file's table.
+ * How one file reads its nodes, of type N, for sharing: a node's parts, none for a leaf, a node no reference stands in
+ * for and no slot holds; a leaf's JSON form, which it is written as; a node written as JSON with `slots` in its slots,
+ * in the order its parts gave them, each slot's JSON form; and the reference to a node written as `node` at index `at`
+ * of the file's table. A file whose nodes are its JSON value's reads them as Json (`asJson`); one that builds a typed
+ * tree reads its own, so no node is read back out of the JSON it is written as.
  */
-export interface SharingFormat {
-	readonly parts: (node: Json) => Parts | undefined
-	readonly rebuild: (node: Json, slots: ReadonlyArray<Json>) => Json
+export interface SharingFormat<N> {
+	readonly parts: (node: N) => Parts<N> | undefined
+	readonly leaf: (node: N) => Json
+	readonly rebuild: (node: N, slots: ReadonlyArray<Json>) => Json
 	readonly reference: (node: Json, at: number) => Json
 }
+
+/** A leaf of a file whose nodes are its JSON value's, as it is written: itself. */
+export const asJson = (node: Json): Json => node
 
 /** A table entry: a node written once, and the reference every other place it stood at holds. */
 export interface SharedNode {
@@ -49,10 +55,10 @@ export interface SharedValues {
 	readonly table: ReadonlyArray<SharedNode>
 }
 
-/** A distinct node: its first occurrence, the values in its slots, and the distinct node in each slot, none for a leaf. */
-interface Distinct {
-	readonly node: Json
-	readonly slots: ReadonlyArray<Json>
+/** A distinct node: its first occurrence, the nodes in its slots, and the distinct node in each slot, none for a leaf. */
+interface Distinct<N> {
+	readonly node: N
+	readonly slots: ReadonlyArray<N>
 	readonly children: ReadonlyArray<number | undefined>
 }
 
@@ -108,13 +114,16 @@ const literalLength = (text: string, literals: Map<string, number>): number => {
  * the file writes it, a reference where the root itself is shared, and the table, each entry's node over the entries
  * before it.
  */
-export const shareRepeated = (roots: ReadonlyArray<Json>, format: SharingFormat): SharedValues => {
+export const shareRepeated = <N>(
+	roots: ReadonlyArray<N>,
+	format: SharingFormat<N>
+): SharedValues => {
 	const ids = new Map<string, number>()
 	const read = new Map<object, number | undefined>()
-	const distinct: Array<Distinct> = []
+	const distinct: Array<Distinct<N>> = []
 	const holders: Array<number> = []
-	const idOf = (node: Json): number | undefined => {
-		if (typeof node !== "object") {
+	const idOf = (node: N): number | undefined => {
+		if (typeof node !== "object" || node === null) {
 			return undefined
 		}
 		const known = read.get(node)
@@ -129,7 +138,7 @@ export const shareRepeated = (roots: ReadonlyArray<Json>, format: SharingFormat)
 		const children = parts.slots.map(idOf)
 		const slotKeys = parts.slots.map((slot, i) => {
 			const child = children[i]
-			return child === undefined ? JSON.stringify(slot) : `#${child}`
+			return child === undefined ? JSON.stringify(format.leaf(slot)) : `#${child}`
 		})
 		const key = `${parts.frame}\u0000${slotKeys.join(",")}`
 		let id = ids.get(key)
@@ -166,7 +175,7 @@ export const shareRepeated = (roots: ReadonlyArray<Json>, format: SharingFormat)
 			node,
 			slots.map((slot, i) => {
 				const child = children[i]
-				return child === undefined ? slot : standing(child)
+				return child === undefined ? format.leaf(slot) : standing(child)
 			})
 		)
 		const length = canonicalLength(rebuilt, lengths, literals)
@@ -187,7 +196,7 @@ export const shareRepeated = (roots: ReadonlyArray<Json>, format: SharingFormat)
 	return {
 		roots: roots.map((root, i) => {
 			const id = rootIds[i]
-			return id === undefined ? root : standing(id)
+			return id === undefined ? format.leaf(root) : standing(id)
 		}),
 		table
 	}

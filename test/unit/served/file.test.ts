@@ -122,12 +122,12 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			{
 				file: "packages/engine/src/served/json.ts",
 				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
+				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				original: '\t\t\t\treturn { frame: "M", slots: node.entries.flat() }',
 				replacement: "\t\t\treturn undefined",
 				why: "No Map is ever an entry of the table; each shape once fails."
 			},
@@ -207,12 +207,12 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 			{
 				file: "packages/engine/src/served/json.ts",
 				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
+				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				original: '\t\t\t\treturn { frame: "M", slots: node.entries.flat() }',
 				replacement: "\t\t\treturn undefined",
 				why: "No Map is ever an entry of the table; each shape once fails."
 			},
@@ -264,12 +264,12 @@ export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWa
 			{
 				file: "packages/engine/src/served/json.ts",
 				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
+				replacement: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], { ...servedSharing, reference: (node) => node })\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				why: "Every repeated shape stands written at each place it repeats, its table entry referenced by none; each shape once fails."
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
-				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				original: '\t\t\t\treturn { frame: "M", slots: node.entries.flat() }',
 				replacement: "\t\t\treturn undefined",
 				why: "No Map is ever an entry of the table; each shape once fails."
 			},
