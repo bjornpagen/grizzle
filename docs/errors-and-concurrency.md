@@ -244,8 +244,9 @@ PostgreSQL reads each value as its column's type and holds it to its domain befo
 not check, and so does admit: `{ _tag: "ValueRefused", field, fault }`, a field whose value its type's input function
 refuses (an integer that is none or past its type's range, a text holding NUL, a date no calendar holds, a numeric past
 its typmod), by the codec's fault, the word `codecText` refuses the value by; `{ _tag: "DomainRefused", field }`, a
-field a domain refuses, its own or its pattern's; or the `AdmittedRow`, which only admit makes, `admitted.row` the
-row as stated. Its domains judged once, an admitted row is evaluated as `{ generated,
+field a domain refuses, its own or its pattern's; or the `AdmittedRow<S, R>`, which only admit makes, `admitted.row`
+the row as stated, a row of `R` in the schema `S`: every evaluator of that schema value evaluates it, and an evaluator of
+another schema, one that extends it among them, does not take it. Its domains judged once, an admitted row is evaluated as `{ generated,
 checks, selected }`, each item its own `Result`, computed where it is first read and kept on the admitted row, so every
 source of the relation over it shares the generated values and verdicts it reads:
 

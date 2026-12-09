@@ -1,6 +1,6 @@
 /**
- * rowEvaluator reads a relation where a source of it is first evaluated, and once an evaluator (program/evaluate.ts
- * rowEvaluatorOver `readingOf`): its stored relation's fields and checks, its derived relation's view, and its closed
+ * rowEvaluator reads a relation where a source of it is first evaluated, and once a schema value, for every evaluator
+ * over it (program/evaluate.ts SchemaEvaluation `readingOf`): its stored relation's fields and checks, its derived relation's view, and its closed
  * relation's heading, each read for the first source of the relation it prepares and held for every other, so an
  * evaluator never reads a relation no source of it evaluates. Its schema is read once a schema value
  * (program/schema.ts reachedSchema), reality's `reached` reading (analysis/schema.ts RealityReading): the derived
@@ -15,7 +15,7 @@
  * of D1 or of both, each through its relation alone or beside a selection of it. Over each schema, a value of its own,
  * the first evaluator built and the case evaluated reads exactly the relations the case evaluates, and forms and admits
  * exactly T's definition and D1's where it evaluates D1, at every count of copies; a second evaluator over the value
- * reads them again and forms and admits none.
+ * reads, forms and admits none.
  *
  * Features: a stored relation read, a derived relation read, a relation read by two sources, both read.
  */
@@ -126,7 +126,11 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 						admissionsOf(c),
 						`${at}: T's canonical relation and each it evaluates admitted once`
 					)
-					assert.equal(again.read, relationReadsOf(c), `${at}: a second evaluator reads them again`)
+					assert.equal(
+						again.read,
+						0,
+						`${at}: a second evaluator over the value reads none, the first's readings its own`
+					)
 					assert.equal(again.formed, 0, `${at}: a second evaluator over the value forms none`)
 					assert.equal(again.admitted, 0, `${at}: a second evaluator over the value admits none`)
 				}
@@ -141,8 +145,8 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 			{
 				file: "packages/engine/src/program/evaluate.ts",
 				original:
-					"\t\t\t\treadings.getOrInsertComputed(relation, () => relationReadingOf(checked, codes, relation))\n",
-				replacement: "\t\t\t\trelationReadingOf(checked, codes, relation)\n",
+					"\t\t\treadings.getOrInsertComputed(relation, () => relationReadingOf(checked, codes, relation))\n",
+				replacement: "\t\t\trelationReadingOf(checked, codes, relation)\n",
 				why: "A relation is read again for each source of it the evaluator prepares, so a selection beside its relation reads it twice."
 			},
 			{

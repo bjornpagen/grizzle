@@ -100,13 +100,15 @@ export interface RowEvaluation<S, R> {
 }
 
 /**
- * A row of R its relation's domains admit (program/evaluate.ts rowEvaluator's admit): `row` the row as the caller stated
- * it, every value of a refined field inside its type's domain and patterns, as PostgreSQL holds the row before it
- * computes anything of it. Only admit makes one, and each source of R evaluates it, so its domains are judged once.
+ * A row of R its relation's domains admit (program/evaluate.ts rowEvaluator's admit) in the schema S: `row` the row as
+ * the caller stated it, every value of a refined field inside its type's domain and patterns, as PostgreSQL holds the
+ * row before it computes anything of it. Only admit makes one, and each source of R evaluates it, by every evaluator of
+ * S, so its domains are judged once. Its schema is invariant: a row of R admitted in S is no row of R in a schema that
+ * extends S, whose checks of R may be others.
  */
-export interface AdmittedRow<R> {
+export interface AdmittedRow<S, R> {
 	readonly row: EvaluatedRow<R>
-	readonly [admittedOf]: R
+	readonly [admittedOf]: { readonly schema: (schema: S) => S; readonly relation: R }
 }
 
 /** The brand an admitted row rides under, which no value holds and only rowEvaluator's admit mints. */
@@ -114,17 +116,17 @@ declare const admittedOf: unique symbol
 
 /**
  * The host's evaluation of rows of S's sources (program/evaluate.ts rowEvaluator): `admit(R, row)` holds a row of R to
- * its column types and its domains once, ValueRefused, DomainRefused or the admitted row; the evaluator itself evaluates an admitted row of R as a row of
- * any source of R, its items computed once, where it is first evaluated, and shared by every source of R over the
+ * its column types and its domains once, ValueRefused, DomainRefused or the admitted row; the evaluator itself, and every other evaluator of
+ * the one schema value, evaluates an admitted row of R as a row of any source of R, its items computed once, where it is first evaluated, and shared by every source of R over the
  * admitted row, each column of it read once for them all.
  */
 export interface RowEvaluator<S> {
 	<Src extends RowSource<S>>(
 		source: Src,
-		row: AdmittedRow<SourceRelation<Src>>
+		row: AdmittedRow<S, SourceRelation<Src>>
 	): RowEvaluation<S, SourceRelation<Src>>
 	readonly admit: <R extends RelationOf<S>>(
 		relation: R,
 		row: EvaluatedRow<R>
-	) => Result.Result<AdmittedRow<R>, ValueRefused<R> | DomainRefused<R>>
+	) => Result.Result<AdmittedRow<S, R>, ValueRefused<R> | DomainRefused<R>>
 }

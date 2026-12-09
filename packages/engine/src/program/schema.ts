@@ -44,6 +44,7 @@ import {
 	type PlanBasis,
 	planInstallation
 } from "#compiler/physical/install/plan.ts"
+import type { SchemaEvaluation } from "#compiler/program/evaluate.ts"
 import type { BuiltSchema, SchemaInput } from "#compiler/program/input.ts"
 import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
@@ -170,12 +171,15 @@ export interface CompiledSchema {
 
 /**
  * What the program layer holds of a built schema value, each part made where it is first read (core/lazy.ts): its
- * CompiledSchema or its CompileError, which every reader of the value but the host's evaluator reads; and the checked
- * schema the host's evaluator reads (`reachedSchema`), or its CompileError.
+ * CompiledSchema or its CompileError, which every reader of the value but the host's evaluator reads; the checked
+ * schema the host's evaluator reads (`reachedSchema`), or its CompileError; and what every host evaluator over the
+ * value reads of it (program/evaluate.ts SchemaEvaluation, `schemaEvaluationOf`), so a row one evaluator admits every
+ * other evaluates.
  */
 interface BuiltState {
 	readonly compiled: Lazy<Result.Result<CompiledSchema, CompileError>>
 	readonly reached: Lazy<Result.Result<CheckedSchema, CompileError>>
+	readonly evaluation: Lazy<SchemaEvaluation>
 }
 
 /**
@@ -193,7 +197,8 @@ const stateOf = (schema: BuiltSchema): BuiltState =>
 	built.getOrInsertComputed(schema.value, () =>
 		Object.freeze({
 			compiled: new Lazy<Result.Result<CompiledSchema, CompileError>>(),
-			reached: new Lazy<Result.Result<CheckedSchema, CompileError>>()
+			reached: new Lazy<Result.Result<CheckedSchema, CompileError>>(),
+			evaluation: new Lazy<SchemaEvaluation>()
 		})
 	)
 
@@ -214,11 +219,24 @@ export const compiledSchema = (schema: BuiltSchema): Result.Result<CompiledSchem
  * schema, every unrepresentable key ownership met at once (core/canonical.ts settled), or where a stored or closed
  * relation of any level, or a derived relation its top level declares or checks, is refused.
  */
-export const reachedSchema = (schema: BuiltSchema): Result.Result<CheckedSchema, CompileError> =>
+const reachedSchema = (schema: BuiltSchema): Result.Result<CheckedSchema, CompileError> =>
 	stateOf(schema).reached.read(() =>
 		Result.flatMap(schema.content.owned(), (owned) =>
 			settled(owned.unrepresentable, checkedReality(owned, new Set(), { kind: "reached" }))
 		)
+	)
+
+/**
+ * What every host evaluator of a built schema reads of it (program/evaluate.ts SchemaEvaluation), held by the value
+ * (`built`) and made by `make` over its checked schema (reachedSchema) where its first evaluator is, so every
+ * evaluator over the value reads one; the checked schema's CompileError where it refuses.
+ */
+export const schemaEvaluationOf = (
+	schema: BuiltSchema,
+	make: (checked: CheckedSchema) => SchemaEvaluation
+): Result.Result<SchemaEvaluation, CompileError> =>
+	Result.map(reachedSchema(schema), (checked) =>
+		stateOf(schema).evaluation.read(() => make(checked))
 	)
 
 /** The law model of a built schema, the one its compiled state holds (compiledSchema). */

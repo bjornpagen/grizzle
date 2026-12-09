@@ -52,7 +52,7 @@ import { type ExprTable, predicateTable, storedColumn } from "#compiler/ir/expr.
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { isJudged, type ScalarType } from "#compiler/ir/scalar.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
-import { reachedSchema } from "#compiler/program/schema.ts"
+import { schemaEvaluationOf } from "#compiler/program/schema.ts"
 import {
 	type Evaluated,
 	type FilledColumn,
@@ -75,7 +75,7 @@ import {
 	readField
 } from "#compiler/scalar/values/identity.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import { ownedDesc } from "#compiler/schema/protocol.ts"
+import { malformed, ownedDesc } from "#compiler/schema/protocol.ts"
 import { namedRelation } from "#compiler/schema/relation.ts"
 import type { SelectedDesc } from "#compiler/schema/statements.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
@@ -249,7 +249,7 @@ const checksOver = (
  * read below the schema's top level (program/schema.ts reachedSchema); a closed relation's, rosters among them, its
  * heading as a query matches it (check/schema.ts ClosedRelation). A stored or derived relation's row checks are its
  * check statements' (checksOver); a closed relation has none, which the schema refuses over the facts it fixes. Read
- * where a source of the relation is first prepared (rowEvaluatorOver `readingOf`), never for a relation no source of
+ * where a source of the relation is first prepared by any evaluator (SchemaEvaluation `readingOf`), never for a relation no source of
  * the evaluator reads; a refusal of the relation's admission thrown as its CompileError, as is the refusal of a relation
  * the schema does not hold, which no source of the schema's type is.
  */
@@ -447,8 +447,9 @@ interface Admission {
 const admissions = new WeakMap<object, Admission>()
 
 /** The one site of the fact "this value is an admitted row of R": admit made it, which its state records. */
-const isAdmittedRow = <R>(value: { readonly row: EvaluatedRow<R> }): value is AdmittedRow<R> =>
-	admissions.has(value)
+const isAdmittedRow = <S, R>(value: {
+	readonly row: EvaluatedRow<R>
+}): value is AdmittedRow<S, R> => admissions.has(value)
 
 /**
  * The items of a row admitted to `relation` (Items), in one pass over the row's reading: each generated field's value,
@@ -537,12 +538,12 @@ const isReadingOf = <R>(
  * read once, and its items computed where it is first evaluated, so its evaluation is free of any type or domain
  * judgment.
  */
-const admitted = <R>(
+const admitted = <S, R>(
 	judge: Judge,
 	answers: Answers,
 	relation: RelationReading & AdmittingOf<R>,
 	row: EvaluatedRow<R>
-): Result.Result<AdmittedRow<R>, ValueRefused<R> | DomainRefused<R>> =>
+): Result.Result<AdmittedRow<S, R>, ValueRefused<R> | DomainRefused<R>> =>
 	Result.map(admission<R>(judge, relation, row), (values) => {
 		const value = Object.freeze({ row })
 		const reading = judge.reading(relation.table, judgedRow(values))
@@ -551,7 +552,7 @@ const admitted = <R>(
 			reading,
 			items: once(() => itemsOf(relation, reading, answers))
 		})
-		if (!isAdmittedRow<R>(value)) {
+		if (!isAdmittedRow<S, R>(value)) {
 			defect("an admitted row, its state recorded")
 		}
 		return value
@@ -564,16 +565,19 @@ const admitted = <R>(
  */
 const evaluated = <S, R>(
 	source: Prepared,
-	row: AdmittedRow<R>,
+	row: AdmittedRow<S, R>,
 	answers: Answers
 ): RowEvaluation<S, R> => {
 	const recorded = admissions.get(row)
 	if (recorded === undefined) {
-		defect("an admitted row, which admit made")
+		throw malformed(label, "a row admit made")
 	}
 	const { relation, reading } = recorded
 	if (source.relation !== relation) {
-		defect(`a source of ${relation.name}, the relation the row was admitted to`)
+		throw malformed(
+			label,
+			`a source of ${relation.name} in the schema the row was admitted in, the relation it was admitted to`
+		)
 	}
 	const items = recorded.items()
 	if (!isItemsOf<S, R>(items, relation)) {
@@ -589,17 +593,44 @@ const evaluated = <S, R>(
 }
 
 /**
+ * What every row evaluator of one schema value reads, made where its first evaluator is (program/schema.ts
+ * schemaEvaluationOf): its checked schema, the judge every row of it is read by, and each relation's reading
+ * (RelationReading), read where a source of it is first prepared, by any evaluator, and held for every other, so a row
+ * one evaluator of the schema admits is a row of the very reading every evaluator's sources of its relation read.
+ */
+export interface SchemaEvaluation {
+	readonly checked: CheckedSchema
+	readonly judge: Judge
+	readonly readingOf: (relation: string) => RelationReading
+}
+
+/** What every row evaluator of a schema of the checked schema `checked` reads (SchemaEvaluation). */
+const schemaEvaluation = (checked: CheckedSchema): SchemaEvaluation => {
+	const codes = firstCodebook(rostersOf(checked.owned))
+	const readings = new Map<string, RelationReading>()
+	return {
+		checked,
+		judge: judgeOf(checked.closedTable(), checked.patterns),
+		readingOf: (relation) =>
+			readings.getOrInsertComputed(relation, () => relationReadingOf(checked, codes, relation))
+	}
+}
+
+const label = "rowEvaluator"
+
+/**
  * rowEvaluator(schema), the shell's (packages/grizzle adapter/public/host.ts), over `answer`, the shell's spelling of a
  * caller's Result: the host's evaluation of rows of the schema's sources (see the header). Its schema is read once a
  * schema value, every evaluator over it reading the one checked schema (program/schema.ts reachedSchema), and each
- * relation once an evaluator, where a source of it is first evaluated, and held for every other (`readingOf`), so a
- * relation no source reads is never read, and a derived relation below the schema's top level no source reads is never
+ * relation once for every evaluator of the schema value (SchemaEvaluation), where a source of it is first evaluated,
+ * so a row any evaluator of the schema admitted is evaluated by every other, a relation no source reads is never read, and a derived relation below the schema's top level no source reads is never
  * admitted: `const evaluate = rowEvaluator(schema)`, then `evaluate.admit(R, row)` admits a row of R once, holding it to
  * its domains, and `evaluate(source, admitted)` is the admitted row's evaluation as a row of any source of R, R itself
  * or select(R, φ), each source read once, where it is first evaluated. One judge reads every row, over the schema's
- * closed relations and its checked schema's pattern table, so a closed relation is indexed once for the evaluator and a
+ * closed relations and its checked schema's pattern table, so a closed relation is indexed once for the schema and a
  * pattern parsed once for the schema's reading. Each answer a caller reads, an admission and every item, is `answer`'s,
- * made where it is computed (Answers).
+ * made where it is computed (Answers). A row no admit made, and one admitted in another schema, throw CompileError
+ * MalformedDescription, as every builder refuses a JavaScript caller's value its signature forbids.
  *
  * The evaluator refuses what the schema's reading refuses, its CompileError (reachedSchema): its ownership, its stored
  * and closed relations and the derived relations its top level declares or checks. A derived relation of a level below,
@@ -611,32 +642,29 @@ export const rowEvaluatorOver = <S extends AnySchema>(
 	answer: PublicResult
 ): Result.Result<RowEvaluator<S>, CompileError> =>
 	Result.map(
-		Result.flatMap(parseBuiltSchema(schema, captureLoc("rowEvaluator", [])), reachedSchema),
-		(checked): RowEvaluator<S> => {
-			const codes = firstCodebook(rostersOf(checked.owned))
-			const judge = judgeOf(checked.closedTable(), checked.patterns)
+		Result.flatMap(parseBuiltSchema(schema, captureLoc(label, [])), (built) =>
+			schemaEvaluationOf(built, schemaEvaluation)
+		),
+		({ checked, judge, readingOf }): RowEvaluator<S> => {
 			const answers = answersOf(answer)
-			const readings = new Map<string, RelationReading>()
-			const readingOf = (relation: string): RelationReading =>
-				readings.getOrInsertComputed(relation, () => relationReadingOf(checked, codes, relation))
 			const sources = new WeakMap<object, Prepared>()
 			const preparedOf = (source: object): Prepared =>
 				sources.getOrInsertComputed(source, () => prepare(checked, readingOf, source))
 			const evaluate = <Src extends RowSource<S>>(
 				source: Src,
-				row: AdmittedRow<SourceRelation<Src>>
+				row: AdmittedRow<S, SourceRelation<Src>>
 			): RowEvaluation<S, SourceRelation<Src>> =>
 				evaluated<S, SourceRelation<Src>>(preparedOf(source), row, answers)
 			return Object.assign(evaluate, {
 				admit: <R extends RelationOf<S>>(
 					relation: R,
 					row: EvaluatedRow<R>
-				): Public.Result<AdmittedRow<R>, ValueRefused<R> | DomainRefused<R>> => {
+				): Public.Result<AdmittedRow<S, R>, ValueRefused<R> | DomainRefused<R>> => {
 					const reading = preparedOf(relation).relation
 					if (!isReadingOf(reading, relation)) {
 						defect(`the reading of ${reading.name}, prepared from the relation admit was given`)
 					}
-					return answer(admitted<R>(judge, answers, reading, row))
+					return answer(admitted<S, R>(judge, answers, reading, row))
 				}
 			})
 		}

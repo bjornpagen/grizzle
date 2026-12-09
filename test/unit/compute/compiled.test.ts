@@ -238,3 +238,72 @@ export const anAdmittedRowIsReadOnceBothItsSourcesEvaluateItOverOneReadingEachCo
 			}
 		]
 	})
+
+/**
+ * Every evaluator of one schema value evaluates a row another of them admitted: its relation's reading is the schema's
+ * (program/evaluate.ts SchemaEvaluation), so a row admitted by one evaluator answers, evaluated by another as a row of
+ * Gen and of the selection, as a row that evaluator admitted itself answers.
+ */
+export const everyEvaluatorOfOneSchemaEvaluatesARowAnotherOfItsEvaluatorsAdmittedAsARowItAdmittedItself =
+	property.explore(caseGen, {
+		needs: {},
+		situations: [
+			"a row selected",
+			"a row its selection leaves",
+			"several rows"
+		] satisfies ReadonlyArray<Reached<CompiledFeature>>,
+		check: (_, k: Case<CompiledFeature>) => (cc: CompiledCase) =>
+			Effect.sync(() => {
+				const built = builtOf(cc)
+				const { Gen } = built
+				const admitting = succeeded(rowEvaluator(built.schema), "the case's schema compiles")
+				const evaluating = succeeded(rowEvaluator(built.schema), "the case's schema compiles")
+				const admittedBy = (evaluate: typeof admitting) =>
+					Arr.map(cc.items, (item, id) => {
+						const admitted = evaluate.admit(Gen, itemFact(built.c, item, id))
+						return Result.isSuccess(admitted)
+							? admitted.success
+							: assert.fail(
+									`a row of Gen, which no domain refuses: ${Formatter.format(admitted.failure)}`
+								)
+					})
+				const answers = (rows: ReturnType<typeof admittedBy>) =>
+					Arr.map(rows, (row) => {
+						const whole = evaluating(Gen, row)
+						return {
+							g: whole.generated.g,
+							checks: [whole.checks.Holds0, whole.checks.Holds1] as const,
+							selected: evaluating(built.selected, row).selected
+						}
+					})
+				const crossed = answers(admittedBy(admitting))
+				assert.deepEqual(
+					crossed,
+					answers(admittedBy(evaluating)),
+					"a row another evaluator of the schema admitted answers as a row the evaluator admitted itself"
+				)
+				for (const answer of crossed) {
+					k.note(
+						Result.isSuccess(answer.selected) && answer.selected.success
+							? "a row selected"
+							: "a row its selection leaves"
+					)
+				}
+				if (cc.items.length > 1) {
+					k.note("several rows")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the evaluator that admitted a row: another evaluator of the schema answers as it does"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/schema.ts",
+				original: "stateOf(schema).evaluation.read(() => make(checked))",
+				replacement: "make(checked)",
+				why: "Each evaluator reads its schema's relations again, so a row one evaluator admitted is a row of a reading no other evaluator's sources read, and evaluating it there is refused."
+			}
+		]
+	})
