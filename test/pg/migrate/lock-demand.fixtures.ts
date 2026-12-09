@@ -2,12 +2,18 @@
 
 import { type Gen, type Space, aimed, followed, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
+import { BatchRefused } from "#adapter/errors/failures.ts"
 import {
 	migrationSession,
 	type MigrationSession,
 	type StagedStatement
 } from "#adapter/migrate/session.ts"
-import { oneShotStatement, runTransaction, type Transaction } from "#adapter/wire/batch.ts"
+import {
+	type BatchOutcome,
+	oneShotStatement,
+	runTransaction,
+	type Transaction
+} from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import { toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
@@ -155,12 +161,59 @@ export interface ProbedTransaction {
 /** The first cell of an outcome's first row, as a count. */
 const countOf = (rows: ReadonlyArray<ReadonlyArray<string>>): number => Number(rows[0]?.[0] ?? "0")
 
+/** A probe the server refused, a read that changes nothing, which no migration answers for: a defect of the session. */
+const probeRefused = (refused: BatchRefused) =>
+	Effect.die(
+		new Error(
+			`a lock probe, statement ${refused.index} of its batch, was refused: ${refused.message}`
+		)
+	)
+
+/**
+ * A refusal of a probed file's transaction as a migration session states it (MigrationSession `transaction`): at the
+ * index of its statement among the `staged` ones the runner sent. Its batch counts after BEGIN and after each statement,
+ * so the staged statement `k` is its statement 2k + 1, and any other it holds is a probe (`probeRefused`).
+ */
+const stagedRefusal = (refused: BatchRefused, staged: number) =>
+	refused.index % 2 === 1 && refused.index < 2 * staged
+		? Effect.fail(new BatchRefused({ index: (refused.index - 1) / 2, failure: refused.failure }))
+		: probeRefused(refused)
+
+/**
+ * What a probed transaction of `staged` held, off its outcomes, the counts at even places among them and the names last
+ * (`probingSession`), and the names its `prior` transaction read.
+ */
+const probedOf = (
+	staged: ReadonlyArray<StagedStatement>,
+	prior: ReadonlyArray<BatchOutcome>,
+	outcomes: ReadonlyArray<BatchOutcome>
+): ProbedTransaction => {
+	const counts = Arr.map(
+		Arr.filter(outcomes.slice(0, -1), (_, i) => i % 2 === 0),
+		(o) => countOf(o.rows)
+	)
+	const [baseline = 0] = counts
+	const row = Arr.findFirst(staged, (s) => s.stage.kind === "record" && s.stage.row === "file")
+	const file = Option.match(row, {
+		onNone: () => undefined,
+		onSome: (s) => s.statement.params[2]
+	})
+	return {
+		file: typeof file === "string" ? file : undefined,
+		peak: Arr.reduce(counts, 0, (most, n) => Math.max(most, n)) - baseline,
+		names: Arr.map(outcomes.at(-1)?.rows ?? [], (row) => row[0] ?? ""),
+		before: Arr.map(prior[0]?.rows ?? [], (row) => row[0] ?? "")
+	}
+}
+
 /**
  * A migration session over `session` whose every transaction runs as the apply runner sends it, a probe of its locks
  * after BEGIN and after each statement and the names of what it holds before COMMIT, each probe a read that changes
  * nothing, and before it, in a read-only transaction of its own, the names of what the session holds: what each
  * transaction held is pushed onto `ran`, in order, under the file its row of the ledger records (the statement the
- * runner stages as its file's row, MigrationStage `record`), if it records one. Statements apart and the drift check's transaction run as they do.
+ * runner stages as its file's row, MigrationStage `record`), if it records one. A refusal stands at its statement among
+ * those the runner staged (`stagedRefusal`), so the runner reads the refusal the server made, at its stage. Statements
+ * apart and the drift check's transaction run as they do.
  *
  * No names probe runs in the file's transaction before its last count: the names probe reads the catalogs it names
  * objects from, pg_class, pg_namespace, pg_proc, pg_trigger and a dozen more, each with every index of it its planner
@@ -180,35 +233,16 @@ export const probingSession = (
 	return {
 		...plain,
 		transaction: (staged: ReadonlyArray<StagedStatement>) =>
-			Effect.flatMap(runTransaction(session, [names], priorTransaction), (prior) =>
-				Effect.map(
-					runTransaction(
-						session,
-						[count, ...Arr.flatMap(staged, (s) => [s.statement, count]), names],
-						fileTransaction
-					),
-					(outcomes) => {
-						const counts = Arr.map(
-							Arr.filter(outcomes.slice(0, -1), (_, i) => i % 2 === 0),
-							(o) => countOf(o.rows)
-						)
-						const [baseline = 0] = counts
-						const row = Arr.findFirst(
-							staged,
-							(s) => s.stage.kind === "record" && s.stage.row === "file"
-						)
-						const file = Option.match(row, {
-							onNone: () => undefined,
-							onSome: (s) => s.statement.params[2]
-						})
-						ran.push({
-							file: typeof file === "string" ? file : undefined,
-							peak: Arr.reduce(counts, 0, (most, n) => Math.max(most, n)) - baseline,
-							names: Arr.map(outcomes.at(-1)?.rows ?? [], (row) => row[0] ?? ""),
-							before: Arr.map(prior[0]?.rows ?? [], (row) => row[0] ?? "")
-						})
-					}
-				)
+			Effect.zipWith(
+				runTransaction(session, [names], priorTransaction).pipe(
+					Effect.catchTag("BatchRefused", probeRefused)
+				),
+				runTransaction(
+					session,
+					[count, ...Arr.flatMap(staged, (s) => [s.statement, count]), names],
+					fileTransaction
+				).pipe(Effect.catchTag("BatchRefused", (refused) => stagedRefusal(refused, staged.length))),
+				(prior, outcomes) => void ran.push(probedOf(staged, prior, outcomes))
 			)
 	}
 }

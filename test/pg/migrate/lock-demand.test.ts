@@ -26,13 +26,20 @@
  * count is at most its count without those comments, pg_description (with pg_shdescription for a role's) and the parts
  * it renamed: edullm's QTI install held 7,403 objects in 05-publish.sql, its comments locking again
  * 4,563 objects 01–04 created, where its views, grants and roles lock 2,840.
+ *
+ * Refusals: the probes a transaction runs between its statements leave a refusal at its statement among those the
+ * runner staged, as every migration session states it, so a path the server refuses reports the server's refusal at its
+ * stage, alone or first, between or last of three statements (aProbedRefusalStandsAtItsStatement).
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, failureOf } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { followed } from "@bjornpagen/testing/gen"
+import { element, finite, followed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
+import type { StagedStatement } from "#adapter/migrate/session.ts"
+import { oneShotStatement } from "#adapter/wire/batch.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
@@ -66,6 +73,7 @@ import {
 	factSetOf,
 	noFurther
 } from "#test/support/pg/migrate/support.ts"
+import { testSql } from "#test/support/sql.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
 
@@ -552,6 +560,110 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 				original: "\t\t\t\tthis.sql(slotFile(slot).comments, [c])\n",
 				replacement: '\t\t\t\tthis.sql("publish.comments", [c])\n',
 				why: "Every comment of an object the migration creates goes to Publish's last transaction, which locks each such object again where its creating transaction held it already: a fresh install's publish holds every table, constraint, index, type and function the folder created, edullm's QTI install 7,403 objects where its views, grants and roles hold 2,840."
+			}
+		]
+	}
+)
+
+/** Where the statement the server refuses stands among those a probed transaction stages. */
+const refusedPlaces = [
+	"its only statement",
+	"the first of three",
+	"the second of three",
+	"the last of three"
+] as const
+
+type RefusedPlace = (typeof refusedPlaces)[number]
+
+/** How many statements a case stages, and the index among them of the one the server refuses. */
+const stagingOf = (place: RefusedPlace): { readonly staged: number; readonly refused: number } => {
+	switch (place) {
+		case "its only statement":
+			return { staged: 1, refused: 0 }
+		case "the first of three":
+			return { staged: 3, refused: 0 }
+		case "the second of three":
+			return { staged: 3, refused: 1 }
+		case "the last of three":
+			return { staged: 3, refused: 2 }
+	}
+}
+
+/** A statement the server refuses: a read of a relation no schema holds, 42P01. */
+const absentRead = testSql(`SELECT 1 FROM "pg_catalog"."grizzle_absent_relation"`)
+
+/**
+ * A probed transaction's refusal stands at its statement among those the runner staged, as a migration session states
+ * it (adapter/migrate/session.ts MigrationSession `transaction`), whatever probes ran between them: the runner reads the
+ * stage of a refusal off it (apply.ts runFile), so the refusal the server made is the one a migration reports.
+ */
+export const aProbedRefusalStandsAtItsStatement = property.exhaust(
+	finite((source): RefusedPlace => source.draw(element(refusedPlaces))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: refusedPlaces satisfies ReadonlyArray<Reached<RefusedPlace>>,
+		check:
+			({ substrate }, c: Case<RefusedPlace>) =>
+			(place) =>
+				Effect.gen(function* () {
+					c.note(place)
+					const sub = yield* Substrate
+					const tapped = yield* tappedSession({
+						cluster: sub.cluster,
+						database: sub.database,
+						role: sub.owner.role,
+						password: sub.owner.password
+					})
+					const ran: Array<ProbedTransaction> = []
+					const m = probingSession(
+						tapped.session,
+						{ database: sub.database, roles: { kind: "stems" } },
+						ran
+					)
+					const { staged, refused } = stagingOf(place)
+					const failure = yield* failureOf(
+						m.transaction(
+							Array.from({ length: staged }, (_, index): StagedStatement => ({
+								stage: { kind: "statement", index },
+								statement: oneShotStatement(
+									index === refused ? absentRead : testSql("SELECT 1"),
+									[]
+								)
+							}))
+						)
+					)
+					assertVariant(failure, "_tag", "BatchRefused", "the server refused a statement")
+					assert.equal(
+						failure.index,
+						refused,
+						`the refusal stands at statement ${refused} of the ${staged} staged`
+					)
+					assert.equal(
+						failure.failure.sqlstate,
+						sqlstates.undefinedTable,
+						"the refusal is the read's"
+					)
+					assert.deepEqual(ran, [], "a refused transaction is recorded as holding nothing")
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "specification",
+			name: "a migration session's index of a refusal, its statement's among those staged"
+		},
+		box: "a refused statement alone, and first, between and last of three",
+		kept: [],
+		kills: [
+			{
+				file: "test/pg/migrate/lock-demand.fixtures.ts",
+				original:
+					"\t\t? Effect.fail(new BatchRefused({ index: (refused.index - 1) / 2, failure: refused.failure }))\n",
+				replacement: "\t\t? Effect.fail(refused)\n",
+				why: "A refusal stands at its statement among the batch's, each count probe between them counted: the runner reads the stage of its index 2k + 1, another statement's or none, and dies past the last."
 			}
 		]
 	}
