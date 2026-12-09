@@ -71,10 +71,9 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight: its Nested Loop filters d.doc = n.doc after joining, a binding of a stored read no index condition holds"
 	],
 	flattened: [
-		"the flight, the EXISTS: PostgreSQL planned JOIN_ORDER(d n), which grizzle does not carry",
-		"the flight, the EXISTS: PostgreSQL planned NESTED_LOOP_PLAIN(n), which grizzle does not carry",
-		"the flight, the EXISTS: PostgreSQL planned INDEX_SCAN(n public.node_doc_f1), which grizzle does not carry",
-		"the flight, the EXISTS: PostgreSQL planned NO_GATHER(n), which grizzle does not carry",
+		"the flight, the EXISTS: PostgreSQL planned JOIN_ORDER(d n) at a level grizzle did not name",
+		"the flight, the EXISTS: PostgreSQL planned NESTED_LOOP_PLAIN(n) at a level grizzle did not name",
+		"the flight, the EXISTS: PostgreSQL planned INDEX_SCAN(n public.node_doc_f1) at a level grizzle did not name",
 		"the flight: its Nested Loop filters d.doc = n.doc after joining, a binding of a stored read no index condition holds",
 		"the flight: the read n@exists_1 is scanned 0 times",
 		"the flight: INDEX_SCAN(n@exists_1 public.node_pkey) is matched in 0 of its statements",
@@ -108,6 +107,7 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight, the read by v: its Seq Scan of n is disabled"
 	],
 	views: [],
+	dummy: [],
 	emptied: [],
 	catalog: [],
 	related: [],
@@ -158,9 +158,16 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item, an item derived whole hashed above the join of its parents and that join beneath it a nested loop, and a key lookup's nested loop re-checking its one row in a Join Filter, claimed a key lookup and claimed none",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, and at a level and beneath one proven empty, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item, an item derived whole hashed above the join of its parents and that join beneath it a nested loop, and a key lookup's nested loop re-checking its one row in a Join Filter, claimed a key lookup and claimed none",
 	kept: [],
 	kills: [
+		{
+			file: "test/support/advice.ts",
+			original: "targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) =>",
+			replacement:
+				'targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) => [...targets].find((t) => t.startsWith(r.alias + "@")) ??',
+			why: "An atom's relation counted grizzle's where its alias names an item at any level: beneath an empty level PostgreSQL names \"BOOL\"@r4, a whole view's alias grizzle reads at r1 alone, and Law 1 calls its NO_GATHER one grizzle does not carry (serving's c7-shobj)."
+		},
 		{
 			file: "test/support/advice.ts",
 			original: "\t\treturn at(n.filter) > at(n.unindexed)\n",
@@ -181,8 +188,9 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
-			original: "onSome: (p) => minted.has(p)",
-			replacement: "onSome: () => true",
+			original: "targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) =>",
+			replacement:
+				"targets.has(r.alias) || targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) =>",
 			why: "A target at a level PostgreSQL named is read as grizzle's: the NO_GATHER of a probe at its sublink's level, which no carried advice can name, fails Law 1 for a sound EXISTS over a probe."
 		},
 		{

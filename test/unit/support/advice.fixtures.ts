@@ -798,6 +798,80 @@ const disabledPlan: unknown = [
 ]
 
 /**
+ * A whole view read at a level and again beneath a level both grizzle and PostgreSQL prove empty (`WHERE false`), its
+ * body's one alias, `"BOOL"`, at each: CTE r1 reads bool as `"BOOL"@r1` beside a LATERAL r4 whose query, empty, reads
+ * bool again, so PostgreSQL plans r4 a dummy and names its range-table entries in its generated advice, `"BOOL"@r4` and
+ * r6@r4 among them, which grizzle plans no item of (PostgreSQL 19.0, serving's c7-shobj read, lane G-SERVE2).
+ */
+const dummyPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Sort",
+			Disabled: false,
+			Plans: [
+				{
+					"Node Type": "Aggregate",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "CTE r1",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Nested Loop",
+							"Parent Relationship": "Outer",
+							"Join Type": "Inner",
+							Disabled: false,
+							Plans: [
+								{
+									"Node Type": "Seq Scan",
+									"Parent Relationship": "Outer",
+									"Relation Name": "bool",
+									Schema: "public",
+									Alias: "BOOL",
+									Disabled: false,
+									"Scan RTI": 6
+								},
+								{
+									"Node Type": "Aggregate",
+									"Parent Relationship": "Inner",
+									Disabled: false,
+									Plans: [
+										{
+											"Node Type": "Result",
+											"Parent Relationship": "Outer",
+											Disabled: false,
+											"One-Time Filter": "false"
+										}
+									]
+								}
+							]
+						}
+					]
+				},
+				{
+					"Node Type": "CTE Scan",
+					"Parent Relationship": "Outer",
+					"CTE Name": "r1",
+					Alias: "r10",
+					Disabled: false,
+					"Scan RTI": 1
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			'SEQ_SCAN("BOOL"@r1) /* matched */\nJOIN_ORDER("BOOL"@r1 r4@r1) /* matched */\nNESTED_LOOP_PLAIN(r4@r1) /* matched */\nNO_GATHER("BOOL"@r1) /* matched */\nNO_GATHER(r4@r1) /* matched */\nNO_GATHER(r10) /* matched */\n',
+		"Generated Plan Advice":
+			'JOIN_ORDER("BOOL"@r1 r4@r1)\nNESTED_LOOP_PLAIN(r4@r1)\nSEQ_SCAN("BOOL"@r1)\nNO_GATHER(r10 r4@r1 "BOOL"@r1 r6@r4 "BOOL"@r4)',
+		"Range Table": [
+			{ RTI: 1, Alias: "r10 ()" },
+			{ RTI: 3, Alias: "r4 (c38)" },
+			{ RTI: 6, Alias: '"BOOL" ()' },
+			{ RTI: 8, Alias: "r6 (c10)" },
+			{ RTI: 10, Alias: '"BOOL" ()' }
+		]
+	}
+]
+
+/**
  * A read of one whole view at two levels, a view wn over node whose body names node v1 (CREATE VIEW wn AS SELECT ... FROM
  * node AS v1), as a role's whole view's does: targets v1@r4 and v1@r6, which EXPLAIN displays as v1 and v1_1, the first
  * bound at (doc, f1) through node_doc_f1, the second at (doc, f1, f2) through node_pkey (PostgreSQL 19.0, EXPLAIN
@@ -978,6 +1052,9 @@ const emptiedPlan: unknown = [
  * - `tid`: a DELETE whose target a probe found, read by its tuple id;
  * - `disabled`: an index advised for a read by a column no index holds: PostgreSQL disables the one path left;
  * - `views`: a whole view read at two levels, its body's one alias at each, apart by their levels alone;
+ * - `dummy`: a whole view read at a level and beneath a level proven empty, which PostgreSQL names the entries of and
+ *   grizzle plans none of: its alias beneath the empty level no target of grizzle's, its alias and that level's name
+ *   grizzle's apart;
  * - `emptied`: a world view's UNION read by id, its arm its own conditions prove empty a dummy subplan, pg_overexplain's
  *   range table a subplan behind pg_plan_advice's naming past it: each scan judged by the target the generated advice
  *   names it by;
@@ -1020,6 +1097,7 @@ export const adviceCases = [
 	"tid",
 	"disabled",
 	"views",
+	"dummy",
 	"emptied",
 	"catalog",
 	"unadvised",
@@ -1058,12 +1136,11 @@ const nodeRead: BoundRead = {
 }
 
 /**
- * A flight of one statement, carrying `advice`, its plan's items `aliases` with their `targets` and named levels
+ * A flight of one statement, carrying `advice`, its plan's items' `targets` and named levels
  * `levels`, its reads `reads`.
  */
 const flight = (
 	advice: string,
-	aliases: ReadonlyArray<string>,
 	targets: ReadonlyArray<string>,
 	levels: ReadonlyArray<string>,
 	reads: ReadonlyArray<BoundRead>,
@@ -1073,7 +1150,6 @@ const flight = (
 	sends: "every",
 	reading: "keyed",
 	advice,
-	aliases,
 	targets,
 	levels,
 	reads,
@@ -1093,7 +1169,7 @@ const emptiedAdvice =
 	"INDEX_SCAN(v1n3@v1n2 public.item_pkey) NO_GATHER(v1n3@v1n2) NO_GATHER(v1n1@r1) NO_GATHER(r1)"
 
 /** The set join's flight: doc and node joined by doc, neither read through an index. */
-const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
+const hashedFlight = flight(hashedAdvice, ["d", "n"], [], [], {
 	label: "the set join",
 	sql: "SELECT n.v FROM doc d CROSS JOIN node n WHERE n.doc = d.doc AND d.owner = $1",
 	params: 1
@@ -1104,18 +1180,11 @@ const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
  * n, n read at (doc, f1, f2).
  */
 const itemFlight = (advice: string): LawScope => ({
-	...flight(
-		advice,
-		["d", "n", "w", "m"],
-		["d", "n", "w", "m@w"],
-		["w"],
-		[{ ...nodeRead, target: "n" }],
-		{
-			label: "the hashed item",
-			sql: "SELECT n.v FROM doc d CROSS JOIN node n CROSS JOIN (SELECT DISTINCT m.doc FROM node m WHERE m.f1 = 2) w WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 AND w.doc = n.doc AND d.owner = $1",
-			params: 2
-		}
-	),
+	...flight(advice, ["d", "n", "w", "m@w"], ["w"], [{ ...nodeRead, target: "n" }], {
+		label: "the hashed item",
+		sql: "SELECT n.v FROM doc d CROSS JOIN node n CROSS JOIN (SELECT DISTINCT m.doc FROM node m WHERE m.f1 = 2) w WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 AND w.doc = n.doc AND d.owner = $1",
+		params: 2
+	}),
 	derived: [["w", "m@w"]]
 })
 
@@ -1130,7 +1199,7 @@ const lookupAdvice =
 
 /** The key lookup's flight: node read at (doc, f1, f2), by a key lookup where `keyed`, joined to u's rows. */
 const lookupFlight = (keyed: boolean): LawScope =>
-	flight(lookupAdvice, ["n", "u"], ["n", "u"], [], [{ ...nodeRead, target: "n", keyed }], {
+	flight(lookupAdvice, ["n", "u"], [], [{ ...nodeRead, target: "n", keyed }], {
 		label: "the key lookup",
 		sql: "SELECT n.v FROM node n CROSS JOIN unnest($3::int[]) u(x) WHERE n.doc = $1 AND n.f1 = 1 AND n.f2 = $2 AND u.x = n.v",
 		params: 3
@@ -1139,21 +1208,20 @@ const lookupFlight = (keyed: boolean): LawScope =>
 /** Each case's scope and the plans PostgreSQL made under it. */
 const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
 	related: [
-		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		flight(probeAdvice, ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(relatedPlan)] }
 	],
 	rechecked: [
-		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		flight(probeAdvice, ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(recheckedPlan)] }
 	],
 	probe: [
-		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		flight(probeAdvice, ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(probePlan)] }
 	],
 	dropped: [
 		flight(
 			"JOIN_ORDER(d s) NESTED_LOOP_PLAIN(s) SEQ_SCAN(d) NO_GATHER(d s n@s)",
-			["d", "s", "n"],
 			["d", "s", "n@s"],
 			["s"],
 			[nodeRead],
@@ -1167,7 +1235,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	sibling: [
 		flight(
 			"JOIN_ORDER(d s) NESTED_LOOP_PLAIN(s) SEQ_SCAN(d) INDEX_SCAN(n@s public.node_doc_f1) NO_GATHER(d s n@s)",
-			["d", "s", "n"],
 			["d", "s", "n@s"],
 			["s"],
 			[{ ...nodeRead, stores: ["doc", "f1"] }],
@@ -1182,7 +1249,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	plain: [
 		flight(
 			"JOIN_ORDER(d n) NESTED_LOOP_PLAIN(n) SEQ_SCAN(d) INDEX_SCAN(n public.node_pkey) NO_GATHER(d n)",
-			["d", "n"],
 			["d", "n"],
 			[],
 			[{ ...nodeRead, target: "n" }],
@@ -1201,7 +1267,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	unclaimed: [
 		flight(
 			"JOIN_ORDER(d n) NESTED_LOOP_PLAIN(n) SEQ_SCAN(d) INDEX_SCAN(n public.node_pkey) NO_GATHER(d n)",
-			["d", "n"],
 			["d", "n"],
 			[],
 			[
@@ -1229,7 +1294,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	flattened: [
 		flight(
 			"SEQ_SCAN(d) INDEX_SCAN(n@exists_1 public.node_pkey) NO_GATHER(d n@exists_1)",
-			["d", "n"],
 			["d", "n@exists_1"],
 			["exists_1"],
 			[
@@ -1254,7 +1318,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		}
 	],
 	qualified: [
-		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
+		flight(probeAdvice, ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(qualifiedPlan)] }
 	],
 	reused: [
@@ -1264,7 +1328,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) INDEX_SCAN(r1 public.node_pkey) NO_GATHER(r1)",
-			aliases: ["r1", "r1"],
 			targets: ["r1", "r1"],
 			levels: [],
 			reads: [
@@ -1303,7 +1366,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) SEQ_SCAN(r2) INDEX_SCAN(r3@r4 public.node_pkey) NO_GATHER(r2) NO_GATHER(r3@r4)",
-			aliases: ["r1", "r2", "r3", "r4"],
 			targets: ["r1", "r2", "r3@r4", "r4"],
 			levels: ["r4"],
 			reads: [
@@ -1346,7 +1408,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	result: [
 		flight(
 			"INDEX_SCAN(r5@r6 public.node_pkey) NO_GATHER(r5@r6)",
-			["r5", "r6"],
 			["r5@r6", "r6"],
 			["r6"],
 			[
@@ -1370,7 +1431,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	tid: [
 		flight(
 			"JOIN_ORDER(r7 r8 r9) NESTED_LOOP_PLAIN(r8) NESTED_LOOP_PLAIN(r9) INDEX_SCAN(r10@r8 public.node_pkey) TID_SCAN(r9) NO_GATHER(r7 r8 r9 r10@r8)",
-			["r7", "r8", "r9", "r10"],
 			["r7", "r8", "r9", "r10@r8"],
 			["r8"],
 			[
@@ -1397,7 +1457,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		}
 	],
 	disabled: [
-		flight("INDEX_SCAN(n public.node_doc_f1) NO_GATHER(n)", ["n"], ["n"], [], [], {
+		flight("INDEX_SCAN(n public.node_doc_f1) NO_GATHER(n)", ["n"], [], [], {
 			label: "the read by v",
 			sql: "SELECT n.f1 FROM node n WHERE n.v = $1::text",
 			params: 1
@@ -1411,7 +1471,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			reading: "keyed",
 			advice:
 				"SEQ_SCAN(r1) INDEX_SCAN(v1@r4 public.node_doc_f1) INDEX_SCAN(v1@r6 public.node_pkey) NO_GATHER(r1 v1@r4 v1@r6)",
-			aliases: ["r1", "r4", "v1", "r6", "v1"],
 			targets: ["r1", "r4", "v1@r4", "r6", "v1@r6"],
 			levels: ["r4", "r6"],
 			reads: [
@@ -1453,10 +1512,27 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			plans: [read(viewsPlan)]
 		}
 	],
+	dummy: [
+		flight(
+			'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1) NO_GATHER(r10)',
+			["r10", "BOOL@r1", "r4@r1"],
+			["r1"],
+			[],
+			{
+				label: "the count",
+				sql: "WITH r1(c52) AS MATERIALIZED (SELECT count(*) FROM public.bool AS r3 CROSS JOIN LATERAL ((SELECT DISTINCT r5.tick_0 FROM public.bool AS r5 WHERE false)) AS r4(c38) GROUP BY true) SELECT r10.c52 FROM r1 AS r10",
+				params: 0
+			}
+		),
+		{
+			inForce:
+				'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1) NO_GATHER(r10)',
+			plans: [read(dummyPlan)]
+		}
+	],
 	emptied: [
 		flight(
 			emptiedAdvice,
-			["v1n3", "v1n1", "r1"],
 			["v1n3@v1n2", "v1n1@r1", "r1"],
 			["v1n2", "r1"],
 			[
@@ -1479,7 +1555,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	],
 	catalog: [
 		{
-			...flight("", ["r1"], ["r1"], [], [], {
+			...flight("", ["r1"], [], [], {
 				label: "the catalog read",
 				sql: "SELECT r1.relname FROM pg_catalog.pg_class AS r1 WHERE r1.oid = $1::oid",
 				params: 1
@@ -1508,7 +1584,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	unadvised: [
 		flight(
 			"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1)",
-			["r1"],
 			["r1"],
 			[],
 			[{ alias: "r1", target: "r1", bound: ["doc"], loose: [], keyed: false, stores: ["doc"] }],

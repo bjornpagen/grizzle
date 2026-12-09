@@ -6,7 +6,7 @@
  * - **Law 1, plan identity.** Planned under its scope's advice, in force as production puts it in force (`Vehicle`), a
  *   statement's generated advice is the advice grizzle carries for it, atom for atom; every atom it carries is reported
  *   `matched`, with no flag; and no node is disabled. The comparison is CARRY-DOMAIN §3's: a generated atom whose
- *   targets grizzle named (an alias the scope minted, at the top level or a level it minted) is one of the carried, and
+ *   targets grizzle named (each an item of the scope's plan at its own level, LawScope `targets`) is one of the carried, and
  *   every other is a NO_GATHER of a relation at a level PostgreSQL named (a sublink's one item, `"*RESULT*"`). The laws
  *   cover every statement over grizzle's own relations: a read of PostgreSQL's system catalogs stays cost-chosen, with
  *   real statistics and no proof of grizzle's, its plan item's scan `catalog` (sql/plan.ts PlanScan), which the
@@ -1083,7 +1083,7 @@ type ScopeSends = (typeof scopeSends)[number]
 
 /**
  * An advice scope as the laws read it (CARRY-DOMAIN §4, sql/naming.ts AdviceScope): its label; the advice grizzle
- * carries for it; its plan's names, each item's alias and its target once for each item it scans (a whole view's alias,
+ * carries for it; its plan's names, each item's target, its alias at its level, once for each item it scans (a whole view's alias,
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
  * for each level; its reads, each by its target with the columns its index condition binds and those at no value, a
  * TID scan's its ctid; the aliases of its reads of PostgreSQL's system catalogs (PlanScan `catalog`), which Law 1 and
@@ -1098,7 +1098,6 @@ export interface LawScope {
 	readonly sends: ScopeSends
 	readonly reading: BoundReads["kind"]
 	readonly advice: string
-	readonly aliases: ReadonlyArray<string>
 	readonly targets: ReadonlyArray<string>
 	readonly levels: ReadonlyArray<string>
 	readonly reads: ReadonlyArray<BoundRead>
@@ -1156,14 +1155,13 @@ const derivedWhole = (plan: ReadPlan<IndexRef>): ReadonlyArray<ReadonlyArray<str
 
 /**
  * The names and reads of a plan of one scope (sql/plan.ts ReadPlan), as a LawScope holds them: each scanned item's
- * alias and target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
+ * target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
  * name, each read's binding, an index or bitmap read's bound columns and those at no value and a TID read's ctid, and
  * each item it derives whole and hashes, by the targets read inside it (derivedWhole).
  */
 const planFacts = (
 	plan: ReadPlan<IndexRef>
-): Pick<LawScope, "aliases" | "targets" | "levels" | "reads" | "catalog" | "derived"> => ({
-	aliases: Arr.flatMap(plan.levels, (level) => Arr.map(scannedItems(level), (item) => item.alias)),
+): Pick<LawScope, "targets" | "levels" | "reads" | "catalog" | "derived"> => ({
 	targets: Arr.flatMap(plan.levels, (level) =>
 		Arr.map(scannedItems(level), (item) => targetAt(level, item.alias))
 	),
@@ -1632,13 +1630,16 @@ const carriedAtoms = (text: string): ReadonlyArray<Atom> =>
 const suppliedIn = (plan: AdvisedPlan): ReadonlyArray<Supplied> =>
 	Option.getOrElse(plan.supplied, Arr.empty<Supplied>)
 
-/** Whether grizzle named every relation an atom targets: an alias `minted`, at the top level or a level it minted. */
-const namedBy = (minted: ReadonlySet<string>, atom: Atom): boolean =>
-	Arr.every(
-		atom.relations,
-		(r) =>
-			minted.has(r.alias) &&
-			Option.match(r.plan, { onNone: () => true, onSome: (p) => minted.has(p) })
+/**
+ * Whether grizzle named every relation an atom targets: each an item of the scope's plan at the level the atom names
+ * it at (LawScope `targets`), the alias and its level together, never apart. A whole view's alias, its body's, stands
+ * at each level that reads it, and a level grizzle proves empty plans no item beneath it, though PostgreSQL's advice
+ * names every range-table entry of it: `"BOOL"@r4` beneath r4, empty, is no target of a scope that reads the view as
+ * `"BOOL"@r1`, whatever names `"BOOL"` and r4 are of it apart.
+ */
+const namedBy = (targets: ReadonlySet<string>, atom: Atom): boolean =>
+	Arr.every(atom.relations, (r) =>
+		targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) => `${r.alias}@${p}` }))
 	)
 
 /** A node as a failure names it: its type, its occurrence's alias and its index. */
@@ -1657,7 +1658,7 @@ const nodeText = (n: LawNode): string =>
  * atoms grizzle named, each matched with no flag; every other generated atom is a NO_GATHER; and no node is disabled.
  */
 const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
-	const minted = new Set([...scope.aliases, ...scope.levels])
+	const targets = new Set(scope.targets)
 	const catalog = new Set(scope.catalog)
 	const carried = new Set(Arr.map(carriedAtoms(scope.advice), (a) => a.text))
 	const held = new Set(Arr.map(carriedAtoms(planned.inForce), (a) => a.text))
@@ -1681,7 +1682,7 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 				plan.generated,
 				(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))
 			)
-			const ours = Arr.filter(generated, (a) => namedBy(minted, a))
+			const ours = Arr.filter(generated, (a) => namedBy(targets, a))
 			const oursText = new Set(Arr.map(ours, (a) => a.text))
 			return [
 				...(carried.size > 0 && Option.isNone(plan.supplied)
@@ -1702,7 +1703,7 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 					oursText.has(t) ? [] : [`${label}: grizzle carries ${t}, which PostgreSQL did not plan`]
 				),
 				...Arr.flatMap(generated, (a) =>
-					namedBy(minted, a) || a.tag === "NO_GATHER"
+					namedBy(targets, a) || a.tag === "NO_GATHER"
 						? []
 						: [`${label}: PostgreSQL planned ${a.text} at a level grizzle did not name`]
 				),
