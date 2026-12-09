@@ -20,7 +20,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { boolean, constant, element, int, weighted } from "@bjornpagen/testing/gen"
+import { boolean, constant, element, finite, int, weighted } from "@bjornpagen/testing/gen"
 import { passed, WILD_KINDS } from "@bjornpagen/testing/lsw"
 import { matching } from "@bjornpagen/testing/pattern"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -40,7 +40,7 @@ import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { mintedRefusal } from "#compiler/scalar/minted.ts"
 import { minted } from "#compiler/scalar/minted.ts"
-import { int8 } from "#compiler/scalar/pg.ts"
+import { int4, int8 } from "#compiler/scalar/pg.ts"
 import { describeField } from "#compiler/scalar/registry.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { admitDomain, domainDescriptor, fieldIdentity } from "#test/support/fixtures/descriptors.ts"
@@ -346,8 +346,8 @@ export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraA
 		kills: [
 			{
 				file: "packages/engine/src/scalar/domain.ts",
-				original: '\tadmitHostKey(key, "domain key")\n',
-				replacement: "\tvoid key\n",
+				original: '\tconst owned = admitHostKey(key, "domain key")\n',
+				replacement: '\tconst owned = typeof key === "symbol" ? key : Symbol("domain key")\n',
 				why: "A domain takes any value for its key, so a JavaScript caller's domain under a value that is no symbol, or under a registered symbol any module reads by its name, is made; the admission property fails at such a key."
 			},
 			{
@@ -630,3 +630,77 @@ export const aClockOrADeclaredFunctionMakesAConsumersDomainsValuesUnderItsKeysAl
 			}
 		]
 	})
+
+/** What a second declaration under a key shares with the first. */
+type KeyFeatureOfTwo = "one key, one name" | "one key, two names" | "two keys"
+
+/** The rule a second domain declared under one key is refused by. */
+const oneDomainRule: Refused =
+	"a key is one domain's: declare each domain under a key of its own, Symbol(name), as a domain's values are of its key's host type"
+
+/**
+ * A key is one domain's: two declarations under one key are one domain where they name it alike, over one base or two,
+ * and a second domain under it is refused by the rule, a domain over the first, which is another domain, among them, as
+ * the types refuse a domain over another under its base's key (types/fields KeyApart); two keys declare any two
+ * domains. Over every choice of one key or two, one name or two, and a second base of int8, of another integer or the
+ * first domain, a domain over which is of another name.
+ */
+export const aKeyDeclaresOneDomain = property.exhaust(
+	finite((s) => ({
+		sameKey: s.draw(boolean),
+		sameName: s.draw(boolean),
+		base: s.draw(int(0, 2))
+	})),
+	{
+		box: "one key or two, one name or two, and a second base of int8, int4 or the first domain",
+		needs: {},
+		situations: ["one key, one name", "one key, two names", "two keys"] satisfies ReadonlyArray<
+			Reached<KeyFeatureOfTwo>
+		>,
+		check:
+			(_, c: Case<KeyFeatureOfTwo>) =>
+			({ sameKey, sameName, base }) =>
+				Effect.sync(() => {
+					const key = Symbol("Money")
+					const first = domainAsCalled(key, "Usd", int8, undefined)
+					const oneName = sameName && base !== 2
+					const second = (): unknown =>
+						domainAsCalled(
+							sameKey ? key : Symbol("Other"),
+							oneName ? "Usd" : "Eur",
+							base === 0 ? int8 : base === 1 ? int4 : first,
+							undefined
+						)
+					if (!sameKey) {
+						c.note("two keys")
+						second()
+						return
+					}
+					if (oneName) {
+						c.note("one key, one name")
+						second()
+						return
+					}
+					c.note("one key, two names")
+					const thrown = throwsRefused(
+						second,
+						"Refused",
+						"a second domain under one key is refused"
+					)
+					assert.equal(thrown.reason.refusal, oneDomainRule)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a key is one domain's: one name under it, any two domains under two keys"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/domain.ts",
+				original: "\tif (declared !== undefined && declared !== name) {\n",
+				replacement: "\tif (declared === name && declared !== name) {\n",
+				why: "Two domains are declared under one key, so their host types are one type and a value of one is written where the other's belongs; the property fails at one key and two names."
+			}
+		]
+	}
+)

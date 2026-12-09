@@ -140,8 +140,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   then `toCents(500n)`, without checking it; the domain makes none. Where the key lives, and whether it is exported,
   decides who makes values: a module that grades keeps its key, exports its grading function and its type,
   `Marked<Numeric, typeof gradedKey>`, and a write of a grade takes nothing else. A key is a unique symbol, one per
-  domain: a key of type `symbol` is a type error, and `mintOf` refuses a registered one, which `Symbol.for` gives any
-  module by its name.
+  domain: a key of type `symbol` is a type error, `mintOf` refuses a registered one, which `Symbol.for` gives any
+  module by its name, and a second domain declared under one key is `Refused`, as their host types would be one.
 - **A stored type's schema decodes a value from outside.** `schemaOf(Cents, centsKey)`
   (`@bjornpagen/grizzle/domain`) is the domain's checked mint, an Effect Schema whose checker is derived from the
   field itself, once, where it is built: its type as a schema's compile types it, its predicates tables the host

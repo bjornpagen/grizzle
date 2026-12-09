@@ -144,9 +144,18 @@ interface DomainParts {
  * predicate, { proves }), and more are refused. The predicate is read once, here.
  */
 /**
+ * The name of the domain each key declares (domainField). A domain's host type is its base's under its key alone
+ * (core/brand.ts Marked), so two domains under one key would be one host type, a value of one written where the
+ * other's belongs: a key is one domain's, and a declaration under a key of another domain's name is refused, while one
+ * of the same name is that domain declared again. Keyed by the key, a symbol of its module's own, it is a registry.
+ */
+const keyDomains = new WeakMap<symbol, string>()
+
+/**
  * A caller's domain (public/fields.ts domain), its descriptor: its key admitted as mintOf admits one (core/brand.ts
- * admitHostKey), a value of its module's own, which the descriptor never holds; its name apart from natural and
- * instant, the builtins' own (scalar/natural.ts, scalar/instant.ts), so every domain of another name is its consumer's
+ * admitHostKey), a value of its module's own, which the descriptor never holds, and one domain's alone (keyDomains), so
+ * a domain over another is under a key apart from its base's here as in the types (types/fields KeyApart); its name
+ * apart from natural and instant, the builtins' own (scalar/natural.ts, scalar/instant.ts), so every domain of another name is its consumer's
  * (isOwnedName); the rest domainParts'. Its members are the caller's name and base and the predicate built, and its
  * column the base's, read as the host type H, the base's under the key (core/decoder.ts hostColumn).
  */
@@ -156,7 +165,7 @@ export const domainField = <const Name extends string, B extends { readonly sql:
 	base: B,
 	rest: ReadonlyArray<unknown>
 ) => {
-	admitHostKey(key, "domain key")
+	const owned = admitHostKey(key, "domain key")
 	if (name === naturalName || name === instantName) {
 		throw ruleRefused(
 			captureLoc(`domain ${name}`, []),
@@ -164,6 +173,14 @@ export const domainField = <const Name extends string, B extends { readonly sql:
 		)
 	}
 	const parts = domainParts(name, base, rest)
+	const declared = keyDomains.get(owned)
+	if (declared !== undefined && declared !== name) {
+		throw ruleRefused(
+			captureLoc(`domain ${name}`, []),
+			"a key is one domain's: declare each domain under a key of its own, Symbol(name), as a domain's values are of its key's host type"
+		)
+	}
+	keyDomains.set(owned, name)
 	const column = hostColumn<unknown, H>(parts.base.column)
 	return defineField(
 		{},

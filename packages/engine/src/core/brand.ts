@@ -81,10 +81,11 @@ const hosted: <A, K extends symbol>(value: A) => asserts value is Marked<A, K> =
 
 /**
  * A key as a JavaScript caller passes it to a mint, mintOf's and every database-side one's (scalar/domain.ts
- * admitMintKey), `label` naming where: a symbol of its module's own, never a registered one, which Symbol.for gives any
- * module by its name, so it is the capability a mint needs; anything else is no key.
+ * admitMintKey), or to a domain's declaration, `label` naming where: a symbol of its module's own, never a registered
+ * one, which Symbol.for gives any module by its name, so it is the capability a mint needs; anything else is no key.
+ * The key admitted is the symbol itself.
  */
-export const admitHostKey = (key: unknown, label: string): void => {
+export const admitHostKey = (key: unknown, label: string): symbol => {
 	if (typeof key !== "symbol") {
 		throw malformedDescription(captureLoc(label, []), "a host's key: a unique symbol, Symbol(name)")
 	}
@@ -94,6 +95,7 @@ export const admitHostKey = (key: unknown, label: string): void => {
 			"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
 		)
 	}
+	return key
 }
 
 /**

@@ -21,6 +21,7 @@ export const refusals = [
 	"a concat fold names its (before, after) pair after its value: its law reads each member's running value",
 	"a domain is over a value a caller brands; an instant is the database's clock's alone, so no domain is over one",
 	"a domain over another is under a key of its own, apart from its base's",
+	"a key is one domain's: declare each domain under a key of its own, Symbol(name), as a domain's values are of its key's host type",
 	"a domain's name is apart from natural and instant, grizzle's own types",
 	"a domain's name is one literal, the brand of its values",
 	"a counted family's count is a drawn natural, as its hidden index is",
