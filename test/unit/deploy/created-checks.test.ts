@@ -6,7 +6,7 @@
  * k rules over its own new tables compiles none of their checks, where it compiled and ran every one; a migration that
  * adds k rules over tables an earlier one created compiles and runs k.
  *
- * The count is work, never time: V8's precise coverage counts each call of physical/ddl/rules.ts judgedStatement, the
+ * The count is work, never time: V8's precise coverage counts each call of physical/ddl/rules.ts lowerJudged, the
  * judge's one compile of a statement, while the second version is drafted from the first's snapshot, its installation
  * compiled before the count (kernel/calls.ts everyCallCount). The box is exhausted.
  *
@@ -61,9 +61,9 @@ export const aMigrationCompilesARulesCheckOnlyWhereATableItStartsFromMayHoldARow
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\tconst query = once(\n",
+				original: "\t\tconst query = once((): OperandSelect =>\n",
 				replacement:
-					"\t\tconst query = ((f: () => OperandSelect) => {\n\t\t\tconst q = f()\n\t\t\treturn () => q\n\t\t})(\n",
+					"\t\tconst query = ((f: () => OperandSelect) => {\n\t\t\tconst q = f()\n\t\t\treturn () => q\n\t\t})((): OperandSelect =>\n",
 				why: "Each rule's check compiled with the installation, whether or not a draft reads it: the draft's count holds them compiled before it, so where it runs k the counted compiles are 0, not k."
 			}
 		]

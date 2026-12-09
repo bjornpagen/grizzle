@@ -176,7 +176,7 @@ const bindingEntries = [" bindStatement", " bindBlock"] as const
 
 /**
  * The second version's draft from the first's snapshot, its installation compiled before the count: the laws it checks
- * over every row (its plan's violation steps) and the judged statements its draft compiles (rules.ts judgedStatement,
+ * over every row (its plan's violation steps) and the judged statements its draft compiles (rules.ts lowerJudged,
  * kernel/calls.ts everyCallCount), each a rule's check compiled where the draft first reads it; and the data steps its
  * files write bound (render/advise.ts BoundDraft `step` and `violation`) beside the bindings its draft made of them
  * (sql/bind.ts bindStatement and bindBlock).
@@ -207,7 +207,7 @@ export const secondDraft = (shape: Shape) =>
 			(file) => file === counted || file === binder
 		)
 		const compiles = Arr.reduce(
-			Arr.filter([...counts], ([k]) => Str.endsWith(" judgedStatement")(k)),
+			Arr.filter([...counts], ([k]) => Str.endsWith(" lowerJudged")(k)),
 			0,
 			(n, [, k]) => n + k
 		)

@@ -56,6 +56,7 @@ import {
 	type NativeColumn,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
+import type { Needs } from "#compiler/ir/needs.ts"
 import type { IndexRequest, PhysicalReason } from "#compiler/ir/products.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { Unit } from "#compiler/ir/unit.ts"
@@ -166,18 +167,25 @@ import { borrowQuery } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 
 /**
- * A compiled judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their
- * order. What it reads by index its routine's bound plan states (sql/bind.ts bindRoutine), which the installation asks
- * for (`routineRequests`).
+ * A lowered judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their order.
+ * What it reads by index its routine's bound plan states (sql/bind.ts bindRoutine), which the installation asks for
+ * (`routineRequests`).
  */
-interface Compiled {
+interface Rows {
+	readonly kind: "rows"
 	readonly statement: OperandSelect
 	readonly heading: ReadonlyArray<string>
-	/** Whether its rows are provably none, its rewritten query's root needing what never holds (logical/needs.ts
-	 * needsOf `never`): a closed relation of no row it joins, by the rows a migration installs, which no served write
-	 * changes. A statement of the judge over such rows does nothing at every write, so it is never emitted. */
-	readonly empty: boolean
 }
+
+/**
+ * A judged query as the judge and the upkeeps read it (`loweredJudged`): its rows (`Rows`), or `none` where they are
+ * provably none, its rewritten query's root needing what never holds (logical/needs.ts needsOf `never`): a closed
+ * relation of no row it joins, by the rows a migration installs, which no served write changes. Such a query does
+ * nothing at every write and reads no delta, its lowering pruned it to the empty relation, so it holds no statement: a
+ * probe, a rule's block or an upkeep's statement over it cannot be stated, and every reader of the judge's and of the
+ * upkeeps' queries reads this one fact.
+ */
+type Compiled = Rows | { readonly kind: "none" }
 
 /** The n of a generated relation name r<n>, none for any other name. */
 const generatedNumber = (name: string): number | undefined => {
@@ -344,7 +352,7 @@ const compileProbe = (
  * walked copy of it was walked from where the query is a whole rule's violation over its units (WholeRule
  * `definitionOf`).
  */
-const loweredJudged = (
+const lowerJudged = (
 	b: InstallBuilder,
 	catalog: ReturnType<typeof evidenceCatalog>,
 	query: InferredQuery,
@@ -353,7 +361,7 @@ const loweredJudged = (
 	loc: SourceLoc,
 	deltas: (relation: string, side: DeltaSide) => DeltaRelation | undefined,
 	extent: RegionExtent
-): Compiled => {
+): { readonly rows: Rows; readonly needs: Needs } => {
 	/** The judge's query as the lowering reads it, its derived relations read as a COMMIT's statements read them
 	 * (analysis/schema.ts CheckedSchema committedRows, ir/derived.ts servedQuery): an upkeep runs after the upkeep of
 	 * each stored relation it reads (`stratumOf`) and a rule's after every upkeep, so each stored relation's table is
@@ -399,10 +407,19 @@ const loweredJudged = (
 	}
 	const statement = main.ast
 	return {
-		statement: { ...statement, body: unaliased(statement.body) },
-		heading: main.heading.map((c) => c.name),
-		empty: needsOf(program.query.dag.roots[0]).length === 0
+		rows: {
+			kind: "rows",
+			statement: { ...statement, body: unaliased(statement.body) },
+			heading: main.heading.map((c) => c.name)
+		},
+		needs: needsOf(program.query.dag.roots[0])
 	}
+}
+
+/** A judged query lowered (`lowerJudged`), its rows `none` where they need what never holds (Compiled). */
+const loweredJudged = (...args: Parameters<typeof lowerJudged>): Compiled => {
+	const { rows, needs } = lowerJudged(...args)
+	return needs.length === 0 ? { kind: "none" } : rows
 }
 
 /**
@@ -421,7 +438,9 @@ const judgedStatement = (
 	extent: RegionExtent
 ): Compiled => {
 	const lowered = loweredJudged(b, catalog, query, columns, label, loc, deltas, extent)
-	return { ...lowered, statement: headed(lowered.statement, selections) }
+	return lowered.kind === "none"
+		? lowered
+		: { ...lowered, statement: headed(lowered.statement, selections) }
 }
 
 /**
@@ -1256,44 +1275,43 @@ export const addRules = (
 				return []
 			}
 			const compiled = compileProbe(b, catalog, rule, relation, query, deltas, selections)
-			const judged = whenFound(compiled.statement, [raise])
 			const guard = probeGuard(probed, relation.name, side, keysOf, fieldsOf, rule.law.loc)
 			const guarded =
 				guard === undefined
 					? undefined
 					: compileProbe(b, catalog, rule, relation, guard, deltas, selections)
-			return delta === undefined
-				? []
-				: [
-						{
-							reasons: lawReasonOf(rule),
-							relations: [...rule.law.reads],
-							order: identifierOf(rule.named),
-							writes: [],
-							calls: [
-								callOf(
-									(params) =>
-										identity.ruleJudgeBlock(
-											rule.named,
-											rule.law.named,
-											{ kind: "probe", relation: relation.name, side },
-											params
-										),
-									[delta],
-									{
-										by: ruleRequester(rule),
-										body: {
-											declare: [],
-											body: [
-												guarded === undefined ? judged : whenExists(guarded.statement, [judged])
-											]
-										}
-									},
-									`the block of rule ${rule.law.named.display} on ${relation.name}`
-								)
-							]
-						}
+			if (delta === undefined || compiled.kind === "none" || guarded?.kind === "none") {
+				return []
+			}
+			const judged = whenFound(compiled.statement, [raise])
+			return [
+				{
+					reasons: lawReasonOf(rule),
+					relations: [...rule.law.reads],
+					order: identifierOf(rule.named),
+					writes: [],
+					calls: [
+						callOf(
+							(params) =>
+								identity.ruleJudgeBlock(
+									rule.named,
+									rule.law.named,
+									{ kind: "probe", relation: relation.name, side },
+									params
+								),
+							[delta],
+							{
+								by: ruleRequester(rule),
+								body: {
+									declare: [],
+									body: [guarded === undefined ? judged : whenExists(guarded.statement, [judged])]
+								}
+							},
+							`the block of rule ${rule.law.named.display} on ${relation.name}`
+						)
 					]
+				}
+			]
 		}
 		return [...sideBlock("added"), ...sideBlock("removed")]
 	}
@@ -1303,7 +1321,7 @@ export const addRules = (
 	 * side its occurrences read of each holder of its unit, the sides its touches name (analysis/theory/query.ts
 	 * wholeTouches, unit.ts regionOf).
 	 */
-	const unitBlock = (rule: RuleTrigger, unit: WholeRule): Judged => {
+	const unitBlock = (rule: RuleTrigger, unit: WholeRule): ReadonlyArray<Judged> => {
 		const label = `rule ${rule.law.named.display} over the units a transaction wrote`
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined => {
 			const t = tableOf(name)
@@ -1320,6 +1338,9 @@ export const addRules = (
 			selections,
 			"units"
 		)
+		if (lowered.kind === "none") {
+			return []
+		}
 		/**
 		 * The table its refusal names: the first, in its unit's order, of the tables whose writes can change it, the
 		 * holders its region reads a side of (RuleTrigger `tables`, WholeRule `sides`), each a table the constraint map
@@ -1339,33 +1360,35 @@ export const addRules = (
 				`the judged table ${rt.relation.name}, a table its rule reads`
 			).sides.flatMap((s) => (touchedOn(rt.touches, s.side) === undefined ? [] : [s.delta]))
 		)
-		return {
-			reasons: lawReasonOf(rule),
-			relations: [...rule.law.reads],
-			order: identifierOf(rule.named),
-			writes: [],
-			calls: [
-				callOf(
-					(params) =>
-						identity.ruleJudgeBlock(rule.named, rule.law.named, { kind: "units" }, params),
-					[
-						defined(
-							first,
-							`a delta of a side ${rule.law.named.display} reads, which its touches name`
-						),
-						...rest
-					],
-					{
-						by: ruleRequester(rule),
-						body: {
-							declare: [],
-							body: [whenFound(lowered.statement, [raiseOf(b, rule, holder.relation)])]
-						}
-					},
-					`the block of rule ${rule.law.named.display} over its units`
-				)
-			]
-		}
+		return [
+			{
+				reasons: lawReasonOf(rule),
+				relations: [...rule.law.reads],
+				order: identifierOf(rule.named),
+				writes: [],
+				calls: [
+					callOf(
+						(params) =>
+							identity.ruleJudgeBlock(rule.named, rule.law.named, { kind: "units" }, params),
+						[
+							defined(
+								first,
+								`a delta of a side ${rule.law.named.display} reads, which its touches name`
+							),
+							...rest
+						],
+						{
+							by: ruleRequester(rule),
+							body: {
+								declare: [],
+								body: [whenFound(lowered.statement, [raiseOf(b, rule, holder.relation)])]
+							}
+						},
+						`the block of rule ${rule.law.named.display} over its units`
+					)
+				]
+			}
+		]
 	}
 	/**
 	 * The judge's block of a stored relation's upkeep, phase A of its part (analysis/theory/unit.ts StoredUpkeep), its
@@ -1472,7 +1495,7 @@ export const addRules = (
 			}
 		}
 		/** The heading a lowered query of S's delivers, every field of S's, at least one. */
-		const headingOf = (compiled: Compiled): NonEmptyReadonlyArray<string> => {
+		const headingOf = (compiled: Rows): NonEmptyReadonlyArray<string> => {
 			const heading = compiled.heading
 			if (!isNonEmpty(heading)) {
 				defect(`stored relation ${u.relation}'s definition, which delivers at least one field`)
@@ -1480,9 +1503,9 @@ export const addRules = (
 			return heading
 		}
 		/** The INSERT of `rows`, read from the arrays of the selections of the deltas it reads (deltas.ts headed), none
-		 * where its rows are provably none (Compiled `empty`). */
+		 * where its rows are provably none (Compiled `none`). */
 		const insertingRows = (rows: Compiled): ReadonlyArray<Insert> =>
-			rows.empty ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]
+			rows.kind === "none" ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]
 		/**
 		 * The removal of S's rows at the tuple ids `tids` selects, its query read as every judged statement reads a delta
 		 * (`headed`), each id once (`unitBody`, `checkedBody`), under `ids`: one DELETE of S at each id,
@@ -1546,6 +1569,9 @@ export const addRules = (
 		const unitBody = (form: UnitForm): PartStatements => {
 			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
 			const rows = unitRows(form)
+			if (units.kind === "none" || rows.kind === "none") {
+				return { by: unitRequester, removals: [], additions: [] }
+			}
 			const heading = headingOf(rows)
 			const unitNames = lastNumbered(units.statement)
 			const rowNames = lastNumbered(rows.statement)
@@ -1599,7 +1625,7 @@ export const addRules = (
 			return {
 				by: unitRequester,
 				removals: [removal(stale, idsAlias)],
-				additions: insertingRows(rows)
+				additions: [inserting(headed(rows.statement, selections), heading)]
 			}
 		}
 		/** A delta form's requester: its reads are a probe's, led by no unit, each a lookup by the columns bound before it. */
@@ -1623,6 +1649,9 @@ export const addRules = (
 		 */
 		const checkedBody = (form: CheckedLoss): PartStatements => {
 			const lost = loweredJudged(b, catalog, form.query, b.columns, label, u.loc, deltas, "units")
+			if (lost.kind === "none") {
+				return { by: deltaRequester, removals: [], additions: [] }
+			}
 			const fact = headingOf(lost)
 			const names = lastNumbered(lost.statement)
 			const lostAlias = `r${names + 2}`
@@ -1651,7 +1680,7 @@ export const addRules = (
 			)
 			return {
 				by: deltaRequester,
-				removals: lost.empty ? [] : [removal(rows, idsAlias)],
+				removals: [removal(rows, idsAlias)],
 				additions: []
 			}
 		}
@@ -1725,7 +1754,7 @@ export const addRules = (
 				...partCall("gained", {
 					by: deltaRequester,
 					removals: [],
-					additions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]
+					additions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]
 				})
 			]
 		}
@@ -1789,7 +1818,7 @@ export const addRules = (
 			/** Each group's counted rows of `compiled`, shifted past `by` names and read under `alias`, each count negated
 			 * where `sign` is "-": its group's fields and its count, in the groups' order. */
 			const signed = (
-				compiled: Compiled,
+				compiled: Rows,
 				by: number,
 				alias: string,
 				sign: "+" | "-"
@@ -1813,95 +1842,165 @@ export const addRules = (
 					)
 				)
 			}
-			const added = lowered(form.added)
-			const addedNames = lastNumbered(added.statement)
-			const addedArm = signed(added, 1, `r${addedNames + 2}`, "+")
-			const removed = form.removed === undefined ? undefined : lowered(form.removed)
-			const removedNames = removed === undefined ? 0 : lastNumbered(removed.statement)
-			const unioned: OperandSelect =
-				removed === undefined
-					? addedArm
-					: operandSelect({
-							kind: "setOp",
-							op: "UNION ALL",
-							rows: "operand",
-							arms: [
-								addedArm,
-								signed(removed, addedNames + 2, `r${addedNames + removedNames + 3}`, "-")
-							]
-						})
-			const unionAlias = `r${addedNames + removedNames + 4}`
-			const changeAlias = `r${addedNames + removedNames + 5}`
-			const sum = call("sum", [col(unionAlias, changeColumn)])
-			const groupColumns = form.groups.map((_, i) => col(unionAlias, `c${i + 1}`))
-			const change = select({
-				...grouped(
-					core(
-						[
-							...groupColumns.map((c, i) => targetAs(c, `c${i + 1}`)),
-							targetAs(cast(sum, types.bigint), changeColumn)
-						],
-						[derived(namedQuery(unioned, columnsAt(width)), unionAlias, false)],
-						undefined
-					),
-					groupColumns
-				),
-				having: binary("<>", sum, lit.int(0, types.bigint))
-			})
-			const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias, false)
-			const changed = col(changeAlias, changeColumn)
-			/** S's row at each group of the change read under `alias`. */
-			const atGroups = (alias: string): NonEmptyReadonlyArray<Expr> =>
-				mapNonEmpty(form.groups, (g, i) =>
-					eq(col(alias, columnOf(g)), col(changeAlias, `c${i + 1}`))
-				)
-			/** S's row type, its table's, whose fields are S's heading's in its order (physical/derived/objects.ts
-			 * viewObjects): the type of each row the change takes out of S, `__taken` an array of them. */
-			const row = {
-				kind: "named",
-				schema: installedTypes(table.schema),
-				name: table.name,
-				typmod: []
-			} as const
-			const takenVariable: PlDeclaration = { name: "__taken", type: { ...row, array: true } }
-			/** Each group of the change S holds, its row deleted and kept in `__taken` at its count moved by its change,
-			 * every field of S's in its order. */
-			const taken: Removal = {
-				kind: "kept",
-				statement: {
-					kind: "delete",
-					with: undefined,
-					table,
-					alias: "r1",
-					using: [
-						derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
-					],
-					where: and(atGroups("r1")),
-					returning: [
-						targetAs(
-							composite(
-								mapNonEmpty(kept.heading, (f) =>
-									f.name === form.count
-										? binary("+", col("r1", count), changed)
-										: col("r1", columnOf(f.name))
-								),
-								{ ...row, array: false }
-							),
-							"c1"
-						)
-					]
+			/**
+			 * The change's arms: each group's counted rows a write added, and those it removed, negated, each shifted past
+			 * the names of the arms before it, their names counted by `armNames`. An arm whose rows are provably none (Compiled
+			 * `none`) is none of them, as the removed rows' are where no write removes a row of the counted relation.
+			 */
+			const { arms, names: armNames } = (
+				[
+					{ rows: lowered(form.added), sign: "+" },
+					{
+						rows: form.removed === undefined ? { kind: "none" } : lowered(form.removed),
+						sign: "-"
+					}
+				] satisfies ReadonlyArray<{ readonly rows: Compiled; readonly sign: "+" | "-" }>
+			).reduce<{ readonly arms: ReadonlyArray<OperandSelect>; readonly names: number }>(
+				(sofar, { rows, sign }) => {
+					if (rows.kind === "none") {
+						return { arms: sofar.arms, names: sofar.names + 1 }
+					}
+					const named = lastNumbered(rows.statement)
+					return {
+						arms: [...sofar.arms, signed(rows, sofar.names, `r${sofar.names + named + 1}`, sign)],
+						names: sofar.names + named + 1
+					}
 				},
-				into: takenVariable,
-				cte: `r${addedNames + removedNames + 6}`,
-				alias: `r${addedNames + removedNames + 7}`
+				{ arms: [], names: 1 }
+			)
+			/**
+			 * The change's rows taken, put back and inserted, over the union of its arms, its names past theirs (`armNames`).
+			 */
+			const applying = (
+				unioned: OperandSelect
+			): { readonly taken: Removal; readonly restored: Insert; readonly inserted: Insert } => {
+				const unionAlias = `r${armNames + 1}`
+				const changeAlias = `r${armNames + 2}`
+				const sum = call("sum", [col(unionAlias, changeColumn)])
+				const groupColumns = form.groups.map((_, i) => col(unionAlias, `c${i + 1}`))
+				const change = select({
+					...grouped(
+						core(
+							[
+								...groupColumns.map((c, i) => targetAs(c, `c${i + 1}`)),
+								targetAs(cast(sum, types.bigint), changeColumn)
+							],
+							[derived(namedQuery(unioned, columnsAt(width)), unionAlias, false)],
+							undefined
+						),
+						groupColumns
+					),
+					having: binary("<>", sum, lit.int(0, types.bigint))
+				})
+				const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias, false)
+				const changed = col(changeAlias, changeColumn)
+				/** S's row at each group of the change read under `alias`. */
+				const atGroups = (alias: string): NonEmptyReadonlyArray<Expr> =>
+					mapNonEmpty(form.groups, (g, i) =>
+						eq(col(alias, columnOf(g)), col(changeAlias, `c${i + 1}`))
+					)
+				/** S's row type, its table's, whose fields are S's heading's in its order (physical/derived/objects.ts
+				 * viewObjects): the type of each row the change takes out of S, `__taken` an array of them. */
+				const row = {
+					kind: "named",
+					schema: installedTypes(table.schema),
+					name: table.name,
+					typmod: []
+				} as const
+				const takenVariable: PlDeclaration = { name: "__taken", type: { ...row, array: true } }
+				/** Each group of the change S holds, its row deleted and kept in `__taken` at its count moved by its change,
+				 * every field of S's in its order. */
+				const taken: Removal = {
+					kind: "kept",
+					statement: {
+						kind: "delete",
+						with: undefined,
+						table,
+						alias: "r1",
+						using: [
+							derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
+						],
+						where: and(atGroups("r1")),
+						returning: [
+							targetAs(
+								composite(
+									mapNonEmpty(kept.heading, (f) =>
+										f.name === form.count
+											? binary("+", col("r1", count), changed)
+											: col("r1", columnOf(f.name))
+									),
+									{ ...row, array: false }
+								),
+								"c1"
+							)
+						]
+					},
+					into: takenVariable,
+					cte: `r${armNames + 3}`,
+					alias: `r${armNames + 4}`
+				}
+				const heading = appendNonEmpty(form.groups, form.count)
+				/** Each row taken put back, read under r1, where its count is above zero: one the change left at zero stays
+				 * dropped, put back at zero by the zero arm's insert alone, where the zero arm's relation holds a row of it
+				 * (CountedForm `zeros`). */
+				const restored = inserting(
+					operandSelect(
+						core(
+							heading.map((f, i) => targetAs(col("r1", columnOf(f)), `c${i + 1}`)),
+							[
+								{
+									kind: "function",
+									call: call("unnest", [{ kind: "plVar", name: takenVariable.name }]),
+									alias: "r1",
+									columns: { kind: "named", names: [], ordinality: false },
+									lateral: false
+								}
+							],
+							gt(col("r1", count), lit.int(0, types.bigint))
+						)
+					),
+					heading
+				)
+				const inserted = inserting(
+					headed(
+						select(
+							provedCore(
+								"keyed",
+								heading.map((_, i) => targetAs(col(changeAlias, `c${i + 1}`), `c${i + 1}`)),
+								[changeItem],
+								gt(changed, lit.int(0, types.bigint))
+							)
+						),
+						selections
+					),
+					heading
+				)
+				return { taken, restored, inserted }
 			}
+			/** None where the change is provably none: no arm stands (`arms`). */
+			const [first, second, ...more] = arms
+			const applied =
+				first === undefined
+					? []
+					: [
+							applying(
+								second === undefined
+									? first
+									: operandSelect({
+											kind: "setOp",
+											op: "UNION ALL",
+											rows: "operand",
+											arms: [first, second, ...more]
+										})
+							)
+						]
 			/** The groups the zero arm loses (CountedForm `emptied`), lowered once, none without a zero arm, where no write
 			 * removes a row of its relation, or where they are provably none. */
-			const left = (form.emptied === undefined ? [] : [lowered(form.emptied)]).filter(
-				(l) => !l.empty
+			const left = (form.emptied === undefined ? [] : [lowered(form.emptied)]).flatMap((l) =>
+				l.kind === "none" ? [] : [l]
 			)
 			/** Each S row at a group the zero arm lost whose count is zero deleted: S read at each by its key. */
-			const emptied = (groupsLeft: Compiled): Removal => {
+			const emptied = (groupsLeft: Rows): Removal => {
 				const heading = headingOf(groupsLeft)
 				const names = lastNumbered(groupsLeft.statement)
 				const leftAlias = `r${names + 2}`
@@ -1929,49 +2028,7 @@ export const addRules = (
 					`r${names + 4}`
 				)
 			}
-			const heading = appendNonEmpty(form.groups, form.count)
-			/** Each row taken put back, read under r1, where its count is above zero: one the change left at zero stays
-			 * dropped, put back at zero by the zero arm's insert alone, where the zero arm's relation holds a row of it
-			 * (CountedForm `zeros`). */
-			const restored = inserting(
-				operandSelect(
-					core(
-						heading.map((f, i) => targetAs(col("r1", columnOf(f)), `c${i + 1}`)),
-						[
-							{
-								kind: "function",
-								call: call("unnest", [{ kind: "plVar", name: takenVariable.name }]),
-								alias: "r1",
-								columns: { kind: "named", names: [], ordinality: false },
-								lateral: false
-							}
-						],
-						gt(col("r1", count), lit.int(0, types.bigint))
-					)
-				),
-				heading
-			)
-			const inserted = inserting(
-				headed(
-					select(
-						provedCore(
-							"keyed",
-							heading.map((_, i) => targetAs(col(changeAlias, `c${i + 1}`), `c${i + 1}`)),
-							[changeItem],
-							gt(changed, lit.int(0, types.bigint))
-						)
-					),
-					selections
-				),
-				heading
-			)
 			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
-			/** The change's rows taken, put back and inserted, none where the change is provably none: the rows added are
-			 * and the rows removed are, or none are read. */
-			const applied =
-				added.empty && (removed === undefined || removed.empty)
-					? []
-					: [{ taken, restored, inserted }]
 			return partCall("units", {
 				by: deltaRequester,
 				removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
@@ -2053,9 +2110,9 @@ export const addRules = (
 		const r = rule.rule
 		const label = `rule ${rule.law.named.display} over every row`
 		const stored = (name: string): boolean => readTable(rule, name) !== undefined
-		const query = once(
-			(): OperandSelect =>
-				judgedStatement(
+		const query = once((): OperandSelect =>
+			headed(
+				lowerJudged(
 					b,
 					catalog,
 					r.kind === "whole" ? r.everyRow : everyRowProbe(r, stored, rule.law.loc),
@@ -2063,9 +2120,10 @@ export const addRules = (
 					label,
 					rule.law.loc,
 					everyRow(rule),
-					new DeltaSelections(b, []),
 					"every"
-				).statement
+				).rows.statement,
+				new DeltaSelections(b, [])
+			)
 		)
 		/** The installed tables of `relations`, each an ordinary relation's; none where one is a stored derived relation,
 		 * whose table its fill writes. */
@@ -2102,7 +2160,7 @@ export const addRules = (
 			case "check":
 				return rule.tables.flatMap((rt) => probedBlocks(rule, r, rt))
 			case "whole":
-				return [unitBlock(rule, r)]
+				return unitBlock(rule, r)
 		}
 	}
 	/**
@@ -2334,6 +2392,9 @@ export const addRules = (
 					return []
 				}
 				const compiled = compileProbe(b, catalog, rule, relation, query, deltas, rowSelections)
+				if (compiled.kind === "none") {
+					return []
+				}
 				const raise = raiseOf(b, rule, relation)
 				const [p0, ...ps] = rowSelections.readBy([whenFound(compiled.statement, [raise])])
 				if (p0 === undefined) {

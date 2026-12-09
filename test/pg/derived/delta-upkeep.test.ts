@@ -134,9 +134,9 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\treturn [\n\t\t\t\t...lost,\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t})\n\t\t\t]\n',
+					'\t\t\treturn [\n\t\t\t\t...lost,\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t})\n\t\t\t]\n',
 				replacement:
-					'\t\t\treturn [\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
+					'\t\t\treturn [\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.kind === "none" ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
 				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the second kept case)."
 			},
 			{
