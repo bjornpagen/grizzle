@@ -23,13 +23,26 @@ import { runLockFileName } from "#write/lock.ts"
  */
 export const manifestFileName = ".openapi-cli-manifest.json"
 
+/** The previous manifest is not one JSON text of the manifest's shape. */
+class ManifestMalformed extends Data.TaggedError("ManifestMalformed") {
+	override get message(): string {
+		return "the manifest is not one JSON text of its shape"
+	}
+}
+
+/** The previous manifest lists one path twice, compared folded. */
+class ManifestRepeatsPath extends Data.TaggedError("ManifestRepeatsPath") {
+	override get message(): string {
+		return "the manifest lists one path twice"
+	}
+}
+
 /**
- * Why a previous manifest could not be read: `malformed` (not one JSON text of the manifest
- * shape) or `duplicate-path`. `subject` names the path involved, or the manifest file when no
- * path is.
+ * Why a previous manifest could not be read, by its reason. `subject` names the path involved, or the manifest file
+ * when no path is.
  */
 class ManifestError extends Data.TaggedError("ManifestError")<{
-	readonly reason: "duplicate-path" | "malformed"
+	readonly reason: ManifestMalformed | ManifestRepeatsPath
 	readonly subject: string
 }> {}
 
@@ -54,17 +67,31 @@ const wellFormed = (path: string): boolean =>
 	!Str.includes("\u0000")(path) &&
 	Arr.every(segmentsOf(path), (segment) => segment !== "" && segment !== "." && segment !== "..")
 
-/** Why a text is no OutputPath: it leaves the output directory or is malformed, or it is a reserved name. */
-export type PathFault = "reserved-path" | "unsafe-path"
+/** A path that leaves the output directory or is malformed: empty, absolute, a `.` or `..` segment, `\\` or NUL. */
+export class UnsafePath extends Data.TaggedError("UnsafePath") {
+	override get message(): string {
+		return "the path leaves the output directory or is malformed"
+	}
+}
+
+/** A path that names one of the writer's own files, the manifest or the run lock, compared folded. */
+export class ReservedPath extends Data.TaggedError("ReservedPath") {
+	override get message(): string {
+		return "the path names the writer's own manifest or lock"
+	}
+}
+
+/** Why a text is no OutputPath. */
+export type PathFault = ReservedPath | UnsafePath
 
 /** A text as an OutputPath, or why it is none. */
 export const outputPath = (text: string): Result.Result<OutputPath, PathFault> => {
 	if (!wellFormed(text)) {
-		return Result.fail("unsafe-path")
+		return Result.fail(new UnsafePath())
 	}
 
 	return reserved.has(fold(text))
-		? Result.fail("reserved-path")
+		? Result.fail(new ReservedPath())
 		: Result.succeed(Brand.nominal<OutputPath>()(text))
 }
 
@@ -191,13 +218,16 @@ export const decodeManifest = (text: string): Effect.Effect<PreviousManifest, Ma
 		Option.flatMap(Option.filter(Result.getSuccess(parseJson(text)), isJson), entriesOf),
 		{
 			onNone: () =>
-				Effect.fail(new ManifestError({ reason: "malformed", subject: manifestFileName })),
+				Effect.fail(
+					new ManifestError({ reason: new ManifestMalformed(), subject: manifestFileName })
+				),
 			onSome: (entries) => {
 				const sorted = Arr.sort(entries, byPath)
 
 				return Option.match(duplicatePath(sorted), {
 					onNone: () => Effect.succeed(classified(sorted)),
-					onSome: (subject) => Effect.fail(new ManifestError({ reason: "duplicate-path", subject }))
+					onSome: (subject) =>
+						Effect.fail(new ManifestError({ reason: new ManifestRepeatsPath(), subject }))
 				})
 			}
 		}

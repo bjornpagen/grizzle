@@ -32,8 +32,10 @@ import {
 	ValidatorError
 } from "#validate/index.ts"
 import { InvalidInstanceLocation } from "#validate/locations.ts"
-import { WriteRefused } from "#write/index.ts"
+import { Symlink, WriteIo, WriteRefused } from "#write/index.ts"
+import type { WriteReason } from "#write/index.ts"
 import { RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
+import { UnsafePath } from "#write/manifest.ts"
 
 /** A failure the generator prints as one line: every failure of a run but a refusal, which prints its diagnostics. */
 type LineFailure = Parameters<typeof failureLine>[0]
@@ -172,11 +174,17 @@ export const failureSpace: Space<FailureCase> = oneOf([
 			"error: another run holds the output directory's lock"
 		),
 	(source) => {
-		const reason = source.draw(element(["io", "symlink", "unsafe-path"] as const))
+		const reason = source.draw(
+			element<WriteReason>([
+				new WriteIo({ cause: platformFailure }),
+				new Symlink(),
+				new UnsafePath()
+			])
+		)
 		return whole(
 			new WriteRefused({ reason, subject: source.draw(subject) }),
 			"a refused write",
-			`error: the output was not written (${reason})`
+			`error: the output was not written (${reason._tag})`
 		)
 	},
 	(source) =>

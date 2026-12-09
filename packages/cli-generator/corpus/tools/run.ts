@@ -31,7 +31,7 @@ import { readGeneration, reportFile } from "#corpus/tools/generate.ts"
 import type { GenerationRequest, TwinComparison } from "#corpus/tools/generate.ts"
 import { walk } from "#corpus/tools/walk.ts"
 import { catalogWorkspace, workspaceRoot } from "#corpus/tools/workspace.ts"
-import { GenerateRefused } from "#generate.ts"
+import { GenerateRefused, refusalReasons } from "#generate.ts"
 import { loadBytes } from "#load/index.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import { sha256Hex } from "#model/digest.ts"
@@ -370,7 +370,7 @@ const generateApart = (id: string, request: GenerationRequest) =>
 		return generation._tag === "Refused"
 			? yield* new GenerateRefused({
 					diagnostics: generation.diagnostics,
-					reason: generation.reason
+					reason: refusalReasons[generation.reason]()
 				})
 			: generation
 	})
@@ -580,7 +580,7 @@ const verdictName = (entry: CorpusEntry): string =>
 const refusedFinding = (id: string, refused: GenerateRefused): Findings => ({
 	coverage: [],
 	other: [
-		`${id}: refused (${refused.reason}): ${Arr.join(
+		`${id}: refused (${refused.reason._tag}): ${Arr.join(
 			Arr.map(refused.diagnostics, (diagnostic) => diagnostic.code),
 			", "
 		)}`
@@ -617,16 +617,14 @@ export const verdictFor = (
 
 		const attempt = yield* Effect.scoped(runEntry(entry, corpusVersion, context)).pipe(
 			Effect.map((run): Run | Findings => run),
-			Effect.catchTags({
-				CorpusRunFailed: (failure) =>
-					Effect.logError(`${failure.id}: ${failure.step} failed\n${failure.output}`).pipe(
-						Effect.as({ coverage: [], other: [`${failure.id}: ${failure.step} failed`] })
-					),
-				GenerateRefused: (refused) =>
-					refused.reason === "document"
-						? Effect.succeed(refusedFinding(entry.id, refused))
-						: Effect.fail(refused)
-			})
+			Effect.catchTag("CorpusRunFailed", (failure) =>
+				Effect.logError(`${failure.id}: ${failure.step} failed\n${failure.output}`).pipe(
+					Effect.as({ coverage: [], other: [`${failure.id}: ${failure.step} failed`] })
+				)
+			),
+			Effect.catchReason("GenerateRefused", "DocumentRefused", (_, refused) =>
+				Effect.succeed(refusedFinding(entry.id, refused))
+			)
 		)
 		if (!("verdict" in attempt)) {
 			return attempt

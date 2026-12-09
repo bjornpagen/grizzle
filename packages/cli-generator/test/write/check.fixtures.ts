@@ -143,7 +143,7 @@ export const faults: FiniteSpace<Fault> = finite((source) => {
  */
 type Checked =
 	| Readonly<{ kind: "differences"; differences: readonly CheckDifference[] }>
-	| Readonly<{ kind: "refused"; reason: WriteRefused["reason"]; subject: string }>
+	| Readonly<{ kind: "refused"; reason: WriteRefused["reason"]["_tag"]; subject: string }>
 
 /** A path a stale manifest lists outside the output directory, beside it under the root, where a file stands. */
 const OUTSIDE = "../outside.txt"
@@ -224,7 +224,7 @@ export const checkedAfter = (root: string, fault: Fault) =>
 					const target = path.join(input.outDir, file)
 					const moved = path.join(root, "moved-aside")
 					return Effect.as(Effect.andThen(fs.rename(target, moved), fs.symlink(moved, target)), {
-						expected: { kind: "refused", reason: "symlink", subject: file },
+						expected: { kind: "refused", reason: "Symlink", subject: file },
 						feature
 					} satisfies Faulted)
 				}
@@ -274,7 +274,7 @@ export const checkedAfter = (root: string, fault: Fault) =>
 			Effect.catchTag("WriteRefused", (refusal) =>
 				Effect.succeed<Checked>({
 					kind: "refused",
-					reason: refusal.reason,
+					reason: refusal.reason._tag,
 					subject: refusal.subject
 				})
 			)

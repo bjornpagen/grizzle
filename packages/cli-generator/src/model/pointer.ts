@@ -13,16 +13,40 @@ import {
 	String as Str
 } from "effect"
 
+/** A non-empty pointer that does not start with `/`. */
+export class MissingLeadingSlash extends Data.TaggedError("MissingLeadingSlash") {
+	override get message(): string {
+		return "a non-empty pointer starts with /"
+	}
+}
+
+/** A `~` not followed by `0` or `1`. */
+export class InvalidEscape extends Data.TaggedError("InvalidEscape") {
+	override get message(): string {
+		return "a ~ is followed by 0 or 1"
+	}
+}
+
+/** A fragment whose percent-encoding does not decode. */
+export class InvalidPercentEscape extends Data.TaggedError("InvalidPercentEscape") {
+	override get message(): string {
+		return "the fragment's percent-encoding does not decode"
+	}
+}
+
+/** A fragment pointer that does not start with `#`. */
+export class MissingHash extends Data.TaggedError("MissingHash") {
+	override get message(): string {
+		return "a fragment pointer starts with #"
+	}
+}
+
 /**
- * The pointer or fragment text is not valid RFC 6901 syntax.
+ * The pointer or fragment text is not valid RFC 6901 syntax, by its reason.
  */
 export class PointerSyntaxError extends Data.TaggedError("PointerSyntaxError")<{
 	readonly pointer: string
-	readonly reason:
-		| "missing-leading-slash"
-		| "invalid-escape"
-		| "invalid-percent-escape"
-		| "missing-hash"
+	readonly reason: InvalidEscape | InvalidPercentEscape | MissingHash | MissingLeadingSlash
 }> {}
 
 /**
@@ -74,7 +98,7 @@ const invalidEscape = regex("~(?![01])", "u")
  */
 export const unescapeTokenResult = (token: string): Result.Result<string, PointerSyntaxError> =>
 	invalidEscape.test(token)
-		? Result.fail(new PointerSyntaxError({ pointer: token, reason: "invalid-escape" }))
+		? Result.fail(new PointerSyntaxError({ pointer: token, reason: new InvalidEscape() }))
 		: Result.succeed(JsonPointer.unescapeToken(token))
 
 /**
@@ -86,7 +110,7 @@ export const unescapeToken = (token: string): Effect.Effect<string, PointerSynta
 const tokensAfterSlash = (pointer: string): Result.Result<readonly string[], PointerSyntaxError> =>
 	Result.mapError(
 		Result.all(Arr.map(Str.split(Str.slice(1)(pointer), "/"), unescapeTokenResult)),
-		() => new PointerSyntaxError({ pointer, reason: "invalid-escape" })
+		() => new PointerSyntaxError({ pointer, reason: new InvalidEscape() })
 	)
 
 /**
@@ -101,7 +125,7 @@ export const parsePointerResult = (
 
 	return Str.startsWith("/")(pointer)
 		? tokensAfterSlash(pointer)
-		: Result.fail(new PointerSyntaxError({ pointer, reason: "missing-leading-slash" }))
+		: Result.fail(new PointerSyntaxError({ pointer, reason: new MissingLeadingSlash() }))
 }
 
 /**
@@ -165,11 +189,11 @@ export const parseFragmentResult = (
 	fragment: string
 ): Result.Result<readonly string[], PointerSyntaxError> => {
 	if (!Str.startsWith("#")(fragment)) {
-		return Result.fail(new PointerSyntaxError({ pointer: fragment, reason: "missing-hash" }))
+		return Result.fail(new PointerSyntaxError({ pointer: fragment, reason: new MissingHash() }))
 	}
 
 	return Result.try({
-		catch: () => new PointerSyntaxError({ pointer: fragment, reason: "invalid-percent-escape" }),
+		catch: () => new PointerSyntaxError({ pointer: fragment, reason: new InvalidPercentEscape() }),
 		try: () => decodeURIComponent(Str.slice(1)(fragment))
 	}).pipe(
 		Result.flatMap((decoded) =>

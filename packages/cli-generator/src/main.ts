@@ -140,7 +140,7 @@ const tagAlone = (failure: LineFailure): string => generationFailed(failure, "")
 export const failureLine = (error: LineFailure): string =>
 	Match.valueTags(error, {
 		RunLockHeld: () => "error: another run holds the output directory's lock",
-		WriteRefused: (refused) => `error: the output was not written (${refused.reason})`,
+		WriteRefused: (refused) => `error: the output was not written (${refused.reason._tag})`,
 		ApiEmitError: withSubject,
 		CliEmitError: withSubject,
 		PrinterError: withSubject,
@@ -173,7 +173,7 @@ const verdictDiagnostics = (
 	error: GenerateError | GeneratorExit
 ): Effect.Effect<readonly Diagnostic[], GeneratorExit, Stdio.Stdio> =>
 	Match.value(error).pipe(
-		Match.when({ _tag: "GenerateRefused", reason: "document" }, (refused) =>
+		Match.when({ _tag: "GenerateRefused", reason: { _tag: "DocumentRefused" } }, (refused) =>
 			Effect.succeed(refused.diagnostics)
 		),
 		Match.orElse(reportFailure)

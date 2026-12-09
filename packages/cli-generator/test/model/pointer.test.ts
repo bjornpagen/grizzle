@@ -70,9 +70,9 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
 			original:
-				'Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: "invalid-percent-escape" }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t}).pipe(\n\t\tResult.flatMap((decoded) =>\n\t\t\tResult.mapError(\n\t\t\t\tparsePointerResult(decoded),\n\t\t\t\t(failure) => new PointerSyntaxError({ pointer: fragment, reason: failure.reason })\n\t\t\t)\n\t\t)\n\t)',
+				"Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: new InvalidPercentEscape() }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t}).pipe(\n\t\tResult.flatMap((decoded) =>\n\t\t\tResult.mapError(\n\t\t\t\tparsePointerResult(decoded),\n\t\t\t\t(failure) => new PointerSyntaxError({ pointer: fragment, reason: failure.reason })\n\t\t\t)\n\t\t)\n\t)",
 			replacement:
-				'Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: "invalid-percent-escape" }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t})',
+				"Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: new InvalidPercentEscape() }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t})",
 			why: "A fragment is percent-decoded but never parsed as a pointer, so its tokens are wrong; the property fails (CATCH's evidence, mutant a7fdf4a4db)."
 		},
 		{
@@ -84,9 +84,9 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
 			original:
-				'invalidEscape.test(token)\n\t\t? Result.fail(new PointerSyntaxError({ pointer: token, reason: "invalid-escape" }))\n\t\t: Result.succeed(JsonPointer.unescapeToken(token))',
+				"invalidEscape.test(token)\n\t\t? Result.fail(new PointerSyntaxError({ pointer: token, reason: new InvalidEscape() }))\n\t\t: Result.succeed(JsonPointer.unescapeToken(token))",
 			replacement:
-				'invalidEscape.test(token) ? Result.succeed(JsonPointer.unescapeToken(token)) : Result.fail(new PointerSyntaxError({ pointer: token, reason: "invalid-escape" }))',
+				"invalidEscape.test(token) ? Result.succeed(JsonPointer.unescapeToken(token)) : Result.fail(new PointerSyntaxError({ pointer: token, reason: new InvalidEscape() }))",
 			why: "Unescaping fails every sound token and passes every bad escape; the property fails (CATCH's evidence, mutant ec2c5d7c2a)."
 		},
 		{

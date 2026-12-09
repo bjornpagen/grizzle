@@ -17,7 +17,13 @@ import type { Digest } from "effect/crypto"
 import { sha256Hex } from "#model/digest.ts"
 import { acquireRunLock } from "#write/lock.ts"
 import type { RunLock, RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
-import type { ManifestEntry, OutputPath, PreviousManifest } from "#write/manifest.ts"
+import type {
+	ManifestEntry,
+	OutputPath,
+	PreviousManifest,
+	ReservedPath,
+	UnsafePath
+} from "#write/manifest.ts"
 import {
 	ancestorsOf,
 	decodeManifest,
@@ -36,19 +42,66 @@ interface GeneratedFile {
 	readonly content: string
 }
 
+/** Two files of the plan are one path, compared folded. */
+export class DuplicatePath extends Data.TaggedError("DuplicatePath") {
+	override get message(): string {
+		return "two files of the plan are one path"
+	}
+}
+
+/** The file system failed under the write, with the failure it reported. */
+export class WriteIo extends Data.TaggedError("WriteIo")<{
+	readonly cause: PlatformError.PlatformError
+}> {
+	override get message(): string {
+		return `the file system failed: ${this.cause.message}`
+	}
+}
+
+/** The output directory exists and is no directory. */
+export class OutputNotDirectory extends Data.TaggedError("OutputNotDirectory") {
+	override get message(): string {
+		return "the output is no directory"
+	}
+}
+
+/** The output directory is missing, and so is the directory that would hold it. */
+export class OutputParentMissing extends Data.TaggedError("OutputParentMissing") {
+	override get message(): string {
+		return "the output directory's parent is missing"
+	}
+}
+
+/** A path passes through a file, or a file of the plan stands where a directory is. */
+export class PathConflict extends Data.TaggedError("PathConflict") {
+	override get message(): string {
+		return "a path passes through a file or names a directory"
+	}
+}
+
+/** A symbolic link stands at the path or at one of its directories. */
+export class Symlink extends Data.TaggedError("Symlink") {
+	override get message(): string {
+		return "a symbolic link stands at the path"
+	}
+}
+
+/** Why the writer refused, by its reason. */
+export type WriteReason =
+	| DuplicatePath
+	| OutputNotDirectory
+	| OutputParentMissing
+	| PathConflict
+	| ReservedPath
+	| Symlink
+	| UnsafePath
+	| WriteIo
+
 /**
  * The writer refused before or during the write; `subject` names the path involved.
  */
 export class WriteRefused extends Data.TaggedError("WriteRefused")<{
-	readonly reason:
-		| "duplicate-path"
-		| "io"
-		| "output-not-directory"
-		| "output-parent-missing"
-		| "path-conflict"
-		| "reserved-path"
-		| "symlink"
-		| "unsafe-path"
+	readonly reason: WriteReason
 	readonly subject: string
 }> {}
 
@@ -69,7 +122,7 @@ export interface WriteNotice {
 
 type Services = FileSystem.FileSystem | Path.Path | Digest.Digest
 
-const refused = (reason: WriteRefused["reason"], subject: string) =>
+const refused = (reason: WriteReason, subject: string) =>
 	Effect.fail(new WriteRefused({ reason, subject }))
 
 /** A file of the plan, its path an OutputPath. */
@@ -97,7 +150,7 @@ const planOf = (
 		}
 
 		if (folded.has(key)) {
-			return Result.fail(new WriteRefused({ reason: "duplicate-path", subject: relative }))
+			return Result.fail(new WriteRefused({ reason: new DuplicatePath(), subject: relative }))
 		}
 
 		folded.add(key)
@@ -111,13 +164,13 @@ const planOf = (
 		{
 			onNone: () => Result.succeed(plan),
 			onSome: (conflicting) =>
-				Result.fail(new WriteRefused({ reason: "path-conflict", subject: conflicting.path }))
+				Result.fail(new WriteRefused({ reason: new PathConflict(), subject: conflicting.path }))
 		}
 	)
 }
 
-const ioFailure = (subject: string) => (_error: PlatformError.PlatformError) =>
-	new WriteRefused({ reason: "io", subject })
+const ioFailure = (subject: string) => (cause: PlatformError.PlatformError) =>
+	new WriteRefused({ reason: new WriteIo({ cause }), subject })
 
 /**
  * A temp sibling's name part. The run lock keeps every other run out of the output directory and
@@ -202,7 +255,7 @@ const walk = (
 const writable = (found: Found): Effect.Effect<"absent" | "file", WriteRefused> =>
 	found.kind === "absent" || found.kind === "file"
 		? Effect.succeed(found.kind)
-		: refused(found.kind === "symlink" ? "symlink" : "path-conflict", found.at)
+		: refused(found.kind === "symlink" ? new Symlink() : new PathConflict(), found.at)
 
 const checkTarget = (outputDir: string, relative: string, create: boolean) =>
 	walk(outputDir, relative, create).pipe(Effect.flatMap(writable), Effect.asVoid)
@@ -218,18 +271,18 @@ const ensureOutput = (outputDir: string): Effect.Effect<boolean, WriteRefused, S
 
 		if (Option.isSome(existing)) {
 			if (existing.value.type === "SymbolicLink") {
-				return yield* refused("symlink", outputDir)
+				return yield* refused(new Symlink(), outputDir)
 			}
 
 			return existing.value.type === "Directory"
 				? false
-				: yield* refused("output-not-directory", outputDir)
+				: yield* refused(new OutputNotDirectory(), outputDir)
 		}
 
 		const parent = yield* fs.stat(path.dirname(outputDir)).pipe(Effect.option)
 
 		if (Option.isNone(parent) || parent.value.type !== "Directory") {
-			return yield* refused("output-parent-missing", outputDir)
+			return yield* refused(new OutputParentMissing(), outputDir)
 		}
 
 		return yield* fs.makeDirectory(outputDir).pipe(

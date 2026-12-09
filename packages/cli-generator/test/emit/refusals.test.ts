@@ -64,7 +64,7 @@ export const emitRefusals = property.explore(caseGen, {
 							onSuccess: () => Option.none<string>(),
 							onFailure: (cause) =>
 								Option.map(Cause.findErrorOption(cause), (error) =>
-									error._tag === "GenerateRefused" ? error.reason : error._tag
+									error._tag === "GenerateRefused" ? error.reason._tag : error._tag
 								)
 						}),
 						strictWrote: strict.written
@@ -72,7 +72,7 @@ export const emitRefusals = property.explore(caseGen, {
 					{
 						refusals: [`EMT-1/${drawnCase.plant.reason}`],
 						commands: 0,
-						strict: Option.some("strict"),
+						strict: Option.some("StrictRefused"),
 						strictWrote: false
 					}
 				)

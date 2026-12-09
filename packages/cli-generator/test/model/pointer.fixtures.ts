@@ -275,7 +275,7 @@ const classOf = (error: PointerSyntaxError | PointerEvalError): string =>
 const failureOf = (error: PointerSyntaxError | PointerEvalError): Failure => ({
 	tag: classOf(error),
 	pointer: error.pointer,
-	detail: error._tag === "PointerSyntaxError" ? error.reason : error.token
+	detail: error._tag === "PointerSyntaxError" ? error.reason._tag : error.token
 })
 
 const defect: Failure = { tag: "defect", pointer: "", detail: "" }
@@ -351,26 +351,26 @@ const referenceParse = (text: string): Result.Result<ReadonlyArray<string>, Fail
 		return Result.fail({
 			tag: "PointerSyntaxError",
 			pointer: text,
-			detail: "missing-leading-slash"
+			detail: "MissingLeadingSlash"
 		})
 	}
 	const tokens = Arr.map(Arr.drop(Str.split("/")(text), 1), unescaped)
 	return Arr.every(tokens, Option.isSome)
 		? Result.succeed(Arr.getSomes(tokens))
-		: Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "invalid-escape" })
+		: Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "InvalidEscape" })
 }
 
 /** RFC 6901 section 6: `#`, then the percent-decoded pointer text. */
 const referenceParseFragment = (text: string): Result.Result<ReadonlyArray<string>, Failure> => {
 	if (!Str.startsWith("#")(text)) {
-		return Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "missing-hash" })
+		return Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "MissingHash" })
 	}
 	const decoded = Result.try({
 		try: () => decodeURIComponent(Str.slice(1)(text)),
 		catch: () => text
 	})
 	return Result.isFailure(decoded)
-		? Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "invalid-percent-escape" })
+		? Result.fail({ tag: "PointerSyntaxError", pointer: text, detail: "InvalidPercentEscape" })
 		: Result.mapError(referenceParse(decoded.success), (failure) => ({ ...failure, pointer: text }))
 }
 
@@ -414,7 +414,7 @@ export const expectedOf = (c: PointerCase): Evaluation => {
 			const one = Result.fromOption(unescaped(token), (): Failure => ({
 				tag: "PointerSyntaxError",
 				pointer: token,
-				detail: "invalid-escape"
+				detail: "InvalidEscape"
 			}))
 			return { result: one, effect: one }
 		})

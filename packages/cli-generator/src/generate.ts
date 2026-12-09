@@ -102,16 +102,50 @@ export interface GenerateResult {
 	readonly report: GenerationReport
 }
 
-/** Why nothing was written: the author config cannot be used, the document is refused, or `--strict` met a refusal. */
-export const refusalReasons = ["config", "document", "strict"] as const
+/** The author config cannot be used. */
+export class ConfigRefused extends Data.TaggedError("ConfigRefused") {
+	override get message(): string {
+		return "the author config cannot be used"
+	}
+}
+
+/** The document is refused, at document scope. */
+export class DocumentRefused extends Data.TaggedError("DocumentRefused") {
+	override get message(): string {
+		return "the document is refused"
+	}
+}
+
+/** `--strict` met a refusal. */
+export class StrictRefused extends Data.TaggedError("StrictRefused") {
+	override get message(): string {
+		return "--strict met a refusal"
+	}
+}
+
+/** Why nothing was written, by its reason. */
+export type RefusalReason = ConfigRefused | DocumentRefused | StrictRefused
+
+/** The tags of the refusal reasons, for a reader of a reason written as its tag (the corpus run's). */
+export const refusalTags = [
+	"ConfigRefused",
+	"DocumentRefused",
+	"StrictRefused"
+] as const satisfies ReadonlyArray<RefusalReason["_tag"]>
+
+/** Each refusal reason by its tag, the one place a reason read back from its tag is made. */
+export const refusalReasons: Readonly<Record<(typeof refusalTags)[number], () => RefusalReason>> = {
+	ConfigRefused: () => new ConfigRefused(),
+	DocumentRefused: () => new DocumentRefused(),
+	StrictRefused: () => new StrictRefused()
+}
 
 /**
- * Nothing was written (design 8.1 exit 1): the author config cannot be used, the document is
- * refused, or `--strict` met a refusal. `diagnostics` are the run's diagnostics so far.
+ * Nothing was written (design 8.1 exit 1), by its reason. `diagnostics` are the run's diagnostics so far.
  */
 export class GenerateRefused extends Data.TaggedError("GenerateRefused")<{
 	readonly diagnostics: ReadonlyArray<Diagnostic>
-	readonly reason: (typeof refusalReasons)[number]
+	readonly reason: RefusalReason
 }> {}
 
 /**
@@ -167,11 +201,11 @@ const readConfig = (
 
 		return { bytes, json: loaded.value }
 	}).pipe(
-		Effect.mapError((refusal) => refused("config")([refusal.diagnostic])),
+		Effect.mapError((refusal) => refused(new ConfigRefused())([refusal.diagnostic])),
 		Effect.flatMap(({ bytes, json }) =>
 			decodeAuthorConfig(json, { document: config.document }).pipe(
 				Effect.mapBoth({
-					onFailure: (refusal) => refused("config")(refusal.diagnostics),
+					onFailure: (refusal) => refused(new ConfigRefused())(refusal.diagnostics),
 					onSuccess: (value) => ({ bytes, value })
 				})
 			)
@@ -505,7 +539,7 @@ const analyze = (
 		const { document } = input
 		const front = yield* frontEnd(document, bytes, input.documents, [configDocument])
 		if (front.kind === "refused") {
-			return yield* refused("document")(front.diagnostics)
+			return yield* refused(new DocumentRefused())(front.diagnostics)
 		}
 
 		const { checked, resolution } = front
@@ -520,7 +554,7 @@ const analyze = (
 		})
 		const diagnostics = order([...early, ...normalized.diagnostics])
 		if (Arr.some(diagnostics, isDocumentRefusal)) {
-			return yield* refused("document")(diagnostics)
+			return yield* refused(new DocumentRefused())(diagnostics)
 		}
 
 		const analysis: Analysis = {
@@ -564,7 +598,7 @@ const generation = (
 		const configDocument = config.document
 		const author = yield* readConfig(config)
 		const bytes = yield* readSpec(input).pipe(
-			Effect.mapError((refusal) => refused("document")([refusal.diagnostic]))
+			Effect.mapError((refusal) => refused(new DocumentRefused())([refusal.diagnostic]))
 		)
 		const {
 			api,
@@ -590,7 +624,7 @@ const generation = (
 			distinctDiagnostics([...analyzed, ...bound.diagnostics, ...plan.diagnostics])
 		)
 		if (Arr.some(planned, isDocumentRefusal)) {
-			return yield* refused("document")(planned)
+			return yield* refused(new DocumentRefused())(planned)
 		}
 
 		const domain = yield* emitDomainSchemas(
@@ -616,7 +650,7 @@ const generation = (
 		)
 		const diagnostics = sortDiagnostics(order, distinctDiagnostics([...planned, ...emitted]))
 		if (input.strict && Arr.some(diagnostics, isRefusal)) {
-			return yield* refused("strict")(diagnostics)
+			return yield* refused(new StrictRefused())(diagnostics)
 		}
 
 		const scaffold = yield* emitScaffold({

@@ -3,7 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Array as Arr, Data, Effect, FileSystem, Option, Path, Result } from "effect"
-import { generate, refusalReasons } from "#generate.ts"
+import { generate, refusalTags } from "#generate.ts"
 import type { GenerateRefused } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { isDocumentUri } from "#model/brands.ts"
@@ -92,7 +92,7 @@ export type Generation =
 	| {
 			readonly _tag: "Refused"
 			readonly diagnostics: readonly Diagnostic[]
-			readonly reason: GenerateRefused["reason"]
+			readonly reason: GenerateRefused["reason"]["_tag"]
 	  }
 
 /**
@@ -216,7 +216,7 @@ const refusedReader: Reader<Generation> = (value) =>
 			{
 				_tag: member(object, "_tag", literal("Refused")),
 				diagnostics: member(object, "diagnostics", diagnosticsReader),
-				reason: member(object, "reason", union(Arr.map(refusalReasons, literal)))
+				reason: member(object, "reason", union(Arr.map(refusalTags, literal)))
 			},
 			false
 		)
@@ -318,7 +318,7 @@ const main = (argument: unknown) =>
 				Effect.succeed<Generation>({
 					_tag: "Refused",
 					diagnostics: refused.diagnostics,
-					reason: refused.reason
+					reason: refused.reason._tag
 				})
 			)
 		)

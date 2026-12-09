@@ -206,12 +206,13 @@ type Outcome = Readonly<{ reversed: string; read: Read }>
 const read = (text: string) =>
 	decodeManifest(text).pipe(
 		Effect.match({
-			onFailure: (error): Read => Result.fail({ reason: error.reason, subject: error.subject }),
+			onFailure: (error): Read =>
+				Result.fail({ reason: error.reason._tag, subject: error.subject }),
 			onSuccess: (decoded): Read => Result.succeed(decoded)
 		})
 	)
 
-const malformed: Read = Result.fail({ reason: "malformed", subject: manifestFileName })
+const malformed: Read = Result.fail({ reason: "ManifestMalformed", subject: manifestFileName })
 
 /**
  * What a later run reads from a manifest whose first entry holds the flaw: a path listed twice, compared folded, refused
@@ -222,7 +223,7 @@ const entryRead = (flaw: EntryFlaw, first: string, others: ReadonlyArray<Manifes
 	switch (flaw) {
 		case "a repeated path":
 		case "a path repeated in capitals":
-			return Result.fail({ reason: "duplicate-path", subject: first })
+			return Result.fail({ reason: "ManifestRepeatsPath", subject: first })
 		case "a path outside the output directory":
 			return Result.succeed({ entries: others, unsafe: [outsidePath(first)] })
 		case "a reserved path":

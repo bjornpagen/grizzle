@@ -98,7 +98,7 @@ export const manifestReadsBack = property.explore(manifestSpace, {
 		{
 			file: "packages/cli-generator/src/write/manifest.ts",
 			original:
-				'onSome: (subject) => Effect.fail(new ManifestError({ reason: "duplicate-path", subject }))',
+				"onSome: (subject) =>\n\t\t\t\t\t\tEffect.fail(new ManifestError({ reason: new ManifestRepeatsPath(), subject }))",
 			replacement: "onSome: () => Effect.succeed(classified(sorted))",
 			why: "A manifest listing one path twice is read, so the stale-file sweep judges that file twice; the property fails."
 		},
@@ -116,8 +116,8 @@ export const manifestReadsBack = property.explore(manifestSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/write/manifest.ts",
-			original: 'return reserved.has(fold(text))\n\t\t? Result.fail("reserved-path")',
-			replacement: 'return false\n\t\t? Result.fail("reserved-path")',
+			original: "return reserved.has(fold(text))\n\t\t? Result.fail(new ReservedPath())",
+			replacement: "return false\n\t\t? Result.fail(new ReservedPath())",
 			why: "The manifest's own name reads as an entry, so a later run would judge its own manifest a stale file; the property fails."
 		}
 	]
