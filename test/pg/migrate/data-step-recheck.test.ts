@@ -16,11 +16,15 @@
  *   at a draft's data step, is refused in its own transaction, naming the law it breaks;
  * - a step that deletes a family, or raises a cap, applies, and Toys holds exactly its definition's rows after it: the
  *   family's toys gone, the raised cap on its toy's row;
- * - a draft holds the re-check exactly where its Structure holds a data step: a placeholder's or a fill grizzle drafts,
- *   either the place a reviewer writes a step at, whose writes no reading decides, so it refills Toys and re-checks
- *   every rule over a closed relation, each checked in Validate no more; Mark's v filled with the reviewer's 0 breaks
- *   Marked's rule, refused in Structure; a step written in a fill's draft that deletes a parent's last child is refused
- *   as at a placeholder's; one with no data step re-checks nothing.
+ * - the steps a draft's Structure drafts re-check exactly the rules over a column they write, each checked in Validate
+ *   no more, and refill exactly the stored relations over one: Mark's v filled with the reviewer's 0 breaks Marked's
+ *   rule, refused in Structure;
+ * - a draft holds the reviewer re-check exactly where its Structure holds a data step, a placeholder's or a fill grizzle
+ *   drafts, the place a reviewer writes a step at, whose writes no reading decides: Toys refilled and every rule over a
+ *   closed relation re-checked, which the runner runs exactly where a reviewer's statement stands in the file. A step
+ *   written in a placeholder's or a fill's draft that deletes a parent's last child is refused naming Childless; a
+ *   draft as drafted stands as written, its reviewer re-check the one statement the runner skips; a draft whose
+ *   reviewer re-check is deleted is refused before it runs; one with no data step re-checks nothing.
  *
  * Oracle: the specification above, Toys read against its definition by plain SQL. Features: each step.
  *
@@ -86,17 +90,28 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\tfor (const c of r.checks) {\n\t\t\tthis.push("structure.recheck"',
-				replacement:
-					'\t\tfor (const c of r.checks.filter(() => false)) {\n\t\t\tthis.push("structure.recheck"',
-				why: "Structure re-checks no rule after its data steps: a reviewer's step deleting parent 1's last child applies, and the fill of Mark's v at the reviewer's 0 is checked by no statement of Structure."
+				original: '\t\tthis.push("structure.recheck", { kind: "reviewerRecheck", recheck: r })\n',
+				replacement: "",
+				why: "A draft holds no reviewer re-check: a reviewer's step deleting parent 1's last child at a fill's or a placeholder's data step applies, Childless holding parent 1."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: "\t\t\tfor (const law of this.recheck()) {",
-				replacement:
-					"\t\t\tfor (const law of this.input.written.length > 0 ? this.recheck() : []) {",
-				why: "A Structure re-checks only where a step's writes are declared: a reviewer's step deleting parent 1's last child at a fill's or a placeholder's data step applies, Childless holding parent 1."
+				original: "\t\tfor (const c of laws) {\n",
+				replacement: "\t\tfor (const c of laws.filter(() => false)) {\n",
+				why: "The steps grizzle drafts re-check no rule over a column they write: the fill of Mark's v at the reviewer's 0 is checked by no statement of Structure."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original:
+					'\tconst skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])\n',
+				replacement: "\tconst skipped = new Set<number>()\n",
+				why: "The reviewer re-check runs in a file as drafted: a fill's draft no reviewer wrote a step into pays every rule's check over every row."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original: '\t\t\tif (standing.kind === "slotRewritten") {\n',
+				replacement: "\t\t\tif (false) {\n",
+				why: "A drafted Structure file whose reviewer re-check was deleted runs: its data steps apply with no re-check standing after a reviewer's step."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/recheck.ts",
@@ -141,8 +156,8 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 				original:
 					'\t\tif (isNonEmpty(written)) {\n\t\t\tthis.push("structure.immediate", actionOf(checkedAtOnce))\n',
 				replacement:
-					'\t\tfor (const law of this.recheck(checks.rules, { kind: "unknown" })) {\n\t\t\trechecked.add(law)\n\t\t}\n\t\tif (isNonEmpty(written)) {\n\t\t\tthis.push("structure.immediate", actionOf(checkedAtOnce))\n',
-				why: "A draft re-checks with no data step: the draft opening Note alone holds the MERGE of Toys."
+					'\t\tfor (const law of this.recheck(checks.rules, new Set())) {\n\t\t\trechecked.add(law)\n\t\t}\n\t\tif (isNonEmpty(written)) {\n\t\t\tthis.push("structure.immediate", actionOf(checkedAtOnce))\n',
+				why: "A draft re-checks with no data step: the draft opening Note alone holds the reviewer re-check."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",

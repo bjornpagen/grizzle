@@ -8,6 +8,7 @@ import type { Named } from "#compiler/core/errors.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { DeployPhase } from "#compiler/ir/products.ts"
+import type { DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
 import type {
 	AlterTable,
 	AlterTableAction,
@@ -397,6 +398,9 @@ export const alterationStatements = (
  *   when it has a row;
  * - `zones`: a zone roster's handles (closed.zones), each read as a time zone by the server, so a handle its tzdata
  *   lacks refuses the migration before anything changes (render/sql.ts zoneCheck);
+ * - `reviewerRecheck`: the installation's whole re-check of a data step (physical/ddl/recheck.ts DataStepRecheck), one
+ *   DO block under the reviewer re-check marker (render/markers.ts reviewerRecheckMarker), which `grizzle migrate` runs
+ *   only where a reviewer's statement stands in its file (diff.ts recheck);
  */
 export type Action =
 	| { readonly kind: "statement"; readonly statement: Exclude<SqlStatement, AlterTable> }
@@ -412,6 +416,7 @@ export type Action =
 			readonly anchor: GenerationAnchor | undefined
 	  }
 	| { readonly kind: "violation"; readonly law: LawId; readonly query: OperandSelect }
+	| { readonly kind: "reviewerRecheck"; readonly recheck: DataStepRecheck }
 	| {
 			readonly kind: "zones"
 			readonly roster: string
@@ -513,6 +518,7 @@ export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => 
 			return alterationStatements(draft.table, draft.actions)
 		case "fill":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return []
 	}

@@ -4140,6 +4140,7 @@ class Model {
 				return
 			}
 			case "zones":
+			case "reviewerRecheck":
 				return
 			case "violation":
 				for (const relation of readsOf(a.query, this.#schema, (r) =>

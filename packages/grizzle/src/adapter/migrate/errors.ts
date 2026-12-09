@@ -672,7 +672,9 @@ export const metaFaultText = (
 /**
  * What a schema's input refuses, before anything is read (input.ts): its schema given twice, a folder's name, a folder
  * given twice, its meta.json no meta of this schema's (MetaFault), a file named twice or meta.json among its SQL files,
- * its files' names (`error`, render/folder.ts orderFolderFiles), or a statement that controls the transaction itself.
+ * its files' names (`error`, render/folder.ts orderFolderFiles), a drafted file holding the place of a data step whose
+ * drafted statements no longer all stand (render/folder.ts RecordedStanding `slotRewritten`), or a statement that
+ * controls the transaction itself.
  */
 export type InputFault =
 	| { readonly kind: "repeatedSchema" }
@@ -682,6 +684,7 @@ export type InputFault =
 	| { readonly kind: "repeatedFile"; readonly folder: string }
 	| { readonly kind: "metaAmongFiles"; readonly folder: string }
 	| { readonly kind: "fileNames"; readonly folder: string; readonly error: CompileError }
+	| { readonly kind: "slotRewritten"; readonly folder: string; readonly file: string }
 	| {
 			readonly kind: "transactionControl"
 			readonly folder: string
@@ -728,6 +731,8 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 			case "unreadableMeta":
 			case "foreignMeta":
 				return { kind: "file", folder: fault.folder, file: "meta.json" }
+			case "slotRewritten":
+				return { kind: "file", folder: fault.folder, file: fault.file }
 			case "transactionControl":
 			case "variable":
 				return {
@@ -758,6 +763,8 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 				return `migration ${fault.folder} passes meta.json among its SQL files`
 			case "fileNames":
 				return `migration ${fault.folder}: ${compileReasonText(fault.error.reason)}`
+			case "slotRewritten":
+				return `${fault.folder}/${fault.file} holds the place of the migration's data steps, and a statement grizzle drafted there was deleted, rewritten or moved: write your own statements beside every drafted one, after its SET CONSTRAINTS ALL IMMEDIATE, so its reviewer re-check runs after them, or write a custom migration (grizzle generate --custom)`
 			case "transactionControl":
 				return `${fault.folder}/${fault.file} statement ${fault.statement} is ${fault.control}: a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and its ledger row is recorded in its own transaction`
 			case "variable":

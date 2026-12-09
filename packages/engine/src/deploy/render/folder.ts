@@ -31,6 +31,7 @@ import {
 import {
 	holdsPlaceholder,
 	isWords,
+	reviewerRecheckMarker,
 	type StatementDigest,
 	type StatementToken,
 	splitStatements,
@@ -537,15 +538,48 @@ const writtenAsRecorded = (
  *   no count read the file's statements;
  * - `unrecorded`: no record of the file stands in it: a custom migration's, which records no statement, a file its
  *   folder's record does not name, or one whose recorded statements no longer all stand in order, one deleted,
- *   rewritten or moved. It runs under no advice and states no lock demand.
+ *   rewritten or moved. It runs under no advice and states no lock demand;
+ * - `slotRewritten`: a drafted file that holds the place of a data step (`dataStepSlot`) whose recorded statements no
+ *   longer all stand: its reviewer re-check (isReviewerRecheck) holds what no reading of a statement a reviewer wrote
+ *   decides, after every data step and before the guards stand again, so a reviewer writes their own statements beside
+ *   every drafted one, never in place of one, and `grizzle migrate` refuses the file before its folder runs.
+ *
+ * Of a file as written, the record's every statement, its reviewer re-check runs only where a reviewer's statement
+ * stands beside it: `asWritten` skips it (`rechecks`, by index), and `advised` runs it.
  */
 export type RecordedStanding =
-	| { readonly kind: "asWritten"; readonly advice: string; readonly locks: number }
+	| {
+			readonly kind: "asWritten"
+			readonly advice: string
+			readonly locks: number
+			readonly rechecks: ReadonlyArray<number>
+	  }
 	| { readonly kind: "advised"; readonly advice: string; readonly reviewed: ReadonlyArray<boolean> }
-	| { readonly kind: "unrecorded"; readonly advice: "" }
+	| { readonly kind: "unrecorded" | "slotRewritten"; readonly advice: "" }
 
 /** A file no record of its folder's stands in (RecordedStanding `unrecorded`). */
 const unrecorded: RecordedStanding = { kind: "unrecorded", advice: "" }
+
+/** The statement that opens the place of a drafted Structure file's data steps (deploy/diff/diff.ts checkedAtOnce),
+ * after which a reviewer writes their own, by its tokens' digest, as its record holds it. */
+const dataStepSlot: StatementDigest = unwrap(
+	statementDigest(statementTokens("SET CONSTRAINTS ALL IMMEDIATE"))
+)
+
+/** Whether a statement of a file, as split (markers.ts splitStatements, which keeps a statement's leading comments), is
+ * the reviewer re-check: a line of its leading comments opens with the marker (markers.ts reviewerRecheckMarker). */
+export const isReviewerRecheck = (statement: string): boolean => {
+	for (const line of statement.split("\n")) {
+		const trimmed = line.trimStart()
+		if (trimmed.startsWith(reviewerRecheckMarker)) {
+			return true
+		}
+		if (!trimmed.startsWith("--")) {
+			return false
+		}
+	}
+	return false
+}
 
 /**
  * How the file `name`, whose statements are `written` as the drafted files' own splitter reads them (markers.ts
@@ -581,10 +615,17 @@ export const recordedStanding = (
 		return true
 	})
 	if (next !== drafted.length) {
-		return unrecorded
+		return drafted.some((d) => d.kind === "digest" && d.digest === dataStepSlot)
+			? { kind: "slotRewritten", advice: "" }
+			: unrecorded
 	}
 	return next === written.length && keeps.every((k) => k)
-		? { kind: "asWritten", advice: recorded.advice, locks: recorded.locks }
+		? {
+				kind: "asWritten",
+				advice: recorded.advice,
+				locks: recorded.locks,
+				rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : []))
+			}
 		: { kind: "advised", advice: recorded.advice, reviewed }
 }
 

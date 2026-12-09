@@ -475,7 +475,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 						const written = { name: f.name, text: chunked(writtenText(f)) }
 						assert.deepEqual(
 							standingOfText(read, written),
-							{ kind: "asWritten", advice: f.advice, locks: f.locks },
+							{ kind: "asWritten", advice: f.advice, locks: f.locks, rechecks: [] },
 							`${f.name} is recorded as written, its advice over each of its statements, with its locks`
 						)
 						const statements = splitStatements(new ChunkView(written.text))
@@ -621,7 +621,7 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 						for (const written of [file, laidOut]) {
 							assert.deepEqual(
 								standingOfText(read, written),
-								{ kind: "asWritten", advice: recorded.advice, locks: recorded.locks },
+								{ kind: "asWritten", advice: recorded.advice, locks: recorded.locks, rechecks: [] },
 								`${file.name} recorded as written, under its advice, with its locks`
 							)
 						}

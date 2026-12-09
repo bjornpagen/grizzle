@@ -1,13 +1,18 @@
 /** What the property of data-step-recheck.test.ts reads: the schema each case installs, its data step and its oracle. */
 
+import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { advisedSteps } from "#adapter/migrate/apply.ts"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
+import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { dataStepRecheckName, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { draftedStatements, slotFile, type Step as PlanStep } from "#compiler/deploy/diff/plan.ts"
+import { isReviewerRecheck, readMeta } from "#compiler/deploy/render/folder.ts"
+import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
@@ -26,10 +31,12 @@ import {
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { chunked } from "#test/support/chunked.ts"
 import { generatedDraft, type Version } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
-import { writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
+import { standingOfText, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -176,19 +183,45 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 export const versionOf = (name: string, change: Change): Version =>
 	change === "widened" ? markedOf(name, familyOf(name)) : notedOf(name, familyOf(name), change)
 
-/** What a reviewer writes at a draft's data-step slot: nothing, or its statements, at least one. */
+/** What a reviewer writes at a draft's data-step slot: nothing, its statements, at least one, or the deletion of the
+ * draft's reviewer re-check (render/folder.ts isReviewerRecheck). */
 type ReviewerStep =
 	| { readonly kind: "none" }
 	| { readonly kind: "written"; readonly statements: Arr.NonEmptyReadonlyArray<string> }
+	| { readonly kind: "recheckDeleted" }
+
+/** `folder` with each file's reviewer re-check deleted, its other statements as they stand. */
+const recheckDeleted = (folder: FolderTexts): FolderTexts => ({
+	...folder,
+	files: Arr.map(folder.files, (f) => {
+		const statements = splitStatements(new ChunkView(f.text))
+		return Arr.some(statements, isReviewerRecheck)
+			? {
+					...f,
+					text: chunked(
+						`${Arr.join(
+							Arr.map(
+								Arr.filter(statements, (s) => !isReviewerRecheck(s)),
+								(s) => `${s};`
+							),
+							"\n\n"
+						)}\n`
+					)
+				}
+			: f
+	})
+})
 
 /** A draft the reviewer writes no step into, so it needs no data-step slot. */
 const noReviewerStep: ReviewerStep = { kind: "none" }
 
 /**
- * What a draft holds of the re-check under `change` (`recheckCase`): whether its Structure holds a data step, whether it
- * refills Toys, and the rules it checks there, by name. A Structure holding a data step, a placeholder's or a fill
- * grizzle drafts, holds the place a reviewer writes a step at, whose writes no reading decides: everything re-checked
- * and Toys refilled; a relation opened is no data step.
+ * What a draft holds of the re-check under `change` (`recheckCase`): whether its Structure holds a data step, whether
+ * the steps grizzle drafts refill Toys, the rules they check there, by name, exactly those over a column they write
+ * (deploy/diff/diff.ts recheck); and whether it holds the reviewer re-check, every rule over a closed relation checked
+ * and Toys refilled, which `grizzle migrate` runs only where a reviewer's statement stands: exactly where Structure
+ * holds a data step, a placeholder's or a fill grizzle drafts, the place a reviewer writes a step at. A relation opened
+ * is no data step.
  */
 const draftedOf: Readonly<
 	Record<
@@ -200,14 +233,17 @@ const draftedOf: Readonly<
 		}
 	>
 > = {
-	grown: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] },
+	grown: { slot: true, refills: false, checks: [] },
 	noted: { slot: false, refills: false, checks: [] },
-	memo: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] },
-	widened: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] }
+	memo: { slot: true, refills: false, checks: [] },
+	widened: { slot: true, refills: false, checks: ["Marked_low"] }
 }
 
 /** The laws a refusal's constraint names: a rule's check names its law itself, a table's constraint through the map. */
 const refusedLaws = (installation: Installation, e: MigrateError): ReadonlyArray<string> => {
+	if (e.reason._tag === "InputRefused" && e.reason.fault.kind === "slotRewritten") {
+		return [slotRewritten]
+	}
 	const server = serverOf(e)
 	const constraint = defined(server.constraint, `the refusal names a constraint: ${e.message}`)
 	const table = server.table
@@ -319,12 +355,17 @@ export const recheckCase = (step: Step) =>
 					"the draft's Structure holds a data step, after its SET CONSTRAINTS ALL IMMEDIATE"
 				)
 				assert.equal(
+					Arr.some(structure, (s) => s.draft.kind === "reviewerRecheck"),
+					expected.slot,
+					"the draft's Structure holds the reviewer re-check exactly where it holds a data step"
+				)
+				assert.equal(
 					Arr.some(
 						statementsOf(structure),
 						(st) => st.kind === "merge" && printObjectName(st.table) === table("Toys")
 					),
 					expected.refills,
-					"the draft refills Toys exactly where a step a reviewer writes may move its rows"
+					"the steps grizzle drafts refill Toys exactly where they write a column it reads"
 				)
 				const rechecked = checkedLaws(structure)
 				const validated = checkedLaws(inPhase("validate"))
@@ -333,7 +374,7 @@ export const recheckCase = (step: Step) =>
 						rechecked.has(lawOf(name))
 					),
 					setOf(expected.checks),
-					"the draft's Structure re-checks exactly the rules its steps' writes meet"
+					"the steps grizzle drafts re-check exactly the rules their writes meet"
 				)
 				for (const name of expected.checks) {
 					assert.ok(
@@ -347,8 +388,32 @@ export const recheckCase = (step: Step) =>
 							return next.folder
 						case "written":
 							return writtenAtDataStepSlot(next.folder, step.statements)
+						case "recheckDeleted":
+							return recheckDeleted(next.folder)
 					}
 				})()
+				if (step.kind === "none" && expected.slot) {
+					/** The file as drafted stands as written, its reviewer re-check the one statement the runner skips. */
+					const meta = succeeded(readMeta(folder.metaText))
+					const file = defined(
+						Arr.findFirst(folder.files, (f) =>
+							Arr.some(splitStatements(new ChunkView(f.text)), isReviewerRecheck)
+						).pipe(Option.getOrUndefined),
+						"the draft's file holding its reviewer re-check"
+					)
+					const statements = splitStatements(new ChunkView(file.text))
+					const standing = standingOfText(meta, file)
+					assert.ok(standing.kind === "asWritten", `${file.name} stands as drafted`)
+					const rechecks = Arr.flatMap(statements, (st, i) => (isReviewerRecheck(st) ? [i] : []))
+					assert.deepEqual(standing.rechecks, rechecks, "the standing names the reviewer re-check")
+					assert.ok(
+						!Arr.some(
+							advisedSteps(standing, statements.length),
+							(x) => x.kind === "statement" && rechecks.includes(x.index)
+						),
+						"the runner runs every statement of the file as drafted but its reviewer re-check"
+					)
+				}
 				return { snapshot: next.snapshot, folder }
 			})
 		const migrated = (() => {
@@ -387,6 +452,8 @@ export const recheckCase = (step: Step) =>
 					return draftWith("memo", noReviewerStep)
 				case "a draft's generated fill of a column a rule reads":
 					return draftWith("widened", noReviewerStep)
+				case "a fill's draft whose reviewer re-check is deleted":
+					return draftWith("memo", { kind: "recheckDeleted" })
 			}
 		})()
 		const { snapshot, folder } = yield* migrated
@@ -398,7 +465,7 @@ export const recheckCase = (step: Step) =>
 		const refused =
 			outcome._tag === "Failure"
 				? Arr.map(refusedLaws(m.installation, outcome.failure), (law) =>
-						displayOf(m.installation, law)
+						law === slotRewritten ? law : displayOf(m.installation, law)
 					)
 				: []
 		if (outcome._tag === "Failure" && !Arr.isReadonlyArrayNonEmpty(refused)) {
@@ -414,7 +481,11 @@ export const recheckCase = (step: Step) =>
 		return { refused, equal: Number(apart) === 0, applied: outcome._tag === "Success" }
 	})
 
-/** The law each case's step breaks, none where it breaks none. */
+/** What a refusal names of a drafted file whose data steps' place lost a drafted statement, which no law names: the
+ * refusal's fault, before any statement runs (adapter/migrate/errors.ts InputFault `slotRewritten`). */
+const slotRewritten = "a rewritten data-step slot"
+
+/** The law each case's step breaks, or a rewritten slot's refusal (`slotRewritten`); none where it breaks none. */
 export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a custom step deletes a parent's last child": "Childless_none",
 	"a custom step deletes a family": undefined,
@@ -426,7 +497,8 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a fill's draft's step raises a cap": undefined,
 	"a draft with no data step": undefined,
 	"a draft's generated fill of a column no rule reads": undefined,
-	"a draft's generated fill of a column a rule reads": "Marked_low"
+	"a draft's generated fill of a column a rule reads": "Marked_low",
+	"a fill's draft whose reviewer re-check is deleted": slotRewritten
 }
 
 /** What the family's tables hold where the plan laws read its re-check routines (data-step-recheck.dictionary.ts). */

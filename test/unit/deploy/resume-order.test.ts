@@ -221,7 +221,7 @@ export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = proper
 				const stopped: LedgerState = { ...state, partial: { ...state.partial, stopped: c.stopped } }
 				const files = Arr.map(ran, (f, i) => ({
 					...f,
-					standing: { kind: "asWritten", advice: "", locks: 1 } as const,
+					standing: { kind: "asWritten", advice: "", locks: 1, rechecks: [] } as const,
 					noTransaction: i === 1 && c.nextAlone
 				}))
 				const redraft: FolderToApply = {

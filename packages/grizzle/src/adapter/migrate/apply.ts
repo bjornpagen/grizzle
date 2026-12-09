@@ -944,7 +944,11 @@ export const advisedSteps = (
 ): ReadonlyArray<AdvisedStep> => {
 	const steps: Array<AdvisedStep> = []
 	let inForce = standing.advice
+	const skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])
 	for (let index = 0; index < count; index++) {
+		if (skipped.has(index)) {
+			continue
+		}
 		const wanted =
 			standing.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice
 		if (wanted !== inForce) {

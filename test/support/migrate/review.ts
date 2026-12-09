@@ -107,6 +107,7 @@ export const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
 			return Arr.map(a.fields, (f) => fillPlaceholder(a.table, f))
 		case "statement":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return []
 	}
@@ -123,6 +124,7 @@ export const draftActions = (d: Draft): ReadonlyArray<Action> => {
 		case "alteration":
 		case "fill":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return [d]
 	}
@@ -139,6 +141,7 @@ export const reviewedStatements = (a: Action): ReadonlyArray<SqlStatement> => {
 			return actionPlaceholders(a).length === 0 ? [alterationStatement(a.table, a.actions)] : []
 		case "fill":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return []
 	}
@@ -166,6 +169,7 @@ const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArr
 				case "alteration":
 				case "fill":
 				case "violation":
+				case "reviewerRecheck":
 				case "zones":
 					return draftActions(d)
 			}

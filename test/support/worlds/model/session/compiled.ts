@@ -23,6 +23,7 @@ import {
 	type WorldNames,
 	worldNames
 } from "#compiler/physical/ddl/names.ts"
+import { recheckBlock } from "#compiler/physical/ddl/recheck.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { ownRole } from "#compiler/schema/own.ts"
 import { roleDescOf } from "#compiler/schema/world.ts"
@@ -428,6 +429,8 @@ const draftRowSteps = (
 			return statementRowSteps(draft.statement, file, relationOf)
 		case "violation":
 			return readsOf((t) => t.plBlock(draft.block), relationOf)
+		case "reviewerRecheck":
+			return readsOf((t) => t.plBlock(recheckBlock(draft.recheck)), relationOf)
 		case "fill":
 			throw new Error(
 				`the worlds model: ${file} drafts a fill, which writes rows and runs their triggers`

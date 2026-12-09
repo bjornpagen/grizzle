@@ -27,8 +27,10 @@ import {
 	confirmMarker,
 	lossMarker,
 	noTransactionMarker,
-	placeholderMarker
+	placeholderMarker,
+	reviewerRecheckMarker
 } from "#compiler/deploy/render/markers.ts"
+import { recheckBlock } from "#compiler/physical/ddl/recheck.ts"
 import type {
 	AlterTableAction,
 	ColumnDef,
@@ -262,6 +264,15 @@ const spellAction = (
 					write: (out) => writeDoBlock(out, action.block)
 				}
 			]
+		case "reviewerRecheck":
+			return [
+				{
+					above: [
+						`${reviewerRecheckMarker}: every rule over a closed relation checked and every stored relation over one made again, which grizzle migrate runs only where a statement of your own stands in this file.`
+					],
+					write: (out) => writeDoBlock(out, recheckBlock(action.recheck))
+				}
+			]
 		case "zones":
 			return [
 				{
@@ -294,6 +305,7 @@ const spellDraft = (draft: BoundDraft): SpelledDraft => {
 		case "alteration":
 		case "fill":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return {
 				kind: "spelled",

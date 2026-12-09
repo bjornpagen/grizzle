@@ -304,6 +304,10 @@ export const parseTarget = (
 				}
 				statements.push(reviewed(filled.value))
 			}
+			const standing = recordedStanding(meta.success, file.name, file.statements)
+			if (standing.kind === "slotRewritten") {
+				return refuse({ kind: "slotRewritten", folder, file: name })
+			}
 			files.push({
 				name,
 				ordinal,
@@ -311,7 +315,7 @@ export const parseTarget = (
 				digest: sha256ChunksHex(text),
 				noTransaction: isNoTransaction(new ChunkView(text)),
 				statements,
-				standing: recordedStanding(meta.success, file.name, file.statements)
+				standing
 			})
 		}
 		folders.push({

@@ -1412,6 +1412,7 @@ export const draftPlanned = (
 		case "statement":
 		case "alteration":
 		case "fill":
+		case "reviewerRecheck":
 		case "zones":
 		case "loss":
 		case "confirm":

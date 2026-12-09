@@ -94,6 +94,7 @@ const statementsOf = (steps: ReturnType<typeof draftMigration>): ReadonlyArray<S
 				return [{ kind: "alterTable", table: d.table, actions: d.actions }]
 			case "fill":
 			case "violation":
+			case "reviewerRecheck":
 			case "zones":
 			case "loss":
 			case "confirm":

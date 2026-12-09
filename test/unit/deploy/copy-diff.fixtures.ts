@@ -627,6 +627,7 @@ const statementsOf = (draft: GenerateResult): ReadonlyArray<SqlStatement> =>
 				case "fill":
 					return [fillStatement(a.table, a.fields)]
 				case "violation":
+				case "reviewerRecheck":
 				case "zones":
 					return []
 			}

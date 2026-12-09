@@ -657,6 +657,8 @@ export const rowStepsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<string> =>
 				return [`the violation query of ${s.draft.law}`]
 			case "zones":
 				return [`the zone check of ${s.draft.roster}`]
+			case "reviewerRecheck":
+				return ["the reviewer re-check"]
 			case "loss":
 				return [`a loss of ${s.draft.schema}`]
 		}

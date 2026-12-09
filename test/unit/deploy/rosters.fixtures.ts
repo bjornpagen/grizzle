@@ -380,6 +380,8 @@ const observedOf = (draft: Draft): ReadonlyArray<string> => {
 				return [`check law ${a.law}`]
 			case "zones":
 				return [`check zones ${a.roster}`]
+			case "reviewerRecheck":
+				return ["the reviewer re-check"]
 		}
 	}
 	switch (draft.kind) {
@@ -387,6 +389,7 @@ const observedOf = (draft: Draft): ReadonlyArray<string> => {
 		case "alteration":
 		case "fill":
 		case "violation":
+		case "reviewerRecheck":
 		case "zones":
 			return statements(draft)
 		case "loss":

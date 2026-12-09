@@ -36,16 +36,19 @@ import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
 import { type EveryRowCheck, lastNumbered, tableNode } from "#compiler/physical/ddl/rules.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type {
-	CreateStoredTable,
-	Merge,
-	MergeWhen,
-	ObjectName,
-	OperandSelect,
-	PlBlock,
-	PlFunction,
-	PlStatement,
-	Revoke
+import {
+	type CreateStoredTable,
+	type Merge,
+	type MergeWhen,
+	nameKey,
+	type ObjectName,
+	type OperandSelect,
+	type PlBlock,
+	type PlFunction,
+	type PlStatement,
+	type Revoke,
+	type StoredColumnKey,
+	storedColumnKey
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -68,12 +71,14 @@ export interface LawCheck {
 }
 
 /**
- * A stored table's refill (DataStepRecheck `refills`): its MERGE from its definition (`refillOf`), and the manifest
- * object of its table (`object`, its identity's text).
+ * A stored table's refill (DataStepRecheck `refills`): its MERGE from its definition (`refillOf`), the manifest object
+ * of its table (`object`, its identity's text), and the stored columns of the holders its definition reads (`reads`),
+ * which a draft's own steps re-check it by (deploy/diff/diff.ts recheck).
  */
 export interface Refill {
 	readonly statement: Merge
 	readonly object: string
+	readonly reads: ReadonlySet<StoredColumnKey>
 }
 
 /**
@@ -114,7 +119,7 @@ export const violationCheck = (law: LawId, query: OperandSelect): PlBlock => ({
  * joins them by a hash, never a probe per row (sql/bind.ts, a whole statement's binding), each read whole or at the
  * values it fixes. No index stands for a data step alone.
  */
-const recheckBlock = (r: DataStepRecheck): PlBlock => {
+export const recheckBlock = (r: DataStepRecheck): PlBlock => {
 	const body: ReadonlyArray<PlStatement> = [
 		...r.refills.map((f): PlStatement => ({ kind: "modify", statement: f.statement })),
 		...r.checks.flatMap((c) => violationCheck(c.law, c.query).body)
@@ -213,6 +218,20 @@ export const addDataStepRecheck = (
 	 * whose rows only a data step removes or rewrites. */
 	const overClosed = (u: StoredUpkeep): boolean =>
 		u.stored.references.length > 0 || readsClosed(u.reads.map((r) => r.relation))
+	/** The stored column of `relation`'s field `field`, as a draft's steps name the columns they write (StepWrites). */
+	const columnKeyOf = (relation: string, field: string): StoredColumnKey =>
+		storedColumnKey(nameKey(b.names.relation(relation)), b.names.column(relation, field))
+	/**
+	 * The fields of a relation a stored relation reads by reference (ir/unit.ts StoredUnit `references`), every one of
+	 * them a read of its refill: a step that writes any column of it may change what the definition derives.
+	 */
+	const referencedFields = (name: string) => {
+		const relation = relations[name]
+		if (relation === undefined) {
+			defect(`the relation ${name} a stored relation reads by reference`)
+		}
+		return relation.fields
+	}
 	const after: Array<Node<"setup" | "structure">> = []
 	const refills = b.model.theory.upkeeps.flatMap((u): ReadonlyArray<Refill> => {
 		if (!overClosed(u)) {
@@ -230,7 +249,13 @@ export const addDataStepRecheck = (
 					create,
 					b.storedPrimaryKey(u.relation).map((f) => b.names.column(u.relation, f))
 				),
-				object: stored.text
+				object: stored.text,
+				reads: new Set([
+					...u.reads.flatMap((read) => read.columns.map((f) => columnKeyOf(read.relation, f))),
+					...u.stored.references.flatMap((name) =>
+						referencedFields(name).map((f) => columnKeyOf(name, f.name))
+					)
+				])
 			}
 		]
 	})

@@ -390,8 +390,8 @@ backfill's window functions and its recursive steps are migration SQL you review
   each such check reads the rows that reference the updated one by whatever index the planner picks, which on a tree
   is the whole tree (pantry's ancestry placement, 13 s, 56 s and 217 s at 12.9k, 25.8k and 51.6k nodes). A step that
   rewrites a referenced column it does not declare meets the foreign key as it stands, which holds the law at that
-  cost; a declared write proves nothing else of what the step writes, so Structure's re-check reads as after any step
-  a reviewer writes. A relation or field the schema does not declare is refused, and a `--custom` folder takes none.
+  cost; a declared write proves nothing else of what the step writes, so the step you write is re-checked by the
+  reviewer re-check, as any step a reviewer writes is. A relation or field the schema does not declare is refused, and a `--custom` folder takes none.
 - **Data steps** go in a custom migration, `generate --custom`: a folder holding only `meta.json`, from the committed
   snapshot to itself.
   Add `01-<words>.sql`, `02-<words>.sql` and so on, each one transaction unless its first line is
@@ -593,10 +593,16 @@ immutable relation, and no row a write adds to one where a contained relation pi
 ([Rules over queries](schema.md#rules-over-queries)). So the data step pays for it, once, in its own transaction: right after
 its data steps and before the guards stand again, every stored derived relation whose definition reads an immutable
 relation is made its definition's rows again by one MERGE of its table, and every rule over a query that reads an
-immutable relation is checked over every row, wherever a step you write can move them: a draft's Structure that holds
-any data step, a placeholder's, a fill or the backfill, holds the place you write one at, so it re-checks every such
-rule and refills every such stored relation, whatever grizzle's own steps there write; and a custom migration's file.
-A rule re-checked there is checked in Validate no more. A data step that deletes or rewrites immutable rows against a rule is
+immutable relation is checked over every row, wherever a step you write can move them. The steps grizzle drafts, a
+fill, a placeholder's column and the backfill, write columns it knows, so after them only the rules whose checks read
+one of those columns are checked, and only the stored relations that read one and stand from before the migration
+refilled; a rule re-checked there is checked in Validate no more. A draft's Structure that holds any data step also
+holds, after them, its reviewer re-check: one DO block under a `-- grizzle: reviewer re-check` line, every such rule
+checked and every such stored relation refilled, which `grizzle migrate` runs exactly where a statement of yours stands
+in the file beside the drafted ones, and skips where the file is as drafted. Write your step after the file's
+`SET CONSTRAINTS ALL IMMEDIATE`, beside every drafted statement: a Structure file holding that place whose drafted
+statements no longer all stand, one deleted, rewritten or moved, the reviewer re-check among them, is refused before
+its folder runs. A custom migration's file re-checks everything after its statements. A data step that deletes or rewrites immutable rows against a rule is
 refused before it commits, 23000 with the law as its constraint, and rolled back with its transaction; a stored
 relation over immutable rows equals its definition after it. A custom migration's transactional file does the same
 after its statements, through the function `__recheck` each level holds where it has such a rule or stored relation.

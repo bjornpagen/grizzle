@@ -18,6 +18,10 @@ export const confirmMarker = "-- grizzle: confirm"
  * line is no marker `grizzle migrate` refuses: it may stay. */
 export const lossMarker = "-- grizzle: data loss"
 
+/** The line above a drafted Structure file's reviewer re-check (deploy/diff/plan.ts Action `reviewerRecheck`), which
+ * `grizzle migrate` runs only where a reviewer's statement stands in the file (reviewerRecheck). */
+export const reviewerRecheckMarker = "-- grizzle: reviewer re-check"
+
 /**
  * The lines of a text, a trailing carriage return dropped from each, each read from the text alone.
  *
@@ -136,6 +140,10 @@ const placeholderLines = (text: TextView): ReadonlySet<number> => {
  *   as a column reference, refused in DEFAULT), preceded by a `-- grizzle: placeholder` line that says what to supply.
  * - A confirm: a `-- grizzle: confirm` line before drafted statements the reviewer keeps whole or removes whole, such
  *   as a holder renamed aside.
+ * - A reviewer re-check: a `-- grizzle: reviewer re-check` line above the DO block a drafted Structure file re-checks
+ *   every rule and stored relation over a closed relation by after its data steps, which `grizzle migrate` runs only
+ *   where a reviewer's statement stands in the file (render/folder.ts isReviewerRecheck, RecordedStanding). No
+ *   decision: the reviewer leaves it in place.
  * - A loss: a `-- grizzle: data loss` line above a commented statement that loses stored data, which the reviewer
  *   writes in to accept the loss; meta.json records it, and `grizzle check` reads the decision from the SQL.
  *
