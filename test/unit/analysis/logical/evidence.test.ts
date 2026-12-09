@@ -123,8 +123,8 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsKeysCardinalityAndDeterminis
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: '\t\treturn reading.occurrences.every(readsOneFact) ? "native" : "members"',
-				replacement: '\t\treturn "native"',
+				original: "\t\treturn node.heading.every(\n",
+				replacement: "\t\treturn [].every(\n",
 				why: "A region binding a float of its source but no key of it claims its rows natively distinct (logical/props.ts distinctOf), so two facts whose bound floats are the two zeros give it two natively equal rows under a key; the property fails."
 			},
 			{

@@ -2178,6 +2178,12 @@ const keyAmong = (
 }
 
 /**
+ * A region's rows are natively distinct where each column of its heading that may hold a float's -0 apart from its +0
+ * is bound at an occurrence that reads one fact (readsOneFact): two rows natively equal agree natively at that
+ * occurrence's key, so they read one fact of its natively distinct source, whose field the column holds as it is in
+ * both, and every other column's equality is identity. A region whose such column no one-fact occurrence binds, a float
+ * an unkeyed occurrence reads, may hold two rows apart in its zero's sign alone (Distinctness `members`).
+ *
  * Whether an occurrence of a region reads one fact of its source for each binding of its variables: its source is
  * natively distinct and one of the source's keys is among the columns it binds or fixes to a constant (keyAmong), so
  * two facts it reads differ natively in a variable.
@@ -2231,7 +2237,15 @@ const distinctOf = (node: RelNode, reading: PropsReading): Distinctness => {
 		return "native"
 	}
 	if (reading.kind === "MatchRegion") {
-		return reading.occurrences.every(readsOneFact) ? "native" : "members"
+		return node.heading.every(
+			(c) =>
+				equalityIsIdentity(c.type) ||
+				reading.occurrences.some(
+					(o) => readsOneFact(o) && o.bindings.some((b) => b.var.name === c.name)
+				)
+		)
+			? "native"
+			: "members"
 	}
 	if (reading.kind === "ProjectSet") {
 		return projectsOneRow(reading) ? "native" : "members"
