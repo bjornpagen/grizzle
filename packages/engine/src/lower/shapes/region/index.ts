@@ -524,7 +524,7 @@ const regionSelect = (
 	 */
 	const chained =
 		plan !== undefined && lowered.from.length === lowered.occurrences.length
-			? chainedParts(lowered.occurrences, plan)
+			? chainedParts(partsOf(lowered.occurrences), plan)
 			: undefined
 	const parts = restrictedParts(
 		cx,
@@ -1178,17 +1178,22 @@ const readableOrder = <T extends { readonly part: PlacedOccurrence }>(
  */
 type ChainedPart = StepRead & { readonly part: PlacedOccurrence }
 
-/** A chain's steps, each with its part (`occurrences`' of it), in the order the chain reads them (readableOrder). */
+/** The part of each of a region's occurrences, `occurrences` its parts' every one (match-region regionParts). */
+const partsOf = (
+	occurrences: ReadonlyArray<PlacedOccurrence>
+): ((o: Occurrence) => PlacedOccurrence) => {
+	const partOf = new Map(occurrences.map((p) => [p.occurrence, p] as const))
+	return (o) => defined(partOf.get(o), "a region's part of each of its occurrences")
+}
+
+/** A chain's steps, each with its part (`part`), in the order the chain reads them (readableOrder). */
 const chainedParts = (
-	occurrences: ReadonlyArray<PlacedOccurrence>,
+	part: (o: Occurrence) => PlacedOccurrence,
 	plan: HeldChain
 ): ReadonlyArray<ChainedPart> => {
-	const partOf = new Map(occurrences.map((p) => [p.occurrence, p] as const))
-	const part = (s: ChainStep): PlacedOccurrence =>
-		defined(partOf.get(s.occurrence), "a chained occurrence's part")
 	const steps: ReadonlyArray<ChainedPart> = [
-		{ read: "free", part: part(plan.lead) },
-		...plan.rest.map((s) => ({ ...s, part: part(s) }))
+		{ read: "free", part: part(plan.lead.occurrence) },
+		...plan.rest.map((s) => ({ ...s, part: part(s.occurrence) }))
 	]
 	return readableOrder(steps, new Set(steps.map((p) => p.part.alias)))
 }
@@ -1684,12 +1689,12 @@ const restrictedParts = (
  * The rows of a chain over some of a region's occurrences (cte-policy keyedRegionChain over them), printed as the
  * region's own chain is (chainedSelect), its lead where it stands and each next step fenced at the values those before
  * it bind: SELECT DISTINCT of each target's variable, under PostgreSQL's equality, a value set its reader reads rows at
- * and never delivers (page/rows.ts drivenRows), read at a column its chain binds, over the chain's occurrences and
+ * and never delivers (page/rows.ts drivenRows), read at the first step binding it, over the chain's occurrences and
  * the terms that read them alone, each variable the region is restricted at in `env` (restrictedEnv, a column of the
  * region's heading at its value) at that value at each occurrence binding it, as a region read at a restriction it
  * holds is (`restrictedParts`). A page's value set is one: the window's region but its driver, chained from the call's
- * values, a value a filter over the region fixes held as its restriction (lower/shapes/page). Undefined where a target's
- * variable is bound by no occurrence of the chain.
+ * values, a value a filter over the region fixes held as its restriction (lower/shapes/page). Undefined where no step
+ * of the chain binds a target's variable's class.
  */
 export const chainSelect = (
 	cx: LowerContext,
@@ -1698,26 +1703,29 @@ export const chainSelect = (
 	steps: NonEmptyReadonlyArray<ChainStep>,
 	targets: NonEmptyReadonlyArray<{ readonly name: string; readonly var: VarDecl }>
 ): Select | undefined => {
-	const lowered = regionParts(region, cx, env, chainReads(noRowSites))
-	const chain = steps.map((s) => s.occurrence)
-	const placed = lowered.occurrences.filter((p) => chain.includes(p.occurrence))
 	const classOf = regionVarClasses(region)
-	const read = targets.map((t) => {
-		const column = placed
-			.flatMap((p) =>
-				p.occurrence.bindings.flatMap((b) => {
-					const e = classOf(b.var) === classOf(t.var) ? p.map.get(b.column) : undefined
-					return e === undefined ? [] : [e]
-				})
+	/**
+	 * Each target at the first step of the chain binding its variable's class, the lead first, and the column it binds
+	 * it at: the region equates the class's members (RegionParts conditionsIn), so each reads the target's value.
+	 */
+	const bound = mapNonEmpty(targets, (t) =>
+		steps
+			.flatMap((s) =>
+				s.occurrence.bindings.flatMap((b) =>
+					classOf(b.var) === classOf(t.var)
+						? [{ name: t.name, occurrence: s.occurrence, column: b.column }]
+						: []
+				)
 			)
 			.at(0)
-		return column === undefined ? undefined : targetAs(column, t.name)
-	})
-	if (placed.length !== chain.length || !read.every((t) => t !== undefined)) {
+	)
+	if (!everyDefined(bound)) {
 		return undefined
 	}
+	const lowered = regionParts(region, cx, env, chainReads(noRowSites))
+	const part = partsOf(lowered.occurrences)
 	const [lead, ...rest] = steps
-	const chained = chainedParts(lowered.occurrences, {
+	const chained = chainedParts(part, {
 		lead,
 		rest: rest.map((s) => ({ ...s, read: "fenced" as const }))
 	})
@@ -1735,10 +1743,9 @@ export const chainSelect = (
 			select(
 				withAmong(
 					distinctCore(
-						mapNonEmpty(targets, (_, i) => {
-							const t = defined(read[i], "a target's column")
-							return { ...t, expr: rename(t.expr) }
-						}),
+						mapNonEmpty(bound, (t) =>
+							targetAs(rename(columnIn(part(t.occurrence).map, t.column)), t.name)
+						),
 						from,
 						where
 					),
@@ -1747,3 +1754,8 @@ export const chainSelect = (
 			)
 	)
 }
+
+/** Whether no element of a non-empty list is undefined: the list, each element defined. */
+const everyDefined = <A>(
+	xs: NonEmptyReadonlyArray<A | undefined>
+): xs is NonEmptyReadonlyArray<A> => xs.every((x) => x !== undefined)
