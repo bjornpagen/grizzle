@@ -1,8 +1,9 @@
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Logic } from "#compiler/public/compute.ts"
-import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
+import { closedId, natural, int4, int8, numeric } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
+	check,
 	closed,
 	contained,
 	context,
@@ -328,6 +329,62 @@ export const worlds = (name: string) => {
 		desk: login(base, "desk", [editor, viewer, keeper], {
 			connections: 1000,
 			workload: [workload(keeper, { keep })]
+		})
+	}
+}
+
+/**
+ * The crossing property's schema (test/pg/migrate/crossing.test.ts) under `name`, as this grizzle states it: a closed
+ * roster, Item keyed by a text and mutable in its unit, a stored derived relation of it with a check over rounding and
+ * truncation, and a served query whose filters draft expression indexes over them and whose head takes a remainder;
+ * `followedUp`, the same with Note added, the follow-up schema change. crossing.fixtures.ts cutoverText states the
+ * same schema as grizzle 95f9bdfb spells it.
+ */
+export const crossing = (name: string, stage: "repinned" | "followed up") => {
+	const ItemId = str.regex("^it_[a-z0-9]{1,32}$")
+	const Kind = closed.unordered("Kind", ["choice", "text"])
+	const Item = relation(
+		"Item",
+		{ id: ItemId, kind: closedId(Kind), weight: numeric, step: numeric },
+		["id"]
+	)
+	const Note = relation("Note", { item: ItemId, text: str.regex("^[a-z]{1,16}$") }, ["item"])
+	const base = schema(name, stage === "followed up" ? [Kind, Item, Note] : [Kind, Item], [
+		unit("Item", { id: ItemId }),
+		mutable(Item)
+	])
+	const weights = query(base).rule((r) => {
+		const { id, weight, step } = v(Item, "item")
+		return r.match(Item, { id, weight, step }).find({ id, weight, step })
+	})
+	const Weights = derived("Weights", weights)
+	const s = schema.extend(
+		[base],
+		`${name}_1`,
+		[Weights],
+		[check("Bounded", Weights, (w) => Logic.ge(Num.round(w.weight, 0), Num.trunc(w.step, 0)))]
+	)
+	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+	const writer = role(s, "writer", wholeEntriesOf(s), {
+		writes: wholeWritesOf(s),
+		contexts: [],
+		scope: {}
+	})
+	const scaled = query(s).rule((r) => {
+		const { id, weight, step } = v(Item, "item")
+		return r
+			.match(Item, { id, weight, step })
+			.where(
+				Logic.eq(Num.round(weight, 0), param("rounded", numeric)),
+				Logic.eq(Num.trunc(step, 0), param("cut", numeric))
+			)
+			.find({ id, bucket: Logic.when(Num.nonzero(step), (k) => Num.mod(weight, k), weight) })
+	})
+	return {
+		schema: s,
+		server: login(s, "server", [reader, writer], {
+			connections: 1000,
+			workload: [workload(s, { item: Item, scaled })]
 		})
 	}
 }

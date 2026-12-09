@@ -52,7 +52,7 @@ import {
 	type SqlError,
 	type TlsConnection
 } from "#test/support/pg.ts"
-import { ledger, shop } from "#test/support/pg/cli/fixture.ts"
+import { crossing, ledger, shop } from "#test/support/pg/cli/fixture.ts"
 import { hardenedNode } from "#test/support/process.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -99,7 +99,8 @@ export const workspace = (
 
 /**
  * One schema of a configuration (fixture.ts): the shop at a version, its login owning a workload (both programs,
- * ordersOf alone, or none), or the ledger, with its plan arms, derived relation and full workload.
+ * ordersOf alone, or none), the ledger, with its plan arms, derived relation and full workload, or the crossing
+ * property's schema at a stage.
  */
 export type SchemaSpec =
 	| {
@@ -109,6 +110,11 @@ export type SchemaSpec =
 			readonly workload: "full" | "withoutByName" | "none"
 	  }
 	| { readonly name: string; readonly fixture: "ledger" }
+	| {
+			readonly name: string
+			readonly fixture: "crossing"
+			readonly stage: "repinned" | "followed up"
+	  }
 
 /**
  * Who migrate connects as: the migration identity, with its password (`owner`), a wrong one, or an Effect yielding its
@@ -249,9 +255,16 @@ export const configOf = (
 	spec: ConfigSpec,
 	connection: GrizzleConfig["connection"]
 ): GrizzleConfig => {
-	const built = Arr.map(spec.schemas, (s) =>
-		s.fixture === "ledger" ? ledger(s.name) : shop(s.name, s.version, s.workload)
-	)
+	const built = Arr.map(spec.schemas, (s) => {
+		switch (s.fixture) {
+			case "ledger":
+				return ledger(s.name)
+			case "shop":
+				return shop(s.name, s.version, s.workload)
+			case "crossing":
+				return crossing(s.name, s.stage)
+		}
+	})
 	const [first, ...rest] = Arr.map(built, (b) => b.schema)
 	if (first === undefined) {
 		throw new Error("configOf: a configuration names at least one schema")
@@ -517,7 +530,7 @@ export const driftMismatches = (ran: CliRun): ReadonlyArray<string> => {
 }
 
 /** What the bin did: its exit code and its output. */
-interface BinRun {
+export interface BinRun {
 	readonly status: number
 	readonly stdout: string
 	readonly stderr: string
@@ -549,6 +562,21 @@ export const binWith = (
 	imports: ReadonlyArray<string>,
 	env: Readonly<Record<string, string>>
 ): Effect.Effect<BinRun, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
+	binOf(repo, dir, argv, imports, env)
+
+/**
+ * Runs the bin of the grizzle tree at `root` (this repository's, or another commit's: test/support/pg/migrate/previous.ts)
+ * as bin does, in `dir`, Node importing each of `imports` before it.
+ *
+ * @internal
+ */
+export const binOf = (
+	root: string,
+	dir: string,
+	argv: ReadonlyArray<string>,
+	imports: ReadonlyArray<string>,
+	env: Readonly<Record<string, string>>
+): Effect.Effect<BinRun, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const handle = yield* ChildProcess.make(
@@ -556,7 +584,7 @@ export const binWith = (
 				[
 					...hardenedNode,
 					...Arr.flatMap(imports, (m) => ["--import", m]),
-					`${repo}packages/grizzle/src/cli/bin.ts`,
+					`${root}packages/grizzle/src/cli/bin.ts`,
 					...argv
 				],
 				{ cwd: dir, env: { ...env }, extendEnv: true, stdin: "ignore" }

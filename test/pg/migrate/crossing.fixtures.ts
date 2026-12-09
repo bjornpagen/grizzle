@@ -1,0 +1,77 @@
+/**
+ * The crossing property's schema as grizzle 95f9bdfb spells it, and the facts a case writes into it (crossing.test.ts).
+ * The same schema as this grizzle states it is test/support/pg/cli/fixture.ts crossing.
+ *
+ * The schema is qti-pie-shaped and metis-shaped at once where the record's crossings act: a closed roster keyed by a
+ * text, a unit over its relation, mutable inside it, a unit-local stored derived relation kept by its rule capture
+ * triggers (core/crossing.ts capturesAlone), checks on the derived relation, and a served query whose filters draft
+ * expression indexes over round and trunc.
+ */
+import { jsonText } from "#compiler/core/trusted.ts"
+
+/**
+ * The schema module's text under the declared name `name` as grizzle 95f9bdfb spells it (its `rem`, its rounding of
+ * no scale, a row's comparison method, the rule's equality and parameter, a role's writes alone and a login of no
+ * connection limit): it exports `installations`, the schema and its login, as writeTreeConfig's configuration reads it.
+ */
+export const cutoverText = (name: string): string => `import * as g from "@bjornpagen/grizzle"
+const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
+export const Kind = g.closed.unordered("Kind", ["choice", "text"])
+export const Item = g.relation(
+	"Item",
+	{ id: ItemId, kind: g.closedId(Kind), weight: g.numeric, step: g.numeric },
+	["id"]
+)
+const base = g.schema(${jsonText(name)}, [Kind, Item], [
+	g.unit("Item", { id: ItemId }),
+	g.mutable(Item)
+])
+const weights = g.query(base).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r.match(Item, { id, weight, step }).find({ id, weight, step })
+})
+export const Weights = g.derived("Weights", weights)
+export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
+	g.check("Bounded", Weights, (w) => w.ge(g.Num.round(w.weight), g.Num.trunc(w.step)))
+])
+const reader = g.role(s, "reader", g.wholeEntriesOf(s))
+const writer = g.role(s, "writer", g.wholeEntriesOf(s), { ...g.wholeWritesOf(s) })
+const scaled = g.query(s).rule((r) => {
+	const { id, weight, step } = g.v(Item, "item")
+	return r
+		.match(Item, { id, weight, step })
+		.where(
+			r.eq(g.Num.round(weight), r.param("rounded", g.numeric)),
+			r.eq(g.Num.trunc(step), r.param("cut", g.numeric))
+		)
+		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.rem(weight, k), weight) })
+})
+const server = g.login(s, "server", [reader, writer], {
+	workload: [g.workload(s, { item: Item, scaled })]
+})
+export const installations = { schemas: [s], logins: [server] }
+`
+
+/** An item's facts, each lawful under Bounded: its weight rounds to no less than its step truncates to. */
+export interface ItemFact {
+	readonly id: string
+	readonly kind: "choice" | "text"
+	readonly weight: string
+	readonly step: string
+}
+
+/** The cases the crossing property runs, each once: an installation holding no item, and one holding items of both
+ * kinds of the roster. */
+export const crossingCases = ["no item", "items of both kinds"] as const
+
+/** A case of the crossing property (crossingCases). */
+export type CrossingCase = (typeof crossingCases)[number]
+
+/** The items each case writes. */
+export const itemsOf: { readonly [C in CrossingCase]: ReadonlyArray<ItemFact> } = {
+	"no item": [],
+	"items of both kinds": [
+		{ id: "it_0", kind: "text", step: "8.26", weight: "55.76" },
+		{ id: "it_1", kind: "choice", step: "53.51", weight: "139.15" }
+	]
+}

@@ -754,15 +754,29 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Format crossings (core/crossing.ts)
 
-- **CROSSING-PROPERTY.** No property yet installs an installation at a crossing's pin with data and crosses it: the
-  witness (test/unit/cli/manifest.test.ts "a crossed draft") crosses a relabelled pair whose record no step rewrites.
-  The property, the release gate for the second joint pin to metis production: for each crossing, install at its
-  `pin` (a worktree of the commit, its CLI run as a child) a drawn walk with qti-pie-shaped and metis-shaped data,
-  reaching each step that rewrites a record (a unit-local stored derived relation's rule capture triggers, a query
-  entry's OFFSET 0 fence); repin; generate, which
-  crosses; migrate; then the catalog and every user table's rows equal a fresh install at main holding the same data
-  (T-MIGRATE-FUZZ2's freshOf, sameCatalog, storedRowsOf), check and drift pass, the crossed directory replayed from an
-  empty database reaches the same catalog, and a follow-up schema migration applies. Its walk is T-MIGRATE-FUZZ2's.
+- **CROSSING-PROPERTY.** test/pg/migrate/crossing.test.ts installs its schema (crossing.fixtures.ts: a closed roster, a
+  unit, a unit-local stored derived relation with checks, a served query drafting expression indexes) at the roster's
+  first pin, 95f9bdfb, by that commit's own command line (test/support/pg/migrate/previous.ts, its tree built once in
+  the cache and renamed into place), writes data, crosses by this grizzle's generate, and holds check, migrate, drift,
+  the catalog and rows of a fresh install, and a follow-up migration; its kills are generate's crossing, capturesAlone
+  and classesFromRanks. Left: (1) the walk: draw the schema from T-MIGRATE-FUZZ2's lawfulWalkDrawGen rather than one
+  fixed shape, with data beyond two fixed rows written once (a zero step, negative numerics, boundary rows, updates and
+  deletes before the crossing), so each step that rewrites a record is reached and killed: a query entry over a context
+  (S-UNIONFENCE's world-union box) for offsetZeroIsBarrier, and an approximate search, a CASE over an operand, a
+  variant, a generated column or collation, a foreign key or seal, and several units for the steps no fixed shape
+  reaches; (2) the crossed directory replayed from an empty database; (3) logWithoutSides is unobservable
+  (CROSSING-EXACT); (4) every crossing is entered only from 95f9bdfb's record, never from a record a later pin wrote
+  (crossingFrom past the first `from`), so each step reads only its predecessor's output; (5) the data before the
+  crossing is written through this grizzle's plan of the schema, which holds only while the cutover installed the same
+  physical layout; (6) the cutover's configuration (crossing.test.ts cutoverConfiguration) restates the harness's live
+  configuration and its Effect values in the cutover's shape, rather than plain connection facts built by the cutover
+  tree's own Effect; (7) the follow-up is checked only by its commands, with no catalog or rows oracle.
+- **CROSSING-EXACT.** A crossed record is trusted as this format's (deploy/snapshot/read.ts crossSnapshot), so a member
+  the current type lacks passes: logWithoutSides restated `unchanged` leaves CreateJudgeLog's old `sides` in the record
+  and nothing notices (the crossing property passes). Main's ruling: the record's decode is exact, an unknown member
+  refused with its path named, so a missing step fails the crossing at decode; every crossing step and committed
+  fixture it breaks is the same latent tolerance. It needs a runtime layout of the snapshot's type (with
+  CROSSING-TYPED-LAYOUTS), which no reader holds today.
 - **CROSSING-TYPED-LAYOUTS.** A step maps an old record's JSON, and the crossed record is trusted as this format's
   (deploy/snapshot/read.ts crossSnapshot): no type states the old layout. Neon (research/agent-raw/c-format/design):
   a layout type per crossed format, held to its `from` by record-shape, and steps typed from one to the next.

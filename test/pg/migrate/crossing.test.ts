@@ -1,0 +1,249 @@
+/**
+ * An installation drafted at grizzle 95f9bdfb, metis production's last reinstall, holding data, is carried to this
+ * grizzle by `grizzle generate` and `grizzle migrate`: generate crosses its committed snapshot through every crossing of
+ * core/crossing.ts and drafts the migration from it, and migrate applies it. Each case installs the schema at
+ * 95f9bdfb's own command line, in its spelling (crossing.fixtures.ts cutoverText), in a tree of that commit
+ * (test/support/pg/migrate/previous.ts), writes the case's items into it, then repins: this grizzle's generate over the
+ * same migrations directory, the schema as this grizzle states it (test/support/pg/cli/fixture.ts crossing), then
+ * check, migrate and drift, which pass. The installation then holds the catalog a fresh installation of the schema at
+ * this grizzle holds, loaded with the same items, and every table's rows are that installation's; a follow-up change
+ * of the schema generates and migrates.
+ *
+ * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, and the rows of every table
+ * of its schemas read as text).
+ */
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, FileSystem, Option, Order, Record as Rec } from "effect"
+import { fromEngine } from "#adapter/engine.ts"
+import { crossings } from "#compiler/core/crossing.ts"
+import { identity } from "#compiler/core/identity.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import {
+	type CrossingCase,
+	crossingCases,
+	cutoverText,
+	type ItemFact,
+	itemsOf
+} from "#test/pg/migrate/crossing.fixtures.ts"
+import { repoRoot } from "#test/support/files.ts"
+import { generatedDrafting } from "#test/support/install-migrate.ts"
+import { parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { factStatements } from "#test/support/oracle/install/load.ts"
+import { transaction } from "#test/support/oracle/install/transaction.ts"
+import { crossing } from "#test/support/pg/cli/fixture.ts"
+import { ownerOn, workspace, writeConfig } from "#test/support/pg/cli/support.ts"
+import {
+	treeAt,
+	treeBin,
+	treeWorkspace,
+	writeTreeConfig
+} from "#test/support/pg/migrate/previous.ts"
+import { sameCatalog } from "#test/support/pg/migrate/support.ts"
+import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/** metis production's last reinstall: the oldest pin an installation holding data was drafted at, the roster's first. */
+const cutover = crossings[0].pin
+
+/**
+ * The harness's configuration as the cutover's configuration states it (previous.ts Tree): its migrations directory
+ * and role prefix bytes; its connection's driver, database and role; its transport but for the routing and credential
+ * the cutover's has not, whose password the cutover's connection holds; and each login's sign-in, every secret wrapped
+ * again as the cutover's.
+ */
+const cutoverMembers: ReadonlyArray<string> = [
+	"\tmigrations: base.migrations,",
+	"\trolePrefixBytes: base.rolePrefixBytes,",
+	"\tconnection: Effect.map(base.connection, (c) => {",
+	"\t\tconst { routing, credential, ...transport } = c.transport",
+	"\t\treturn {",
+	"\t\t\tdriver: c.driver,",
+	"\t\t\ttransport,",
+	"\t\t\tdatabase: c.database,",
+	"\t\t\trole: c.role,",
+	"\t\t\tpassword: (role) => Effect.map(credential.password(role), own),",
+	"\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => ({ ...s, password: own(s.password) }))",
+	"\t\t}",
+	"\t}),"
+]
+
+/** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
+ * catalog and rows. */
+export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndMigrateToAFreshInstallationsCatalogAndRows =
+	property.exhaust(
+		finite((source): CrossingCase => source.draw(element(crossingCases))),
+		{
+			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
+			situations: crossingCases,
+			box: "an installation at 95f9bdfb holding no item, and one holding items of both kinds of its roster",
+			check:
+				({ caseSubstrate }, c: Case<CrossingCase>) =>
+				(which) =>
+					Effect.provideServiceEffect(
+						Effect.gen(function* () {
+							c.note(which)
+							const items = itemsOf[which]
+							const substrate = yield* Substrate
+							const fs = yield* FileSystem.FileSystem
+							const caFile = substrate.cluster.tls.caFile
+							const old = yield* treeAt(cutover, cutoverMembers)
+							const crossed = yield* substrate.schema({ create: false, label: "crossed" })
+							const fresh = yield* substrate.schema({ create: false, label: "crossed_fresh" })
+							const connection = ownerOn(substrate.cluster, substrate.database)
+							/** A workspace of this tree configured for the schema `name` at `stage`. */
+							const configured = (name: string, stage: "repinned" | "followed up") =>
+								Effect.gen(function* () {
+									const ws = yield* workspace("crossing")
+									yield* writeConfig(ws, {
+										schemas: [{ name, fixture: "crossing", stage }],
+										connection
+									})
+									return ws
+								})
+							const ran = (root: string, ws: string, command: string, what: string) =>
+								Effect.flatMap(treeBin(root, ws, [command], caFile), (r) =>
+									Effect.sync(() =>
+										assert.equal(r.status, 0, `${what}: grizzle ${command}: ${r.stderr}${r.stdout}`)
+									)
+								)
+							/** This grizzle's plan of the schema `name`, drafted from nothing. */
+							const planOf = (name: string) =>
+								Effect.map(
+									generatedDrafting(
+										{
+											schema: crossing(name, "repinned").schema,
+											logins: [crossing(name, "repinned").server],
+											declarations: noDeclarations
+										},
+										{
+											installation: identity.schema(parsedSchemaName(name)),
+											previous: fromEmpty,
+											step: 1
+										}
+									),
+									(drafted) => drafted.plan
+								)
+							const facts = { Item: Arr.map(items, (i: ItemFact) => ({ ...i })) }
+							/**
+							 * The items written into the installation the cutover installed, before the crossing: each an INSERT of
+							 * its values as parameters into the columns of `plan`'s Item, each value taking the type the cutover
+							 * gave its column, a domain of this grizzle's no part of that installation; the kind by its code in the
+							 * roster's order.
+							 */
+							const writeAtCutover = (plan: Effect.Success<ReturnType<typeof planOf>>) =>
+								Effect.gen(function* () {
+									const table = defined(plan.tables["Item"], "the plan's table of Item")
+									const codes = defined(plan.rosters["Kind"], "the plan's roster Kind").codes.names
+									const column = (field: keyof ItemFact) =>
+										quoteIdent(
+											defined(
+												Arr.findFirst(table.columns, (c) => c.field === field).pipe(
+													Option.getOrUndefined
+												),
+												`Item's column of ${field}`
+											).column
+										)
+									for (const item of items) {
+										yield* substrate.admin.query(
+											`INSERT INTO ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} (${column("id")}, ${column("kind")}, ${column("weight")}, ${column("step")}) VALUES ($1, $2, $3, $4)`,
+											[item.id, codes.indexOf(item.kind), item.weight, item.step]
+										)
+									}
+								})
+
+							const before = yield* treeWorkspace(old, "crossing")
+							yield* writeTreeConfig(
+								old,
+								before,
+								{
+									schemas: [{ name: crossed, fixture: "crossing", stage: "repinned" }],
+									connection
+								},
+								cutoverText(crossed)
+							)
+							yield* ran(old.root, before, "generate", "at the cutover")
+							yield* ran(old.root, before, "migrate", "at the cutover")
+							const crossedPlan = yield* planOf(crossed)
+							yield* writeAtCutover(crossedPlan)
+
+							const after = yield* configured(crossed, "repinned")
+							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
+							for (const command of ["generate", "check", "migrate", "drift"]) {
+								yield* ran(repoRoot, after, command, "repinned")
+							}
+
+							const oracle = yield* configured(fresh, "repinned")
+							yield* ran(repoRoot, oracle, "generate", "fresh")
+							yield* ran(repoRoot, oracle, "migrate", "fresh")
+							const freshPlan = yield* planOf(fresh)
+							yield* Effect.flatMap(fromEngine(factStatements(freshPlan, facts)), (statements) =>
+								transaction(substrate.admin, statements)
+							)
+							yield* sameCatalog(crossedPlan.installation, freshPlan.installation, "crossed")
+							/** Every relation's stored rows in `plan`'s installation, each as its row's text, sorted. */
+							const rowsOf = (plan: typeof crossedPlan) =>
+								Effect.forEach(Rec.values(plan.tables), (table) =>
+									Effect.map(
+										substrate.admin.query(
+											`SELECT t::pg_catalog.text AS row FROM ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} t`,
+											[]
+										),
+										(read) => [
+											table.relation,
+											Arr.sort(
+												Arr.map(read.rows, (r) => String(r["row"])),
+												Order.String
+											)
+										]
+									)
+								)
+							const crossedRows = yield* rowsOf(crossedPlan)
+							const freshRows = yield* rowsOf(freshPlan)
+							assert.deepEqual(
+								crossedRows,
+								freshRows,
+								"every table's rows are the fresh installation's"
+							)
+
+							yield* writeConfig(after, {
+								schemas: [{ name: crossed, fixture: "crossing", stage: "followed up" }],
+								connection
+							})
+							for (const command of ["generate", "migrate", "drift"]) {
+								yield* ran(repoRoot, after, command, "followed up")
+							}
+						}).pipe(Effect.scoped),
+						Substrate,
+						Effect.map(caseSubstrate, (taken) => taken.substrate)
+					),
+			oracle: {
+				kind: "postgresql",
+				name: "a fresh installation at this grizzle of the same schema and facts: its catalog and every table's rows"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/deploy/snapshot/read.ts",
+					original: '\t\tif (crossing.kind === "none") {',
+					replacement: "\t\tif (true) {",
+					why: "generate reads a committed snapshot of the cutover's format as every other command reads it, refusing it at the stage format: the installation and its data are purged where the crossing carries them."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: capturesAlone",
+					replacement: "\t\tstep: unchanged",
+					why: "A recorded rule capture's trigger crossed naming no twin: the record states a trigger this grizzle never writes, and the migration drafted from it misses the twin captures a fresh installation holds."
+				},
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: classesFromRanks",
+					replacement: "\t\tstep: unchanged",
+					why: "An installation's lock classes crossed unrecorded: the record holds no theory.locks, so the next draft numbers the classes afresh rather than by the ranks its installed ids hold."
+				}
+			]
+		}
+	)
