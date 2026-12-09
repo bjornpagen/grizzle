@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 28878faf: 99 fixed, 21 wrong, 266 open.
+the tables below read the last such line of each finding at main ea33dd2e: 126 fixed, 23 wrong, 237 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -185,11 +185,11 @@ the tables below read the last such line of each finding at main 28878faf: 99 fi
 | [tc-gate1-r3](tc-gate1-r3.md) | N-TC-WORKSPACE | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
 | [tc-gate1.2](tc-gate1.2.md) | N-TC-WORKSPACE | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 | [tc-gate1.3](tc-gate1.3.md) | N-TC-WORKSPACE | 7 | 3 | 4 | 0 | 0 | 0 | 7 |
-| [tc-gate2.2](tc-gate2.2.md) | N-TC-OXLINT | 8 | 7 | 1 | 0 | 0 | 0 | 8 |
-| [tc-gate2.3](tc-gate2.3.md) | N-TC-OXLINT | 13 | 11 | 2 | 0 | 0 | 0 | 13 |
+| [tc-gate2.2](tc-gate2.2.md) | N-TC-OXLINT | 8 | 7 | 1 | 0 | 8 | 0 | 0 |
+| [tc-gate2.3](tc-gate2.3.md) | N-TC-OXLINT | 13 | 11 | 2 | 0 | 13 | 0 | 0 |
 | [tc-gate2.4](tc-gate2.4.md) | N-TC-WORKSPACE | 7 | 1 | 5 | 1 | 0 | 0 | 7 |
-| [tc-mut.1](tc-mut.1.md) | N-TC-TESTING | 5 | 5 | 0 | 0 | 0 | 0 | 5 |
-| [tc-prop.1](tc-prop.1.md) | N-TC-TESTING | 3 | 0 | 1 | 2 | 0 | 0 | 3 |
+| [tc-mut.1](tc-mut.1.md) | N-TC-TESTING | 5 | 5 | 0 | 0 | 5 | 0 | 0 |
+| [tc-prop.1](tc-prop.1.md) | N-TC-TESTING | 3 | 0 | 1 | 2 | 1 | 2 | 0 |
 | [tc-runner1.1](tc-runner1.1.md) | N-TC-TESTING | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 | [tc-runner1.2](tc-runner1.2.md) | N-TC-TESTING | 5 | 4 | 0 | 1 | 0 | 0 | 5 |
 | [tc-runner2.1](tc-runner2.1.md) | N-TC-RUNNER | 3 | 3 | 0 | 0 | 0 | 0 | 3 |
@@ -238,9 +238,9 @@ the tables below read the last such line of each finding at main 28878faf: 99 fi
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 2 | 0 | 17 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
-| N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 0 | 0 | 21 |
+| N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 0 | 0 | 25 |
-| N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 0 | 0 | 14 |
+| N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 0 | 0 | 18 |
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
 | N-THEORY | theory-rest.1 | 8 | 0 | 0 | 8 |
@@ -266,13 +266,13 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [lower-exist.4#1](lower-exist.4.md) | Fence plain check misses aggregate, window, SRF and volatile targets | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | fixed bb935056 |
 | [lower-exist.4#2](lower-exist.4.md) | Partly held among tuple is stated only as per-column marginals | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | fixed c7b8a6f5 |
 | [tc-gate1-r3#1](tc-gate1-r3.md) | Alias-spelled rejected rules silently disable standard, testing and Tailwind rules | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 2 | open |
-| [tc-gate2.3#1](tc-gate2.3.md) | TSTypeAssertion and unlisted TS nodes skipped, disabling checks inside them | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-gate2.3#2](tc-gate2.3.md) | Calling a proven constant inside a marked function goes unchecked | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-gate2.3#4](tc-gate2.3.md) | Reassignable function declarations and parameters trusted as immutable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-gate2.3#5](tc-gate2.3.md) | callbackAt bypassed by string/computed keys and setters; wrong absent-property failure | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-gate2.3#6](tc-gate2.3.md) | TS-wrapped member writes, for-await and using bypass prove | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | open |
-| [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
+| [tc-gate2.3#1](tc-gate2.3.md) | TSTypeAssertion and unlisted TS nodes skipped, disabling checks inside them | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-gate2.3#2](tc-gate2.3.md) | Calling a proven constant inside a marked function goes unchecked | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-gate2.3#4](tc-gate2.3.md) | Reassignable function declarations and parameters trusted as immutable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-gate2.3#5](tc-gate2.3.md) | callbackAt bypassed by string/computed keys and setters; wrong absent-property failure | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-gate2.3#6](tc-gate2.3.md) | TS-wrapped member writes, for-await and using bypass prove | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
+| [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | fixed 09aea971 |
 | [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
 | [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
 | [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
@@ -313,21 +313,21 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-gate1.3#1](tc-gate1.3.md) | Silent-rule detection collapses scopes, ignores extends precedence, treats allow as on | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
 | [tc-gate1.3#2](tc-gate1.3.md) | core-lint crashes on .oxlintrc.jsonc; Node subprocess spent on JSON configs | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
 | [tc-gate1.3#4](tc-gate1.3.md) | Worker-flag check bypassed by kebab-case flags, delimiters, and CRLF | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
-| [tc-gate2.2#1](tc-gate2.2.md) | Shared seen set poisons sibling union arms; specOf has no cycle guard | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.2#3](tc-gate2.2.md) | Constant and import resolution fractured across partial helpers | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.2#4](tc-gate2.2.md) | caseModuleOf ignores options.cases; '.' and '..' specifiers unresolved | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.2#5](tc-gate2.2.md) | originOf misses method calls and spreads; non-literal weights; dead guards | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.3#3](tc-gate2.3.md) | Caller check of callback-invoking functions misses aliases, namespaces and non-null | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.3#8](tc-gate2.3.md) | Module verification checks local names, not exports; marked let reassignable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.3#9](tc-gate2.3.md) | returnsFunctions approves block bodies that fall off the end | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
-| [tc-gate2.3#10](tc-gate2.3.md) | Synthetic default catalog shadows catalogs.default; scoped catalog overrides never resolve | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | open |
+| [tc-gate2.2#1](tc-gate2.2.md) | Shared seen set poisons sibling union arms; specOf has no cycle guard | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed c457e776 |
+| [tc-gate2.2#3](tc-gate2.2.md) | Constant and import resolution fractured across partial helpers | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed c457e776 |
+| [tc-gate2.2#4](tc-gate2.2.md) | caseModuleOf ignores options.cases; '.' and '..' specifiers unresolved | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed c457e776 |
+| [tc-gate2.2#5](tc-gate2.2.md) | originOf misses method calls and spreads; non-literal weights; dead guards | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed c457e776 |
+| [tc-gate2.3#3](tc-gate2.3.md) | Caller check of callback-invoking functions misses aliases, namespaces and non-null | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed 73bb6a2 |
+| [tc-gate2.3#8](tc-gate2.3.md) | Module verification checks local names, not exports; marked let reassignable | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed 73bb6a2 |
+| [tc-gate2.3#9](tc-gate2.3.md) | returnsFunctions approves block bodies that fall off the end | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed 73bb6a2 |
+| [tc-gate2.3#10](tc-gate2.3.md) | Synthetic default catalog shadows catalogs.default; scoped catalog overrides never resolve | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 3 | fixed 90e89c9b |
 | [tc-gate2.4#1](tc-gate2.4.md) | Quarantine include list read by a substring scanner instead of a parser | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
 | [tc-gate2.4#2](tc-gate2.4.md) | allowedOf and a root quarantine bypass the 'list only falls' ratchet | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
 | [tc-gate2.4#3](tc-gate2.4.md) | Split Snapshot files and partial textOf force silent fallbacks | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
 | [tc-gate2.4#4](tc-gate2.4.md) | One-way shape-exemption check contradicts the exact-equality contract | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
-| [tc-mut.1#1](tc-mut.1.md) | Oracle set hash and formatter decoupled from the equality they key | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
-| [tc-mut.1#3](tc-mut.1.md) | agree accepts a single side, a check that cannot fail | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
-| [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-mut.1#1](tc-mut.1.md) | Oracle set hash and formatter decoupled from the equality they key | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 6650d787 |
+| [tc-mut.1#3](tc-mut.1.md) | agree accepts a single side, a check that cannot fail | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 6650d787 |
+| [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 09aea971 |
 | [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
 | [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
 | [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | open |
@@ -448,17 +448,17 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-gate1.3#5](tc-gate1.3.md) | PLUGIN_MODULE resolution failure swallowed; package-name jsPlugins falsely refused | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
 | [tc-gate1.3#6](tc-gate1.3.md) | Private WORKSPACE_RULES forces bare rule-id strings; path invariants untyped | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
 | [tc-gate1.3#7](tc-gate1.3.md) | isVitestBlock heuristics miss real test blocks and false-positive elsewhere | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
-| [tc-gate2.2#2](tc-gate2.2.md) | heldBy ignores declarator.id, so destructured consts resolve to whole initializer | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.2#6](tc-gate2.2.md) | lengthOriginOf and isDegenerate ignore const bindings, compare raw source text | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.2#7](tc-gate2.2.md) | Untagged Holds union and no import bailout make every call pay | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.2#8](tc-gate2.2.md) | Multi-arm unions of constants collapse to head, report false 'one value' | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.3#11](tc-gate2.3.md) | Vendored workspace's excluded versions judged against entries other workspaces share | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.3#12](tc-gate2.3.md) | Split proven-function representation; named FunctionExpression self-recursion falsely rejected | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
-| [tc-gate2.3#13](tc-gate2.3.md) | Exclusions unparsed, dead lookup fallbacks, version findings point at first catalog | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | open |
+| [tc-gate2.2#2](tc-gate2.2.md) | heldBy ignores declarator.id, so destructured consts resolve to whole initializer | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed c457e776 |
+| [tc-gate2.2#6](tc-gate2.2.md) | lengthOriginOf and isDegenerate ignore const bindings, compare raw source text | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed c457e776 |
+| [tc-gate2.2#7](tc-gate2.2.md) | Untagged Holds union and no import bailout make every call pay | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed c457e776 |
+| [tc-gate2.2#8](tc-gate2.2.md) | Multi-arm unions of constants collapse to head, report false 'one value' | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed c457e776 |
+| [tc-gate2.3#11](tc-gate2.3.md) | Vendored workspace's excluded versions judged against entries other workspaces share | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed 90e89c9b |
+| [tc-gate2.3#12](tc-gate2.3.md) | Split proven-function representation; named FunctionExpression self-recursion falsely rejected | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed 73bb6a2 |
+| [tc-gate2.3#13](tc-gate2.3.md) | Exclusions unparsed, dead lookup fallbacks, version findings point at first catalog | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 4 | fixed 90e89c9b |
 | [tc-gate2.4#5](tc-gate2.4.md) | toolchain-turbo takes the compile cache from cwd, not the repository root | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
 | [tc-gate2.4#6](tc-gate2.4.md) | Forwarded --concurrency and TURBO_CONCURRENCY give run width two channels | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | open |
-| [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
-| [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
+| [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 2e1ab0ec |
+| [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 24c8dc0a |
 | [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
 | [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
 | [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
@@ -621,8 +621,8 @@ The lanes judge these too; status as above.
 | [sql.2#3](sql.2.md) | Rename hooks do not rewrite the target name of a rename | N-SQL | fixed b4b1f328 |
 | [sql.2#4](sql.2.md) | statementParams can exceed the parameter limit through function args | N-SQL | fixed b4b1f328 |
 | [tc-gate2.4#7](tc-gate2.4.md) | toolchain-oxlint silently falls back from tsrs-lint to tsgolint | N-TC-WORKSPACE | open |
-| [tc-prop.1#1](tc-prop.1.md) | Worker coverage split across guide, call-counting need and Property.coverage | N-TC-TESTING | open |
-| [tc-prop.1#3](tc-prop.1.md) | Truncated finding with no content | N-TC-TESTING | open |
+| [tc-prop.1#1](tc-prop.1.md) | Worker coverage split across guide, call-counting need and Property.coverage | N-TC-TESTING | wrong |
+| [tc-prop.1#3](tc-prop.1.md) | Truncated finding with no content | N-TC-TESTING | wrong |
 | [tc-runner1.2#4](tc-runner1.2.md) | Split members/moving collections and the ?? 0 fallback in movedOf | N-TC-TESTING | open |
 | [tc-runner2.2#5](tc-runner2.2.md) | reaches matches a raw path prefix instead of segment boundaries | N-TC-RUNNER | open |
 | [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | open |
