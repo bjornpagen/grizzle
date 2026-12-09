@@ -121,6 +121,12 @@ export const namePlan = property.explore(planSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
+			original: "\t\tnames.getOrInsertComputed(entry.name, () => []).push(entry)",
+			replacement: "\t\tnames.get(entry.name)?.push(entry)",
+			why: "A name's list of commands is never started, so two commands of one group that fold to one name are never told apart and no OPR-06 command collision is refused; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/names/index.ts",
 			original:
 				'\tif (first !== undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
 			replacement:

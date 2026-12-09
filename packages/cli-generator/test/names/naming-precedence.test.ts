@@ -56,12 +56,6 @@ export const namingPrecedence = property.explore(precedenceSpace, {
 	budget: { floor: 8, steered: 30 },
 	kills: [
 		{
-			file: "packages/cli-generator/src/names/index.ts",
-			original: "\t\tnames.getOrInsertComputed(entry.name, () => []).push(entry)",
-			replacement: "\t\t[].push(entry)",
-			why: "Grouping by key never starts a key's list, so commands and groups are never gathered and the plan names nothing; the property fails (CATCH's evidence, mutant e77c4f92f1)."
-		},
-		{
 			file: "packages/cli-generator/src/names/plan.ts",
 			original:
 				'if (naming?.forge?.method !== undefined) {\n\t\treturn sourced(foldKebab(naming.forge.method), "x-forge")\n\t}',
