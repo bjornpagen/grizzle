@@ -803,7 +803,7 @@ export interface NestedFormPart {
  */
 interface NestedParts {
 	readonly kind: "form-data" | "mixed"
-	readonly parts: readonly NestedFormPart[]
+	readonly parts: Arr.NonEmptyReadonlyArray<NestedFormPart>
 }
 
 /**
@@ -817,23 +817,40 @@ interface NestedPositions {
 }
 
 /**
- * One `multipart/form-data` part a command sends: its part flag, its part name, its `Content-Type`,
- * its declared headers and, from its Encoding rule, its transfer encoding. `key` is the part's key
- * in the builder's form when the part travels as a `Serialize.ChosenPart` beside `fields`: it
- * lists several types or declares a header. A part with `nested` is sent as one nested part from
- * its nested parts' flags; its `flag` is the first of them. A part with `positions` is sent as one
- * nested part from its own repeated file flag.
+ * A part that travels as a `Serialize.ChosenPart` beside `fields` (ENC-10, ENC-03), because it
+ * lists several types or declares a header: its key in the builder's form, its `Content-Type`
+ * and its declared headers.
  */
-export interface FormPart {
-	readonly contentEncoding?: "base64"
+export interface PartKeying {
 	readonly contentType: PartType
-	readonly flag: PlannedFlag
 	readonly headers: readonly PartHeader[]
-	readonly key?: string
-	readonly name: string
-	readonly nested?: NestedParts
-	readonly positions?: NestedPositions
+	readonly key: string
 }
+
+/**
+ * How a part flag's own part is sent: in `fields` under its one declared `Content-Type`
+ * (`Declared`), keyed in the builder's form (`Keyed`), or by position as one nested part from
+ * its repeated file flag (`Positions`).
+ */
+type LeafSending =
+	| { readonly _tag: "Declared"; readonly mediaType: string }
+	| { readonly _tag: "Keyed"; readonly keying: PartKeying }
+	| { readonly _tag: "Positions"; readonly positions: NestedPositions }
+
+/**
+ * One `multipart/form-data` part a command sends, by its part name: a part flag's own part
+ * (`Leaf`), with its transfer encoding from its Encoding rule, or a part nested by name (`Nested`),
+ * sent as one nested part from its nested parts' flags, which keys no type and declares no header.
+ */
+export type FormPart =
+	| {
+			readonly _tag: "Leaf"
+			readonly contentEncoding?: "base64"
+			readonly flag: PlannedFlag
+			readonly name: string
+			readonly sending: LeafSending
+	  }
+	| { readonly _tag: "Nested"; readonly name: string; readonly nested: NestedParts }
 
 type PartFlag = PlannedFlag & { readonly source: Extract<FlagSource, { readonly _tag: "Body" }> }
 
@@ -843,8 +860,10 @@ const isPartFlag = (flag: PlannedFlag, mediaType: string): flag is PartFlag =>
 	flag.source.kind !== "body-file" &&
 	Option.isSome(readingOf(flag.source.readings, mediaType))
 
-interface OrderedPart extends FormPart {
+/** A part with the index of its Encoding rule. */
+interface OrderedPart {
 	readonly order: number
+	readonly part: FormPart
 }
 
 /** A nested part with its index among its part's nested rules. */
@@ -1030,13 +1049,36 @@ const positionalPartOf = (
 	}
 
 	return Result.succeed({
-		contentType: { _tag: "Declared", mediaType: contentType },
-		flag,
-		headers: [],
-		name,
 		order,
-		positions: item === undefined ? { positions } : { item: item.success, positions }
+		part: {
+			_tag: "Leaf",
+			flag,
+			name,
+			sending: {
+				_tag: "Positions",
+				positions: item === undefined ? { positions } : { item: item.success, positions }
+			}
+		}
 	})
+}
+
+/**
+ * How a part flag's own part is sent by its `Content-Type` and headers: keyed under `key` when it
+ * lists several types or declares a header, else in `fields` under its one type; none for a keyed
+ * part with no form key.
+ */
+const sendingOf = (
+	contentType: PartType,
+	headers: readonly PartHeader[],
+	key: string | undefined
+): Option.Option<LeafSending> => {
+	if (contentType._tag === "Declared" && headers.length === 0) {
+		return Option.some({ _tag: "Declared", mediaType: contentType.mediaType })
+	}
+
+	return key === undefined
+		? Option.none()
+		: Option.some({ _tag: "Keyed", keying: { contentType, headers, key } })
 }
 
 /**
@@ -1083,20 +1125,20 @@ const partOf = (
 		return Result.fail(headers.failure)
 	}
 
-	const key = context.keys.get(name)
-	const keyed = contentType.value._tag === "Chosen" || headers.success.length > 0
-	if (keyed && key === undefined) {
+	const sending = sendingOf(contentType.value, headers.success, context.keys.get(name))
+	if (Option.isNone(sending)) {
 		return Result.fail(`a form key for multipart part ${pointer}`)
 	}
 
 	return Result.succeed({
-		contentType: contentType.value,
-		flag,
-		headers: headers.success,
-		name,
 		order,
-		...(keyed && key !== undefined ? { key } : {}),
-		...(rule.contentEncoding === undefined ? {} : { contentEncoding: rule.contentEncoding })
+		part: {
+			_tag: "Leaf",
+			flag,
+			name,
+			sending: sending.value,
+			...(rule.contentEncoding === undefined ? {} : { contentEncoding: rule.contentEncoding })
+		}
 	})
 }
 
@@ -1129,7 +1171,7 @@ const nestedMemberOf = (
  * A part nested by name (design 6.3, HT:B16, ENC-07): its Encoding `contentType` is one
  * `multipart/mixed` or `multipart/form-data`, it declares no part header or transfer encoding, and
  * each nested part with a flag has one concrete type and no part header. Refused otherwise. Its
- * flag is the first of its nested parts' flags in nested rule order.
+ * nested parts are in nested rule order.
  */
 const nestedPartOf = (
 	name: string,
@@ -1162,14 +1204,7 @@ const nestedPartOf = (
 
 	const parts = Arr.map(Arr.sort(built.success, byOrder), ({ part }) => part)
 
-	return Result.succeed({
-		contentType: { _tag: "Declared", mediaType: contentType },
-		flag: Arr.headNonEmpty(parts).flag,
-		headers: [],
-		name,
-		nested: { kind, parts },
-		order
-	})
+	return Result.succeed({ order, part: { _tag: "Nested", name, nested: { kind, parts } } })
 }
 
 /**
@@ -1237,13 +1272,13 @@ export const formParts = (
 		parts.push(part.success)
 	}
 
-	const sent = new Set(Arr.map(parts, (part) => part.name))
+	const sent = new Set(Arr.map(parts, ({ part }) => part.name))
 	const missing = Arr.findFirst(context.schemas.required, (name) => !sent.has(name))
 	if (Option.isSome(missing)) {
 		return Result.fail(`a flag for multipart part ${formatPointer([missing.value])}`)
 	}
 
-	return Result.succeed(Arr.map(Arr.sort(parts, byOrder), ({ order: _order, ...part }) => part))
+	return Result.succeed(Arr.map(Arr.sort(parts, byOrder), ({ part }) => part))
 }
 
 /**
@@ -1484,31 +1519,25 @@ const mixedEncoder = (
 }
 
 /**
- * A nesting part's `Serialize.FormPartEntry` rule: a by-name part's `NestedForm`, its nested
- * parts' names and types, or a by-position part's `PositionalForm`, its position types
- * (HT:B16); none for a part that does not nest.
+ * A by-position part's `Serialize.FormPartEntry` rule, its `PositionalForm`: its position types
+ * (HT:B16).
  */
-const nestingForm = (part: Pick<FormPart, "nested" | "positions">): Expr | undefined => {
-	if (part.positions !== undefined) {
-		const { item, positions } = part.positions
+const positionalForm = ({ item, positions }: NestedPositions): Expr =>
+	obj([
+		...(item === undefined ? [] : ([["item", str(item)]] as const)),
+		["kind", str("mixed")],
+		["positions", arr(Arr.map(positions, (type) => str(type)))]
+	])
 
-		return obj([
-			...(item === undefined ? [] : ([["item", str(item)]] as const)),
-			["kind", str("mixed")],
-			["positions", arr(Arr.map(positions, (type) => str(type)))]
-		])
-	}
-
-	return part.nested === undefined
-		? undefined
-		: obj([
-				["kind", str(part.nested.kind)],
-				[
-					"parts",
-					arr(Arr.map(part.nested.parts, (inner) => arr([str(inner.name), str(inner.contentType)])))
-				]
-			])
-}
+/**
+ * A by-name part's `Serialize.FormPartEntry` rule, its `NestedForm`: its nested parts' names and
+ * types (HT:B16).
+ */
+const nestedForm = (nested: NestedParts): Expr =>
+	obj([
+		["kind", str(nested.kind)],
+		["parts", arr(Arr.map(nested.parts, (inner) => arr([str(inner.name), str(inner.contentType)])))]
+	])
 
 /**
  * One alternative's encoder (design 4.5, 6.3). A form body is its JSON value, or `undefined` for
@@ -1567,44 +1596,60 @@ const encoderOf = (
 		const keyed: Field[] = []
 		const sends: ((form: Expr) => Expr)[] = []
 		for (const part of parts.success) {
-			const { contentEncoding, contentType, key, name } = part
-			const encoding = contentEncoding === undefined ? [] : [str(contentEncoding)]
-			const nesting = nestingForm(part)
-			if (nesting !== undefined) {
+			const { name } = part
+			if (part._tag === "Nested") {
+				const nesting = nestedForm(part.nested)
 				sends.push(() => arr([str(name), nesting]))
 				continue
 			}
 
-			if (key === undefined && contentType._tag === "Declared") {
-				sends.push(() => arr([str(name), str(contentType.mediaType), ...encoding]))
-				continue
+			const { contentEncoding, sending } = part
+			const encoding = contentEncoding === undefined ? [] : [str(contentEncoding)]
+			switch (sending._tag) {
+				case "Positions": {
+					const nesting = positionalForm(sending.positions)
+					sends.push(() => arr([str(name), nesting]))
+					break
+				}
+				case "Declared": {
+					sends.push(() => arr([str(name), str(sending.mediaType), ...encoding]))
+					break
+				}
+				case "Keyed": {
+					const { contentType, key } = sending.keying
+					let typeArgument: TypeExpr
+					if (contentType._tag === "Declared") {
+						typeArgument = typeLiteral(contentType.mediaType)
+					} else {
+						const alias = yield* contentTypeAliasOf(names, name)
+						aliases.push({
+							_tag: "TypeAlias",
+							doc: yield* docText(
+								"The content types the operator may choose for one multipart part."
+							),
+							name: alias,
+							type: typeUnion(Arr.map(contentType.choices, (choice) => typeLiteral(choice)))
+						})
+						typeArgument = typeName(alias)
+					}
+
+					keyed.push({
+						key,
+						optional: true,
+						type: optionalOf(
+							typeApply(
+								fixedIdentifier("Serialize"),
+								[fixedMemberName("ChosenPart")],
+								[typeArgument]
+							)
+						)
+					})
+
+					const slot = yield* memberName(key)
+					sends.push((form) => arr([str(name), member(form, slot), ...encoding]))
+					break
+				}
 			}
-
-			const formKey = key ?? name
-			let typeArgument: TypeExpr
-			if (contentType._tag === "Declared") {
-				typeArgument = typeLiteral(contentType.mediaType)
-			} else {
-				const alias = yield* contentTypeAliasOf(names, name)
-				aliases.push({
-					_tag: "TypeAlias",
-					doc: yield* docText("The content types the operator may choose for one multipart part."),
-					name: alias,
-					type: typeUnion(Arr.map(contentType.choices, (choice) => typeLiteral(choice)))
-				})
-				typeArgument = typeName(alias)
-			}
-
-			keyed.push({
-				key: formKey,
-				optional: true,
-				type: optionalOf(
-					typeApply(fixedIdentifier("Serialize"), [fixedMemberName("ChosenPart")], [typeArgument])
-				)
-			})
-
-			const slot = yield* memberName(formKey)
-			sends.push((form) => arr([str(name), member(form, slot), ...encoding]))
 		}
 
 		const options = (form: Expr) =>

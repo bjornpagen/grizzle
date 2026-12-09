@@ -19,7 +19,7 @@ import {
 	isRange,
 	mixedParts
 } from "#emit/api.ts"
-import type { BodySelection, FormPart, NestedFormPart, PartHeader } from "#emit/api.ts"
+import type { BodySelection, FormPart, NestedFormPart, PartHeader, PartKeying } from "#emit/api.ts"
 import { operationHelp } from "#emit/help.ts"
 import type { HelpBodyField, HelpFlag, HelpPartOption } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
@@ -954,10 +954,13 @@ const flagValues = (flag: PlannedFlag, name: string): Expr => {
  * A part's values: its flag's, or for a part nested by name (HT:B16) its nested parts' values,
  * each as a part's, gathered by `Serialize.nestedValues`.
  */
-const partValues = (part: FormPart): Expr =>
-	part.nested === undefined
-		? flagValues(part.flag, part.name)
-		: fn(
+const partValues = (part: FormPart): Expr => {
+	switch (part._tag) {
+		case "Leaf": {
+			return flagValues(part.flag, part.name)
+		}
+		case "Nested": {
+			return fn(
 				"Effect.map",
 				fn(
 					"Effect.all",
@@ -970,6 +973,21 @@ const partValues = (part: FormPart): Expr =>
 				),
 				path("Serialize.nestedValues")
 			)
+		}
+	}
+}
+
+/** The flag a part is named by when missing: its own, or a nested part's first nested flag. */
+const namingFlag = (part: FormPart): PlannedFlag => {
+	switch (part._tag) {
+		case "Leaf": {
+			return part.flag
+		}
+		case "Nested": {
+			return Arr.headNonEmpty(part.nested.parts).flag
+		}
+	}
+}
 
 /** The names of the parts among `parts` whose flag repeats. */
 const repeatedNames = (parts: readonly { readonly flag: PlannedFlag; readonly name: string }[]) =>
@@ -1017,30 +1035,31 @@ const formAssertion = (
 		 * is named by its first nested flag when missing (HT:B16).
 		 */
 		const nested = Arr.flatMap(parts, (part) =>
-			part.nested === undefined ? [] : [[part.name, partFlags(part.nested.parts)] as const]
+			part._tag === "Nested" ? [[part.name, partFlags(part.nested.parts)] as const] : []
 		)
+		const leaves = Arr.flatMap(parts, (part) => (part._tag === "Leaf" ? [part] : []))
 		/**
 		 * A part nested by position with no item rule takes as many files as its positions; the
 		 * assertion refuses one more, naming the part's flag, which only this layer spells.
 		 */
-		const positional = Arr.flatMap(parts, (part) =>
-			part.positions === undefined || part.positions.item !== undefined
+		const positional = Arr.flatMap(leaves, ({ flag, name, sending }) =>
+			sending._tag !== "Positions" || sending.positions.item !== undefined
 				? []
 				: [
 						[
-							part.name,
+							name,
 							obj([
-								["files", num(part.positions.positions.length)],
-								["flag", str(part.flag.name)]
+								["files", num(sending.positions.positions.length)],
+								["flag", str(flag.name)]
 							])
 						] as const
 					]
 		)
 		const options = obj([
-			["flags", obj(Arr.map(parts, (part) => [part.name, str(part.flag.name)] as const))],
+			["flags", obj(Arr.map(parts, (part) => [part.name, str(namingFlag(part).name)] as const))],
 			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
 			...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),
-			["repeated", repeatedNames(Arr.filter(parts, (part) => part.nested === undefined))],
+			["repeated", repeatedNames(leaves)],
 			["required", bool(body.required)],
 			["schema", domainReader(schemaName)]
 		])
@@ -1101,12 +1120,17 @@ interface KeyedPart {
  * sent part without a required option, before any request, and `Serialize.chooseParts` moves the
  * sent part's values beside its type and header parameters under its key in the builder's form.
  */
-const keyedPart = (part: FormPart): Option.Option<KeyedPart> => {
-	const { contentType, key } = part
-	if (key === undefined) {
-		return Option.none()
-	}
+const keyedPart = (part: FormPart): Option.Option<KeyedPart> =>
+	part._tag === "Leaf" && part.sending._tag === "Keyed"
+		? Option.some(keyedChoice(part.flag, part.name, part.sending.keying))
+		: Option.none()
 
+/**
+ * A keyed part's `Input.partOptions` check and its `Serialize.chooseParts` entry: its type and
+ * header values under its key.
+ */
+const keyedChoice = (flag: PlannedFlag, name: string, keying: PartKeying): KeyedPart => {
+	const { contentType, headers: declared, key } = keying
 	const options: Expr[] = []
 	let type: Expr
 	if (contentType._tag === "Declared") {
@@ -1117,17 +1141,17 @@ const keyedPart = (part: FormPart): Option.Option<KeyedPart> => {
 	}
 
 	const headers: Expr[] = []
-	for (const entry of part.headers) {
+	for (const entry of declared) {
 		options.push(arr([str(entry.flag.name), gaveFlag(entry.flag), bool(entry.header.required)]))
 		headers.push(headerValue(entry))
 	}
 
-	const choice = arr([str(part.name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
+	const choice = arr([str(name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
 
-	return Option.some({
-		check: fn("Input.partOptions", str(part.flag.name), gaveFlag(part.flag), arr(options)),
+	return {
+		check: fn("Input.partOptions", str(flag.name), gaveFlag(flag), arr(options)),
 		choice: [key, choice]
-	})
+	}
 }
 
 /**
@@ -1160,16 +1184,15 @@ const formBody = (
 		}
 
 		const assertion = yield* formAssertion(command, alternative, parts.success, context)
-		const values = fn("Effect.all", obj(entries))
-		const [check, ...more] = checks
-		const ordered = Arr.map(Arr.append(more, values), (next) => fn("Effect.andThen", next))
+		/** The keyed parts' checks run first, in part order, then the values are gathered. */
+		const [head, ...rest] = Arr.append(checks, fn("Effect.all", obj(entries)))
 		const split =
 			choices.length === 0 ? [] : [fn("Effect.flatMap", fn("Serialize.chooseParts", obj(choices)))]
 
 		return {
-			head: check ?? values,
+			head,
 			parameter: "parts",
-			steps: [...(check === undefined ? [] : ordered), ...assertion.steps, ...split]
+			steps: [...Arr.map(rest, (next) => fn("Effect.andThen", next)), ...assertion.steps, ...split]
 		} satisfies AlternativePlan
 	})
 
