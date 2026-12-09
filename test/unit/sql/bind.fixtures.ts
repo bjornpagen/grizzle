@@ -3813,12 +3813,13 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 
 /**
  * How a derived table's second read of T meets its first (`pairStatement`): at T's key a, by the first read's b
- * (`keyed`), one row for each of the first's; or at b, no key (`unkeyed`), every row at the first's b.
+ * (`keyed`), one row for each of the first's; at b, of many values, no key (`unkeyed`), the rows its index finds at the
+ * first's b; or at f alone, of few values (`few`), a roster code's share of T, which no index search bounds.
  */
-export type PairJoin = "keyed" | "unkeyed"
+export type PairJoin = "keyed" | "unkeyed" | "few"
 
 /** Each way the second read meets the first. */
-export const pairJoins: Arr.NonEmptyReadonlyArray<PairJoin> = ["keyed", "unkeyed"]
+export const pairJoins: Arr.NonEmptyReadonlyArray<PairJoin> = ["keyed", "unkeyed", "few"]
 
 /**
  * A read of S joined at g.a = s.k to g, two reads of T behind a fence (OFFSET 0), which PostgreSQL pulls up no query
@@ -3830,7 +3831,9 @@ export const pairStatement = (join: PairJoin): Select => {
 			keyedSet(
 				[target(col("t", "a")), targetAs(col("u", "a"), "ua")],
 				[table("app", "t", "t"), table("app", "t", "u")],
-				eq(col("u", join === "keyed" ? "a" : "b"), col("t", "b")),
+				join === "few"
+					? eq(col("u", "f"), col("t", "f"))
+					: eq(col("u", join === "keyed" ? "a" : "b"), col("t", "b")),
 				"two reads of T, the second at the first's b"
 			)
 		),

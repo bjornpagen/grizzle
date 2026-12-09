@@ -8066,12 +8066,14 @@ class Binder {
 
 	/**
 	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches each row it is read at
-	 * through its own keys or indexes, `at` (reachOf): every item of its level a stored read whose `=` bindings (of its
-	 * WHERE and its joins' ONs) hold a whole unique key (`key`), or bind one at least of many values or a key (`many`),
-	 * at values that read only what its level fixes, a parameter, a literal or a reader's column, or the items already
-	 * proven so, as a chain's step is read at its parent's key. An item of any other kind (a derived table, a CTE's scan,
-	 * a function's rows) proves nothing. Read per row of a row of its reader, the query at `key` reads one row at most;
-	 * at `many` it reads, through one index search per item, only the rows it pairs with that row.
+	 * through its own keys and indexes, `at`: every item of its level a stored read reached by one index search at
+	 * values that read only what its level fixes (a parameter, a literal, a reader's column) or the items already proven
+	 * so, as a chain's step is read at its parent's row (`itemReach`: its `=` bindings' reach, reachOf, or an Allen
+	 * relation a GiST index serves); and at `key`, one of them at a whole unique key, the anchor the reader's row binds.
+	 * An item of any other kind (a derived table, a CTE's scan, a function's rows), or a stored read its bindings reach
+	 * only at a roster's code or a boolean, proves nothing. Read per row of its reader, the query reads at each row only
+	 * the rows it pairs with it, through one search per item: at `key` from that row's one anchor row, at `many` from
+	 * rows an index search reached before it.
 	 */
 	#reaches(q: OperandSelect, at: Exclude<Reach, "few">): boolean {
 		const body = q.body
@@ -8081,9 +8083,25 @@ class Binder {
 		const entries = entriesOf(body.from)
 		const items = writtenAliases(entries)
 		const conditions = [...conjunctsOf(body.where), ...entries.flatMap(onConjuncts)]
-		const reached = new Set<string>()
+		const reached = new Map<string, Reach>()
 		const fixed = fixedBy((a) => !items.has(a) || reached.has(a))
-		const reachesAt = (r: Reach): boolean => r === "key" || r === at
+		/** How one index search reaches a stored read of the query at fixed values (Reach). */
+		const itemReach = (alias: string, table: BindTable): Reach => {
+			const equal = reachOf(
+				table,
+				btreeBindings(conditions, alias, table)
+					.filter((b) => b.op === "=" && fixed(b.value))
+					.map((b) => b.column)
+			)
+			const kindOf = (column: string) => table.columns.get(column)?.kind
+			return equal === "few" &&
+				conditions.some((c) => {
+					const m = matchOf(c, alias, "allen", kindOf, servedOperand.allen)
+					return m !== undefined && fixed(m.value)
+				})
+				? "many"
+				: equal
+		}
 		for (let grew = true; grew;) {
 			grew = false
 			for (const { source } of entries) {
@@ -8091,26 +8109,18 @@ class Binder {
 					source.kind === "table" && !reached.has(source.alias)
 						? this.#stored(source.table)?.table
 						: undefined
-				if (
-					source.kind === "table" &&
-					table !== undefined &&
-					reachesAt(
-						reachOf(
-							table,
-							btreeBindings(conditions, source.alias, table)
-								.filter((b) => b.op === "=" && fixed(b.value))
-								.map((b) => b.column)
-						)
-					)
-				) {
-					reached.add(source.alias)
+				const reach =
+					source.kind === "table" && table !== undefined ? itemReach(source.alias, table) : "few"
+				if (source.kind === "table" && reach !== "few") {
+					reached.set(source.alias, reach)
 					grew = true
 				}
 			}
 		}
 		return (
 			[...items].every((a) => reached.has(a)) &&
-			entries.every((e) => writtenOf(e.source) !== undefined)
+			entries.every((e) => writtenOf(e.source) !== undefined) &&
+			(at === "many" || [...reached.values()].includes("key"))
 		)
 	}
 

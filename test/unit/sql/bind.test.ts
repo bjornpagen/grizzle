@@ -867,8 +867,8 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\treachesAt(\n",
-					replacement: "\t\t\t\t\t((_r: Reach) => true)(\n",
+					original: '\t\t\t(at === "many" || [...reached.values()].includes("key"))\n',
+					replacement: "\t\t\ttrue\n",
 					why: "Any bound column keys a derived table's read: T's groups by b, read at b alone, are read per row of S, where no key of T bounds the rows each read reaches."
 				},
 				{
@@ -1066,51 +1066,61 @@ export const aReadsEqualitiesReachItsRowsByOneJudgementWhetherFixedOrDriven = pr
 )
 
 /**
- * A derived table of two stored reads is read per row of an item before it only where both reach one row at each
- * (sql/bind.ts Binder `#reaches` at `key`): the first at the key the joining conjunct binds, the second at its own key by the
- * first's column, a chain of keys; never where the second is read at a column no key holds, every row at it again for
- * each row before the table. Over S joined at g.a = s.k to two reads of T, t at its key a and u at a or at b by t's b:
- * LATERAL where u is keyed, derived once and hashed where it is not. S-ATTACH's grouped whole-arm child bound at one
- * read's key beside a second read at a non-key column (fuzz-c7b1's second OnPs, at gin) was LATERAL by its first read.
+ * A derived table of two stored reads is read per row of an item before it only where its reads reach each row through
+ * their indexes from one anchor row (sql/bind.ts Binder `#reaches` at `key`): the first at the key the joining conjunct
+ * binds, the second through an index search at the first's column, so each row before the table reads only the rows it
+ * pairs; never where the second is read at a roster's code alone, a share of T no search bounds, again for each row
+ * before the table. Over S joined at g.a = s.k to two reads of T, t at its key a and u at a or at b by t's b, or at f by
+ * t's f: LATERAL where u is keyed or sought at b, derived once and hashed where it is read at f. S-ATTACH's grouped
+ * whole-arm child bound at one read's key beside a second read at a column of few values (fuzz-c7b1's second OnPs, at
+ * gin) is no read per row; serving's membership beside an Allen read (allenBesideMembership), its second read reached
+ * through the GiST index at the first's range, is.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aDerivedTableOfTwoReadsIsReadPerRowOnlyWhereBothReachOneRow = property.exhaust(
-	finite((source) => source.draw(element(pairJoins))),
-	{
-		needs: {},
-		situations: ["keyed", "unkeyed"],
-		check: (_, c: Case<PairJoin>) => (join) =>
-			Effect.sync(() => {
-				c.note(join)
-				const bound = bindSelect(pairStatement(join), new AdviceScope(), catalog)
-				assert.deepEqual(
-					topJoins(bound.statement, bound.plan),
-					join === "keyed"
-						? { lateral: [true], where: false, hashed: false }
-						: { lateral: [false], where: true, hashed: true },
-					`the pair is read per row of S where both its reads reach one row, else derived once\n${printStatement(bound.statement)}`
-				)
-			}),
-		oracle: { kind: "specification", name: "the binding rules" },
-		box: "S joined to two reads of T, the second at its key or at a column no key holds",
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t[...items].every((a) => reached.has(a)) &&",
-				replacement: "\t\t\t[...items].some((a) => reached.has(a)) &&",
-				why: "One read at a key bounds the pair: u read at b, every row of T at t's b, is read again for each row of S."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tconst fixed = fixedBy((a) => !items.has(a) || reached.has(a))\n",
-				replacement: "\t\tconst fixed = fixedBy((a) => !items.has(a))\n",
-				why: "No read is keyed by another's column: u at its key a by t's b, one row for each of t's, proves no bound, and the pair is derived whole where it reaches one row per row of S."
-			}
-		]
-	}
-)
+export const aDerivedTableOfTwoReadsIsReadPerRowOnlyWhereItsReadsReachThroughIndexes =
+	property.exhaust(
+		finite((source) => source.draw(element(pairJoins))),
+		{
+			needs: {},
+			situations: ["keyed", "unkeyed", "few"],
+			check: (_, c: Case<PairJoin>) => (join) =>
+				Effect.sync(() => {
+					c.note(join)
+					const bound = bindSelect(pairStatement(join), new AdviceScope(), catalog)
+					assert.deepEqual(
+						topJoins(bound.statement, bound.plan),
+						join === "few"
+							? { lateral: [false], where: true, hashed: true }
+							: { lateral: [true], where: false, hashed: false },
+						`the pair is read per row of S where both its reads reach one row, else derived once\n${printStatement(bound.statement)}`
+					)
+				}),
+			oracle: { kind: "specification", name: "the binding rules" },
+			box: "S joined to two reads of T, the second at its key, at a column of many values or at one of few",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t\tif (source.kind === "table" && reach !== "few") {\n',
+					replacement: '\t\t\t\tif (source.kind === "table") {\n',
+					why: "A read at a roster's code alone counts as reached: u at f, a code's share of T, is read again for each row of S beside t's one row at its key."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t[...items].every((a) => reached.has(a)) &&",
+					replacement: "\t\t\t[...items].some((a) => reached.has(a)) &&",
+					why: "One read at a key bounds the pair: u read at b, every row of T at t's b, is read again for each row of S."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\tconst fixed = fixedBy((a) => !items.has(a) || reached.has(a))\n",
+					replacement: "\t\tconst fixed = fixedBy((a) => !items.has(a))\n",
+					why: "No read is keyed by another's column: u at its key a by t's b, one row for each of t's, proves no bound, and the pair is derived whole where it reaches one row per row of S."
+				}
+			]
+		}
+	)
 
 /**
  * A derived table is read per row at the conjuncts joining it to the entries before it where those entries bound the
