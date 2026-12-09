@@ -113,6 +113,16 @@ const wrapped = fn("wrapped", {
  *   and the name a conjunct of `namedIn` holds;
  * - `unmarked place`: each place no mark of it stands at, Mark negated at a prefix of its key, a probe of one row:
  *   metis's Active, a sitting no closing event of it stands at;
+ * - `unnoted place`: each place with no note beside a mark of it, a negation of `unrepresentable`'s query with Mark
+ *   joined to each arm at the place, live for its table, so read through its definition: a negation of a join is an
+ *   existence test that may read every mark of the place before it finds a witness or none, so its marks are keyed by
+ *   no unit variable, rooted where the unit is wider than the declared one, and of no delta form, a negation of a query
+ *   being none of one relation;
+ * - `crossed arms`: a union of each mark's value and number at its place and of each mark's number beside the value of a
+ *   second mark of its place, numbered by a variable whose id the first arm's unit variable for the document holds (a
+ *   variable's id is its scope and field, query/build/rule.ts): the first arm binds that id at its unit, the second at
+ *   a number no root of it binds, the head reading both marks, so the second arm is rooted at neither mark and the union
+ *   unrooted, its delta form monotone;
  * - `marks of either value`: a union of the values of each place's marks numbered below 5 and of those numbered 5 or
  *   more, each arm Mark read at the place alone: rooted arm by arm, no arm's number binding the other's, as metis's AssignmentStatus, a union of four arms over a sitting's events;
  * - `next mark`: each mark with the least mark of its place after it, the place's marks read at the place and a range
@@ -160,6 +170,8 @@ export type Shape =
 	| "latest mark beside each"
 	| "mark pairs"
 	| "reachable places"
+	| "unnoted place"
+	| "crossed arms"
 
 const shapes = [
 	"projection",
@@ -192,7 +204,9 @@ const shapes = [
 	"marked before another",
 	"latest mark beside each",
 	"mark pairs",
-	"reachable places"
+	"reachable places",
+	"unnoted place",
+	"crossed arms"
 ] as const satisfies ReadonlyArray<Shape>
 
 /** Whether every relation is closed, or Doc is open: mutable, written in place inside its unit. */
@@ -376,7 +390,9 @@ const ownVerdict: { readonly [S in Shape]: Local } = {
 	"marked before another": unkeyedAt(["doc", "at"], "rooted", "monotone"),
 	"latest mark beside each": unkeyedAt(["doc", "at"], "rooted", "none"),
 	"mark pairs": unkeyedAt(["doc", "at"], "unrooted", "checked"),
-	"reachable places": { kind: "recursive", fields: ["doc"] }
+	"reachable places": { kind: "recursive", fields: ["doc"] },
+	"unnoted place": unkeyedAt(["doc", "at"], "rooted", "none"),
+	"crossed arms": unkeyedAt(["doc", "at"], "unrooted", "monotone")
 }
 
 /**
@@ -519,11 +535,15 @@ const markOnly: ReadonlySet<Shape> = new Set<Shape>([
 	"next number's mark",
 	"marked before another",
 	"latest mark beside each",
-	"mark pairs"
+	"mark pairs",
+	"crossed arms"
 ])
 
 /** A relation the shape's definition reads, which a write of it changes: Mark where it reads Mark alone, else Doc. */
 export const holderOf = (shape: Shape): string => (markOnly.has(shape) ? "Mark" : "Doc")
+
+/** A relation of the base the shape's definition reads nothing of: Link where it reads Note, else Note. */
+export const unreadOf = (shape: Shape): string => (shape === "unnoted place" ? "Link" : "Note")
 
 /** The name of the case's derived relation. */
 export const derivedName = "Held"
@@ -859,6 +879,48 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 						.where(r.not(Mark, { doc, at }))
 						.find({ doc, at, v: x })
 				})
+			)
+		case "unnoted place": {
+			const noted = query(base)
+				.rule((r) => {
+					const { doc, at, body } = v(Note, "n")
+					return r.match(Note, { doc, at, body }).match(Mark, { doc, at }).find({ doc, at, body })
+				})
+				.rule((r) => {
+					const { doc, at, body } = v(Note, "linked")
+					return r
+						.match(Note, { doc, at, body })
+						.match(Mark, { doc, at })
+						.where(r.ge(at, 0))
+						.find({ doc, at, body })
+				})
+			return derived(
+				derivedName,
+				query(base).rule((r) => {
+					const { doc, at, v: x } = v(Doc, "d")
+					return r
+						.match(Doc, { doc, at, v: x })
+						.where(r.not(noted, { doc, at }))
+						.find({ doc, at, v: x })
+				})
+			)
+		}
+		case "crossed arms":
+			return derived(
+				derivedName,
+				query(base)
+					.rule((r) => {
+						const { doc, at, n, v: x } = v(Mark, "a")
+						return r.match(Mark, { doc, at, n, v: x }).find({ doc, at, w: x, z: n })
+					})
+					.rule((r) => {
+						const { doc, at, n } = v(Mark, "b")
+						const { doc: crossed, v: y } = v(Mark, "a")
+						return r
+							.match(Mark, { doc, at, n })
+							.match(Mark, { doc, at, n: crossed, v: y })
+							.find({ doc, at, w: y, z: n })
+					})
 			)
 		case "first mark":
 			return derived(

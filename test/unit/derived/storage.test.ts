@@ -28,7 +28,9 @@
  * frozen at the installation (ir/unit.ts FrozenUnit), a place's mark beside the place's value, rooted at the mark, and
  * each place's value beside its mark 0, Mark's whole key held by the place and a literal a conjunct of its condition
  * equates the number to, each place no mark of it
- * stands at, a probe of Mark at the place, a union of each place's marks of one value and of another, each arm rooted
+ * stands at, a probe of Mark at the place, each place with no note beside a mark of it, a negation of a join of Note to
+ * Mark read through its definition, keyed by no unit variable, a union of each mark's value and of a product of marks one of whose numbers
+ * is bound to a variable of the other arm's id, unrooted, a union of each place's marks of one value and of another, each arm rooted
  * alone (metis's AssignmentStatus), and each mark with its place's
  * least later mark, its marks read at the place and a range for each, no key of either bound
  * by the other (ledger's presentedRanges, stored at its sitting under the unit of the learner at 180 to 244 pages a call
@@ -63,6 +65,7 @@ import {
 	storageCase,
 	holderOf,
 	storageSchemaOf,
+	unreadOf,
 	decidingDelta
 } from "#test/support/unit/derived/storage.fixtures.ts"
 
@@ -120,6 +123,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			"live reachable places",
 			"stored first mark",
 			"stored unmarked place",
+			"stored unnoted place",
+			"live unnoted place",
+			"stored crossed arms",
 			"stored marks of either value",
 			"live for its borrow, no unit declared",
 			"live for its borrow, a unit wider than its own",
@@ -139,7 +145,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				assert.deepEqual(holdingStated(artifacts), expected, Formatter.format(stored))
 				const read_ = readsOf(artifacts, read, new Set())
 				const written = readsOf(artifacts, read, new Set([holderOf(stored.shape)]))
-				const elsewhere = readsOf(artifacts, read, new Set(["Note"]))
+				const elsewhere = readsOf(artifacts, read, new Set([unreadOf(stored.shape)]))
 				switch (expected.kind) {
 					case "stored":
 						assert.deepEqual(
@@ -209,7 +215,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			kind: "specification",
 			name: "analysis/derived/storage.ts: a derived relation whose rows are one relation's own, projected onto a key of it with no condition, is live as a copy; any other is stored at the widest unit its head delivers, or hides and determines through a key of a relation it matches, where its definition is unit-local within one declared unit narrower than that unit, calls only immutable functions and its table holds its rows, else live by the first condition it lacks; a read of a stored one reads its table, a write of a relation it reads its definition"
 		},
-		box: "every shape of thirty-two, every relation closed under no unit declared, a unit of the document or one of the document and its place, or Doc open inside either, v a key of Doc or not",
+		box: "every shape of thirty-four, every relation closed under no unit declared, a unit of the document or one of the document and its place, or Doc open inside either, v a key of Doc or not",
 		kept: [
 			{
 				token: ReplayToken(
@@ -395,9 +401,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					"\tconst { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)\n\tconst unitVars = occurrences.flatMap((o) => [...o.unitVars])\n",
+					"\tconst { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)\n\treturn bodies.every((body) => {\n",
 				replacement:
-					"\tconst { occurrences, keyedBy, bodies: each } = unitOccurrences(definition, relations, unit)\n\tconst bodies = each.length === 0 ? each : [{ ...each[0], members: occurrences.map((_, i) => i), imports: each.flatMap((b) => b.imports), rule: { ...each[0].rule, where: each.flatMap((b) => b.rule.where), head: Object.fromEntries(each.flatMap((b, i) => Object.entries(b.rule.head).map(([k, h]) => [k + String(i), h]))) } }]\n\tconst unitVars = occurrences.flatMap((o) => [...o.unitVars])\n",
+					"\tconst { occurrences, keyedBy, bodies: each } = unitOccurrences(definition, relations, unit)\n\tconst bodies = each.length === 0 ? each : [{ ...each[0], members: occurrences.map((_, i) => i), unit: each.flatMap((b) => b.unit), imports: each.flatMap((b) => b.imports), rule: { ...each[0].rule, where: each.flatMap((b) => b.rule.where), head: Object.fromEntries(each.flatMap((b, i) => Object.entries(b.rule.head).map(([k, h]) => [k + String(i), h]))) } }]\n\treturn bodies.every((body) => {\n",
 				why: "A union's arms rooted together, as one join: the values of each place's low and high marks kept live for its upkeep, no arm's key binding the other's, as metis's AssignmentStatus, four arms over a sitting's events, went live at every learner."
 			},
 			{
@@ -430,9 +436,22 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t\t\tread.polarity === "negative" ||\n',
+				original: '\t\t\t\tread.role === "filter" ||\n',
 				replacement: "",
-				why: "A negated read held to a key like a joined one: each place with no mark, a probe of Mark at the place, kept live for its upkeep under either unit, as metis's Active, an open sitting no submit, abandon or expiry event of it closes, each a probe of its events at the sitting, would be live at every learner."
+				why: "A filter held to a key like a match: each place with no mark, a probe of Mark at the place, kept live for its upkeep under either unit, as metis's Active, an open sitting no submit, abandon or expiry event of it closes, each a probe of its events at the sitting, would be live at every learner."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: '\t\t\t\tread.role === "filter" ||\n',
+				replacement: '\t\t\t\tread.polarity === "negative" ||\n',
+				why: "A negated read's polarity taken for its role: each match of a query read through its definition under a negation held to no key, so each place with no note beside a mark of it is stored under the unit of the place, its upkeep at every write reading the place's marks until one meets the note, where one row of each was its bound."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: "\t\t\t\t\t\tnew Set([...body.unit, ...Object.values(root.read.bound)]),\n",
+				replacement:
+					"\t\t\t\t\t\tnew Set([...occurrences.flatMap((o) => [...o.unitVars]), ...Object.values(root.read.bound)]),\n",
+				why: "Every rule's unit variables pooled into each rule's start: a variable of one arm sharing the id of the other's unit variable reads as bound, so a union one of whose arms no mark roots is stored under the unit of the document, its upkeep re-deriving the place's marks for each mark at every write."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",

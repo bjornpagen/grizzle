@@ -173,12 +173,14 @@ interface Walk {
 
 /**
  * One rule's body as the walk met it: the places among the walk's occurrences (Walk `regions`) of the holders it
- * matches itself, the rule, its conditions and head read by what binds a variable of it (unitRooted), and each query it
- * imports with the variables the import binds its head's fields to.
+ * matches itself, the rule, its conditions and head read by what binds a variable of it (unitRooted), the variables its
+ * own sources bind its unit to (`ruleBody`), none where it reads no unit or a hidden one, and each query it imports with
+ * the variables the import binds its head's fields to.
  */
 interface RuleRegion {
 	readonly members: ReadonlyArray<number>
 	readonly rule: InferredRule
+	readonly unit: ReadonlyArray<string>
 	readonly imports: ReadonlyArray<{
 		readonly query: InferredQuery
 		readonly bindings: Readonly<Record<string, InferredExpr>>
@@ -384,6 +386,11 @@ type SourceUnit =
 export interface RegionRead {
 	readonly relation: string
 	readonly polarity: Yields
+	/**
+	 * What reads it in its rule (`ReadRole`): a match, whose rows the rule joins, or a filter, the relation an `absent` or
+	 * an `exists` tests directly, an existence probe at the fields it binds, whatever polarity it stands at.
+	 */
+	readonly role: ReadRole
 	readonly where: ReadonlyArray<InferredExpr>
 	/** Its match's bindings, each field with the term it is bound to. */
 	readonly bindings: Readonly<Record<string, InferredExpr>>
@@ -413,6 +420,13 @@ export interface RegionRead {
 		  }
 		| undefined
 }
+
+/**
+ * How a rule reads an occurrence (RegionRead `role`): `match`, a match of its rules, a join of its rows, inside an
+ * imported query or a negated one as well as at the top; `filter`, the relation an `absent` or an `exists` names
+ * itself, an existence test of a row at the fields it binds, one descent of an index of them.
+ */
+type ReadRole = "match" | "filter"
 
 /** The fields `bindings` binds to a variable, with the variable. */
 const boundVars = (
@@ -639,6 +653,7 @@ const sourceUnit = (
 	bindings: Readonly<Record<string, InferredExpr>>,
 	where: ReadonlyArray<InferredExpr>,
 	at: At,
+	role: ReadRole,
 	w: Walk
 ): SourceRead | NotLocal => {
 	switch (source.kind) {
@@ -657,6 +672,7 @@ const sourceUnit = (
 			w.regions.push({
 				relation: source.name,
 				polarity: at.polarity,
+				role,
 				where: conditions,
 				bindings,
 				bound: boundVars(bindings),
@@ -779,6 +795,7 @@ const walkedExpr = (
 						? undefined
 						: { ...at.rooted, required: at.rooted.required && e.kind === "exists" }
 			},
+			"filter",
 			w
 		)
 		if (read instanceof NotLocal) {
@@ -847,7 +864,7 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 	const known = knownConditions(r, w.relations)
 	for (const match of r.matches) {
 		const before = w.regions.length
-		const read = sourceUnit(match.source, match.bindings, known, at, w)
+		const read = sourceUnit(match.source, match.bindings, known, at, "match", w)
 		if (read instanceof NotLocal) {
 			return read
 		}
@@ -861,13 +878,6 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 		const occurrence = defined(w.regions[i], "an occurrence this rule matches")
 		w.regions[i] = { ...occurrence, beside: own.filter((_, k) => k !== j) }
 	}
-	w.bodies.push({
-		members: own,
-		rule: r,
-		imports: r.matches.flatMap((m) =>
-			m.source.kind === "query" ? [{ query: m.source.query, bindings: m.bindings }] : []
-		)
-	})
 	const bearing = units.filter((u) => u.kind !== "none")
 	const hidden = bearing.some((u) => u.kind === "hidden")
 	if (hidden && (bearing.length > 1 || aggregates)) {
@@ -883,6 +893,14 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 	if (unit !== undefined && !vars.every((v) => sameOrder(v, unit))) {
 		return lacking("split", "a rule's matches bind their unit fields to different variables")
 	}
+	w.bodies.push({
+		members: own,
+		rule: r,
+		unit: unit ?? [],
+		imports: r.matches.flatMap((m) =>
+			m.source.kind === "query" ? [{ query: m.source.query, bindings: m.bindings }] : []
+		)
+	})
 	const where = walkedExprs(r.where, unit, at, w)
 	return where instanceof NotLocal ? where : { matches, where, unit, hidden }
 }
@@ -2964,11 +2982,12 @@ const unitOccurrences = (
 				})
 			)
 		})),
-		/** A negated read is a probe of whether a row stands at the columns its rule binds, one row at most, keyed or not. */
+		/** A filter is a probe of whether a row stands at the columns its rule binds, one row at most, keyed or not; a
+		 * match, at any polarity, a negated query's among them, joins its rows, one at most only at a key. */
 		keyedBy: (read, vars) => {
 			const r = relations.get(read.relation)
 			return (
-				read.polarity === "negative" ||
+				read.role === "filter" ||
 				(r !== undefined &&
 					holders.has(read.relation) &&
 					relationKeyNames(r).some((key) =>
@@ -2985,7 +3004,7 @@ const unitOccurrences = (
 /**
  * Whether every occurrence of a holder `definition` reads at `unit`, in every query it imports, reads it at one of its
  * keys, its primary key or another, each field of which the occurrence binds to a variable of the unit or holds at a
- * constant, or negates it, a probe of one row at most: at one key of the unit its upkeep reads at most one row of each
+ * constant, or tests it as a filter (RegionRead `role`), a probe of one row at most: at one key of the unit its upkeep reads at most one row of each
  * (analysis/derived/storage.ts deltaBounded). A key field bound to the unit's variable through an equality, a root's own scope at Scope(root, root),
  * is bound as a unit field is.
  */
@@ -3014,7 +3033,6 @@ export const unitRooted = (
 	unit: StoredUnit
 ): boolean => {
 	const { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)
-	const unitVars = occurrences.flatMap((o) => [...o.unitVars])
 	return bodies.every((body) => {
 		const members = body.members.map((i) =>
 			defined(occurrences[i], "an occurrence of a rule's body")
@@ -3026,7 +3044,7 @@ export const unitRooted = (
 					ruleClosure(
 						body,
 						members,
-						new Set([...unitVars, ...Object.values(root.read.bound)]),
+						new Set([...body.unit, ...Object.values(root.read.bound)]),
 						relations,
 						keyedBy
 					).unreached.length === 0
@@ -3046,6 +3064,8 @@ export const ruleClosures = (
 	unit: StoredUnit
 ): ReadonlyArray<{
 	readonly rule: InferredRule
+	/** The variables its own sources bind its unit to (RuleRegion `unit`). */
+	readonly unit: ReadonlyArray<string>
 	readonly occurrences: ReadonlyArray<{
 		readonly read: RegionRead
 		readonly unitVars: ReadonlySet<string>
@@ -3059,6 +3079,7 @@ export const ruleClosures = (
 		)
 		return {
 			rule: body.rule,
+			unit: body.unit,
 			occurrences: members,
 			close: (start) => ruleClosure(body, members, start, relations, keyedBy)
 		}
@@ -3370,8 +3391,8 @@ const solvedOf = (e: InferredExpr, from: string): Solved | undefined => {
 /**
  * The occurrences of one rule's body `members` that `start` binds, one after another, and the variables each adds: the
  * determinations a rule's facts give, read off its matches, conditions and head:
- * - a key: an occurrence each field of one of whose keys is bound or held at a constant (`keyedBy`), or negated, a probe
- *   of one row;
+ * - a key: an occurrence each field of one of whose keys is bound or held at a constant (`keyedBy`), or a filter's, a
+ *   probe of one row;
  * - a computed equality: a conjunct `v = e` of the rule's conditions, e's variables bound, binds v (SittingOrder's
  *   suspension of a candidate session beside the next one's visit, `next.k = k + 1`);
  * - an imported fold is read as a relation: grouped by the rule's unit, as unit-locality holds it, its canonical relation
@@ -3415,7 +3436,6 @@ const ruleClosure = (
 	const successor = (read: RegionRead): boolean => {
 		const r = relations.get(read.relation)
 		return (
-			read.polarity !== "negative" &&
 			r !== undefined &&
 			successorOf(
 				read.bindings,

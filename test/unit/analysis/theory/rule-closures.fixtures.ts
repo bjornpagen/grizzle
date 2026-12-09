@@ -168,7 +168,7 @@ export const closureStated = (
 		new Set(
 			root === undefined
 				? Arr.flatMap(Rec.values(rule.rule.head), (h) => (h.kind === "var" ? [h.var] : []))
-				: [...Arr.flatMap(rule.occurrences, (o) => [...o.unitVars]), ...Rec.values(root.read.bound)]
+				: [...rule.unit, ...Rec.values(root.read.bound)]
 		)
 	)
 	return {
