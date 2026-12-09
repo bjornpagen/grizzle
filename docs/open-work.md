@@ -131,6 +131,20 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   column's identity states its family's law by the law's identity parts, so only the law's own objects follow its
   spelling.
 
+- **EXISTS-SEEK-ARMS.** An EXISTS read whose B-tree equality seek finds many rows reads its OR of Allen arms as a
+  filter of each of them (S-ATTACH-M fz2-find1: serving's Index Only Scan of NEQJOINSEL by `tick_0 = ANY
+  ('{1,1,1}')`, its filter the OR of mask 3105's arms, about 22 rows filtered a probe, 124,781 pages past 30,404), where
+  each arm's GiST search would answer the equality and the arm (sql/bind.ts Binder `#armed`). Two causes: `besideArms`
+  offers no arms beside a seek whose equalities hold no unique key, and a membership of one value written three times
+  (`r.in(v, [1, 1, 1])`) binds as a membership, which no GiST index searches, where it is that value's equality
+  (sql/build.ts isIn keeps every item; `between` dedupes its bounds by text). The rule: the access that answers every
+  conjunct of a read by its index, a GiST arm's rechecks paid as its candidates (test/pg/physical/page-law.ts), wins
+  over one that leaves an OR a filter of each row it finds. A draft of both edits is
+  ~/.cache/grizzle/S-LOWER2-tmp/fz2-draft.keep.patch; isIn's every caller (physical/closed, physical/numeric,
+  physical/ddl library and deltas, text/membership, lower/conservative/expr total and ops, and three test fixtures)
+  then states its items' opacity, and `test/unit/sql/bind.fixtures.ts`'s `listed` case (an IN of one column written
+  twice) becomes `chained`'s. Witness: the token ~/.cache/grizzle/S-ATTACH-M-tmp/fz2-find1.tok, red at main.
+
 ### Slower writes and migrations
 
 - **EMPTY-STAGED-SLOTS.** A flight stages every member slot two statements read into a session carrier of its own,
@@ -630,6 +644,21 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   sublink a filter of the rows it rechecks. Fix: draw an OR whose arm holds a sub-select and one whose arm holds a
   volatile call beside an indexable clause, judge each against PostgreSQL's plan (`test/pg/physical/serving.ts`), and
   keep the check where PostgreSQL reads the OR whole, else delete it.
+- **PAGE-KEYS-CONTAINMENT-KILL.** `test/pg/lower-shapes/page-keys.test.ts`'s kill of `lower/shapes/page/driver.ts`'s
+  containment step reading a key among all of the target's fields, not its containment's target fields
+  (`facts.keyAmong(source, targetFields(c))`), survives: its marked window (each sitting's marks with their tags'
+  definitions, several a tag) no longer reaches the step, and a 40-minute fuzz of the property with the mutant applied
+  (4,133 cases) found no case it decides. The line is reached (every driven window's chain steps through it), so it
+  stays. Witness: a window driven through a containment whose target fields hold no key of the target, where any key
+  of the target's heading would claim one row per source row; a case of its own or a unit test of driverOf.
+- **COLLAPSE-META-KILL.** `test/unit/lower/public-programs.test.ts`'s planted-read kill of
+  `lower/optimize/simplify/rules.ts` identityProjection's `collapseInto` (its input keeping its own metadata, not the
+  projection's) survives, and so may the meta copy in `collapseInto` itself (`cx.editor.set(input, { ...meta:
+  node.meta })`): every pass that changes the DAG is analyzed again (`lower/optimize/pipeline.ts` framePass,
+  annotateQuery), which proves every node's claims afresh. A fuzz of test/unit/lower, test/unit/analysis and test/unit/ir
+  with the kill applied (183 properties, 45,074 cases) found nothing. If no rule of a pass reads a cell's card or keys
+  between the copy and the pass's analysis, the copy is dead and goes with the kill; else a planted read whose later
+  rule in the same pass reads the collapsed input's card is its witness.
 - **COPY-ORDER-KILL.** `write/family/copies.ts` `copyOrder`'s order has no witness: reading a copy flow's relations
   in the flow's order, not each after every relation whose copies into it feed a column its own hops carry (`feeds`),
   passes every kept case, `test/pg/write/fill-order/fill-order.test.ts`'s `:-:f` (a put of R0 whose hop into R2 comes

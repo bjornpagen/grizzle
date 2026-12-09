@@ -171,6 +171,14 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			reason:
 				"the worker's queue of every kind it serves before a row, of one row, beside 12 learners and then 166, every table never vacuumed: each kind's part sought its rows past the anchor by one row comparison beside its interval's end, `kind = qw.kind AND available <= $2 AND ROW(available, step, kind) < ROW($4, $5, $6)`, and its index-only scan of the queue by (kind, available, step) read 12 pages of the 11 its plan gives (2 descents of 2, 1 left sibling, 2 rows): a backward nbtree scan starts at the scalar bound `available <= now`, the row comparison only skipping the entries past it, so it read every step available between the anchor and now; a seek's run of several keys is led by no key its own conditions bound on the side the run starts at, so each part's seek is two takes, `available = $4 AND ROW(step, kind) < ROW($5, $6)` and then `available < $4`, each starting at the anchor, merged in order",
 			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:x.0.0.4.5.0.0.0.1.2o.0"
+			),
+			reason:
+				"the worker's queue of one kind before a row, of one row, beside 10 learners and then 156, every table never vacuumed, found by a fuzz of the property with driverBounds' fields dropped (lane S-LOWER2, rotating 0xba6c3049, case 21): its part seeks past the anchor by `kind = $2 AND available <= $1 AND ROW(available, step) < ROW($4, $5)`, and the window keeps its plan's budget only where the part's own conditions bound the driver's fields, `available` among them, so its seek starts at the anchor; with no field bounded, the part's seek starts at `available <= now` and reads every step between the anchor and now. The kept case of every kind before a row no longer reaches the line",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
