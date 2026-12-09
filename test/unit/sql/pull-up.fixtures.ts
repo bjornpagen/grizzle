@@ -45,9 +45,9 @@ import {
 	table,
 	target,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 
 /** What a FROM item of a drawn reader is (the module header). */
 const itemKinds = [

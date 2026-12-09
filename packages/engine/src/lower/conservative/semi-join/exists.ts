@@ -56,9 +56,9 @@ import {
 	simpleSelect,
 	target,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 
 /** The one target of a witness's query: the test asks only whether a row is there. */
 const one = [target(lit.int(1, types.integer))] as const

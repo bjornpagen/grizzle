@@ -47,9 +47,9 @@ import {
 	select,
 	setBodyOf,
 	setOp,
-	unionAll,
-	withAmong
+	unionAll
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 
 /**
  * One arm of a union as its statement reads it (ArmSource), and the condition and memberships (sql/ast.ts Among) its

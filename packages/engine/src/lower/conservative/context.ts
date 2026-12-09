@@ -111,9 +111,9 @@ import {
 	slotParam,
 	target,
 	types,
-	unitTargets,
-	withAmong
+	unitTargets
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import {
 	freshNames,
 	internal,
@@ -1955,7 +1955,7 @@ export const noRestriction: ColumnEqualities = []
 
 /**
  * A level's restriction (restrictedBy): the conditions its WHERE conjoins, and the memberships it holds beside them
- * (sql/ast.ts Among), which a core carries in its own field (sql/build.ts withAmong), never as a condition.
+ * (sql/ast.ts Among), which a core carries in its own field (sql/identity.ts withAmong), never as a condition.
  */
 export interface LevelRestriction {
 	readonly conditions: ReadonlyArray<Expr>

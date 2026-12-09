@@ -49,9 +49,9 @@ import {
 	simpleSelect,
 	table,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /**

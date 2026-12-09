@@ -27,9 +27,9 @@ import {
 	operandSelect,
 	target,
 	types,
-	withAmong,
 	withArms
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import { opMeaning } from "#test/support/oracle/gen/ops.ts"
 import {
 	aliasOrigins,

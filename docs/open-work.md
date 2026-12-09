@@ -45,7 +45,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   read side the same shape read 90,000 rows with a temp spill in 47.6 ms for 300 held pairs, where one tuple
   membership read 300 rows in 2.6 ms; not measured on the write side. Callers: `write/delete/exact.ts`,
   `write/family/additions.ts`, `write/family/keyset.ts` `heldAmong` and `rowsAmong`. Fix: state the key tuple's
-  membership as a level's `among` (`sql/build.ts` `withAmong`) so the binder makes it the driving item, as reads do.
+  membership as a level's `among` (`sql/identity.ts` `withAmong`) so the binder makes it the driving item, as reads do.
 - **SEMIJOIN-ITEM.** The plan model has no semi-join item (`sql/advice.ts` header). `sql/bind.ts` fences every positive
   EXISTS into a per-row SubPlan (`OFFSET 0`); a k-column `among` becomes a driving `(SELECT DISTINCT ...)` FROM item,
   arity 1 `= ANY(ARRAY(...))`. A later unification adds a semi-join item to `sql/plan.ts`, `sql/advice.ts` and the

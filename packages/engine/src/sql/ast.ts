@@ -1194,8 +1194,8 @@ export type RowsProof = "oneRow" | "grouped" | "keyed" | "certified" | "input" |
 /**
  * What every core holds besides its projection. An empty FROM, GROUP BY or `among` is none, an undefined WHERE or
  * HAVING none. Each membership of `among` (Among) is a conjunct of its WHERE. `among` is a set, each membership once by
- * its identity (sql/build.ts distinctAmong), as every builder of one makes it (sql/build.ts withAmong, sql/pull-up.ts
- * flattened), so no level restates a membership it holds.
+ * its identity (sql/identity.ts distinctAmong), as every builder of one makes it (sql/identity.ts withAmong,
+ * sql/pull-up.ts flattened), so no level restates a membership it holds.
  */
 interface CoreFrame {
 	readonly kind: "core"

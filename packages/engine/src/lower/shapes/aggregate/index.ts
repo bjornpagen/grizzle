@@ -39,9 +39,9 @@ import {
 	sameTypeRef,
 	select,
 	target,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 
 /**
  * The shape an aggregate lowers as: R24's conditional count, sum(cond(p, 1, 0)) as count(*) FILTER (WHERE p), or its

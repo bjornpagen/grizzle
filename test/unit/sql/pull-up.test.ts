@@ -332,10 +332,10 @@ const conjunctsOf = (where: Expr | undefined): ReadonlyArray<Expr> =>
 	where === undefined ? [] : where.kind === "and" ? where.args : [where]
 
 /**
- * A level's memberships and its WHERE's conjuncts are sets (sql/ast.ts CoreFrame; sql/build.ts withAmong,
- * distinctConjuncts): one membership two builders state, its rows read under an alias of each's own, or a membership or
- * an equality a flatten brings into a reader that states it, it states once; a conjunct holding a sub-link or a
- * VOLATILE call it states each time.
+ * A level's memberships and its WHERE's conjuncts are sets (sql/ast.ts CoreFrame; sql/identity.ts withAmong;
+ * sql/build.ts distinctConjuncts): one membership two builders state, its rows read under an alias of each's own, or a
+ * membership or an equality a flatten brings into a reader that states it, it states once; a conjunct holding a
+ * sub-link or a VOLATILE call it states each time.
  */
 export const aLevelStatesOnceAMembershipOrAnEqualityTwoPathsStateButASubLinkOrAVolatileCallEachTime =
 	property.exhaust(
@@ -372,20 +372,20 @@ export const aLevelStatesOnceAMembershipOrAnEqualityTwoPathsStateButASubLinkOrAV
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/sql/build.ts",
+					file: "packages/engine/src/sql/identity.ts",
 					original:
 						"\tamong.length === 0 ? c : { ...c, among: distinctAmong([...c.among, ...among]) }\n",
 					replacement: "\tamong.length === 0 ? c : { ...c, among: [...c.among, ...among] }\n",
 					why: "A level's memberships a list: the second builder's statement of one membership stands beside the first, which a membership of several columns binds as a second identical DISTINCT driving item CROSS JOINed with the first, and the property fails."
 				},
 				{
-					file: "packages/engine/src/sql/build.ts",
+					file: "packages/engine/src/sql/identity.ts",
 					original: "\t\tif (seen.has(identity)) {\n\t\t\treturn false\n\t\t}\n",
 					replacement: "",
 					why: "No membership merges into one a level holds: both builders' statements and the flattened sub-query's beside its reader's stand, and the property fails."
 				},
 				{
-					file: "packages/engine/src/sql/build.ts",
+					file: "packages/engine/src/sql/identity.ts",
 					original: "\t\t\treturn alias === undefined ? v : { ...v, alias: places.get(alias) }\n",
 					replacement: "\t\t\treturn v\n",
 					why: "A membership's identity reads its rows' aliases as they are written: each statement of one, its rows read under an alias of its own, is a membership apart, and the property fails."

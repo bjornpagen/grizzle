@@ -13,11 +13,12 @@
  * (lower/shapes/semi-join readPerDrivingRow) and an attachment's rows (lower/shapes/attach). Where each stated it
  * again, a level held one equality twice over, and a membership of several columns, which the bound statement makes a
  * DISTINCT driving item of its level (sql/bind.ts), twice was two identical items CROSS JOINed, each row of the one read
- * against every row of the other. A level's memberships and its WHERE's conjuncts are sets besides (sql/build.ts
- * withAmong, distinctConjuncts), so a second statement of one at a level merges into the first. A region read at one
- * value of a class of its variables has each binding of the class at that value, stated or held beneath it, so it
- * equates no two of them (lower/shapes/region restrictedParts `fixed`): a level holding `x = v` and `y = v` states no
- * `x = y`, as PostgreSQL states a class holding a constant (equivclass.c generate_base_implied_equalities_const).
+ * against every row of the other. A level's memberships and its WHERE's conjuncts are sets besides (sql/identity.ts
+ * withAmong, sql/build.ts distinctConjuncts), so a second statement of one at a level merges into the first. A region
+ * read at one value of a class of its variables has each binding of the class at that value, stated or held beneath it,
+ * so it equates no two of them (lower/shapes/region restrictedParts `fixed`): a level holding `x = v` and `y = v`
+ * states no `x = y`, as PostgreSQL states a class holding a constant (equivclass.c
+ * generate_base_implied_equalities_const).
  *
  * The box, exhausted: a negation of a union of two rules, of a join of two relations, of a scan of one, of a query
  * read twice at its keys, of a fold by its keys, of a union one of whose rules negates a scan and of a region of two
@@ -56,7 +57,8 @@ import {
 	type SelectCore,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
-import { amongColumnsMapped, amongIdentity, col, exprText } from "#compiler/sql/build.ts"
+import { amongColumnsMapped, col, exprText } from "#compiler/sql/build.ts"
+import { amongIdentity } from "#compiler/sql/identity.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -552,7 +554,7 @@ const impliedAt = (reads: Reads, level: SelectCore): ReadonlyArray<string> => {
 
 /**
  * What `level` states of its rows, each by its identity, read through what computes it (`resolvedIn`): each
- * membership (sql/build.ts amongIdentity) and each equality of its WHERE, its two sides in either order.
+ * membership (sql/identity.ts amongIdentity) and each equality of its WHERE, its two sides in either order.
  */
 const statedAt = (reads: Reads, level: SelectCore): ReadonlyArray<string> => {
 	const at = (e: Expr): Expr => resolvedIn(reads, level, e, new Set([level]))
@@ -603,8 +605,8 @@ const chainOf = (
 const member = col("member", "column")
 
 /**
- * The rows a membership is among, by its identity (sql/build.ts amongIdentity) with each of its columns read as one,
- * so two memberships of one restriction's rows at one tuple of their key columns are one.
+ * The rows a membership is among, by its identity (sql/identity.ts amongIdentity) with each of its columns read as
+ * one, so two memberships of one restriction's rows at one tuple of their key columns are one.
  */
 const rowsOf = (m: Among): string => amongIdentity(amongColumnsMapped(m, () => member))
 

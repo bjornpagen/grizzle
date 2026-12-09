@@ -14,9 +14,9 @@ import {
 	provedCore,
 	target,
 	types,
-	unitTargets,
-	withAmong
+	unitTargets
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 
 /**
  * A step's rows: `input`'s rows where `where` holds and its columns are among `among`'s rows (sql/ast.ts Among), read

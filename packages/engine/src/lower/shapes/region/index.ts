@@ -101,9 +101,9 @@ import {
 	select,
 	target,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { holdsSubquery, simpleColumns } from "#compiler/sql/pull-up.ts"
 import {

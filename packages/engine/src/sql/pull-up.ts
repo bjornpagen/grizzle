@@ -15,7 +15,8 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction, distinctAmong, distinctConjuncts } from "#compiler/sql/build.ts"
+import { conjunction, distinctConjuncts } from "#compiler/sql/build.ts"
+import { distinctAmong } from "#compiler/sql/identity.ts"
 import {
 	type AstHooks,
 	holdsPlaceholder,
@@ -469,13 +470,13 @@ const opaque = (e: Expr): boolean =>
 	opacities.getOrInsertComputed(e, (x) => holdsSubquery(x) || holdsVolatile(x))
 
 /**
- * `core` with its WHERE's conjuncts and its memberships each a set (sql/build.ts distinctConjuncts, distinctAmong;
- * sql/ast.ts CoreFrame), as a flatten makes them: it conjoins a sub-query's WHERE and memberships with its reader's,
- * each read through the substitution, and where both state one condition or one membership the level they make states
- * it once, a restatement no path leaves in the text. A membership it merges reads a CTE the one it keeps reads, as does
- * the read of the side whose keys it holds (lower/conservative/semi-join/exists.ts atLeftKeys), so print once's CTE
- * stays read twice (assertPrintedOnce holds the printed statement to it). `core` itself where each is once already, so
- * a level that restates nothing keeps its text.
+ * `core` with its WHERE's conjuncts and its memberships each a set (sql/build.ts distinctConjuncts, sql/identity.ts
+ * distinctAmong; sql/ast.ts CoreFrame), as a flatten makes them: it conjoins a sub-query's WHERE and memberships with
+ * its reader's, each read through the substitution, and where both state one condition or one membership the level they
+ * make states it once, a restatement no path leaves in the text. A membership it merges reads a CTE the one it keeps
+ * reads, as does the read of the side whose keys it holds (lower/conservative/semi-join/exists.ts atLeftKeys), so print
+ * once's CTE stays read twice (assertPrintedOnce holds the printed statement to it). `core` itself where each is once
+ * already, so a level that restates nothing keeps its text.
  */
 const asSet = (core: SelectCore): SelectCore => {
 	const all = core.where === undefined ? [] : conjuncts(core.where)

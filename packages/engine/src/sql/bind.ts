@@ -156,9 +156,9 @@ import {
 	select,
 	target,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import {
 	type Alias,
 	type AdviceScope,

@@ -27,9 +27,9 @@ import {
 	table,
 	target,
 	targetAs,
-	types,
-	withAmong
+	types
 } from "#compiler/sql/build.ts"
+import { withAmong } from "#compiler/sql/identity.ts"
 import { identityHooks, probedKeyAt, transformStatement } from "#compiler/sql/transform.ts"
 
 /** How many columns a level's membership reads. */
