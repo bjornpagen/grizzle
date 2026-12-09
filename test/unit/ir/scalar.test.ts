@@ -176,6 +176,12 @@ export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruption
 					original: "\tif (typmod.dims > vectorMaxDimensions) {",
 					replacement: "\tif (typmod.dims > vectorMaxDimensions + 1) {",
 					why: "A vector type one dimension past vectorMaxDimensions decodes; the types property fails."
+				},
+				{
+					file: "packages/engine/src/ir/scalar-shape.ts",
+					original: '\tmembers: S.nonEmptyUniqueArray(S.string, (m) => m, "members"),\n',
+					replacement: "\tmembers: S.nonEmptyArray(S.string),\n",
+					why: "A finite check holding a member twice decodes, a language that is no set; the types property fails."
 				}
 			]
 		}

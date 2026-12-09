@@ -1,5 +1,7 @@
 /** What the properties of scalar.test.ts read: its spaces, models and helpers. */
 
+import { textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
+import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	array,
@@ -33,9 +35,17 @@ import {
 	type TypedLiteral
 } from "#compiler/ir/expr.ts"
 import { admitSpelling } from "#compiler/ir/pattern.ts"
-import { baseOf, capsOf, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	capsOf,
+	finiteCheck,
+	rosterOf,
+	type ScalarType,
+	textOf
+} from "#compiler/ir/scalar.ts"
 import { compareDecimal, Numeric, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import { cosineNormMax, cosineNormMin, numericMaxPrecision } from "#compiler/scalar/values/fault.ts"
+import { textLookup } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
 import { plainType, scalarOf } from "#test/support/fixtures/ir/scalar.ts"
@@ -71,6 +81,7 @@ export type ScalarRule =
 	| "a set is no domain's base"
 	| "a domain's descriptor holds its carrier and the domain alone"
 	| "the carrier is one grizzle stores"
+	| "a finite check holds each member once"
 
 /**
  * One rule of a consistent scalar type, broken at every type it applies to: the refusal names where, the type itself.
@@ -184,6 +195,24 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 		]
 	),
 	breaks(
+		"a finite check holds each member once",
+		"wild",
+		(t) => {
+			const text = textOf(t)
+			return typeof text === "object" && text.check.kind === "finite" && t.domain === undefined
+		},
+		(t) => {
+			const text = textOf(t)
+			if (typeof text !== "object" || text.check.kind !== "finite") {
+				return []
+			}
+			const [first, ...rest] = text.check.members
+			return [
+				{ ...t, text: { ...text, check: { ...text.check, members: [first, ...rest, first] } } }
+			]
+		}
+	),
+	breaks(
 		"the carrier is one grizzle stores",
 		"wild",
 		(t) => t.carrier === "int8" && t.domain === undefined,
@@ -192,13 +221,35 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 ]
 
 /**
+ * A text of the finite language x|y whose check is its members' IN list (ir/scalar.ts finiteCheck), the enforcement the
+ * text analysis chooses for a finite language whose regex prints longer (text/refinement.ts).
+ */
+const finiteText: ScalarType = (() => {
+	const patterns: Patterns = [{ source: "x|y", flags: "u" }]
+	const language = succeeded(textLookup(patterns), "a finite language")
+	return scalarOf(
+		{
+			kind: "text",
+			patterns,
+			bytes: undefined,
+			language:
+				language.kind === "refined"
+					? { ...language, check: finiteCheck(["x", "y"], textBounds(1, 1)) }
+					: language
+		},
+		{}
+	)
+})()
+
+/**
  * The types the corruption aims break: the fixtures' types, a carrier of each kind a rule applies to among them (a text,
  * a code, a range, numeric, a vector, the integers and bool, a domain over int8), and a set over the fixtures' roster.
  */
 const scalarLives: Arr.NonEmptyReadonlyArray<ScalarType> = [
 	scalarTypes.uuid,
 	...Rec.values(scalarTypes),
-	scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] })
+	scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] }),
+	finiteText
 ]
 
 /** Each feature the scalar corruptions name, live first, and a type broken under it on every draw. */

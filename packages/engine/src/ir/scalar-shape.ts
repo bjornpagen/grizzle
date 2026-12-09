@@ -177,7 +177,11 @@ const textBoundsShape: S.Shape<TextBounds> = S.struct({
 	bytes: S.nonNegativeInteger
 })
 
-const finiteCheckShape = S.struct({ members: S.nonEmptyArray(S.string), bounds: textBoundsShape })
+/** A finite check (ir/scalar.ts finiteCheck): its language's members, each once. */
+const finiteCheckShape = S.struct({
+	members: S.nonEmptyUniqueArray(S.string, (m) => m, "members"),
+	bounds: textBoundsShape
+})
 
 const patternRegexShape = S.structStated(
 	{ ares: S.nonEmptyArray(S.string) },

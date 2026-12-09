@@ -1,5 +1,9 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	dedupeNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { type TextBounds, textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { nominal } from "#compiler/core/brand.ts"
@@ -254,15 +258,16 @@ export type PatternCheck =
 			readonly bounds: TextBounds | undefined
 	  }
 
-/** `VALUE IN (...)` of a finite language's `members`, a frozen copy of them: the one constructor of a finite check. */
+/**
+ * `VALUE IN (...)` of a finite language's `members`, the one constructor of a finite check: a language is a set, so its
+ * members are held each once, at its first position, frozen (base/nonempty.ts dedupeNonEmpty), the list the printer
+ * prints (sql/build.ts isIn holds a literal once) and the analysis measures (text/refinement.ts predicateBytes).
+ */
 export const finiteCheck = (
 	members: NonEmptyReadonlyArray<string>,
 	bounds: TextBounds
-): PatternCheck => {
-	const [first, ...rest] = members
-	const copy: NonEmptyReadonlyArray<string> = [first, ...rest]
-	return Object.freeze({ kind: "finite", members: Object.freeze(copy), bounds })
-}
+): PatternCheck =>
+	Object.freeze({ kind: "finite", members: Object.freeze(dedupeNonEmpty(members)), bounds })
 
 /**
  * `VALUE ~ '<ARE>'` of each ARE `ares` holds, one for each member of a conjunction its check reads, joined by AND: the

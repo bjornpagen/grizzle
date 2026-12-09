@@ -6,9 +6,9 @@
  * printed statement's size decides, and a domain's parser, which runs the analysis where it is built, loads no SQL
  * printer.
  *
- * The space: a finite check of one to four members and a regex check of one to three AREs, each text drawn from
- * characters that print alike and unlike their bytes: ASCII, a quote the printer doubles, a two-byte, a three-byte and a
- * four-byte character, and a backslash, which the printer leaves as it is.
+ * The space: a finite check of one to four members, which may repeat one, and a regex check of one to three AREs, each
+ * text drawn from characters that print alike and unlike their bytes: ASCII, a quote the printer doubles, a two-byte, a
+ * three-byte and a four-byte character, and a backslash, which the printer leaves as it is.
  *
  * Oracle: second implementation, the printer's text of the predicate.
  */
@@ -18,7 +18,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, characterOf, type Gen, int } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { finiteCheck, type PatternCheck, regexCheck } from "#compiler/ir/scalar.ts"
 import { printExpr } from "#compiler/sql/print.ts"
@@ -62,8 +62,23 @@ export const aChecksStatedBytesAreThePrintersBytesOfItsPredicate = property.expl
 			)
 		}),
 	oracle: { kind: "second-implementation", name: "the printer's text of the check's predicate" },
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/unit/text/check-bytes.test.ts#aChecksStatedBytesAreThePrintersBytesOfItsPredicate@small-stack:0:0.2.0.0"
+			),
+			reason:
+				"a finite check of one member written twice, which the printer holds once: its members a set, the analysis counts it once",
+			since: "2026-12-09"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/ir/scalar.ts",
+			original: "members: Object.freeze(dedupeNonEmpty(members))",
+			replacement: "members: Object.freeze(members)",
+			why: "A finite check holds a member written twice twice, which the printer's IN list holds once: the analysis states more bytes than the printer prints."
+		},
 		{
 			file: "packages/engine/src/text/refinement.ts",
 			original: '\t(text.split(checkSpelling.quote).length - 1) * spelled("quote") +\n',
