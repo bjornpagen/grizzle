@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 3dc355e0: 150 fixed, 26 wrong, 210 open.
+the tables below read the last such line of each finding at main ef01f7ef: 152 fixed, 26 wrong, 208 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -162,8 +162,8 @@ the tables below read the last such line of each finding at main 3dc355e0: 150 f
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 1 | 0 | 5 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
-| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 3 | 0 | 5 |
-| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 4 | 0 | 5 |
+| [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 4 | 0 | 4 |
+| [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 5 | 0 | 4 |
 | [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 4 | 2 | 2 |
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
@@ -236,7 +236,7 @@ the tables below read the last such line of each finding at main 3dc355e0: 150 f
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 24 | 4 | 3 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
-| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 7 | 0 | 12 |
+| N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 9 | 0 | 10 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 11 | 2 | 12 |
@@ -394,12 +394,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r2#4](deploy-rest.2-r2.md) | mutable on closed/derived arms and level with two meanings | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
-| [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r2#5](deploy-rest.2-r2.md) | IndexKeyColumn direction none per column instead of index orderability | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 1377738e |
 | [deploy-rest.2-r2#6](deploy-rest.2-r2.md) | Installed schema/role identifiers unbranded; SnapshotLogin a one-field wrapper | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#3](deploy-rest.2-r3.md) | ServedSnapshot splits levels into three uncoordinated arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#4](deploy-rest.2-r3.md) | mutable leaks onto closed/derived arms; level index has two meanings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
-| [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
+| [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 1377738e |
 | [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | open |
 | [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
 | [deploy-rest.3#2](deploy-rest.3.md) | ledgerState misclassifies damaged ledgers; complete and partial share one type | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
