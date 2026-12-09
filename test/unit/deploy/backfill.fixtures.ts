@@ -753,6 +753,7 @@ type StoredKeyFate = (typeof storedKeyFates)[number]
 
 /** Line's field `from` renamed to `to`, declared. */
 const lineFieldRenamed = (from: string, to: string): Rename => ({
+	kind: "field",
 	from: { kind: "field", relation: parsedName("Line"), field: parsedName(from) },
 	to: { kind: "field", relation: parsedName("Line"), field: parsedName(to) }
 })
@@ -1233,12 +1234,14 @@ const declaredNaming: Naming = { owner: "Owner", count: "n" }
 const declaredEnding: Ending = { end: "end", beside: {} }
 
 const ownerRenamed: Rename = {
+	kind: "relation",
 	from: { kind: "relation", relation: parsedName("Owner") },
 	to: { kind: "relation", relation: parsedName("Holder") }
 }
 
 /** n renamed to size, on the owner relation under its name `owner` after the migration. */
 const countRenamed = (owner: string): Rename => ({
+	kind: "field",
 	from: { kind: "field", relation: parsedName("Owner"), field: parsedName("n") },
 	to: { kind: "field", relation: parsedName(owner), field: parsedName("size") }
 })

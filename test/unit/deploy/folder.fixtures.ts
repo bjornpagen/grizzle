@@ -400,14 +400,17 @@ const declaredGen: Gen<Declarations> = (source) => ({
 	renames: source.draw(
 		subarray<Rename>([
 			{
+				kind: "relation",
 				from: { kind: "relation", relation: parsedName("Old") },
 				to: { kind: "relation", relation: parsedName("New") }
 			},
 			{
+				kind: "field",
 				from: { kind: "field", relation: parsedName("Kept"), field: parsedName("a") },
 				to: { kind: "field", relation: parsedName("Kept"), field: parsedName("b") }
 			},
 			{
+				kind: "handle",
 				from: { kind: "handle", roster: parsedName("Kind"), handle: "Low" },
 				to: { kind: "handle", roster: parsedName("Kind"), handle: "Lesser" }
 			}
@@ -551,6 +554,7 @@ const someDeclared: Gen<Declarations> = map(declaredGen, (d) =>
 				...d,
 				renames: [
 					{
+						kind: "relation",
 						from: { kind: "relation", relation: parsedName("Old") },
 						to: { kind: "relation", relation: parsedName("New") }
 					}

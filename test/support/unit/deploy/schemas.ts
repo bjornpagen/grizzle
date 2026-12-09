@@ -164,10 +164,12 @@ export const books2Declared: Declarations = {
 	writes: [],
 	renames: [
 		{
+			kind: "relation",
 			from: { kind: "relation", relation: parsedName("Note") },
 			to: { kind: "relation", relation: parsedName("Remark") }
 		},
 		{
+			kind: "field",
 			from: { kind: "field", relation: parsedName("Entry"), field: parsedName("memo") },
 			to: { kind: "field", relation: parsedName("Entry"), field: parsedName("remark") }
 		}

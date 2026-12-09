@@ -227,6 +227,7 @@ const declaredAt = (c: WalkCase, step: number): Declarations =>
 				writes: [],
 				renames: [
 					{
+						kind: "relation",
 						from: { kind: "relation", relation: parsedName(useName(c, step - 1)) },
 						to: { kind: "relation", relation: parsedName(useName(c, step)) }
 					}

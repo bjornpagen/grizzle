@@ -784,6 +784,7 @@ const identityDeclarations = (before: Model, after: Model): Declarations => {
 		}
 		if (nameOf(now.value) !== nameOf(was)) {
 			renames.push({
+				kind: "relation",
 				from: { kind: "relation", relation: parsedName(nameOf(was)) },
 				to: { kind: "relation", relation: parsedName(nameOf(now.value)) }
 			})
@@ -798,6 +799,7 @@ const identityDeclarations = (before: Model, after: Model): Declarations => {
 				})
 			} else if (field.value.name !== f.name) {
 				renames.push({
+					kind: "field",
 					from: { kind: "field", relation: parsedName(nameOf(was)), field: parsedName(f.name) },
 					to: {
 						kind: "field",
@@ -812,6 +814,7 @@ const identityDeclarations = (before: Model, after: Model): Declarations => {
 		const now = Arr.findFirst(after.logins, (l) => l.origin === was.origin)
 		if (Option.isSome(now) && loginName(now.value) !== loginName(was)) {
 			renames.push({
+				kind: "login",
 				from: { kind: "login", login: parsedName(loginName(was)) },
 				to: { kind: "login", login: parsedName(loginName(now.value)) }
 			})

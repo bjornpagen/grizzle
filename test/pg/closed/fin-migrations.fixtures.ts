@@ -225,6 +225,7 @@ const declaredAt = (h: History, stages: ReadonlyArray<Stage>, v: number): Declar
 		writes: [],
 		renames: [
 			{
+				kind: "handle",
 				from: {
 					kind: "handle",
 					roster: parsedName("Position"),

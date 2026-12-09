@@ -105,6 +105,7 @@ const declarationsOf = (r: RosterRenaming): Declarations => ({
 			? []
 			: [
 					{
+						kind: "relation",
 						from: { kind: "relation", relation: parsedName("Kind") },
 						to: { kind: "relation", relation: parsedName(r.roster) }
 					} satisfies Rename
@@ -115,6 +116,7 @@ const declarationsOf = (r: RosterRenaming): Declarations => ({
 				? []
 				: [
 						{
+							kind: "handle",
 							from: { kind: "handle", roster: parsedName("Kind"), handle },
 							to: { kind: "handle", roster: parsedName(r.roster), handle: to }
 						}

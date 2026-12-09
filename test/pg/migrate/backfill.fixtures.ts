@@ -961,6 +961,7 @@ export const vectorFates: {
 			writes: [],
 			renames: [
 				{
+					kind: "field",
 					from: { kind: "field", relation: parsedName("Member"), field: parsedName("member") },
 					to: { kind: "field", relation: parsedName("Member"), field: parsedName("item") }
 				}

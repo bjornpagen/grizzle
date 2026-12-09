@@ -1894,6 +1894,7 @@ const declarationsOf = (a: GenVersion, b: GenVersion, declared: Renames): Declar
 		const br = found.value
 		if (Option.contains(relationFrom(br), ar.name)) {
 			renames.push({
+				kind: "relation",
 				from: { kind: "relation", relation: named(ar.name) },
 				to: { kind: "relation", relation: named(br.name) }
 			})
@@ -1905,6 +1906,7 @@ const declarationsOf = (a: GenVersion, b: GenVersion, declared: Renames): Declar
 				drops.push({ kind: "field", relation: named(ar.name), field: named(ac.name) })
 			} else if (Option.contains(fieldFrom(into.value), ac.name)) {
 				renames.push({
+					kind: "field",
 					from: { kind: "field", relation: named(ar.name), field: named(ac.name) },
 					to: { kind: "field", relation: named(br.name), field: named(into.value.name) }
 				})

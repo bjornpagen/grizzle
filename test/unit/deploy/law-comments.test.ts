@@ -280,6 +280,7 @@ const renamed: Declarations = {
 	writes: [],
 	renames: [
 		{
+			kind: "field",
 			from: { kind: "field", relation: parsedName("T"), field: parsedName("u") },
 			to: { kind: "field", relation: parsedName("T"), field: parsedName("v") }
 		}

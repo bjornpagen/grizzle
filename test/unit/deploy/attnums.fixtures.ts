@@ -104,6 +104,7 @@ const declaredOf = (m: Model, c: Command): Declarations => {
 				writes: [],
 				renames: [
 					{
+						kind: "field",
 						from: { kind: "field", relation, field: parsedName(first) },
 						to: { kind: "field", relation, field: parsedName(`f${m.minted}`) }
 					}

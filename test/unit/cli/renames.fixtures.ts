@@ -26,7 +26,7 @@ import {
 	handleMaxBytes,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-import type { Rename } from "#compiler/deploy/diff/plan.ts"
+import { type Rename, renameOf } from "#compiler/deploy/diff/plan.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	admittedNames,
@@ -278,8 +278,9 @@ export const readingsOf = (text: string): ReadonlyArray<Rename> => {
 		}
 		const from = sideOf(Arr.join(Arr.take(units, at), ""))
 		const to = sideOf(Arr.join(Arr.drop(units, at + 1), ""))
-		if (from !== undefined && to !== undefined && from.kind === to.kind) {
-			readings.push({ from, to })
+		const rename = from === undefined || to === undefined ? undefined : renameOf(from, to)
+		if (rename !== undefined) {
+			readings.push(rename)
 		}
 	}
 	return readings

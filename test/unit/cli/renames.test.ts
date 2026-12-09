@@ -118,9 +118,8 @@ export const theRenameDeclarationReaderReadsEveryRenameAsD9DoesOneReadingOfTwoSi
 			{
 				file: "packages/grizzle/src/cli/renames.ts",
 				original:
-					'\t\t\treturn b.kind === "handle" && declaredAlike(a.roster, b.roster) && a.handle === b.handle',
-				replacement:
-					'\t\t\treturn b.kind === "handle" && a.roster === b.roster && a.handle === b.handle',
+					"\t\t\treturn declaredAlike(r.from.roster, r.to.roster) && r.from.handle === r.to.handle",
+				replacement: "\t\t\treturn r.from.roster === r.to.roster && r.from.handle === r.to.handle",
 				why: "A handle rename's two sides are one name only when their rosters are spelled alike byte for byte."
 			},
 			{

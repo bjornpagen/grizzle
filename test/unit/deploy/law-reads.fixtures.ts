@@ -113,7 +113,7 @@ const declaredOf = (change: Change): Declarations => {
 		case "rename":
 			return {
 				writes: [],
-				renames: [{ from: pay, to: { ...pay, field: parsedName("paid") } }],
+				renames: [{ kind: "field", from: pay, to: { ...pay, field: parsedName("paid") } }],
 				drops: []
 			}
 	}

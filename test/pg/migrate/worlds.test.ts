@@ -150,6 +150,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 										writes: [],
 										renames: [
 											{
+												kind: "login",
 												from: { kind: "login", login: parsedName(from.login) },
 												to: { kind: "login", login: parsedName(to.login) }
 											}

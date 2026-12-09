@@ -252,6 +252,7 @@ const retarget = (t: FieldType, from: number, to: number): FieldType =>
 	t.kind === "roster" && t.roster === from ? { kind: "roster", roster: to } : t
 
 const relationRename = (from: string, to: string): Declarations["renames"][number] => ({
+	kind: "relation",
 	from: { kind: "relation", relation: parsedName(from) },
 	to: { kind: "relation", relation: parsedName(to) }
 })
@@ -325,6 +326,7 @@ const stepOf = (m: Model, op: Op): Step | undefined => {
 					writes: [],
 					renames: [
 						{
+							kind: "handle",
 							from: { kind: "handle", roster: parsedName(nameOf(x)), handle: from },
 							to: { kind: "handle", roster: parsedName(nameOf(x)), handle: to }
 						}

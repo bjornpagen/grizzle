@@ -319,6 +319,7 @@ const declarationsOf = (p: Plan): Declarations => {
 		const to = parsedName(relationName(i, true, r))
 		if (r.renamed) {
 			renames.push({
+				kind: "relation",
 				from: { kind: "relation", relation: from },
 				to: { kind: "relation", relation: to }
 			})
@@ -330,6 +331,7 @@ const declarationsOf = (p: Plan): Declarations => {
 			}
 			if (f.fate === "renamed") {
 				renames.push({
+					kind: "field",
 					from: { kind: "field", relation: from, field },
 					to: { kind: "field", relation: to, field: parsedName(fieldName(j, true, f)) }
 				})
@@ -339,6 +341,7 @@ const declarationsOf = (p: Plan): Declarations => {
 	if (Option.isSome(p.handle)) {
 		const k = p.handle.value
 		renames.push({
+			kind: "handle",
 			from: { kind: "handle", roster: parsedName("Kind"), handle: defined(handles[k], "a handle") },
 			to: { kind: "handle", roster: parsedName("Kind"), handle: `g${k}` }
 		})

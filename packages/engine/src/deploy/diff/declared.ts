@@ -282,7 +282,7 @@ export const applyDeclarations = (
 	/** The relation renames, previous name to target name, each checked to rename one stored relation or roster. */
 	const renamed = new Map<string, string>()
 	for (const r of declarations.renames) {
-		if (r.from.kind !== "relation" || r.to.kind !== "relation") {
+		if (r.kind !== "relation") {
 			continue
 		}
 		const was = heldIn(before, r.from.relation)
@@ -315,11 +315,10 @@ export const applyDeclarations = (
 	/** The columns the field renames take, by the previous relation's name. */
 	const takenColumns = new Map<string, Set<string>>()
 	for (const r of declarations.renames) {
-		const from = r.from
-		const to = r.to
-		if (from.kind !== "field" || to.kind !== "field") {
+		if (r.kind !== "field") {
 			continue
 		}
+		const { from, to } = r
 		const was = heldIn(before, from.relation)
 		const now = heldIn(after, to.relation)
 		const into = now?.kind === "relation" ? now.fields.find((f) => f.name === to.field) : undefined
@@ -366,11 +365,10 @@ export const applyDeclarations = (
 	/** The handles the renames take away from each previous roster. */
 	const handlesAway = new Map<string, Set<string>>()
 	for (const r of declarations.renames) {
-		const from = r.from
-		const to = r.to
-		if (from.kind !== "handle" || to.kind !== "handle") {
+		if (r.kind !== "handle") {
 			continue
 		}
+		const { from, to } = r
 		const was = heldIn(before, from.roster)
 		const now = heldIn(after, to.roster)
 		if (
@@ -396,11 +394,10 @@ export const applyDeclarations = (
 	/** The login renames, by the previous login's record name, to the target's login. */
 	const logins = new Map<string, HeldLogin>()
 	for (const r of declarations.renames) {
-		const from = r.from
-		const to = r.to
-		if (from.kind !== "login" || to.kind !== "login") {
+		if (r.kind !== "login") {
 			continue
 		}
+		const { from, to } = r
 		const was = loginIn(previous.logins, from.login)
 		const now = loginIn(target.logins, to.login)
 		if (was === undefined) {

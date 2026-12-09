@@ -52,6 +52,7 @@ const declarationsOf = (r: HandleRenaming): Declarations => ({
 			? []
 			: [
 					{
+						kind: "handle" as const,
 						from: { kind: "handle" as const, roster: parsedName("Kind"), handle },
 						to: { kind: "handle" as const, roster: parsedName("Kind"), handle: to }
 					}

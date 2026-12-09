@@ -185,6 +185,7 @@ export const declarationsOf = (c: RowCase): Declarations => ({
 			? []
 			: [
 					{
+						kind: "relation" as const,
 						from: { kind: "relation" as const, relation: parsedName(c.first.roster) },
 						to: { kind: "relation" as const, relation: parsedName(c.second.roster) }
 					}
@@ -195,6 +196,7 @@ export const declarationsOf = (c: RowCase): Declarations => ({
 				? []
 				: [
 						{
+							kind: "handle",
 							from: { kind: "handle", roster: parsedName(c.first.roster), handle },
 							to: { kind: "handle", roster: parsedName(c.second.roster), handle: to }
 						}

@@ -64,7 +64,7 @@ export {
 	privilegeFamilyNames,
 	roleExpectation
 } from "#compiler/deploy/admission/roles.ts"
-export { noDeclarations } from "#compiler/deploy/diff/plan.ts"
+export { noDeclarations, renameOf } from "#compiler/deploy/diff/plan.ts"
 export { decideFolder } from "#compiler/deploy/ledger/decide.ts"
 export {
 	ledgerState,

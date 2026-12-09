@@ -19,11 +19,28 @@ import type {
 } from "#compiler/sql/ast.ts"
 import type { GenerationAnchor } from "#compiler/sql/generation.ts"
 
-/** A declared rename, `--rename <from>=<to>`: its two sides of one kind, `from` named as the previous snapshot names
- * it and `to` as the target does. */
-export interface Rename {
-	readonly from: Named
-	readonly to: Named
+/** A declared rename, `--rename <from>=<to>`: its two sides of one kind, `kind`, `from` named as the previous snapshot
+ * names it and `to` as the target does. */
+export type Rename = {
+	readonly [K in Named["kind"]]: {
+		readonly kind: K
+		readonly from: Extract<Named, { readonly kind: K }>
+		readonly to: Extract<Named, { readonly kind: K }>
+	}
+}[Named["kind"]]
+
+/** The rename of `from` to `to`: none where the two name names of other kinds, which no rename joins. */
+export const renameOf = (from: Named, to: Named): Rename | undefined => {
+	switch (from.kind) {
+		case "relation":
+			return to.kind === "relation" ? { kind: "relation", from, to } : undefined
+		case "field":
+			return to.kind === "field" ? { kind: "field", from, to } : undefined
+		case "handle":
+			return to.kind === "handle" ? { kind: "handle", from, to } : undefined
+		case "login":
+			return to.kind === "login" ? { kind: "login", from, to } : undefined
+	}
 }
 
 /**

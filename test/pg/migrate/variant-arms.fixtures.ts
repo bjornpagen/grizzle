@@ -122,6 +122,7 @@ const secondAt = (name: string) => {
 const secondDeclared = {
 	renames: [
 		{
+			kind: "handle",
 			from: { kind: "handle", roster: parsedName("Kind"), handle: "flag" },
 			to: { kind: "handle", roster: parsedName("Kind"), handle: "bit" }
 		}

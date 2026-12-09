@@ -728,6 +728,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 				? []
 				: [
 						{
+							kind: "relation",
 							from: { kind: "relation", relation: parsedName(r) },
 							to: { kind: "relation", relation: parsedName(naming.relation(r)) }
 						}
@@ -738,6 +739,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 				? []
 				: [
 						{
+							kind: "field",
 							from: { kind: "field", relation: parsedName(owner), field: parsedName(field) },
 							to: {
 								kind: "field",
@@ -751,6 +753,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 			? []
 			: [
 					{
+						kind: "relation" as const,
 						from: { kind: "relation" as const, relation: parsedName(roster) },
 						to: { kind: "relation" as const, relation: parsedName(naming.roster) }
 					}
@@ -760,6 +763,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 				? []
 				: [
 						{
+							kind: "handle",
 							from: { kind: "handle", roster: parsedName(roster), handle },
 							to: {
 								kind: "handle",

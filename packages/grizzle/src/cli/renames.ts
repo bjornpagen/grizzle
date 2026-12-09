@@ -30,7 +30,8 @@ import {
 	handleMaxBytes,
 	nameFaultText,
 	namedSpelling,
-	parseDeclaredName
+	parseDeclaredName,
+	renameOf
 } from "#compiler/plan/migrate.ts"
 import type { Declarations, DeclaredWrite, Named, Rename } from "#compiler/plan/migration.ts"
 
@@ -212,21 +213,20 @@ const sidesOf = (given: string): Result.Result<readonly [string, string], Declar
 	return Result.succeed(splitAt(only ?? 1))
 }
 
-/** Whether two names of one kind are one name: declared names as the naming door reads them, handles exactly. */
-const sameNamed = (a: Named, b: Named): boolean => {
-	switch (a.kind) {
+/** Whether a rename renames nothing, its two sides one name: declared names as the naming door reads them, handles
+ * exactly. */
+const renamesNothing = (r: Rename): boolean => {
+	switch (r.kind) {
 		case "relation":
-			return b.kind === "relation" && declaredAlike(a.relation, b.relation)
+			return declaredAlike(r.from.relation, r.to.relation)
 		case "field":
 			return (
-				b.kind === "field" &&
-				declaredAlike(a.relation, b.relation) &&
-				declaredAlike(a.field, b.field)
+				declaredAlike(r.from.relation, r.to.relation) && declaredAlike(r.from.field, r.to.field)
 			)
 		case "handle":
-			return b.kind === "handle" && declaredAlike(a.roster, b.roster) && a.handle === b.handle
+			return declaredAlike(r.from.roster, r.to.roster) && r.from.handle === r.to.handle
 		case "login":
-			return b.kind === "login" && declaredAlike(a.login, b.login)
+			return declaredAlike(r.from.login, r.to.login)
 	}
 }
 
@@ -251,13 +251,14 @@ export const parseRename = (given: string): Result.Result<Rename, DeclarationRef
 			Result.flatMap(
 				namedOf(renamed, "rename", given),
 				(to): Result.Result<Rename, DeclarationRefused> => {
-					if (from.kind !== to.kind) {
+					const rename = renameOf(from, to)
+					if (rename === undefined) {
 						return refused({ kind: "kinds", given })
 					}
-					if (sameNamed(from, to)) {
+					if (renamesNothing(rename)) {
 						return refused({ kind: "unchanged", given })
 					}
-					return Result.succeed({ from, to })
+					return Result.succeed(rename)
 				}
 			)
 		)
@@ -357,10 +358,11 @@ export const rosterRenames = (
 	rosters: ReadonlyArray<Roster>
 ): Result.Result<RosterRenames, DeclarationRefused> => {
 	const byRoster = new Map<Roster["closed"], Map<string, string>>()
-	for (const { from, to } of declarations.renames) {
-		if (from.kind !== "handle" || to.kind !== "handle") {
+	for (const rename of declarations.renames) {
+		if (rename.kind !== "handle") {
 			continue
 		}
+		const { from, to } = rename
 		const roster = Arr.findFirst(rosters, (r) => declaredAlike(r.closed, to.roster))
 		if (Option.isNone(roster)) {
 			return refused({ kind: "unknownRoster", roster: to.roster })

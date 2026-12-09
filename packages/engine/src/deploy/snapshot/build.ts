@@ -485,9 +485,7 @@ export const rosterFates = (
 ): ReadonlyArray<PreviousRoster> => {
 	const renamed = new Map<HeldName, HeldName>(
 		declared.renames.flatMap((r) =>
-			r.from.kind === "relation" && r.to.kind === "relation"
-				? [[r.from.relation, r.to.relation] as const]
-				: []
+			r.kind === "relation" ? [[r.from.relation, r.to.relation] as const] : []
 		)
 	)
 	const taken = [...renamed.values()]

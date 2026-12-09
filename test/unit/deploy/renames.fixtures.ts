@@ -5,7 +5,12 @@ import { aimed, boolean, element, type Gen, int, shuffled } from "@bjornpagen/te
 import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str } from "effect"
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { alterationStatement, type Declarations, type Step } from "#compiler/deploy/diff/plan.ts"
+import {
+	alterationStatement,
+	type Declarations,
+	renameOf,
+	type Step
+} from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
 	codebookOf,
@@ -550,7 +555,12 @@ const declarationsOf = (box: Box): Declarations => ({
 	renames: Arr.flatMap(tracksOf(box), (t) =>
 		Arr.flatMap(t.operations, (op) =>
 			op.kind === "rename" && op.declared
-				? [{ from: namedOf(t.dimension, op.from), to: namedOf(t.dimension, op.to) }]
+				? [
+						defined(
+							renameOf(namedOf(t.dimension, op.from), namedOf(t.dimension, op.to)),
+							"a rename within its dimension"
+						)
+					]
 				: []
 		)
 	),
@@ -1087,12 +1097,18 @@ export const canonicalSubject = (op: CanonicalOp, at: "start" | "target"): Subje
 
 /** The declarations of the second draft under `op`: the rename or the drop it declares, none for a respelling. */
 export const canonicalDeclarations = (op: CanonicalOp): Declarations => {
-	const from: Named = { kind: "relation", relation: parsedName(canonicalFirst) }
+	const from = { kind: "relation", relation: parsedName(canonicalFirst) } as const
 	switch (op) {
 		case "renamed":
 			return {
 				writes: [],
-				renames: [{ from, to: { kind: "relation", relation: parsedName(canonicalRenamed) } }],
+				renames: [
+					{
+						kind: "relation",
+						from,
+						to: { kind: "relation", relation: parsedName(canonicalRenamed) }
+					}
+				],
 				drops: []
 			}
 		case "dropped":

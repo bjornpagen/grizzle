@@ -539,6 +539,7 @@ const renamedOver = (
 
 /** The declared rename of T's field u to `to`. */
 const fieldRename = (to: string): Rename => ({
+	kind: "field",
 	from: { kind: "field", relation: parsedName("T"), field: parsedName("u") },
 	to: { kind: "field", relation: parsedName("T"), field: parsedName(to) }
 })
@@ -554,6 +555,7 @@ export const relationRenamedOver = (first: Installed, pattern: PatternValue, to:
 		pattern,
 		{ named: to, keyed: "u", read: "u", writes: closedT },
 		{
+			kind: "relation",
 			from: { kind: "relation", relation: parsedName("T") },
 			to: { kind: "relation", relation: parsedName(to) }
 		}
