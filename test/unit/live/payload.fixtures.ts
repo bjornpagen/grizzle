@@ -14,22 +14,32 @@ const palette = [BYTE_ORDER_MARK, "a", "é", "€", "😀", "\uFFFD"] as const
 /** A byte no UTF-8 sequence holds (Unicode 3.9, table 3-7). */
 export const notUtf8 = 0xff
 
-/** A case: each notification's value as its scalars, and whether one byte of the batch is made no UTF-8, at which. */
+/**
+ * How a case's sealed plaintext departs from the leader's batch: not at all; one byte made no UTF-8; or a part joined
+ * to it that is no notification.
+ */
+type PayloadFault = "none" | "notUtf8" | "notNotification"
+
+/** A case: each notification's value as its scalars, how its sealed plaintext departs from its batch, and at which byte. */
 interface PayloadCase {
 	readonly values: ReadonlyArray<ReadonlyArray<string>>
-	readonly fault: boolean
+	readonly fault: PayloadFault
 	readonly at: number
 }
 
 export const caseGen: Gen<PayloadCase> = (source) => ({
 	values: source.draw(array(array(element(palette), { min: 1, max: 4 }), { min: 1, max: 3 })),
-	fault: source.draw(boolean),
+	fault: source.draw(boolean) ? (source.draw(boolean) ? "notUtf8" : "notNotification") : "none",
 	at: source.draw(int(0, 64))
 })
+
+/** A part no notification's text is: no table's identifier and `:` lead it (live/notify.ts parseNotification). */
+export const notNotification = "no notification"
 
 export type PayloadFeature =
 	| "a batch opened"
 	| "an authenticated batch that is no UTF-8 a defect"
+	| "an authenticated batch that holds no notification's text a defect"
 	| "a value that begins with U+FEFF"
 	| "a batch of several notifications"
 

@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 /**
@@ -336,20 +336,28 @@ export const sealBatch = (secret: LiveSecret, nonce: SealNonce, batch: LiveBatch
 	seal(secret, nonce, utf8(wellFormed(batch))).toBase64()
 
 /**
- * The notifications a batch's text holds (batchesOf), its texts joined by NUL, each parsed (parseNotification), or the
- * first text that parts from the grammar: a sealed payload's opened text.
+ * The notifications a batch's text holds (batchesOf): its texts joined by NUL, each a notification's
+ * (parseNotification). The text is a sealed payload's opened text, so the leader wrote it (sealBatch), and a part that
+ * is no notification is a defect, as one that is no UTF-8 is.
  */
-const batchNotifications = (
-	text: string
-): Result.Result<ReadonlyArray<Notification>, LiveTextRefused> =>
-	Result.each(text.split(separator), (part) => parseNotification(part))
+const batchNotifications = (text: string): ReadonlyArray<Notification> =>
+	text.split(separator).map((part) => {
+		const parsed = parseNotification(part)
+		if (!parsed.ok) {
+			defect(
+				`an opened batch's part is a notification (batchesOf), not one that parts at ${parsed.error.expected}`
+			)
+		}
+		return parsed.value
+	})
 
 /**
- * The notifications a payload of the channel holds, or what it parts from a sealed batch at: base64, of a nonce, a
- * ciphertext and a tag that authenticates it under the secret, whose text is notifications joined by NUL. A payload
- * that fails is no sender's of the installation. An opened batch is read as the UTF-8 it is (grizzle-text utf8.ts), never
- * patched with U+FFFD: only a holder of the secret seals one, and the leader seals a batch's text (sealBatch), so one
- * that is no UTF-8 is a defect.
+ * The notifications a payload of the channel holds, or its refusal where it is no sealed batch: base64, of a nonce, a
+ * ciphertext and a tag that authenticates it under the secret. A payload that fails is no sender's of the
+ * installation, the one refusal, which any session that may NOTIFY on the channel can cause. A payload that opens is
+ * the leader's own batch (sealBatch): only a holder of the secret seals one. So its text is read as the UTF-8 it is
+ * (grizzle-text utf8.ts), never patched with U+FFFD, and as the notifications joined by NUL it is, and one that is
+ * either no UTF-8 or no such text is a defect.
  */
 export const openPayload = (
 	secret: LiveSecret,
@@ -360,10 +368,12 @@ export const openPayload = (
 	if (opened === undefined) {
 		return refused(payload, "a batch sealed under the installation's live secret, in base64")
 	}
-	return batchNotifications(
-		defined(
-			utf8Text(opened),
-			"a batch sealed under the live secret is the UTF-8 of its text (sealBatch)"
+	return Result.ok(
+		batchNotifications(
+			defined(
+				utf8Text(opened),
+				"a batch sealed under the live secret is the UTF-8 of its text (sealBatch)"
+			)
 		)
 	)
 }
