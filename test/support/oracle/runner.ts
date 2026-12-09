@@ -1600,6 +1600,7 @@ export const killSearched = <S, const F extends string, V>(
 					case "stale":
 					case "uncountable":
 					case "unreproduced":
+					case "rejected":
 						return { kind: "failed", report: Formatter.format(finding) }
 				}
 			}

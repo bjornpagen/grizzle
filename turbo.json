@@ -10,7 +10,7 @@
 		"oxlint.config.ts",
 		"toolchain.config.ts"
 	],
-	"globalEnv": ["NODE_ENV"],
+	"globalEnv": ["NODE_ENV", "TOOLCHAIN_SUBMODULES"],
 	"globalPassThroughEnv": [
 		"TMPDIR",
 		"NODE_OPTIONS",

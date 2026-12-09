@@ -27,26 +27,30 @@ import { grizzleCluster } from "#test/support/runner.ts"
 const runBudgetMillis = 102_611_621
 
 /**
- * The CPU one worker may spend importing one property's module as it readies the property (the runner's rows'
- * `imports`, the toolchain's RunBudget `import`): an import past it fails the run, naming its property, a module whose
- * import closure grew to find.
+ * The most modules one import of a property's module may load on a worker (the toolchain's RunBudget `modules`): an
+ * import past it fails the run, naming its property, a module whose import closure grew to find. A count of the code,
+ * the same at any load, where the CPU budget it replaces moved with the machine's.
  *
  * @limitKind measured
  * @owner grizzle's runner config (test.config.ts)
- * @unit milliseconds of a process's own CPU, user and system
- * @scope one import of one test module, the cold import of a worker whose first module it is bounding every later one
- * @measure each of the repository's 1,213 test modules (test/**, packages/cli-generator/test/**) imported cold in a
- *   process of its own (node --disable-proto=delete --disable-sigusr1, process.cpuUsage around `await import`), 16
- *   at once: median 3,002 ms, 99th percentile 5,709, largest 14,764 (test/unit/sql/audit.test.ts), the next
- *   9,784 (test/unit/laws/union-import.test.ts); none failed to import
- * @observed 2026-11-27 22:57 to 23:05 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, shared (load average 350), grizzle at
- *   main a09f5f8376 with lane LAWS2's laws stack, toolchain 13a371cdaeeb
- * @decision twice the largest, as the toolchain's migration states (its README "a run's budget holds two parts")
- * @revalidate a test module whose import closure grows (a fixture built at import), a toolchain change to readying, a
- *   whole run's report, whose rows' imports replace this measurement
+ * @unit modules, a test module's import on a worker: itself and every module it reaches but Node's builtins (the
+ *   toolchain's runner/usage.ts PropertyUsage modules, runner/resolutions.ts modulesLoadedBy)
+ * @scope each import of a test module on a worker of a `toolchain-test run` of grizzle
+ * @evidence ~/.cache/grizzle/N-TC-TESTING-tmp/count-l4-s1.log and count-l4-s2.log in lane N-TC-TESTING's tree, what
+ *   count-modules.ts beside them printed: every test module the include reaches (test/**, packages/cli-generator/test/**)
+ *   imported in one of two Node processes under runner/resolutions.ts's hooks, and the modules each import loads counted
+ *   (modulesLoadedBy), as the toolchain's own packages measured theirs
+ * @observed 2026-12-09 13:10 UTC
+ * @environment metis-box, Ubuntu 26.04.1 (Linux 7.0.0-1021-aws) on AWS Graviton (Neoverse-V3), 64 arm64 CPUs, 494 GiB;
+ *   Node 26.13.1; grizzle at main 665782f4 with vendor/toolchain at 10c1f6c8
+ * @workload every test module of grizzle, 1,537, each imported once, none failing
+ * @result the most 1,477 (test/pg/reads/union-cells.test.ts), the next 1,433 (test/schedules/worlds/*), the least 308
+ *   (test/unit/http/node-body.test.ts)
+ * @decision twice the most, as the toolchain's migration states (its docs/migrations.md "the import budget counts
+ *   modules, never CPU")
+ * @revalidate a test module whose imports grow, or a toolchain change to what its own modules import
  */
-const importBudgetMillis = 29_528
+const importBudgetModules = 2_954
 
 /**
  * The modules that run on workers at about a sixth of Node's default stack (the runner's SMALL_STACK), on that stack
@@ -84,7 +88,7 @@ const smallStackModules: ReadonlyArray<string> = [
  * alone, its grizzle tier on the same cluster.
  */
 export default defineRunner({
-	budget: { run: runBudgetMillis, import: importBudgetMillis },
+	budget: { run: runBudgetMillis, modules: importBudgetModules },
 	include: ["test/**/*.test.ts", "packages/cli-generator/test/**/*.test.ts"],
 	smallStack: smallStackModules,
 	conditions: [],

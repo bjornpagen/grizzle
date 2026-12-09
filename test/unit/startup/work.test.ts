@@ -33,10 +33,13 @@
  *   closed row, role and program of a size is one more of the same.
  *
  * The oracle is the specification: the counts above, each stated by the module it names, and the linear law. The box
- * is exhausted: every dimension at 2, 4 and 6, every other at its least. Features: every dimension.
+ * is exhausted: every dimension at 2, 4 and 6, every other at its least. Features: every dimension. The commands and
+ * the layer are counted in a child each case starts (kernel/child-counts.ts), which reads the packages from disk, so
+ * the property needs Checkout.dir: its kills are written into the worker tree the child runs in.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -59,7 +62,7 @@ import {
 /** Startup work reads a schema's content once, compiles it once per command, nothing for migrate, drift or the served layer, and grows linearly. */
 export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingForMigrateDriftOrTheServedLayerAndGrowsLinearly =
 	property.exhaust(finite(pointGen), {
-		needs: { dir: Scratch.dir },
+		needs: { dir: Scratch.dir, checkout: Checkout.dir },
 		situations: dimensions satisfies ReadonlyArray<Reached<Dimension>>,
 		check: (resources, c: Case<Dimension>) => (point) =>
 			Effect.gen(function* () {
