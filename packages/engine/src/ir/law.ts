@@ -961,18 +961,12 @@ export type DomainNative = Extract<NativeObject, { readonly kind: "Domain" }>
 export type NativeOf<K extends NativeObject["kind"]> = Extract<NativeObject, { readonly kind: K }>
 
 /**
- * The CHECK a declared domain carries, <name>__check: the conjunction of its terms, its base's refined text pattern
- * first, then its own predicate. A domain over a domain checks only its own predicate,
- * since the inner domain checks the rest; a brand-only domain over an unrefined base has none.
+ * The CHECK a declared domain carries, <name>__check: none, for a brand-only domain over an unrefined base; membership
+ * in its base's refined text pattern; its own predicate; or both, the pattern's membership first. A domain over a
+ * domain checks only its own predicate, since the inner domain checks the rest.
  */
 export type DomainCheck =
 	| { readonly kind: "unchecked" }
-	| {
-			readonly kind: "checked"
-			readonly terms: NonEmptyReadonlyArray<DomainCheckTerm>
-	  }
-
-/** One term of a domain CHECK: membership in its base's refined text pattern, or the domain's predicate. */
-export type DomainCheckTerm =
 	| { readonly kind: "pattern"; readonly regex: RegexRef }
 	| { readonly kind: "predicate"; readonly predicate: ExprTable }
+	| { readonly kind: "both"; readonly regex: RegexRef; readonly predicate: ExprTable }

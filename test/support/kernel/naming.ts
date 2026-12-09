@@ -840,7 +840,9 @@ const lawNamesOver = (
 			const named = domainNamed(owned.name)
 			const domain: DomainName = identifierOf(named)
 			switch (native.object.check.kind) {
-				case "checked":
+				case "pattern":
+				case "predicate":
+				case "both":
 					return {
 						kind: "checked",
 						domain,

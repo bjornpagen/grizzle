@@ -88,7 +88,6 @@ import {
 	lawColumnGuard,
 	declaredKeyOf,
 	type DomainCheck,
-	type DomainCheckTerm,
 	type DomainNative,
 	familyKey,
 	fieldColumn,
@@ -744,12 +743,11 @@ const columnNames = (columns: ReadonlyArray<NativeColumn>): ReadonlyArray<string
  * its predicate. */
 export const domainCheck = (info: DomainInfo): DomainCheck => {
 	const regex = info.base.domain === undefined ? regexRefOf(info.base) : undefined
-	const pattern: ReadonlyArray<DomainCheckTerm> =
-		regex === undefined ? [] : [{ kind: "pattern", regex }]
-	const predicate: ReadonlyArray<DomainCheckTerm> =
-		info.predicate === undefined ? [] : [{ kind: "predicate", predicate: info.predicate }]
-	const terms = [...pattern, ...predicate]
-	return isNonEmpty(terms) ? { kind: "checked", terms } : { kind: "unchecked" }
+	const predicate = info.predicate
+	if (regex === undefined) {
+		return predicate === undefined ? { kind: "unchecked" } : { kind: "predicate", predicate }
+	}
+	return predicate === undefined ? { kind: "pattern", regex } : { kind: "both", regex, predicate }
 }
 
 /**

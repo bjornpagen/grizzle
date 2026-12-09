@@ -6,6 +6,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent } from "#compiler/core/ids.ts"
 import {
 	builtExpr,
+	type ExprTable,
 	type LiveArgs,
 	predicateTree,
 	type ScalarExpr,
@@ -14,12 +15,12 @@ import {
 } from "#compiler/ir/expr.ts"
 import {
 	lawColumnGuard,
-	type DomainCheckTerm,
+	type DomainCheck,
 	type LawField,
 	type NativeColumn,
 	type NativeObject
 } from "#compiler/ir/law.ts"
-import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type RegexRef, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { type Atom, type ValueIdentity, sameIdentity } from "#test/support/kernel/identity.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -125,7 +126,7 @@ export type NativeConstraint = Named &
 				readonly owner: string
 				/** The domain whose values the domain holds: every field typed by it, at any level, is checked. */
 				readonly domain: string
-				readonly terms: NonEmptyReadonlyArray<DomainCheckTerm>
+				readonly check: Exclude<DomainCheck, { readonly kind: "unchecked" }>
 		  }
 	)
 
@@ -283,7 +284,7 @@ export const nativeInstallation = (
 			}
 			case "domain": {
 				const o = n.object
-				if (o.check.kind === "checked") {
+				if (o.check.kind !== "unchecked") {
 					constraints.push({
 						kind: "Domain",
 						name: o.name,
@@ -291,7 +292,7 @@ export const nativeInstallation = (
 						laws: o.lawIds,
 						timing: "immediate",
 						domain: o.name,
-						terms: o.check.terms
+						check: o.check
 					})
 				}
 				return Option.none()
@@ -587,29 +588,30 @@ const withValue = (expr: ScalarExpr, value: ModelValue, base: ScalarType): Scala
 				expr.id
 			)
 
-/** Whether a domain's CHECK holds of a value of its base type: every term, its pattern and its predicate. */
+/** Whether a domain's CHECK holds of a value of its base type: its pattern and its predicate, each it has. */
 const domainHolds = (
-	terms: ReadonlyArray<DomainCheckTerm>,
+	check: Exclude<DomainCheck, { readonly kind: "unchecked" }>,
 	value: ModelValue,
 	base: ScalarType
-): boolean =>
-	Arr.every(terms, (term) => {
-		switch (term.kind) {
-			case "pattern":
-				return typeof value === "string" && patternMember(term.regex, value)
-			case "predicate": {
-				const tree = predicateTree(term.predicate)
-				if (!tree.ok) {
-					throw tree.error
-				}
-				return holdsOver(
-					withValue(tree.value, value, base),
-					{ kind: "constant" },
-					"a domain predicate"
-				)
-			}
+): boolean => {
+	const pattern = (regex: RegexRef): boolean =>
+		typeof value === "string" && patternMember(regex, value)
+	const predicate = (p: ExprTable): boolean => {
+		const tree = predicateTree(p)
+		if (!tree.ok) {
+			throw tree.error
 		}
-	})
+		return holdsOver(withValue(tree.value, value, base), { kind: "constant" }, "a domain predicate")
+	}
+	switch (check.kind) {
+		case "pattern":
+			return pattern(check.regex)
+		case "predicate":
+			return predicate(check.predicate)
+		case "both":
+			return pattern(check.regex) && predicate(check.predicate)
+	}
+}
 
 /** The domains a field's type is, outermost first: the domain it is typed by, then each domain that one is over. */
 const domainsOf = (type: ScalarType): ReadonlyArray<string> => {
@@ -735,7 +737,7 @@ const checkIn = (
 							if (v === undefined) {
 								throw new Error(`a row of ${relation.name} without its field ${field.name}`)
 							}
-							return domainHolds(c.terms, v, base)
+							return domainHolds(c.check, v, base)
 						})
 					})
 				)

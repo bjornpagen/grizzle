@@ -1,9 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	flatMapNonEmpty,
-	type NonEmptyReadonlyArray,
-	sortNonEmpty
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { type NonEmptyReadonlyArray, sortNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Theory } from "#compiler/analysis/theory/theory.ts"
@@ -26,8 +22,8 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type DomainFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
-import { exprClosure, predicateTree } from "#compiler/ir/expr.ts"
-import type { DomainCheck, DomainCheckTerm, LawField, TableRelation } from "#compiler/ir/law.ts"
+import { type ExprTable, exprClosure, predicateTree } from "#compiler/ir/expr.ts"
+import type { DomainCheck, LawField, TableRelation } from "#compiler/ir/law.ts"
 import {
 	domainBase,
 	type LibraryFn,
@@ -892,25 +888,33 @@ const domainDefinition = (
 	names: PhysicalNames,
 	domain: { readonly name: string; readonly base: ScalarType; readonly check: DomainCheck }
 ): DomainDefinition => {
-	const terms = (t: DomainCheckTerm): NonEmptyReadonlyArray<Expr> => {
-		switch (t.kind) {
-			case "pattern":
-				return membershipTerms(t.regex.check, domainValue)
-			case "predicate":
-				return [
-					lowerPersistent(names, unwrap(predicateTree(t.predicate)), {
-						reads: { kind: "domain" },
-						loc: SourceLoc(`the predicate of domain ${domain.name}`, [])
-					})
-				]
-		}
-	}
 	const { type, collation } = domainBase(names, domain.base)
-	const check = domain.check
-	return {
-		base: type,
-		collation,
-		check: check.kind === "unchecked" ? undefined : and(flatMapNonEmpty(check.terms, terms))
+	return { base: type, collation, check: domainCheckExpr(names, domain.name, domain.check) }
+}
+
+/** A declared domain's CHECK over VALUE (`DomainCheck`): its pattern's membership terms, then its predicate, as one
+ * conjunction, or none. */
+const domainCheckExpr = (
+	names: PhysicalNames,
+	name: string,
+	check: DomainCheck
+): Expr | undefined => {
+	const pattern = (regex: RegexRef): NonEmptyReadonlyArray<Expr> =>
+		membershipTerms(regex.check, domainValue)
+	const predicate = (p: ExprTable): Expr =>
+		lowerPersistent(names, unwrap(predicateTree(p)), {
+			reads: { kind: "domain" },
+			loc: SourceLoc(`the predicate of domain ${name}`, [])
+		})
+	switch (check.kind) {
+		case "unchecked":
+			return undefined
+		case "pattern":
+			return and(pattern(check.regex))
+		case "predicate":
+			return predicate(check.predicate)
+		case "both":
+			return and([...pattern(check.regex), predicate(check.predicate)])
 	}
 }
 

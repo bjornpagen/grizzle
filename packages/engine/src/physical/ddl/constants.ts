@@ -1159,12 +1159,8 @@ export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
 				)
 				continue
 			case "Domain":
-				if (o.check.kind === "checked") {
-					for (const t of o.check.terms) {
-						if (t.kind === "predicate") {
-							roots.push(unwrap(predicateTree(t.predicate)))
-						}
-					}
+				if (o.check.kind === "predicate" || o.check.kind === "both") {
+					roots.push(unwrap(predicateTree(o.check.predicate)))
 				}
 				continue
 			case "PrimaryKey":

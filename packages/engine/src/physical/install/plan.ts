@@ -806,7 +806,7 @@ export const planInstallation = (
 						domains: outside.params.map((c) => ({
 							name: c.name,
 							digest: declaredDomainDigest(names, c.name, { base: c.domain.base, check: c.check }),
-							checked: c.check.kind === "checked"
+							checked: c.check.kind !== "unchecked"
 						}))
 					}
 		const stored = [...model.relations.values()].map((r) => r.relation)
@@ -821,7 +821,7 @@ export const planInstallation = (
 				names,
 				[
 					...[...domains].flatMap(([name, source]) =>
-						source.check.kind === "checked" ? [name] : []
+						source.check.kind !== "unchecked" ? [name] : []
 					),
 					...recorded.flatMap((c) => (c.checked ? [c.name] : []))
 				],
