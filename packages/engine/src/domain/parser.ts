@@ -37,7 +37,7 @@ export type FieldRefused =
 
 /**
  * A field's parse (fieldParserOf): its type as PostgreSQL names it, which a refusal names, and the parse of a value
- * into its host type H, the value itself where the field's type holds it, else its refusal.
+ * into its host type H, the value its admission read where the field's type holds it, else its refusal.
  */
 interface FieldParser<H> {
 	readonly label: string
@@ -51,7 +51,9 @@ interface FieldParser<H> {
  * none. `parse(value)` reads the value as its base's type by the admission every caller's value of a field meets
  * (scalar/values/identity.ts admitValue), under the codes of the rosters its type reads, and holds it to the field's
  * type by the one judgment of a value's domain on the host, over its patterns' automata (runtime/write/witness.ts
- * outsideDomain): the value itself where both hold it, its host value H, else its refusal (FieldRefused). A value that
+ * outsideDomain): the value the admission read where both hold it, its host value H, which the judgment judged and the
+ * caller's own value never stands in for (a variant's frozen record, a range's and a set's copies), else its refusal
+ * (FieldRefused). A value that
  * is no descriptor, which a JavaScript caller may pass, is refused as MalformedDescription, as a builder refuses one,
  * and a domain whose predicate does not type, as its schema's compile refuses it.
  */
@@ -77,7 +79,7 @@ export const fieldParserOf = <H>(field: unknown, keys: ReadonlyArray<unknown>): 
 	const spec = carrierSpecOf(type, firstCodebook(rosters))
 	const judge = judgeOf(new Map(), patterns)
 	const judged = [{ name: "value", type, writing: { kind: "caller" } }] as const
-	/** The claim the parse proves: a value both admission and the judgment hold is one of the field's host type. */
+	/** The claim the parse proves: a value admission read and the judgment holds is one of the field's host type. */
 	const held = nominal<unknown, H>()
 	return Object.freeze({
 		label: typeLabel(type),
@@ -87,7 +89,7 @@ export const fieldParserOf = <H>(field: unknown, keys: ReadonlyArray<unknown>): 
 				return Result.err({ _tag: "ValueRefused", fault: read.error })
 			}
 			return outsideDomain(judge, judged, () => read.value) === undefined
-				? Result.ok(held(value))
+				? Result.ok(held(read.value))
 				: Result.err({ _tag: "DomainRefused" })
 		}
 	})

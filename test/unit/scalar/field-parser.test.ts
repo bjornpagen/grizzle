@@ -1,0 +1,110 @@
+/**
+ * A field's parse on the host (domain/parser.ts fieldParserOf, schemaOf's checker) answers the value its admission read
+ * and its judgment held, never the caller's: a value of a variant or a range is the parse's own, so what the caller's
+ * object answers after the parse, a getter's next read or a property it writes, is no part of it.
+ *
+ * The box, exhausted: a variant whose one arm's integer its check holds nonnegative, its value a getter's that answers
+ * the drawn integer at its first read and a negative one at every read after; and a range of int4, its value a plain
+ * record the caller writes another start into once the parse is done; each over integers 0 to 15.
+ *
+ * Oracle: the value the caller handed at the parse, as its first read answers it.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { finite, int, map, oneOf } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Effect } from "effect"
+import { fieldParserOf } from "#compiler/domain/parser.ts"
+import { int4, range, variant } from "#compiler/public/fields.ts"
+import { closed } from "#compiler/public/schema.ts"
+import { succeeded } from "#test/support/assert.ts"
+
+/** The variant's roster: one handle. */
+const Shape = closed.ordered("Shape", ["p"] as const)
+
+/** A variant of one arm, its integer held nonnegative by the arm's check. */
+const Counted = variant(
+	"Counted",
+	Shape,
+	{ p: { value: int4 } },
+	{ p: (row) => row.ge(row.value, 0) }
+)
+
+/** A range of int4. */
+const Span = range(int4)
+
+/** A case: the field it parses and the integer its value is of. */
+type Parsed =
+	| { readonly field: "variant"; readonly n: number }
+	| { readonly field: "range"; readonly n: number }
+
+type Feature = Parsed["field"]
+
+const parsedSpace = oneOf<Parsed>([
+	map(int(0, 15), (n) => ({ field: "variant", n })),
+	map(int(0, 15), (n) => ({ field: "range", n }))
+])
+
+/** A parsed value is the one its admission read and its judgment held, never the caller's object. */
+export const aParsedValueIsTheValueItsAdmissionReadNeverTheCallers = property.exhaust(
+	finite(parsedSpace),
+	{
+		box: "a variant whose getter answers otherwise after its first read, and a range the caller writes after the parse, each over integers 0 to 15",
+		needs: {},
+		situations: ["variant", "range"] satisfies ReadonlyArray<Reached<Feature>>,
+		check: (_, c: Case<Feature>) => (d: Parsed) =>
+			Effect.sync(() => {
+				c.note(d.field)
+				switch (d.field) {
+					case "variant": {
+						let reads = 0
+						const input = {
+							tag: "p",
+							get value(): number {
+								reads += 1
+								return reads === 1 ? d.n : -1 - d.n
+							}
+						}
+						const parsed = succeeded(
+							fieldParserOf<unknown>(Counted, []).parse(input),
+							"a value its arm's check holds at its one read is parsed"
+						)
+						assert.deepEqual(
+							parsed,
+							{ tag: "p", value: d.n },
+							"the parsed value is the one its check held, whatever the caller's getter answers after"
+						)
+						return
+					}
+					case "range": {
+						const input = { start: d.n, end: d.n + 1 }
+						const parsed = succeeded(
+							fieldParserOf<unknown>(Span, []).parse(input),
+							"a range of int4 is parsed"
+						)
+						input.start = d.n + 2
+						assert.deepEqual(
+							parsed,
+							{ start: d.n, end: d.n + 1 },
+							"the parsed range is the one admitted, whatever the caller writes into its own record after"
+						)
+						return
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the value the caller handed at the parse, as its first read answers it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/domain/parser.ts",
+				original: "\t\t\t\t? Result.ok(held(read.value))\n",
+				replacement: "\t\t\t\t? Result.ok(held(value))\n",
+				why: "The parse answers the caller's own object: a variant's getter answers a value outside its arm's check after the judgment held another, and a range is what the caller writes into it after the parse."
+			}
+		]
+	}
+)
