@@ -34,6 +34,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 
+import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import type { ReplayRange } from "#adapter/admission/drift.ts"
@@ -42,6 +43,7 @@ import { LockTableShort } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession, proofsStage, type StagedStatement } from "#adapter/migrate/session.ts"
+import { uninstallOnSession } from "#adapter/migrate/uninstall.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -217,6 +219,119 @@ export const lockTable = property.explore(lockSpace, {
 			replacement:
 				"\t\tmaxLocksPerTransaction: count(cells[1]),\n\t\tmaxConnections: count(cells[0]),",
 			why: "The refusal reports max_connections as max_locks_per_transaction and the other way round."
+		}
+	]
+})
+
+/**
+ * An uninstall the server refuses for want of shared memory (53200) is refused as the lock table exhausted, as a
+ * migration's transaction is (apply.ts refusalOf): the shop's first version installed, then its uninstall
+ * (uninstall.ts uninstallOnSession) on a session that stands in for the server's 53200 at the k-th statement from its
+ * transaction's end, drawn. The oracle: the refusal is UninstallRefused with LockTableExhausted, the server's report and
+ * the settings the server holds, and nothing is dropped: the installation's roles and relations are as before.
+ */
+export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
+	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
+	situations: [],
+	check:
+		({ caseSubstrate }) =>
+		(fromEnd) =>
+			Effect.provideServiceEffect(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const substrate = yield* Substrate
+						const held = yield* serverLockTable(substrate.admin)
+						const [locks, connections, autovacuum, workers, senders, prepared] =
+							trusted<readonly [string, string, string, string, string, string]>(held)
+						const allocated = yield* substrate.schema({ create: false, label: "uninstall_locks" })
+						const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+						const tapped = yield* tappedSession({
+							cluster: substrate.cluster,
+							database: substrate.database,
+							role: substrate.owner.role,
+							password: substrate.owner.password
+						})
+						const m = migrationSession(tapped.session, {
+							database: substrate.database,
+							roles: { kind: "stems" }
+						})
+						const [drafted] = draftChain(
+							[
+								{
+									desc: shopV1,
+									options: {
+										schema: atName(allocated),
+										logins: [],
+										extensions: [],
+										codes: firstCodes
+									},
+									declared: noDeclarations
+								}
+							],
+							fromEmpty
+						)
+						const g = defined(drafted, "the drafted folder")
+						const target = parsedTarget({
+							snapshot: g.snapshot,
+							folders: [reviewedSource(g, kept)]
+						})
+						yield* applyOnSession(m, [target])
+						const relations = () =>
+							substrate.admin.queryValues(
+								"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
+								[schema]
+							)
+						const before = yield* relations()
+						const failed = yield* Effect.flip(
+							Effect.scoped(
+								uninstallOnSession(
+									refusingTransaction(m, (statements) =>
+										Math.max(0, statements.length - 1 - fromEnd)
+									),
+									[target]
+								)
+							)
+						)
+						const exhausted = defined(
+							exhaustedOf(failed),
+							`the refusal carries the lock table exhausted: ${failed.message}`
+						)
+						assert.equal(failed.reason._tag, "UninstallRefused", failed.message)
+						assert.equal(exhausted.error, outOfLocks, "the server's report is kept")
+						assert.deepEqual(
+							exhausted.table,
+							{
+								kind: "read",
+								settings: {
+									maxLocksPerTransaction: Number(locks),
+									maxConnections: Number(connections),
+									autovacuumWorkerSlots: Number(autovacuum),
+									maxWorkerProcesses: Number(workers),
+									maxWalSenders: Number(senders),
+									maxPreparedTransactions: Number(prepared)
+								}
+							},
+							"the settings are the server's, read after the rollback"
+						)
+						const after = yield* relations()
+						assert.deepEqual(after, before, "nothing was dropped")
+					})
+				),
+				Substrate,
+				Effect.map(caseSubstrate, (taken) => taken.substrate)
+			),
+	oracle: {
+		kind: "specification",
+		name: "the refusal is UninstallRefused with the lock table exhausted, the server's report and settings, and nothing dropped"
+	},
+	box: "the k-th statement from the end of the uninstall's one transaction, k from 0 to 3",
+	kept: [],
+	kills: [
+		{
+			file: "packages/grizzle/src/adapter/migrate/uninstall.ts",
+			original: '\t\t\t\t\tfailure._tag === "BatchRefused"\n',
+			replacement: "\t\t\t\t\tfalse\n",
+			why: "An uninstall's refusal is the server's raw 53200, never the lock table exhausted with its settings, as migrate's and drift's are."
 		}
 	]
 })

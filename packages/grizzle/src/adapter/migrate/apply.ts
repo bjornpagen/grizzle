@@ -244,15 +244,16 @@ export const applyLockKey = (schema: string): C.CatalogExpr =>
 
 /**
  * A schema's apply lock: the statement that tries to take it, answering whether it did, and the statement that releases
- * it, each with the lock's key as a literal (applyLockKey), so neither takes a parameter.
+ * it, each with the lock's key as a literal (applyLockKey), so neither takes a parameter. Every command that changes an
+ * installation takes it first, migrate's survey and uninstall's first step, so neither interleaves with another.
  */
-interface ApplyLock {
+export interface ApplyLock {
 	readonly take: CatalogQuery<boolean>
 	readonly release: EmittedText
 }
 
 /** The apply lock of `schema`. */
-const applyLock = (schema: string): ApplyLock => {
+export const applyLock = (schema: string): ApplyLock => {
 	const key = applyLockKey(schema)
 	return {
 		take: {
@@ -598,8 +599,8 @@ const readAnswer = (
 	read: SchemaRead
 ): ApartAnswer => sentAnswer(answers, at + schemaReadOrder.indexOf(read))
 
-/** Whether the survey step took a schema's apply lock `lock`: exactly when its statement answered true. */
-const lockTaken = (lock: ApplyLock, answer: ApartAnswer): boolean => {
+/** Whether a step took the apply lock `lock`: exactly when its statement answered true. */
+export const lockTaken = (lock: ApplyLock, answer: ApartAnswer): boolean => {
 	const taken = apartRow(lock.take, answer)
 	return Result.isSuccess(taken) && taken.success
 }

@@ -684,10 +684,10 @@ export class DecoderUnreplicated extends Data.TaggedError("DecoderUnreplicated")
 	}
 }
 
-/** Another apply of `schema` holds its apply lock. */
+/** Another grizzle migrate or uninstall of `schema` holds its apply lock. */
 export class ApplyBusy extends Data.TaggedError("ApplyBusy")<{ readonly schema: string }> {
 	override get message(): string {
-		return `another grizzle migrate of ${this.schema} is running; the apply is refused before any statement runs`
+		return `another grizzle migrate or uninstall of ${this.schema} holds its apply lock; the command is refused before any statement runs`
 	}
 }
 

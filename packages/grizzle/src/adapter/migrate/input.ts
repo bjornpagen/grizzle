@@ -233,6 +233,13 @@ export const ownMeta = (
 			})
 }
 
+/**
+ * The PostgreSQL schema a target installs, its snapshot's root level's: what its apply lock is keyed by (apply.ts
+ * applyLock), for every command that takes it, migrate's survey and uninstall's first step.
+ */
+export const targetSchema = (target: MigrationTarget): string =>
+	levelsRoot(target.snapshot.levels).schema
+
 /** Checks one schema's snapshot and folders, without a connection, each statement filled under `installation`. */
 export const parseTarget = (
 	target: MigrationTarget,
@@ -240,7 +247,7 @@ export const parseTarget = (
 ): Result.Result<ParsedTarget, MigrateError> => {
 	const snapshot = target.snapshot
 	const root = levelsRoot(snapshot.levels)
-	const schema = root.schema
+	const schema = targetSchema(target)
 	const owner: MetaOwner = { schemaName: root.name, schema }
 	const refuse = (fault: InputFault) => Result.fail(stopped(new InputRefused({ schema, fault })))
 	const names = new Set<string>()

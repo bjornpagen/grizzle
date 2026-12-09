@@ -388,7 +388,8 @@ database's, a role's or a session's, changes what a migration or a query means.
   whatever snapshot the database is at, and no other: each login's and role's, `<rolePrefix>__<level>__<name>`, and the
   decoder login and the function owner each level's schema names, `<rolePrefix>____live_<digest>` and
   `<rolePrefix>____owner_<digest>`. `grizzle uninstall` destroys the installation and every row it
-  holds: in one transaction, it drops its schemas in the connection's database (each level's, each level's schema of
+  holds: under each configured schema's apply lock, the lock `grizzle migrate` holds for its whole apply, so either
+  command is refused at stage `busy` while the other runs, and in one transaction, it drops its schemas in the connection's database (each level's, each level's schema of
   whole views and each role's schema of views) with everything in them, ends every session holding a temporary object of
   one of its roles, as a migration that drops a role does ([Deploying](#deploying)), revokes what its roles still hold there and on the database (DROP OWNED, under
   the database privilege's lock), drops the roles, and last drops its live source's replication slots, the one drop

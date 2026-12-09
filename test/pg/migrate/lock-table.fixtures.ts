@@ -222,7 +222,8 @@ export const exhaustedOf = (error: MigrateError): LockTableExhausted | undefined
 		(reason._tag === "AdviceRefused" ||
 			reason._tag === "LedgerUnlocked" ||
 			reason._tag === "StatementFailed" ||
-			reason._tag === "RecordFailed") &&
+			reason._tag === "RecordFailed" ||
+			reason._tag === "UninstallRefused") &&
 		reason.failure instanceof LockTableExhausted
 	) {
 		return reason.failure

@@ -1,13 +1,16 @@
-import { Array as Arr, Effect, Order, type Scope } from "effect"
-import { refusalOf } from "#adapter/migrate/apply.ts"
+import { Array as Arr, Effect, Order, Result, type Scope } from "effect"
+import { applyLock, lockTaken, refusalOf } from "#adapter/migrate/apply.ts"
 import {
+	ApplyBusy,
+	LockUnread,
 	type MigrateError,
 	NamespaceUnread,
 	stopped,
 	UninstallRefused
 } from "#adapter/migrate/errors.ts"
-import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
 import {
+	apartRow,
 	apartRows,
 	decidingFailure,
 	type MigrationConnection,
@@ -54,8 +57,9 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
  * No other role, schema, publication or slot is read as the installation's, and the extension's schema, which the
  * installation was given, is never one of them.
  *
- * `roles` lists the installation's roles, by name, in code point order. `uninstall` drops all of it in one READ COMMITTED
- * transaction (sql/catalog.ts UninstallStatement): its publications, its schemas CASCADE, with every row they hold,
+ * `roles` lists the installation's roles, by name, in code point order. `uninstall` takes every configured schema's
+ * apply lock first, as `grizzle migrate` does for its whole apply, and reads the installation under them, so it never
+ * interleaves with a migrate (ApplyBusy, uninstallOnSession). It drops all of it in one READ COMMITTED transaction (sql/catalog.ts UninstallStatement): its publications, its schemas CASCADE, with every row they hold,
  * then its roles, after the migration identity takes on their privileges, every session holding a temporary object of
  * one of them ends (a write's carrier: sql/ast.ts EndHolders), and DROP OWNED revokes what they hold in the database
  * and on its shared objects, under the database lock (sql/catalog.ts databaseLock), as every writer of a row the
@@ -156,22 +160,18 @@ const readAlone = <Row>(
 		(failure) => stopped(new NamespaceUnread({ what, failure }))
 	)
 
-/** The installation's roles in the cluster (see the header), each once, in code point order. */
-const installationRolesOf = (
-	namespace: Namespace
-): Effect.Effect<ReadonlyArray<HeldRole>, MigrateError> =>
-	Effect.gen(function* () {
-		const names = yield* readAlone(namespace.session, roleNames, [], "roles")
-		const roleOf = installationRoleOf(namespace.session.installation.roles, namespace.levels)
-		const held = Arr.flatMap(Arr.dedupe(names), (role): ReadonlyArray<HeldRole> => {
-			const is = roleOf(role)
-			return is === undefined ? [] : [{ role, is }]
-		})
-		return Arr.sort(
-			held,
-			Order.mapInput(Order.String, (r: HeldRole) => r.role)
-		)
+/** The installation's roles among the cluster's roles `names` (see the header), each once, in code point order. */
+const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): ReadonlyArray<HeldRole> => {
+	const roleOf = installationRoleOf(namespace.session.installation.roles, namespace.levels)
+	const held = Arr.flatMap(Arr.dedupe(names), (role): ReadonlyArray<HeldRole> => {
+		const is = roleOf(role)
+		return is === undefined ? [] : [{ role, is }]
 	})
+	return Arr.sort(
+		held,
+		Order.mapInput(Order.String, (r: HeldRole) => r.role)
+	)
+}
 
 /** A catalog statement as uninstall sends it, printed: every role in it named as pg_roles read it. */
 const sent = (statement: UninstallStatement): BatchStatement =>
@@ -259,34 +259,95 @@ export const installationRoles = Effect.fn("installationRoles")(function* (input
 	readonly targets: ReadonlyArray<MigrationTarget>
 }): Effect.fn.Return<ReadonlyArray<string>, MigrateError, Scope.Scope> {
 	const session = yield* openMigrationSession(input.connection)
-	const roles = yield* installationRolesOf(namespaceOf(session, input.targets))
-	return Arr.map(roles, (r) => r.role)
+	const names = yield* readAlone(session, roleNames, [], "roles")
+	return Arr.map(rolesHeld(namespaceOf(session, input.targets), names), (r) => r.role)
 }, Effect.scoped)
 
 /**
  * `grizzle uninstall`: connects as the migration identity and drops the installation's schemas in its database and its
- * roles in the cluster in one transaction, which PostgreSQL's refusal rolls back whole (see the header).
+ * roles in the cluster in one transaction, which PostgreSQL's refusal rolls back whole (see the header), under every
+ * target's apply lock (uninstallOnSession).
  */
 export const uninstall = Effect.fn("uninstall")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly targets: ReadonlyArray<MigrationTarget>
 }): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {
 	const session = yield* openMigrationSession(input.connection)
-	const namespace = namespaceOf(session, input.targets)
-	const roles = yield* installationRolesOf(namespace)
+	return yield* uninstallOnSession(session, input.targets)
+}, Effect.scoped)
+
+/**
+ * The uninstall of `targets`' installation on a session, under each target's apply lock (apply.ts ApplyLock), which
+ * `grizzle migrate` holds for its whole apply, so an uninstall never interleaves with a migrate of the installation.
+ * Its first step tries every lock, then reads the cluster's roles and the publications under them: a lock another
+ * session holds refuses the uninstall (ApplyBusy) before anything is dropped, and each lock taken is released when the
+ * scope ends, registered as soon as the step answered, as migrate's survey releases its own. Then it reads the schemas
+ * the levels and the roles name, and the one transaction drops them all.
+ */
+export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
+	session: MigrationSession,
+	targets: ReadonlyArray<MigrationTarget>
+): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {
+	const namespace = namespaceOf(session, targets)
+	const locks = Arr.map(Arr.dedupe(Arr.map(targets, targetSchema)), (schema) => ({
+		schema,
+		lock: applyLock(schema)
+	}))
+	/** The reads after the locks, in this order, each answer at the locks' count plus its place here. */
+	const reads: Arr.NonEmptyReadonlyArray<BatchStatement> = [
+		oneShotStatement(roleNames.sql, []),
+		oneShotStatement(publicationsOf.sql, [textArrayParam([...namespace.levels])])
+	]
+	const answers = yield* Effect.mapError(
+		Effect.uninterruptibleMask((restore) =>
+			Effect.tap(
+				restore(
+					session.apart(
+						Arr.prependAll(
+							reads,
+							Arr.map(locks, (l) => oneShotStatement(l.lock.take.sql, []))
+						)
+					)
+				),
+				(read) => {
+					const release = Arr.flatMap(locks, (l, i) =>
+						lockTaken(l.lock, sentAnswer(read, i)) ? [oneShotStatement(l.lock.release, [])] : []
+					)
+					return Arr.isReadonlyArrayNonEmpty(release)
+						? Effect.addFinalizer(() => Effect.ignore(session.apart(release)))
+						: Effect.void
+				}
+			)
+		),
+		(failure) => stopped(new NamespaceUnread({ what: "roles", failure }))
+	)
+	for (const [i, { schema, lock }] of locks.entries()) {
+		const taken = yield* Effect.fromResult(
+			Result.mapError(apartRow(lock.take, sentAnswer(answers, i)), (failure) =>
+				stopped(new LockUnread({ schema, failure }))
+			)
+		)
+		if (!taken) {
+			return yield* stopped(new ApplyBusy({ schema }))
+		}
+	}
+	/** The rows of the read at `at` among `reads`, or the namespace unread. */
+	const readRows = <Row>(query: CatalogQuery<Row>, at: number, what: NamespaceUnread["what"]) =>
+		Effect.fromResult(
+			Result.mapError(apartRows(query, sentAnswer(answers, locks.length + at)), (failure) =>
+				stopped(new NamespaceUnread({ what, failure }))
+			)
+		)
+	const names = yield* readRows(roleNames, 0, "roles")
+	const publications = yield* readRows(publicationsOf, 1, "publications")
+	const roles = rolesHeld(namespace, names)
+	const published = Arr.dedupe(publications)
 	const candidates = [
 		...namespace.levels,
 		...Arr.map([...namespace.levels], (level) => identifierOf(identity.wholeSchema(level))),
 		...Arr.flatMap(roles, (r) => (r.is.kind === "stem" ? [r.is.stem] : []))
 	]
 	const schemas = yield* readAlone(session, schemasNamed, [textArrayParam(candidates)], "schemas")
-	const publications = yield* readAlone(
-		session,
-		publicationsOf,
-		[textArrayParam([...namespace.levels])],
-		"publications"
-	)
-	const published = Arr.dedupe(publications)
 	const statements = uninstallStatements(published, schemas, roles, session.installation.database)
 	if (Arr.isReadonlyArrayNonEmpty(statements)) {
 		yield* Effect.catch(
@@ -303,4 +364,4 @@ export const uninstall = Effect.fn("uninstall")(function* (input: {
 		)
 	}
 	return { schemas: Arr.sort(schemas, Order.String), roles: Arr.map(roles, (r) => r.role) }
-}, Effect.scoped)
+})
