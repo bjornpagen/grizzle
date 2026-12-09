@@ -31,7 +31,7 @@ overrides:
 catalog:
   "@aws-sdk/rds-signer": 3.1172.0
   "@clerk/backend": 3.31.1
-  "@effect/language-service": 0.87.5
+  "@effect/language-service": ">=0.87.5"
   # Each entry the toolchain's catalog states too is at the toolchain's string, a `>=` or one of its holds, exact, for
   # the reason its pnpm-workspace.yaml gives (the catalog agreement reads them as stated).
   "@effect/platform-node": 4.1.7

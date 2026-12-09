@@ -190,7 +190,7 @@ catalogs:
       specifier: 3.31.1
       version: 3.31.1
     '@effect/language-service':
-      specifier: 0.87.5
+      specifier: '>=0.87.5'
       version: 0.87.5
     '@effect/platform-node':
       specifier: 4.1.7
