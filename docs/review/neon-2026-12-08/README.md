@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main f200671d: 8 fixed, 1 wrong, 377 open.
+the tables below read the last such line of each finding at main d24f6221: 9 fixed, 1 wrong, 376 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -171,7 +171,7 @@ the tables below read the last such line of each finding at main f200671d: 8 fix
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 0 | 0 | 4 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 0 | 0 | 5 |
 | [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
-| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 0 | 0 | 12 |
+| [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 1 | 0 | 11 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 0 | 0 | 7 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
@@ -229,7 +229,7 @@ the tables below read the last such line of each finding at main f200671d: 8 fix
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 0 | 0 | 5 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 0 | 0 | 11 |
-| N-LAWS-REPR | laws.3 | 12 | 0 | 0 | 12 |
+| N-LAWS-REPR | laws.3 | 12 | 1 | 0 | 11 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 0 | 0 | 14 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 0 | 0 | 7 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 0 | 0 | 4 |
@@ -418,7 +418,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.2-r2#1](laws.2-r2.md) | rangeObject packs and unpacks the range; its defect check is dead | ADAPTED | S-ISO | N-LAWS-MODEL | small | 4 | open |
 | [laws.2-r2#4](laws.2-r2.md) | Range unique admits empty equality with guards; late refusal; duplicate type | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 4 | open |
 | [laws.3#2](laws.3.md) | Range key natives loosely typed; gist reverse index representable without range | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
-| [laws.3#3](laws.3.md) | textDigestsOf recomputed on every digestsOf call, first match only | ADAPTED | S-MODEL | N-LAWS-REPR | small | 4 | open |
+| [laws.3#3](laws.3.md) | textDigestsOf recomputed on every digestsOf call, first match only | ADAPTED | S-MODEL | N-LAWS-REPR | small | 4 | fixed c4297e85 |
 | [laws.3#8](laws.3.md) | FieldWriting lacks resolved reads; keyHeads relies on defined() | ACCEPTED | S-MODEL | N-LAWS-REPR | small | 4 | open |
 | [laws.3#9](laws.3.md) | columnKeyOf is an exported minter; KeyColumnSet columns widen to string | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
 | [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
