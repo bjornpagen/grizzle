@@ -6,8 +6,8 @@
  * hash), parses and evaluates as a reference evaluator written from the RFC says, its Result and Effect forms agreeing,
  * each failure naming the pointer through the token that failed; the JsonPointer brand admits exactly the texts that
  * parse, and formatting the parsed tokens gives the pointer text back. A pointer is within an ancestor exactly when its
- * tokens extend the ancestor's; a `#/$defs/` reference's key is its text unescaped by `~1` and `~0` alone, never
- * percent-decoded; a member name is a specification extension exactly when it begins `x-`.
+ * tokens extend the ancestor's; a `#/$defs/` reference names the key the store wrote it from, escaped as a token and
+ * percent-encoded as a fragment; a member name is a specification extension exactly when it begins `x-`.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -107,7 +107,7 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 
 /**
  * Drawn pointer pairs and member names read as the model says. Its budget replaces 8 example cases (pointer's 2
- * isPointerWithin, defs-ref's 5, extension's 1): 8 independent cases, and up to 18 steered while one of its 9
+ * isPointerWithin, defs-ref's 5, extension's 1): 8 independent cases, and up to 20 steered while one of its 10
  * situations is unreached, each reached by its own aimed arm.
  */
 export const pointerNames = property.explore(nameSpace, {
@@ -121,6 +121,7 @@ export const pointerNames = property.explore(nameSpace, {
 		"an extension name",
 		"an extension in another case",
 		"a $defs key with escapes",
+		"a $defs key percent-encoded",
 		"a reference outside $defs"
 	],
 	check: (_, k: Case<NameFeature>) => (c) =>
@@ -130,10 +131,10 @@ export const pointerNames = property.explore(nameSpace, {
 		}),
 	oracle: {
 		kind: "specification",
-		name: "token-wise ancestry, `~1` and `~0` unescaping alone, and the case-sensitive `x-` prefix"
+		name: "token-wise ancestry, a `$defs` reference naming the key it was written from, and the case-sensitive `x-` prefix"
 	},
 	kept: [],
-	budget: { floor: 2, steered: 18 },
+	budget: { floor: 2, steered: 20 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
@@ -149,11 +150,15 @@ export const pointerNames = property.explore(nameSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/model/defs-ref.ts",
-			original:
-				"Str.startsWith(defsRefPrefix)(ref)\n\t\t? JsonPointer.unescapeToken(Str.slice(defsRefPrefix.length)(ref))\n\t\t: undefined",
-			replacement:
-				"Str.startsWith(defsRefPrefix)(ref) ? undefined : JsonPointer.unescapeToken(Str.slice(defsRefPrefix.length)(ref))",
+			original: 'defs === "$defs" && rest.length === 0 ? key : undefined',
+			replacement: 'defs !== "$defs" && rest.length === 0 ? key : undefined',
 			why: "defsKeyOf reads a `#/$defs/` reference as no key and every other reference as one; the property fails (CATCH's evidence, mutant c8ed75051b)."
+		},
+		{
+			file: "packages/cli-generator/src/model/defs-ref.ts",
+			original: "JsonPointer.parseUriFragment(ref) ?? []",
+			replacement: "[ref.slice(2, 7), JsonPointer.unescapeToken(ref.slice(8))]",
+			why: "A reference's key is its slice after `#/$defs/` with `~1` and `~0` unescaped but nothing percent-decoded, so a key holding a `#`, `{`, `%`, space or non-ASCII letter reads back as its encoding; the property fails (neon-r2 cg-emit#2)."
 		},
 		{
 			file: "packages/cli-generator/src/model/extension.ts",

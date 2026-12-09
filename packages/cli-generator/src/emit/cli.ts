@@ -59,6 +59,7 @@ import type {
 } from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
+import { defsKeyOf } from "#model/defs-ref.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api, MediaAlternative, Operation, Parameter } from "#model/entities.ts"
 import { isArray, isObject, type JsonObject } from "#model/json-tree.ts"
@@ -222,8 +223,6 @@ const secretDescription = (description: string): Expr =>
 		onNone: () => fn("Option.none"),
 		onSome: (text) => fn("Option.some", text)
 	})
-
-const refPrefix = "#/$defs/"
 
 const own = (record: JsonObject, key: string): Json | undefined =>
 	Record.has(record, key) ? record[key] : undefined
@@ -405,9 +404,8 @@ const fieldSchema = (
 				return { nodes, settled: true }
 			}
 
-			current = Str.startsWith(refPrefix)(ref)
-				? own(defs, JsonPointer.unescapeToken(Str.slice(refPrefix.length)(ref)))
-				: undefined
+			const key = defsKeyOf(ref)
+			current = key === undefined ? undefined : own(defs, key)
 		}
 
 		return { nodes, settled: false }

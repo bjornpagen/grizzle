@@ -5,7 +5,6 @@ import {
 	Effect,
 	Graph,
 	HashSet,
-	JsonPointer,
 	JsonSchema,
 	Option,
 	Order,
@@ -17,6 +16,7 @@ import {
 } from "effect"
 import { admitsEverything } from "#model/annotation.ts"
 import type { DocumentUri } from "#model/brands.ts"
+import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
 import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
@@ -133,17 +133,6 @@ const childAt = (node: Json, token: string): Option.Option<Json> => {
 	return isArray(node) ? Option.fromUndefinedOr(node[Number(token)]) : Option.none()
 }
 
-/**
- * The `$defs` key a `#/$defs/<token>` reference names: one token, as every reference the store rewrites names one.
- */
-const referenceKey = (ref: string): string | undefined => {
-	const tokens = JsonPointer.parseUriFragment(ref)
-	const [defs, key, ...rest] = tokens ?? []
-
-	return defs === "$defs" && rest.length === 0 ? key : undefined
-}
-
-const refFor = (key: string): string => JsonPointer.formatUriFragment(["$defs", key])
 
 /**
  * Subschema positions per line, as the resolver walks them (3.0 Schema Object; 2020-12 applicators).
@@ -455,7 +444,7 @@ const rewriteReferences = (resolution: Resolution, node: Json, at: CanonicalKey)
 			return Record.filter(flattened, (_, key) => key !== "$ref")
 		}
 
-		const ref = refFor(reference.defsKey)
+		const ref = defsRef(reference.defsKey)
 
 		return Record.map(flattened, (value, key): Json => (key === "$ref" ? ref : value))
 	})
@@ -960,7 +949,7 @@ const isReadOnly = (definitions: ReadonlyMap<string, Json>, schema: Json): boole
 	}
 
 	const key = Option.fromUndefinedOr(
-		pipe(stringMember(schema, "$ref"), UndefinedOr.map(referenceKey))
+		pipe(stringMember(schema, "$ref"), UndefinedOr.map(defsKeyOf))
 	)
 	const target = Option.flatMap(key, (name) => Option.fromUndefinedOr(definitions.get(name)))
 
@@ -1140,7 +1129,7 @@ const edgesOf = (definitions: ReadonlyMap<string, Json>): readonly Edge[] => {
 			inPlace,
 			(node, path) => {
 				const ref = stringMember(node, "$ref")
-				const to = pipe(ref, UndefinedOr.map(referenceKey))
+				const to = pipe(ref, UndefinedOr.map(defsKeyOf))
 				if (to !== undefined && definitions.has(to)) {
 					edges.push({ from: key, path, to })
 				}
@@ -1255,7 +1244,7 @@ const withoutDanglingReferences = (
 			key,
 			transformSchema(initial.get(key) ?? {}, [], copyPositions, (node, path) => {
 				const ref = stringMember(node, "$ref")
-				const target = pipe(ref, UndefinedOr.map(referenceKey))
+				const target = pipe(ref, UndefinedOr.map(defsKeyOf))
 				if (ref === undefined || (target !== undefined && initial.has(target))) {
 					return node
 				}
@@ -1566,7 +1555,7 @@ const referencedKeys = (node: Json): readonly string[] => {
 		copyPositions,
 		(current) => {
 			const ref = stringMember(current, "$ref")
-			const key = pipe(ref, UndefinedOr.map(referenceKey))
+			const key = pipe(ref, UndefinedOr.map(defsKeyOf))
 			if (key !== undefined) {
 				keys.push(key)
 			}

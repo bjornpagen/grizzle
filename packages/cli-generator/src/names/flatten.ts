@@ -12,7 +12,7 @@ import {
 	String as Str
 } from "effect"
 import { admitsEverything } from "#model/annotation.ts"
-import { defsKeyOf, defsRefPrefix } from "#model/defs-ref.ts"
+import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
 import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -1166,7 +1166,7 @@ export const flattenBody = (
 	const ctx = newCtx(defs, codec, alternative.encoding ?? [], alternative.refusedFields ?? [], line)
 	const root = defs[key]
 	if (root === undefined) {
-		return Result.fail(new UnresolvedBodyRef({ ref: `${defsRefPrefix}${key}` }))
+		return Result.fail(new UnresolvedBodyRef({ ref: defsRef(key) }))
 	}
 
 	const classified = classify(ctx, root, { key, tokens: [] })

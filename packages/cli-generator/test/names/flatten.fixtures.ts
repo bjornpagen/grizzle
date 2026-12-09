@@ -25,6 +25,7 @@ import { Array as Arr, Option, Order, Record, Result, String as Str } from "effe
 import { fixedDocumentUri, fixedMediaRange, isWireName } from "#model/brands.ts"
 import type { WireName } from "#model/brands.ts"
 import type { EncodingRule } from "#model/entities.ts"
+import { defsRef } from "#model/defs-ref.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { flattenBody } from "#names/flatten.ts"
 import { foldKebab } from "#names/fold.ts"
@@ -124,7 +125,7 @@ const jsonOf = (node: Node): Json => {
 				...readOnlyMark(node.readOnly)
 			}
 		case "ref":
-			return { $ref: `#/$defs/${node.def}` }
+			return { $ref: defsRef(node.def) }
 		case "allOf":
 			return { allOf: Arr.map(node.parts, jsonOf) }
 	}
@@ -265,7 +266,26 @@ const inKeyOrder = (members: ReadonlyArray<Placed>): ReadonlyArray<Placed> =>
 		Order.mapInput(Order.String, (p: Placed) => p.member.name)
 	)
 
-const defPointer = (key: string): string => `/components/schemas/${escaped(key)}`
+/**
+ * The source pointer of a `$defs` key (design 2.2): a site of the entry is its pointer, a node of another document is
+ * the pointer after its `#`, and a component of the entry is under `/components/schemas`.
+ */
+const defPointer = (key: string): string =>
+	Str.startsWith("/")(key)
+		? key
+		: Option.match(Str.indexOf("#")(key), {
+				onNone: () => `/components/schemas/${escaped(key)}`,
+				onSome: (hash) => Str.slice(hash + 1)(key)
+			})
+
+/**
+ * The store's keys of every form design 2.2 gives: a component of the entry by its name, a site of the entry by its
+ * pointer (whose `{` and `}` a URI fragment percent-encodes), and a node of another document by its URI and pointer
+ * (whose `#` a URI fragment percent-encodes), so a `$ref` naming each is written as the store writes it.
+ */
+const siteKey = "/paths/~1pets~1{id}/post/requestBody/content/application~1json/schema"
+
+const foreignKey = "file:///w/pets.yaml#/components/schemas/Base"
 
 /** Design 4.5's reading of a node declared at `at`. */
 const classify = (ctx: Context, node: Node, at: string): Classified => {
@@ -632,7 +652,9 @@ const membersGen =
 const caseGen =
 	(codec: Gen<Codec>, line: Gen<Line>): Gen<BodyCase> =>
 	(s) => {
-		const defKeys = s.draw(element([[], ["Leaf"], ["Leaf", "Base"]] as const))
+		const defKeys = s.draw(
+			element([[], ["Leaf"], ["Leaf", "Base"], [siteKey, foreignKey]] as const)
+		)
 		const defs = Arr.map(defKeys, (key, index): readonly [string, Node] => [
 			key,
 			s.draw(index === 0 ? scalarOrObject(Arr.drop(defKeys, 1)) : objectGen(1, []))
@@ -681,6 +703,8 @@ export type Feature =
 	| "a JSON flag"
 	| "a dotted flag two deep"
 	| "a field through a reference"
+	| "a field through another document's schema"
+	| "a field through a site's schema"
 	| "an allOf merged into fields"
 	| "a base64 file flag"
 	| "a multipart text part"
@@ -755,6 +779,15 @@ export const featuresOf = (c: BodyCase): ReadonlyArray<Feature> => {
 					Str.startsWith("/components/schemas/Base")(f.schemaPointer)
 			),
 			"a field through a reference"
+		),
+		...when(
+			Arr.some(c.defs, ([key]) => key === foreignKey) &&
+				Arr.some(fields, (f) => Str.startsWith("/components/schemas/Base")(f.schemaPointer)),
+			"a field through another document's schema"
+		),
+		...when(
+			Arr.some(fields, (f) => Str.startsWith(siteKey)(f.schemaPointer)),
+			"a field through a site's schema"
 		),
 		...when(
 			Arr.some(fields, (f) => Str.includes("/allOf/")(f.schemaPointer)),
@@ -875,6 +908,11 @@ export const bodySpace: Steered<BodyCase, Feature> = steeredAt(caseGen(anyCodec,
 	"a JSON flag": reaching("a JSON flag", json),
 	"a dotted flag two deep": reaching("a dotted flag two deep", json),
 	"a field through a reference": reaching("a field through a reference", json),
+	"a field through another document's schema": reaching(
+		"a field through another document's schema",
+		json
+	),
+	"a field through a site's schema": reaching("a field through a site's schema", json),
 	"an allOf merged into fields": reaching("an allOf merged into fields", json),
 	"a base64 file flag": reaching("a base64 file flag", json),
 	"a multipart text part": multipartText,

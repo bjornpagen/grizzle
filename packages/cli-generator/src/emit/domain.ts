@@ -3,7 +3,6 @@ import {
 	Array as Arr,
 	Data,
 	Effect,
-	JsonPointer,
 	Option,
 	Order,
 	Predicate,
@@ -31,6 +30,7 @@ import {
 } from "#emit/printer.ts"
 import type { Expr, Module, Statement, TypeExpr } from "#emit/printer.ts"
 import { admitsEverything } from "#model/annotation.ts"
+import { defsKeyOf } from "#model/defs-ref.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { domainNamespace } from "#names/domain.ts"
@@ -491,9 +491,8 @@ const listedReadings = (node: JsonObject): Read<ReadonlyArray<Listed>> => {
 
 /** The definition a `$ref` names, `#/$defs/<key>` for a key of the copy, under its export name. */
 const referenceReading = (ref: string, names: ReadonlyMap<string, Identifier>): Read<Reading> => {
-	const [defs, key, ...more] = JsonPointer.parseUriFragment(ref) ?? []
-	const name =
-		defs === "$defs" && more.length === 0 && key !== undefined ? names.get(key) : undefined
+	const key = defsKeyOf(ref)
+	const name = key === undefined ? undefined : names.get(key)
 
 	return key === undefined || name === undefined
 		? Result.fail(new DomainEmitError({ reason: "unresolved-reference" }))

@@ -59,6 +59,7 @@ import type {
 	SecurityScheme,
 	Server
 } from "#model/entities.ts"
+import { defsKeyOf } from "#model/defs-ref.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -142,8 +143,6 @@ export const inputKeys = (operation: Operation): readonly InputKey[] => {
 	})
 }
 
-const refPrefix = "#/$defs/"
-
 const scalarTypes: ReadonlySet<string> = new Set(["boolean", "integer", "number", "string"])
 
 const own = (record: JsonObject, key: string): Json | undefined =>
@@ -171,11 +170,12 @@ const settle = (
 			return Result.succeed(current)
 		}
 
-		if (!Predicate.isString(ref) || !Str.startsWith(refPrefix)(ref)) {
+		const next = Predicate.isString(ref) ? defsKeyOf(ref) : undefined
+		if (next === undefined) {
 			return Result.fail(key)
 		}
 
-		key = JsonPointer.unescapeToken(Str.slice(refPrefix.length)(ref))
+		key = next
 		current = own(defs, key)
 	}
 

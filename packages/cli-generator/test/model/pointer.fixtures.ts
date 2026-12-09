@@ -616,6 +616,7 @@ export type NameFeature =
 	| "an extension name"
 	| "an extension in another case"
 	| "a $defs key with escapes"
+	| "a $defs key percent-encoded"
 	| "a reference outside $defs"
 
 const tokenGen = element(["a", "ab", "b", "", "x-1", "a/b", "~"])
@@ -641,7 +642,7 @@ const nameCaseGen =
 		return {
 			ancestor,
 			pointer,
-			key: s.draw(element(["x-a", "x-", "X-a", "-x", "", "a~1b", "a/b~c", "a%20b", "a~2", "y"])),
+			key: s.draw(element(keys)),
 			prefixed: s.draw(
 				weighted([
 					[2, constant(true)],
@@ -651,7 +652,42 @@ const nameCaseGen =
 		}
 	}
 
-const DEFS = "#/$defs/"
+/**
+ * Member names and `$defs` keys: extension-like names, keys holding a pointer token's `~` and `/`, and keys holding
+ * what a URI fragment percent-encodes (another document's `#`, a site pointer's `{` and `}`, a `%`, a space, a
+ * non-ASCII letter), as the store's keys do (design 2.2).
+ */
+const keys = [
+	"x-a",
+	"x-",
+	"X-a",
+	"-x",
+	"",
+	"a~1b",
+	"a/b~c",
+	"a%20b",
+	"a~2",
+	"y",
+	"file:///w/pets.yaml#/components/schemas/Pet",
+	"/paths/~1pets~1{id}/get",
+	"caf\u00e9 au lait"
+] as const
+
+/** RFC 6901's token escape (`~` to `~0`, then `/` to `~1`). */
+const escapedToken = (key: string): string =>
+	Str.replaceAll("/", "~1")(Str.replaceAll("~", "~0")(key))
+
+/** The `$ref` naming `key` as the store writes it: `#/$defs/` and the key's token, percent-encoded as a fragment. */
+const storeRef = (key: string): string =>
+	`#/$defs/${Arr.join(
+		Arr.map(Arr.fromIterable(escapedToken(key)), (char) =>
+			mustEncode(char) ? percentEncoded(char) : char
+		),
+		""
+	)}`
+
+/** Whether a key's token holds a character a fragment percent-encodes. */
+const percentEncodes = (key: string): boolean => storeRef(key) !== `#/$defs/${escapedToken(key)}`
 
 /** What the name readers answer. */
 type Names = Readonly<{ within: boolean; key: Option.Option<string>; extension: boolean }>
@@ -659,22 +695,21 @@ type Names = Readonly<{ within: boolean; key: Option.Option<string>; extension: 
 export const namesOf = (c: NameCase): Names => ({
 	within: isPointerWithin(formatPointer(c.ancestor), formatPointer(c.pointer)),
 	key: Option.fromUndefinedOr(
-		defsKeyOf(c.prefixed ? `${DEFS}${c.key}` : `#/components/schemas/${c.key}`)
+		defsKeyOf(c.prefixed ? storeRef(c.key) : `#/components/schemas/${escapedToken(c.key)}`)
 	),
 	extension: isSpecificationExtension(c.key)
 })
 
 /**
- * The model: within when the pointer's tokens extend the ancestor's; a `$defs` reference's key is its text unescaped
- * by `~1` and `~0` only, a `~` before any other character kept, no percent-decoding; an extension name begins `x-`.
+ * The model: within when the pointer's tokens extend the ancestor's; a `$defs` reference names the key the store
+ * wrote it from, whatever it escapes or percent-encodes, and any other reference names none; an extension name begins
+ * `x-`.
  */
 export const expectedNamesOf = (c: NameCase): Names => ({
 	within:
 		c.pointer.length >= c.ancestor.length &&
 		Arr.every(c.ancestor, (token, index) => Arr.get(c.pointer, index).pipe(Option.contains(token))),
-	key: c.prefixed
-		? Option.some(Str.replaceAll("~0", "~")(Str.replaceAll("~1", "/")(c.key)))
-		: Option.none(),
+	key: c.prefixed ? Option.some(c.key) : Option.none(),
 	extension: Str.startsWith("x-")(c.key)
 })
 
@@ -698,7 +733,11 @@ export const nameFeaturesOf = (c: NameCase): ReadonlyArray<NameFeature> => {
 		),
 		...when(Str.startsWith("x-")(c.key), "an extension name"),
 		...when(Str.startsWith("X-")(c.key), "an extension in another case"),
-		...when(c.prefixed && Str.includes("~")(c.key), "a $defs key with escapes"),
+		...when(
+			c.prefixed && (Str.includes("~")(c.key) || Str.includes("/")(c.key)),
+			"a $defs key with escapes"
+		),
+		...when(c.prefixed && percentEncodes(c.key), "a $defs key percent-encoded"),
 		...when(!c.prefixed, "a reference outside $defs")
 	]
 }
@@ -722,5 +761,19 @@ export const nameSpace: Steered<NameCase, NameFeature> = steeredAt(nameCaseGen(a
 	"an extension name": keyed("x-a", true),
 	"an extension in another case": keyed("X-a", true),
 	"a $defs key with escapes": (s) => s.draw(keyed(s.draw(element(["a~1b", "a~2", "a/b~c"])), true)),
+	"a $defs key percent-encoded": (s) =>
+		s.draw(
+			keyed(
+				s.draw(
+					element([
+						"file:///w/pets.yaml#/components/schemas/Pet",
+						"/paths/~1pets~1{id}/get",
+						"a%20b",
+						"caf\u00e9 au lait"
+					])
+				),
+				true
+			)
+		),
 	"a reference outside $defs": keyed("a", false)
 })

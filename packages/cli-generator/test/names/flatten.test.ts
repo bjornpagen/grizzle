@@ -22,8 +22,8 @@ import {
 } from "#test/names/flatten.fixtures.ts"
 
 /**
- * A drawn body flattens as the model does. Its budget replaces 43 example cases: 43 independent cases, and up to 52
- * steered while one of its 26 situations is unreached, each reached by its own aimed arm.
+ * A drawn body flattens as the model does. Its budget replaces 43 example cases: 43 independent cases, and up to 58
+ * steered while one of its 29 situations is unreached, each reached by its own aimed arm.
  */
 export const bodyFlags = property.explore(bodySpace, {
 	needs: {},
@@ -36,6 +36,8 @@ export const bodyFlags = property.explore(bodySpace, {
 		"a JSON flag",
 		"a dotted flag two deep",
 		"a field through a reference",
+		"a field through another document's schema",
+		"a field through a site's schema",
 		"an allOf merged into fields",
 		"a base64 file flag",
 		"a multipart text part",
@@ -83,8 +85,14 @@ export const bodyFlags = property.explore(bodySpace, {
 			since: "2026-12-08"
 		}
 	],
-	budget: { floor: 11, steered: 52 },
+	budget: { floor: 11, steered: 58 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/model/defs-ref.ts",
+			original: "JsonPointer.parseUriFragment(ref) ?? []",
+			replacement: "[ref.slice(2, 7), JsonPointer.unescapeToken(ref.slice(8))]",
+			why: "A reference's key is its slice after `#/$defs/` with `~1` and `~0` unescaped but nothing percent-decoded, so a field through another document's schema (its key's `#` written `%23`) or a site's schema (its `{` and `}` written `%7B` and `%7D`) names no key and the body is refused UnresolvedBodyRef; the property fails (neon-r2 cg-emit#2)."
+		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original: "\tkeyOrdered(new Map(inKeyOrder(entries)))",
