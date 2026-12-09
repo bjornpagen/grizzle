@@ -153,21 +153,94 @@ export interface Module {
 	readonly statements: readonly Statement[]
 }
 
+/** An object literal names one key twice. */
+export class DuplicateKey extends Data.TaggedError("DuplicateKey") {
+	override get message(): string {
+		return "an object literal names one key twice"
+	}
+}
+
+/** A number literal is no finite number. */
+class NonFiniteNumber extends Data.TaggedError("NonFiniteNumber") {
+	override get message(): string {
+		return "a number literal is no finite number"
+	}
+}
+
+/** A line runs past the width with no place to break it. */
+export class UnbreakableLine extends Data.TaggedError("UnbreakableLine") {
+	override get message(): string {
+		return "a line runs past the width with no place to break it"
+	}
+}
+
+/** An arrow function's body is no expression the printer writes. */
+class UnsupportedArrowBody extends Data.TaggedError("UnsupportedArrowBody") {
+	override get message(): string {
+		return "an arrow function's body is no expression the printer writes"
+	}
+}
+
+/** A call chain's head is no path the printer writes. */
+class UnsupportedChain extends Data.TaggedError("UnsupportedChain") {
+	override get message(): string {
+		return "a call chain's head is no path the printer writes"
+	}
+}
+
+/** A conditional's operand is no expression the printer writes. */
+class UnsupportedConditional extends Data.TaggedError("UnsupportedConditional") {
+	override get message(): string {
+		return "a conditional's operand is no expression the printer writes"
+	}
+}
+
+/** A statement's value is no expression the printer writes. */
+class UnsupportedExpression extends Data.TaggedError("UnsupportedExpression") {
+	override get message(): string {
+		return "a statement's value is no expression the printer writes"
+	}
+}
+
+/** A member name is none the printer writes after `.`. */
+class UnsupportedMember extends Data.TaggedError("UnsupportedMember") {
+	override get message(): string {
+		return "a member name is none the printer writes after `.`"
+	}
+}
+
+/** A `new` expression's callee is no path. */
+class UnsupportedNew extends Data.TaggedError("UnsupportedNew") {
+	override get message(): string {
+		return "a `new` expression's callee is no path"
+	}
+}
+
+/** A `+` stands where the printer writes none. */
+class UnsupportedPlus extends Data.TaggedError("UnsupportedPlus") {
+	override get message(): string {
+		return "a `+` stands where the printer writes none"
+	}
+}
+
+/** Why the printer refused a module. */
+type PrinterReason =
+	| DuplicateKey
+	| NonFiniteNumber
+	| UnbreakableLine
+	| UnsupportedArrowBody
+	| UnsupportedChain
+	| UnsupportedConditional
+	| UnsupportedExpression
+	| UnsupportedMember
+	| UnsupportedNew
+	| UnsupportedPlus
+
 /**
- * The module holds a construct outside the printer's syntax subset.
+ * The module holds a construct outside the printer's syntax subset; `subject` names it.
  */
 export class PrinterError extends Data.TaggedError("PrinterError")<{
-	readonly reason:
-		| "duplicate-key"
-		| "non-finite-number"
-		| "unbreakable-line"
-		| "unsupported-arrow-body"
-		| "unsupported-chain"
-		| "unsupported-conditional"
-		| "unsupported-expression"
-		| "unsupported-member"
-		| "unsupported-new"
-		| "unsupported-plus"
+	readonly reason: PrinterReason
 	readonly subject: string
 }> {}
 
@@ -986,7 +1059,7 @@ const firstIssue = <A>(items: readonly A[], check: (item: A) => Issue): Issue =>
 const duplicateKey = (keys: readonly string[]): Issue =>
 	Option.flatMap(
 		Arr.findFirst(keys, (key, index) => keys.indexOf(key) !== index),
-		(duplicate) => issue("duplicate-key", duplicate)
+		(duplicate) => issue(new DuplicateKey(), duplicate)
 	)
 
 const pathHead = (expr: Expr): string | undefined => {
@@ -1027,7 +1100,7 @@ const checkChain = (callee: Expr): Issue => {
 	const { groups, root } = chainOf(callee, 1)
 	const head = isPath(root) ? pathHead(root) : undefined
 	if (head === undefined || groups > 2 || (groups === 2 && !capitalized.test(head))) {
-		return issue("unsupported-chain", flat(callee) ?? "")
+		return issue(new UnsupportedChain(), flat(callee) ?? "")
 	}
 
 	return Option.none()
@@ -1054,7 +1127,7 @@ const check = (expr: Expr, role: Role): Issue => {
 			lambda.body._tag === "Arrow" ||
 			lambda.body._tag === "Conditional" ||
 			lambda.body._tag === "Plus"
-				? issue("unsupported-arrow-body", lambda.body._tag)
+				? issue(new UnsupportedArrowBody(), lambda.body._tag)
 				: asValue(lambda.body),
 		Boolean: none,
 		Call: (invocation) =>
@@ -1071,7 +1144,7 @@ const check = (expr: Expr, role: Role): Issue => {
 
 			return Option.match(nested, {
 				onNone: () => firstIssue(operands, asValue),
-				onSome: (operand) => issue("unsupported-conditional", operand._tag)
+				onSome: (operand) => issue(new UnsupportedConditional(), operand._tag)
 			})
 		},
 		DynamicImport: none,
@@ -1083,21 +1156,21 @@ const check = (expr: Expr, role: Role): Issue => {
 
 			return role === "callee" && access.object._tag === "Call"
 				? asValue(access.object)
-				: issue("unsupported-member", access.name)
+				: issue(new UnsupportedMember(), access.name)
 		},
 		New: (construct) =>
 			isPath(construct.callee)
 				? firstIssue(construct.args, (arg) => check(arg, "argument"))
-				: issue("unsupported-new", construct.callee._tag),
+				: issue(new UnsupportedNew(), construct.callee._tag),
 		Number: (literal) =>
 			Number.isFinite(literal.value)
 				? Option.none()
-				: issue("non-finite-number", String(literal.value)),
+				: issue(new NonFiniteNumber(), String(literal.value)),
 		Object: (literal) => checkObject(literal.entries, asValue),
 		Plus: (sum) =>
 			role === "argument" && isLeaf(sum.left) && isLeaf(sum.right)
 				? Option.orElse(asValue(sum.left), () => asValue(sum.right))
-				: issue("unsupported-plus", role),
+				: issue(new UnsupportedPlus(), role),
 		String: none,
 		Undefined: none
 	})
@@ -1136,7 +1209,7 @@ const breaksWhenWide = (type: TypeExpr): boolean =>
 
 const unbreakable = (line: string, type: TypeExpr | undefined, subject: string): Issue =>
 	type !== undefined && breaksWhenWide(type) && textWidth(line) > lineWidth
-		? issue("unbreakable-line", subject)
+		? issue(new UnbreakableLine(), subject)
 		: Option.none()
 
 /**
@@ -1261,7 +1334,7 @@ const printInterface = (statement: Extract<Statement, { readonly _tag: "Interfac
 const printExpression = (statement: Extract<Statement, { readonly _tag: "Expression" }>) => {
 	const { value } = statement
 	const failure =
-		value._tag === "Call" ? check(value, "value") : issue("unsupported-expression", value._tag)
+		value._tag === "Call" ? check(value, "value") : issue(new UnsupportedExpression(), value._tag)
 
 	return succeedUnless(failure, () => `${render(value, { column: 0, indent: 0, tail: 1 })};`)
 }

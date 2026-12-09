@@ -1,0 +1,103 @@
+/**
+ * A probe reads its relation in one descent of an index (physical/ddl/rules.ts routineRequests,
+ * physical/indexes/coverage.ts lawPlacements): a containment's probe of a mutable relation's write binds each column it
+ * equates with the written row's by equality and compares the column its selection compares with the selection's
+ * constant, and the index it is asked as its law's (ir/law.ts LawIndexRequest) leads with the columns it binds, then the
+ * column it compares, past them, a range of the index's entries there; or, a lookup that binds every key of a unique
+ * index, that key's, which finds one row. Before, the law's request held every key the read names as one equality block
+ * and so took any unique index all of whose keys it named: "Windows in turn"'s reverse probe, binding s, held (the a of
+ * the window before) and prior and ranging n > 0, read W's primary key (s, n), every window of the sitting past the
+ * first, at every write that moves one, where one probe was meant; and a selection ranging a column of no key, a > 0,
+ * made an index led by it, (a, held, s, prior), which reads every sitting's rows the comparison admits (ISEE-PARTS,
+ * ~/.cache/qti-pie/ISEE-PARTS/docs/grizzle-findings.md, "A judge's read that ranges a key column beside its equalities
+ * lands on the key").
+ *
+ * The box is exhausted: the selection compares W's key column n, its column a of no key, or its generated prior, which
+ * the reverse probe binds by equality, above 0 or at most 100.
+ *
+ * Oracle: the specification, a rule probe's bound (physical/ddl/rules.ts: one probe of an index per written row): every
+ * read of W a probe makes is advised an index scan of an index that reaches its rows in one descent, read off its
+ * printed SQL and the installation's indexes, never the request the engine planned it from.
+ *
+ * Features: a range of a key column past the probe's equalities; a range of a column no key holds; a comparison of a
+ * column the probe binds; a read looked up by a unique key.
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import {
+	oneDescent,
+	probeReadsOf,
+	type Shape,
+	shapeGen
+} from "#test/unit/physical/probe-ranges.fixtures.ts"
+
+type Reached =
+	| "a range of a key column past the probe's equalities"
+	| "a range of a column no key holds"
+	| "a comparison of a column the probe binds"
+	| "a read looked up by a unique key"
+
+/** Every read of W a probe makes reaches its rows in one descent of the index its advice reads it through. */
+export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [
+		"a range of a key column past the probe's equalities",
+		"a range of a column no key holds",
+		"a comparison of a column the probe binds",
+		"a read looked up by a unique key"
+	] satisfies ReadonlyArray<ReachedOf<Reached>>,
+	check: (_, c: Case<Reached>) => (shape: Shape) =>
+		Effect.sync(() => {
+			const reads = probeReadsOf(shape)
+			assert.ok(reads.length > 0, "the containment's probes read W")
+			if (shape.ranged !== "prior") {
+				assert.ok(
+					Arr.some(reads, (read) => Arr.contains(read.ranged, shape.ranged)),
+					`a probe compares ${shape.ranged}, the column the selection compares`
+				)
+			}
+			for (const read of reads) {
+				if (Arr.contains(read.ranged, "n")) {
+					c.note("a range of a key column past the probe's equalities")
+				}
+				if (Arr.contains(read.ranged, "a")) {
+					c.note("a range of a column no key holds")
+				}
+				if (shape.ranged === "prior" && Arr.contains(read.equal, "prior")) {
+					c.note("a comparison of a column the probe binds")
+				}
+				if (read.index?.unique === true) {
+					c.note("a read looked up by a unique key")
+				}
+				assert.ok(
+					oneDescent(read),
+					`${read.routine} reads W as ${read.alias}, binding (${Arr.join(read.equal, ", ")}) and comparing (${Arr.join(read.ranged, ", ")}), through ${read.index === undefined ? "no index" : `${read.index.name}(${Arr.join(read.index.keys, ", ")})`}, which leads with what it binds and then what it compares, or is a unique index all of whose keys it binds`
+				)
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "a rule probe's bound (physical/ddl/rules.ts): one descent of an index per written row"
+	},
+	box: "a probed containment over a mutable relation whose selection compares its key column n, its column a of no key or its generated prior, above 0 or at most 100",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/indexes/coverage.ts",
+			original:
+				'...keys.ranged.map((k): EntryRole => (k.column.kind === "suffix" ? "prefix" : "order"))',
+			replacement: '...keys.ranged.map((): EntryRole => "equality")',
+			why: "A law's request counts the key its probe ranges among those it binds by equality: the probe that binds s, held and prior and ranges n lands on W's primary key (s, n), all of whose keys it names, and reads every window of the sitting past the first."
+		},
+		{
+			file: "packages/engine/src/physical/indexes/coverage.ts",
+			original: '\t\t\t\t? [{ kind: "keyed" as const, method: "btree" as const, within: bound }]\n',
+			replacement:
+				'\t\t\t\t? [{ kind: "keyed" as const, method: "btree" as const, within: keys }]\n',
+			why: "A unique index all of whose keys a law's request names serves it though the request ranges one of them: the probe ranging n lands on W's primary key (s, n), a range of n within the sitting."
+		}
+	]
+})

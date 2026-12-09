@@ -1,0 +1,2243 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import {
+	analyzeDerivedRelation,
+	type DerivedDefinition,
+	derivedDefinition,
+	type DerivedRelationAnalysis,
+	type DerivedSubject,
+	type OwnedDerived,
+	shapedDefinition,
+	storedRead
+} from "#compiler/analysis/derived/analyze.ts"
+import { type CanonicalRelation, canonicalName } from "#compiler/analysis/derived/canonical.ts"
+import {
+	declaredDependencies,
+	type SchemaContainments,
+	schemaContainments
+} from "#compiler/analysis/derived/drawn.ts"
+import {
+	type DerivedHolding,
+	derivedHolding,
+	holdersOf
+} from "#compiler/analysis/derived/storage.ts"
+import { analyzeWorld, type WorldAnalysis } from "#compiler/analysis/derived/world.ts"
+import { knownColumns } from "#compiler/analysis/theory/columns.ts"
+import { foundedAt } from "#compiler/analysis/theory/frozen.ts"
+import { headingOf, liveReading } from "#compiler/analysis/theory/query.ts"
+import {
+	type DeclaredMember,
+	regionFactsOf,
+	type UnitFacts,
+	withUnitHeads
+} from "#compiler/analysis/theory/unit.ts"
+import { deltaBoundOf } from "#compiler/analysis/theory/upkeep.ts"
+import { closedReads, closedReadsAmong } from "#compiler/check/closed.ts"
+import { type Declaration, DeclarationTable } from "#compiler/check/declarations.ts"
+import {
+	closedReadNames,
+	generatedRule,
+	generatedTypeRule,
+	generatedVolatilityRule,
+	keyGeneratedRule,
+	rowNode,
+	type UnwrittenRead
+} from "#compiler/check/generated.ts"
+import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
+import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
+import { CheckSession } from "#compiler/check/session.ts"
+import { catchRefusal, refuse, refuseWith, unwrap } from "#compiler/core/canonical.ts"
+import type { GeneratedRule } from "#compiler/core/causes.ts"
+import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { StoredRelationName } from "#compiler/core/ids.ts"
+import { once } from "#compiler/core/lazy.ts"
+import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings, mapInput } from "#compiler/core/order.ts"
+import { CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
+import {
+	type CanonicalForms,
+	type DerivedRows,
+	formShape,
+	noForms,
+	noneWritten,
+	type Owning,
+	realityRows,
+	type Restriction,
+	type StoredForm,
+	type WorldRows
+} from "#compiler/ir/derived.ts"
+import {
+	descText,
+	type ExprDesc,
+	type InferredQuery,
+	type QueryDesc,
+	type FieldDesc,
+	type KeySlotDesc,
+	type LiteralDesc,
+	nestedFields,
+	type Writing,
+	type WriteMode
+} from "#compiler/ir/desc.ts"
+import { type ExprTable, fieldReads, type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
+import { instantInputText, isInstantDesc, isInstantType } from "#compiler/ir/instant.ts"
+import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
+import {
+	type ClosedSlot,
+	type ClosedTheoryRelation,
+	type DeltaKeys,
+	type FieldWriting,
+	type GenerationWriting,
+	headingColumns,
+	keyShapeOf,
+	primaryShapeOf,
+	type LawField,
+	noDigests,
+	type RelationInfo,
+	textDigestsOf,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
+import { closedCell, closedValues, type DeclaredKey } from "#compiler/ir/rel.ts"
+import {
+	enteredType,
+	equalityIsIdentity,
+	isRefined,
+	Roster,
+	type ScalarType,
+	sameScalarType,
+	subsumes,
+	typeLabel
+} from "#compiler/ir/scalar.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
+import { admitLiteral, literalRefusalReason, refined } from "#compiler/scalar/compute/evaluate.ts"
+import { admittedLiteral, type LiteralMeeting } from "#compiler/scalar/compute/literal.ts"
+import { exprEmitter, lowerTerm } from "#compiler/scalar/compute/lower.ts"
+import { binaryCoercion } from "#compiler/scalar/compute/registry.ts"
+import { schemaEnvOf } from "#compiler/scalar/compute/total.ts"
+import { type ClosedRelations, type LeafDesc, noParams } from "#compiler/scalar/compute/typing.ts"
+import { isDrawnType } from "#compiler/scalar/natural.ts"
+import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
+import {
+	type ScalarEnv,
+	scalarTypeOf,
+	searchedOnly,
+	storedOnly
+} from "#compiler/scalar/registry.ts"
+import type { WritableEntry } from "#compiler/schema/entry.ts"
+import {
+	isOwnedLevelOf,
+	type Owned,
+	type OwnedEntry,
+	type OwnedRelation,
+	type OwnedRole,
+	type OwnedWorldEntry,
+	type OwnedWrite,
+	roleSeesWhole
+} from "#compiler/schema/own.ts"
+import { writesOf } from "#compiler/schema/reach.ts"
+import { claimsFilter } from "#compiler/schema/scope.ts"
+import { closedImportsOf, closedReadsOf } from "#compiler/schema/walk.ts"
+import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
+
+/** A canonical form (analysis/derived/canonical.ts): its digest and its root's form shape (ir/derived.ts formShape). */
+interface Form {
+	readonly digest: DagDigest
+	readonly shape: string
+}
+
+/** A query read as a canonical relation: the closed import of it its readers read, checked, and its form. */
+interface Formed {
+	readonly checked: AdmittedQuery
+	readonly form: Form
+}
+
+/** Where an anonymous canonical relation is read: the location its refusals name, and its derived level. */
+interface Placement {
+	readonly loc: SourceLoc
+	readonly level: number
+}
+
+/** The derived level of a served program's closed import `query`: one above the highest derived level of the relations
+ * it reads, 1 over ordinary and closed relations alone, as a derived relation's definition's is. */
+const servedLevel = (owned: Owned, query: QueryDesc): number =>
+	closedReadsOf(query).reduce((most, name) => {
+		const r = owned.relations[name]
+		return Math.max(most, r?.kind === "derived" ? r.desc.level + 1 : 1)
+	}, 1)
+
+/**
+ * A derived relation as a query reads it, stored or live alike (analysis/derived/analyze.ts DerivedDefinition): a Base
+ * over it reads its definition's heading and the keys its rows are proven to have, each on its proof's own grounds
+ * (`analysis.read`), so no verdict reads where its rows live; the lowering alone reads them from its table or from its
+ * definition (ir/derived.ts servedDag, CheckedSchema `serves`), and a stored one's table, its unique indexes on its
+ * keys, is the physical layer's (CheckedSchema holdings).
+ */
+interface DerivedRelation {
+	readonly kind: "derived"
+	readonly name: string
+	readonly loc: SourceLoc
+	readonly analysis: { readonly read: ViewRead }
+	readonly deltaKeys: DeltaKeys
+}
+
+/**
+ * A role's query entry with its analysis (analysis/derived/world.ts): its definition checked against the base, its
+ * heading and its keys, which a Base over its view reads (`analysis.read`).
+ */
+interface WorldRelation {
+	readonly kind: "world"
+	readonly name: string
+	readonly loc: SourceLoc
+	readonly entry: OwnedWorldEntry
+	readonly analysis: WorldAnalysis
+	readonly deltaKeys: DeltaKeys
+}
+
+/**
+ * The Delta keys of a relation read by none of its keys (ir/law.ts DeltaKeys): `none`, an empty array of its own. A
+ * view's are these alone, its keys its definition's.
+ */
+const noDeltaKeys = (): DeltaKeys => ({ none: Object.freeze([] as const) })
+
+/** A stored relation of an owned schema: an ordinary relation, a roster or a closed relation. */
+type OwnedStored = Exclude<OwnedRelation, { readonly kind: "derived" }>
+
+/** An ordinary relation of an owned schema. */
+type OwnedOrdinary = Extract<OwnedRelation, { readonly kind: "relation" }>
+
+/** A field of an owned stored relation: its descriptor, its column and how it is written. */
+type OwnedField = OwnedStored["fields"][string]
+
+/** A relation of an owned schema as its checked schema holds it: an ordinary, a closed or a derived relation. */
+type BaseRelation = RelationInfo | ClosedRelation | DerivedRelation
+
+/** A relation of the schema, of any kind. */
+type SchemaRelation = BaseRelation | WorldRelation
+
+/** A role's whole entry as ownership admitted it (schema/own.ts OwnedEntry). */
+type WholeEntry = Extract<OwnedEntry, { readonly kind: "whole" }>
+
+/**
+ * One entry of a role over its base's checked schema: a whole entry with the base relation it holds, the base's own
+ * handle or analysis; or a query entry with its analysis.
+ */
+export type RoleEntry =
+	| { readonly kind: "whole"; readonly entry: WholeEntry; readonly relation: BaseRelation }
+	| WorldRelation
+
+/** A writable entry over its base's handles: its target's RelationInfo and its fields' handles (schema/entry.ts). */
+export type CheckedEntry = WritableEntry<RelationInfo, LawField>
+
+/**
+ * One entry of a role's insert or write list over its base's handles, under its mode (schema/own.ts OwnedWrite), and
+ * `target`, the base's ordinary relation it writes: "whole", that relation; "rows", a query entry with its writable
+ * entry, whose target it is.
+ */
+export type RoleWrite = {
+	readonly name: string
+	readonly mode: WriteMode
+	readonly target: RelationInfo
+	readonly loc: SourceLoc
+} & ({ readonly kind: "whole" } | { readonly kind: "rows"; readonly writable: CheckedEntry })
+
+/**
+ * A writable entry with a filter (schema/entry.ts WritableEntry `filtered`): the rows of T it holds are its query's,
+ * which the role's row policy on T, its filter function where the query reads another relation, a write's membership
+ * check and each probe of a fact of T outside the entry judge.
+ */
+export type FilteredEntry = Extract<CheckedEntry, { readonly kind: "filtered" }>
+
+/**
+ * The rows of its target T a role's write holds: `every` row, through a whole entry or through a query entry whose
+ * filter is none (schema/entry.ts EntryFilter), so no fact of T lies outside the write, none its precheck could refuse
+ * and none a probe could find; or a `filtered` entry's.
+ */
+export type HeldRows =
+	| { readonly kind: "every" }
+	| { readonly kind: "filtered"; readonly entry: FilteredEntry }
+
+/** Every row of a write's target (HeldRows). */
+export const everyRowHeld: HeldRows = Object.freeze({ kind: "every" })
+
+/** The rows of T a writable entry holds (HeldRows): every row of an unfiltered one, a filtered one's by its filter. */
+export const entryRows = (entry: CheckedEntry): HeldRows => {
+	switch (entry.kind) {
+		case "unfiltered":
+			return everyRowHeld
+		case "filtered":
+			return { kind: "filtered", entry }
+	}
+}
+
+/** The rows of its target a role's write holds (HeldRows): a whole entry's every row, a query entry's by its filter. */
+export const roleWriteRows = (write: RoleWrite): HeldRows => {
+	switch (write.kind) {
+		case "whole":
+			return everyRowHeld
+		case "rows":
+			return entryRows(write.writable)
+	}
+}
+
+/** A role's world: the owned role, its base's checked schema and its write list over the base's handles, by name. */
+export interface RoleWorld {
+	readonly kind: "role"
+	readonly role: OwnedRole
+	readonly base: CheckedSchema
+	readonly writes: ReadonlyMap<string, RoleWrite>
+}
+
+/** The descriptor registry's environment of a schema (scalar/registry.ts ScalarEnv), which lowers domain predicates. */
+type SchemaEnv = Extract<ScalarEnv, { readonly kind: "schema" }>
+
+/** Reality's world: every relation and statement of an owned schema, and `served`, the closed imports of the programs
+ * it serves (schema/reach.ts servedImportsOf), each a canonical relation it admits, read as `reading` says. */
+interface RealityWorld {
+	readonly kind: "reality"
+	readonly served: ReadonlySet<QueryDesc>
+	readonly reading: RealityReading
+}
+
+/**
+ * Where reality reads each relation from: `analyzed` here, each derived relation over the ones before it; or `within`
+ * the installation the schema is a level of, every relation of it one of the installation's. A level reads only the
+ * levels below it (schema/own.ts), so the installation's reading of each relation of a level, its info, its holding,
+ * its canonical relation, its definition and its analysis, is the level's own: a level read within its installation
+ * holds the installation's, by reference, held once however many levels read them, where each level analyzed its whole
+ * chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the base's).
+ */
+export type RealityReading =
+	| { readonly kind: "analyzed" }
+	| { readonly kind: "within"; readonly installation: CheckedSchema }
+
+/**
+ * What a checked schema reads as: reality, the relations of an owned schema; or a role, whose relations are
+ * its entries over its base's checked schema.
+ */
+type CheckedWorld = RealityWorld | RoleWorld
+
+/**
+ * What a role's world holds of each stored relation (ir/derived.ts WorldRows, schema/scope.ts): for each unit its claims
+ * bind, its owner checked over the base, whose rows are the keys the claims name, read whole, and each stored relation
+ * the unit holds restricted to them, each ordinary member (schema/own.ts OwnedUnit members) at the fields that hold the
+ * unit's key, and each stored derived relation whose declared unit it is (ir/unit.ts StoredUnit `declared`) at the
+ * fields that carry it, unit-local by its admission, so its table at the owner's keys holds its definition's rows over
+ * the world. Each field is paired with the owner's head field of the unit's heading at its position.
+ */
+const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
+	const restricted = new Map<string, Restriction>()
+	const session = new CheckSession(base.patterns)
+	for (const { unit, owner } of role.scope) {
+		const checked = unwrap(
+			shapedDefinition(
+				base,
+				`role ${role.name} owner of ${unit.name}`,
+				owner.query,
+				unit.name,
+				role.loc,
+				session
+			)
+		).checked
+		const owning: Owning = { unit: unit.name, dag: checked.dag }
+		const at = (fields: NonEmptyReadonlyArray<string>): Restriction => ({
+			owner: owning,
+			on: mapNonEmpty(fields, (left, i) => ({
+				left,
+				right: defined(
+					owner.fields[i],
+					"an owner's head field at each position of its unit's heading"
+				)
+			}))
+		})
+		for (const member of unit.members) {
+			restricted.set(member.relation, at(member.fields))
+		}
+		for (const [name, holding] of base.holdings) {
+			const held = holding.kind === "stored" ? holding.relation.unit : undefined
+			if (held?.kind === "unit" && held.declared.unit === unit.name) {
+				restricted.set(name, at(held.declared.fields))
+			}
+		}
+	}
+	return { restricted }
+}
+
+/** Derived relations in the order a schema checks them: by level, root first, then by name. */
+const byLevelThenName = (a: OwnedDerived, b: OwnedDerived): number =>
+	a.desc.level === b.desc.level ? compareStrings(a.name, b.name) : a.desc.level - b.desc.level
+
+/** No claims membership: reality's, whose world holds every row. */
+const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
+
+/** The ordinary relation `name` of `base`, which ownership named of the base it analyzed (schema/own.ts OwnedRole):
+ * one the base lacks is ownership's defect. */
+const ordinaryOf = (base: CheckedSchema, name: string): RelationInfo =>
+	defined(base.relations.get(name), `the ordinary relation ${name} of the base ownership read`)
+
+/** A writable entry as ownership analyzed it (schema/entry.ts writableEntry) over `base`'s handles, each a field of
+ * its target ownership named (`field`). */
+const checkedEntryOf = (
+	owned: WritableEntry<string, string>,
+	base: CheckedSchema
+): CheckedEntry => {
+	const target = ordinaryOf(base, owned.target)
+	const byName = new Map(target.heading.map((f) => [f.name, f] as const))
+	const field = (name: string): LawField =>
+		defined(
+			byName.get(name),
+			`the field ${name} of ${target.name} ownership's writable entry names`
+		)
+	const entry = {
+		entry: owned.entry,
+		target,
+		head: new Map(
+			[...owned.head].map(([head, h]) => [head, { field: field(h.field), kind: h.kind }] as const)
+		),
+		fixed: owned.fixed.map((f) => ({ field: field(f.field), value: f.value }))
+	}
+	switch (owned.kind) {
+		case "unfiltered":
+			return { ...entry, kind: "unfiltered" }
+		case "filtered":
+			return {
+				...entry,
+				kind: "filtered",
+				filter: { ...owned.filter, fields: owned.filter.fields.map(field) }
+			}
+	}
+}
+
+/**
+ * Whether a fact a write of an ordinary member states lies in the world its role's claims bind (schema/scope.ts): its
+ * relation, the fields of it that hold the unit's key, at the unit heading's positions, and the claims filter over them
+ * (claimsFilter), a membership query over the row the write states, holding a row exactly where the fact's key is one
+ * the owner finds.
+ */
+export interface ClaimsMembership {
+	readonly target: RelationInfo
+	readonly fields: NonEmptyReadonlyArray<LawField>
+	readonly filter: QueryDesc
+}
+
+/**
+ * The claims membership of each ordinary member of a unit a role's claims bind (ClaimsMembership), by the member's name,
+ * over `base`'s handles: what a write of the member on the role asks of each fact it states (write/entry/precheck.ts), a
+ * fact outside the units the claims bind outsideWorld.
+ */
+const claimsMemberships = (
+	role: OwnedRole,
+	base: CheckedSchema
+): ReadonlyMap<string, ClaimsMembership> => {
+	const memberships = new Map<string, ClaimsMembership>()
+	for (const { unit, owner } of role.scope) {
+		for (const member of unit.members) {
+			const target = ordinaryOf(base, member.relation)
+			const fields = mapNonEmpty(member.fields, (name) =>
+				defined(
+					target.heading.find((f) => f.name === name),
+					`the unit ${unit.name}'s key field ${name} of its member ${member.relation}`
+				)
+			)
+			const key = mapNonEmpty(fields, (f) => ({ field: f.name, type: f.desc }))
+			memberships.set(member.relation, {
+				target,
+				fields,
+				filter: claimsFilter(key, owner, role.loc)
+			})
+		}
+	}
+	return memberships
+}
+
+/**
+ * A role's write list over `base`'s handles: the one site where ownership's writable-entry analysis, which names a
+ * target and its fields (schema/entry.ts writableEntry), meets the base's handles, which every write and the
+ * installation read. Ownership analyzed each entry over the base's description, so a name it gives is one the base
+ * declares; one it does not is a malformed role.
+ */
+const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, RoleWrite> => {
+	const checkedWrite = (w: OwnedWrite): RoleWrite => {
+		switch (w.kind) {
+			case "whole":
+				return {
+					kind: "whole",
+					name: w.name,
+					mode: w.mode,
+					target: ordinaryOf(base, w.relation.name),
+					loc: w.loc
+				}
+			case "rows": {
+				const writable = checkedEntryOf(w.writable, base)
+				return {
+					kind: "rows",
+					name: w.name,
+					mode: w.mode,
+					target: writable.target,
+					writable,
+					loc: w.loc
+				}
+			}
+		}
+	}
+	return new Map([...role.writes].map(([name, w]) => [name, checkedWrite(w)] as const))
+}
+
+/** How a field PostgreSQL does not generate is written (ir/desc.ts Writing): every writing but `generated`. */
+type WrittenWriting = Exclude<Writing, { readonly kind: "generated" }>
+
+/**
+ * What a key generation may not read of a field written as `writing` (check/generated.ts keyGeneratedRule): its writing
+ * where grizzle or the database writes it, drawn, accumulated, place or the clock's instant; none for one its caller
+ * writes, an instant it states as it read it (instant.stored) among them, whose value the caller holds as a key head. A
+ * generated field is no field this rule reads (generatedRule refuses a generation reading one).
+ */
+const unwrittenRead = (writing: WrittenWriting): UnwrittenRead | undefined => {
+	switch (writing.kind) {
+		case "drawn":
+		case "accumulated":
+		case "place":
+		case "instant":
+			return writing.kind
+		case "caller":
+			return undefined
+	}
+}
+
+/**
+ * The fields of an ordinary relation partitioned once by how they are written: each generated field's expression, and
+ * each other field's writing, by name.
+ */
+interface WritingPartition {
+	readonly generated: ReadonlyMap<string, ExprDesc>
+	readonly written: ReadonlyMap<string, WrittenWriting>
+}
+
+/** The fields `fields` partitioned by their writings (WritingPartition). */
+const partitionWritings = (fields: Readonly<Record<string, OwnedField>>): WritingPartition => {
+	const generated = new Map<string, ExprDesc>()
+	const written = new Map<string, WrittenWriting>()
+	for (const f of Object.values(fields)) {
+		const w = f.writing
+		if (w.kind === "generated") {
+			generated.set(f.name, w.expr)
+		} else {
+			written.set(f.name, w)
+		}
+	}
+	return { generated, written }
+}
+
+/** Where a generated field's refusal is: the field of its relation. */
+const generatedLoc = (r: OwnedRelation, field: string): SourceLoc =>
+	labeledChildLoc(r.loc, field, `generated field ${r.name}.${field}`)
+
+/** The refusal of generated field `field` of `r` for breaking `rule` (check/generated.ts). */
+const generatedRefused = (r: OwnedRelation, field: string, rule: GeneratedRule): never =>
+	refuseWith({
+		_tag: "GeneratedRefused",
+		at: generatedLoc(r, field),
+		relation: r.name,
+		field,
+		rule
+	})
+
+/**
+ * A field's writing as its relation's fields are typed, before a generation's reads resolve to their handles
+ * (CheckedSchema #lawFields): a generation by its expression alone.
+ */
+type PendingWriting = Exclude<FieldWriting, GenerationWriting> | PendingGeneration
+
+/** A generation as its relation's fields are typed: its writing but the reads #lawFields resolves. */
+type PendingGeneration = Omit<GenerationWriting, "reads">
+
+/** Whether a pending writing is a generation, whose reads #lawFields resolves to its relation's handles. */
+const isPendingGeneration = (w: PendingWriting): w is PendingGeneration =>
+	w.kind === "generated" || w.kind === "keyGenerated"
+
+/** How a field its caller writes is written: by its caller, never by PostgreSQL. */
+const callerWriting: FieldWriting = Object.freeze({ kind: "caller" })
+
+/** How a drawn field is written: by grizzle, from the nested arrays. */
+const drawnWriting: FieldWriting = Object.freeze({ kind: "drawn" })
+
+/** How an instant `instant` declares is written: by the database's clock, as its relation's laws say
+ * (analysis/theory/instants.ts). */
+const instantWriting: FieldWriting = Object.freeze({ kind: "instant" })
+
+/**
+ * What a generated field's expression reads: each field it may read, every field of its row PostgreSQL does not
+ * generate, with its type, by name; the closed relations it applies, those of its relation's level or below; and the
+ * closed relations declared above that level, which it may not name.
+ */
+interface GenerationRow {
+	readonly written: ReadonlyMap<string, ScalarType>
+	readonly closed: ClosedRelations
+	readonly above: ReadonlySet<string>
+}
+
+/** A stored relation's field typed, at its declared position and its location. */
+interface TypedField {
+	readonly f: OwnedField
+	readonly position: number
+	readonly at: SourceLoc
+	readonly type: ScalarType
+}
+
+/** Fields in canonical order, by name in code units: a heading's order. */
+const byFieldName = mapInput(compareStrings, (f: LawField) => f.name)
+
+/**
+ * The generated fields of `fields` each with the fields its generation reads, those that determine it (ir/keys.ts
+ * GeneratedRead): every generated field but one whose generation reads a field whose equality is no identity (ir/scalar.ts
+ * equalityIsIdentity), a float, two of whose equal values may generate two values, in field order.
+ */
+const generatedReadsOf = (fields: ReadonlyArray<LawField>): ReadonlyArray<GeneratedRead> =>
+	fields.flatMap((f): ReadonlyArray<GeneratedRead> =>
+		(f.writing.kind === "generated" || f.writing.kind === "keyGenerated") &&
+		f.writing.reads.every((read) => equalityIsIdentity(read.type))
+			? [Object.freeze({ field: f.name, reads: f.writing.reads.map((read) => read.name) })]
+			: []
+	)
+
+/**
+ * The handles of a key over the fields `declared` of relation `relation`, in key order, refused when it names a field
+ * the relation lacks.
+ */
+const keyedBy =
+	(relation: string, loc: SourceLoc, declared: ReadonlyArray<LawField>) =>
+	(key: DeclaredKey): NonEmptyReadonlyArray<LawField> =>
+		mapNonEmpty(
+			key,
+			(k) =>
+				declared.find((f) => f.name === k) ??
+				refuse("MalformedDescription", loc, `a key over fields of ${relation}; ${k} is not one`)
+		)
+
+/** What a leaf other than a field reads, as a refusal names it. */
+const leafText = (leaf: LeafDesc): string => {
+	switch (leaf.kind) {
+		case "field":
+			return `field ${leaf.field}`
+		case "var":
+			return `variable ${leaf.var}`
+		case "value":
+			return "a domain's value"
+		case "parent":
+			return `parent column ${leaf.column}`
+	}
+}
+
+/** The closed relations of a checked schema as its evaluators read them (CheckedSchema `closedTable`), each its relation's
+ * own (check/schema.ts ClosedRelation `host`). */
+const closedTableOf = (checked: Pick<CheckedSchema, "closed">): ClosedTable =>
+	new Map(Array.from(checked.closed, ([name, c]) => [name, c.host] as const))
+
+/**
+ * The schema as the checker reads it (check/schema.ts SchemaReading), with its views analyzed.
+ *
+ * A query is checked against an owned schema (schema/own.ts) or an owned role: every relation it matches resolves to
+ * a typed heading, and every descriptor it carries resolves to a ScalarType. CheckedSchema holds those readings, built
+ * once per schema or role and shared by every query checked against it.
+ *
+ * - Worlds. Reality is an owned schema's own relations. A role's relations are its entries (schema/own.ts OwnedRole): a
+ *   whole entry reads as the base relation of its name, a query entry as a world relation whose heading is its
+ *   definition's head, checked against the base's CheckedSchema as a derived definition is. A closed relation is no
+ *   role's entry: every role reads its base's closed relations, by a match and by C.at and C.row. Types resolve
+ *   against the base's rosters and domains either way, so `owned` is the base's Owned for a role.
+ *
+ * - Headings. A Description's records are unordered: the canonical form sorts object keys, so a SchemaDesc read back
+ *   from its text lists its fields in code-unit order whatever order the builder recorded. An ordinary relation's
+ *   heading is therefore its fields in that canonical order, so one schema gives one heading however it arrived. A
+ *   closed relation's heading is its key fields in key order, then its payload in canonical order, and its rows are its
+ *   declared rows as typed literals, held as the set of them by key (ir/desc.ts AdmittedClosedRelation). A roster is
+ *   the closed relation whose one field `id` is a closed id of itself, with one row per handle in roster order.
+ * - Writings. Each field of an ordinary relation says how it is written (ir/law.ts FieldWriting): by its caller, by
+ *   its sequence, drawn by grizzle (a natural), accumulated on the host from a start literal of its type, or generated
+ *   by PostgreSQL from its row (check/generated.ts). A generated field's expression is refused, as GeneratedRefused,
+ *   when it reads an input beyond its row or a generated field, and when it is typed (in "check" mode, over its row's
+ *   written fields and the closed relations of its level or below) to another type than the field declares. Its
+ *   writing holds the typed expression, whose column leaves name the row (`rowNode`).
+ * - Types. A FieldDesc resolves through the descriptor registry (scalar/registry.ts) with the environment the
+ *   registry leaves to the checker: the schema's rosters, the text package's canonical regex metadata (a
+ *   proved tautology is the canonical wildcard), and each domain's predicate as the total-fragment
+ *   table its DomainLiteral check evaluates. Regex membership of a constant is the text package's
+ *   NFA, never RegExp.
+ * - Query descriptors. A query may carry descriptors of its own: a Type.cast target, a Type.literal type, a
+ *   relation parameter's heading, a context's fields. A domain named there with a descriptor other than the schema's,
+ *   or than another descriptor of the same query, reuses one name for two descriptors: DuplicateIdentity. A closedId
+ *   over a roster the schema does not declare is MalformedDescription.
+ */
+export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements SchemaReading {
+	/** The owned schema whose rosters and domains types resolve against: a role's base. */
+	readonly owned: Owned
+	readonly world: World
+	/** The ordinary relations, in name order: a role's are the ones it holds whole. */
+	readonly relations: ReadonlyMap<string, RelationInfo>
+	/**
+	 * The closed relations, rosters among them, in name order: reality's own; a role's, the rosters it holds whole and
+	 * every closed relation of its base.
+	 */
+	readonly closed: ReadonlyMap<string, ClosedRelation>
+	/** The closed relations C.at and C.row apply, by name: every closed relation (no roster) the schema reads. */
+	readonly closedReads: ClosedRelations
+	/** A role's entries over its base, in name order; reality holds none. */
+	readonly entries: ReadonlyArray<RoleEntry>
+	/** The ordinary and closed relations' handles, in name order: what the theory's laws read. */
+	readonly stored: ReadonlyArray<TheoryRelation>
+	/**
+	 * Where each derived relation keeps its rows, by name, as the schema's dependency structure decides it
+	 * (analysis/derived/storage.ts DerivedHolding): a role's are its base's.
+	 */
+	readonly holdings: ReadonlyMap<string, DerivedHolding>
+	/**
+	 * Each canonical relation of the schema (analysis/derived/canonical.ts) by its form's digest, in admission order,
+	 * every one a derived relation's definition is or one of them imports under an empty bind map: a role's are its
+	 * base's.
+	 */
+	readonly canonical: ReadonlyMap<DagDigest, CanonicalRelation>
+	/** Each canonical relation by every name it is read by: each derived relation's whose definition it is, and its own. */
+	readonly #canonicalNamed: ReadonlyMap<string, CanonicalRelation>
+	/**
+	 * Whether a derived relation's table holds its rows as this schema reads it (`serves`): reality a stored one's, a role
+	 * a stored one's it reads in full (schema/own.ts OwnedRole `wholeDerived`), its table's rows being then exactly its
+	 * definition's over the rows the role sees.
+	 */
+	readonly #tables: (relation: string) => boolean
+	/**
+	 * The relations of the base a transaction of this schema may write, so a statement inside one may read a stored
+	 * derived relation's table before its COMMIT's upkeep replaces it (`serves`): a role's, each relation its write list
+	 * writes and each a write of those writes in turn (schema/reach.ts writesOf); reality's, every ordinary relation.
+	 */
+	readonly writable: ReadonlySet<string>
+	/** Every derived relation's definition as every reader reads it (analyze.ts DerivedDefinition), by name: a role's are
+	 * its base's. */
+	readonly #definitions: ReadonlyMap<string, DerivedDefinition>
+	/**
+	 * The canonical relations of each named derived relation's closed imports (closedImportsOf), by its name, in its
+	 * definition's order, each its admission admitted beside its own: an import no derived relation may have for its
+	 * definition is none (`importOf`), its definition reading it in place. What a level read within the installation
+	 * holds of the installation's (RealityReading `within`). A role's are its base's.
+	 */
+	readonly #imports: ReadonlyMap<string, ReadonlyArray<CanonicalRelation>>
+	/** The canonical relation of each served program's closed import reality serves (RealityWorld `served`), by the
+	 * import, as its admission admitted it (`admitServed`), none for one no derived relation may have for its
+	 * definition: what a level read within the installation holds of the installation's. A role's are its base's. */
+	readonly #served: ReadonlyMap<QueryDesc, CanonicalRelation | undefined>
+	/**
+	 * The digest of each query a derived relation's definition or a served program imports under an empty bind map, at any
+	 * depth (closedImportsOf), by the import, as its admission formed it: the canonical relation it is, which a reading
+	 * of a definition reads by its name where it is stored (`storedImport`). A role's and a level's are their
+	 * installation's.
+	 */
+	readonly #importForms: ReadonlyMap<InferredQuery, DagDigest>
+	/** A derived relation's definition as this schema reads it, checked (`definition`), or its check's refusal: a role's
+	 * where the definition reads a relation the role holds none of, which a read of the relation meets (`relation`). */
+	readonly #definitionOf: (relation: string) => Result.Result<AdmittedQuery, CompileError>
+	/** What this schema's world holds of each stored relation (ir/derived.ts WorldRows): reality's every row, a role's the
+	 * rows of the units its claims bind at its owners' keys (`claimedRows`), computed where a read first needs them. */
+	readonly #world: () => WorldRows
+	/** The claims membership of each ordinary member of a unit the world restricts (`claimsMemberships`): none in reality. */
+	readonly #claimed: () => ReadonlyMap<string, ClaimsMembership>
+	/**
+	 * Every stored derived relation's analysis in creation order's levels, level then name: a role's are its base's. A
+	 * live derived relation is read as a relation too (`relation`), its rows its definition's (ir/derived.ts), and a
+	 * rule over it reads its definition (analysis/theory/query.ts).
+	 */
+	readonly derived: ReadonlyArray<DerivedRelationAnalysis>
+	/** Every relation held as a base relation, by name: reality's own, or the ones a role holds whole. */
+	readonly #held: ReadonlyMap<string, BaseRelation>
+	/** A role's query entries, by name. */
+	readonly #worlds: ReadonlyMap<string, WorldRelation>
+	readonly #rosters = new Map<string, Roster>()
+	/**
+	 * Each domain the schema declares with a predicate (Owned.domains), by name, with its predicate's table, lowered
+	 * once where the schema is checked and kept as it came, a refusal included: every typing of a field, a column or a
+	 * parameter of the domain reads it (`#env`). A role's are its base's. A domain only a query or a context declares
+	 * is lowered where it is typed.
+	 */
+	readonly #predicates: ReadonlyMap<string, Result.Result<ExprTable, CompileError>>
+	/** The dependencies each relation's declared containments give it, by its name, read once a schema. */
+	readonly #determined: ReadonlyMap<string, ReadonlyArray<ContainedDependency>>
+	/** The schema's declared containments, collected once for every definition's draws (drawn.ts SchemaContainments). */
+	readonly containments: SchemaContainments
+	/**
+	 * The admitted patterns the schema's compile meets, with the text analysis of each conjunction it types
+	 * (text/refinement.ts AnalyzedPatterns): its one table, which its fields' and closed rows' typing, its domains'
+	 * predicates, its closed relations' pattern payloads and its generated fields read, and which its theory's and law
+	 * model's typing take (analysis/theory/theory.ts typingEnv), so the compile parses, admits, minimizes and analyzes
+	 * each distinct pattern and conjunction once. A role's is its base's, whose types it resolves against.
+	 */
+	readonly patterns: AnalyzedPatterns
+	/**
+	 * The closed relations as its evaluators read them (runtime/write/fill.ts ClosedTable), by name, each its relation's
+	 * own (check/schema.ts ClosedRelation `host`): its heading's names, its key's width and its rows in heading order: the
+	 * table a write compiled in process prepares its binding against, a served file's closed relations are drawn from,
+	 * and an installation indexes for its host's reads (ir/physical.ts PhysicalNames closedIndex), built once a schema.
+	 */
+	readonly closedTable = once(() => closedTableOf(this))
+	/**
+	 * Each schema domain as a query's declarations read it (check/declarations.ts DeclarationTable): its descriptor's
+	 * canonical text, which ownership read once (schema/own.ts OwnedDeclaredDomain `text`), and where it is declared, so
+	 * a query naming a domain of the schema's name declares it again, an equal descriptor nothing and another
+	 * DuplicateIdentity.
+	 */
+	readonly domainDeclarations = once(
+		(): ReadonlyMap<string, Declaration> =>
+			new Map(
+				Object.values(this.owned.domains).map(
+					(d) => [d.name, { text: d.text, loc: d.loc }] as const
+				)
+			)
+	)
+	/** Each role's reading over this schema (`roleOver`), read once whatever reads it over this base. */
+	readonly #roles = new WeakMap<OwnedRole, Result.Result<CheckedSchema<RoleWorld>, CompileError>>()
+
+	/**
+	 * Reality holds its stored relations: its rosters and closed relations first, which a generated field's expression
+	 * reads, then its ordinary relations, each in name order; then each of its derived relations analyzed in level order
+	 * against the relations held so far: a definition reads only the levels below its own (schema/own.ts), so each Base it
+	 * reads finds its view's keys. A role holds its entries: its whole entries as its base's relations, each query entry
+	 * analyzed against its base, and its base's closed relations.
+	 */
+	constructor(owned: Owned, world: World) {
+		this.owned = owned
+		this.containments = schemaContainments(owned)
+		this.#determined = declaredDependencies(this.containments)
+		this.world = world
+		for (const r of Object.values(owned.relations)) {
+			if (r.kind === "closed") {
+				this.#rosters.set(r.name, r.roster)
+			}
+		}
+		/** The checked schema whose patterns and predicates this one's types resolve against: a role's base's, a level's
+		 * installation's, or its own. */
+		const typing: CheckedSchema | undefined =
+			world.kind === "role"
+				? world.base
+				: world.reading.kind === "within"
+					? world.reading.installation
+					: undefined
+		this.patterns = typing === undefined ? new AnalyzedPatterns() : typing.patterns
+		this.#predicates = typing === undefined ? this.#declaredPredicates() : typing.#predicates
+		const relations = new Map<string, RelationInfo>()
+		const closed = new Map<string, ClosedRelation>()
+		const held = new Map<string, BaseRelation>()
+		const worlds = new Map<string, WorldRelation>()
+		this.relations = relations
+		this.closed = closed
+		this.#held = held
+		this.#worlds = worlds
+		const byName = mapInput(compareStrings, (named: { readonly name: string }) => named.name)
+		const read: CheckedWorld = world
+		const stored: Array<TheoryRelation> = []
+		this.stored = stored
+		/** Holds a base relation: an ordinary relation and a roster held whole are what the theory's laws read. */
+		const hold = (info: BaseRelation, theory: boolean): void => {
+			held.set(info.name, info)
+			if (info.kind === "relation") {
+				relations.set(info.name, info)
+				stored.push(info)
+			} else if (info.kind === "closed") {
+				closed.set(info.name, info)
+				if (theory) {
+					stored.push(info.relation)
+				}
+			}
+		}
+		if (read.kind === "role") {
+			this.holdings = read.base.holdings
+			this.canonical = read.base.canonical
+			this.#canonicalNamed = read.base.#canonicalNamed
+			this.#definitions = read.base.#definitions
+			this.#imports = read.base.#imports
+			this.#served = read.base.#served
+			this.#importForms = read.base.#importForms
+			/** A role reads a derived relation's definition over its own relations, each by its name, checked when a read
+			 * of the role first names the relation (`relation`): a definition reading a relation the role holds none of is
+			 * refused there, as a read of that relation is (OutsideRole). Each check's answer is kept, its refusal too. */
+			const roleDefinitions = new Map<string, Result.Result<AdmittedQuery, CompileError>>()
+			/** The one session of the role's definitions' checks, so an import they share is checked once for the role. */
+			const roleSession = new CheckSession(this.patterns)
+			this.#definitionOf = (relation) => {
+				const known = roleDefinitions.get(relation)
+				if (known !== undefined) {
+					return known
+				}
+				const r = this.owned.relations[relation]
+				const checked =
+					r?.kind === "derived"
+						? Result.map(
+								shapedDefinition(
+									this,
+									`derived ${relation}`,
+									r.desc.query,
+									relation,
+									r.loc,
+									roleSession
+								),
+								(shaped) => shaped.checked
+							)
+						: Result.err(
+								malformedDescription(SourceLoc(`derived ${relation}`, []), "a derived relation")
+							)
+				roleDefinitions.set(relation, checked)
+				return checked
+			}
+			const role = read.role
+			const base = read.base
+			this.#world = once(() => claimedRows(role, base))
+			this.#claimed = once(() => claimsMemberships(role, base))
+			this.writable = writesOf(
+				read.base.owned,
+				[...read.writes.values()].map((write) => write.target.name)
+			)
+			/** Whether the role sees every row of a relation (schema/own.ts roleSeesWhole): a canonical relation's table
+			 * serves the role where it sees so every relation the canonical relation's definition reads, its rows then a
+			 * function of rows the role sees, a named one's whose rows it reads in full (OwnedRole `wholeDerived`) and an
+			 * anonymous one's alike. */
+			const seesWhole = roleSeesWhole(read.role)
+			this.#tables = (relation) => {
+				const c = read.base.#canonicalNamed.get(relation)
+				return c?.holding.kind === "stored" && c.subject.reads.every(seesWhole)
+			}
+			this.derived = read.base.derived
+			this.closedReads = read.base.closedReads
+			/** Each stored derived relation the role reads in full (schema/own.ts OwnedRole `wholeDerived`), held as a whole
+			 * entry of its own: its table serves the role exactly where the role sees every row its definition reads. */
+			const wholeDerived = read.role.wholeDerived.flatMap((relation): ReadonlyArray<OwnedEntry> => {
+				const derived = read.base.owned.relations[relation]
+				return derived !== undefined && read.base.holdings.get(relation)?.kind === "stored"
+					? [{ kind: "whole", name: derived.name, relation: derived, loc: derived.loc }]
+					: []
+			})
+			this.entries = [...Object.values(read.role.relations), ...wholeDerived]
+				.toSorted(byName)
+				.map((e): RoleEntry =>
+					e.kind === "whole"
+						? { kind: "whole", entry: e, relation: read.base.#baseRelation(e.relation.name, e.loc) }
+						: {
+								kind: "world",
+								name: e.name,
+								loc: e.loc,
+								entry: e,
+								analysis: unwrap(analyzeWorld(read.base, e)),
+								deltaKeys: noDeltaKeys()
+							}
+				)
+			const reads: Array<{ readonly info: BaseRelation; readonly whole: boolean }> = []
+			for (const e of this.entries) {
+				if (e.kind === "whole") {
+					reads.push({ info: e.relation, whole: true })
+				} else {
+					worlds.set(e.name, e)
+				}
+			}
+			for (const c of read.base.closed.values()) {
+				if (!this.#rosters.has(c.name)) {
+					reads.push({ info: c, whole: false })
+				}
+			}
+			/** Every other derived relation of the base, its rows its definition's over the role's relations: by the
+			 * keys its definition proves, as the base reads it. */
+			const throughDefinitions = [...read.base.#definitions].flatMap(([name, definition]) => {
+				const derived = read.base.owned.relations[name]
+				return derived !== undefined && !this.#tables(name)
+					? [
+							{
+								info: {
+									kind: "derived" as const,
+									name,
+									loc: derived.loc,
+									analysis: { read: definition.read },
+									deltaKeys: noDeltaKeys()
+								},
+								whole: false
+							}
+						]
+					: []
+			})
+			appendAll(reads, throughDefinitions)
+			for (const r of reads.toSorted(mapInput(compareStrings, (x) => x.info.name))) {
+				hold(r.info, r.whole)
+			}
+			return
+		}
+		this.entries = []
+		if (read.reading.kind === "within") {
+			const installation = read.reading.installation
+			const within = new Set(Object.keys(owned.relations))
+			for (const name of within) {
+				if (installation.owned.relations[name] === undefined) {
+					defect(
+						`a level read within its installation reads only relations the installation holds, not ${name}`
+					)
+				}
+			}
+			for (const [name, info] of installation.#held) {
+				if (within.has(name) && info.kind !== "derived") {
+					hold(info, true)
+				}
+			}
+			this.closedReads = closedReadsAmong(
+				installation.closedReads,
+				[...closed.values()].filter((c) => !this.#rosters.has(c.name))
+			)
+			/**
+			 * The canonical relations the level's own admission admits, in its order (as the analyzed reading below admits
+			 * them): each named derived relation of the schema in level and name order, its closed imports' then its own,
+			 * then each served program's closed import; each the installation's, whose subject, placement and holding are
+			 * the level's own.
+			 */
+			const named = Object.values(owned.relations)
+				.flatMap((o) => (o.kind === "derived" && within.has(o.name) ? [o] : []))
+				.toSorted(byLevelThenName)
+			const canonical = new Map<DagDigest, CanonicalRelation>()
+			const canonicalNamed = new Map<string, CanonicalRelation>()
+			const holdings = new Map<string, DerivedHolding>()
+			const definitions = new Map<string, DerivedDefinition>()
+			const derived: Array<DerivedRelationAnalysis> = []
+			const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
+			const served = new Map<QueryDesc, CanonicalRelation | undefined>()
+			const admit = (c: CanonicalRelation): void => {
+				if (canonical.has(c.digest)) {
+					return
+				}
+				canonical.set(c.digest, c)
+				canonicalNamed.set(c.subject.name, c)
+				holdings.set(c.subject.name, c.holding)
+				definitions.set(c.subject.name, c.definition)
+				if (c.holding.kind === "stored") {
+					derived.push(c.holding.analysis)
+					hold(
+						defined(
+							installation.#held.get(c.subject.name),
+							`the installation's stored canonical relation ${c.subject.name}`
+						),
+						true
+					)
+				}
+			}
+			for (const r of named) {
+				const own = defined(
+					installation.#imports.get(r.name),
+					`the imports of derived relation ${r.name}`
+				)
+				imports.set(r.name, own)
+				own.forEach(admit)
+				const relation = defined(
+					installation.#canonicalNamed.get(r.name),
+					`the canonical relation of derived relation ${r.name}`
+				)
+				admit(relation)
+				canonicalNamed.set(r.name, relation)
+				holdings.set(r.name, relation.holding)
+				definitions.set(r.name, relation.definition)
+				hold(
+					defined(installation.#held.get(r.name), `the installation's derived relation ${r.name}`),
+					true
+				)
+			}
+			for (const q of read.served) {
+				if (!installation.#served.has(q)) {
+					defect(
+						"a level read within its installation serves only closed imports the installation serves"
+					)
+				}
+				const relation = installation.#served.get(q)
+				served.set(q, relation)
+				if (relation !== undefined) {
+					admit(relation)
+				}
+			}
+			this.#imports = imports
+			this.#served = served
+			this.#importForms = installation.#importForms
+			this.canonical = canonical
+			this.#canonicalNamed = canonicalNamed
+			this.holdings = holdings
+			this.#definitions = definitions
+			this.derived = derived
+			this.#definitionOf = (relation) =>
+				Result.ok(
+					defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
+						.checked
+				)
+			this.#world = () => realityRows
+			this.#claimed = () => noClaimed
+			this.writable = new Set(relations.keys())
+			this.#tables = storedTables(canonicalNamed)
+			return
+		}
+		const ownedRelations = Object.values(owned.relations)
+		const ownedStored = ownedRelations
+			.flatMap((o): ReadonlyArray<OwnedStored> => (o.kind === "derived" ? [] : [o]))
+			.toSorted(byName)
+		const closedInfos = ownedStored.flatMap((r) =>
+			r.kind === "relation" ? [] : [this.#closedInfo(r, this.patterns)]
+		)
+		const readable = closedInfos.filter((c) => !this.#rosters.has(c.name))
+		this.closedReads = closedReads(readable, this.patterns)
+		const ordinaryInfos = ownedStored.flatMap((r) =>
+			r.kind === "relation" ? [this.#ordinaryInfo(r, readable, this.patterns)] : []
+		)
+		for (const info of [...closedInfos, ...ordinaryInfos].toSorted(byName)) {
+			hold(info, true)
+		}
+		const derived: Array<DerivedRelationAnalysis> = []
+		this.derived = derived
+		const holdings = new Map<string, DerivedHolding>()
+		this.holdings = holdings
+		const canonical = new Map<DagDigest, CanonicalRelation>()
+		this.canonical = canonical
+		const canonicalNamed = new Map<string, CanonicalRelation>()
+		this.#canonicalNamed = canonicalNamed
+		/** The relations a stored relation's unit-locality reads (storage.ts HoldingInput `known`): the schema's ordinary
+		 * and closed ones, and each stored derived relation of the levels decided so far. */
+		const known = new Map<string, TheoryRelation>(stored.map((r) => [r.name, r] as const))
+		const members = new Map<string, DeclaredMember>()
+		/** What admission reads of the units (storage.ts HoldingInput `units`): each relation's declared unit, an ordinary
+		 * relation's by the unit statements and a stored derived relation's by its admission so far; whether a unit is
+		 * sealed; and the containments the schema's statements and definitions state, which a read by reference of a
+		 * sealed unit's relation stands on, none where no unit is sealed, since no definition reads one by reference; and each
+		 * stored derived relation's definition as its admission read it, once it is admitted. */
+		const storedDefinitions = new Map<string, InferredQuery>()
+		const units: UnitFacts = {
+			storedDefinition: (relation) => storedDefinitions.get(relation),
+			memberOf: (relation) => owned.unitOf.get(relation) ?? members.get(relation),
+			sealed: (unit) => foundedAt(owned, unit),
+			containments: [...owned.units.values()].some((u) => u.sealed)
+				? regionFactsOf(
+						owned.statements,
+						known,
+						new Map(
+							ownedRelations.flatMap((o) =>
+								o.kind === "derived" ? [[o.name, o.desc.query] as const] : []
+							)
+						),
+						owned.unitOf
+					).containments
+				: []
+		}
+		const definitions = new Map<string, DerivedDefinition>()
+		this.#definitions = definitions
+		const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
+		this.#imports = imports
+		const served = new Map<QueryDesc, CanonicalRelation | undefined>()
+		this.#served = served
+		const importForms = new Map<InferredQuery, DagDigest>()
+		this.#importForms = importForms
+		this.#definitionOf = (relation) =>
+			Result.ok(
+				defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
+					.checked
+			)
+		this.#world = () => realityRows
+		this.#claimed = () => noClaimed
+		this.writable = new Set(relations.keys())
+		this.#tables = storedTables(canonicalNamed)
+		/** A definition as its unit-locality reads it (storage.ts HoldingInput `definition`): every live derived relation it
+		 * names, at any depth, read through its own definition, whose rows its upkeep would read, every stored one by the
+		 * name of the canonical relation it is installed as (`installedAs`), a second name of one among them, and every
+		 * stored canonical relation it imports by its name (`storedImport`), as its upkeep reads them, each admitted before
+		 * its reader. */
+		const liveDefinition = (relation: string) => {
+			const r = owned.relations[relation]
+			return r?.kind === "derived" && holdings.get(relation)?.kind !== "stored"
+				? r.desc.query
+				: undefined
+		}
+		const live = liveReading(
+			(relation) => {
+				const definition = liveDefinition(relation)
+				return definition === undefined
+					? { kind: "installed", name: this.installedAs(relation) }
+					: { kind: "live", definition }
+			},
+			(query) => this.storedImport(query)
+		)
+		const namedDerived = ownedRelations
+			.flatMap((o) => (o.kind === "derived" ? [o] : []))
+			.toSorted(byLevelThenName)
+		{
+			/**
+			 * The one session of every derived definition's check (check/session.ts CheckSession): a definition reads a
+			 * derived relation below it as a relation, and an import its definitions share, a query several of them read, is
+			 * checked once for the schema (check/checker.ts #closedImport), where a session of each definition's own checked it
+			 * again for each. It, the digests, the analyses and the column types below are this block's, the admission of
+			 * the canonical relations, so no closure the schema keeps holds them past it.
+			 */
+			const session = new CheckSession(this.patterns)
+			/** The columns of each definition a delta class reads, each checked once (theory/columns.ts knownColumns) in a
+			 * session of its own, this block's as the session above is: declared in the constructor's own scope, it shared the
+			 * context of the closures the schema keeps (`#definitionOf`), so every schema held that session and every closed
+			 * import its checks recorded. */
+			const columnType = knownColumns(this)
+			/** The canonical forms of the definitions and their closed imports (ir/dag.ts CanonicalDigests), each closed
+			 * sub-query digested once for the schema however many forms read it. */
+			const digests = new CanonicalDigests()
+			const shapes = nodeShapes(unnarrowed)
+			/** The analyses of the canonical relations' definitions (logical/annotate.ts SharedAnalyses), under the evidence a
+			 * view's keys give: each closed import of the session annotated once, however many definitions read it. */
+			const analyses = new SharedAnalyses(queryEvidence, session.closedRoots())
+			/** `query` read as a canonical relation (canonical.ts): the closed import of it every definition of the session reads
+			 * (check/index.ts checkClosedImport), checked once for the schema, and its form. */
+			const formOf = (query: QueryDesc, label: string): Formed => {
+				const checked = unwrap(checkClosedImport(this, label, query, session))
+				const root = checked.dag.roots[0]
+				return {
+					checked,
+					form: { digest: unwrap(digests.of(root)), shape: formShape(shapes, root) }
+				}
+			}
+			/**
+			 * The first derived relation in level and name order whose definition each canonical form is, its name the form's,
+			 * each level's read where the levels below it are held, which its definitions read.
+			 */
+			const namedForms = new Map<DagDigest, OwnedDerived>()
+			/** Each derived relation's definition and form, read once, a level's where that level's turn comes. */
+			const forms = new Map<OwnedDerived, Formed>()
+			/** The derived level whose forms are read. */
+			let formedLevel = 0
+			const formsAt = (level: number): void => {
+				if (level === formedLevel) {
+					return
+				}
+				formedLevel = level
+				for (const r of namedDerived) {
+					if (r.desc.level !== level) {
+						continue
+					}
+					const formed = formOf(r.desc.query, `derived ${r.name}`)
+					forms.set(r, formed)
+					if (!namedForms.has(formed.form.digest)) {
+						namedForms.set(formed.form.digest, r)
+					}
+				}
+			}
+			/** The subject of the canonical relation of form `digest` and definition `query`: the derived relation's whose
+			 * definition it is where one's is (`namedForms`), its canonical name otherwise, placed where `at` reads it. */
+			const subjectOf = (digest: DagDigest, query: QueryDesc, at: Placement): DerivedSubject => {
+				const named = namedForms.get(digest)
+				return {
+					name: named?.name ?? canonicalName(digest),
+					loc: named?.loc ?? at.loc,
+					ident: identifierOf(identity.view(digest)),
+					level: named?.desc.level ?? at.level,
+					reads: named?.reads ?? closedReadsOf(query),
+					query: named?.desc.query ?? query
+				}
+			}
+			/** The canonical relation of `subject` under its form `digest`, its definition `definition`: its holding decided
+			 * once (storage.ts derivedHolding), over the relations decided so far; held by its name where it is stored, a
+			 * relation every reading of a definition that imports it reads (`storedImport`), a named relation's again under
+			 * its own name, with the keys its statements declare. */
+			const admit = (
+				{ digest, shape }: Form,
+				subject: DerivedSubject,
+				definition: DerivedDefinition
+			): CanonicalRelation => {
+				const reading = live.query(subject.query)
+				const holding = derivedHolding({
+					owned,
+					subject,
+					definition: reading,
+					known,
+					units,
+					keys: definition.read.keys.map((k) => k.fields),
+					analyze: () => analyzeDerivedRelation(this, subject, definition),
+					deltaBound: (admitted, unit) =>
+						deltaBoundOf({
+							name: subject.name,
+							definition: admitted,
+							heading: headingOf(subject.name, admitted, subject.loc),
+							table:
+								owned.relations[subject.name]?.kind === "derived"
+									? { kind: "table", relation: subject.name, unit: unit.fields }
+									: { kind: "none" },
+							stored: unit,
+							known,
+							env: { definition: liveDefinition, columnType, live, loc: subject.loc },
+							proofs: () => ({ kind: "none" }),
+							loc: subject.loc
+						}),
+					extended: (fields, vars) => {
+						const rows: DerivedSubject = {
+							...subject,
+							query: withUnitHeads(subject.query, fields, vars)
+						}
+						return {
+							query: rows.query,
+							definition: live.query(rows.query),
+							analyze: () =>
+								Result.flatMap(
+									checkClosedImport(
+										this,
+										`derived ${subject.name} with its unit`,
+										rows.query,
+										session
+									),
+									(checked) =>
+										Result.flatMap(
+											derivedDefinition(this.containments, rows, checked, analyses),
+											(extended) => analyzeDerivedRelation(this, rows, extended)
+										)
+								)
+						}
+					}
+				})
+				const relation: CanonicalRelation = Object.freeze({
+					digest,
+					shape,
+					subject,
+					definition,
+					holding,
+					holders: holdersOf(owned, subject.reads)
+				})
+				canonical.set(digest, relation)
+				canonicalNamed.set(subject.name, relation)
+				holdings.set(subject.name, holding)
+				definitions.set(subject.name, definition)
+				switch (holding.kind) {
+					case "stored":
+						derived.push(holding.analysis)
+						known.set(subject.name, holding.relation)
+						storedDefinitions.set(subject.name, reading)
+						if (holding.relation.unit.kind === "unit") {
+							members.set(subject.name, holding.relation.unit.declared)
+						}
+						hold(
+							{
+								kind: "derived",
+								name: subject.name,
+								loc: subject.loc,
+								analysis: { read: storedRead(owned, subject.name, definition.read) },
+								deltaKeys: noDeltaKeys()
+							},
+							true
+						)
+						break
+					case "live":
+						break
+				}
+				return relation
+			}
+			/** The canonical relation `formed` is, the closed import of `query` read where `at` reads it, its definition
+			 * analyzed (analyze.ts derivedDefinition) and admitted; or the refusal of a definition no derived relation may
+			 * have. */
+			const admitted = (
+				{ checked, form }: Formed,
+				query: QueryDesc,
+				at: Placement
+			): Result.Result<CanonicalRelation, CompileError> => {
+				const subject = subjectOf(form.digest, query, at)
+				return Result.map(
+					derivedDefinition(this.containments, subject, checked, analyses),
+					(definition) => admit(form, subject, definition)
+				)
+			}
+			/** The canonical relation `formed` is, the closed import of `query`: the one admitted before it, or its own,
+			 * read where `at` places it, admitted (`admitted`); none where no derived relation may have it for its
+			 * definition (analyze.ts definitionShape), each definition that imports it reading it in place, as its own
+			 * check admitted it. */
+			const importOf = (
+				formed: Formed,
+				query: QueryDesc,
+				at: () => Placement
+			): CanonicalRelation | undefined => {
+				const prior = canonical.get(formed.form.digest)
+				if (prior !== undefined) {
+					return prior
+				}
+				const relation = admitted(formed, query, at())
+				return relation.ok ? relation.value : undefined
+			}
+			for (const r of namedDerived) {
+				formsAt(r.desc.level)
+				const at: Placement = { loc: r.loc, level: r.desc.level }
+				const own: Array<CanonicalRelation> = []
+				for (const q of closedImportsOf(r.desc.query)) {
+					const formed = formOf(q, `derived ${r.name}'s import`)
+					importForms.set(q, formed.form.digest)
+					const relation = importOf(formed, q, () => at)
+					if (relation !== undefined) {
+						own.push(relation)
+					}
+				}
+				imports.set(r.name, own)
+				const formed = defined(forms.get(r), `the form of derived relation ${r.name}`)
+				const relation =
+					canonical.get(formed.form.digest) ?? unwrap(admitted(formed, r.desc.query, at))
+				canonicalNamed.set(r.name, relation)
+				holdings.set(r.name, relation.holding)
+				definitions.set(r.name, relation.definition)
+				hold(
+					{
+						kind: "derived",
+						name: r.name,
+						loc: r.loc,
+						analysis: {
+							read:
+								relation.holding.kind === "stored"
+									? storedRead(owned, r.name, relation.definition.read)
+									: relation.definition.read
+						},
+						deltaKeys: noDeltaKeys()
+					},
+					true
+				)
+			}
+			/**
+			 * A closed import of a program reality serves (RealityWorld `served`), admitted after every derived relation,
+			 * whose tables its definition may read: a canonical relation as a definition's import is, at the derived level
+			 * above the highest it reads (`servedLevel`), none where no derived relation may have it for its definition.
+			 */
+			const admitServed = (q: QueryDesc): void => {
+				const formed = formOf(q, "a served program's closed import")
+				importForms.set(q, formed.form.digest)
+				served.set(
+					q,
+					importOf(formed, q, () => ({
+						loc: SourceLoc(
+							`a served program's closed import ${canonicalName(formed.form.digest)}`,
+							[]
+						),
+						level: servedLevel(owned, q)
+					}))
+				)
+			}
+			read.served.forEach(admitServed)
+		}
+	}
+
+	/**
+	 * The checker's reading of the owned role `role` over this schema, the reading of the schema its base is a level of
+	 * (schema/own.ts isOwnedLevelOf): its own schema's, or an installation's whose lower level it is over
+	 * (physical/install/plan.ts planInstallation), once per role whatever reads it over this schema: generate's workload
+	 * plan reads its world views' types (program/workload/compile.ts planWorkload), its change compile the role itself
+	 * (program/schema.ts roleArtifacts). A role over no level of this schema is a defect of its caller, which admitted
+	 * the role's login over a level of it (physical/install/compile.ts admittedSettings).
+	 */
+	roleOver(role: OwnedRole): Result.Result<CheckedSchema<RoleWorld>, CompileError> {
+		if (!isOwnedLevelOf(role.base, this.owned)) {
+			defect(
+				`the role ${role.name} is over ${role.base.name}, no level of ${this.owned.name}, read over its reading`
+			)
+		}
+		const known = this.#roles.get(role)
+		if (known !== undefined) {
+			return known
+		}
+		const read = catchRefusal(
+			() =>
+				new CheckedSchema(role.base, {
+					kind: "role",
+					role,
+					base: this,
+					writes: roleWrites(role, this)
+				})
+		)
+		this.#roles.set(role, read)
+		return read
+	}
+
+	/**
+	 * The definition of the derived relation `relation` as this schema reads it, checked: reality's, checked once when
+	 * the schema was built (analyze.ts derivedDefinition), a named relation's and an anonymous canonical relation's alike,
+	 * each by its name, since a statement read over the rows a COMMIT leaves reads either's table by that name and a
+	 * verdict over the same statement through every definition (`expanded`) reads it back; a role's, over the role's own
+	 * relations (`#definitionOf`), whose refusal a read of the relation met where it named it (`relation`). The lowering
+	 * reads it where the relation's table does not serve a read (ir/derived.ts servedDag).
+	 */
+	definition(relation: string): AdmittedQuery {
+		return unwrap(this.#definitionOf(relation))
+	}
+
+	/**
+	 * The claims membership a write of ordinary relation `relation` on this schema asks of each fact it states, where its
+	 * world restricts the relation (`claimsMemberships`, write/entry/precheck.ts); none for a relation every row of which
+	 * the world holds.
+	 */
+	claimsMembership(relation: string): ClaimsMembership | undefined {
+		return this.#claimed().get(relation)
+	}
+
+	/** What this schema's world holds of each stored relation (ir/derived.ts WorldRows): what every read of it reads. */
+	worldRows(): WorldRows {
+		return this.#world()
+	}
+
+	/** Every derived relation read through its definition, whatever this schema stores: what a membership reads, and
+	 * what a verdict over a query's rows reads them from (ir/derived.ts DerivedRows). */
+	expanded(): DerivedRows {
+		return {
+			serves: () => false,
+			definition: (relation) => this.definition(relation),
+			forms: noForms,
+			world: this.#world()
+		}
+	}
+
+	/**
+	 * How a COMMIT's statements read the schema's derived relations, each stored relation's upkeep and every rule the
+	 * judge tests: `rows` of a statement that writes nothing, every stored relation's table that serves read, and no
+	 * canonical relation read in place of its form (ir/derived.ts noForms). Their queries hold no stored relation's form:
+	 * the theory reads each stored canonical relation a definition imports by its name (`storedImport`), as it reads a
+	 * named one, and an upkeep runs after the upkeep of each it reads so (physical/ddl/rules.ts stratumOf), never after
+	 * one a node's form would match beside them.
+	 */
+	committedRows(): DerivedRows {
+		return { ...this.rows(noneWritten), forms: noForms }
+	}
+
+	/**
+	 * How the stored relation `relation`'s definition is read where it is stated whole, by its table's fill, its record,
+	 * its re-check's refill and its meaning: as its upkeep reads it (`committedRows`), each stored canonical relation the
+	 * definition imports, at any depth (closedImportsOf), read by its table in place of its form, where the theory reads it
+	 * by its name (`storedImport`). Each reads its definition as checked (analyze.ts DerivedRelationAnalysis `query`),
+	 * whose nodes are its imports' forms (ir/derived.ts storedForms). So each statement is as large as its own
+	 * definition, whatever stands beneath it, where one spelling every import in place held the fan to the depth's power
+	 * of copies of the relations beneath (qti-pie's forward_branch_rule, a 354 KB fill and a 2.08 MB record). Each such
+	 * table is filled before it, its CREATE naming the table (physical/obligations/graph.ts namedEdges), and refilled
+	 * before it, in the upkeep order (physical/ddl/recheck.ts). No import of a definition is its own form, and no other
+	 * form a node of it may match is read so: nothing orders the relation after that one's table.
+	 */
+	definitionRows(relation: string): DerivedRows {
+		const imported = new Set(
+			closedImportsOf(this.canonicalOf(relation).subject.query).map((q) => this.#importForms.get(q))
+		)
+		return {
+			...this.rows(noneWritten),
+			forms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))
+		}
+	}
+
+	/** The stored canonical relations, gathered once. */
+	readonly #stored = once(() =>
+		[...this.canonical.values()].filter((c) => c.holding.kind === "stored")
+	)
+
+	/** The stored canonical relations as the lowering reads them in place of their forms (ir/derived.ts CanonicalForms),
+	 * gathered once. */
+	readonly #storedForms = once(() => formsOf(this.#stored()))
+
+	/** How a statement of a write that writes the relations `written` reads this schema's derived relations
+	 * (ir/derived.ts DerivedRows): `serves`, and `definition` where a table does not. */
+	rows(written: ReadonlySet<string>): DerivedRows {
+		return {
+			serves: (relation) => this.serves(relation, written),
+			definition: (relation) => this.definition(relation),
+			forms: this.#storedForms(),
+			world: this.#world()
+		}
+	}
+
+	/**
+	 * Whether the derived relation `relation`'s table serves a read of it, as this schema reads it, by a statement of a
+	 * write that writes the relations `written` (none for a read, a judge or an upkeep, each of which reads every table
+	 * its COMMIT's upkeep made current): where its table holds its rows (reality a stored one's, a role a stored one's it
+	 * reads in full) and its definition reads none of `written`, at any depth. The write's own COMMIT replaces that
+	 * relation's stored rows at the units it writes (the judge's phase A), so no statement of the write would read its
+	 * table current, where its definition reads what the write's earlier statements wrote, as it did before the
+	 * installation stored it (analysis/derived/storage.ts). Every other derived relation's rows are its definition's
+	 * (ir/derived.ts servedDag).
+	 */
+	serves(relation: string, written: ReadonlySet<string>): boolean {
+		const c = this.#canonicalNamed.get(relation)
+		return (
+			c !== undefined && this.#tables(relation) && !c.holders.some((holder) => written.has(holder))
+		)
+	}
+
+	/** The canonical relation `relation` names (analysis/derived/canonical.ts): a derived relation's, or an anonymous
+	 * one's by its canonical name. */
+	canonicalOf(relation: string): CanonicalRelation {
+		return defined(this.#canonicalNamed.get(relation), `the canonical relation of ${relation}`)
+	}
+
+	/** The canonical relation `relation` names, none where it names none: an ordinary, closed or unknown relation. */
+	canonicalNamed(relation: string): CanonicalRelation | undefined {
+		return this.#canonicalNamed.get(relation)
+	}
+
+	/**
+	 * The relation `relation` is installed as: a derived relation's canonical relation, by its subject's name, which
+	 * every derived relation of its definition names (analysis/derived/canonical.ts), an alias's among them; any other
+	 * relation itself. A canonical relation's stored table, its key and its indexes are planned and named once, by it,
+	 * and every alias reads them: no object of the installation is planned, named or found by an alias's own name.
+	 */
+	installedAs(relation: string): string {
+		return this.#canonicalNamed.get(relation)?.subject.name ?? relation
+	}
+
+	/**
+	 * The name of the stored canonical relation the query `query` imported under an empty bind map is (`#importForms`),
+	 * where its table serves this schema's reads (`#tables`): what every reading of a definition reads it by, as it reads a
+	 * stored derived relation by its name (analysis/theory/query.ts LiveReading `stored`), so no statement spells a
+	 * stored relation's definition in place. None for a live one, or an import no admission formed.
+	 */
+	storedImport(query: InferredQuery): string | undefined {
+		const digest = this.#importForms.get(query)
+		const c = digest === undefined ? undefined : this.canonical.get(digest)
+		return c !== undefined && this.#tables(c.subject.name) ? c.subject.name : undefined
+	}
+
+	/** The canonical relation of the form `digest` (analysis/derived/canonical.ts), a definition's or an import's, a served
+	 * program's among them; none for a form its admission made nothing of. */
+	formOf(digest: DagDigest): CanonicalRelation | undefined {
+		return this.canonical.get(digest)
+	}
+
+	/** A relation of this schema a role over it holds whole, with its handles: the role reads the base's own. */
+	#baseRelation(name: string, loc: SourceLoc): BaseRelation {
+		return (
+			this.#held.get(name) ??
+			refuse("MalformedDescription", loc, `a whole entry over a relation of the base, not ${name}`)
+		)
+	}
+
+	/** The checked schema a derived or world definition is checked against: reality's own, or a role's base. */
+	definitions(): CheckedSchema {
+		const read: CheckedWorld = this.world
+		return read.kind === "role" ? read.base : this
+	}
+
+	/** A stored relation's fields typed, in declared order (TypedField), so the first refusal is of the first it refuses. */
+	#typedFields(r: OwnedStored, patterns: PatternAutomata): ReadonlyArray<TypedField> {
+		return Object.values(r.fields).map((f, position) => {
+			const at = childLoc(r.loc, "fields", f.name)
+			return { f, position, at, type: this.#typeOf(f.desc, at, patterns) }
+		})
+	}
+
+	/**
+	 * A stored relation's typed fields `typed` as LawFields, in declared order: each written as `writing` says, called in
+	 * field-name order (code units), so the first refusal it makes is of the least field it refuses. A generation's reads
+	 * resolve to the handles of the fields no generation writes, which are built first (law.ts GenerationWriting
+	 * `reads`): the generated-field rule holds every read to one of them (#generated's leaf).
+	 */
+	#lawFields(
+		r: OwnedStored,
+		typed: ReadonlyArray<TypedField>,
+		writing: (field: OwnedField, type: ScalarType, loc: SourceLoc) => PendingWriting
+	): NonEmptyReadonlyArray<LawField> {
+		const written = typed
+			.toSorted(mapInput(compareStrings, (t) => t.f.name))
+			.map(({ f, position, at, type }) => ({ f, position, type, writing: writing(f, type, at) }))
+		const lawField = (w: (typeof written)[number], fieldWriting: FieldWriting): LawField => ({
+			name: w.f.name,
+			type: w.type,
+			desc: w.f.desc,
+			column: w.f.column,
+			position: w.position,
+			writing: fieldWriting
+		})
+		const plain = written.flatMap((w) =>
+			isPendingGeneration(w.writing) ? [] : [lawField(w, w.writing)]
+		)
+		const byName = new Map<string, LawField>(plain.map((f) => [f.name, f]))
+		const generated = written.flatMap((w) =>
+			isPendingGeneration(w.writing)
+				? [
+						lawField(w, {
+							...w.writing,
+							reads: fieldReads([w.writing.expr]).map((read) =>
+								defined(
+									byName.get(read),
+									`the written field ${read} ${r.name}.${w.f.name}'s generation reads`
+								)
+							)
+						})
+					]
+				: []
+		)
+		const fields = [...plain, ...generated].toSorted((a, b) => a.position - b.position)
+		if (!isNonEmpty(fields)) {
+			return refuse("MalformedDescription", r.loc, "a relation with at least one field")
+		}
+		return fields
+	}
+
+	/**
+	 * An ordinary relation's RelationInfo: its fields typed and written (#writing), and its declared keys resolved to
+	 * their handles.
+	 *
+	 * Every generated field is checked against the generated-field rule first, in field-name order (code units), and
+	 * only then is any field typed: so the refusal of a relation whose generated fields read one another names the least
+	 * generated field that reads one and the least one it reads, whatever their types.
+	 */
+	#ordinaryInfo(
+		r: OwnedOrdinary,
+		readable: ReadonlyArray<ClosedRelation>,
+		patterns: PatternAutomata
+	): RelationInfo {
+		const name = StoredRelationName(r.name)
+		const loc = r.loc
+		const { generated, written } = partitionWritings(r.fields)
+		const isGenerated = (f: string): boolean => generated.has(f)
+		const keyed = new Set<string>(r.desc.primaryKey)
+		/** Each field of r a key generation may not read, by name, with its writing (unwrittenRead); a read of any other
+		 * name is no field this rule judges. */
+		const unwritten = new Map<string, UnwrittenRead>()
+		for (const [f, w] of written) {
+			const read = unwrittenRead(w)
+			if (read !== undefined) {
+				unwritten.set(f, read)
+			}
+		}
+		for (const [f, expr] of [...generated].toSorted(mapInput(compareStrings, ([x]) => x))) {
+			const broken =
+				generatedRule(expr, isGenerated) ??
+				(keyed.has(f) ? keyGeneratedRule(expr, (read) => unwritten.get(read)) : undefined)
+			if (broken !== undefined) {
+				generatedRefused(r, f, broken)
+			}
+		}
+		const typed = this.#typedFields(r, patterns)
+		/** What the relation's generated fields read, gathered where the first of them is written. */
+		const row = once((): GenerationRow => {
+			const below = readable.filter((c) => c.relation.level <= r.level)
+			return {
+				written: new Map(
+					typed.flatMap((t) => (isGenerated(t.f.name) ? [] : [[t.f.name, t.type] as const]))
+				),
+				closed: closedReadsAmong(this.closedReads, below),
+				above: new Set(readable.flatMap((c) => (c.relation.level > r.level ? [c.name] : [])))
+			}
+		})
+		const declared = this.#lawFields(r, typed, (f, type, at) =>
+			this.#writing(r, f, type, at, row, patterns)
+		)
+		const keyedFields = keyedBy(name, loc, declared)
+		/**
+		 * The declared keys' handles and shapes (ir/law.ts KeyShape), each named by its constraint. A key of two range
+		 * fields ownership refused (Owned `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the
+		 * compile goes on to meet every other unrepresentable key.
+		 */
+		const heading = sortNonEmpty(declared, byFieldName)
+		const [primary, ...candidates] = r.keys
+		const keys = candidates.map((k) => k.fields)
+		return {
+			kind: "relation",
+			name,
+			ident: r.ident,
+			fields: declared,
+			heading,
+			primary: { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named },
+			candidates: candidates.map((k) => ({ ...keyShapeOf(keyedFields(k.fields)), named: k.named })),
+			mutable: r.mutable,
+			digests: textDigestsOf(declared),
+			inserts: r.inserts,
+			generated: generatedReadsOf(declared),
+			unit: this.owned.unitOf.get(name)?.fields ?? [],
+			determined: this.#determined.get(name) ?? [],
+			deltaKeys: {
+				...noDeltaKeys(),
+				declared: Object.freeze([r.desc.primaryKey, ...keys])
+			},
+			level: r.level,
+			loc
+		}
+	}
+
+	/**
+	 * How an ordinary relation's field of type `type` is written (desc.ts Writing, resolved as law.ts FieldWriting): by
+	 * its caller; drawn by grizzle, a natural or a value of a domain over an integer (a family's index or count, a
+	 * tree's start or end); accumulated, filled on the host from its start, a literal of its type, at its axis's base, over no
+	 * range or vector, which no fold combines and no copy carries; or generated by PostgreSQL (#generated). Which
+	 * statement names a drawn or an accumulated field is the theory's to resolve (analysis/theory).
+	 */
+	#writing(
+		r: OwnedOrdinary,
+		f: OwnedField,
+		type: ScalarType,
+		at: SourceLoc,
+		row: () => GenerationRow,
+		patterns: PatternAutomata
+	): PendingWriting {
+		const w = f.writing
+		if (searchedOnly(type) && w.kind !== "generated" && w.kind !== "caller") {
+			return refuse(
+				"UnsupportedOperation",
+				at,
+				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which searchDocument's generation parses from its row's texts or its caller writes as a read delivered it (tsvector); it is ${w.kind}`
+			)
+		}
+		if (isInstantDesc(f.desc) !== (w.kind === "instant") && w.kind !== "caller") {
+			return refuse(
+				"MalformedDescription",
+				at,
+				isInstantDesc(f.desc)
+					? `an instant field the database's clock writes (instant) or its caller writes as it read it (instant.stored); ${r.name}.${f.name} is ${w.kind}`
+					: `a field the database's clock writes of instant's type; ${r.name}.${f.name} is ${typeLabel(type)}`
+			)
+		}
+		switch (w.kind) {
+			case "caller":
+				return callerWriting
+			case "instant":
+				return instantWriting
+			case "drawn":
+				if (!isDrawnType(f.desc)) {
+					return refuse(
+						"MalformedDescription",
+						at,
+						`a drawn field of type natural or a domain over an integer, the index, count, start or end grizzle draws; ${r.name}.${f.name} is ${typeLabel(type)}`
+					)
+				}
+				return drawnWriting
+			case "place":
+				return Object.freeze({ kind: "place", order: w.order })
+			case "accumulated":
+				if (storedOnly(type)) {
+					return refuse(
+						"UnsupportedOperation",
+						at,
+						`storage: accumulated field ${r.name}.${f.name} of ${typeLabel(type)}, which is stored only, written by its caller and never by grizzle's fill`
+					)
+				}
+				if (f.desc.kind === "range" || f.desc.kind === "vector") {
+					return refuse(
+						"MalformedDescription",
+						at,
+						`an accumulated field of a type a fold combines or a copy carries, no range or vector; ${r.name}.${f.name} is ${typeLabel(type)}`
+					)
+				}
+				return {
+					kind: "accumulated",
+					start: this.literal(w.start, type, childLoc(at, "writing", "start"), patterns, "stored")
+				}
+			case "generated":
+				return this.#generated(r, f.name, w.expr, type, row(), patterns)
+		}
+	}
+
+	/**
+	 * A generated field's writing: its expression, which keeps the generated-field rule (#ordinaryInfo checked it), typed
+	 * in "check" mode over its row, each field a column of `rowNode` of its written type, and the closed relations it may
+	 * apply, and held at its declared type. A Type.base emits no node of its own, so where the node still carries the
+	 * domain the term drops, the expression casts it, as a query's head does. A node that computes the type its column
+	 * enters a value at (ir/scalar.ts enteredType), the plain text of a refined text a computation's type states, is
+	 * stored as it is computed: the column's domain judges it, and the term's refinement, a translation's image, a
+	 * collapse's or a concatenation's byte bound, names no domain of its own.
+	 */
+	#generated(
+		r: OwnedOrdinary,
+		field: string,
+		expr: ExprDesc,
+		declared: ScalarType,
+		row: GenerationRow,
+		patterns: PatternAutomata
+	): PendingWriting {
+		const loc = generatedLoc(r, field)
+		if (storedOnly(declared)) {
+			return refuse(
+				"UnsupportedOperation",
+				loc,
+				`storage: generated field ${r.name}.${field} of ${typeLabel(declared)}, which is stored only, written by its caller and never by PostgreSQL from its row`
+			)
+		}
+		const above = closedReadNames(expr).find((c) => row.above.has(c))
+		if (above !== undefined) {
+			return refuse(
+				"MalformedDescription",
+				loc,
+				`a closed read of a closed relation of this level or below; ${above} is declared above`
+			)
+		}
+		const declarations = new DeclarationTable(this.domainDeclarations())
+		const lowered = (desc: ExprDesc) => {
+			const emit = exprEmitter(`generated ${r.name}.${field}`)
+			const term = unwrap(
+				lowerTerm(desc, {
+					mode: "check",
+					loc,
+					emit,
+					leaf: (d, l) => {
+						const type = d.kind === "field" ? row.written.get(d.field) : undefined
+						if (d.kind !== "field" || type === undefined) {
+							return Result.err(
+								malformedDescription(l, `a written field of ${r.name}, not ${leafText(d)}`)
+							)
+						}
+						return Result.ok(storedColumn(rowNode, d.field, type))
+					},
+					params: noParams,
+					fieldType: (d, l) =>
+						catchRefusal(() => this.queryFieldType(d, l, declarations, patterns)),
+					closed: row.closed,
+					patterns
+				})
+			)
+			return { desc, emit, term }
+		}
+		const whole = lowered(expr)
+		const mismatch = generatedTypeRule(declared, whole.term.nominal, patterns)
+		if (mismatch !== undefined) {
+			return generatedRefused(r, field, mismatch)
+		}
+		/** A cast into the field's own type, proved where it stands, is the column's own: the column admits its operand into
+		 * its type as the cast does, so the field is written as its operand is, of one SQL and one record, whichever of the
+		 * two its source spells. */
+		const operand =
+			expr.kind === "cast" &&
+			sameScalarType(this.queryFieldType(expr.to, loc, declarations, patterns), declared)
+				? lowered(expr.arg)
+				: undefined
+		const { desc, emit, term } =
+			operand !== undefined &&
+			generatedTypeRule(declared, operand.term.nominal, patterns) === undefined
+				? operand
+				: whole
+		const stable = generatedVolatilityRule(term.expr.volatility)
+		if (stable !== undefined) {
+			return generatedRefused(r, field, stable)
+		}
+		return {
+			kind: r.desc.primaryKey.includes(field) ? "keyGenerated" : "generated",
+			desc,
+			/** The term as it stands where the field's type subsumes the term's (ir/scalar.ts subsumes; ir/expr.ts
+			 * builtExpr refuses the up-cast) or the term is of the field's entered type, cast into the field's type
+			 * otherwise. */
+			expr:
+				subsumes(term.nominal, term.expr.type) ||
+				sameScalarType(term.expr.type, enteredType(term.nominal))
+					? term.expr
+					: emit({
+							kind: "cast",
+							cast: binaryCoercion,
+							args: [term.expr],
+							type: term.nominal,
+							nonNull: "strict",
+							volatility: "immutable"
+						})
+		}
+	}
+
+	/**
+	 * A roster's or a closed relation's reading. A roster is the closed relation whose one field `id` is a closed id of
+	 * itself, keyed by it, one row per handle in roster order. A closed relation's key is its declared key in key order,
+	 * its rows its declared rows in the order of their set (ir/desc.ts AdmittedClosedRelation), each value a literal of
+	 * its field's type, its base proved where the relation was admitted and its refinements judged here (#cells).
+	 * Its heading is its key fields, then its payload in canonical order; its theory rows list the same literals in
+	 * declared field order.
+	 */
+	#closedInfo(r: Exclude<OwnedStored, OwnedOrdinary>, patterns: PatternAutomata): ClosedRelation {
+		const name = r.name
+		const loc = r.loc
+		const declared = this.#lawFields(r, this.#typedFields(r, patterns), () => callerWriting)
+		const keyed = keyedBy(name, loc, declared)
+		const desc = r.desc
+		const primaryFields = desc.kind === "closed" ? keyed(["id"]) : keyed(desc.key)
+		const payload = declared.filter((f) => !primaryFields.includes(f)).toSorted(byFieldName)
+		const heading: NonEmptyReadonlyArray<LawField> = [...primaryFields, ...payload]
+		const literals: ReadonlyArray<Readonly<Record<string, LiteralDesc>>> =
+			desc.kind === "closed" ? desc.handles.map((handle) => ({ id: handle })) : desc.rows
+		const readers = declared.map((f) => ({
+			field: f.name,
+			read: this.#cells(f.type, patterns, (row) => childLoc(loc, "rows", row, f.name))
+		}))
+		const rows = literals.map((row, i) =>
+			readers.map(({ field, read }) =>
+				read(defined(row[field], "an admitted closed row holds a value of each of its fields"), i)
+			)
+		)
+		const relation: ClosedTheoryRelation = {
+			kind: "closed",
+			name,
+			fields: declared,
+			heading,
+			primary: primaryShapeOf(primaryFields),
+			candidates: [],
+			digests: noDigests,
+			level: r.level,
+			loc,
+			rows,
+			values: declared.map((f) => closedValues(rows, f.position)),
+			slots:
+				desc.kind === "closed"
+					? []
+					: desc.slots.map((slot) => this.#slot(slot, primaryFields, loc, patterns))
+		}
+		const columns = headingColumns(heading)
+		const headingRows = rows.map((row) => heading.map((f) => closedCell(row, f.position)))
+		return {
+			kind: "closed",
+			relation,
+			name,
+			heading: columns,
+			rows: headingRows,
+			host: Object.freeze({
+				heading: columns.map((h) => ({ name: h.name })),
+				key: primaryFields.length,
+				rows: headingRows
+			}),
+			loc,
+			desc
+		}
+	}
+
+	/**
+	 * A closed relation's slot, fin(O, n), with each owner O holds a row for and its count: O's key pairs with the
+	 * relation's first key fields (schema/own.ts), so each owner's key values are literals of those fields' types, and its
+	 * count is O's natural n.
+	 */
+	#slot(
+		slot: KeySlotDesc,
+		key: NonEmptyReadonlyArray<LawField>,
+		loc: SourceLoc,
+		patterns: PatternAutomata
+	): ClosedSlot {
+		const declared = this.owned.relations[slot.fin.owner]
+		if (declared?.kind !== "closedRelation") {
+			return refuse(
+				"MalformedDescription",
+				loc,
+				`a closed relation ${slot.fin.owner}, whose count numbers slots`
+			)
+		}
+		const owner = declared.desc
+		const fields = mapNonEmpty(owner.key, (field, i) => ({
+			field,
+			own: defined(key[i], "an owner's key pairs with the relation's first key fields")
+		}))
+		const countType = this.#typeOf(
+			defined(declared.fields[slot.fin.count], "a slot's count is a field of its owner").desc,
+			childLoc(declared.loc, "fields", slot.fin.count),
+			patterns
+		)
+		const at = (row: number): SourceLoc => childLoc(owner.loc, "rows", row, slot.fin.count)
+		const countCell = this.#cells(countType, patterns, at)
+		const ownerCells = mapNonEmpty(fields, (f) => ({
+			field: f.field,
+			read: this.#cells(f.own.type, patterns, (row) => childLoc(owner.loc, "rows", row, f.field))
+		}))
+		return {
+			field: slot.field,
+			fin: { relation: owner.name, count: slot.fin.count },
+			owner: mapNonEmpty(fields, (f) => f.own.name),
+			counts: owner.rows.map((row, i) => {
+				const count = countCell(defined(row[slot.fin.count], "a row's count"), i)
+				return {
+					owner: mapNonEmpty(ownerCells, (c) =>
+						c.read(defined(row[c.field], "a row's key value"), i)
+					),
+					count:
+						count.kind === "int"
+							? count.value
+							: refuse("MalformedDescription", at(i), "a natural count")
+				}
+			})
+		}
+	}
+
+	/**
+	 * A relation of the schema or role by name. A role reads only its own relations: one of its base it does not hold
+	 * is outside the role (OutsideRole), as a write outside its write list is. A derived relation is read through its
+	 * definition as this schema reads it (`definition`), so a read of one meets its definition's refusal: a role's,
+	 * reading a relation the role holds none of, is refused here, within the check, never where the lowering reads it.
+	 */
+	relation(name: string, loc: SourceLoc): SchemaRelation {
+		const r = this.#held.get(name) ?? this.#worlds.get(name)
+		if (r !== undefined) {
+			if (r.kind === "derived") {
+				unwrap(this.#definitionOf(name))
+			}
+			return r
+		}
+		const world: CheckedWorld = this.world
+		if (world.kind === "role" && world.base.#held.has(name)) {
+			return refuseWith({
+				_tag: "OutsideRole",
+				at: loc,
+				role: world.role.name,
+				access: { kind: "read", relation: name, base: world.base.owned.name }
+			})
+		}
+		return refuseWith({
+			_tag: "Refused",
+			at: loc,
+			refusal: "the relation is not in this query's schema"
+		})
+	}
+
+	/**
+	 * The descriptor registry's reading of the schema: a declared domain's predicate is the table `declared` holds, any
+	 * other domain's lowered here, typed by `patterns`.
+	 */
+	#env(
+		patterns: PatternAutomata,
+		declared: ReadonlyMap<string, Result.Result<ExprTable, CompileError>>
+	): SchemaEnv {
+		return schemaEnvOf((name) => this.#rosters.get(name), patterns, declared)
+	}
+
+	/**
+	 * Each declared domain's predicate table (`#predicates`), lowered over its base as a field of the domain types
+	 * it; a domain whose base does not type is refused there, where every field of it is, and holds none.
+	 */
+	#declaredPredicates(): ReadonlyMap<string, Result.Result<ExprTable, CompileError>> {
+		const env = this.#env(this.patterns, new Map())
+		const out = new Map<string, Result.Result<ExprTable, CompileError>>()
+		for (const c of Object.values(this.owned.domains)) {
+			const predicate = c.desc.predicate
+			if (predicate === undefined) {
+				continue
+			}
+			const base = scalarTypeOf(c.desc.base, env, c.loc)
+			if (base.ok) {
+				out.set(c.name, env.domainPredicate(predicate, base.value, c.name, c.desc.facts))
+			}
+		}
+		return out
+	}
+
+	/** The ScalarType of a descriptor, by the admitted patterns of the caller's compile. */
+	#typeOf(desc: FieldDesc, loc: SourceLoc, patterns: PatternAutomata): ScalarType {
+		return unwrap(scalarTypeOf(desc, this.#env(patterns, this.#predicates), loc))
+	}
+
+	/** The ScalarType of a schema descriptor, typed by the schema's own table (`patterns`). */
+	fieldType(desc: FieldDesc, loc: SourceLoc): ScalarType {
+		return this.#typeOf(desc, loc, this.patterns)
+	}
+
+	/**
+	 * A literal of a declared value: the typed IR literal, checked against the type's domain and regex
+	 * (DomainLiteral).
+	 *
+	 * Construction checks the literal's host kind and gives it its value as it meets the type (`meeting`,
+	 * scalar/compute/literal.ts LiteralMeeting): a stored one the value its field stores, a compared one its value as
+	 * written. A JavaScript number for a bigint or numeric type, a non-integer or out-of-range integer, a numeric(p, s)
+	 * overflow, or a compared decimal of more digits than numeric(p, s) holds is a malformed literal whatever domain the
+	 * type carries (MalformedDescription). Only a well-formed literal that the domain's predicate or the regex
+	 * refinement refuses is DomainLiteral, judged by `patterns`, the admitted patterns of the caller's compile.
+	 */
+	literal(
+		value: LiteralDesc,
+		type: ScalarType,
+		loc: SourceLoc,
+		patterns: PatternAutomata,
+		meeting: LiteralMeeting
+	): TypedLiteral {
+		if (isInstantType(type)) {
+			return refuse("MalformedDescription", loc, instantInputText("literal"))
+		}
+		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
+		if (!admitted.ok) {
+			return refuseWith(literalRefusalReason(admitted.error, loc))
+		}
+		return admitted.value
+	}
+
+	/**
+	 * The reader of a closed relation's or a roster's cells of type `type`, each admitted (ir/desc.ts
+	 * AdmittedClosedRelation, a roster's rows its own handles): converted at the type and never held to its base again
+	 * (scalar/compute/literal.ts admittedLiteral). Only the type's refinements, a domain's predicate and a pattern,
+	 * which only a schema reads, are judged here (DomainLiteral), so a type without one judges no cell, and a refused
+	 * cell is placed at `at` of its row, which no admitted cell spells.
+	 */
+	#cells(
+		type: ScalarType,
+		patterns: PatternAutomata,
+		at: (row: number) => SourceLoc
+	): (value: LiteralDesc, row: number) => TypedLiteral {
+		if (!isRefined(type)) {
+			return (value) => admittedLiteral(value, type)
+		}
+		return (value, row) => {
+			const judged = refined(admittedLiteral(value, type), type, patterns)
+			return judged.ok ? judged.value : refuseWith(literalRefusalReason(judged.error, at(row)))
+		}
+	}
+
+	/** The literal `literal` gives a value of `type` as it meets it, none for one it refuses (check/schema.ts
+	 * SchemaReading `admitted`). */
+	admitted(
+		value: LiteralDesc,
+		type: ScalarType,
+		patterns: PatternAutomata,
+		meeting: LiteralMeeting
+	): TypedLiteral | undefined {
+		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
+		return admitted.ok ? admitted.value : undefined
+	}
+
+	/**
+	 * A descriptor a query carries. Its closedIds name the schema's rosters, and a domain it names is the schema's
+	 * domain of that name, or one the same query declares once (`declarations`, check/declarations.ts), with one
+	 * descriptor; typed by `patterns`, the admitted patterns of the caller's compile.
+	 */
+	queryFieldType(
+		desc: FieldDesc,
+		loc: SourceLoc,
+		declarations: DeclarationTable,
+		patterns: PatternAutomata
+	): ScalarType {
+		nestedFields(desc, (d) => {
+			if (isInstantDesc(d)) {
+				refuse("MalformedDescription", loc, instantInputText("value a query carries"))
+			}
+			if (d.kind !== "domain") {
+				return
+			}
+			const text = descText(d)
+			if (!text.ok) {
+				return refuse(
+					"MalformedDescription",
+					loc,
+					`a domain ${d.name} whose descriptor has a canonical text`
+				)
+			}
+			declarations.declare("domain", d.name, { text: text.value, loc })
+		})
+		return this.#typeOf(desc, loc, patterns)
+	}
+}
+
+/** Whether a derived relation's table serves reality's read of it, by its canonical relation `named` gives: where it is stored. */
+const storedTables =
+	(named: ReadonlyMap<string, CanonicalRelation>) =>
+	(relation: string): boolean =>
+		named.get(relation)?.holding.kind === "stored"
+
+/** The stored canonical relations `relations` as the lowering reads them in place of their forms (ir/derived.ts
+ * CanonicalForms): each form's digest with its relation's name and how a Base over its table reads it, and its shape. */
+const formsOf = (relations: ReadonlyArray<CanonicalRelation>): CanonicalForms => ({
+	stored: new Map(
+		relations.map((c): readonly [string, StoredForm] => [
+			c.digest,
+			{ relation: c.subject.name, read: c.definition.read }
+		])
+	),
+	shapes: new Set(relations.map((c) => c.shape))
+})
+
+/** The checker's reading of an owned schema, every relation and statement of it, serving no program's closed import
+ * (checkedReality). A pass that reads it again takes the one its caller holds (program/schema.ts SchemaArtifacts.checked,
+ * the installation's builder), never this again. */
+export const checkedSchema = (owned: Owned): Result.Result<CheckedSchema, CompileError> =>
+	checkedReality(owned, new Set(), { kind: "analyzed" })
+
+/**
+ * The checker's reading of `owned`, every relation and statement of it, admitting `served`, the closed imports of the
+ * programs it serves (schema/reach.ts servedImportsOf), each relation read as `reading` says: analyzed here
+ * (checkedSchema), or, `owned` a level of an installation, within the installation (RealityReading `within`), the
+ * installation's info, holding, canonical relation, definition and analysis of it, by reference, which are the level's
+ * own, so a generate that compiles each level's logins over its own artifacts holds the installation's analysis once
+ * (cli/generate.ts).
+ */
+export const checkedReality = (
+	owned: Owned,
+	served: ReadonlySet<QueryDesc>,
+	reading: RealityReading
+): Result.Result<CheckedSchema, CompileError> =>
+	catchRefusal(() => new CheckedSchema(owned, { kind: "reality", served, reading }))

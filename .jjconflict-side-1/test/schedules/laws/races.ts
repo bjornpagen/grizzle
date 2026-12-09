@@ -1,0 +1,1306 @@
+/**
+ * The generated law races of a family (raceSuite), on PostgreSQL 19: every interleaving of a drawn race over a
+ * schema of the family's box, from a drawn lawful state, is a history the history oracle passes
+ * (test/support/history/interleave.ts lawExploration). No law is broken in the committed state, every abort has a
+ * concurrent cause, and some serial order
+ * respecting real time explains every outcome, refusals with their laws and witnesses included.
+ *
+ * Oracle: the specification, the host model of the family's laws (test/support/laws/model.ts) as a serial reference.
+ * Timing is a drawn input: a race of few moves runs every order, a longer one a PCT schedule drawn on the case's tape.
+ * Features: each population's required situations (its threats, its shapes, a served call waiting on another's borrow,
+ * its write skew), each paired with its mode. Every writer is a grizzle writer, each transaction a served call: a
+ * direct SQL writer takes no borrow, so nothing orders it against a served call (docs/errors-and-concurrency.md "READ
+ * COMMITTED writes", Direct SQL), and a write that must be ordered against them is served. A blocker, a session of the owner, holds every table
+ * IN SHARE MODE and writes nothing, so the calls overlap. The test of each family runs this suite.
+ */
+import { indices } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/testing/assert"
+import type { Situations } from "@bjornpagen/testing/features"
+import { array, followed, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
+import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
+import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
+import { Array as Arr, Option, String as Str } from "effect"
+import { Effect, Record } from "effect"
+import type { LawId } from "#compiler/core/ids.ts"
+import type { GrizzleSettled } from "#test/support/history/check.ts"
+import {
+	enforcementProblem,
+	type HistoryFamily,
+	type HistoryInstall
+} from "#test/support/history/families.ts"
+import {
+	type LawTxn,
+	lawActors,
+	lawBlocker,
+	lawExploration,
+	lawMovesOf
+} from "#test/support/history/interleave.ts"
+import { type Mode, modeOf, type Population, populationsOf } from "#test/support/laws/boxes.ts"
+import {
+	emptyState,
+	expect,
+	type HostFact,
+	type HostLaw,
+	type HostState,
+	needs,
+	type HostOp,
+	pinned,
+	projection,
+	relationOf,
+	type HostSide,
+	sameValue,
+	selected,
+	type HostValue
+} from "#test/support/laws/model.ts"
+import {
+	type CaseSketch,
+	caseSketchGen,
+	plantedDeletion,
+	resolveStep,
+	stepFeatures
+} from "#test/support/laws/support.ts"
+
+import type { HistoryEnv } from "#test/support/history/run.ts"
+import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
+import { CaseFailed } from "#test/support/oracle/write/harness.ts"
+import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
+import {
+	every,
+	exploreEnv,
+	exploreInterleavings,
+	type Strategy
+} from "#test/support/schedules/interleave.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
+
+import { upTo } from "#test/support/up-to.ts"
+/** The threats a transaction draws, under a swarm of their own. */
+const threatKinds = [
+	"replace anchor",
+	"delete anchor",
+	"insert anchor",
+	"insert source",
+	"delete source",
+	"replace source",
+	"reinsert source",
+	"move source",
+	"retire anchor"
+] as const
+type ThreatKind = (typeof threatKinds)[number]
+
+/**
+ * One threat as its sketch states it: which stored source fact, or other anchor, it takes, and picks into each field's
+ * domain for a fact it draws, both among what the resolver computes. Its kind is chosen among the threats that apply to
+ * the initial state, which only the resolver knows, so the property's space draws it after the sketch
+ * (resolveRaceGen).
+ */
+interface ThreatSketch {
+	readonly pick: number
+	readonly values: ReadonlyArray<number>
+}
+
+/** A transaction as its sketch states it: its threats, and the swarm the property draws their kinds under. */
+interface TxnSketch {
+	readonly threats: ReadonlyArray<ThreatSketch>
+	readonly threatSwarm: Swarm<ThreatKind>
+}
+
+interface RaceSketch {
+	readonly law: number
+	/** Picks into each field's domain for the anchor the initial state is seeded with. */
+	readonly anchor: ReadonlyArray<number>
+	/**
+	 * Picks into each field's domain for the two sources the initial state is seeded with; the first also draws the
+	 * facts the seed requires of them.
+	 */
+	readonly seed: readonly [ReadonlyArray<number>, ReadonlyArray<number>]
+	readonly initial: CaseSketch
+	readonly txns: ReadonlyArray<TxnSketch>
+}
+
+const sixPicks: Gen<ReadonlyArray<number>> = array(pickGen, { min: 6, max: 6 })
+
+const threatSketchGen: Gen<ThreatSketch> = (source) => ({
+	pick: source.draw(pickGen),
+	values: source.draw(sixPicks)
+})
+
+const txnThreatsGen: Gen<ReadonlyArray<ThreatSketch>> = array(threatSketchGen, { min: 1, max: 2 })
+
+/**
+ * The full step swarm the initial state's drawn steps are drawn under: every op kind and fact mode on, since the race's
+ * swarm thins its own threats, never its precondition.
+ */
+const fullSteps = fullSwarm(stepFeatures)
+
+/**
+ * A race: its law, seed, steps and transactions' threats, and last the one threat swarm every transaction draws its
+ * threats' kinds under.
+ */
+const raceSketchGen: Gen<RaceSketch> = (source) => {
+	const law = source.draw(pickGen)
+	const anchor = source.draw(sixPicks)
+	const seed: RaceSketch["seed"] = [source.draw(sixPicks), source.draw(sixPicks)]
+	const initial = source.draw(caseSketchGen(fullSteps))
+	const txns = source.draw(array(txnThreatsGen, { min: 2, max: 3 }))
+	const threatSwarm = source.draw(swarm(threatKinds))
+	return {
+		law,
+		anchor,
+		seed,
+		initial,
+		txns: Arr.map(txns, (threats) => ({ threats, threatSwarm }))
+	}
+}
+
+/**
+ * A race case: the family's schema it runs on, by its index among them, and its race. A race of more moves than every
+ * interleaving can cover draws its PCT schedule in the property, once its transactions are known.
+ */
+interface RaceCase {
+	readonly variant: number
+	readonly race: RaceSketch
+}
+
+/** A law's two sides: the anchor the race threatens, and the facts that refer to it. */
+interface Threatened {
+	readonly law: LawId
+	readonly anchor: HostSide
+	readonly source: HostSide
+}
+
+/** The sides a race threatens of a law: none of a key or a row check, which no fact refers to. */
+const threatened = (law: HostLaw): ReadonlyArray<Threatened> => {
+	switch (law.kind) {
+		case "key":
+		case "rangeKey":
+		case "check":
+			return []
+		case "contained":
+			return [{ law: law.law, anchor: law.target, source: law.source }]
+		case "covered":
+			return [
+				{
+					law: law.law,
+					anchor: { ...law.target, fields: [...law.target.fields, law.range.target] },
+					source: { ...law.source, fields: [...law.source.fields, law.range.source] }
+				}
+			]
+	}
+}
+
+/**
+ * What a race's resolve reads of its installation: the host model, each relation's mutability among it, and the drawn
+ * domains; never a connection.
+ */
+type RaceModel = Pick<HistoryEnv, "host" | "domains">
+
+/** The most facts a seed closes over: a closure past it is a defect of a family's laws. */
+const seedBound = 32
+
+/** A fact of a seed, by its relation. */
+interface Placed {
+	readonly relation: string
+	readonly fact: HostFact
+}
+
+/**
+ * `facts` with every fact the schema's needs require of them, transitively: for each need no fact present meets, a fact
+ * of the referred side pointed at the referring fact, its other fields drawn from `values`.
+ */
+const supported = (
+	env: RaceModel,
+	facts: ReadonlyArray<Placed>,
+	values: ReadonlyArray<number>
+): ReadonlyArray<Placed> => {
+	const all = [...facts]
+	for (const { relation, fact } of all) {
+		if (all.length > seedBound) {
+			throw new Error(`a seed of more than ${seedBound} facts: the family's needs cycle`)
+		}
+		for (const { from, to } of Arr.flatMap(env.host.laws, needs)) {
+			if (from.relation !== relation || !selected(fact, from.selection)) {
+				continue
+			}
+			const at = Arr.map(from.fields, (f) => defined(fact[f], `the seed fact's ${f}`))
+			const met = Arr.some(
+				all,
+				(p) =>
+					p.relation === to.relation &&
+					selected(p.fact, to.selection) &&
+					Arr.every(to.fields, (f, j) => sameValue(p.fact[f], at[j]))
+			)
+			if (!met) {
+				all.push({
+					relation: to.relation,
+					fact: pointedAt(to, drawnFact(env, to.relation, values), at)
+				})
+			}
+		}
+	}
+	return all
+}
+
+/**
+ * The stored facts the anchor's retirement takes with it, the anchor first: every stored fact one of whose needs
+ * only facts already going meet, transitively (the reverse of `supported`, over the same needs).
+ */
+const retired = (env: RaceModel, state: HostState, anchor: Placed): ReadonlyArray<Placed> => {
+	const stored = Arr.flatMap([...state], ([relation, facts]) =>
+		Arr.map(facts, (fact): Placed => ({ relation, fact }))
+	)
+	const going: Array<Placed> = [anchor]
+	const isGoing = (p: Placed) =>
+		Arr.some(going, (g) => g.relation === p.relation && sameKey(env, p.relation, g.fact, p.fact))
+	const orphaned = (p: Placed): boolean =>
+		Arr.some(Arr.flatMap(env.host.laws, needs), ({ from, to }) => {
+			if (from.relation !== p.relation || !selected(p.fact, from.selection)) {
+				return false
+			}
+			const at = Arr.map(from.fields, (f) => defined(p.fact[f], `the stored fact's ${f}`))
+			const meeting = Arr.filter(
+				stored,
+				(q) =>
+					q.relation === to.relation &&
+					selected(q.fact, to.selection) &&
+					Arr.every(to.fields, (f, j) => sameValue(q.fact[f], at[j]))
+			)
+			return meeting.length > 0 && Arr.every(meeting, isGoing)
+		})
+	for (let grew = true; grew;) {
+		grew = false
+		for (const p of stored) {
+			if (!isGoing(p) && orphaned(p)) {
+				going.push(p)
+				grew = true
+			}
+		}
+	}
+	return going
+}
+
+/**
+ * The k-th redraw of picks: the drawn ones at k = 0, then each pick strided by a multiple of its own place, so the
+ * fields of one fact move apart through their domains.
+ */
+const seedRedraws = 64
+const seedStride = 40_503
+const strided = (picks: ReadonlyArray<number>, k: number): ReadonlyArray<number> =>
+	Arr.map(picks, (p, i) => (p + k * (i + 1) * seedStride) % pickRange)
+
+const sameKey = (env: RaceModel, relation: string, a: HostFact, b: HostFact): boolean =>
+	Arr.every(relationOf(env.host, relation).key, (k) => sameValue(a[k], b[k]))
+
+/** A fact of `relation` drawn from its fields' domains. */
+const drawnFact = (
+	env: RaceModel,
+	relation: string,
+	values: ReadonlyArray<number>
+): Record<string, HostValue> =>
+	Record.fromEntries(
+		Arr.map(relationOf(env.host, relation).fields, (f, i) => {
+			const [first, ...rest] = defined(
+				env.domains[relation]?.[f.name],
+				`the domain of ${relation}.${f.name}`
+			)
+			if (first === undefined) {
+				throw new Error(`an empty domain for ${relation}.${f.name}`)
+			}
+			return [
+				f.name,
+				pickFrom(
+					[first, ...rest],
+					defined(values[i % values.length], `a pick for ${relation}.${f.name}`)
+				)
+			]
+		})
+	)
+
+/**
+ * A fact of the side's relation drawn from `values` at another key than `first`: its first key field the side leaves
+ * free (neither pointed at the anchor nor fixed by the side's selector) is drawn from that field's domain without
+ * `first`'s value. A side that fixes its relation's whole key holds one fact per anchor: its fact is drawn as is.
+ */
+const apart = (
+	env: RaceModel,
+	side: HostSide,
+	first: HostFact,
+	values: ReadonlyArray<number>
+): HostFact => {
+	const fact = drawnFact(env, side.relation, values)
+	const relation = relationOf(env.host, side.relation)
+	const fixed = (field: string) => side.fields.includes(field) || field in pinned(side.selection)
+	const free = Arr.findFirstWithIndex(
+		relation.fields,
+		(f) => relation.key.includes(f.name) && !fixed(f.name)
+	)
+	if (Option.isNone(free)) {
+		return fact
+	}
+	const [field, i] = free.value
+	const domain = defined(
+		env.domains[side.relation]?.[field.name],
+		`the domain of ${side.relation}.${field.name}`
+	)
+	const [other, ...others] = Arr.filter(domain, (v) => !sameValue(v, first[field.name]))
+	if (other === undefined) {
+		throw new Error(
+			`${side.relation}.${field.name}'s domain holds one value: no second source at another key`
+		)
+	}
+	fact[field.name] = pickFrom(
+		[other, ...others],
+		defined(values[i % values.length], `a pick for ${side.relation}.${field.name}`)
+	)
+	return fact
+}
+
+/** `fact` with its fields outside the key redrawn. */
+const redrawn = (
+	env: RaceModel,
+	relation: string,
+	fact: HostFact,
+	values: ReadonlyArray<number>
+): HostFact => {
+	const fresh = drawnFact(env, relation, values)
+	for (const k of relationOf(env.host, relation).key) {
+		const x = fact[k]
+		if (x !== undefined) {
+			fresh[k] = x
+		}
+	}
+	return fresh
+}
+
+/** `fact` pointed at the anchor values `at`: its side's fields set to them, and its side's selector applied. */
+const pointedAt = (side: HostSide, fact: HostFact, at: ReadonlyArray<HostValue>): HostFact => {
+	const out: Record<string, HostValue> = { ...fact, ...pinned(side.selection) }
+	for (const [i, field] of side.fields.entries()) {
+		const x = at[i]
+		if (x === undefined) {
+			throw new Error(`no value for ${side.relation}.${field}`)
+		}
+		out[field] = x
+	}
+	return out
+}
+
+/** What one threat writes: host operations, or a stored fact rewritten at its own key, a put (writtenBy). */
+type Written =
+	| { readonly kind: "ops"; readonly ops: ReadonlyArray<HostOp> }
+	| {
+			readonly kind: "rewrite"
+			readonly relation: string
+			readonly old: HostFact
+			readonly next: HostFact
+	  }
+
+const written = (ops: ReadonlyArray<HostOp>): Written => ({ kind: "ops", ops })
+
+/**
+ * A fact replaced: at its own key, a rewrite; moved to another key, a put on a `mutable` relation, and on an immutable
+ * one its deletion and the insertion there (see the header).
+ */
+const replace = (env: RaceModel, relation: string, old: HostFact, next: HostFact): Written =>
+	sameKey(env, relation, old, next)
+		? { kind: "rewrite", relation, old, next }
+		: written(
+				relationOf(env.host, relation).mutable
+					? [{ relation, kind: "put", facts: [next] }]
+					: [
+							{ relation, kind: "delete", facts: [old] },
+							{ relation, kind: "insert", facts: [next] }
+						]
+			)
+
+/** What a writer runs for a threat's writing: its operations, or a rewrite's put of its new fact. */
+const writtenBy = (w: Written): ReadonlyArray<HostOp> =>
+	w.kind === "ops" ? w.ops : [{ relation: w.relation, kind: "put", facts: [w.next] }]
+
+/**
+ * What the initial state holds around the anchor: the anchor's values at its law's fields, the fact stored at the
+ * anchor's key or none, and the sources at the anchor and at other anchors.
+ */
+interface Standing {
+	/** The initial state the standing is read from. */
+	readonly state: HostState
+	readonly anchor: HostFact
+	readonly at: ReadonlyArray<HostValue>
+	readonly held: { readonly kind: "stored"; readonly fact: HostFact } | { readonly kind: "absent" }
+	readonly linked: ReadonlyArray<HostFact>
+	readonly elsewhere: ReadonlyArray<HostFact>
+}
+
+const heldAt = (fact: Option.Option<HostFact>): Standing["held"] =>
+	Option.match(fact, {
+		onNone: () => ({ kind: "absent" }),
+		onSome: (stored) => ({ kind: "stored", fact: stored })
+	})
+
+const standingOf = (
+	env: RaceModel,
+	t: Threatened,
+	state: HostState,
+	anchor: HostFact,
+	at: ReadonlyArray<HostValue>
+): Standing => {
+	/** A host state holds every relation of its schema. */
+	const anchors = defined(state.get(t.anchor.relation), `the state's ${t.anchor.relation} facts`)
+	const sources = defined(state.get(t.source.relation), `the state's ${t.source.relation} facts`)
+	const isLinked = (f: HostFact) =>
+		Arr.every(t.source.fields, (field, i) => sameValue(f[field], at[i]))
+	return {
+		state,
+		anchor,
+		at,
+		held: heldAt(Arr.findFirst(anchors, (f) => sameKey(env, t.anchor.relation, f, anchor))),
+		linked: Arr.filter(sources, isLinked),
+		elsewhere: Arr.filter(sources, (f) => !isLinked(f))
+	}
+}
+
+/**
+ * The threats that take effect from the initial state: inserting a source or the anchor always does, and the others
+ * need the stored fact they replace, delete, insert again or move. "insert source" is the floor. A threat that changes
+ * or deletes a fact takes effect only on an open relation, mutable inside its unit: a closed relation's facts are
+ * inserted, never changed or deleted, so a race over closed relations inserts alone. A retirement deletes the anchor
+ * and every fact it orphans, each of an open relation.
+ */
+const applicableThreats = (
+	env: RaceModel,
+	t: Threatened,
+	standing: Standing
+): Arr.NonEmptyReadonlyArray<ThreatKind> => {
+	const open = (relation: string): boolean => relationOf(env.host, relation).mutable
+	const anchorOpen = open(t.anchor.relation)
+	const sourceOpen = open(t.source.relation)
+	const held = standing.held
+	const retirable =
+		held.kind === "stored" &&
+		Arr.every(retired(env, standing.state, { relation: t.anchor.relation, fact: held.fact }), (p) =>
+			open(p.relation)
+		)
+	return [
+		"insert source",
+		"insert anchor",
+		...(held.kind === "absent" || !anchorOpen
+			? []
+			: (["replace anchor", "delete anchor"] as const)),
+		...(retirable ? (["retire anchor"] as const) : []),
+		...(standing.linked.length > 0 && sourceOpen
+			? (["delete source", "replace source"] as const)
+			: []),
+		...(standing.linked.length > 0 ? (["reinsert source"] as const) : []),
+		...(sourceOpen && standing.linked.length + standing.elsewhere.length > 0
+			? (["move source"] as const)
+			: [])
+	]
+}
+
+/** What one threat to the anchor writes from the initial state; an applicable threat writes at least one fact. */
+const threatOps = (
+	env: RaceModel,
+	t: Threatened,
+	standing: Standing,
+	kind: ThreatKind,
+	sketch: ThreatSketch
+): Written => {
+	const anchorRelation = t.anchor.relation
+	const sourceRelation = t.source.relation
+	const { anchor, at, held, linked, elsewhere } = standing
+	const one = (facts: ReadonlyArray<HostFact>): HostFact | undefined => {
+		const [first, ...rest] = facts
+		return first === undefined ? undefined : pickFrom([first, ...rest], sketch.pick)
+	}
+	switch (kind) {
+		case "replace anchor":
+			return held.kind === "absent"
+				? written([])
+				: replace(
+						env,
+						anchorRelation,
+						held.fact,
+						redrawn(env, anchorRelation, held.fact, sketch.values)
+					)
+		case "delete anchor":
+			return written(
+				held.kind === "absent"
+					? []
+					: [{ relation: anchorRelation, kind: "delete", facts: [held.fact] }]
+			)
+		case "insert anchor":
+			return written([
+				{
+					relation: anchorRelation,
+					kind: "insert",
+					facts: [held.kind === "stored" ? held.fact : anchor]
+				}
+			])
+		case "insert source":
+			return written([
+				{
+					relation: sourceRelation,
+					kind: "insert",
+					facts: [pointedAt(t.source, drawnFact(env, sourceRelation, sketch.values), at)]
+				}
+			])
+		case "delete source": {
+			const f = one(linked)
+			return written(
+				f === undefined ? [] : [{ relation: sourceRelation, kind: "delete", facts: [f] }]
+			)
+		}
+		case "reinsert source": {
+			/**
+			 * The stored source the same pick deletes, inserted again exactly: beside its deletion, a deletion and a
+			 * concurrent insertion at one key.
+			 */
+			const f = one(linked)
+			return written(
+				f === undefined ? [] : [{ relation: sourceRelation, kind: "insert", facts: [f] }]
+			)
+		}
+		case "replace source": {
+			const f = one(linked)
+			return f === undefined
+				? written([])
+				: replace(
+						env,
+						sourceRelation,
+						f,
+						pointedAt(t.source, redrawn(env, sourceRelation, f, sketch.values), at)
+					)
+		}
+		case "move source": {
+			/** From another anchor to this one, or, when every source fact is here, away to another key. */
+			const from = one(elsewhere)
+			if (from !== undefined) {
+				return replace(env, sourceRelation, from, pointedAt(t.source, from, at))
+			}
+			const away = one(linked)
+			if (away === undefined) {
+				return written([])
+			}
+			const other = drawnFact(env, sourceRelation, sketch.values)
+			return replace(
+				env,
+				sourceRelation,
+				away,
+				pointedAt(
+					t.source,
+					away,
+					Arr.map(t.source.fields, (f) => defined(other[f], `the other source's ${f}`))
+				)
+			)
+		}
+		case "retire anchor":
+			return written(
+				held.kind === "absent"
+					? []
+					: Arr.map(
+							Arr.reverse(
+								retired(env, standing.state, { relation: anchorRelation, fact: held.fact })
+							),
+							(p): HostOp => ({ relation: p.relation, kind: "delete", facts: [p.fact] })
+						)
+			)
+	}
+}
+
+/** The writers a race's transactions run as, one each, in order. */
+const grizzleActors = ["g", "h", "i"] as const
+
+/**
+ * What a race's threats make of its anchor's facts by construction, read from the host model: a source moved out of
+ * the anchor's group, a fact taken out of its law's selection, one transaction's deletion beside another's insertion
+ * at one key of the anchor's relation or the source's, and the first two transactions each lawful alone from the
+ * initial state and refused after the other in either order, a write skew the judge must break.
+ */
+type RaceShape =
+	| "moved out of the anchor's group"
+	| "moved out of a selection"
+	| "a deletion beside an insertion at the anchor's key"
+	| "a deletion beside an insertion at a source's key"
+	| "write skew"
+
+interface Resolved {
+	readonly law: LawId
+	readonly initial: HostState
+	readonly txns: ReadonlyArray<LawTxn>
+	/** The threats each transaction applies. */
+	readonly threats: ReadonlyArray<ReadonlyArray<ThreatKind>>
+	/** The threats that apply to the initial state, in the order the threat swarm chooses among them. */
+	readonly applicable: Arr.NonEmptyReadonlyArray<ThreatKind>
+	readonly shapes: ReadonlySet<RaceShape>
+}
+
+/**
+ * What a race threatens: its law's sides, the initial state around the seeded anchor, and the threats that apply to it.
+ */
+interface Seeded {
+	readonly t: Threatened
+	readonly standing: Standing
+	readonly applicable: Arr.NonEmptyReadonlyArray<ThreatKind>
+}
+
+/**
+ * The law a sketch picks on the model `env` and its initial state, folding the initial state's drawn steps on the seed.
+ */
+const seededRace = (
+	env: RaceModel,
+	sketch: Pick<RaceSketch, "law" | "anchor" | "seed" | "initial">
+): Seeded => {
+	const laws = Arr.flatMap(env.host.laws, threatened)
+	const [firstLaw, ...otherLaws] = laws
+	if (firstLaw === undefined) {
+		throw new Error("the family's schema has no law a race can threaten")
+	}
+	const t = pickFrom([firstLaw, ...otherLaws], sketch.law)
+	/** The precondition, seeded by construction (see the header): the first lawful seed, most sources first. */
+	const [firstSeed, secondSeed] = sketch.seed
+	const seedAt = (n: 0 | 1 | 2, k: number) => {
+		/** The anchor points at nothing: its side's selector applied to its drawn fact. */
+		const anchor: HostFact = {
+			...drawnFact(env, t.anchor.relation, strided(sketch.anchor, k)),
+			...pinned(t.anchor.selection)
+		}
+		const at = Arr.map(t.anchor.fields, (f) => defined(anchor[f], `the seeded anchor's ${f}`))
+		const source = (fact: HostFact): Placed => ({
+			relation: t.source.relation,
+			fact: pointedAt(t.source, fact, at)
+		})
+		const first = source(drawnFact(env, t.source.relation, strided(firstSeed, k)))
+		const sources =
+			n === 0
+				? []
+				: n === 1
+					? [first]
+					: [first, source(apart(env, t.source, first.fact, strided(secondSeed, k)))]
+		const ops = Arr.map(
+			supported(
+				env,
+				[{ relation: t.anchor.relation, fact: anchor }, ...sources],
+				strided(firstSeed, k + 1)
+			),
+			(p): HostOp => ({ relation: p.relation, kind: "insert", facts: [p.fact] })
+		)
+		return { anchor, at, expected: expect(env.host, emptyState(env.host), ops) }
+	}
+	const seed = () => {
+		const attempts = Arr.flatMap([2, 1, 0] as const, (n) =>
+			Arr.makeBy(seedRedraws, (k) => ({ n, k }))
+		)
+		for (const { n, k } of attempts) {
+			const s = seedAt(n, k)
+			if (s.expected.kind === "accepted" || s.expected.kind === "no-change") {
+				return { anchor: s.anchor, at: s.at, state: s.expected.state }
+			}
+		}
+		throw new Error(
+			`no seed of ${t.law} (its anchor with 2, 1 or 0 sources and the facts they need) is lawful: a defect of the race generator`
+		)
+	}
+	const { anchor, at, state } = seed()
+	let initial = state
+	for (const step of sketch.initial) {
+		const e = expect(env.host, initial, resolveStep(env.host, env.domains, initial, step))
+		if (e.kind === "accepted" || e.kind === "no-change") {
+			initial = e.state
+		}
+	}
+	const standing = standingOf(env, t, initial, anchor, at)
+	return { t, standing, applicable: applicableThreats(env, t, standing) }
+}
+
+/**
+ * The shapes one applied threat gives (RaceShape): a source moved away when no source stands elsewhere, and a rewrite
+ * whose fact its side selected and its new payload does not.
+ */
+const threatShapes = (
+	t: Threatened,
+	standing: Standing,
+	kind: ThreatKind,
+	w: Written
+): ReadonlyArray<RaceShape> => {
+	if (kind === "move source" && standing.elsewhere.length === 0) {
+		return ["moved out of the anchor's group"]
+	}
+	if (w.kind !== "rewrite") {
+		return []
+	}
+	const side = kind === "replace anchor" ? t.anchor : t.source
+	return selected(w.old, side.selection) && !selected(w.next, side.selection)
+		? ["moved out of a selection"]
+		: []
+}
+
+/** Whether two transactions are a write skew from `initial`: each lawful alone, each refused after the other. */
+const writeSkew = (
+	env: RaceModel,
+	initial: HostState,
+	one: LawTxn | undefined,
+	two: LawTxn | undefined
+): boolean => {
+	if (one === undefined || two === undefined) {
+		return false
+	}
+	const first = expect(env.host, initial, one.ops)
+	const second = expect(env.host, initial, two.ops)
+	return (
+		(first.kind === "accepted" || first.kind === "no-change") &&
+		(second.kind === "accepted" || second.kind === "no-change") &&
+		expect(env.host, first.state, two.ops).kind === "invariant-rejected" &&
+		expect(env.host, second.state, one.ops).kind === "invariant-rejected"
+	)
+}
+
+/** The relations and keys a transaction deletes at, or inserts or puts at. */
+const keysAt = (env: RaceModel, x: LawTxn, deletes: boolean): ReadonlyArray<string> => {
+	const ops = Arr.filter(x.ops, (o) => (o.kind === "delete") === deletes)
+	return Arr.flatMap(ops, (o) =>
+		Arr.map(o.facts, (f) => `${o.relation} ${projection(f, relationOf(env.host, o.relation).key)}`)
+	)
+}
+
+/** The shapes of one transaction's deletion beside another's insertion at one key (RaceShape). */
+const meetingShapes = (
+	env: RaceModel,
+	t: Threatened,
+	txns: ReadonlyArray<LawTxn>
+): ReadonlyArray<RaceShape> =>
+	Arr.flatMap(txns, (x) =>
+		Arr.flatMap(txns, (y): ReadonlyArray<RaceShape> => {
+			if (x === y) {
+				return []
+			}
+			const inserted = new Set(keysAt(env, y, false))
+			const met = Arr.filter(keysAt(env, x, true), (k) => inserted.has(k))
+			return Arr.flatMap(met, (k): ReadonlyArray<RaceShape> =>
+				Str.startsWith(`${t.anchor.relation} `)(k)
+					? ["a deletion beside an insertion at the anchor's key"]
+					: Str.startsWith(`${t.source.relation} `)(k)
+						? ["a deletion beside an insertion at a source's key"]
+						: []
+			)
+		})
+	)
+
+/**
+ * The race a sketch makes on the model `env`, from its seeded law and initial state, each transaction applying the
+ * threats `kinds` names for it, in order, one kind for each of its threat sketches, each on a grizzle writer of its own.
+ */
+const raceOf = (
+	env: RaceModel,
+	sketch: RaceSketch,
+	seeded: Seeded,
+	kinds: ReadonlyArray<ReadonlyArray<ThreatKind>>
+): Resolved => {
+	const { t, standing, applicable } = seeded
+	const threats: Array<ReadonlyArray<ThreatKind>> = []
+	const shapes = new Set<RaceShape>()
+	const txns = Arr.map(sketch.txns, (x, i): LawTxn => {
+		const writer = grizzleActors[i]
+		if (writer === undefined) {
+			throw new Error("a race has at most three transactions")
+		}
+		const chosen = Arr.map(
+			Arr.zip(x.threats, defined(kinds[i], `the threats of transaction ${i}`)),
+			([th, kind]) => ({ kind, written: threatOps(env, t, standing, kind, th) })
+		)
+		threats.push(Arr.map(chosen, (c) => c.kind))
+		for (const c of chosen) {
+			for (const shape of threatShapes(t, standing, c.kind, c.written)) {
+				shapes.add(shape)
+			}
+		}
+		const ops = Arr.flatMap(chosen, (c) => writtenBy(c.written))
+		return { session: writer, writer, ops, after: undefined }
+	})
+	for (const shape of meetingShapes(env, t, txns)) {
+		shapes.add(shape)
+	}
+	const [one, two] = txns
+	if (writeSkew(env, standing.state, one, two)) {
+		shapes.add("write skew")
+	}
+	return { law: t.law, initial: standing.state, txns, threats, applicable, shapes }
+}
+
+/**
+ * The race a sketch draws on the model `env`: each threat's kind drawn on the case's tape among the threats that apply
+ * to its initial state, as its transaction's threat swarm weighs them, transaction by transaction.
+ */
+const resolveRaceGen =
+	(env: RaceModel, sketch: RaceSketch): Gen<Resolved> =>
+	(source) => {
+		const seeded = seededRace(env, sketch)
+		const kinds = Arr.map(sketch.txns, (x) =>
+			Arr.map(x.threats, () => source.draw(swarmChoice(x.threatSwarm, seeded.applicable)))
+		)
+		return raceOf(env, sketch, seeded, kinds)
+	}
+
+const zeros: ReadonlyArray<number> = [0, 0, 0, 0, 0, 0]
+
+/** A planted transaction: one threat, drawing a fact by `values`, its kind drawn under `threatSwarm`. */
+const plantedTxn = (values: ReadonlyArray<number>, threatSwarm: Swarm<ThreatKind>): TxnSketch => ({
+	threats: [{ pick: 0, values }],
+	threatSwarm
+})
+
+/** A planted race's sketch on the `law`th threatened law: its seed at the first picks, and its transactions. */
+const plantedSketch = (
+	law: number,
+	initial: CaseSketch,
+	txns: ReadonlyArray<TxnSketch>
+): RaceSketch => ({ law, anchor: zeros, seed: [zeros, zeros], initial, txns })
+
+/**
+ * The initial states a planted search tries on a law: the seeded one, it with one of its sources deleted, and it with
+ * every source at the anchor deleted and then the anchor, each a case sketch the seeded state folds; a step the host
+ * refuses leaves the state as it was, and the search reads the standing it reaches.
+ */
+const plantedInitials = (env: RaceModel, law: number): ReadonlyArray<CaseSketch> => {
+	const base = seededRace(env, plantedSketch(law, [], []))
+	const sources = defined(base.standing.state.get(base.t.source.relation), "the seed's sources")
+	const anchors = defined(base.standing.state.get(base.t.anchor.relation), "the seed's anchors")
+	const anchorAt = Arr.findFirstIndex(anchors, (f) =>
+		sameKey(env, base.t.anchor.relation, f, base.standing.anchor)
+	)
+	const each = Arr.map(indices(sources.length), (i): CaseSketch => [
+		[plantedDeletion(env.host, base.t.source.relation, i, sources.length)]
+	])
+	const linked = base.standing.linked.length
+	const emptied: CaseSketch = [
+		...Arr.map(indices(linked), (k): CaseSketch[number] => [
+			plantedDeletion(env.host, base.t.source.relation, 0, sources.length - k)
+		]),
+		...Option.toArray(
+			Option.map(anchorAt, (at): CaseSketch[number] => [
+				plantedDeletion(env.host, base.t.anchor.relation, at, anchors.length)
+			])
+		)
+	]
+	return [[], ...each, emptied]
+}
+
+/**
+ * The pairs of threats, one grizzle writer's and then another's at `redraw`'s payload, that make a write skew from
+ * `initial` on `law`: each lawful alone and each refused after the other, as the host model judges them.
+ */
+const skewPairs = (
+	env: RaceModel,
+	law: number,
+	initial: CaseSketch,
+	redraw: number
+): ReadonlyArray<readonly [ThreatKind, ThreatKind]> => {
+	const { t, standing, applicable } = seededRace(env, plantedSketch(law, initial, []))
+	const threat = (kind: ThreatKind, values: ReadonlyArray<number>) =>
+		writtenBy(threatOps(env, t, standing, kind, { pick: 0, values }))
+	return Arr.flatMap(applicable, (firstThreat) => {
+		const first: LawTxn = {
+			writer: "g",
+			session: "g",
+			ops: threat(firstThreat, zeros),
+			after: undefined
+		}
+		return Arr.flatMap(
+			applicable,
+			(secondThreat): ReadonlyArray<readonly [ThreatKind, ThreatKind]> => {
+				const second: LawTxn = {
+					writer: "h",
+					session: "h",
+					ops: threat(secondThreat, strided(zeros, redraw)),
+					after: undefined
+				}
+				return writeSkew(env, standing.state, first, second) ? [[firstThreat, secondThreat]] : []
+			}
+		)
+	})
+}
+
+/** A start that makes a write skew: a schema, a threatened law, a planted initial state, a redraw and the two threats. */
+interface SkewStart {
+	readonly variant: number
+	readonly law: number
+	readonly initial: CaseSketch
+	readonly redraw: number
+	readonly threats: readonly [ThreatKind, ThreatKind]
+}
+
+/**
+ * Every start of a family's schemas that makes a write skew, as the host model judges it: over each schema, each law
+ * its races threaten, each planted initial state of the law and each strided redraw of the second writer's payload,
+ * the pairs of threats skewPairs finds. Computed once, when the suite is built.
+ */
+const skewStartsOf = <P>(
+	h: HistoryFamily<P>,
+	variants: ReadonlyArray<P>
+): ReadonlyArray<SkewStart> =>
+	Arr.flatMap(variants, (p, variant) => {
+		const env: RaceModel = { host: h.family.host(p), domains: h.family.domains }
+		const laws = Arr.flatMap(env.host.laws, threatened).length
+		return Arr.flatMap(
+			upTo(laws, (l) => pickOf(l, laws)),
+			(law) =>
+				Arr.flatMap(plantedInitials(env, law), (initial) =>
+					Arr.flatMap(
+						Arr.makeBy(writeSkewRedraws, (redraw) => redraw),
+						(redraw) =>
+							Arr.map(skewPairs(env, law, initial, redraw), (threats): SkewStart => ({
+								variant,
+								law,
+								initial,
+								redraw,
+								threats
+							}))
+					)
+				)
+		)
+	})
+
+/**
+ * A race case shaped for a write skew: a start drawn among those that make one, a grizzle writer's write against
+ * another's at the start's redraw, each transaction's threat swarm holding its own threat of the start alone, so the
+ * race is the start's write skew by construction.
+ */
+const skewCaseGen =
+	(starts: Arr.NonEmptyReadonlyArray<SkewStart>): Gen<RaceCase> =>
+	(source) => {
+		const start = elementAt(starts, source.draw(int(0, starts.length - 1)), "the write skews")
+		return {
+			variant: start.variant,
+			race: plantedSketch(start.law, start.initial, [
+				plantedTxn(zeros, fullSwarm([start.threats[0]])),
+				plantedTxn(strided(zeros, start.redraw), fullSwarm([start.threats[1]]))
+			])
+		}
+	}
+
+/** A race case on a drawn schema, its race drawn by `race`. */
+const onDrawnSchema =
+	(variants: number, race: Gen<RaceSketch>): Gen<RaceCase> =>
+	(source) => ({ variant: source.draw(int(0, variants - 1)), race: source.draw(race) })
+
+/**
+ * Race cases over `variants` schemas: a drawn race seven times in eight, and once a race from a start that makes a
+ * write skew, where the family has one; a drawn race of free threats seldom is one.
+ */
+const raceCaseGen = (variants: number, skews: ReadonlyArray<SkewStart>): Gen<RaceCase> =>
+	weighted([
+		[7, onDrawnSchema(variants, raceSketchGen)],
+		[
+			1,
+			Arr.isReadonlyArrayNonEmpty(skews)
+				? skewCaseGen(skews)
+				: onDrawnSchema(variants, raceSketchGen)
+		]
+	])
+
+/** The strided redraws of the second writer's payload a write skew's search tries (skewStartsOf). */
+const writeSkewRedraws = 8
+
+/** The races whose interleavings are explored to the last one: those of at most this many moves. */
+const exhaustiveMoves = 7
+
+const runsPerTest = 30
+
+/**
+ * What a race case notes: each threat it draws (and the first two transactions' threats as a pair), each shape its
+ * threats give, a lock wait, a served call waiting on another's borrow, a deadlock PostgreSQL broke (and one broken
+ * while another session could move), the strategy, and every recorded outcome (a law or a variant is an identity, never
+ * a feature).
+ */
+type RaceFeature =
+	| `threat: ${ThreatKind}`
+	| RaceShape
+	| "blocked"
+	| "a served call waiting on another's borrow"
+	| "deadlock"
+	| "deadlock beside a runnable session"
+	| "every interleaving"
+	| "pct"
+	| `outcome: ${GrizzleSettled["kind"]}`
+	| Mode
+
+/**
+ * What every race suite's population must reach: every threat, a source moved out of the anchor's group, a served call
+ * waiting on another's borrow (every write waits on the blocker, so a lock wait alone shows no two calls meeting), a
+ * write accepted, a deletion beside an insertion at one key for the anchor and for a source.
+ */
+const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
+	...Arr.map(threatKinds, (k) => `threat: ${k}` as const),
+	"moved out of the anchor's group",
+	"a served call waiting on another's borrow",
+	"outcome: accepted",
+	"a deletion beside an insertion at the anchor's key",
+	"a deletion beside an insertion at a source's key"
+]
+
+/**
+ * What a population over closed relations alone must reach: its insertions. Its facts are inserted, never changed or
+ * deleted, so no threat moves, replaces or deletes one, and from a lawful seed whose anchor is stored an insertion meets
+ * no lock and changes nothing a writer's acceptance needs.
+ */
+const closedSituations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
+	"threat: insert source",
+	"threat: insert anchor",
+	"threat: reinsert source"
+]
+
+/** What a population must reach by its mode: every situation where a relation is open, its insertions where none is. */
+const situationsOf = (mode: Mode): Arr.NonEmptyReadonlyArray<RaceFeature> =>
+	mode === "mutable" ? situations : closedSituations
+
+/**
+ * A race as its case runs it: resolved on its variant's model, and, where it makes more moves than every interleaving
+ * covers (lawMovesOf), the PCT schedule over its sessions, the blocker's among them (lawBlocker), it runs under: three
+ * levels of priority, so up to two change points among its moves.
+ */
+interface RaceRun {
+	readonly race: Resolved
+	readonly schedule: Option.Option<PctSchedule<string>>
+}
+
+/** A race sketch's run on the model `env` (RaceRun): its race resolved (resolveRaceGen), then its schedule, drawn. */
+const raceRunGen =
+	(env: RaceModel, sketch: RaceSketch): Gen<RaceRun> =>
+	(source) => {
+		const race = source.draw(resolveRaceGen(env, sketch))
+		const moves = lawMovesOf(race.txns)
+		return {
+			race,
+			schedule:
+				moves <= exhaustiveMoves
+					? Option.none()
+					: Option.some(
+							source.draw(
+								pctSchedule(
+									nonEmptyList(
+										[lawBlocker, ...Arr.map(race.txns, (x) => x.session)],
+										"a race's sessions"
+									),
+									3,
+									moves
+								)
+							)
+						)
+		}
+	}
+
+/**
+ * One race run (RaceRun) on its variant's installation: it opens the case's own connections (the grizzle writers' Dbs
+ * and the blocker's session), and explores the race, noting what it reached on `c`: every interleaving, or the run's
+ * PCT schedule where it has one.
+ */
+const runRace = <P>(
+	h: HistoryFamily<P>,
+	install: HistoryInstall<P>,
+	{ race, schedule }: RaceRun,
+	c: Case<RaceFeature>
+) =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const env = yield* h.connect(install)
+		const actors = yield* lawActors(env)
+		for (const kinds of race.threats) {
+			for (const k of kinds) {
+				c.note(`threat: ${k}`)
+			}
+		}
+		for (const shape of race.shapes) {
+			c.note(shape)
+		}
+		const [first, second] = race.threats
+		for (const a of defined(first, "a race's first transaction")) {
+			for (const b of defined(second, "a race's second transaction")) {
+				c.pair(`threat: ${a}`, `threat: ${b}`)
+			}
+		}
+		const spec = yield* lawExploration(
+			env,
+			`a race on ${race.law}`,
+			race.initial,
+			race.txns,
+			(history, i) => {
+				if (i.waits.length > 0) {
+					c.note("blocked")
+				}
+				if (
+					Arr.some(
+						i.waits,
+						(w) =>
+							w.session !== lawBlocker &&
+							w.lock === "advisory" &&
+							Arr.some(w.holders, (holder) => holder.session !== lawBlocker)
+					)
+				) {
+					c.note("a served call waiting on another's borrow")
+				}
+				if (i.deadlocks.length > 0) {
+					c.note("deadlock")
+				}
+				if (
+					Arr.some(i.deadlocks, (d) => Option.exists(d.seen, (seen) => seen.runnable.length > 0))
+				) {
+					c.note("deadlock beside a runnable session")
+				}
+				for (const r of history.recorded) {
+					c.note(`outcome: ${r.outcome.kind}`)
+				}
+			}
+		)
+		const strategy: Strategy = Option.match(schedule, {
+			onNone: () => every,
+			onSome: (drawn): Strategy => ({ kind: "pct", schedule: drawn, nature: c })
+		})
+		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
+		const observer = yield* exploreEnv(s)
+		yield* exploreInterleavings(observer, actors, spec, strategy)
+	})
+
+/**
+ * Generated law races: two or three transactions that threaten one law at one anchor, explored in every order the
+ * database lets them take, or under a PCT schedule when there are too many, and judged by the history oracle. Every
+ * writer is a grizzle writer and runs READ COMMITTED: its flight takes the borrows its proof names, and its laws are
+ * judged at COMMIT under the judge's locks.
+ *
+ * A race is drawn per case from a family's own vocabulary of threats: it picks one of the
+ * schema's laws, an anchor of it in a lawful initial state (a target fact of a containment or a coverage), and for each
+ * transaction one or two threats to that anchor:
+ *
+ * - the anchor replaced with a redrawn payload (its selector);
+ * - the anchor deleted, or inserted when the state holds none at its key, or inserted again at its key;
+ * - the anchor retired: deleted with every stored fact its laws tie to it, so a lawful retirement races the sources
+ *   inserted at it;
+ * - a source fact inserted at the anchor, selected as the law's source side selects;
+ * - a source fact at the anchor deleted, inserted again exactly, or replaced with a redrawn payload (its selector),
+ *   which may take it out of the law's selection;
+ * - a source fact moved to the anchor from another one, or away from it, out of the anchor's group.
+ *
+ * A fact replaced or moved at its own key is a put, on either kind of relation. A fact moved to another key is a put
+ * on a `mutable` relation, and on an immutable one its deletion and the insertion there.
+ *
+ * The initial state is seeded by construction before the drawn steps fold on top: the anchor with two, one or no
+ * sources at it, two sources being two facts by their keys, and every fact the schema's containments and coverages
+ * require of them, transitively. The seed is the first the host model accepts, most sources first, among
+ * the drawn payloads and their strided redraws, so every threat that needs a stored fact can be drawn whatever the
+ * anchor's or its sources' payloads need. Each threat is chosen among the kinds that apply to the initial state, so
+ * every transaction has operations and every race has its two or three transactions.
+ *
+ * Each transaction runs as a served call on a grizzle writer of its own (`g`, `h` or `i`). No direct SQL writer takes
+ * part: it takes no borrow, so nothing orders it against a served call beyond the locks PostgreSQL takes
+ * (docs/errors-and-concurrency.md "READ COMMITTED writes", Direct SQL). Each call is one move of the explorer, so beside them runs a blocker
+ * (history/interleave.ts lawBlocker), a session of the owner that holds every table of the family IN SHARE MODE until
+ * it commits and writes nothing: a call issued under it waits inside its flight holding its borrows, and one issued then
+ * meets them, so some interleaving shows a call waiting on another's borrow. Every interleaving is a history: no law
+ * violated, every discarded attempt a concurrency failure, and serial orders respecting real time explaining every
+ * outcome, each refusal naming a law violated at its place. Which writer is refused or retried, the lock waits, the
+ * deadlock victim and the lock order are never asserted: they are the database's.
+ *
+ * The generated races of one law family, over each population of its box (laws/boxes.ts populationsOf), as one
+ * exploration. A test installs each variant the first time a case draws it and keeps the installation; every case
+ * opens and closes its own connections, so a test holds one case's connections at a time whatever the variant count.
+ */
+/**
+ * A population's schemas and requirements: its mode and variants, and the write skew where its schemas make one
+ * (skewStartsOf).
+ */
+const modeRaces = <P>(h: HistoryFamily<P>, population: Population<P>) => {
+	const variants = population.variants
+	/** A family with a write skew must break it in its population too. */
+	const reach: Arr.NonEmptyReadonlyArray<RaceFeature> = Arr.isReadonlyArrayNonEmpty(
+		skewStartsOf(h, variants)
+	)
+		? Arr.append(situationsOf(population.mode), "write skew")
+		: situationsOf(population.mode)
+	return { mode: population.mode, variants, reach }
+}
+
+/**
+ * The generated law races of one family, over every population of its box in one property: a case's variant names its
+ * schema and so its population, every feature a race notes is paired with its population's mode, and each population
+ * must reach, in its own races, everything a family requires, its write skew included when it makes one. A case runs
+ * on its own clone
+ * of its schema's template (history/families.ts HistoryFamily templates, Substrate.oneOf with Substrate.fresh),
+ * whose installation is checked to enforce the host's laws as the host states them (enforcementProblem), where the
+ * search installed each schema before its first case. `declaredIn` is the module that states the suite.
+ *
+ * Its pre-conversion budget: runs 60, coverage cases 240 (test/schedules/laws/races.ts at 27203b46b).
+ */
+export const raceSuite = <P>(
+	declaredIn: ImportMeta,
+	h: HistoryFamily<P>,
+	kept: ReadonlyArray<Kept>,
+	kills: ReadonlyArray<Kill>
+) => {
+	const populations = Arr.map(populationsOf(h.family), (population) => modeRaces(h, population))
+	const variants = Arr.flatMap(populations, (q) => q.variants)
+	const reach: Situations<RaceFeature> = Arr.flatMap(populations, (q) =>
+		Arr.map(q.reach, (f) => [q.mode, f] as const)
+	)
+	return property.explore(
+		followed(raceCaseGen(variants.length, skewStartsOf(h, variants)), (rc) =>
+			raceRunGen(
+				{
+					host: h.family.host(elementAt(variants, rc.variant, "the family's schemas")),
+					domains: h.family.domains
+				},
+				rc.race
+			)
+		),
+		{
+			needs: Substrate.oneOf(h.templates(declaredIn), Substrate.fresh),
+			situations: reach,
+			check:
+				(clones, c: Case<RaceFeature>) =>
+				([rc, run]) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const variant = elementAt(variants, rc.variant, "the family's schemas")
+							const host = h.family.host(variant)
+							const mode = modeOf(host)
+							/** The case as the race sees it: every feature it notes is also noted beside its mode. */
+							const modal: Case<RaceFeature> = {
+								...c,
+								note: (feature) => {
+									c.note(feature)
+									c.note(mode)
+									c.pair(mode, feature)
+								},
+								noteAll: (noted) => {
+									for (const feature of noted) {
+										c.note(feature)
+										c.pair(mode, feature)
+									}
+									c.note(mode)
+								}
+							}
+							const taken = yield* defined(
+								clones[String(h.family.variants.indexOf(variant))],
+								"the family's clones"
+							)
+							const install = taken.value
+							const problem = enforcementProblem(install.host, install.names)
+							if (problem !== undefined) {
+								return yield* new CaseFailed({
+									report: `${h.family.describe(variant)}: ${problem}`
+								})
+							}
+							yield* Effect.provideService(
+								runRace(h, install, run, modal),
+								Substrate,
+								taken.substrate
+							)
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "the host model of the family's laws, as a serial reference of every interleaving"
+			},
+			budget: { floor: Math.ceil((2 * runsPerTest) / 4), steered: 8 * runsPerTest },
+			kept,
+			kills
+		}
+	)
+}

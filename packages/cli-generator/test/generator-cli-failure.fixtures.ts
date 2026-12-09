@@ -21,7 +21,15 @@ import { Array as Arr, Option, PlatformError, Record, String as Str } from "effe
 import { ApiEmitError } from "#emit/api.ts"
 import { CliEmitError } from "#emit/cli.ts"
 import { DomainEmitError } from "#emit/domain.ts"
-import { PrinterError } from "#emit/printer.ts"
+import { DuplicateKey, PrinterError, UnbreakableLine } from "#emit/printer.ts"
+import {
+	IdentifierMismatch,
+	NameClash,
+	UnknownScheme,
+	UnprintableName,
+	UnresolvedReference,
+	UnsupportedFlag
+} from "#emit/reasons.ts"
 import type { failureLine } from "#main.ts"
 import { SchemaImportDefect } from "#normalize/schemas.ts"
 import {
@@ -56,12 +64,7 @@ type FailureCase = Readonly<{
 }>
 
 /** Which of a reason and a subject a failure's line names. */
-type Shape =
-	| "the lock line"
-	| "a refused write"
-	| "a reason and a subject"
-	| "a reason alone"
-	| "neither field"
+type Shape = "the lock line" | "a refused write" | "a reason and a subject" | "neither field"
 
 export type Feature =
 	| Shape
@@ -135,18 +138,11 @@ const generation = (
 
 /** A failure with a reason and a subject: the reason after its tag, then the subject read back from its field. */
 const withSubject = (
-	failure: LineFailure & Readonly<{ reason: string; subject: string }>
+	failure: LineFailure & Readonly<{ reason: Readonly<{ _tag: string }>; subject: string }>
 ): FailureCase =>
-	generation(failure, `error: generation failed (${failure._tag}) reason ${failure.reason}`, {
+	generation(failure, `error: generation failed (${failure._tag}) reason ${failure.reason._tag}`, {
 		shape: "a reason and a subject",
 		subject: Option.some(failure.subject)
-	})
-
-/** A failure with a reason and no subject: the reason after its tag, and nothing after it. */
-const reasonAlone = (failure: LineFailure & Readonly<{ reason: string }>): FailureCase =>
-	generation(failure, `error: generation failed (${failure._tag}) reason ${failure.reason}`, {
-		shape: "a reason alone",
-		subject: Option.none()
 	})
 
 /** A vendored schema's failure: its reason class after its tag, then the file it names as its subject. */
@@ -190,28 +186,29 @@ export const failureSpace: Space<FailureCase> = oneOf([
 	(source) =>
 		withSubject(
 			new PrinterError({
-				reason: source.draw(element(["duplicate-key", "unbreakable-line"] as const)),
+				reason: source.draw(element([new DuplicateKey(), new UnbreakableLine()])),
 				subject: source.draw(subject)
 			})
 		),
 	(source) =>
 		withSubject(
 			new ApiEmitError({
-				reason: source.draw(element(["unknown-scheme", "unprintable-name"] as const)),
+				reason: source.draw(element([new UnknownScheme(), new UnprintableName()])),
 				subject: source.draw(subject)
 			})
 		),
 	(source) =>
 		withSubject(
 			new CliEmitError({
-				reason: source.draw(element(["name-clash", "unsupported-flag"] as const)),
+				reason: source.draw(element([new NameClash(), new UnsupportedFlag()])),
 				subject: source.draw(subject)
 			})
 		),
 	(source) =>
-		reasonAlone(
+		withSubject(
 			new DomainEmitError({
-				reason: source.draw(element(["identifier-mismatch", "unresolved-reference"] as const))
+				reason: source.draw(element([new IdentifierMismatch(), new UnresolvedReference()])),
+				subject: source.draw(subject)
 			})
 		),
 	(source) =>

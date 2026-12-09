@@ -1,0 +1,187 @@
+/**
+ * A workload ChangeSet's member is prepared once for each set of its fill contexts (write/program/compile.ts
+ * PreparedWrite: its front end, compileChangeSet, and its put targets) and compiled once from it, its flight proved
+ * and borrowed as it compiles (PreparedWrite.compile, LockPlan). The lowering prepared each member again from its value
+ * (qti-pie's ledger result composition: 38 s of its 75 s lowering); keeping each prepared write past its compile held
+ * every role's front ends at once (metis: 1.12 GB more heap as certification began).
+ *
+ * The boxes, exhausted: logins of one or two roles, each writing a closed relation (Room), one mutable inside the unit
+ * of its room (Hold) and one inside the unit of its id (Plain), each role's workload one or two of the four programs
+ * (Room's insert, Hold's put, Plain's insert and put): every login of one or two such roles for the compile's work
+ * (110), every one-role login for its heap (10). The heap is read by a census of the heap, @bjornpagen/testing/census, a scan of the worker's whole
+ * heap a count (0.55 s of CPU at a 40 MB heap, ten times a full collection), so only the heap's property reads it.
+ *
+ * Property (work): the login's compile (loginChanges) prepared every member once (write/program/compile.ts
+ * preparedWrite), compiled and placed it once (compileAt, placementOf), and compiled no front end, each its plan's
+ * (write/frontend/compile.ts compileChangeSet), each call counted (test/support/kernel/calls.ts); each role holds one
+ * entry per program. Kill: each read of a member prepares it again.
+ *
+ * Property (heap): at the start of each of a role's compiles, reported to the login's phases (core/phase.ts
+ * `changeSet`), the prepared writes alive (counted by V8 after a full collection) are those alive before the login
+ * compiled and one, its member's own: a member is prepared where its compile begins and its prepared write dies with its
+ * compile (program/workload/change.ts PreparedMember), so a role's compile holds one at a time; once the login compiled
+ * as generate compiles it (servableChanges), with its compile held, those alive before it alone. And no placement
+ * outlives the compile that read it: at the start of the role's last ChangeSet's compile, where each earlier member has
+ * compiled, and once the login compiled, the physical analyses alive (analysis/physical/analyze.ts PropsUnder, one for
+ * each) are those alive before the login compiled (edullm's qti: the learner role's decideStage placement alone ~1.1
+ * GB). Every count is read in the one synchronous run of the compile (heapOverCompile), on code the call counter's
+ * restart left cold, in an isolate of the case's own (prepared-once.isolate.fixtures.ts) whose heap holds the compile and
+ * the case's login alone, so no other code runs between two of them and each difference is this compile's own.
+ * Kills: a member keeping its prepared write past its compile; a servable entry keeping its prepared write. A prepared
+ * write holding its placement for a next compile is no kill: it has no next one, compiled once and dropped with it.
+ *
+ * Features: one program of a role, several.
+ */
+
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
+import { type Reached } from "@bjornpagen/testing/features"
+import { array, finite, type Gen, subset } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import { silentPhases } from "#compiler/core/phase.ts"
+import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
+import {
+	changeLoginOf,
+	entriesOf,
+	installationOf,
+	type Program,
+	programNames
+} from "#test/unit/program/prepared-once.fixtures.ts"
+import { compiledHeap, preparedOnce } from "#test/unit/program/prepared-once.isolate.fixtures.ts"
+
+type Situation = "one program of a role" | "several programs of a role"
+
+/** A role's workload: one or two of the four programs, in their order (prepared-once.fixtures.ts programs). */
+const workloadGen = subset(programNames, { min: 1, max: 2 })
+
+/** Every login of one or two roles, each its workload (workloadGen): 10 one-role logins and 100 of two. */
+const loginsGen: Gen<NonEmptyReadonlyArray<ReadonlyArray<Program>>> = (source) => [
+	source.draw(workloadGen),
+	...source.draw(array(workloadGen, { min: 0, max: 1 }))
+]
+
+/** Every one-role login (workloadGen): 10. */
+const oneRoleGen: Gen<NonEmptyReadonlyArray<ReadonlyArray<Program>>> = (source) => [
+	source.draw(workloadGen)
+]
+
+/**
+ * The work a compile does, each call counted: a member's preparation over its plan's front end, a write's compile, its
+ * placement, and a front end's compile.
+ */
+const counted = {
+	prepares: { file: "packages/engine/src/write/program/compile.ts", name: "preparedWrite" },
+	compiles: { file: "packages/engine/src/write/program/compile.ts", name: "compileAt" },
+	placements: { file: "packages/engine/src/write/program/compile.ts", name: "placementOf" },
+	frontEnds: { file: "packages/engine/src/write/frontend/compile.ts", name: "compileChangeSet" }
+} as const
+
+/** A role's members are prepared once and compiled once. */
+export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(finite(loginsGen), {
+	needs: { calls: callCounting },
+	box: "every login of one or two roles, each role's workload one or two of Room's insert, Hold's put and Plain's insert and put",
+	situations: ["one program of a role", "several programs of a role"] satisfies ReadonlyArray<
+		Reached<Situation>
+	>,
+	check: (_, c: Case<Situation>) => (drawn) =>
+		Effect.gen(function* () {
+			const login = changeLoginOf(drawn)
+			const installation = installationOf(login)
+			const [roles, work] = yield* callCounts(
+				Effect.sync(() =>
+					succeeded(
+						loginChanges(login, installation, silentPhases, noneKept),
+						"the login's compile"
+					)
+				),
+				counted
+			)
+			const members = Arr.reduce(drawn, 0, (n, held) => n + held.length)
+			assert.equal(work.prepares, members, "each member prepared once")
+			assert.equal(work.compiles, members, "each member compiled once")
+			assert.equal(work.placements, members, "each member placed once")
+			assert.equal(work.frontEnds, 0, "no front end compiled: each member's its plan's")
+			for (const [i, held] of drawn.entries()) {
+				c.note(held.length === 1 ? "one program of a role" : "several programs of a role")
+				const compiled = roles.get(`writer${i}`)
+				assert.ok(compiled !== undefined, `role writer${i} compiled`)
+				const entries = Arr.flatMap([...compiled.members.values()], entriesOf)
+				assert.equal(entries.length, held.length, "one entry per program")
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "one preparation, one compile and one placement of each member"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/program/workload/change.ts",
+			original: "\t\t\tprogram.prepare()\n",
+			replacement: "\t\t\t(program.prepare(), program.prepare())\n",
+			why: "Each read of a member prepares it again: its preparation's phase prepares it twice, so each member is prepared twice, and the search fails."
+		}
+	]
+})
+
+/** A one-role login's compile holds one member's prepared write at a time, from its preparation to its compile, and no prepared write or placement past it. */
+export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlacementPastTheCompileThatReadIt =
+	property.exhaust(finite(oneRoleGen), {
+		needs: { isolate: preparedOnce.need, calls: callCounting },
+		box: "every one-role login, its workload one or two of Room's insert, Hold's put and Plain's insert and put",
+		situations: [],
+		check:
+			({ isolate }) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const held = drawn[0]
+					const heap = yield* (yield* isolate).run(compiledHeap, drawn)
+					assert.deepEqual(
+						heap.atEach,
+						Arr.map(held, () => heap.preparedBefore + 1),
+						"each of the role's compiles: one prepared write alive, its member's own"
+					)
+					assert.equal(
+						heap.atLast,
+						heap.analysesBefore,
+						"the role's last ChangeSet's start: no placement alive past the compile that read it"
+					)
+					assert.equal(
+						heap.analysesAfter,
+						heap.analysesBefore,
+						"no placement alive once the login compiled"
+					)
+					assert.equal(
+						heap.preparedAfter,
+						heap.preparedBefore,
+						"the login's compile held: no prepared write alive, each servable entry holding none"
+					)
+					assert.equal(heap.roles, 1, "the login's one role, held")
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a prepared write lives from its preparation to its member's compile, a placement within the compile that read it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/workload/change.ts",
+				original:
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => variantsMap(variants, keep))\n",
+				replacement:
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => ({ ...variantsMap(variants, keep), prepared }))\n",
+				why: "A member keeps its prepared write past its compile, as a role's once-made variants kept each member's until the role compiled: at the role's second compile two prepared writes are alive, and once the login compiled the role holds one for each member, and the search fails."
+			},
+			{
+				file: "packages/engine/src/program/workload/change.ts",
+				original: "\t\tnames: entry.names,\n\t\tcompiled: servableWrite(entry.compiled)\n",
+				replacement:
+					"\t\tnames: entry.names,\n\t\tprepared: entry.prepared,\n\t\tcompiled: servableWrite(entry.compiled)\n",
+				why: "A servable entry keeps its prepared write, as e353fdad's kept one for its lowering: once the login compiled, the role holds a prepared write for each member, every role's front ends alive at once into certification (metis: 1.12 GB), and the search fails."
+			}
+		]
+	})

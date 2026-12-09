@@ -28,7 +28,6 @@ export const failureLines = property.explore(failureSpace, {
 		"the lock line",
 		"a refused write",
 		"a reason and a subject",
-		"a reason alone",
 		"neither field",
 		"the RunLockHeld line",
 		"the WriteRefused line",
@@ -104,8 +103,8 @@ export const failureLines = property.explore(failureSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/main.ts",
-			original: `\`\${reasonField(failure.reason)}\${subjectField(failure.subject)}\``,
-			replacement: `\`\${subjectField(failure.subject)}\${reasonField(failure.reason)}\``,
+			original: `\`\${reasonField(failure.reason._tag)}\${subjectField(failure.subject)}\``,
+			replacement: `\`\${subjectField(failure.subject)}\${reasonField(failure.reason._tag)}\``,
 			why: "The subject is printed before the reason; the property fails."
 		},
 		{

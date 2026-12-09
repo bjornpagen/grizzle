@@ -94,7 +94,7 @@ export const jsonBodySchemas = property.explore(cases, {
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original: '\t\treturn Effect.succeed({ _tag: "Undeclared" })',
-			replacement: '\t\treturn Effect.fail(refuse("unresolved-schema", alternative.mediaType))',
+			replacement: "\t\treturn Effect.fail(refuse(new UnresolvedSchema(), alternative.mediaType))",
 			why: "A JSON body whose media type declares no schema fails the whole package as an unresolved schema, where any JSON value passes; the fixture does not open and the property fails."
 		}
 	]

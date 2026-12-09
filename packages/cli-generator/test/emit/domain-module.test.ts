@@ -149,12 +149,17 @@ export const domainRefusal = property.explore(plantedGen, {
 			Effect.exit(emitted(planted.definitions, planted.roots, planted.identifiers)),
 			(exit) => {
 				k.note(planted.fault)
+				const refused = Exit.match(exit, {
+					onSuccess: () => Option.none(),
+					onFailure: (cause) => Cause.findErrorOption(cause)
+				})
 				assert.deepEqual(
-					Exit.match(exit, {
-						onSuccess: () => Option.none<string>(),
-						onFailure: (cause) => Option.map(Cause.findErrorOption(cause), (error) => error.reason)
-					}),
+					Option.map(refused, (error) => error.reason._tag),
 					Option.some(planted.reason)
+				)
+				assert.ok(
+					Option.exists(refused, (error) => Arr.contains(planted.subjects, error.subject)),
+					"the refusal names the faulty definition"
 				)
 			}
 		),
@@ -164,9 +169,14 @@ export const domainRefusal = property.explore(plantedGen, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/domain.ts",
-			original:
-				"Arr.dedupe(Arr.map(definitions, ({ name }) => name)).length === definitions.length",
-			replacement: "true",
+			original: "new DomainEmitError({ reason, subject: definition.key })",
+			replacement: 'new DomainEmitError({ reason, subject: "" })',
+			why: "A definition the reader library cannot read is refused naming no definition, so the failure line cannot say which; the property fails (neon-r2 cg-emit#8)."
+		},
+		{
+			file: "packages/cli-generator/src/emit/domain.ts",
+			original: "\t\t\t\tif (named.has(definition.name)) {",
+			replacement: "\t\t\t\tif (false) {",
 			why: "Two definitions given one name are both exported, so a cli module imports one name for two readers; the property fails."
 		}
 	]

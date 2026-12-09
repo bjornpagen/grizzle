@@ -1769,7 +1769,7 @@ export type FaultFeature =
 	| "a type alias past column 100"
 	| "a union member past column 100"
 
-type Reason = PrinterError["reason"]
+type Reason = PrinterError["reason"]["_tag"]
 
 /** One construct outside the subset, the statement that holds it, and the refusal it must meet: the reason, and the
  * subject where the subject is a datum of the construct rather than its printed text. */
@@ -1833,7 +1833,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		])
 		return planted(
 			"a repeated object key",
-			"duplicate-key",
+			"DuplicateKey",
 			Option.some(key),
 			s.draw(anywhere(fault))
 		)
@@ -1841,7 +1841,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 	(s) => {
 		const key = s.draw(keyGen)
 		const field: Gen<Field> = (t) => ({ key, optional: t.draw(boolean), type: t.draw(simpleType) })
-		return planted("a repeated field key", "duplicate-key", Option.some(key), {
+		return planted("a repeated field key", "DuplicateKey", Option.some(key), {
 			_tag: "Interface",
 			name: s.draw(shortName),
 			fields: [s.draw(field), s.draw(field)]
@@ -1851,7 +1851,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const value = s.draw(element([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]))
 		return planted(
 			"a non-finite number",
-			"non-finite-number",
+			"NonFiniteNumber",
 			Option.some(String(value)),
 			s.draw(anywhere(num(value)))
 		)
@@ -1860,7 +1860,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const body = s.draw(oneOf([arrowGen(1), conditionalGen(1), plusGen]))
 		return planted(
 			"an arrow whose body is an arrow, a conditional or a plus",
-			"unsupported-arrow-body",
+			"UnsupportedArrowBody",
 			Option.some(body._tag),
 			s.draw(inValue(arrow([], body)))
 		)
@@ -1874,7 +1874,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const [test = nested, consequent = nested, alternate = nested] = operands
 		return planted(
 			"a conditional with a conditional or an arrow operand",
-			"unsupported-conditional",
+			"UnsupportedConditional",
 			Option.some(nested._tag),
 			s.draw(inValue(conditional(test, consequent, alternate)))
 		)
@@ -1884,7 +1884,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const second = call(member(first, s.draw(memberName)), [])
 		return planted(
 			"a third call group",
-			"unsupported-chain",
+			"UnsupportedChain",
 			Option.none(),
 			s.draw(anywhere(call(member(second, s.draw(memberName)), [])))
 		)
@@ -1893,7 +1893,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const head = ident(fixedIdentifier(s.draw(element(["flags", "input", "a"]))))
 		return planted(
 			"a second call group on a lower-case head",
-			"unsupported-chain",
+			"UnsupportedChain",
 			Option.none(),
 			s.draw(
 				anywhere(call(member(call(member(head, s.draw(memberName)), []), s.draw(memberName)), []))
@@ -1903,7 +1903,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 	(s) =>
 		planted(
 			"a call of no path",
-			"unsupported-chain",
+			"UnsupportedChain",
 			Option.none(),
 			s.draw(
 				anywhere(
@@ -1916,7 +1916,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const object = s.draw(oneOf([callGen(1), map(stringValue, str), objectGen(1)]))
 		return planted(
 			"a member of no path outside a callee",
-			"unsupported-member",
+			"UnsupportedMember",
 			Option.some(name),
 			s.draw(anywhere(member(object, name)))
 		)
@@ -1925,7 +1925,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const callee = s.draw(oneOf([callGen(1), map(stringValue, str)]))
 		return planted(
 			"a new of no path",
-			"unsupported-new",
+			"UnsupportedNew",
 			Option.some(callee._tag),
 			s.draw(anywhere(newExpr(callee, [])))
 		)
@@ -1933,13 +1933,13 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 	(s) =>
 		planted(
 			"a plus outside a call argument",
-			"unsupported-plus",
+			"UnsupportedPlus",
 			Option.some("value"),
 			s.draw(inValue(s.draw(plusGen)))
 		),
 	(s) => {
 		const fault = plus(s.draw(callGen(1)), s.draw(plusOperand))
-		return planted("a plus of a call", "unsupported-plus", Option.some("argument"), {
+		return planted("a plus of a call", "UnsupportedPlus", Option.some("argument"), {
 			_tag: "Const",
 			exported: true,
 			name: s.draw(shortName),
@@ -1950,14 +1950,14 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const value = s.draw(oneOf([leafGen, objectGen(1), arrayGen(1)]))
 		return planted(
 			"a statement that is no call",
-			"unsupported-expression",
+			"UnsupportedExpression",
 			Option.some(value._tag),
 			{ _tag: "Expression", value }
 		)
 	},
 	(s) => {
 		const name = fixedIdentifier(s.draw(overlongName))
-		return planted("a const head past column 100", "unbreakable-line", Option.some(name), {
+		return planted("a const head past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Const",
 			exported: s.draw(boolean),
 			name,
@@ -1967,7 +1967,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 	},
 	(s) => {
 		const name = s.draw(shortName)
-		return planted("a field past column 100", "unbreakable-line", Option.some(name), {
+		return planted("a field past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Interface",
 			name,
 			fields: [{ key: s.draw(overlongName), optional: s.draw(boolean), type: s.draw(twoArgs) }]
@@ -1975,7 +1975,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 	},
 	(s) => {
 		const name = fixedIdentifier(s.draw(overlongName))
-		return planted("a type alias past column 100", "unbreakable-line", Option.some(name), {
+		return planted("a type alias past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "TypeAlias",
 			name,
 			type: s.draw(twoArgs)
@@ -1988,7 +1988,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 			[],
 			s.draw(array(simpleType, { min: 2, max: 2 }))
 		)
-		return planted("a union member past column 100", "unbreakable-line", Option.some(name), {
+		return planted("a union member past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Interface",
 			name,
 			fields: [{ key: "a", optional: false, type: typeUnion([wide, s.draw(simpleType)]) }]
@@ -2417,7 +2417,7 @@ export const refusalOf = <A>(
 		onSuccess: () => Option.none(),
 		onFailure: (cause) =>
 			Option.map(Cause.findErrorOption(cause), (error) => ({
-				reason: error.reason,
+				reason: error.reason._tag,
 				subject: subject ? Option.some(error.subject) : Option.none()
 			}))
 	})

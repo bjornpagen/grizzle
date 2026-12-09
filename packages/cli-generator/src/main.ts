@@ -125,11 +125,10 @@ const reasonField = (reason: string): string => ` reason ${sanitizeField(reason)
 /** A failure's subject, as its JSON text, every character a line may not hold raw escaped. */
 const subjectField = (subject: string): string => ` subject ${sanitizeField(jsonText(subject))}`
 
-const withSubject = (failure: Extract<LineFailure, { reason: string; subject: string }>): string =>
-	generationFailed(failure, `${reasonField(failure.reason)}${subjectField(failure.subject)}`)
-
-const withReason = (failure: Extract<LineFailure, { reason: string }>): string =>
-	generationFailed(failure, reasonField(failure.reason))
+const withSubject = (
+	failure: Extract<LineFailure, { reason: { readonly _tag: string }; subject: string }>
+): string =>
+	generationFailed(failure, `${reasonField(failure.reason._tag)}${subjectField(failure.subject)}`)
 
 const tagAlone = (failure: LineFailure): string => generationFailed(failure, "")
 
@@ -144,7 +143,7 @@ export const failureLine = (error: LineFailure): string =>
 		ApiEmitError: withSubject,
 		CliEmitError: withSubject,
 		PrinterError: withSubject,
-		DomainEmitError: withReason,
+		DomainEmitError: withSubject,
 		SchemaManifestError: (failure) =>
 			generationFailed(failure, `${reasonField(failure.reason._tag)}${subjectField(failure.file)}`),
 		BodyNotReadable: tagAlone,

@@ -1,0 +1,1121 @@
+import * as Arr from "effect/Array"
+import * as Data from "effect/Data"
+import * as Rec from "effect/Record"
+import type { RefusedVariable } from "#adapter/connection/environment.ts"
+import type { CredentialError } from "#adapter/errors/credential.ts"
+import type { Law, BrokenLaws, Witness } from "#compiler/plan/change.ts"
+import type {
+	ColumnIdent,
+	ConstraintName,
+	DomainName,
+	Identifier,
+	IdentityKind,
+	LiteralBound,
+	MessageBound,
+	RelationIdent,
+	Sqlstate
+} from "#compiler/plan/common.ts"
+import {
+	admittedIdentifier,
+	type ParamPlace,
+	paramPlaceText,
+	type RolePrefixFault,
+	rolePrefixFaultText
+} from "#compiler/plan/runtime.ts"
+
+/**
+ * The reasons of grizzle's errors, and the wire's own classification of a flight's failure.
+ *
+ * Every error the public API's channels name (execution.ts) carries what happened as its `reason`: one of the classes
+ * here, each a Data.TaggedError, so Effect.catchReason, catchReasons and unwrapReason reach it, and each rendering
+ * its own `message`. A reason states only what happened, as data: whatever follows from it (an error's stage) is a
+ * getter, never a stored field. `cause` is only a foreign value wrapped: what the password Effect
+ * (CredentialError) or the layer's verify (TokenRefused) failed with or threw. The adapter classifies each failure once,
+ * where it happens: a connection attempt where pg reports it (wire/session.ts), a statement's answer where its flight
+ * drains (wire/batch.ts), a catalog read where its rows are parsed (wire/statement.ts).
+ *
+ * Each class is its value's one constructor, the adapter's and the public barrel's alike, so an application's test
+ * builds the exact value grizzle fails with. A constructor that reads a name the server or the installation gave (a
+ * ServerError's report, a reason's constraint, a StaleSnapshot's fingerprint) admits it as the installed name it is,
+ * so no caller holds a brand to build one.
+ */
+
+/**
+ * An ErrorResponse as the server wrote it: its SQLSTATE (Sqlstate.parse), its message, and each field it named or
+ * gave, the constraint, the schema, the table, the column, the data type, DETAIL and HINT, undefined where it gave none.
+ * Every field is stated.
+ */
+export interface ErrorResponse {
+	readonly sqlstate: Sqlstate
+	readonly message: string
+	readonly constraint: string | undefined
+	readonly schema: string | undefined
+	readonly table: string | undefined
+	readonly column: string | undefined
+	readonly dataType: string | undefined
+	readonly detail: string | undefined
+	readonly hint: string | undefined
+}
+
+/** A field as the server gave it: an empty one says nothing, as an absent one does. */
+const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)
+
+/** A name the server gave, as the installed name it is, or undefined where it named none. */
+const named = <K extends IdentityKind>(text: string | undefined): Identifier<K> | undefined => {
+	const name = said(text)
+	return name === undefined ? undefined : admittedIdentifier(name)
+}
+
+/**
+ * An ErrorResponse: PostgreSQL refused a statement with one. It keeps the SQLSTATE, the message (its `message`), DETAIL
+ * and HINT as the server gave them, and the identity fields, each the installed name it is, admitted here: the
+ * constraint, the schema, the table, the column, and the data type, which a domain constraint's violation reports as its
+ * domain; each undefined when the server did not report it or reported it empty. Its constructor reads the
+ * ErrorResponse, the wire's of pg's DatabaseError (adapter/wire/failure.ts serverFailure) as an application's test's,
+ * and every failure the server raised carries it as it is, so no layer re-states, re-admits or drops what the server
+ * said; the application decides what to log.
+ */
+export class ServerError extends Data.TaggedError("ServerError")<{
+	readonly sqlstate: Sqlstate
+	readonly message: string
+	readonly constraint: ConstraintName | undefined
+	readonly schema: Identifier<"schema" | "roleSchema" | "wholeSchema"> | undefined
+	readonly table: RelationIdent | undefined
+	readonly column: ColumnIdent | undefined
+	readonly dataType: DomainName | undefined
+	readonly detail: string | undefined
+	readonly hint: string | undefined
+}> {
+	constructor(report: ErrorResponse) {
+		super({
+			sqlstate: report.sqlstate,
+			message: report.message,
+			constraint: named(report.constraint),
+			schema: named(report.schema),
+			table: named(report.table),
+			column: named(report.column),
+			dataType: named(report.dataType),
+			detail: said(report.detail),
+			hint: said(report.hint)
+		})
+	}
+}
+
+/** The server's report, as a sentence names it: its SQLSTATE and its message. */
+const reportText = (error: ServerError): string => `SQLSTATE ${error.sqlstate}: ${error.message}`
+
+/**
+ * The transport failed with a socket error code, such as ECONNREFUSED (nothing listens), ENOTFOUND (the host does not
+ * resolve) or ECONNRESET.
+ */
+export class SocketFailed extends Data.TaggedError("SocketFailed")<{ readonly code: string }> {
+	override get message(): string {
+		return `the socket failed (${this.code})`
+	}
+}
+
+/**
+ * The server refused the startup with an ErrorResponse, such as 28P01 for a wrong password, 53300 for too many
+ * connections or 3D000 for no such database: `error` is its report.
+ */
+export class StartupRefused extends Data.TaggedError("StartupRefused")<{
+	readonly error: ServerError
+}> {
+	override get message(): string {
+		return `the server refused the login with ${reportText(this.error)}`
+	}
+}
+
+/**
+ * What a network connection's TLS policy found the server lacks (types/layer.ts DirectTlsTransport): TLS 1.3
+ * (`tls13`); the key exchange X25519MLKEM768 or both policy ciphersuites, which a server's handshake_failure alert does
+ * not tell apart (`keyExchangeOrCiphersuite`), or either alone where the handshake shows which (`keyExchange`,
+ * `ciphersuite`); or the ALPN protocol `postgresql` (`alpn`).
+ */
+export type PolicyLack =
+	| "tls13"
+	| "keyExchangeOrCiphersuite"
+	| "keyExchange"
+	| "ciphersuite"
+	| "alpn"
+
+const lackText: { readonly [L in PolicyLack]: string } = {
+	tls13: "TLS 1.3",
+	keyExchangeOrCiphersuite:
+		"the key exchange X25519MLKEM768 or a ciphersuite of TLS_AES_256_GCM_SHA384 and TLS_CHACHA20_POLY1305_SHA256",
+	keyExchange: "the key exchange X25519MLKEM768",
+	ciphersuite: "a ciphersuite of TLS_AES_256_GCM_SHA384 and TLS_CHACHA20_POLY1305_SHA256",
+	alpn: "the ALPN protocol postgresql"
+}
+
+/**
+ * Why TLS did not come up: the server cannot meet the TLS policy, naming what it lacks (`policy`); or the handshake
+ * failed otherwise, by its code, a certificate the CA bundle does not verify or a name it does not carry among them
+ * (`handshake`).
+ */
+export type TlsFault =
+	| { readonly kind: "policy"; readonly lacks: PolicyLack }
+	| { readonly kind: "handshake"; readonly code: string }
+
+const tlsFaultText = (fault: TlsFault): string => {
+	switch (fault.kind) {
+		case "policy":
+			return `the server does not meet the TLS policy: it lacks ${lackText[fault.lacks]}`
+		case "handshake":
+			return `TLS did not verify (${fault.code})`
+	}
+}
+
+/** TLS did not come up verified, for `fault`, and nothing was sent in plaintext. */
+export class TlsRefused extends Data.TaggedError("TlsRefused")<{ readonly fault: TlsFault }> {
+	override get message(): string {
+		return tlsFaultText(this.fault)
+	}
+}
+
+/** The server closed the connection before it was ready, without an ErrorResponse. */
+export class ConnectionClosed extends Data.TaggedError("ConnectionClosed") {
+	override get message(): string {
+		return "the server closed the connection before it was ready"
+	}
+}
+
+/**
+ * pg ended the startup itself, with neither a code nor a SQLSTATE: a SCRAM exchange whose server proof does not
+ * verify, a mechanism it does not support, or a server that asks a password of a role configured without one. `said`
+ * is pg's own words, which name no password.
+ */
+export class DriverRefused extends Data.TaggedError("DriverRefused")<{ readonly said: string }> {
+	override get message(): string {
+		return `the driver ended the startup: ${this.said}`
+	}
+}
+
+/**
+ * The server asked for a password over its Unix socket or a WebSocket, where a connection carries none (types/layer.ts
+ * UnixSocketConnection, WebSocketConnection): its pg_hba.conf authenticates the connection's `local` line by a password
+ * method, where grizzle expects the operating-system account at the socket's end (`peer`), its own or the WebSocket's
+ * far end's. Nothing was sent in answer, and neither PGPASSWORD nor a password file was read.
+ */
+export class PasswordAsked extends Data.TaggedError("PasswordAsked") {
+	override get message(): string {
+		return "the server asked for a password over its Unix socket or a WebSocket, where grizzle sends none: its pg_hba.conf must authenticate the local connection by the operating-system account at the socket's end (peer)"
+	}
+}
+
+/**
+ * A bearer connection's server asked for a sign-in other than SASL OAUTHBEARER (`asked`: the password method it named,
+ * or the SASL mechanisms it offered without OAUTHBEARER), or answered the exchange out of turn: grizzle sent no token
+ * and fell back to nothing.
+ */
+export class BearerUnoffered extends Data.TaggedError("BearerUnoffered")<{
+	readonly asked: ReadonlyArray<string>
+}> {
+	override get message(): string {
+		return `the server asked for ${Arr.join(this.asked, ", ")} where the connection signs in by SASL OAUTHBEARER alone: no token was sent`
+	}
+}
+
+/**
+ * A bearer connection reached its sign-in over a connection whose TLS was not up and verified (verify-full), so its
+ * token was withheld.
+ */
+export class BearerChannelUnverified extends Data.TaggedError("BearerChannelUnverified") {
+	override get message(): string {
+		return "the connection had not met the TLS policy, verified, when the server asked for its token, so no token was sent"
+	}
+}
+
+/**
+ * A bearer connection's token function gave a token that is no RFC 6750 b64token (letters, digits, `-._~+/`, then any
+ * `=`), which the OAUTHBEARER exchange could not carry: it was withheld.
+ */
+export class BearerMalformed extends Data.TaggedError("BearerMalformed") {
+	override get message(): string {
+		return "the bearer token is no RFC 6750 b64token, so it was not sent"
+	}
+}
+
+/**
+ * The server refused a bearer connection's token: `status`, the error the server answered the OAUTHBEARER exchange with
+ * (RFC 7628 section 3.2.2), its JSON as the server sent it, which carries no token. grizzle answered it with the
+ * exchange's one dummy byte and ended the attempt.
+ */
+export class BearerRefused extends Data.TaggedError("BearerRefused")<{ readonly status: string }> {
+	override get message(): string {
+		return `the server refused the bearer token: ${this.status}`
+	}
+}
+
+/**
+ * How a WebSocket's connection failed, as its runtime reported it: `closed`, the WebSocket closed before the connection
+ * ended in good order (a failed open, a dropped connection), with the close's code and reason as the runtime gave them,
+ * 1006 where it gives none; or `textFrame`, a text message, which carries no bytes of the server's stream, so grizzle
+ * closed it.
+ */
+export type WebSocketFault =
+	| { readonly kind: "closed"; readonly code: number; readonly reason: string }
+	| { readonly kind: "textFrame" }
+
+/** A WebSocket's connection failed (WebSocketFault), before it was ready or under a session. */
+export class WebSocketFailed extends Data.TaggedError("WebSocketFailed")<{
+	readonly fault: WebSocketFault
+}> {
+	override get message(): string {
+		switch (this.fault.kind) {
+			case "closed":
+				return `the WebSocket closed (${this.fault.code}${this.fault.reason === "" ? "" : `: ${this.fault.reason}`})`
+			case "textFrame":
+				return "the WebSocket sent a text message, which carries no bytes of the server's stream, so it was closed"
+		}
+	}
+}
+
+/** The server reached ReadyForQuery without the BackendKeyData every session cancels with, so grizzle refused it. */
+export class NoCancelKey extends Data.TaggedError("NoCancelKey") {
+	override get message(): string {
+		return "the server sent no cancellation key"
+	}
+}
+
+/**
+ * How a connection attempt failed, classified once, where pg reports it (adapter/wire/session.ts): the password Effect
+ * failed; a socket error code, an unreachable host's ETIMEDOUT and a socket file that is not there (ENOENT) among
+ * them; the server refused the startup; TLS; a connection closed before it was ready; pg's own refusal; a password asked
+ * over a Unix socket or a WebSocket; the WebSocket's own failure; or no cancellation key. None carries a password.
+ */
+export type ConnectRefusal =
+	| CredentialError
+	| SocketFailed
+	| StartupRefused
+	| TlsRefused
+	| ConnectionClosed
+	| DriverRefused
+	| PasswordAsked
+	| BearerUnoffered
+	| BearerChannelUnverified
+	| BearerMalformed
+	| BearerRefused
+	| WebSocketFailed
+	| NoCancelKey
+
+/**
+ * The DbLayer the Db was opened under has been released: its scope closed, which ended its session pools, so the Db
+ * was used past its layer's lifetime. No connection was attempted.
+ */
+export class LayerReleased extends Data.TaggedError("LayerReleased") {
+	override get message(): string {
+		return "the DbLayer the Db was opened under has been released"
+	}
+}
+
+/**
+ * Why no session was acquired: a connection attempt's refusal, or a released layer. The wait for a session has no
+ * deadline of grizzle's: an interruption, the caller's own timeout among them, ends it.
+ */
+export type AcquireRefusal = ConnectRefusal | LayerReleased
+
+/** Each tag of a refusal of a session (AcquireRefusal), under itself: the roster is complete by its type. */
+const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
+	CredentialError: "CredentialError",
+	SocketFailed: "SocketFailed",
+	StartupRefused: "StartupRefused",
+	TlsRefused: "TlsRefused",
+	ConnectionClosed: "ConnectionClosed",
+	DriverRefused: "DriverRefused",
+	PasswordAsked: "PasswordAsked",
+	BearerUnoffered: "BearerUnoffered",
+	BearerChannelUnverified: "BearerChannelUnverified",
+	BearerMalformed: "BearerMalformed",
+	BearerRefused: "BearerRefused",
+	WebSocketFailed: "WebSocketFailed",
+	NoCancelKey: "NoCancelKey",
+	LayerReleased: "LayerReleased"
+}
+
+/** The tags of a refusal of a session (acquireTags). */
+const acquireTagSet: ReadonlySet<string> = new Set(Rec.keys(acquireTags))
+
+/** Whether a failure is a refusal of a session (AcquireRefusal), by its tag. */
+export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is AcquireRefusal =>
+	acquireTagSet.has(failure._tag)
+
+/**
+ * What a connection block's or a DbConfig's setting must be, as its parse holds it (connection/config.ts): the rule a
+ * refused setting breaks. A refusal never holds the value it refuses, which may be a credential.
+ *
+ * - `object`: an object holding `settings`; `data`: an object whose settings read as data, with no getter, setter or
+ *   refusing proxy; `known`: a setting of its block, one of `settings`;
+ * - `driver`: node-postgres as imported, its Client, Pool and DatabaseError classes; `transportKind`: a transport kind,
+ *   "directTls", "unixSocket" or "webSocket"; `socketOpener`: a function returning a new, unconnected socket;
+ *   `webSocketUrl`: a `wss:` URL holding no user name, password or fragment; `webSocketOpener`: a function of a URL
+ *   returning a new WebSocket to it;
+ * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
+ *   directory, over which PostgreSQL offers no TLS; `socketDirectory`: an absolute path, holding no NUL;
+ * - `socketPassword`: absent, beside a Unix socket, over which the server authenticates the operating-system account;
+ * - `webSocketCredential`: absent, beside a WebSocket, whose far end admits the caller and whose server authenticates
+ *   the far end's operating-system account;
+ * - `integer`: an integer from `least` to `most`, a port number, milliseconds or sessions; `integerFrom`: an integer
+ *   from `least`;
+ * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
+ *   certificates;
+ * - `password`: a function of the role a connection signs in as, returning an Effect yielding a Redacted;
+ * - `credentialBeside`: absent beside the other credential, a network connection signing in with a password or a bearer
+ *   token, never both;
+ * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
+ *   snapshot.json, as an import of it yields;
+ * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `attester`: a function, since
+ *   `role` of `login` declares a context its server attests;
+ * - `rolePrefix`: a role prefix, used verbatim; `installedRole`: a prefix under which `role` fits `limit` bytes;
+ *   `declaredPrefix`: a prefix of at most `bound` bytes, the configuration's rolePrefixBytes, not `bytes`.
+ */
+export type SettingRule =
+	| { readonly kind: "object"; readonly settings: ReadonlyArray<string> }
+	| { readonly kind: "data" }
+	| { readonly kind: "known"; readonly settings: ReadonlyArray<string> }
+	| { readonly kind: "driver" }
+	| { readonly kind: "transportKind" }
+	| { readonly kind: "socketOpener" }
+	| { readonly kind: "nonemptyText" }
+	| { readonly kind: "networkHost" }
+	| { readonly kind: "socketDirectory" }
+	| { readonly kind: "socketPassword" }
+	| { readonly kind: "webSocketUrl" }
+	| { readonly kind: "webSocketOpener" }
+	| { readonly kind: "webSocketCredential" }
+	| {
+			readonly kind: "integer"
+			readonly least: number
+			readonly most: number
+			readonly unit: "port" | "milliseconds"
+	  }
+	| { readonly kind: "integerFrom"; readonly least: number }
+	| { readonly kind: "certificates" }
+	| { readonly kind: "readableCertificates" }
+	| { readonly kind: "password" }
+	| { readonly kind: "credentialBeside" }
+	| { readonly kind: "servedLogin" }
+	| { readonly kind: "builtLogin" }
+	| { readonly kind: "snapshot" }
+	| { readonly kind: "function" }
+	| { readonly kind: "verifier"; readonly role: string; readonly login: string }
+	| { readonly kind: "attester"; readonly role: string; readonly login: string }
+	| { readonly kind: "rolePrefix"; readonly fault: RolePrefixFault }
+	| { readonly kind: "installedRole"; readonly role: string; readonly limit: number }
+	| { readonly kind: "declaredPrefix"; readonly bytes: number; readonly bound: number }
+
+/**
+ * A setting a block's parse refuses: `setting`, its path from the block (`["DbConfig", "transport", "port"]`, an
+ * unknown key's ending with the key), and the rule it breaks.
+ */
+export interface SettingFault {
+	readonly setting: readonly [string, ...Array<string>]
+	readonly rule: SettingRule
+}
+
+/** What a setting rule asks, as a refusal's text states it. */
+const ruleText = (rule: SettingRule): string => {
+	switch (rule.kind) {
+		case "object":
+			return `must be an object: { ${Arr.join(rule.settings, ", ")} }`
+		case "data":
+			return "must be an object whose settings read as data: no getter, setter or refusing proxy"
+		case "known":
+			return `is no setting; the settings are ${Arr.join(rule.settings, ", ")}`
+		case "driver":
+			return 'must be node-postgres as imported (import pg from "pg"): its Client, Pool and DatabaseError classes'
+		case "transportKind":
+			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, "unixSocket", the server\'s Unix-domain socket on this machine, or "webSocket", a wss: WebSocket spliced to the server\'s socket, whose far end admits the caller'
+		case "socketOpener":
+			return "must be a function returning a new, unconnected socket"
+		case "nonemptyText":
+			return "must be a nonempty string"
+		case "networkHost":
+			return "must be a network host, a name or an IP address: node-postgres reads a host starting with / as a Unix socket's directory, and PostgreSQL offers no TLS over a Unix socket, which is the \"unixSocket\" transport's"
+		case "socketDirectory":
+			return "must be an absolute path holding no NUL: the directory the server's Unix socket is in, one of its unix_socket_directories"
+		case "socketPassword":
+			return "must be left out beside a Unix socket: the server authenticates the operating-system account the kernel names (peer), and no password is ever sent"
+		case "webSocketUrl":
+			return "must be a wss: URL holding no user name, password or fragment: a WebSocket's connection is TLS its runtime makes"
+		case "webSocketOpener":
+			return "must be a function of a URL returning a new WebSocket to it: (url) => new WebSocket(url)"
+		case "webSocketCredential":
+			return "must be left out beside a WebSocket: its far end admits the caller, the server authenticates the far end's operating-system account (peer), and no password or token is ever sent"
+		case "integer":
+			return `must be an integer ${rule.unit === "port" ? "port number" : "number of milliseconds"} from ${rule.least} to ${rule.most}`
+		case "integerFrom":
+			return `must be an integer from ${rule.least}`
+		case "certificates":
+			return "must be PEM certificate text, or a nonempty list of them: TLS is always verify-full"
+		case "readableCertificates":
+			return "must be PEM certificate text TLS reads as certificates"
+		case "password":
+			return "must be a function of the role a connection signs in as, returning an Effect yielding a Redacted, called for each connection attempt"
+		case "credentialBeside":
+			return "must be left out beside a password: a network connection signs in with a password or a bearer token, never both"
+		case "servedLogin":
+			return "must be a served login, its served module's or compileServed's"
+		case "builtLogin":
+			return "must be a login built by login(...)"
+		case "snapshot":
+			return "must be the committed snapshot.json, as an import of it yields"
+		case "function":
+			return "must be a function"
+		case "verifier":
+			return `must be a function: role ${rule.role} of login ${rule.login} declares a token's context`
+		case "attester":
+			return `must be a function: role ${rule.role} of login ${rule.login} declares a context its server attests`
+		case "rolePrefix":
+			return `must be a role prefix, used verbatim: ${rolePrefixFaultText(rule.fault)}`
+		case "installedRole":
+			return `must be a role prefix under which the role ${rule.role} fits ${rule.limit} bytes`
+		case "declaredPrefix":
+			return `must be a role prefix of at most ${rule.bound} bytes, the configuration's rolePrefixBytes, not ${rule.bytes}: every login's and role's PostgreSQL role is held to PostgreSQL's 63 bytes under that length alone`
+	}
+}
+
+/** A setting fault as a refusal's text states it: the setting's path, then what its rule asks. */
+export const settingFaultText = (fault: SettingFault): string =>
+	`${Arr.join(fault.setting, ".")} ${ruleText(fault.rule)}`
+
+/** A DbConfig no connection can use: the setting it refuses and the rule it breaks (SettingFault), never a value. */
+export class DbConfigRefused extends Data.TaggedError("DbConfigRefused")<SettingFault> {
+	override get message(): string {
+		return settingFaultText(this)
+	}
+}
+
+/** What a startup variable would do to every session pg starts with it. */
+const variableEffect: { readonly [V in RefusedVariable]: string } = {
+	PGREPLICATION: "it makes each session a replication connection"
+}
+
+/**
+ * A variable of the process environment that node-postgres would send at the startup of every session of a kind
+ * grizzle opens, and that no value grizzle configures turns off (connection/environment.ts): DbLayer.make's refusal
+ * for a login's sessions, the command line's for an owner's. Its value is never quoted.
+ */
+export class ConnectionEnvironmentRefused extends Data.TaggedError("ConnectionEnvironmentRefused")<{
+	readonly variable: RefusedVariable
+}> {
+	override get message(): string {
+		return `the environment sets ${this.variable}, which node-postgres would send at the startup of every session it opens, where ${variableEffect[this.variable]}: unset it`
+	}
+}
+
+/**
+ * DbLayer.make was handed a served file of another login: a served login was built from the file of the login `file`
+ * names, as the login `login`. `grizzle generate` writes each login's file under its own name, so the import named the
+ * wrong file.
+ */
+export class ServedLoginRefused extends Data.TaggedError("ServedLoginRefused")<{
+	readonly login: string
+	readonly file: string
+}> {
+	override get message(): string {
+		return `the served file is login ${this.file}'s, served as login ${this.login}: import served/${this.login}.json`
+	}
+}
+
+/**
+ * recordedOf was given a stem the login's served file carries no records of: the records' relations are none its
+ * programs read or write, so `grizzle generate` wrote no form of them into its file, or the file was written before
+ * they joined its programs.
+ */
+export class RecordsUnserved extends Data.TaggedError("RecordsUnserved")<{
+	readonly login: string
+	readonly stem: string
+}> {
+	override get message(): string {
+		return `the served file of login ${this.login} carries no records ${this.stem}: none of its programs reads or writes their relations, or grizzle generate has not written the file since they joined them`
+	}
+}
+
+/**
+ * No provided DbLayer serves the role: the context holds no layer built for the login that holds it (`login`).
+ */
+export class RoleOutsideLayers extends Data.TaggedError("RoleOutsideLayers")<{
+	readonly role: string
+	readonly login: string
+}> {
+	override get message(): string {
+		return `no provided DbLayer is built for login ${this.login}, which holds role ${this.role}`
+	}
+}
+
+/**
+ * A token that is no token68 (RFC 7235 section 2.1, the b64token of RFC 6750 section 2.1): one or more letters, digits
+ * and `- . _ ~ + /`, then any number of `=`. Every door a token enters by reads it so (db/token.ts parseToken), Db.open's
+ * options and an HTTP call's Authorization header alike, before any verify runs, so the two doors accept exactly the
+ * same tokens. It is the reason of an OpenError at stage `token`; no token's text is quoted.
+ */
+export class TokenMalformed extends Data.TaggedError("TokenMalformed") {
+	override get message(): string {
+		return "the token is no token68: one or more letters, digits and - . _ ~ + /, then any number of ="
+	}
+}
+
+/**
+ * A token was refused: the layer's verify judged it and refused it, its `cause` the verifier's own, or verify threw,
+ * its `cause` what it threw. The application's verify fails with it where its verifier answered that the token is no
+ * good (a bad signature, an expired or revoked session); grizzle builds one only for a verify that throws. It is the
+ * reason of an OpenError at stage `token`, never retried: the same token meets the same answer. CredentialError stays
+ * the database password failing.
+ */
+export class TokenRefused extends Data.TaggedError("TokenRefused")<{ readonly cause: unknown }> {
+	override get message(): string {
+		return "the layer's verify refused the token"
+	}
+}
+
+/**
+ * The layer's verify could not judge a token now: its verifier is unavailable (its service down, unreachable or timing
+ * out), its `cause` the verifier's own. The application's verify fails with it where no answer about the token came,
+ * never where one refused it, since a token it reads as refused is no outage. It is the reason of an OpenError at stage
+ * `token` whose retry is `safe`: nothing was judged and nothing ran, so the same call may pass once the verifier
+ * answers.
+ */
+export class VerifierUnavailable extends Data.TaggedError("VerifierUnavailable")<{
+	readonly cause: unknown
+}> {
+	override get message(): string {
+		return "the layer's verify could not judge the token now: its verifier is unavailable"
+	}
+}
+
+/**
+ * Why a claim object does not decode through its context's fields: it is present but no object (the payload itself,
+ * for a context read from its top level), a field's claim is missing from it, or a claim's value is refused, by its
+ * field's encoder or, for a refined field, by PostgreSQL. An absent claim object is no fact, never a refusal. No claim
+ * value is quoted.
+ */
+export type ClaimFault =
+	| { readonly kind: "notAnObject" }
+	| { readonly kind: "missing"; readonly field: string }
+	| { readonly kind: "refused"; readonly field: string }
+
+/**
+ * The verified payload does not decode through `context`'s fields, for `fault`: the reason of an OpenError at stage
+ * `token`.
+ */
+export class ClaimRefused extends Data.TaggedError("ClaimRefused")<{
+	readonly context: string
+	readonly fault: ClaimFault
+}> {
+	override get message(): string {
+		const fault = this.fault
+		switch (fault.kind) {
+			case "notAnObject":
+				return `the claim object of context ${this.context} is no object`
+			case "missing":
+				return `the claim object of context ${this.context} has no ${fault.field}`
+			case "refused":
+				return `the claim ${fault.field} of context ${this.context} is no value of its field`
+		}
+	}
+}
+
+/**
+ * Why the facts a server attests for a Db (Db.open's `attested`, an HTTP handler's `attest`) do not decode through its
+ * role's attested contexts: a member names no context the role declares as attested (`undeclared`), or names one by a
+ * value that is no object; a fact lacks a field of its context, or holds a field its context has not; or a field's
+ * value is refused by its field's encoder. No value is quoted.
+ */
+export type AttestationFault =
+	| { readonly kind: "undeclared" }
+	| { readonly kind: "notAnObject" }
+	| { readonly kind: "missing"; readonly field: string }
+	| { readonly kind: "unknownField"; readonly field: string }
+	| { readonly kind: "refused"; readonly field: string }
+
+/**
+ * The facts a server attests do not decode through `context`'s fields, for `fault`: the reason of an OpenError at stage
+ * `schema`, since they are the server's own value, which no client states.
+ */
+export class AttestationRefused extends Data.TaggedError("AttestationRefused")<{
+	readonly context: string
+	readonly fault: AttestationFault
+}> {
+	override get message(): string {
+		const fault = this.fault
+		switch (fault.kind) {
+			case "undeclared":
+				return `the attested facts name ${this.context}, which the role declares as no attested context`
+			case "notAnObject":
+				return `the attested fact of context ${this.context} is no object`
+			case "missing":
+				return `the attested fact of context ${this.context} has no ${fault.field}`
+			case "unknownField":
+				return `the attested fact of context ${this.context} holds ${fault.field}, which its context has not`
+			case "refused":
+				return `the attested ${fault.field} of context ${this.context} is no value of its field`
+		}
+	}
+}
+
+/**
+ * The verified payload states an `exp` that is no NumericDate, a finite JSON number of seconds since the epoch, or the
+ * payload's top level could not be read for it: the reason of an OpenError at stage `token`. The value is not quoted.
+ * A payload without `exp` is a token that never expires (db/claims.ts Expiry).
+ */
+export class ExpiryRefused extends Data.TaggedError("ExpiryRefused") {
+	override get message(): string {
+		return "the token's exp is no number of seconds since the epoch"
+	}
+}
+
+/** The catalog answered what its statement cannot: `what` is what the statement answers. */
+export class CatalogRowRefused extends Data.TaggedError("CatalogRowRefused")<{
+	readonly what: string
+}> {
+	override get message(): string {
+		return `the catalog's answer is not ${this.what}`
+	}
+}
+
+/**
+ * A DbLayer of a login that serves a read was built where no live source of its installation is provided
+ * (LiveSource.layer), which its watches register on: the reason of an OpenError at stage `config`. The type of
+ * DbLayer.make states the requirement, so only a JavaScript caller meets it.
+ */
+export class LiveSourceMissing extends Data.TaggedError("LiveSourceMissing")<{
+	readonly base: string
+}> {
+	override get message(): string {
+		return `no live source of the installation of ${this.base} is provided: provide LiveSource.layer for it`
+	}
+}
+
+/**
+ * The layer's listening session ended, lost, ended by the server or closed, so no change after it reaches the layer's
+ * live reads, each of which ends with it: a call watching again opens another.
+ */
+export class ListenerLost extends Data.TaggedError("ListenerLost") {
+	override get message(): string {
+		return "the session the layer's live reads listen on ended"
+	}
+}
+
+/**
+ * The installation's replication slot is invalidated, PostgreSQL having dropped the WAL it needs
+ * (max_slot_wal_keep_size), so changes committed since can no longer be decoded: every live read ends with it, and none
+ * registers until the slot is made again.
+ */
+export class SourceInvalidated extends Data.TaggedError("SourceInvalidated") {
+	override get message(): string {
+		return "the installation's replication slot is invalidated, so its changes can no longer be decoded"
+	}
+}
+
+/**
+ * The installation was migrated: a row of its migrations ledger was committed, which the live source's leader decodes
+ * and fans out as `:migrated` (engine live/notify.ts), so every served file of the installation, this process's among
+ * them, is stale, and every live read ends with it, `stale`, a constant read's as a routed one's.
+ */
+export class SourceMigrated extends Data.TaggedError("SourceMigrated") {
+	override get message(): string {
+		return "the installation was migrated, so this process's served files are stale: serve the files generate wrote for the migration"
+	}
+}
+
+/**
+ * The server ended a replication stream: its COPY ended, its ReadyForQuery came, and no change after reaches the live
+ * leader that read it.
+ */
+export class ReplicationEnded extends Data.TaggedError("ReplicationEnded") {
+	override get message(): string {
+		return "the server ended the installation's replication stream"
+	}
+}
+
+const operationText = { query: "a query", begin: "BEGIN", commit: "COMMIT" } as const
+
+/**
+ * The transport failed (socket error or close), or the server ended the session with a FATAL or PANIC ErrorResponse
+ * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection.
+ * The session is unusable and never reused: retired, or ended with its connection; whether a statement in flight ran is
+ * unknown.
+ *
+ * `operation` is what the session was doing: a query, a BEGIN the server refused, after which no transaction is open,
+ * or a COMMIT whose answer never came. `ended` is how it ended: by the server, with its FATAL or PANIC report or its
+ * refusal of BEGIN, or by the transport, with no report.
+ */
+export class ConnectionLost extends Data.TaggedError("ConnectionLost")<{
+	readonly operation: "query" | "begin" | "commit"
+	readonly ended:
+		| { readonly by: "server"; readonly error: ServerError }
+		| { readonly by: "transport" }
+}> {
+	override get message(): string {
+		const during = `the connection was lost during ${operationText[this.operation]}`
+		return this.ended.by === "server"
+			? `${during}: the server ended the session with ${reportText(this.ended.error)}`
+			: during
+	}
+}
+
+/**
+ * The connection failed after COMMIT was sent and before it answered, no statement having been refused before it:
+ * the transaction may have committed.
+ */
+export class CommitLost extends Data.TaggedError("CommitLost") {
+	override get message(): string {
+		return "the connection was lost after COMMIT was sent: the transaction may have committed"
+	}
+}
+
+/**
+ * pg would not send a query, or answered what the pipeline cannot account for. The session is retired, never reused.
+ * `operation` is what the session was doing: a query, or a ROLLBACK the server refused, after which the transaction's
+ * end is unknown.
+ */
+export class DriverFailure extends Data.TaggedError("DriverFailure")<{
+	readonly operation: "query" | "rollback"
+}> {
+	override get message(): string {
+		return this.operation === "query"
+			? "the driver would not send a query, or answered what the pipeline cannot account for"
+			: "the server refused ROLLBACK, so the transaction's end is unknown"
+	}
+}
+
+/**
+ * What a transaction's flight did, from every answer it got: BEGIN was refused, so no transaction ran
+ * ("noTransaction"); a statement was refused, so it aborted ("aborted"); every statement ran and its end answered
+ * ("committed" for COMMIT's COMMIT, "rolledBack" for ROLLBACK or a refused COMMIT); or an answer that would decide never
+ * came ("unknown").
+ */
+export type TransactionFate = "noTransaction" | "aborted" | "committed" | "rolledBack" | "unknown"
+
+const fateText: Readonly<Record<TransactionFate, string>> = {
+	noTransaction: "no transaction ran",
+	aborted: "the transaction aborted",
+	committed: "the transaction committed",
+	rolledBack: "the transaction rolled back",
+	unknown: "whether the transaction committed is unknown"
+}
+
+/**
+ * Statement `index` answered rows grizzle cannot read, `what` saying what it could not read of them: a NULL cell, or a
+ * cell that is no text (only a catalog change since the migration makes one, such as a dropped NOT NULL), a plan that
+ * names what the served file does not, or rows its compiled proof says it cannot deliver (a second row of a query
+ * proved at most one row, more rows than its LIMIT binds, a window's rows out of its fetch order). The server ran it,
+ * so it decided nothing; `fate` is what the flight's transaction then did, "committed" for a statement alone, which
+ * commits at its own Sync.
+ */
+export class UnreadableAnswer extends Data.TaggedError("UnreadableAnswer")<{
+	readonly index: number
+	readonly what: string
+	readonly fate: TransactionFate
+}> {
+	override get message(): string {
+		return `statement ${this.index} answered rows grizzle cannot read (${this.what}), and ${fateText[this.fate]}`
+	}
+}
+
+/** What a row is unreadable for where a cell of it is (UnreadableAnswer `what`), which only a catalog change makes. */
+export const unreadableCells = "a NULL cell, or a cell that is no text"
+
+/** How many laws `refused` names: an above refusal's laws of the levels above and, where its `own` is `every`, its own. */
+const namedLaws = (refused: BrokenLaws): number =>
+	refused.kind === "above"
+		? refused.above.length + (refused.own === "every" ? refused.laws.length : 0)
+		: refused.laws.length
+
+/**
+ * A change member's explain of a call whose input the host refuses before any SQL, as the call's apply answers
+ * `invariant-rejected`: two facts one stratum adds at one key that differ elsewhere, the parse of a relation's facts into
+ * the set its keys hold, or a nested write's generated field with no value at a row its fill reads; `refused` and
+ * `witness` as the apply's outcome names them.
+ */
+export class InputRejected extends Data.TaggedError("InputRejected")<{
+	readonly refused: BrokenLaws
+	readonly witness: Witness
+}> {
+	override get message(): string {
+		return `the ChangeSet's input breaks ${this.refused.kind} of its ${namedLaws(this.refused)} named laws before any SQL`
+	}
+}
+
+/**
+ * PostgreSQL refused a read by laws of the schema: a value a refinement's domain refuses as a statement casts it, a
+ * parameter's value outside its domain as PostgreSQL binds it among them, which nothing on the host checks.
+ * `refused` names the laws the domain discharges as a write's outcome names them, each refused by the domain:
+ * `every` where it discharges one, `some` where several, at least one of which the value breaks.
+ */
+export class LawRejected extends Data.TaggedError("LawRejected")<{ readonly refused: BrokenLaws }> {
+	override get message(): string {
+		return `PostgreSQL refused a value by ${this.refused.kind} of ${namedLaws(this.refused)} laws`
+	}
+}
+
+/**
+ * PostgreSQL refused a parameter's value outside its declared pattern as it bound it, by the parameter's own pattern
+ * domain: `param`, where, a scalar parameter or a field of a relation parameter's facts (ParamPlace), and `patterns`,
+ * the pattern as the parameter's type spells it. Nothing on the host checks a pattern, so a call is refused here, one
+ * round trip in, whatever the rest of its input holds.
+ */
+export class ParamRejected extends Data.TaggedError("ParamRejected")<{
+	readonly param: ParamPlace
+	readonly patterns: Extract<Law, { readonly kind: "pattern" }>["patterns"]
+}> {
+	override get message(): string {
+		return `the value of parameter ${paramPlaceText(this.param)} is outside its pattern ${Arr.join(
+			Arr.map(this.patterns, (p) => `/${p.source}/${p.flags}`),
+			" & "
+		)}`
+	}
+}
+
+/**
+ * Which transport bound an execution's parameters are past, found on the host before its flight is sent:
+ *
+ * - message: the Bind message of the flight's statement at `statement` would be `bytes` long, as its length word
+ *   counts it, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), past which the
+ *   backend ends the connection instead of answering. A family statement, which no execution cuts (its counts and ends
+ *   are drawn over every row it holds), meets it as every statement does: the largest real call, pantry's QTI publish
+ *   at 161.8 MB, is about 6 times under it; a real call that approaches it is answered by cutting the family statement
+ *   by owner group, never by carrying its rows between statements;
+ * - literal: the array of the relation input `input`'s column `column` would be longer than any placeholder carries,
+ *   so none can carry it (ir/products.ts LiteralBound): a text array longer than the longest string the host builds,
+ *   `limit` UTF-16 code units (maxStringLength), or a bytes column's binary array longer than the longest
+ *   message PostgreSQL reads, `limit` bytes (messageMaxBytes);
+ * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
+ *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
+ *   connection with it, its end unsent;
+ * - parse: a statement's Parse message, its text with its name and the message's fields, would be `bytes` long, as its
+ *   length word counts it, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), past
+ *   which the backend ends the connection instead of answering;
+ * - input: the member `input`'s arrays, or one row of it for a nested write, would make a Bind message of at least
+ *   `bytes`, past the longest message PostgreSQL reads, `limit` (ir/products.ts MessageBound), found from its values'
+ *   lengths before any of its bytes is read or copied.
+ *
+ * None bounds a count of rows: a ChangeSet input, a relation parameter or a family of any number of facts travels
+ * whenever each row's texts fit and the call's flight fits one write.
+ */
+export type InputBound =
+	| {
+			readonly kind: "message"
+			readonly statement: number
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "literal"
+			readonly form: "text" | "binary"
+			readonly input: string
+			readonly column: string
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "flight"
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "parse"
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "input"
+			readonly input: string
+			readonly bytes: number
+			readonly limit: number
+	  }
+
+/**
+ * An execution's parameters are past a bound of their transport (InputBound), before any SQL: split the input across
+ * calls.
+ */
+export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
+	readonly bound: InputBound
+}> {
+	override get message(): string {
+		const bound = this.bound
+		switch (bound.kind) {
+			case "message":
+				return `statement ${bound.statement} of the call would send a Bind message of ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
+			case "literal":
+				return bound.form === "text"
+					? `the array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} UTF-16 code units, the longest string the host builds; split the input across calls`
+					: `the binary array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} bytes, the longest message PostgreSQL reads; split the input across calls`
+			case "flight":
+				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
+			case "parse":
+				return `a statement's Parse message would be ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}: its text is longer than one message carries`
+			case "input":
+				return `the arrays of input ${bound.input} would make a Bind message of at least ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
+		}
+	}
+}
+
+/** The bound of a member no statement can carry, as the engine reports it from its values' lengths. */
+export const messageBound = (bound: MessageBound): InputTooLarge =>
+	new InputTooLarge({
+		bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
+	})
+
+/** The bound of a relation input's column whose array no string can hold, as the engine reports it. */
+export const literalBound = (bound: LiteralBound): InputTooLarge =>
+	new InputTooLarge({
+		bound: {
+			kind: "literal",
+			form: bound.form,
+			input: bound.input,
+			column: bound.column,
+			limit: bound.limit
+		}
+	})
+
+/**
+ * Why a call's input is refused at the boundary that reads it, before any SQL: `envelope`, no record of exactly
+ * `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`, params that are no
+ * record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`; `window`, a window
+ * that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at least 1; `anchor`, an
+ * anchor that is no start, end, or after or before with a key of one value per comparator of the page's completed
+ * order, each admitted by its comparator column's codec. A key of the params that names none of the program's
+ * parameters is refused as that key (UndeclaredParameter).
+ */
+export type CallInputFault = "envelope" | "params" | "facts" | "window" | "size" | "anchor"
+
+/**
+ * A key of a call's params that names none of its program's parameters (reader/params.ts readParams): the program, by
+ * the name its workload serves it under, and the key, so a parameter the caller meant and misspelled, or one another
+ * program takes, is refused as itself, never bound to nothing.
+ */
+export interface UndeclaredParameter {
+	readonly program: string
+	readonly parameter: string
+}
+
+/** What each input fault says. */
+const inputFaults: { readonly [F in CallInputFault]: string } = {
+	envelope: "the input is no record of exactly its params and facts, and a paged member's window",
+	params: "the input's params is no record of the program's parameters",
+	facts: "the member takes no facts: its input's facts are {}",
+	window: "the window is no record of exactly an anchor and a size",
+	size: "the window's size is no safe integer of at least 1",
+	anchor:
+		"the anchor is no start, end, or after or before with one key value per column of the page's order, each its column's"
+}
+
+/** A call's input refused for `fault`, before any SQL: an input fault, or a key of its params no parameter of its program. */
+export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
+	readonly fault: CallInputFault | UndeclaredParameter
+}> {
+	override get message(): string {
+		const fault = this.fault
+		return typeof fault === "string"
+			? inputFaults[fault]
+			: `${fault.program} declares no parameter ${fault.parameter}`
+	}
+}
+
+/** SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held. */
+export class Deadlock extends Data.TaggedError("Deadlock") {
+	override get message(): string {
+		return "this transaction and a concurrent one each waited for a lock the other held"
+	}
+}
+
+/**
+ * A row of `relation` the call read to key its locks, before the lock that row is held under, a concurrent transaction
+ * moved and committed before that lock was taken: the call's guard, reading it again once every lock is taken, found it
+ * keys a lock the call does not hold at its mode (write/borrow/plan.ts). The call run again reads it under the lock.
+ */
+export class LookupMoved extends Data.TaggedError("LookupMoved")<{
+	readonly relation: string
+}> {
+	override get message(): string {
+		return `a concurrent transaction moved a row of ${this.relation} this call read to key its locks before it held them`
+	}
+}
+
+/**
+ * A put into `relation` deleted the fact at its key, and a concurrent transaction then committed a fact at that key: met
+ * as a conflict on the put's insert, or as the unique violation a MERGE raised there.
+ */
+export class PutTargetConflict extends Data.TaggedError("PutTargetConflict")<{
+	readonly relation: string
+}> {
+	override get message(): string {
+		return `a concurrent transaction committed a fact of ${this.relation} at a key this put replaced`
+	}
+}
+
+/**
+ * An insert into `relation` met, at the unique or exclusion object `constraint`, a fact a concurrent transaction
+ * committed after the statement's snapshot: the statement's probe saw no occupant there, so its INSERT ran, and
+ * PostgreSQL's own check raised the object's 23505 or 23P01. It implies a concurrent commit: a call with no concurrent
+ * writer never meets one (adapter/outcomes unseenOccupantRefusal names the single-writer properties that hold it:
+ * test/schedules/ranges/candidate-key-race.test.ts
+ * anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPrimaryKeyMeetsItsCommitAsAnUnseenOccupantAndAnswersSerially
+ * and test/pg/write/oracle/oracle.test.ts writeOracle among them). The call run again reads the occupant, and answers as it
+ * would after that commit: a repeat where the occupant is the requested fact, else the object's law refused, witnessed
+ * by the key the call submitted.
+ */
+export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
+	readonly relation: string
+	readonly constraint: string
+}> {
+	override get message(): string {
+		return `a concurrent transaction committed a fact of ${this.relation} at ${this.constraint} after this insert's snapshot`
+	}
+}
+
+/**
+ * Why a TransientFailure's attempt was refused: a concurrent transaction's work met it. Each reason carries the facts
+ * every occurrence of it has, the relation and the constraint involved where it has them.
+ */
+export type TransientReason = Deadlock | LookupMoved | PutTargetConflict | UnseenOccupant
+
+/**
+ * A migration holds the ledger's lock or waits for it (the lock's 55P03), or the ledger holds a folder unfinished, a run
+ * stopped part-way included (the guard's 55Z02).
+ */
+export class Migrating extends Data.TaggedError("Migrating") {
+	override get message(): string {
+		return "a migration is running or stopped part-way"
+	}
+}
+
+/** No folder is unfinished, and the latest complete one's target is another snapshot (the guard's 55Z01). */
+export class Migrated extends Data.TaggedError("Migrated") {
+	override get message(): string {
+		return "a migration to another snapshot completed"
+	}
+}
+
+/** Why the fence refused a Db's transaction (physical/ddl/ledger.ts snapshotGuardDdl). */
+export type StaleReason = Migrating | Migrated
+
+/** Statement `index` was refused, and nothing committed: the server rejected it and skipped the statements after it. */
+export class BatchRefused extends Data.TaggedError("BatchRefused")<{
+	readonly index: number
+	readonly failure: ServerError
+}> {
+	override get message(): string {
+		return `statement ${this.index} was refused with ${reportText(this.failure)}`
+	}
+}
+
+/**
+ * The checks COMMIT runs were refused after every statement ran, and nothing committed: at COMMIT, or at the SET
+ * CONSTRAINTS ... IMMEDIATE a write sends before it (engine runtime/write/flight.ts WriteImmediate), which runs its
+ * deferred foreign keys' checks there, in a flight that commits or one that rolls back.
+ */
+export class CommitRefused extends Data.TaggedError("CommitRefused")<{
+	readonly failure: ServerError
+}> {
+	override get message(): string {
+		return `COMMIT was refused with ${reportText(this.failure)}`
+	}
+}
+
+/** How a statement alone fails: it meets no COMMIT. */
+export type AloneFailure = BatchRefused | ConnectionLost | DriverFailure | UnreadableAnswer
+
+/** How a flight fails. */
+export type BatchFailure = AloneFailure | CommitRefused | CommitLost

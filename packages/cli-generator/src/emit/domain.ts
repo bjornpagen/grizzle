@@ -19,7 +19,8 @@ import {
 	typeKeyword,
 	typeQuery
 } from "#emit/printer.ts"
-import type { Expr, Module, Statement, TypeExpr } from "#emit/printer.ts"
+import type { Expr, Module, PrinterError, Statement, TypeExpr } from "#emit/printer.ts"
+import { IdentifierMismatch, UnresolvedReference, UnsupportedDefinition } from "#emit/reasons.ts"
 import { admitsEverything } from "#model/annotation.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
@@ -30,19 +31,20 @@ import { fixedIdentifier, type Identifier } from "#names/fold.ts"
 import { codeGenerationCopy } from "#normalize/schemas.ts"
 
 /**
- * The code-generation copy cannot become `domain/schemas.ts`. `identifier-mismatch`: a copy key has no name in the
- * identifier map, or two keys share one, so a cli or api module would import what the module does not export.
- * `unresolved-reference`: a `$ref` names no definition of the copy, which normalize repairs before the copy is made.
- * `unsupported-definition`: a schema position holds neither an object nor a boolean, or a `const` or an `enum` holds
- * an object or an array, which normalize removes first. `unprintable-code`: the printer refuses the module.
+ * The code-generation copy cannot become `domain/schemas.ts`, and `subject` names the definition. IdentifierMismatch: a
+ * copy key has no name in the identifier map, or two keys share one, so a module reading `Domain.<name>` would read
+ * what the module does not export. UnresolvedReference: a `$ref` names no definition of the copy, which normalize
+ * repairs before the copy is made. UnsupportedDefinition: a schema position holds neither an object nor a boolean, or
+ * a `const` or an `enum` holds an object or an array, which normalize removes first. A module the printer refuses
+ * fails with the PrinterError itself.
  */
 export class DomainEmitError extends Data.TaggedError("DomainEmitError")<{
-	readonly reason:
-		| "identifier-mismatch"
-		| "unprintable-code"
-		| "unresolved-reference"
-		| "unsupported-definition"
+	readonly reason: IdentifierMismatch | UnresolvedReference | UnsupportedDefinition
+	readonly subject: string
 }> {}
+
+/** Why one definition's schema cannot be read: the reason its DomainEmitError names it under. */
+type ReadingReason = UnresolvedReference | UnsupportedDefinition
 
 /** A JSON Schema `type` one scalar reader of read.ts reads. */
 type ScalarType = "boolean" | "integer" | "null" | "number" | "string"
@@ -259,10 +261,9 @@ const alternatives = (mode: "anyOf" | "oneOf", readings: ReadonlyArray<Reading>)
 	return { _tag: "Alternatives", alternatives: [first, second, ...more], mode }
 }
 
-type Read<A> = Result.Result<A, DomainEmitError>
+type Read<A> = Result.Result<A, ReadingReason>
 
-const unsupported = (): Read<never> =>
-	Result.fail(new DomainEmitError({ reason: "unsupported-definition" }))
+const unsupported = (): Read<never> => Result.fail(new UnsupportedDefinition())
 
 const keyword = (node: JsonObject, name: string): Option.Option<Json> => Record.get(node, name)
 
@@ -486,7 +487,7 @@ const referenceReading = (ref: string, names: ReadonlyMap<string, Identifier>): 
 	const name = key === undefined ? undefined : names.get(key)
 
 	return key === undefined || name === undefined
-		? Result.fail(new DomainEmitError({ reason: "unresolved-reference" }))
+		? Result.fail(new UnresolvedReference())
 		: Result.succeed({ _tag: "Reference", key, name })
 }
 
@@ -793,8 +794,8 @@ interface Definition {
 	readonly schema: Json
 }
 
-const mismatch = (): Read<never> =>
-	Result.fail(new DomainEmitError({ reason: "identifier-mismatch" }))
+const mismatch = (subject: string): Result.Result<never, DomainEmitError> =>
+	Result.fail(new DomainEmitError({ reason: new IdentifierMismatch(), subject }))
 
 /**
  * Each definition of the copy under its export name, the plan's SafeIdentifier for its key, which the printer takes as
@@ -803,20 +804,28 @@ const mismatch = (): Read<never> =>
 const definitionsOf = (
 	copy: ReadonlyMap<string, Json>,
 	identifiers: ReadonlyMap<string, SafeIdentifier>
-): Read<ReadonlyArray<Definition>> =>
+): Result.Result<ReadonlyArray<Definition>, DomainEmitError> =>
 	Result.flatMap(
 		Result.all(
 			Arr.map([...copy], ([key, schema]) =>
 				Option.match(Option.fromUndefinedOr(identifiers.get(key)), {
-					onNone: mismatch,
+					onNone: () => mismatch(key),
 					onSome: (name) => Result.succeed({ key, name, schema })
 				})
 			)
 		),
-		(definitions) =>
-			Arr.dedupe(Arr.map(definitions, ({ name }) => name)).length === definitions.length
-				? Result.succeed(definitions)
-				: mismatch()
+		(definitions) => {
+			const named = new Set<string>()
+			for (const definition of definitions) {
+				if (named.has(definition.name)) {
+					return mismatch(definition.key)
+				}
+
+				named.add(definition.name)
+			}
+
+			return Result.succeed(definitions)
+		}
 	)
 
 const modulePath = "src/domain/schemas.ts"
@@ -847,7 +856,7 @@ export const emitDomainSchemas = (
 	validation: ReadonlyMap<string, Json>,
 	roots: ReadonlyArray<string>,
 	identifiers: ReadonlyMap<string, SafeIdentifier>
-): Effect.Effect<EmittedFile, DomainEmitError> =>
+): Effect.Effect<EmittedFile, DomainEmitError | PrinterError> =>
 	Effect.gen(function* emit() {
 		const copy = codeGenerationCopy(validation, roots)
 		if (copy.size === 0) {
@@ -859,7 +868,10 @@ export const emitDomainSchemas = (
 		const readings = yield* Effect.fromResult(
 			Result.all(
 				Arr.map(Arr.sort(definitions, byExportName), (definition) =>
-					Result.map(readingOf(definition.schema, names), (reading) => ({ ...definition, reading }))
+					Result.mapBoth(readingOf(definition.schema, names), {
+						onFailure: (reason) => new DomainEmitError({ reason, subject: definition.key }),
+						onSuccess: (reading) => ({ ...definition, reading })
+					})
 				)
 			)
 		)
@@ -872,10 +884,7 @@ export const emitDomainSchemas = (
 				statementsOf(name, exprOf(reading, closing, "top"))
 			)
 		}
-		const content = yield* Effect.mapError(
-			printModule(module),
-			() => new DomainEmitError({ reason: "unprintable-code" })
-		)
+		const content = yield* printModule(module)
 
 		return { content, path: modulePath }
 	})

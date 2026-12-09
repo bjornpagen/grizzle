@@ -1,0 +1,127 @@
+import {
+	type CharSet,
+	charSet,
+	complement,
+	domain,
+	intersection,
+	single,
+	union
+} from "@bjornpagen/grizzle-text/regex/charset"
+import {
+	end,
+	RegexBuilder,
+	type RegexNode,
+	seq,
+	set,
+	start
+} from "@bjornpagen/grizzle-text/regex/ir"
+import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
+import { printSource } from "@bjornpagen/grizzle-text/regex/print"
+import { alphabetOf, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
+import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
+
+/**
+ * The grammar of a `srcset` attribute's image candidates as the HTML Standard's "parse a srcset attribute" reads them
+ * (§4.8.4.3.10), the one statement of it that the builder's and the checker's types of a srcset split (ir/rel.ts
+ * TextSplit `srcset`, `srcsetTrail`) and its lowering (lower/conservative/call lowerSrcset) are each made of.
+ *
+ * The algorithm, from a position at the text's start, repeats: it skips ASCII whitespace and commas, which is the
+ * candidate's `lead`; where the text is done, what it skipped is the `trail` and the candidates are all read;
+ * otherwise it collects a run of no ASCII whitespace, and the run's trailing commas are dropped from it, which is the
+ * candidate's `url`, never empty, since the run starts with no comma. A url whose run ended with a comma has no
+ * descriptors, and the dropped commas are skipped as the next candidate's lead; any other is followed by ASCII
+ * whitespace or the text's end, and its `descriptor` is every character from there to the first comma outside
+ * parentheses, which ends it and is skipped as the next lead, or to the text's end: a `(` opens parentheses and the
+ * first `)` after it closes them, with no nesting, and a `(` never closed holds to the end. So each candidate's lead,
+ * url and descriptor, in order, then the trail, are the text, every character in one of them.
+ */
+
+/** HTML's ASCII whitespace (Infra, "ASCII whitespace"): U+0009 TAB, U+000A LF, U+000C FF, U+000D CR and U+0020 SPACE. */
+const asciiWhitespace: CharSet = charSet([
+	[0x09, 0x0a],
+	[0x0c, 0x0d],
+	[0x20, 0x20]
+])
+
+/** The comma that separates image candidates. */
+const comma: CharSet = single(0x2c)
+
+/** What a lead and a trail are runs of: ASCII whitespace and commas, which the algorithm skips. */
+const gap: CharSet = union([asciiWhitespace, comma])
+
+/** The code points of `a` that `b` does not hold. */
+const without = (a: CharSet, b: CharSet): CharSet => intersection(a, complement(b))
+
+/** A pattern of grizzle's grammar for a node, anchored at both ends: `^node$`. */
+const anchored = (node: RegexNode): PatternSource => ({
+	source: printSource(seq([start, node, end]), (s) => s),
+	flags: sourceFlags
+})
+
+/**
+ * The patterns of a srcset split's pieces over a text whose characters are `alphabet`'s, each holding every such piece
+ * of every such text and only text the algorithm reads as one:
+ *
+ * - `lead` and `trail`, `^[G]*$`, G the alphabet's ASCII whitespace and comma;
+ * - `url`, `^U(?:[N]*U)?$`, N the alphabet's characters but ASCII whitespace and U those but the comma too: a run of no
+ *   whitespace that starts and ends with no comma;
+ * - `descriptor`, `^(?:W[A]*)?$`, W the alphabet's ASCII whitespace and A the alphabet: empty, or a whitespace and then
+ *   any characters, since a url with descriptors is followed by whitespace or the text's end.
+ */
+const srcsetOver = (
+	alphabet: CharSet
+): {
+	readonly lead: PatternSource
+	readonly url: PatternSource
+	readonly descriptor: PatternSource
+	readonly trail: PatternSource
+} => {
+	const b = new RegexBuilder()
+	const gapRun = anchored(b.repeat(set(intersection(alphabet, gap)), 0, "unbounded"))
+	const urlEnd = set(without(alphabet, gap))
+	const urlBody = set(without(alphabet, asciiWhitespace))
+	const descriptorLead = set(intersection(alphabet, asciiWhitespace))
+	return {
+		lead: gapRun,
+		url: anchored(seq([urlEnd, b.repeat(seq([b.repeat(urlBody, 0, "unbounded"), urlEnd]), 0, 1)])),
+		descriptor: anchored(
+			b.repeat(seq([descriptorLead, b.repeat(set(alphabet), 0, "unbounded")]), 0, 1)
+		),
+		trail: gapRun
+	}
+}
+
+/** A srcset split's patterns as the builder types them: over every character (srcsetOver). */
+export const srcsetPatterns = srcsetOver(domain)
+
+/**
+ * A srcset split's patterns over a text of `patterns`' conjunction: over the characters every pattern's alphabet holds
+ * (grizzle-text source.ts alphabetOf, srcsetOver), each piece a stretch of the text.
+ */
+export const srcsetSources = (patterns: Patterns, automata: PatternAutomata) =>
+	srcsetOver(
+		patterns.reduce(
+			(a, pattern) => intersection(a, alphabetOf(memberNode(pattern, automata))),
+			domain
+		)
+	)
+
+/** The ASCII whitespace as a PostgreSQL bracket expression's members spell it, each by its character-entry escape. */
+const pgWhitespace = "\\t\\n\\f\\r "
+
+/**
+ * One image candidate as a PostgreSQL advanced regular expression matches it, its lead, url and descriptor captured in
+ * that order, the descriptor empty where the url has none:
+ *
+ *   ([ws,]*)([^ws,](?:[^ws]*[^ws,])?)((?:[ws](?:[^,(]|\([^)]*\)?)*)?)
+ *
+ * Every quantifier is greedy, so the expression is, and PostgreSQL takes the longest match at the leftmost place one
+ * starts (§9.7.3.5): from the end of the candidate before, the lead is the whitespace and commas there, the url the
+ * longest run of no whitespace that ends with no comma, which is the algorithm's run less its trailing commas, and the
+ * descriptor, which only whitespace after the url starts, so none after a url its commas end, every character to the
+ * first comma outside parentheses: `(` is no character outside them, and a run inside them is every character to the
+ * first `)`, so a comma outside them is one the algorithm stops at, and the longest match stops there. No match starts
+ * past the end of the one before, a lead taking any gap, so the matches in order, the global flag's, are the
+ * candidates, and what follows the last is the trail.
+ */
+export const srcsetCandidateRegex = `([${pgWhitespace},]*)([^${pgWhitespace},](?:[^${pgWhitespace}]*[^${pgWhitespace},])?)((?:[${pgWhitespace}](?:[^,(]|\\([^)]*\\)?)*)?)`

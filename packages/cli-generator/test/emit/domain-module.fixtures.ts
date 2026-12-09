@@ -372,15 +372,19 @@ export type Fault =
 	| "a key the identifier map leaves out"
 	| "two keys given one name"
 
-type Reason = "identifier-mismatch" | "unresolved-reference" | "unsupported-definition"
+type Reason = "IdentifierMismatch" | "UnresolvedReference" | "UnsupportedDefinition"
 
-/** A definition set with one planted fault on a reachable key, and the reason it must be refused for. */
+/**
+ * A definition set with one planted fault on a reachable key, the reason it must be refused for, and the definitions
+ * the refusal may name: the faulty one, or either of two keys given one name.
+ */
 type Planted = Readonly<{
 	definitions: ReadonlyArray<readonly [string, Json]>
 	roots: ReadonlyArray<string>
 	identifiers: ReturnType<typeof domainIdentifiers>
 	fault: Fault
 	reason: Reason
+	subjects: ReadonlyArray<string>
 }>
 
 export const plantedGen: Gen<Planted> = (s) => {
@@ -396,21 +400,24 @@ export const plantedGen: Gen<Planted> = (s) => {
 				roots,
 				identifiers,
 				fault: "a definition that is no schema",
-				reason: "unsupported-definition"
+				reason: "UnsupportedDefinition",
+				subjects: [root]
 			}),
 			() => ({
 				definitions: replaced({ type: "array", items: { $ref: "#/$defs/Absent" } }),
 				roots,
 				identifiers,
 				fault: "a reference to no definition",
-				reason: "unresolved-reference"
+				reason: "UnresolvedReference",
+				subjects: [root]
 			}),
 			() => ({
 				definitions: replaced({ type: "string" }),
 				roots,
 				identifiers: new Map(Arr.filter(Arr.fromIterable(identifiers), ([key]) => key !== root)),
 				fault: "a key the identifier map leaves out",
-				reason: "identifier-mismatch"
+				reason: "IdentifierMismatch",
+				subjects: [root]
 			}),
 			() => ({
 				definitions: [[root, { type: "string" }], ["Other", { type: "integer" }], ...others],
@@ -421,7 +428,8 @@ export const plantedGen: Gen<Planted> = (s) => {
 					["Other", fixedSafeIdentifier("Shared")]
 				]),
 				fault: "two keys given one name",
-				reason: "identifier-mismatch"
+				reason: "IdentifierMismatch",
+				subjects: [root, "Other"]
 			})
 		])
 	)

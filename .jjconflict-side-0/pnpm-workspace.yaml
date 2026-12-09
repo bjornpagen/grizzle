@@ -1,0 +1,60 @@
+packages:
+  # grizzle's packages by name, and each experiment, which is a package of its own until its verdict deletes it
+  # (packages/experiments/<name>); never the directory that holds the experiments.
+  - packages/engine
+  - packages/grizzle
+  - packages/openapi
+  - packages/pg
+  - packages/text
+  # The CLI generator: OpenAPI documents, grizzle's or any other, to standalone Effect CLIs. Nothing imports it.
+  - packages/cli-generator
+  - "packages/experiments/*"
+  # The toolchain, the submodule pinned at its commit: its dev tools and testing library join the workspace and run from
+  # source, with their own gate, none of grizzle's.
+  - vendor/toolchain/packages/devtools
+  - vendor/toolchain/packages/testing
+# Approved dependencies' agent skills link into the one skills folder, which .claude/skills and .cursor/skills link to.
+skills:
+  dirs:
+    - .agents/skills
+catalogMode: strict
+# Admit a release once it is a day old, except Effect's own packages, at their newest as the toolchain's are: its
+# shared base lists exactly the diagnostics the installed @effect/tsgo ships, so grizzle's @effect/tsgo is the pin's.
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - effect
+  - "@effect/*"
+# tsrs's first release was approved by hand with two-factor sign-in, which pnpm ranks above the trusted publisher every
+# later release uses; each release's signed provenance names github.com/oxc-project/tsrs's own release workflow.
+trustPolicyExclude:
+  - tsrs@7.1.0-beta.tsrs3
+# Node 26 is the floor, so its types are the only Node types, even for packages that ask for newer: code typed against
+# 26 runs on 26 and every Node after it.
+overrides:
+  "@types/node": "catalog:"
+catalog:
+  "@aws-sdk/rds-signer": 3.1172.0
+  "@clerk/backend": 3.31.1
+  "@effect/language-service": 0.87.5
+  "@effect/platform-node": 4.1.4
+  "@effect/tsgo": 0.73.2
+  "@effect/vitest": 4.1.4
+  "@hyperjump/json-schema": 1.18.1
+  "@types/node": 26.6.6
+  "@types/pg": 8.23.1
+  arkregex: 0.0.15
+  effect: 4.1.4
+  eslint-plugin-better-tailwindcss: 4.11.0
+  fallow: 3.44.0
+  jsonc-parser: 3.3.1
+  oxfmt: 0.79.0
+  oxlint: 1.94.0
+  pg: 8.23.1
+  tsrs: 7.1.0-beta.tsrs3
+  turbo: 2.11.13
+  typescript: 7.1.0-beta
+  vitest: 5.1.1
+  yaml: 2.9.1
+permissions:
+  fallow:
+    skills: true

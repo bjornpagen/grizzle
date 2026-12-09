@@ -1,0 +1,379 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import {
+	Array as Arr,
+	DateTime,
+	Formatter,
+	Order,
+	Result as EffectResult,
+	String as Str
+} from "effect"
+import type { FolderTexts } from "#adapter/migrate/input.ts"
+import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
+import type { refusalText } from "#cli/refusals.ts"
+import { rosterRenames } from "#cli/renames.ts"
+import { formatTimestamp } from "#cli/timestamp.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
+import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import {
+	type FolderTimestamp,
+	type MigrationName,
+	parseMigrationName,
+	parseFolderTimestamp
+} from "#compiler/deploy/render/folder.ts"
+import {
+	customMigration,
+	type GenerateResult,
+	generateMigration
+} from "#compiler/deploy/render/generate.ts"
+import {
+	type DraftWorkload,
+	noWorkload,
+	rosterFates,
+	targetState
+} from "#compiler/deploy/snapshot/build.ts"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import {
+	type Codebook,
+	draftCodebook,
+	firstCodebook,
+	noPreviousRosters,
+	type PreviousRoster,
+	reorderRefusal
+} from "#compiler/ir/codes.ts"
+import type { SchemaDesc } from "#compiler/ir/desc.ts"
+import { noSpellings } from "#compiler/ir/pattern.ts"
+import type { Roster } from "#compiler/ir/scalar.ts"
+import { completeInstallOptions } from "#compiler/physical/complete.ts"
+import type { Installation } from "#compiler/physical/install/compile.ts"
+import type { InstallExtension } from "#compiler/physical/install/extension.ts"
+import { manifestFileName, snapshotFileName, spellingsOf } from "#compiler/plan/serve.ts"
+import { compileInstallation } from "#compiler/program/install.ts"
+import type { AnySchema } from "#compiler/public/schema.ts"
+import { installationsOf, type OwnedLogin } from "#compiler/schema/own.ts"
+import { rostersOf } from "#compiler/schema/own.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { chunked } from "#test/support/chunked.ts"
+import {
+	allocatedLevels,
+	type TestCodes,
+	firstCodes,
+	installedCodes
+} from "#test/support/compile.ts"
+import type { SchemaDesc as AuthoredSchemaDesc } from "#test/support/fixtures/ir/desc.ts"
+import { atDeclaredName, type InstalledAt } from "#test/support/kernel/naming.ts"
+import { ownedInput, owning } from "#test/support/policy.ts"
+
+/** What a deployment test compiles: a schema value, a decoded SchemaDesc, or a description authored as a fixture. */
+export type DeploySubject = AnySchema | SchemaDesc | AuthoredSchemaDesc
+
+/** What an installation is compiled under: its schema, the installer extensions besides the residual
+ * laws' and the derived relations' (a workload's index requests), and its codes, a fresh installation's or those a
+ * draft drafted from the snapshot it continues (draftCodes). */
+export interface CompileOver {
+	readonly schema: InstalledAt
+	/** The logins the installation serves, each its roles and the guards their certificates state (InstallOptions
+	 * `logins`): a served workload's extension (compiled-served.ts servedOver) certifies the roles of its own. */
+	readonly logins: ReadonlyArray<OwnedLogin>
+	readonly extensions: ReadonlyArray<InstallExtension>
+	readonly codes: TestCodes
+}
+/** As `grizzle generate` drafts a first installation: its declared schema, no login, no workload, a fresh one's codes. */
+export const asDrafted: CompileOver = {
+	schema: atDeclaredName,
+	logins: [],
+	extensions: [],
+	codes: firstCodes
+}
+
+/** The complete installation of a schema, or the refusal of it: natives, residual laws and derived relations
+ * (completeInstallOptions, the options generate composes), under `over`. */
+export const compilation = (
+	desc: DeploySubject,
+	over: CompileOver
+): Result.Result<Installation, CompileError> => {
+	const owned = owning(desc)
+	const installation =
+		over.schema.kind === "declared"
+			? installationsOf(owned)
+			: allocatedLevels(over.schema.installation, owned.levels)
+	const codes = over.codes.kind === "installed" ? over.codes.codes : firstCodebook(rostersOf(owned))
+	return compileInstallation(
+		owned,
+		completeInstallOptions(owned, installation, over.logins, over.extensions, codes)
+	)
+}
+
+/** The complete installation of a schema (`compilation`), which compiles. */
+export const compile = (desc: DeploySubject, over: CompileOver): Installation =>
+	succeeded(compilation(desc, over))
+
+/** The rosters the snapshot `previous` records, each with what a draft under `declared` makes of it against `rosters`
+ * (deploy/snapshot/build.ts rosterFates): none for an empty migrations directory. */
+const previousRosters = (
+	previous: Previous,
+	declared: Declarations,
+	rosters: ReadonlyArray<Roster>
+): ReadonlyArray<PreviousRoster> =>
+	previous.kind === "snapshot"
+		? rosterFates(
+				previous.snapshot,
+				declared,
+				Arr.map(rosters, (r) => r.closed)
+			)
+		: noPreviousRosters
+
+/** No rename and no drop declared, as the command line states it: a draft that only adds, or whose drops a test means to
+ * see refused. */
+export { noDeclarations } from "#compiler/plan/migration.ts"
+
+/**
+ * The codes `grizzle generate` drafts for `desc` from `previous` (cli/generate.ts draftInput): each roster's codes
+ * continued from those of the roster it continues (previousRosters) under the handle renames `declared` declares
+ * (cli/renames.ts rosterRenames), and the spellings `previous` records (spellingsOf), or D1's
+ * refusal of a roster declared out of its codes' order, or the schema's own refusal where it does not own, as the CLI
+ * meets it before it drafts (cli/generate.ts draftInput reads an owned schema). A malformed rename is a defect of the test.
+ */
+export const draftCodes = (
+	desc: DeploySubject,
+	previous: Previous,
+	declared: Declarations
+): Result.Result<Codebook, CompileError> =>
+	Result.flatMap(ownedInput(desc), (owned) => {
+		const rosters = rostersOf(owned)
+		const renames = rosterRenames(declared, rosters)
+		if (EffectResult.isFailure(renames)) {
+			throw new Error(`the test declares a rename the CLI refuses: ${renames.failure.message}`)
+		}
+		return Result.mapError(
+			draftCodebook(
+				previousRosters(previous, declared, rosters),
+				renames.success,
+				rosters,
+				previous.kind === "snapshot" ? spellingsOf(previous.snapshot) : noSpellings
+			),
+			reorderRefusal
+		)
+	})
+
+/** 2026-10-13T00:00:00Z, the second the harnesses' histories start at (draftedAt). */
+const epoch = 1_791_849_600_000
+/**
+ * The timestamp of a history's `ordinal`-th folder: that many seconds after the harnesses' start, formatted as the CLI
+ * formats a timestamp, so a history's folder names sort in drafting order, each a second after the one before, as the
+ * CLI names a chain's folders (cli/timestamp.ts nextTimestamp). It is every harness's one stand-in for the CLI's
+ * timestamps: an installed history drafts its folder of step k, from 0, at ordinal k (test/support/install-migrate.ts
+ * draftVersion), so a fixture that drafts past an installed history's folders, at an ordinal past theirs, sorts after
+ * them by construction.
+ */
+export const draftedAt = (ordinal: number): FolderTimestamp =>
+	succeeded(formatTimestamp(DateTime.makeUnsafe(epoch + ordinal * 1000)), "a harness timestamp")
+
+/**
+ * A custom migration (`grizzle generate --custom`, deploy/render/generate.ts customMigration) over `snapshot`, drafted at
+ * the history's `ordinal` on the tests' one clock (draftedAt), holding one data step written by hand, `statements` as its
+ * one transactional file: what a person writes when a migration's VALIDATE refuses the rows that hold a removed code.
+ */
+export const customDataStep = (
+	snapshot: DeploySnapshot,
+	ordinal: number,
+	statements: NonEmptyReadonlyArray<string>
+): FolderTexts => {
+	const folder = succeeded(
+		customMigration({
+			snapshot,
+			name: parsedMigrationName(`data_${ordinal}`),
+			timestamp: draftedAt(ordinal)
+		}),
+		"a custom migration"
+	)
+	return {
+		name: folder.name,
+		metaText: folder.metaText,
+		files: [{ name: "01-data.sql", text: chunked(Arr.join(statements, "\n")) }]
+	}
+}
+
+/**
+ * The committed snapshot a draft continues: the installation's empty snapshot, as a migrations directory without the
+ * schema's folder reads, with the schemas that directory holds and the configuration no longer lists, which the CLI
+ * names for a schema's first draft (cli/generate.ts abandonedSchemas); or a snapshot drafted before, whose draft
+ * abandons none.
+ */
+export type Previous =
+	| { readonly kind: "empty"; readonly abandoned: ReadonlyArray<AbandonedSchema> }
+	| { readonly kind: "snapshot"; readonly snapshot: DeploySnapshot }
+/** The empty snapshot of a migrations directory that holds no other schema. */
+export const fromEmpty: Previous = { kind: "empty", abandoned: [] }
+/** The empty snapshot of a migrations directory that still holds `abandoned`, schemas the configuration no longer
+ * lists: the draft starts the schema under the loss of their rows, a decision only the reviewer makes. */
+export const fromEmptyBeside = (abandoned: NonEmptyReadonlyArray<AbandonedSchema>): Previous => ({
+	kind: "empty",
+	abandoned
+})
+/** What a draft continues from a snapshot a test holds (PriorSnapshot): the committed one, or the empty one's start. */
+export const fromSnapshot = (snapshot: PriorSnapshot): Previous =>
+	snapshot.kind === "empty" ? fromEmpty : { kind: "snapshot", snapshot }
+
+/** The entries of a schema's migrations directory that are no migration folder: the snapshot's two files and the
+ * directory of each kind of file generate writes per login (cli/files.ts loginFiles), by the names the CLI writes them
+ * under. */
+export const besideFolders: ReadonlySet<string> = new Set([
+	snapshotFileName,
+	manifestFileName,
+	...Arr.map(loginFileKinds, (kind) => loginFiles[kind].directory)
+])
+
+/** The migration folders among a schema directory's `entries`, in name order, which is drafting order: every entry
+ * but the snapshot's files, the login files' directories (`besideFolders`) and a hidden one, which no generator
+ * writes. */
+export const migrationFolders = (entries: ReadonlyArray<string>): Array<string> =>
+	Arr.sort(
+		Arr.filter(entries, (n) => !besideFolders.has(n) && !Str.startsWith(".")(n)),
+		Order.String
+	)
+
+/**
+ * How a login's committed files beside the snapshot (cli/files.ts loginFiles) stand to the ones generate writes now:
+ * `missing`, none committed; `stale`, committed before a change the OpenAPI document states too. The document is read
+ * off the served file (packages/openapi/src/openapi.ts) and states the snapshot's fingerprint, as its `version`, and
+ * what every program does with the relations it names, so such a change leaves both files stale.
+ */
+type LoginFilesState = "missing" | "stale"
+
+/**
+ * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
+ * leaves as it is: each of the three files of a login's served module, the module, its loader and the loader's
+ * declaration, whose texts are its login's name and its configuration's path alone, is never stale.
+ */
+const loginFileFinding = {
+	served: { missing: "servedMissing", stale: "servedStale" },
+	module: { missing: "moduleMissing", stale: undefined },
+	loader: { missing: "moduleMissing", stale: undefined },
+	declaration: { missing: "moduleMissing", stale: undefined },
+	openapi: { missing: "documentMissing", stale: "documentStale" }
+} as const satisfies {
+	readonly [K in LoginFileKind]: {
+		readonly [S in LoginFilesState]: keyof typeof refusalText | undefined
+	}
+}
+
+/** One of check's findings on a login's files: its kind, and the kind of file it names. */
+interface LoginFileFinding {
+	readonly kind: keyof typeof refusalText
+	readonly file: LoginFileKind
+}
+
+/**
+ * What `grizzle check` finds of one login's files in `state` (LoginFilesState): each kind of file generate writes per
+ * login found so, in the order check reads them, the served file's finding, then its module's, its loader's and its
+ * declaration's, then its document's.
+ */
+export const loginFileFindings = (state: LoginFilesState): ReadonlyArray<LoginFileFinding> =>
+	Arr.flatMap(loginFileKinds, (file) => {
+		const kind = loginFileFinding[file][state]
+		return kind === undefined ? [] : [{ kind, file }]
+	})
+
+/** A folder timestamp a test gives, read as a folder's name's is (folder.ts parseFolderTimestamp): one naming no second is a
+ * defect of the test. */
+export const parsedTimestamp = (text: string): FolderTimestamp => {
+	const parsed = parseFolderTimestamp(text)
+	if (parsed === undefined) {
+		throw new Error(`the test names a timestamp ${Formatter.format(text)}, naming no second`)
+	}
+	return parsed.text
+}
+
+/** A migration name a test gives, parsed as `--name` is (folder.ts parseMigrationName): one it refuses is a defect of
+ * the test. */
+export const parsedMigrationName = (name: string): MigrationName => {
+	const parsed = parseMigrationName(name)
+	if (parsed === undefined) {
+		throw new Error(
+			`the test names a migration ${Formatter.format(name)}, of no folder name's shape`
+		)
+	}
+	return parsed
+}
+
+/** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, its workload (noWorkload for
+ * none), the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
+ * timestamp read as a folder's is (parsedTimestamp) and its name parsed as `--name` is (parsedMigrationName). */
+interface DraftInput {
+	readonly installation: Installation
+	readonly timestamp: string
+	readonly previous: Previous
+	readonly workload: DraftWorkload
+	readonly declared: Declarations
+	readonly name: string
+}
+
+export const generate = (input: DraftInput): Result.Result<GenerateResult, CompileError> =>
+	generateMigration({
+		previous:
+			input.previous.kind === "snapshot"
+				? input.previous.snapshot
+				: emptySnapshot({
+						schemaName: input.installation.owned.name,
+						schema: input.installation.names.schema
+					}),
+		installation: input.installation,
+		workload: input.workload,
+		declared: input.declared,
+		naming: { kind: "named", name: parsedMigrationName(input.name) },
+		timestamp: parsedTimestamp(input.timestamp),
+		abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
+	})
+
+/**
+ * Every statement a fresh installation of `installation` runs, as a draft from the empty snapshot creates it: each
+ * object of the snapshot's content whole, the migrations ledger's among them, in install order (build.ts targetState).
+ * A committed snapshot records a function and a constant by its header (snapshot/recorded.ts), so a model of the
+ * catalog that evaluates a constant installs from these.
+ */
+export const installedStatements = (installation: Installation): ReadonlyArray<SqlStatement> =>
+	Arr.flatMap(
+		succeeded(
+			targetState({ installation, workload: noWorkload, checks: lawChecks(installation) }),
+			"the installation's content"
+		).manifest.objects,
+		(o) => o.ddl
+	)
+
+/** One step of a chain: the schema drafted, what it is compiled under, and the renames and drops it declares. */
+interface Step {
+	readonly desc: DeploySubject
+	readonly options: CompileOver
+	readonly declared: Declarations
+}
+
+/** Drafts a chain of migrations, each from the previous step's snapshot, the first from `previous`, its codes drafted
+ * from that snapshot's (draftCodes) whatever codes the step's options state; step i is named `step_<i + 1>`, with no
+ * workload. */
+export const draftChain = (
+	steps: ReadonlyArray<Step>,
+	previous: Previous
+): ReadonlyArray<GenerateResult> => {
+	const out: Array<GenerateResult> = []
+	let from = previous
+	for (const [i, s] of steps.entries()) {
+		const codes = succeeded(draftCodes(s.desc, from, s.declared))
+		const g = succeeded(
+			generate({
+				installation: compile(s.desc, { ...s.options, codes: installedCodes(codes) }),
+				timestamp: draftedAt(i + 1),
+				previous: from,
+				workload: noWorkload,
+				declared: s.declared,
+				name: `step_${i + 1}`
+			})
+		)
+		out.push(g)
+		from = fromSnapshot(g.snapshot)
+	}
+	return out
+}

@@ -286,7 +286,7 @@ export const planOf = (c: PlanCase) =>
 			plan,
 			domainText: domain.content,
 			emitFailure: Result.match(emitted, {
-				onFailure: (failure) => Option.some(`${failure._tag} ${failure.reason}`),
+				onFailure: (failure) => Option.some(`${failure._tag} ${failure.reason._tag}`),
 				onSuccess: () => Option.none<string>()
 			})
 		}
