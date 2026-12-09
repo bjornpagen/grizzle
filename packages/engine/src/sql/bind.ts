@@ -8101,7 +8101,7 @@ class Binder {
 		const conditions = [...conjunctsOf(body.where), ...entries.flatMap(onConjuncts)]
 		const reached = new Set<string>()
 		const fixed = fixedBy((a) => !items.has(a) || reached.has(a))
-		const meets = (r: Reach): boolean => r === "key" || r === at
+		const reachesAt = (r: Reach): boolean => r === "key" || r === at
 		for (let grew = true; grew;) {
 			grew = false
 			for (const { source } of entries) {
@@ -8112,7 +8112,7 @@ class Binder {
 				if (
 					source.kind === "table" &&
 					table !== undefined &&
-					meets(
+					reachesAt(
 						reachOf(
 							table,
 							btreeBindings(conditions, source.alias, table)

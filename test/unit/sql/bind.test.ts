@@ -801,7 +801,7 @@ const groupJoinSituation = (by: GroupColumn, first: GroupJoin) =>
 
 /**
  * A derived table is read per row of an item before it exactly where the conjuncts joining them, pushed in, bind a whole
- * unique key of a stored read of its query (sql/bind.ts Binder derivedEntry, `#bindsKey`): then it reads one row at most
+ * unique key of a stored read of its query (sql/bind.ts Binder derivedEntry, `#reaches` at `key`): then it reads one row at most
  * at each, and takes every conjunct joining them, whatever order its level states them in, the table deciding LATERAL
  * once over every conjunct before any is pushed; else it is derived once and joined by a hash at them, none pushed in.
  * An index that merely matches the conjuncts proves no bound on the rows each read reaches, which a nested loop
@@ -867,7 +867,7 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\tmeets(\n",
+					original: "\t\t\t\t\treachesAt(\n",
 					replacement: "\t\t\t\t\t((_r: Reach) => true)(\n",
 					why: "Any bound column keys a derived table's read: T's groups by b, read at b alone, are read per row of S, where no key of T bounds the rows each read reaches."
 				},
@@ -1067,7 +1067,7 @@ export const aReadsEqualitiesReachItsRowsByOneJudgementWhetherFixedOrDriven = pr
 
 /**
  * A derived table of two stored reads is read per row of an item before it only where both reach one row at each
- * (sql/bind.ts Binder `#bindsKey`): the first at the key the joining conjunct binds, the second at its own key by the
+ * (sql/bind.ts Binder `#reaches` at `key`): the first at the key the joining conjunct binds, the second at its own key by the
  * first's column, a chain of keys; never where the second is read at a column no key holds, every row at it again for
  * each row before the table. Over S joined at g.a = s.k to two reads of T, t at its key a and u at a or at b by t's b:
  * LATERAL where u is keyed, derived once and hashed where it is not. S-ATTACH's grouped whole-arm child bound at one
