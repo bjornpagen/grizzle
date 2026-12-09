@@ -33,8 +33,10 @@ import {
 	type ArmCase,
 	armBox,
 	armCases,
-	armProblemsOf
+	armProblemsOf,
+	measuredCatalog
 } from "#test/pg/physical/page-law.fixtures.ts"
+import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** The problems the law finds with each run, by the specification. */
 const expected: { readonly [C in ArmCase]: ReadonlyArray<string> } = {
@@ -67,13 +69,20 @@ const expected: { readonly [C in ArmCase]: ReadonlyArray<string> } = {
  */
 export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandidatesAndAnyOtherScanByTheRowsItsOwnConditionsAdmit =
 	property.exhaust(finite(armBox), {
-		needs: {},
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: armCases satisfies ReadonlyArray<Reached<ArmCase>>,
-		check: (_, k: Case<ArmCase>) => (c) =>
-			Effect.sync(() => {
-				assert.deepEqual(armProblemsOf(c), expected[c], `the page law over ${c}`)
-				k.note(c)
-			}),
+		check:
+			({ substrate }, k: Case<ArmCase>) =>
+			(c) =>
+				Effect.provideServiceEffect(
+					Effect.gen(function* () {
+						const catalog = yield* measuredCatalog((yield* Substrate).admin.queryValues)
+						assert.deepEqual(armProblemsOf(c, catalog), expected[c], `the page law over ${c}`)
+						k.note(c)
+					}),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
 		oracle: {
 			kind: "specification",
 			name: "each measured run's pages within its own rows, a partial index's scan keyed by its predicate, an OR's later arm's within its matches, a GiST search's within its candidates, an existence test's within the rows its SubPlan tested, stated"
@@ -81,6 +90,12 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, a GiST search its filter rechecks, a scan through a partial index the plan prints no condition of, a B-tree's scan whose SubPlan removes every row its index matched, the same scan's filter of its own row removing them, and a condition of its own row beside the SubPlan, and an index walk asked every row by its SubPlan alone",
 		kept: [],
 		kills: [
+			{
+				file: "test/pg/physical/page-law.fixtures.ts",
+				original: '\t"CREATE INDEX IF NOT EXISTS g_r ON app.g USING gist (r)",\n',
+				replacement: '\t"CREATE INDEX IF NOT EXISTS g_r ON app.g (r)",\n',
+				why: "The catalog the runs are judged over is no longer the one they were measured on: g_r a B-tree, the descent's GiST search is keyed by the 20 rows it returns, and its 163 pages are refused."
+			},
 			{
 				file: "test/pg/physical/page-law.ts",
 				original: "\t\t...(excludesEarlierArms(n)\n",

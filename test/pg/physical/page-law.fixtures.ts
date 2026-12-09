@@ -60,8 +60,8 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Option, Result } from "effect"
-import { type IndexMethods, parsePlan } from "#bench/harness/explain.ts"
+import { Array as Arr, Effect, Option, Result } from "effect"
+import { type IndexMethods, indexMethods, parsePlan } from "#bench/harness/explain.ts"
 import { type RelationPages, scanProblems } from "#test/pg/physical/page-law.ts"
 
 export const armCases = [
@@ -726,31 +726,108 @@ const runs: { readonly [C in ArmCase]: readonly [string, unknown] } = {
 }
 
 /**
- * The relations' pages: app.t's 109 heap pages, its B-trees each of height 2, none partial and none GiST; app.g's 128,
- * its key's B-tree, its GiST index g_r and its partial B-tree g_p each of height 2.
+ * The relations the runs were measured over, as each run's scratch database installed them: app.t (a, b, e) keyed by a,
+ * beside B-trees t_b of b and t_e of e; app.g (a, r) keyed by a, r an int4range, beside g_r, a GiST index of r, and
+ * g_p, a partial B-tree of a at `a % 10 = 0`. The page law reads each index's method, and whether it is partial or
+ * GiST, from the catalog these statements install (`measuredCatalog`), so no run names an index its catalog lacks.
  */
-const tPages: ReadonlyMap<string, RelationPages> = new Map([
-	[
-		'"app"."t"',
-		{ heap: 109, height: Option.some(2), partial: new Set<string>(), gist: new Set<string>() }
-	],
-	[
-		'"app"."g"',
-		{ heap: 128, height: Option.some(2), partial: new Set(["g_p"]), gist: new Set(["g_r"]) }
-	]
-])
+const measuredOver = [
+	"CREATE SCHEMA IF NOT EXISTS app",
+	"CREATE TABLE IF NOT EXISTS app.t (a int4 PRIMARY KEY, b int4, e int4)",
+	"CREATE INDEX IF NOT EXISTS t_b ON app.t (b)",
+	"CREATE INDEX IF NOT EXISTS t_e ON app.t (e)",
+	"CREATE TABLE IF NOT EXISTS app.g (a int4 PRIMARY KEY, r int4range)",
+	"CREATE INDEX IF NOT EXISTS g_r ON app.g USING gist (r)",
+	"CREATE INDEX IF NOT EXISTS g_p ON app.g (a) WHERE a % 10 = 0"
+] as const
 
-/** The access method of each index the runs scan: t_b, t_e, t_pkey and g_p B-trees, g_r the GiST index of r. */
-const runMethods: IndexMethods = new Map([
-	["t_b", "btree"],
-	["t_pkey", "btree"],
-	["t_e", "btree"],
-	["g_p", "btree"],
-	["g_r", "gist"]
-])
+/**
+ * What the runs' measured pages were: app.t's 109 heap pages, app.g's 128, every index of each of height 2. The
+ * catalog an empty installation holds has no pages to read them from, so they stay the measurement's.
+ */
+const measuredPages: ReadonlyMap<string, { readonly heap: number; readonly height: number }> =
+	new Map([
+		['"app"."t"', { heap: 109, height: 2 }],
+		['"app"."g"', { heap: 128, height: 2 }]
+	])
 
-/** The problems the page law finds with a case's run, no scan of it a catalog's. */
-export const armProblemsOf = (c: ArmCase): ReadonlyArray<string> => {
+/** The catalog the runs are judged over: each index's method, and each relation's pages, partial and GiST indexes. */
+export interface MeasuredCatalog {
+	readonly methods: IndexMethods
+	readonly pages: ReadonlyMap<string, RelationPages>
+}
+
+/** A statement's rows of values on a connection: what the catalog is read through. */
+type Values<E> = (
+	sql: string,
+	params: ReadonlyArray<unknown>
+) => Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, E>
+
+/**
+ * The runs' relations installed (`measuredOver`) and read back from pg_index and pg_am: every index's method, by the
+ * harness's own reader (explain.ts indexMethods), and each relation's partial and GiST indexes beside its measured pages.
+ */
+export const measuredCatalog = <E>(values: Values<E>): Effect.Effect<MeasuredCatalog, E> =>
+	Effect.gen(function* () {
+		for (const ddl of measuredOver) {
+			yield* values(ddl, [])
+		}
+		const methods = yield* indexMethods(values)
+		/** The app schema's indexes, each by its relation as a plan's scan qualifies it, its name and its method. */
+		const listed = (where: string) =>
+			Effect.map(
+				values(
+					"SELECT '\"' || n.nspname || '\".\"' || t.relname || '\"', c.relname::text, a.amname::text " +
+						"FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid " +
+						"JOIN pg_catalog.pg_class AS t ON t.oid = i.indrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace " +
+						`JOIN pg_catalog.pg_am AS a ON a.oid = c.relam WHERE n.nspname = 'app'${where}`,
+					[]
+				),
+				Arr.map(([relation, index, method]) => ({
+					relation: String(relation),
+					index: String(index),
+					method: String(method)
+				}))
+			)
+		const indexes = yield* listed("")
+		const partials = yield* listed(" AND i.indpred IS NOT NULL")
+		const pages = new Map(
+			Arr.map(
+				[...measuredPages],
+				([relation, { heap, height }]): readonly [string, RelationPages] => {
+					const own = Arr.filter(indexes, (x) => x.relation === relation)
+					return [
+						relation,
+						{
+							heap,
+							height: Option.some(height),
+							partial: new Set(
+								Arr.map(
+									Arr.filter(partials, (x) => x.relation === relation),
+									(x) => x.index
+								)
+							),
+							gist: new Set(
+								Arr.map(
+									Arr.filter(own, (x) => x.method === "gist"),
+									(x) => x.index
+								)
+							)
+						}
+					]
+				}
+			)
+		)
+		return { methods, pages }
+	})
+
+/** The problems the page law finds with a case's run over the catalog it was measured on, no scan of it a catalog's. */
+export const armProblemsOf = (c: ArmCase, catalog: MeasuredCatalog): ReadonlyArray<string> => {
 	const [label, run] = runs[c]
-	return scanProblems(Result.getOrThrow(parsePlan(run, runMethods)).plan, label, new Set(), tPages)
+	return scanProblems(
+		Result.getOrThrow(parsePlan(run, catalog.methods)).plan,
+		label,
+		new Set(),
+		catalog.pages
+	)
 }
