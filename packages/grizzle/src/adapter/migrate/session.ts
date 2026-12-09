@@ -131,10 +131,17 @@ export interface InstallationSignIns {
  * - `uninstall`: a statement of `grizzle uninstall`'s one transaction.
  */
 export type MigrationStage =
-	| { readonly kind: "advice" | "lock" | "unguard" | "laws" }
-	| { readonly kind: "statement"; readonly index: number }
+	| FileStage
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }
+
+/**
+ * Where a statement of a file's transaction stands (apply.ts runFile): every stage of MigrationStage but the drift
+ * check's proofs and the uninstall's, which no file's transaction holds.
+ */
+export type FileStage =
+	| { readonly kind: "advice" | "lock" | "unguard" | "laws" }
+	| { readonly kind: "statement"; readonly index: number }
 	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "entry" }
 
 /** The stage of the drift check's proofs, cleared and recorded again (MigrationStage `proofs`). */

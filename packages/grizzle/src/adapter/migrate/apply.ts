@@ -31,7 +31,6 @@ import type {
 } from "#adapter/errors/failures.ts"
 import {
 	AdviceRefused,
-	ApplyBusy,
 	BracketFailed,
 	Drifted,
 	DriftUnchecked,
@@ -44,7 +43,6 @@ import {
 	LockTableExhausted,
 	type LockedTransaction,
 	LockTableShort,
-	LockUnread,
 	type MigrateError,
 	MigratorPreloads,
 	OwnedByAnother,
@@ -75,6 +73,7 @@ import {
 import { ownSettingsQuery } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
+import { lockedStep, lockHeld, type TriedLock } from "#adapter/migrate/apply-lock.ts"
 import {
 	adviceSet,
 	entryRecord,
@@ -115,7 +114,7 @@ import {
 	connectionInstallation,
 	type MigrationConnection,
 	type MigrationSession,
-	type MigrationStage,
+	type FileStage,
 	openMigrationSession,
 	proofsStage,
 	type StagedStatement
@@ -136,7 +135,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
-import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
+import type { LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
 import {
 	levelsRoot,
 	C,
@@ -173,7 +172,7 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *
  * 1. Input (input.ts), for every schema, before anything is read: each folder's name, meta.json and files read as
  *    drafted; no file controls the transaction itself.
- * 2. The survey step, one flight for every schema: the session's role, the server's settings and whether its backend
+ * 2. The survey step, one flight for every schema under its apply lock: the session's role, the server's settings and whether its backend
  *    loaded pg_plan_advice, its role's own stored settings, then for each schema its owner, its apply lock, its
  *    ledger and its proofs, each statement apart. The session must have loaded the library, by the modules its backend loaded, and its
  *    role must store no session_preload_libraries of its own, so that every login's session, which takes the
@@ -183,13 +182,10 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *    - Identity. Migrations run as the migration identity, which owns the schema: the role that connects, whatever its
  *      name, for neither the snapshot nor the drafted SQL names it. A schema that exists must be the session role's;
  *      one that does not yet is created by the first migration, and so the role's. Anything else is refused.
- *    - The apply lock. A session-level advisory lock keyed by the schema, its key derived on the host from the
- *      schema's name (sql/catalog.ts AdvisoryLock), taken with pg_try_advisory_lock, so two applies of one schema
- *      never interleave their files; a second apply is refused rather than waiting, because a waiting statement's
- *      snapshot would hold up the first one's CREATE INDEX CONCURRENTLY (its wait for older snapshots) while the first
- *      holds the lock the second waits on. The ledger is read after the lock in the same flight, so under it when it
- *      is taken; a refused apply's read is discarded. Every lock taken is released when the apply ends, in one step,
- *      and with the session in any case.
+ *    - The apply lock (apply-lock.ts), so two applies of one schema never interleave their files: a second apply is
+ *      refused rather than waiting. Every lock is tried first in the flight and the ledger read after it, so under it
+ *      when it is taken; a refused apply's read is discarded. Every lock taken is released when the apply ends, in one
+ *      step, and with the session in any case.
  *    - The ledger (ledger.ts), its absence read as the schema's empty snapshot, and the plan (plan.ts): which folders
  *      are applied, which resumes, which run; an out-of-order folder, a source that is not the latest target, a chain
  *      that does not end at the known snapshot, or an unresolved marker refuses the apply.
@@ -248,39 +244,6 @@ export interface SchemaApplyReport {
 	}>
 }
 
-/**
- * The key of `schema`'s apply lock (sql/catalog.ts AdvisoryLock), as every statement that takes or releases it prints
- * it.
- */
-export const applyLockKey = (schema: string): C.CatalogExpr =>
-	C.literal(C.advisoryKey({ kind: "apply", schema }), "bigint")
-
-/**
- * A schema's apply lock: the statement that tries to take it, answering whether it did, and the statement that releases
- * it, each with the lock's key as a literal (applyLockKey), so neither takes a parameter. Every command that changes an
- * installation takes it first, migrate's survey and uninstall's first step, so neither interleaves with another.
- */
-export interface ApplyLock {
-	readonly take: CatalogQuery<boolean>
-	readonly release: EmittedText
-}
-
-/** The apply lock of `schema`. */
-export const applyLock = (schema: string): ApplyLock => {
-	const key = applyLockKey(schema)
-	return {
-		take: {
-			sql: emitCatalog(
-				C.query([C.asText(C.catalogCall("pg_try_advisory_lock", [key]))], [], undefined)
-			),
-			what: "a Boolean",
-			row: ([taken]) => booleanCell(taken)
-		},
-		release: emitCatalog(
-			C.query([C.asText(C.catalogCall("pg_advisory_unlock", [key]))], [], undefined)
-		)
-	}
-}
 const roleName = ([name]: ReadonlyArray<string>): string | undefined => name
 
 /**
@@ -510,7 +473,6 @@ type Proven = "none" | "held"
 export interface Checked extends ParsedTarget {
 	readonly statements: LedgerStatements
 	readonly proofs: ProofStatements
-	readonly lock: ApplyLock
 	readonly decoder: string | undefined
 	/** Every login its snapshot creates, by its role under the installation's role space (sign-in.ts snapshotLogins). */
 	readonly logins: ReadonlyArray<string>
@@ -533,7 +495,6 @@ export const checkTarget = (
 							...parsed,
 							statements,
 							proofs,
-							lock: applyLock(parsed.schema),
 							decoder: decoderRole(parsed.snapshot, installation.roles),
 							logins
 						}))
@@ -568,13 +529,13 @@ const checkTargets = (
 	})
 
 /**
- * The survey step's reads of one schema, apart and in the order it sends them (see the header): its owner, its apply
- * lock and whether its ledger and its proofs' table exist (ledger.ts ledgerExistsRead, admission/drift.ts
- * proofsExistRead). Each read's answer is at its position in this list,
+ * The survey step's reads of one schema, apart and in the order it sends them under its apply lock (see the header,
+ * apply-lock.ts lockedStep): its owner and whether its ledger and its proofs' table exist (ledger.ts ledgerExistsRead,
+ * admission/drift.ts proofsExistRead). Each read's answer is at its position in this list,
  * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
  * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "lock", "ledger", "proofs"] as const
+const schemaReadOrder = ["owner", "ledger", "proofs"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -582,7 +543,6 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 	const schema = checked.schema
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
-		oneShotStatement(checked.lock.take.sql, []),
 		ledgerExistsRead(schema),
 		proofsExistRead(schema)
 	]
@@ -625,24 +585,6 @@ const readAnswer = (
 	read: SchemaRead
 ): ApartAnswer => sentAnswer(answers, at + schemaReadOrder.indexOf(read))
 
-/** Whether a step took the apply lock `lock`: exactly when its statement answered true. */
-export const lockTaken = (lock: ApplyLock, answer: ApartAnswer): boolean => {
-	const taken = apartRow(lock.take, answer)
-	return Result.isSuccess(taken) && taken.success
-}
-
-/**
- * The step that releases the apply locks the survey step took, `answers`, of the schemas `schemas`, each placed where
- * its answers start (placed); none when it took none.
- */
-const releaseOf = (
-	schemas: ReadonlyArray<readonly [Checked, number]>,
-	answers: ReadonlyArray<ApartAnswer>
-) =>
-	Arr.flatMap(schemas, ([c, at]) =>
-		lockTaken(c.lock, readAnswer(answers, at, "lock")) ? [oneShotStatement(c.lock.release, [])] : []
-	)
-
 /** What a schema's survey found standing under its apply lock: whether its ledger exists, and its proofs' table. */
 interface Standing {
 	readonly ledger: LedgerTable
@@ -650,17 +592,18 @@ interface Standing {
 }
 
 /**
- * One schema's checks from its answers in the survey step, from `at` on: its owner, its apply lock, and what stands of
- * its ledger and its proofs.
+ * One schema's checks from its answers in the survey step, from `at` on, and its apply lock as the step tried it
+ * (`lock`): its owner, its apply lock (apply-lock.ts lockHeld), and what stands of its ledger and its proofs.
  */
 const surveySchema = (
 	checked: Checked,
+	lock: TriedLock,
 	answers: ReadonlyArray<ApartAnswer>,
 	at: number,
 	user: string
 ): Result.Result<Standing, MigrateError> =>
 	Result.gen(function* () {
-		const { schema, lock } = checked
+		const { schema } = checked
 		const [owner] = yield* Result.mapError(
 			apartRows(schemaOwner, readAnswer(answers, at, "owner")),
 			(failure) => stopped(new OwnerUnread({ schema, failure }))
@@ -668,13 +611,7 @@ const surveySchema = (
 		if (owner !== undefined && owner !== user) {
 			return yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)
 		}
-		const taken = yield* Result.mapError(
-			apartRow(lock.take, readAnswer(answers, at, "lock")),
-			(failure) => stopped(new LockUnread({ schema, failure }))
-		)
-		if (!taken) {
-			return yield* new ApplyBusy({ schema }).pipe(stopped, Result.fail)
-		}
+		yield* lockHeld(lock)
 		const ledger = yield* Result.mapError(
 			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
 			stopped
@@ -725,11 +662,10 @@ const planSchema = (
 	}))
 
 /**
- * The survey step (see the header): every schema's reads in one flight, every apply lock it took released when the
- * scope ends, in one step, and each schema planned from its answers in the order given, the plans refused where the
- * server's lock table cannot hold their largest transaction (lockTableHolds), so no plan it answers is unchecked. The
- * release is registered as soon as the flight has answered, without a moment for an interruption between; an
- * interruption of the flight itself cancels it, and its session, retired, releases whatever it holds when it closes.
+ * The survey step (see the header): every schema's reads in one flight under the apply locks it tries (apply-lock.ts
+ * lockedStep, which releases every lock it took when the scope ends), and each schema planned from its answers in the
+ * order given, the plans refused where the server's lock table cannot hold their largest transaction (lockTableHolds),
+ * so no plan it answers is unchecked.
  */
 const surveyAll = Effect.fn("surveyAll")(function* (
 	session: MigrationSession,
@@ -744,20 +680,12 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	Scope.Scope
 > {
 	const schemas = placed(checked)
-	const answers = yield* Effect.mapError(
-		Effect.uninterruptibleMask((restore) =>
-			Effect.tap(
-				restore(session.apart([...sessionReads, ...Arr.flatMap(checked, schemaReads)])),
-				(read) => {
-					const release = releaseOf(schemas, read)
-					return Arr.isReadonlyArrayNonEmpty(release)
-						? Effect.addFinalizer(() => Effect.ignore(session.apart(release)))
-						: Effect.void
-				}
-			)
-		),
-		(failure) => stopped(new SurveyFailed({ failure }))
+	const step = yield* lockedStep(
+		session,
+		Arr.map(checked, (c) => c.schema),
+		Arr.appendAll(sessionReads, Arr.flatMap(checked, schemaReads))
 	)
+	const answers = step.answers
 	/** The session's role and the server's setting concern no schema. */
 	const { user, stackDepth, blockSize, adviceLoaded, walLevel, given, lockTable } = yield* apartRow(
 		sessionRead,
@@ -799,8 +727,8 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	}
 	const signIn = yield* sentAnswer(answers, 2).pipe(signInFactsOf, Effect.fromResult)
 	const surveyed: Array<readonly [Checked, Standing]> = []
-	for (const [c, at] of schemas) {
-		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, answers, at, user))])
+	for (const [[c, at], lock] of Arr.zip(schemas, step.locks)) {
+		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, lock, answers, at, user))])
 	}
 	/**
 	 * What stands of every schema, in survey order, read in a step of its own under the apply locks (standingReads), each
@@ -959,12 +887,6 @@ export const advisedSteps = (
 	}
 	return steps
 }
-
-/**
- * Where a statement of a file's transaction stands (MigrationStage, runFile), which says what its refusal is: every
- * stage but the drift proofs' and an uninstall's.
- */
-type FileStage = Exclude<MigrationStage, { readonly kind: "proofs" | "uninstall" }>
 
 const adviceStage: FileStage = { kind: "advice" }
 

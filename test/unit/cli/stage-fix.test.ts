@@ -38,6 +38,7 @@ import {
 	DecoderUnreplicated,
 	FileCommitRefused,
 	LedgerUnread,
+	LocksUnread,
 	LockUnread,
 	MigrateError,
 	type MigrateOutcome,
@@ -219,6 +220,7 @@ type Shared =
 	| "LedgerUnread refused"
 	| "LedgerUnread lost"
 	| "SurveyFailed"
+	| "LocksUnread"
 	| "OwnerUnread"
 	| "LockUnread"
 	| "NamespaceUnread"
@@ -290,6 +292,12 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		"nothingRan"
 	),
 	stopped("SurveyFailed", new SurveyFailed({ failure: lost }), connectionLost, "nothingRan"),
+	stopped(
+		"LocksUnread",
+		new LocksUnread({ schemas: ["s"], failure: lost }),
+		connectionLost,
+		"nothingRan"
+	),
 	stopped(
 		"OwnerUnread",
 		new OwnerUnread({ schema: "s", failure: refused }),
@@ -383,6 +391,7 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 			"LedgerUnread refused",
 			"LedgerUnread lost",
 			"SurveyFailed",
+			"LocksUnread",
 			"OwnerUnread",
 			"LockUnread",
 			"NamespaceUnread",

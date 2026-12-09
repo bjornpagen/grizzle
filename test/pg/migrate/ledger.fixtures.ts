@@ -30,7 +30,8 @@ import {
 	String as Str,
 	Struct
 } from "effect"
-import { applyLockKey, readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
+import { readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type {
 	AppliedEdit,
 	MigrateError,

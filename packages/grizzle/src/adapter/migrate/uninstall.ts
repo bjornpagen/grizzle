@@ -1,8 +1,7 @@
 import { Array as Arr, Effect, Order, Result, type Scope } from "effect"
-import { applyLock, lockTaken, refusalOf } from "#adapter/migrate/apply.ts"
+import { lockedStep, lockHeld } from "#adapter/migrate/apply-lock.ts"
+import { refusalOf } from "#adapter/migrate/apply.ts"
 import {
-	ApplyBusy,
-	LockUnread,
 	type MigrateError,
 	NamespaceUnread,
 	stopped,
@@ -10,7 +9,6 @@ import {
 } from "#adapter/migrate/errors.ts"
 import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
 import {
-	apartRow,
 	apartRows,
 	decidingFailure,
 	type MigrationConnection,
@@ -290,62 +288,30 @@ export const uninstallTargets = Effect.fn("uninstallTargets")(function* (input: 
 }, Effect.scoped)
 
 /**
- * The uninstall of `targets`' installation on a session, under each target's apply lock (apply.ts ApplyLock), which
+ * The uninstall of `targets`' installation on a session, under each target's apply lock (apply-lock.ts), which
  * `grizzle migrate` holds for its whole apply, so an uninstall never interleaves with a migrate of the installation.
- * Its first step tries every lock, then reads the cluster's roles and the publications under them: a lock another
- * session holds refuses the uninstall (ApplyBusy) before anything is dropped, and each lock taken is released when the
- * scope ends, registered as soon as the step answered, as migrate's survey releases its own. Then it reads the schemas
- * the levels and the roles name, and the one transaction drops them all.
+ * Its first step tries every lock, then reads the cluster's roles and the publications under them (apply-lock.ts
+ * lockedStep): a lock another session holds refuses the uninstall (ApplyBusy) before anything is dropped, and each lock
+ * taken is released when the scope ends. Then it reads the schemas the levels and the roles name, and the one
+ * transaction drops them all.
  */
 export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<MigrationTarget>
 ): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {
 	const namespace = namespaceOf(session, targets)
-	const locks = Arr.map(Arr.dedupe(Arr.map(targets, targetSchema)), (schema) => ({
-		schema,
-		lock: applyLock(schema)
-	}))
-	/** The reads after the locks, in this order, each answer at the locks' count plus its place here. */
+	/** The reads under the locks, in this order, each answer at its place here. */
 	const reads: Arr.NonEmptyReadonlyArray<BatchStatement> = [
 		oneShotStatement(roleNames.sql, []),
 		oneShotStatement(publicationsOf.sql, [textArrayParam([...namespace.levels])])
 	]
-	const answers = yield* Effect.mapError(
-		Effect.uninterruptibleMask((restore) =>
-			Effect.tap(
-				restore(
-					session.apart(
-						Arr.prependAll(
-							reads,
-							Arr.map(locks, (l) => oneShotStatement(l.lock.take.sql, []))
-						)
-					)
-				),
-				(read) => {
-					const release = Arr.flatMap(locks, (l, i) =>
-						lockTaken(l.lock, sentAnswer(read, i)) ? [oneShotStatement(l.lock.release, [])] : []
-					)
-					return Arr.isReadonlyArrayNonEmpty(release)
-						? Effect.addFinalizer(() => Effect.ignore(session.apart(release)))
-						: Effect.void
-				}
-			)
-		),
-		(failure) => stopped(new NamespaceUnread({ what: "roles", failure }))
-	)
-	for (const [i, { schema, lock }] of locks.entries()) {
-		const taken = yield* apartRow(lock.take, sentAnswer(answers, i)).pipe(
-			Result.mapError((failure) => stopped(new LockUnread({ schema, failure }))),
-			Effect.fromResult
-		)
-		if (!taken) {
-			return yield* stopped(new ApplyBusy({ schema }))
-		}
+	const step = yield* lockedStep(session, Arr.dedupe(Arr.map(targets, targetSchema)), reads)
+	for (const lock of step.locks) {
+		yield* Effect.fromResult(lockHeld(lock))
 	}
 	/** The rows of the read at `at` among `reads`, or the namespace unread. */
 	const readRows = <Row>(query: CatalogQuery<Row>, at: number, what: NamespaceUnread["what"]) =>
-		apartRows(query, sentAnswer(answers, locks.length + at)).pipe(
+		apartRows(query, sentAnswer(step.answers, at)).pipe(
 			Result.mapError((failure) => stopped(new NamespaceUnread({ what, failure }))),
 			Effect.fromResult
 		)

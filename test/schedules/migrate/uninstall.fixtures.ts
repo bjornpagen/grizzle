@@ -1,14 +1,16 @@
 /** What uninstall.test.ts reads: the installation each case races, the turns of its two sessions and its schedules. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Effect, Exit, Fiber, Option, Queue, type Scope } from "effect"
+import { ConnectionLost, ServerError } from "#adapter/errors/failures.ts"
 import { applyOnSession, checkDriftOf } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { installationRoles, uninstallOnSession } from "#adapter/migrate/uninstall.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { ordinarySession, ambientOwner } from "#test/support/ambient.ts"
@@ -279,4 +281,81 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 					? "the migrate before the uninstall"
 					: "the uninstall before the migrate"
 		return reached
+	})
+
+/** How an uninstall's first step loses its connection: its transport fails, or the server ends the session. */
+export type LostFeature = "the transport failed" | "the server ended the session"
+
+/** Each way the first step loses its connection, a value of ConnectionLost's `ended` each. */
+export const lostWays: Gen<LostFeature> = element<LostFeature>([
+	"the transport failed",
+	"the server ended the session"
+])
+
+/** The connection's loss `way` names. */
+const lossOf = (way: LostFeature): ConnectionLost =>
+	new ConnectionLost({
+		ended:
+			way === "the transport failed"
+				? { by: "transport" }
+				: {
+						by: "server",
+						error: new ServerError({
+							sqlstate: sqlstates.adminShutdown,
+							message: "terminating connection due to administrator command",
+							constraint: undefined,
+							schema: undefined,
+							table: undefined,
+							column: undefined,
+							dataType: undefined,
+							detail: undefined,
+							hint: undefined
+						})
+					}
+	})
+
+/**
+ * A case: drafts and migrates the installation under a name of its own, then runs `grizzle uninstall` of it on a
+ * session whose first step, the one that tries the apply locks and reads the cluster's roles and the publications
+ * under them (apply-lock.ts lockedStep), loses its connection. The oracle: the uninstall is refused as LocksUnread, the
+ * step's own reason (no lock's take answered, no role was read), never as an unread namespace; and the installation
+ * stands whole, its drift check admitting the catalog.
+ */
+export const uninstallFirstStepLost = (way: LostFeature) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const name = yield* substrate.schema({ create: false, label: "uninstall_lost" })
+		const root = identifierOf(identity.schema(parsedSchemaName(name)))
+		const drafted = yield* Effect.orDie(
+			generatedDraft(
+				{ ...versionOf(name), declarations: noDeclarations },
+				{ installation: identity.schema(parsedSchemaName(name)), previous: fromEmpty, step: 0 },
+				noPlaceholders
+			)
+		)
+		const target: MigrationTarget = parsedTarget({
+			snapshot: drafted.snapshot,
+			folders: [drafted.folder]
+		})
+		const owner = yield* ambientOwner(ordinarySession, [root])
+		const migrator = yield* openMigrator(substrate, owner.credentials)
+		yield* applyOnSession(migrator, [target]).pipe(Effect.scoped, Effect.orDie)
+		const session = yield* openMigrator(substrate, owner.credentials)
+		const lost: MigrationSession = {
+			...session,
+			apart: () => Effect.fail(lossOf(way))
+		}
+		const refused = yield* uninstallOnSession(lost, [target]).pipe(Effect.scoped, Effect.flip)
+		assert.equal(
+			refused.reason._tag,
+			"LocksUnread",
+			`the uninstall whose first step lost its connection is refused by that step's reason: ${refused.message}`
+		)
+		const connection = migrationConnection(substrate, owner.credentials)
+		const drift = yield* Effect.exit(checkDriftOf({ connection, targets: [target] }))
+		assert.ok(
+			Exit.isSuccess(drift),
+			"the installation stands whole, its drift check admitting the catalog"
+		)
+		return way
 	})

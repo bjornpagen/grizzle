@@ -175,6 +175,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 			return Option.some(reason.at.folder)
 		case "ConnectRefused":
 		case "SurveyFailed":
+		case "LocksUnread":
 		case "StackTooShallow":
 		case "BlockSizeMismatched":
 		case "AdviceUnloaded":

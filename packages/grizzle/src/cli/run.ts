@@ -69,6 +69,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 			return Arr.map(reason.mismatches, (m) => `  ${mismatchLine(m)}`)
 		case "ConnectRefused":
 		case "SurveyFailed":
+		case "LocksUnread":
 		case "StackTooShallow":
 		case "BlockSizeMismatched":
 		case "AdviceUnloaded":

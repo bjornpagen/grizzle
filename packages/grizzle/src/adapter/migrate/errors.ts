@@ -465,12 +465,12 @@ export class ConnectRefused extends Data.TaggedError("ConnectRefused")<{
 	}
 }
 
-/** The survey step, which reads the session's role and each schema's owner, apply lock and ledger, failed whole. */
+/** The survey's second step, which reads what stands of each schema's ledger and proofs under its apply lock, failed whole. */
 export class SurveyFailed extends Data.TaggedError("SurveyFailed")<{
 	readonly failure: FlightFailure
 }> {
 	override get message(): string {
-		return `the session's role and its schemas' owners, apply locks and ledgers could not be read: ${failureText(this.failure)}`
+		return `what stands of the schemas' ledgers and proofs could not be read: ${failureText(this.failure)}`
 	}
 }
 
@@ -770,6 +770,19 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 			case "variable":
 				return `${fault.folder}/${fault.file} statement ${fault.statement} ${variableFaultText(fault.fault)}`
 		}
+	}
+}
+
+/**
+ * The step that takes the apply locks of `schemas` and the reads sent under them failed whole (apply-lock.ts
+ * lockedStep): no lock's take answered, so none is held.
+ */
+export class LocksUnread extends Data.TaggedError("LocksUnread")<{
+	readonly schemas: ReadonlyArray<string>
+	readonly failure: FlightFailure
+}> {
+	override get message(): string {
+		return `the apply locks of ${Arr.join(this.schemas, ", ")}, and what was read under them, could not be read: ${failureText(this.failure)}`
 	}
 }
 
@@ -1398,6 +1411,7 @@ export type MigrateReason =
 	| OwnedByAnother
 	| InputRefused
 	| LockUnread
+	| LocksUnread
 	| ApplyBusy
 	| WalLevelMinimal
 	| SignInRefused
@@ -1448,6 +1462,7 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	OwnedByAnother: "owner",
 	InputRefused: "input",
 	LockUnread: "busy",
+	LocksUnread: "busy",
 	ApplyBusy: "busy",
 	WalLevelMinimal: "wal",
 	SignInRefused: "credentials",
@@ -1546,6 +1561,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "LossesUndecided":
 			return "decision"
 		case "SurveyFailed":
+		case "LocksUnread":
 		case "RoleUnread":
 		case "OwnerUnread":
 		case "LockUnread":
@@ -1623,6 +1639,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 		switch (reason._tag) {
 			case "ConnectRefused":
 			case "SurveyFailed":
+			case "LocksUnread":
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
 			case "AdviceUnloaded":
@@ -1712,6 +1729,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 					: directory
 			case "ConnectRefused":
 			case "SurveyFailed":
+			case "LocksUnread":
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
 			case "AdviceUnloaded":
@@ -1755,6 +1773,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 		const reason = this.reason
 		switch (reason._tag) {
 			case "SurveyFailed":
+			case "LocksUnread":
 			case "RoleUnread":
 			case "OwnerUnread":
 			case "LockUnread":

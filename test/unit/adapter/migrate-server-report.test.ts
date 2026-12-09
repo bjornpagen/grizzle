@@ -21,6 +21,7 @@ import {
 	ConnectRefused,
 	DriftUnchecked,
 	LedgerUnread,
+	LocksUnread,
 	LockUnread,
 	MigrateError,
 	type MigrateReason,
@@ -35,6 +36,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 type Holder =
 	| "ConnectRefused"
 	| "SurveyFailed"
+	| "LocksUnread"
 	| "RoleUnread"
 	| "OwnerUnread"
 	| "LockUnread"
@@ -74,6 +76,7 @@ const holders: readonly [
 		})
 	],
 	["SurveyFailed", new SurveyFailed({ failure: ended })],
+	["LocksUnread", new LocksUnread({ schemas: ["s"], failure: ended })],
 	["RoleUnread", new RoleUnread({ failure: report })],
 	["OwnerUnread", new OwnerUnread({ schema: "s", failure: report })],
 	["LockUnread", new LockUnread({ schema: "s", failure: report })],
@@ -92,6 +95,7 @@ export const aRefusedMigrateReportsWhatTheServerSaidForEveryReasonThatHoldsTheSe
 			situations: [
 				"ConnectRefused",
 				"SurveyFailed",
+				"LocksUnread",
 				"RoleUnread",
 				"OwnerUnread",
 				"LockUnread",
