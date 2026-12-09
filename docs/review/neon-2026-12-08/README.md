@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main bec4ec24: 331 fixed, 41 wrong, 14 open.
+the tables below read the last such line of each finding at main 21137a94: 339 fixed, 41 wrong, 6 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -156,8 +156,8 @@ the tables below read the last such line of each finding at main bec4ec24: 331 f
 | [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
-| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 5 | 0 | 3 |
-| [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 3 | 0 | 5 |
+| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 8 | 0 | 0 |
+| [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 8 | 0 | 0 |
 | [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 6 | 0 | 0 |
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
@@ -223,7 +223,7 @@ the tables below read the last such line of each finding at main bec4ec24: 331 f
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 13 | 1 | 6 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
-| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 8 | 0 | 8 |
+| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 16 | 0 | 0 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 12 | 0 | 0 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 13 | 2 | 0 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
@@ -368,12 +368,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | fixed 7c48f96b |
 | [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | N-MIGRATE | small | 4 | fixed e3c995eb |
 | [cli.4#3](cli.4.md) | Planned duplicates Checked fields; checkDrift takes five positional args | ADAPTED | S-PLAN | N-MIGRATE | small | 4 | fixed e3c995eb |
-| [cligen.1#6](cligen.1.md) | FormPart Leaf/Nested union instead of optional key | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.1#7](cligen.1.md) | Split CliEmitError into package reasons and operation refusals | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.1#8](cligen.1.md) | SafeIdentifier names re-validated; reservedSegments duplicated | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.2#2](cligen.2.md) | Group tree built by fixed-point loop over flat parent strings | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
+| [cligen.1#6](cligen.1.md) | FormPart Leaf/Nested union instead of optional key | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed 23c78334 |
+| [cligen.1#7](cligen.1.md) | Split CliEmitError into package reasons and operation refusals | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed 3e504f03 |
+| [cligen.1#8](cligen.1.md) | SafeIdentifier names re-validated; reservedSegments duplicated | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed fcec8d45 |
+| [cligen.2#2](cligen.2.md) | Group tree built by fixed-point loop over flat parent strings | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed fcec8d45 |
+| [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed 3e504f03 |
+| [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | fixed fcec8d45 |
 | [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 28878faf |
 | [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
 | [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
@@ -567,8 +567,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
 | [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 47ac1683 |
 | [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 47ac1683 |
-| [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
-| [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 3e504f03 |
+| [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 92a99849 |
 | [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | N-DIFF | large | 4 | fixed 77c06ba3 |
 | [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | fixed e370b3b9 |
 | [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
