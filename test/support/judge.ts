@@ -2,14 +2,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
-import {
-	type PlanNode,
-	parsePlan,
-	planNodes,
-	rowsGenerated,
-	rowsRead,
-	scannedRows
-} from "#bench/harness/explain.ts"
+import { type PlanNode, parsePlan, readWork, storedScan } from "#bench/harness/explain.ts"
 import {
 	type Identity,
 	identifierOf,
@@ -1333,42 +1326,13 @@ export const upkeepRuns = <E>(
 		(plans) => Arr.map(plans, (p) => p.plan)
 	)
 
-/** The rows a scan reads a loop: its output and what its filters removed. */
-export const scannedRowsOf = (n: PlanNode): number =>
-	n.actualRows + n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck
-
 /**
- * The table a plan node reads rows of, when it scans one: a sequential, index, index-only, bitmap heap or TID scan's
- * relation. A bitmap index scan's entries are its heap scan's rows, but those that rolled-back cases left in the
- * database's indexes besides, which no visible row answers.
+ * The table a plan node reads rows of, when it scans one (explain.ts storedScan): a sequential, index, index-only,
+ * bitmap heap or TID scan's relation. A bitmap index scan's entries are its heap scan's rows, but those that rolled-back
+ * cases left in the database's indexes besides, which no visible row answers.
  */
 export const scannedTableOf = (n: PlanNode): Option.Option<string> =>
-	n.nodeType !== "Bitmap Index Scan" && Str.endsWith(" Scan")(n.nodeType)
-		? n.relation
-		: Option.none()
-
-/**
- * A read's work: its work as its scans read it (`scannedWork`) and every row each scan of a CTE reads over all of its
- * loops, its output and what its filter removed, where a CTE read at a correlated row's value is scanned whole for each
- * such row. A table the read's plan reads whole counts every row it reads, as any other read does: under its carried
- * advice the plan is the compiler's proof, and a whole read is one it proved (test/support/advice.ts).
- */
-export const readWork = (plan: PlanNode): number =>
-	scannedWork(plan) +
-	Arr.reduce(
-		Arr.filter(Arr.fromIterable(planNodes(plan)), (n) => n.nodeType === "CTE Scan"),
-		0,
-		(sum, n) => sum + scannedRows(n)
-	)
-
-/**
- * A plan's work as its scans read it: every row each scan of a stored relation reads (rowsRead) and each read of a
- * delta's array yields (rowsGenerated), over all of their loops. A row is counted where a scan reads it, never again at
- * a node it passes through: PostgreSQL sorted a touched group's two attempts read by (child, n) beside a few hundred
- * groups, and read them in order by the primary key beside a thousand, the same two rows read either way
- * (rule-aggregate.test.ts's locality).
- */
-export const scannedWork = (plan: PlanNode): number => rowsRead(plan) + rowsGenerated(plan)
+	storedScan(n) ? n.relation : Option.none()
 
 /**
  * `body` run in one transaction on `session`, begun before it: whatever ends it, a failure, an interruption or `body`'s
@@ -1438,14 +1402,14 @@ export const judgeStatementName = (statement: JudgeRunStatement, rules: RuleTest
 	}
 }
 
-/** Each statement of a judge's run, named (`judgeStatementName`), with its work (`scannedWork`). */
+/** Each statement of a judge's run, named (`judgeStatementName`), with its work (explain.ts readWork). */
 export const measuredWork = (
 	plans: ReadonlyArray<JudgePlan<JudgeRunStatement>>,
 	rules: RuleTestNaming
 ) =>
 	Arr.map(plans, (p) => ({
 		statement: judgeStatementName(p.statement, rules),
-		rows: scannedWork(p.plan)
+		rows: readWork(p.plan)
 	}))
 
 /**

@@ -13,9 +13,9 @@ import type { Reached } from "@bjornpagen/testing/features"
  * document and explains the statements again, in one transaction rolled back after.
  *
  * Oracle: each table's rows read over the second seat equal those over the first, the rows each scan returned and its
- * filter removed over all of its loops, by the table it names (test/support/judge.ts scannedWork), each statement run
+ * filter removed over all of its loops, by the table it names (bench/harness/explain.ts scannedRows), each statement run
  * under its routine's advice. And over the population written at once, the statements' work over the growth, every row
- * their scans and their CTEs' scans read over all of their loops (judge.ts readWork), is at most its
+ * their scans read over all of their loops and their CTEs' scans read again (explain.ts readWork), is at most its
  * shares' count times their work over the first share: each written row's probe reads the rows its keys reach, whatever
  * else the transaction wrote, so a load's judge is linear in the load.
  *

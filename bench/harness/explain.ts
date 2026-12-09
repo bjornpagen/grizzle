@@ -925,7 +925,7 @@ const planShape = (node: PlanNode): string => {
  * produced, whose own scans are counted; a ModifyTable names the relation it writes. None of them is counted, so no row
  * is counted twice.
  */
-const storedScan = (n: PlanNode): boolean =>
+export const storedScan = (n: PlanNode): boolean =>
 	Option.isSome(n.relation) && Option.isNone(n.operation) && n.nodeType !== "Bitmap Index Scan"
 
 /** The nodes that generate rows rather than read them: a set-returning function, a table function, a VALUES list. */
@@ -934,9 +934,12 @@ const generatingScan = (n: PlanNode): boolean =>
 	n.nodeType === "Table Function Scan" ||
 	n.nodeType === "Values Scan"
 
-/** A scan's rows over all of its loops: its output plus what its filter and index recheck removed. */
-export const scannedRows = (n: PlanNode): number =>
-	(n.actualRows + n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck) * n.actualLoops
+/** A scan's rows a loop: its output plus what its filter and index recheck removed. */
+export const loopRows = (n: PlanNode): number =>
+	n.actualRows + n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck
+
+/** A scan's rows over all of its loops (loopRows). */
+export const scannedRows = (n: PlanNode): number => loopRows(n) * n.actualLoops
 
 /** The rows scans read over all of their loops (scannedRows). */
 const scanned = (nodes: Iterable<PlanNode>): number =>
@@ -988,8 +991,42 @@ export const rowsTouched = (plan: PlanNode): number =>
 	)
 
 /** Rows the plan generated from functions and VALUES lists, a figure kept apart from the rows it read. */
-export const rowsGenerated = (plan: PlanNode): number =>
-	scanned(planNodes(plan).filter(generatingScan))
+const rowsGenerated = (plan: PlanNode): number => scanned(planNodes(plan).filter(generatingScan))
+
+/**
+ * The rows the plan's CTE Scans read again: a WITH query's plan runs once, as an InitPlan of the statement named for its
+ * CTE (`CTE name`), its rows counted where its own scans read them, and the CTE Scans that read it read each row it
+ * yields once among them, as it yields it. Every row they read past those is one read again, at a later loop of a
+ * correlated scan or by another scan of the same CTE, as a CTE the compiler holds always has (sql/print-once.ts). A CTE
+ * whose plan yielded rows no scan read, a data-modifying one run to its end, rereads none of them.
+ */
+const rowsRescanned = (plan: PlanNode): number => {
+	const read = new Map<string, number>()
+	const yielded = new Map<string, number>()
+	for (const n of planNodes(plan)) {
+		if (n.nodeType === "CTE Scan" && Option.isSome(n.cte)) {
+			read.set(n.cte.value, (read.get(n.cte.value) ?? 0) + scannedRows(n))
+		}
+		if (Option.contains(n.parentRelationship, "InitPlan") && Option.isSome(n.subplanName)) {
+			yielded.set(n.subplanName.value, n.actualRows * n.actualLoops)
+		}
+	}
+	const yieldOf = (cte: string): number => yielded.get(`CTE ${cte}`) ?? 0
+	return Iterator.from(read).reduce((sum, [cte, rows]) => sum + Math.max(rows - yieldOf(cte), 0), 0)
+}
+
+/**
+ * A plan's work by the rows its scans read, over all of their loops, the one figure a bound on a statement's work reads:
+ * every row a scan of a stored relation reads (rowsRead), each a function or a VALUES list yields, a delta's array read
+ * among them (rowsGenerated), and each a CTE's scans read again past the rows its plan yielded (rowsRescanned). A row is counted where
+ * a scan reads it, never again at a node it passes through: PostgreSQL sorted a touched group's two attempts read by
+ * (child, n) beside a few hundred groups, and read them in order by the primary key beside a thousand, the same two rows
+ * read either way (test/pg/laws/rule-aggregate.test.ts's locality). A table the plan reads whole counts every row it
+ * reads, as any other read does: under its carried advice the plan is the compiler's proof, and a whole read is one it
+ * proved (test/support/advice.ts).
+ */
+export const readWork = (plan: PlanNode): number =>
+	rowsRead(plan) + rowsGenerated(plan) + rowsRescanned(plan)
 
 interface AccessCondition {
 	readonly nodeType: string

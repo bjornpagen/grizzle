@@ -420,7 +420,7 @@ export const budgetTemplate = migratedTemplate({
 const background = 2048
 
 /**
- * The work the upkeep of a count may do at a write of `k` rows, by counted rows (test/support/judge.ts scannedWork):
+ * The work the upkeep of a count may do at a write of `k` rows, by counted rows (bench/harness/explain.ts readWork):
  * each written row read once from its delta, its group's stored row read once by the key's index, and that row read
  * again at its tuple id where the write empties the group and the upkeep deletes it, three rows for each written row at
  * most, never a row of a group's other tests or of another group.

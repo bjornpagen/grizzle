@@ -15,7 +15,7 @@
  * hold over it.
  *
  * Oracle: store invariance, the read's scans read no more rows once a few dozen learners more stand beside the sitting's
- * than beside a few, in any pg_class state: the sitting's rows alone enter its work (test/support/judge.ts readWork); and no CTE of its plan is read by one
+ * than beside a few, in any pg_class state: the sitting's rows alone enter its work (bench/harness/explain.ts readWork); and no CTE of its plan is read by one
  * scan, a node the root's query reads once lowered in place there (lower/shapes/share/keyed.ts pushedInto, the readers
  * the root's query lowers), never held for its one read.
  *

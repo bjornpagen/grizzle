@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -22,7 +23,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -194,7 +194,7 @@ const besidePackages = (installed: Installed, rows: number): ReadonlyArray<strin
  * packages 1 to `packages` with the media types and the learner's sessions, its tables stood in the case's pg_class
  * state, and the read of the learner's sessions run under its carried advice once the plan laws hold over it
  * (test/support/advice.ts advisedRun); then `more` packages stored beside them, stood again, and the read run again.
- * Both times its work (test/support/judge.ts readWork) is at most three times the learner's own rows, its sessions,
+ * Both times its work (bench/harness/explain.ts readWork) is at most three times the learner's own rows, its sessions,
  * their documents' named files, each file and the media types tested against it; and beside more packages no more than
  * beside a few: the files attachment reads each session's document by its key, each named file by its key, and the
  * media types whole beside each (cte-policy Rank `cross`), where a chain stalled at the media types co-grouped the

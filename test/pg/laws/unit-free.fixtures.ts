@@ -7,6 +7,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -19,8 +20,7 @@ import {
 	type JudgePlan,
 	judgeRun,
 	judgeStatementsOf,
-	type JudgeRunStatement,
-	scannedWork
+	type JudgeRunStatement
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -322,17 +322,17 @@ const touchedWork = (shape: UnitFreeShape, installed: Installed, session: RawSes
 		return work
 	})
 
-/** Each statement measured: its work (test/support/judge.ts scannedWork). */
+/** Each statement measured: its work (bench/harness/explain.ts readWork). */
 const measured = (plans: ReadonlyArray<JudgePlan<JudgeRunStatement>>) =>
 	Arr.map(plans, (p) => ({
-		rows: scannedWork(p.plan)
+		rows: readWork(p.plan)
 	}))
 
 /**
  * One case on a fresh clone, in one session: the shape's unit 1 stored after `background` units, so a scan of a table
  * reaches its rows last, committed, and the judge's work at the touch measured, each statement under its routine's own
  * advice (test/support/judge.ts judgeRun); then `more` units stored beside them, committed, and the work measured
- * again. Each statement does the same work both times (test/support/judge.ts scannedWork): the probe of the
+ * again. Each statement does the same work both times (bench/harness/explain.ts readWork): the probe of the
  * derived relation at its unit-free binding reads the rows at that binding alone, a chain of keyed reads from the
  * binding, never the units beside them.
  */

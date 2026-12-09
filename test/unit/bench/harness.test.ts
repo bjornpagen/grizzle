@@ -8,6 +8,8 @@
  *   rounding judges generated counts.
  * - A node's own pages are its buffers less those of each node run within it, its inputs and each InitPlan its own
  *   expressions read wherever it hangs: the specification, stated of each node of runs PostgreSQL 19.0 measured.
+ * - A plan's read work counts each row its scans read, and each a CTE's scans read again past the rows its plan
+ *   yielded: the specification, stated of runs PostgreSQL 19.0 measured.
  *
  * Each property states its oracle and requires the situations its oracle tells apart.
  */
@@ -26,6 +28,9 @@ import {
 	admittedOf,
 	countedCases,
 	type CountedFeature,
+	type CteRunCase,
+	cteRunBox,
+	cteRunCases,
 	gatesNeed,
 	initPlanBox,
 	type InitPlanCase,
@@ -34,6 +39,7 @@ import {
 	ownPagesOf,
 	printsAlike,
 	ranOf,
+	readWorkOf,
 	reasonOf,
 	retriedCases,
 	type RetryFeature,
@@ -281,6 +287,58 @@ export const aNodesOwnPagesAreItsBuffersLessThoseOfItsInputsAndOfEachInitPlanIts
 				original: 'Rec.remove(o, "Plans")',
 				replacement: "o",
 				why: "A node read as running every InitPlan its children's expressions read: `sorted`'s Sort, the EXISTS its Seq Scan's filter reads counted out of it as well, reads -3 pages."
+			}
+		]
+	})
+
+/**
+ * Each case's work, stated from the rows its run's scans read: t5's five and t3's three, and those c's CTE Scans read
+ * past the five its plan yielded (test/unit/bench/harness.fixtures.ts cteRunCases).
+ */
+const readWorkStated: { readonly [C in CteRunCase]: number } = {
+	hashed: 8,
+	unioned: 10,
+	looped: 18
+}
+
+/**
+ * A plan's read work counts each row its scans read once, and each row a CTE's scans read again past the rows its plan
+ * yielded, at a later loop or by a second scan; never a row its scans read as the CTE yields it, which the CTE's own
+ * scans counted.
+ */
+export const aPlansReadWorkCountsEachRowItsScansReadAndEachACTEsScansReadAgainPastTheRowsItsPlanYielded =
+	property.exhaust(finite(cteRunBox), {
+		needs: {},
+		situations: cteRunCases satisfies ReadonlyArray<Reached<CteRunCase>>,
+		check: (_, k: Case<CteRunCase>) => (c) =>
+			Effect.sync(() => {
+				assert.equal(readWorkOf(c), readWorkStated[c], `the read work of ${c}`)
+				k.note(c)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each measured run's work, stated from the rows its scans read and those its CTE's scans read again"
+		},
+		box: "the runs PostgreSQL 19.0 measured of a materialized CTE: read once by a Hash Join, by two members of an Append, and at each of a Nested Loop's three outer rows",
+		kept: [],
+		kills: [
+			{
+				file: "bench/harness/explain.ts",
+				original: "rowsRead(plan) + rowsGenerated(plan) + rowsRescanned(plan)",
+				replacement: "rowsRead(plan) + rowsGenerated(plan)",
+				why: "The rows a CTE's scans read again uncounted: `looped`'s CTE Scan reads c's five rows at each of three loops, ten of them again, and its work is counted 8."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "Math.max(rows - yieldOf(cte), 0)",
+				replacement: "rows",
+				why: "A CTE's rows counted again as its scans first read them: `hashed`'s one pass of c is counted at t5's Seq Scan and at its CTE Scan, 13."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "(read.get(n.cte.value) ?? 0) + scannedRows(n)",
+				replacement: "(read.get(n.cte.value) ?? 0) + loopRows(n)",
+				why: "A CTE Scan's rows counted at one loop: `looped`'s fifteen rows read as five, none of them again, its work 8."
 			}
 		]
 	})

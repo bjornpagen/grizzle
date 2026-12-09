@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
-import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -32,7 +32,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -781,7 +780,7 @@ const filled = (
 /**
  * One case of a read: the ledger filled (`filled`); learner 1's first sitting read (started, valid, of a test no
  * withdrawal names, which its own teaching grant permits its Clerk user to review: a read under no claims reads
- * nothing); the read run under its carried advice, its work (test/support/judge.ts readWork) at most its bound
+ * nothing); the read run under its carried advice, its work (bench/harness/explain.ts readWork) at most its bound
  * (boundOf): the claims drive the list, each sitting's
  * status and validity read at its number, and the guard reads the programs the signed-in Clerk user may run at its key;
  * then `more` learners stored beside them, and the read run again, within the same bound. A read that derives a

@@ -20,7 +20,7 @@
  * serves by an index of the stage (physical/access/extract.ts `chained`, share/keys.ts rowReading `held`): asked at each
  * read's own columns, the x's and the y's, the indexes were ones no plan reads, and the stage's none.
  *
- * Oracle: a bound, the read's work (test/support/judge.ts readWork) is at most four times what the stage's sessions
+ * Oracle: a bound, the read's work (bench/harness/explain.ts readWork) is at most four times what the stage's sessions
  * deliver, and the stage's sitting and sessions, however many children stand beside it, in any pg_class state; and at
  * most four times what the probes' stage holds for each probe, and the probes, however many stages are scored beside it.
  *

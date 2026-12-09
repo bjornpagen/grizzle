@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -21,7 +22,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -328,7 +328,7 @@ const stored = (
  * sessions and the packages beside them, its tables stood in the case's pg_class state, the read of the learner's stage
  * run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun); then `more` members
  * stored beside them in the same test, stood again, and the read run again. Both times its scans read at most four
- * times the learner's own rows (test/support/judge.ts readWork): each session, its sitting, the member that refers to its item, the member's
+ * times the learner's own rows (bench/harness/explain.ts readWork): each session, its sitting, the member that refers to its item, the member's
  * scopes and their stated attempts. Each session's control reads its member's attempts in force at the member's place,
  * the place the member carries from the session's item. Where the member is an existence test over the session and the
  * attempts in force (R02), the attempts are derived for every member of the test, the member's test applied to each.

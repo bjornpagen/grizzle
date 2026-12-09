@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -15,8 +16,7 @@ import {
 	judgeRun,
 	judgeStatementName,
 	judgeStatementsOf,
-	measuredWork,
-	scannedWork
+	measuredWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -180,7 +180,7 @@ export const runFounding = (
 			`${Formatter.format(d)}: DeclarationElement's upkeep ran`
 		)
 		for (const p of upkeep) {
-			const rows = scannedWork(p.plan)
+			const rows = readWork(p.plan)
 			assert.ok(
 				rows <= bound,
 				`${Formatter.format(d)}: ${judgeStatementName(p.statement, "by its rule")} reads ${String(rows)} rows founding a package of ${String(d.declarations)} declarations beside ${String(d.others)} other nodes, past its bound ${String(bound)}, four for each declaration`

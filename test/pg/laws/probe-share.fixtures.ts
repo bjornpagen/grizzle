@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import { planNodes } from "#bench/harness/explain.ts"
+import { planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -12,13 +12,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	judgeRun,
-	judgedStatementsOf,
-	readWork,
-	scannedTableOf,
-	scannedWork
-} from "#test/support/judge.ts"
+import { judgeRun, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -176,7 +170,7 @@ const seatAt = (installed: Installed, unit: number, doc: number): string => {
 /**
  * The rows each table's scans read over the judge's statements that read the session's delta, explained with ANALYZE as
  * the judge would run them, each under its routine's advice (judge.ts judgeRun): by the table each scan names, the
- * rows it returned and its filters removed over all of its loops (judge.ts scannedWork).
+ * rows it returned and its filters removed over all of its loops (explain.ts scannedRows).
  */
 const rowsReadByTable = (installed: Installed, connection: PgConnection) =>
 	Effect.gen(function* () {
@@ -189,7 +183,7 @@ const rowsReadByTable = (installed: Installed, connection: PgConnection) =>
 		for (const { plan } of plans) {
 			for (const n of planNodes(plan)) {
 				const table = scannedTableOf(n)
-				const read = scannedWork(n)
+				const read = scannedRows(n)
 				if (Option.isSome(table) && read > 0) {
 					out[table.value] = (out[table.value] ?? 0) + read
 				}
@@ -201,9 +195,9 @@ const rowsReadByTable = (installed: Installed, connection: PgConnection) =>
 /**
  * The work of the judge's statements over a load of the population written at once, explained with ANALYZE as the
  * judge would run them while the deltas hold the load (judge.ts judgeRun): every row their scans of stored
- * relations read and their reads of the deltas yield, and every row each scan of a CTE reads, over all of its loops
- * (judge.ts readWork), where a set the statement computes once and joins inside a probe evaluated per written row
- * is scanned whole at each.
+ * relations read and their reads of the deltas yield, and every row each scan of a CTE reads past its first loop, over
+ * all of their loops (explain.ts readWork), where a set the statement computes once and joins inside a probe evaluated
+ * per written row is scanned whole at each.
  */
 const loadWork = (installed: Installed, connection: PgConnection) =>
 	Effect.map(

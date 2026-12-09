@@ -15,7 +15,7 @@
  * stores more units beside them, committed, and measures again.
  *
  * Oracle: a bound and invariance: each statement does the same work beside the 2,048 units and beside the more
- * (judge.ts scannedWork), the rows counted over every loop, never a clock.
+ * (explain.ts readWork), the rows counted over every loop, never a clock.
  *
  * The box, exhausted: each shape, beside 600 or 900 units more.
  */

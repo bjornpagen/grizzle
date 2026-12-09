@@ -20,8 +20,9 @@
  * attempts by its key.
  *
  * Oracle: a bound, the read's scans read at most three times the stage's stored rows however many children stand beside
- * it: stored relations' rows and CTE scans' with what their filters removed (test/support/judge.ts readWork), the read
- * run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun).
+ * it: stored relations' rows and those CTE scans read again past what their CTE yielded, with what their filters
+ * removed (bench/harness/explain.ts readWork), the read run under its carried advice once the plan laws hold over it
+ * (test/support/advice.ts servedRun).
  *
  * The bound holds in every pg_class state of the fold's relations (test/support/advice.ts PgClassState: never vacuumed,
  * counted empty, analyzed, skewed, large), each load standing every table in a drawn one, and the read's carried plan

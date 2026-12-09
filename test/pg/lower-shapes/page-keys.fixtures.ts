@@ -14,7 +14,7 @@ import { windowCall } from "#adapter/page/window.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { keptRows } from "#adapter/wire/batch.ts"
-import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type Anchor, RowKey } from "#compiler/live/index.ts"
@@ -76,7 +76,6 @@ import { conservativePageRuntime } from "#test/support/conservative.ts"
 import { sentSql } from "#test/support/flight/scripted.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
@@ -1714,7 +1713,7 @@ export const stoodApart = (clone: RolledBack<Generated>, state: PgClassState) =>
  * which then holds the advice its record ships in force), the window is read, its plan run under that advice keeps its
  * budget (budgetOfPlan: each scan within the pages its plan gives), each seek past an anchor reads its index range
  * alone (seeksPastTheirRanges), a driven window's scans read at most three times the rows its parts deliver and the
- * rows of the ledger's closed relations for it and for each row of its body, and its offset's skipped entries (judge.ts
+ * rows of the ledger's closed relations for it and for each row of its body, and its offset's skipped entries (explain.ts
  * readWork), and the operator's account is read once; each part's rows the baseline's. Then `more` learners are stored
  * beside them, each newer than the case's own (advice.ts grownBeside), and both are read again, each in its state, the anchor the same row.
  * Where each read loaded the learners afresh in its savepoint, each rolled-back load left its rows as versions no later

@@ -13,7 +13,7 @@
  * its routine's advice; then publishes many more beside them, committed, and measures the same publish again.
  *
  * Oracle: invariance, the per-write budget: each statement reads the same rows beside a few packages and beside many,
- * the rows counted by PostgreSQL over every loop of every plan node (judge.ts scannedWork), never a clock. The bound is
+ * the rows counted by PostgreSQL over every loop of every plan node (explain.ts readWork), never a clock. The bound is
  * the package's own rows: a publish of k rows costs O(k log n), each upkeep reading its delta and probing the stored
  * relations at the delta's keys.
  *

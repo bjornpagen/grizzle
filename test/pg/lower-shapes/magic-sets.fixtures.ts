@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
 import { Fn, type Term } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -21,7 +21,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -535,7 +534,7 @@ const runsOf = (plan: PlanNode, table: string): number =>
  * 1's stage 0 (`by` its sitting, or at the parameters) run under its carried advice once the plan laws hold over it
  * (test/support/advice.ts servedRun); then `more` children stored beside them alike, stood in the state again, and the
  * read run again. Both times
- * its scans read at most three times the stage's stored rows (test/support/judge.ts readWork), its sitting where
+ * its scans read at most three times the stage's stored rows (bench/harness/explain.ts readWork), its sitting where
  * the read reaches the stage through it, its sessions, their attempts and marks: the head's fold at the sitting's child
  * and stage (a statement site, one evaluation of the fold LATERAL per key) or at the parameters, and the attachment's
  * at the head's rows, each read the stage's sessions by (child, stage), the chain's lead, and each session's attempts

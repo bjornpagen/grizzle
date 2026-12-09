@@ -50,7 +50,7 @@
  *   or the like, Read is stored (analysis/derived/storage.ts), its unit wider than the learner's, so a rule over it
  *   reads its table and its deltas, and only its upkeep reads Attempt's: the upkeep's work is the touched group's, as
  *   a probe's is where Read is live. Each
- *   statement does the same work both times (test/support/judge.ts scannedWork): a stored aggregate's upkeep, a
+ *   statement does the same work both times (bench/harness/explain.ts readWork): a stored aggregate's upkeep, a
  *   probe of a touched group, or a unit-local shape's whole statement of its unit, reads that group alone, never the
  *   groups beside it, as the plan it carries reads it.
  */
@@ -315,7 +315,7 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 					"test/pg/laws/rule-aggregate.test.ts#aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroupsStandBesideThem:-:0.0.3.1.0.0.1.1.0.0.0.2.0.1.2j.0"
 				),
 				reason:
-					"a count grouped by child, item and n under a key of child and n beside 291 groups and then 891, whose touched group's two attempts PostgreSQL read by (child, n) and sorted, then read in order by the primary key: 12 rows handled, then 10, for the same two rows read (trunk's TEST_SEED=552969958 at f1bf91a2f), so the measure counts the rows scans read alone (test/support/judge.ts scannedWork); Read, over the aggregate, is stored, its unit (child, item, n) wider than the learner's, so the touched group is read by Read's upkeep",
+					"a count grouped by child, item and n under a key of child and n beside 291 groups and then 891, whose touched group's two attempts PostgreSQL read by (child, n) and sorted, then read in order by the primary key: 12 rows handled, then 10, for the same two rows read (trunk's TEST_SEED=552969958 at f1bf91a2f), so the measure counts the rows scans read alone (bench/harness/explain.ts readWork); Read, over the aggregate, is stored, its unit (child, item, n) wider than the learner's, so the touched group is read by Read's upkeep",
 				since: "2026-11-22"
 			},
 			{

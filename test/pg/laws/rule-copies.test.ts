@@ -13,9 +13,10 @@
  * each rule beside the limits bound to its budget's stage, beside a few dozen children and then a few hundred.
  *
  * Oracle: a bound, the judge's scans at k budgets written read at most k times their rows at one; and invariance, the
- * read's scans read the same rows however many children stand beside it: stored relations' rows, delta reads' and CTE
- * scans' with what their filters removed (test/support/judge.ts readWork), each statement run under the advice it
- * carries, the read's once the plan laws hold over it (test/support/advice.ts).
+ * read's scans read the same rows however many children stand beside it: stored relations' rows, delta reads' and the
+ * rows CTE scans read again past those their CTE yielded, with what their filters removed (bench/harness/explain.ts
+ * readWork), each statement run under the advice it carries, the read's once the plan laws hold over it
+ * (test/support/advice.ts).
  *
  * Features: two rules and three; limits of two arms and three; a read beside a few children and beside many.
  */

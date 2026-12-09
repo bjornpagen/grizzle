@@ -5,6 +5,7 @@ import { boolean, element, type Gen, int, subset } from "@bjornpagen/testing/gen
 import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import type { UnitRemedy } from "#compiler/core/causes.ts"
 import type { BorrowFault } from "#compiler/core/certificate.ts"
 import { natural, bool, int4, numeric } from "#compiler/public/fields.ts"
@@ -32,8 +33,7 @@ import {
 	committedJudged,
 	judgedStatementsOf,
 	judgeRun,
-	judgeStatementsOf,
-	scannedWork
+	judgeStatementsOf
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { argumentsOf } from "#test/support/list.ts"
@@ -2001,7 +2001,7 @@ const touch: Op = { kind: "insert", relation: "Attempt", row: [1, 1, 1, 2, 0] }
  * routine's own advice: each statement of the judge, a stored relation's upkeep's or a rule's, over a delta holding a row,
  * Attempt's side of news, which the touch writes, or one an upkeep's write filled, a stored aggregate's, in the judge's
  * order, each upkeep's DELETE and INSERT run as phase A runs them, before the rules over what they wrote; each with its
- * work (judge.ts scannedWork).
+ * work (explain.ts readWork).
  */
 const touchedWork = (shape: Shape, installed: Installed, built: Built, session: RawSession) =>
 	Effect.gen(function* () {
@@ -2015,7 +2015,7 @@ const touchedWork = (shape: Shape, installed: Installed, built: Built, session: 
 					judgeStatementsOf(installed.installation)
 				)
 				return Arr.map(plans, (p) => ({
-					rows: scannedWork(p.plan)
+					rows: readWork(p.plan)
 				}))
 			}),
 			() => Effect.ignore(session.rollback)

@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -22,7 +22,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -188,7 +187,7 @@ const readOnce = (plan: PlanNode): ReadonlyArray<string> => {
  * One case in its one transaction, which the case's end rolls back: the read sitting's learner and `learners` beside it
  * stored, its tables stood in the case's pg_class state, and the read of the sitting run under its carried advice once
  * the plan laws hold over it (test/support/advice.ts servedRun); then `more` learners stored beside them, stood again,
- * and the read run again: its work (test/support/judge.ts readWork) is no more than before. The sitting's
+ * and the read run again: its work (bench/harness/explain.ts readWork) is no more than before. The sitting's
  * rows are the same, and the control's read and the one under it each read Control at the session's key, each arm a
  * seek of the session and of its control, which no other learner's rows enter; where a control read at its key under
  * the head alone, the read under it unreached, left Control the statement's, every learner's sessions' controls derived

@@ -3,6 +3,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { type LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
@@ -18,8 +19,7 @@ import {
 	foundQueryOf,
 	judgedStatementsOf,
 	judgeRun,
-	type RuleStatement,
-	scannedWork
+	type RuleStatement
 } from "#test/support/judge.ts"
 import {
 	type Seat,
@@ -1068,7 +1068,7 @@ const footprintOf = (seat: Seat, shape: Shape, k: number, table: Table) =>
 		const locks = yield* touching(
 			Effect.andThen(session.query("SET CONSTRAINTS ALL IMMEDIATE", []), siReadLocks(session))
 		)
-		return { rows: Arr.map(judged, (p) => scannedWork(p.plan)), locks } satisfies Footprint
+		return { rows: Arr.map(judged, (p) => readWork(p.plan)), locks } satisfies Footprint
 	})
 
 export type LocalityFeature = `${Shape} measured`

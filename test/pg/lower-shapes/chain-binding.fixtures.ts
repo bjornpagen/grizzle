@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -21,7 +22,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -245,7 +245,7 @@ const stored = (
  * packages beside it, its tables stood in the case's pg_class state, and the read of the learner's stage run under its
  * carried advice once the plan laws hold over it (test/support/advice.ts servedRun); then `more` members stored in the
  * test, stood again, and the read run again. Both times its scans read at most four times the learner's own rows
- * (test/support/judge.ts readWork): the
+ * (bench/harness/explain.ts readWork): the
  * sitting, and each member, its section membership and its stated controls. The control that leads the chain binds
  * each member's place, and the other control is read at it, as the member is. Where the place joins the second control
  * only at the member's step, last, the second control meets the first at the test's package and path alone, every

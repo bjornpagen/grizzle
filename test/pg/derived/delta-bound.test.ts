@@ -29,8 +29,8 @@
  * ended ones, measures each write in a transaction rolled back, every statement explained with ANALYZE and BUFFERS before
  * the judge runs (test/support/judge.ts judgeRun); then adds sixteen or sixty-four other learners and as many other
  * sittings of learners 1 and 0, each with its snapshots, and measures again; each statement under its routine's advice
- * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (judge.ts
- * scannedWork), rows counted over every loop, never a clock.
+ * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (explain.ts
+ * readWork), rows counted over every loop, never a clock.
  *
  * Each row a transaction logs is judged once, wherever SET CONSTRAINTS moves its judge (physical/ddl/rules.ts claimed):
  * a drawn sequence of transactions, each of one to six moves, each SET CONSTRAINTS ALL IMMEDIATE, DEFERRED or neither

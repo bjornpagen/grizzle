@@ -24,7 +24,7 @@
  * a write of one or three rows: tests put in the pull, taken from it, the one test of other pulls taken, holding them at
  * zero, or pulls of no test taken; the counts' upkeeps' work at its COMMIT measured, then sixteen or sixty-four tests
  * added to the pull and the work measured again. The oracle is a bound and invariance, by counted rows, never a clock
- * (test/support/judge.ts scannedWork): each statement does the same work beside few tests of the pull and beside many,
+ * (bench/harness/explain.ts readWork): each statement does the same work beside few tests of the pull and beside many,
  * and at most three rows of work for each row the write wrote. */
 
 import type { Reached } from "@bjornpagen/testing/features"

@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -11,7 +12,7 @@ import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/sup
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { judgedStatementsOf, judgeRun, readWork } from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -200,7 +201,7 @@ export type CopiesFeature =
  * back: the template's committed sittings, `sittings` of them, sitting n child n's assignment of test n mod 7, each
  * test's limit of each kind, and each fact a rule stands beside; then, through the captures, the budget of sitting 1,
  * its remaining the limits' seconds, and the judge's statements explained over it before the judge runs, each under its
- * routine's advice (test/support/judge.ts judgeRun, their work judge.ts readWork); then the budget of sitting 2, and
+ * routine's advice (test/support/judge.ts judgeRun, their work explain.ts readWork); then the budget of sitting 2, and
  * the budgets of sittings 3 to `touched`, each explained again.
  * Each copy of the limits a rule reads at its budget's sitting is computed once for each touched sitting and read there
  * by every rule, so the judge's work at k budgets is at most k times its work at one, c * k at every k: it grows with
@@ -333,7 +334,7 @@ export type ReadFeature = "read beside a few children" | "read beside many child
  * One read case in its one transaction, which the case's end rolls back: children 1 to `children` with `each` budgets
  * each, child c's budget j at stage c * 10 + j, each stage's assignment of test stage mod 7, each test's limits and each
  * budget's facts; the read of child 1's budgets run under its carried advice once the plan laws hold over it
- * (test/support/advice.ts servedRun, its work test/support/judge.ts readWork); then `more` children stored beside them
+ * (test/support/advice.ts servedRun, its work bench/harness/explain.ts readWork); then `more` children stored beside them
  * alike, and the read run again. Its scans read the same rows both times: each rule reads its copy of the limits at its own
  * budget's stage, never beside every stored budget, whose rows the statement does not hold.
  */

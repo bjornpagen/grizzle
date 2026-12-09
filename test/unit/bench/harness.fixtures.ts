@@ -19,6 +19,7 @@ import {
 	type PlanNode,
 	parsePlan,
 	planNodes,
+	readWork,
 	type Totals
 } from "#bench/harness/explain.ts"
 import {
@@ -775,3 +776,359 @@ export const ownPagesOf = (c: InitPlanCase): ReadonlyArray<readonly [string, num
 			] as const
 	)
 }
+
+/**
+ * Runs PostgreSQL 19.0 measured of a WITH query's CTE, EXPLAIN (ANALYZE, BUFFERS, VERBOSE, SETTINGS, TIMING OFF, FORMAT
+ * JSON) over app.t5, five rows, and app.t3, three, each its primary key's alone, analyzed, with no parallel workers;
+ * each CTE, `c AS MATERIALIZED (SELECT a FROM app.t5)`, an InitPlan of the statement (`CTE c`) whose Seq Scan of t5
+ * reads its five rows once:
+ *
+ * - `hashed`: `SELECT t3.b FROM app.t3 JOIN c ON c.a = t3.b`, a Hash Join reading c's one CTE Scan once, its five rows
+ *   as the CTE yields them, and t3 once, three;
+ * - `unioned`: `SELECT a FROM c UNION ALL SELECT a FROM c`, an Append of two CTE Scans of c, each reading its five rows
+ *   once, the second every one of them again;
+ * - `looped`: `hashed`'s statement under enable_hashjoin, enable_mergejoin and enable_material off, a Nested Loop
+ *   reading c's CTE Scan at each of t3's three rows, fifteen rows, ten of them again.
+ */
+export const cteRunCases = ["hashed", "unioned", "looped"] as const
+
+export type CteRunCase = (typeof cteRunCases)[number]
+
+export const cteRunBox: Gen<CteRunCase> = (source) => source.draw(element(cteRunCases))
+
+/** The run of `cteRunCases` `hashed`. */
+const hashedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Hash Join",
+			"Parallel Aware": false,
+			"Async Capable": false,
+			"Join Type": "Inner",
+			"Startup Cost": 2.12,
+			"Total Cost": 2.24,
+			"Plan Rows": 3,
+			"Plan Width": 4,
+			"Actual Rows": 3,
+			"Actual Loops": 1,
+			Disabled: false,
+			Output: ["t3.b"],
+			"Inner Unique": true,
+			"Hash Cond": "(c.a = t3.b)",
+			"Shared Hit Blocks": 2,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "CTE c",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Relation Name": "t5",
+					Schema: "app",
+					Alias: "t5",
+					"Startup Cost": 0,
+					"Total Cost": 1.05,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["t5.a"],
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "CTE Scan",
+					"Parent Relationship": "Outer",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"CTE Name": "c",
+					Alias: "c",
+					"Startup Cost": 0,
+					"Total Cost": 0.1,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["c.a"],
+					Storage: "Memory",
+					"Maximum Storage": 17,
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "Hash",
+					"Parent Relationship": "Inner",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Startup Cost": 1.03,
+					"Total Cost": 1.03,
+					"Plan Rows": 3,
+					"Plan Width": 4,
+					"Actual Rows": 3,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["t3.b"],
+					"Hash Buckets": 1024,
+					"Original Hash Buckets": 1024,
+					"Hash Batches": 1,
+					"Original Hash Batches": 1,
+					"Peak Memory Usage": 9,
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
+							"Parallel Aware": false,
+							"Async Capable": false,
+							"Relation Name": "t3",
+							Schema: "app",
+							Alias: "t3",
+							"Startup Cost": 0,
+							"Total Cost": 1.03,
+							"Plan Rows": 3,
+							"Plan Width": 4,
+							"Actual Rows": 3,
+							"Actual Loops": 1,
+							Disabled: false,
+							Output: ["t3.b"],
+							"Shared Hit Blocks": 1,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: {
+			max_parallel_workers_per_gather: "0"
+		},
+		Planning: {
+			"Shared Hit Blocks": 47,
+			"Shared Read Blocks": 5,
+			...untouched
+		},
+		"Planning Time": 0.196,
+		Triggers: [],
+		"Execution Time": 0.1
+	}
+]
+
+/** The run of `cteRunCases` `unioned`. */
+const unionedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Append",
+			"Parallel Aware": false,
+			"Async Capable": false,
+			"Startup Cost": 1.05,
+			"Total Cost": 1.3,
+			"Plan Rows": 10,
+			"Plan Width": 4,
+			"Actual Rows": 10,
+			"Actual Loops": 1,
+			Disabled: false,
+			"Shared Hit Blocks": 1,
+			"Shared Read Blocks": 0,
+			...untouched,
+			"Subplans Removed": 0,
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "CTE c",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Relation Name": "t5",
+					Schema: "app",
+					Alias: "t5",
+					"Startup Cost": 0,
+					"Total Cost": 1.05,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["t5.a"],
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "CTE Scan",
+					"Parent Relationship": "Member",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"CTE Name": "c",
+					Alias: "c",
+					"Startup Cost": 0,
+					"Total Cost": 0.1,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["c.a"],
+					Storage: "Memory",
+					"Maximum Storage": 17,
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "CTE Scan",
+					"Parent Relationship": "Member",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"CTE Name": "c",
+					Alias: "c_1",
+					"Startup Cost": 0,
+					"Total Cost": 0.1,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["c_1.a"],
+					Storage: "Memory",
+					"Maximum Storage": 17,
+					"Shared Hit Blocks": 0,
+					"Shared Read Blocks": 0,
+					...untouched
+				}
+			]
+		},
+		Settings: {
+			max_parallel_workers_per_gather: "0"
+		},
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.052,
+		Triggers: [],
+		"Execution Time": 0.016
+	}
+]
+
+/** The run of `cteRunCases` `looped`. */
+const loopedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			"Parallel Aware": false,
+			"Async Capable": false,
+			"Join Type": "Inner",
+			"Startup Cost": 1.05,
+			"Total Cost": 2.47,
+			"Plan Rows": 3,
+			"Plan Width": 4,
+			"Actual Rows": 3,
+			"Actual Loops": 1,
+			Disabled: false,
+			Output: ["t3.b"],
+			"Inner Unique": false,
+			"Join Filter": "(t3.b = c.a)",
+			"Rows Removed by Join Filter": 12,
+			"Shared Hit Blocks": 2,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "CTE c",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Relation Name": "t5",
+					Schema: "app",
+					Alias: "t5",
+					"Startup Cost": 0,
+					"Total Cost": 1.05,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["t5.a"],
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Relation Name": "t3",
+					Schema: "app",
+					Alias: "t3",
+					"Startup Cost": 0,
+					"Total Cost": 1.03,
+					"Plan Rows": 3,
+					"Plan Width": 4,
+					"Actual Rows": 3,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["t3.b"],
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "CTE Scan",
+					"Parent Relationship": "Inner",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"CTE Name": "c",
+					Alias: "c",
+					"Startup Cost": 0,
+					"Total Cost": 0.1,
+					"Plan Rows": 5,
+					"Plan Width": 4,
+					"Actual Rows": 5,
+					"Actual Loops": 3,
+					Disabled: false,
+					Output: ["c.a"],
+					Storage: "Memory",
+					"Maximum Storage": 17,
+					"Shared Hit Blocks": 1,
+					"Shared Read Blocks": 0,
+					...untouched
+				}
+			]
+		},
+		Settings: {
+			max_parallel_workers_per_gather: "0",
+			enable_hashjoin: "off",
+			enable_mergejoin: "off",
+			enable_material: "off"
+		},
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.088,
+		Triggers: [],
+		"Execution Time": 0.024
+	}
+]
+
+/** Each case's run. */
+const cteRuns: { readonly [C in CteRunCase]: unknown } = {
+	hashed: hashedRun,
+	unioned: unionedRun,
+	looped: loopedRun
+}
+
+/** A case's run's work by the rows its scans read (bench/harness/explain.ts readWork). */
+export const readWorkOf = (c: CteRunCase): number =>
+	readWork(Result.getOrThrow(parsePlan(cteRuns[c])).plan)

@@ -11,7 +11,7 @@
  * deltas, explained with ANALYZE before the judge runs, in a transaction rolled back (test/support/judge.ts judgeRun),
  * each under its routine's advice.
  *
- * Oracle: a bound and invariance, counted, never a clock: each statement reads the same rows (judge.ts scannedWork)
+ * Oracle: a bound and invariance, counted, never a clock: each statement reads the same rows (explain.ts readWork)
  * at every base, and each statement of DeclarationElement's upkeep at most four rows for each declaration of the founded
  * package, beside sixteen or sixty-four other nodes of it. The bound, from first principles: a founding write's upkeep
  * of a stored relation reads, at each row that can derive a fact of it, a probe of each relation its definition joins,

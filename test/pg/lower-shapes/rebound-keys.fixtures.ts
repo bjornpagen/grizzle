@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -20,7 +21,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -151,7 +151,7 @@ const besideLearners = (installed: Installed, rows: number): ReadonlyArray<strin
  * learners a case stores first (`besideLearners`), every table stood in the case's pg_class state (test/support/advice.ts
  * standIn, a learner its unit); the read of learner 1's claimed sitting run under its carried advice once the
  * plan laws hold over it (test/support/advice.ts servedRun); then `more` learners stored beside them alike, stood in the
- * state again, and the read run again. Both times its work (test/support/judge.ts readWork) is at most three times the sitting's own rows
+ * state again, and the read run again. Both times its work (bench/harness/explain.ts readWork) is at most three times the sitting's own rows
  * (its claim, its sitting, its test's items, its presentations, and for each presentation the sitting's moments): the
  * folds keyed at the learner, the item and the stage, each presentation's moments read by the learner's key. A fold keyed
  * at the item and the stage alone reads every learner's presentations of the stage, and each one's moments, ten times

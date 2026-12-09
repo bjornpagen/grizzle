@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
-import { planNodes } from "#bench/harness/explain.ts"
+import { loopRows, planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -13,7 +13,7 @@ import { contained, derived, on, relation, schema } from "#compiler/public/schem
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import { judgeRun, judgedStatementsOf, scannedRowsOf, scannedTableOf } from "#test/support/judge.ts"
+import { judgeRun, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -175,7 +175,7 @@ export const runConcatProbe = (
 										node: n.nodeType,
 										index: Option.getOrUndefined(n.index),
 										loops: n.actualLoops,
-										rows: scannedRowsOf(n)
+										rows: loopRows(n)
 									}
 								]
 							: []

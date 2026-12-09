@@ -166,7 +166,7 @@ const sessionsSql = (installed: Installed, from: number, to: number, answers: nu
  * rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement the judge runs over
  * them, SessionLast's upkeep's DELETE and INSERT and Tally's learner's count taken out and put back, run as phase A runs them,
  * and each rule's probe over a delta holding a row, Answer's side of news or SessionLast's, which the upkeep's INSERT
- * filled, with its work (test/support/judge.ts scannedWork).
+ * filled, with its work (bench/harness/explain.ts readWork).
  */
 const answerWork = (installed: Installed, session: RawSession, answers: number) =>
 	Effect.gen(function* () {
@@ -382,7 +382,7 @@ const rangesHeld = (installed: Installed, session: RawSession, d: RangeCase) =>
 /**
  * The judge's work at COMMIT of a write of one moment of session 1, after every other, measured on `session` in a
  * transaction rolled back (test/support/judge.ts judgeRun): Range's upkeep's DELETE and INSERT, each statement's work
- * (`scannedWork`).
+ * (explain.ts readWork).
  */
 const momentWork = (installed: Installed, session: RawSession) =>
 	Effect.gen(function* () {

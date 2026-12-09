@@ -19,7 +19,7 @@
  * adds more sessions of answers to the same learner, committed, and measures again.
  *
  * Oracle: a bound and invariance: each statement does the same work, the rows it reads of stored relations and of the
- * deltas (judge.ts scannedWork), beside the few sessions and beside the many, the rows counted over every loop, never a
+ * deltas (explain.ts readWork), beside the few sessions and beside the many, the rows counted over every loop, never a
  * clock. SessionLast's upkeep re-derives the one session the answer touched, Answered's reads the answer and its row
  * at the learner by key, and Tally's adds the answer to its learner's count by one probe of its key; re-deriving Tally at
  * (child) would read every answer of the learner, which the second measure's sessions add to.

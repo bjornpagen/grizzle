@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -21,7 +22,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
@@ -175,7 +175,7 @@ const besidePackages = (installed: Installed, rows: number): ReadonlyArray<strin
  * One case in its one transaction, which the case's end rolls back: the packages beside (`besidePackages`) stored, then
  * packages 1 to `packages` with the child's sessions, its tables stood in the case's pg_class state, and the read of the
  * child's stage run under its carried advice once the plan laws hold over it (test/support/advice.ts advisedRun); then
- * `more` packages stored beside them, stood again, and the read run again. Both times its work (test/support/judge.ts
+ * `more` packages stored beside them, stood again, and the read run again. Both times its work (bench/harness/explain.ts
  * readWork) is at most three times the child's sessions and their items' allowances: each session's attachment seeks
  * Allowance at its package and path, a prefix of its key in key order (analysis/logical/derived.ts inheritedKeys). A key
  * led by the computed allowance binds no prefix: the attachment is co-grouped, Allowance read whole, every package's,

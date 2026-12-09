@@ -4,6 +4,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, atMost, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -20,7 +21,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
@@ -269,7 +269,7 @@ const besideChildren = (
  * (`besideChildren`) stored, then children 1 to `children`, its tables stood in the case's pg_class state, the read of
  * child 1's stage 0 through its sitting run under its carried advice once the plan laws hold over it
  * (test/support/advice.ts servedRun); then `more` children stored beside them, stood again, and the read run again.
- * Both times its work (test/support/judge.ts readWork) is at most three times the stage's stored rows, its sitting, its
+ * Both times its work (bench/harness/explain.ts readWork) is at most three times the stage's stored rows, its sitting, its
  * sessions, their attempts, snapshots and assertions: each session's take reads that session's attempts by its key, the
  * union's arms each at it, and the asserted scores one probe a snapshot. A take ranked beside its parents, over the
  * union derived for every child, reads every child's rows; one ranked inside each session over the union derived at the

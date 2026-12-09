@@ -6,7 +6,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { explainServerStatement, planNodes } from "#bench/harness/explain.ts"
+import { explainServerStatement, planNodes, readWork } from "#bench/harness/explain.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -16,7 +16,7 @@ import { param, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
-import { capturedDeltaOf, judgedStatementsOf, judgeRun, scannedWork } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { type Seat, type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -150,7 +150,7 @@ const footprintOf = (seat: Seat, key: number) =>
 					seat.installed.installation,
 					reads
 				)
-				const rows = Arr.map(plans, ({ plan }) => scannedWork(plan))
+				const rows = Arr.map(plans, ({ plan }) => readWork(plan))
 				for (const scope of scopes) {
 					yield* lawsHold(held, scope)
 				}

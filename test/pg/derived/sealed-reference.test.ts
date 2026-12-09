@@ -33,8 +33,8 @@
  * COMMIT, every statement explained with ANALYZE and BUFFERS before the judge runs, in a transaction rolled back
  * (test/support/judge.ts judgeRun); then founds more packages, adds attempts of learner 1 at another package and other
  * learners' attempts at the item, committed, and measures again; each statement under its routine's advice
- * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (judge.ts
- * scannedWork), rows counted over every loop, never a clock.
+ * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (explain.ts
+ * readWork), rows counted over every loop, never a clock.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"

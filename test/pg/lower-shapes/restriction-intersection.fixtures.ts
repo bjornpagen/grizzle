@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
+import { readWork } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -20,7 +21,6 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
@@ -260,7 +260,7 @@ const besideFirst = 1_000_000
  * One case in its one transaction, which the case's end rolls back: the children beside (`besideControls`) stored, then
  * children 1 to `children`, its tables stood in the case's pg_class state, the read of child 1's stage 0 through its
  * sitting run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun); then `more`
- * children stored beside them, stood again, and the read run again. Both times its work (test/support/judge.ts
+ * children stored beside them, stood again, and the read run again. Both times its work (bench/harness/explain.ts
  * readWork) is at most four times what each of the stage's sessions delivers, the stage's controls, and its sitting and sessions: each session's attachment derives the union once
  * at the session's child and stage, the part both its rules' reads share, and each rule scans those held rows once. A
  * union reached by neither read, the statement's CTE derived for every child stored and scanned twice for each session,
@@ -374,7 +374,7 @@ const besideScores = (installed: Installed, rows: number): ReadonlyArray<string>
  * One probe case in its one transaction, which the case's end rolls back: the stages beside (`besideScores`) scored,
  * then stages 0 to `stages` - 1 and the batch's probes stored, its tables stood in the case's pg_class state, the read
  * of the batch run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun); then
- * `more` stages scored beside them, stood again, and the read run again. Both times its work (test/support/judge.ts
+ * `more` stages scored beside them, stood again, and the read run again. Both times its work (bench/harness/explain.ts
  * readWork) is at most four times what its probes' stage holds
  * for each probe, and its probes: each probe's attachment derives the scores once at its stage, the part both its
  * rules' reads share, though no key leads with it, and each rule scans those held rows once. The scores reached by
